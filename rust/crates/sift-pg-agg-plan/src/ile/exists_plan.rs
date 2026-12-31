@@ -1,11 +1,12 @@
 use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
+use super::key_rels::{Rel, clauses};
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
 use crate::abi::consts::{
-    BMS_SINGLETON, DATERANGEOID, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RELOPT_BASEREL, RTE_FUNCTION,
-    RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, RTE_VALUES, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
+    BMS_SINGLETON, DATERANGEOID, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RTE_FUNCTION, RTE_RELATION,
+    RTE_RESULT, RTE_VALUES, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
@@ -253,70 +254,34 @@ impl ExistsPlanHost for IleExHost<'_> {
                 && pg_fields::distinct(q.cast_const()).is_null()
                 && sr2[1] == 0;
             let volatile = query_ok && native_ast::volatile(q.cast_const())? != 0;
-            let arr = u64_ptr::<*mut sift_abi::PgNode>(srw[6]);
-            let arr_sz = srw[7] as usize;
-            let eq_l = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
+            let sub = planner::live::<sys::PlannerInfo, _>(self.sub)?;
+            let relations = sub.simple_rel_array_size().max(1) as u32;
+            let is_table = |rti| sub.rel(rti).is_some_and(|rel| rel.rtekind() == sys::RTEKind::RTE_RELATION);
             let mut ecs = Vec::new();
-            for elem in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((eq_l).cast()) {
-                let ecw = native::equivalence_raw(elem)?;
-                let srcs = u64_ptr::<c_void>(ecw[2]);
-                let mut all_p = true;
-                for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((srcs).cast()) {
-                    let cr = crate::pg::u64_ptr::<sift_abi::PgBitmapset>(native::restriction_raw(item)?[1]);
-                    let mut hp = false;
-                    let mut r = bitmap(cr).next(-1);
-                    while r >= 0 {
-                        if (r as usize) < arr_sz {
-                            let rr = *arr.add(r as usize);
-                            if !rr.is_null() && fields::relation((rr).cast())[3] == u64::from(RTE_RELATION) {
-                                hp = true;
-                            }
-                        }
-                        r = bitmap(cr).next(r);
-                    }
-                    all_p &= hp;
-                }
+            for class in sub.eq_classes().of::<sys::EquivalenceClass>() {
+                let sources = class.ec_sources();
                 ecs.push(ExEcIr {
-                    has_const: (ecw[5] & 1) != 0,
-                    nmembers: list_len(u64_ptr(ecw[3])),
-                    nsources: list_len(srcs.cast_const().cast()),
-                    all_sources_have_plain: all_p,
+                    has_const: class.ec_has_const(),
+                    nmembers: class.ec_members().len() as i32,
+                    nsources: sources.len() as i32,
+                    all_sources_have_plain: clauses(sources).all(|source| source.clause_relids().iter().any(is_table)),
                 });
             }
-            let mut rels = Vec::new();
-            for rti in 1..arr_sz {
-                let rel = *arr.add(rti);
-                let kind = if rel.is_null() {
-                    0
-                } else {
-                    let rm = fields::relation((rel).cast());
-                    let lrel = native::rel_facts_raw(rel)?[5];
-                    if rm[0] != RELOPT_BASEREL {
-                        0
-                    } else if rm[3] == RTE_FUNCTION {
-                        1
-                    } else if rm[3] == u64::from(RTE_SUBQUERY) && lrel != 0 {
-                        2
-                    } else if rm[3] == u64::from(RTE_RELATION) && lrel == 0 {
-                        3
-                    } else {
-                        4
-                    }
-                };
-                rels.push(ExRelIr { relid: rti as u32, kind });
-            }
+            let kind = |rel: Rel<'_>| match rel.rtekind() {
+                _ if rel.reloptkind() != sys::RelOptKind::RELOPT_BASEREL => 0,
+                sys::RTEKind::RTE_FUNCTION => 1,
+                sys::RTEKind::RTE_SUBQUERY if !rel.lateral_relids().is_empty() => 2,
+                sys::RTEKind::RTE_RELATION if rel.lateral_relids().is_empty() => 3,
+                _ => 4,
+            };
+            let rels = (1..relations).map(|relid| ExRelIr { relid, kind: sub.rel(relid).map_or(0, kind) }).collect();
             let jil = u64_ptr::<c_void>(sr2[3]);
             let mut sjs = Vec::new();
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jil).cast()) {
                 let sjw = native::make_raw(9, item, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                 let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
                 let rhs_rti = if rhs_sing { leaf::singleton_member(crate::pg::node_ptr(sjw[2]))? as u32 } else { 0 };
-                let rhs_plain = if rhs_sing && (rhs_rti as usize) < arr_sz {
-                    let rr = *arr.add(rhs_rti as usize);
-                    !rr.is_null() && fields::relation((rr).cast())[3] == u64::from(RTE_RELATION)
-                } else {
-                    false
-                };
+                let rhs_plain = rhs_sing && is_table(rhs_rti);
                 sjs.push(ExSjIr {
                     is_left: sjw[0] == JOIN_LEFT || (sjw[0] == JOIN_ANTI && rhs_plain),
                     rh_singleton: rhs_sing,
@@ -324,7 +289,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                     rh_relid: rhs_rti,
                 });
             }
-            Ok(ExSubMeta { query_ok, volatile, max_relid: arr_sz.max(1), ecs, rels, sjs })
+            Ok(ExSubMeta { query_ok, volatile, max_relid: relations as usize, ecs, rels, sjs })
         }
     }
     fn init_elem_and_map(&mut self, is_td: bool, elem_id: u32, lat_ids: &[u32]) -> Result<bool, SiftError> {
@@ -527,7 +492,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             if !lateral_join_dim_impl(
                 self.root,
                 self.sub,
-                self.map.as_ptr(),
+                Some(&self.map),
                 rel,
                 relid,
                 self.sh,

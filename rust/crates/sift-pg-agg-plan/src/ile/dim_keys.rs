@@ -2,7 +2,7 @@ use super::native;
 use super::safety::{index_complete_impl, rel_security_ok_impl};
 use crate::abi::consts::{
     BMS_SINGLETON, BTREE_AM_OID, JOIN_SEMI, PARAM_EXTERN, RELKIND_INDEX, RELKIND_MATVIEW, RELKIND_RELATION,
-    RELOPT_BASEREL, RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
+    RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
 };
 use crate::hooks::{
     pg_fields, pg_special_vars, sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
@@ -33,6 +33,7 @@ use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
 use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
 const DIM_TAG_AGG: i32 = 82;
@@ -650,23 +651,15 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
             }
             let mut fact: *const sift_abi::PgNode = ptr::null();
             if toid != 0 {
-                let rw = native::planner_raw(root as *mut _)?;
-                let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[4]);
-                let sz = rw[5] as usize;
-                for rti in 1..sz {
-                    let rel = *arr.add(rti);
-                    if rel.is_null() {
-                        continue;
-                    }
-                    let rmeta = fields::relation((rel).cast());
-                    if rmeta[0] == RELOPT_BASEREL && rmeta[3] == u64::from(RTE_RELATION) {
-                        let rte = native::rte_ptr(root as *mut _, rti as u64)?;
-                        if pg_fields::relid(rte.cast()) as u32 == toid {
-                            fact = rel;
-                            break;
-                        }
-                    }
-                }
+                let root = planner::live::<sys::PlannerInfo, _>(root)?;
+                let stored = |rti: &u32| {
+                    root.rel(*rti).is_some_and(|rel| {
+                        rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL
+                            && rel.rtekind() == sys::RTEKind::RTE_RELATION
+                    }) && root.rte(*rti).is_some_and(|entry| entry.relid() == toid)
+                };
+                let found = (1..root.simple_rel_array_size().max(1) as u32).find(stored).and_then(|rti| root.rel(rti));
+                fact = found.map_or(ptr::null(), |rel| rel.as_ptr().cast());
             }
             if fact.is_null() {
                 return Ok(());

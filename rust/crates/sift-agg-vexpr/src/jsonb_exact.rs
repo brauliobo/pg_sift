@@ -273,7 +273,7 @@ fn rte_source_tle<H: PgAstHost>(
     stack: PgPtr,
     attno: i16,
 ) -> Result<(PgPtr, PgPtr), H::Err> {
-    let rinfo = h.rte_info(0, rte)?;
+    let rinfo = h.rte_info(rte)?;
     let mut sub = 0u64;
     let mut pop = varlevelsup as usize;
     if rinfo.kind == RTEK_SUBQUERY {
@@ -339,7 +339,7 @@ fn trace_var_and_check<H: JsonbExactHost>(
         return Ok(false);
     }
     if allow_join {
-        let rinfo = h.rte_info(0, rte)?;
+        let rinfo = h.rte_info(rte)?;
         if rinfo.kind == RTEK_JOIN && (vi.varattno as usize) <= h.list_len(rinfo.joinaliasvars)? {
             let join_stack = h.list_copy_tail(stack, vi.varlevelsup as usize)?;
             let alias = h.list_nth(rinfo.joinaliasvars, (vi.varattno - 1) as usize)?;
@@ -665,7 +665,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
                         let vi = h.var_info(a0)?;
                         let rte = var_rte(h, a0, stack)?;
                         if rte != 0 {
-                            let rinfo = h.rte_info(0, rte)?;
+                            let rinfo = h.rte_info(rte)?;
                             if rinfo.kind == RTEK_FUNCTION {
                                 let fe = h.rtf_single_funcexpr(rinfo.functions)?;
                                 if fe != 0 {
@@ -727,7 +727,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
         return Ok(ExactWalkAction::Bad);
     }
     if kind == EK_RTE {
-        let rinfo = h.rte_info(0, n)?;
+        let rinfo = h.rte_info(n)?;
         if rinfo.kind == RTEK_FUNCTION {
             let fe = h.rtf_single_funcexpr(rinfo.functions)?;
             if fe != 0 {
@@ -766,7 +766,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
             saw_raising = true;
             let mut found_rel = false;
             for (i, rte) in h.list_items(rt)?.into_iter().enumerate() {
-                let rinfo = h.rte_info(0, rte)?;
+                let rinfo = h.rte_info(rte)?;
                 if rinfo.kind == RTEK_RELATION && h.rel_exact_bounded(rinfo.relid, (i + 1) as u32, q, quals, top)? {
                     found_rel = true;
                     break;
@@ -777,7 +777,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
             }
         }
         for rte in h.list_items(rt)? {
-            let rinfo = h.rte_info(0, rte)?;
+            let rinfo = h.rte_info(rte)?;
             if rinfo.kind != RTEK_FUNCTION {
                 continue;
             }
@@ -804,7 +804,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
 
     let mut children = Vec::new();
     for rte in h.list_items(rt)? {
-        let rinfo = h.rte_info(0, rte)?;
+        let rinfo = h.rte_info(rte)?;
         if rinfo.kind == RTEK_CTE && !rinfo.self_reference && (rinfo.ctelevelsup as usize) < h.list_len(cur_stack)? {
             let owner = h.list_nth(cur_stack, rinfo.ctelevelsup as usize)?;
             let ctes = h.query_ctelist(owner)?;

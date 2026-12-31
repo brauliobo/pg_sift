@@ -1,5 +1,5 @@
 use crate::c::sift_host_free;
-use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::ile::keys_src::rel_scannable_impl;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
     agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields, func_expr_fields,
@@ -425,7 +425,7 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
         let mut ri = [0u64; 7];
         let _ = range_table_fields(i_item, ri.as_mut_ptr().cast());
-        if ri[0] == RTE_RELATION && unsafe { sift_agg_rel_scannable(ri[1] as u32) } {
+        if ri[0] == RTE_RELATION && rel_scannable_impl(ri[1] as u32)? {
             return Ok(true);
         }
     }

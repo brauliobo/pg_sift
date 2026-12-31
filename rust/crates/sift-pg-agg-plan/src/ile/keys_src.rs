@@ -488,9 +488,6 @@ pub(crate) fn plan_bind_impl(
 fn prune_fraction(root: *mut sift_abi::HostPlannerInfo, relation: &[u64; 8], lead: i16) -> Result<f64, SiftError> {
     table_prune_rs(root, relation[0] as u32, u64_ptr(relation[6]), lead)
 }
-pub unsafe fn sift_agg_rel_scannable(relid: u32) -> bool {
-    ile_pg_entry!(false, { rel_scannable_impl(relid) })
-}
 pub unsafe fn sift_agg_table_qual_cost(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,

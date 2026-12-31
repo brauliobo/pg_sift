@@ -24,20 +24,6 @@ SiftStatus sift_ile_rel_paths(const RelOptInfo *arg0, uint64 *out) {
 				 U(arg0->reltarget)));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_planner(const PlannerInfo *arg0, uint64 *out) {
-	out[0] = (p6(out, U(arg0->all_baserels), U(arg0->join_info_list), U(arg0->eq_classes),
-				 arg0->glob->parallelModeOK, U(arg0->simple_rel_array), (uint64)arg0->simple_rel_array_size));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_join_inputs(const Path *path, uint64 *out) {
-	if (IsA(path, NestPath)) {
-		const JoinPath *join = &((const NestPath *)path)->jpath;
-		out[0] = p4(out, (uint64)join->jointype, U(join->joinrestrictinfo), U(join->innerjoinpath), U(join->outerjoinpath));
-	} else
-		out[0] = p2(out, IsA(path, MemoizePath) ? U(((const MemoizePath *)path)->subpath) : 0,
-					path->parent != NULL ? U(path->parent->relids) : 0);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_rel_facts(const RelOptInfo *rel, uint64 *out) {
 	out[0] = p8(out, (uint64)rel->max_attr, U(rel->notnullattnums), U(rel->pathlist), U(rel->subroot),
 				U(rel->cheapest_total_path), U(rel->lateral_relids), F64U(rel->baserestrictcost.per_tuple), U(rel->relids));

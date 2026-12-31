@@ -98,6 +98,11 @@ fn relation_sets_match_ordinary_sets() {
             both.union_with(&y);
             assert_eq!(both.iter().collect::<BTreeSet<_>>(), p.union(&q).copied().collect());
             assert!(p.iter().all(|&rel| x.contains(rel)) && !x.contains(130));
+            assert_eq!(x.minus(&y), p.difference(&q).copied().collect());
+            assert_eq!((x.is_subset(&y), x.overlaps(&y)), (p.is_subset(&q), !p.is_disjoint(&q)));
+            assert_eq!((x.len(), x.only()), (p.len(), p.first().copied().filter(|_| p.len() == 1)));
+            let words = (0..5).map(|i| (0..64).filter(|b| p.contains(&(i * 64 + b))).map(|b| 1 << b).sum());
+            assert_eq!(RelSet::from_words(words), x);
         }
     }
 }

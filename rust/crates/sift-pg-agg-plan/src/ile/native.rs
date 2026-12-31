@@ -195,25 +195,6 @@ leaf!(
     custom_state_ptr -> Ptr = |out| out[0] as Ptr;
     custom_state_raw -> LeafOutput = |out| out
 );
-#[inline]
-pub(super) fn equivalence_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
-    unsafe {
-        let ec = arg0.cast();
-        let flags = u64::from(sys::pg_ec_has_const(ec))
-            | (u64::from(sys::pg_ec_has_volatile(ec)) << 1)
-            | (u64::from(crate::plan::join::search::exports::sift_agg_std_ec_ops(arg0.cast())) << 2);
-        Ok([
-            u64_p(sys::pg_ec_merged(ec)),
-            u64_p(sys::pg_ec_relids(ec)),
-            u64_p(sys::pg_ec_sources(ec)),
-            u64_p(sys::pg_ec_members(ec)),
-            u64::from(sys::pg_ec_collation(ec)),
-            flags,
-            0,
-            0,
-        ])
-    }
-}
 leaf!(
     sift_ile_explain(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     explain -> u64 = |out| out[0];
@@ -305,22 +286,6 @@ leaf!(
     make_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_map(arg0: Ptr, arg1: u64), err; map_ptr -> Ptr = |out| out[0] as Ptr);
-#[inline]
-pub(super) fn member_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
-    unsafe {
-        let em = arg0.cast();
-        Ok([
-            u64::from(sys::pg_em_is_child(em)),
-            u64_p(sys::pg_em_expr(em)),
-            u64_p(sys::pg_em_relids(em)),
-            0,
-            0,
-            0,
-            0,
-            0,
-        ])
-    }
-}
 leaf!(sift_ile_notnull(arg0: u64, arg1: u64), err; notnull_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_opcode(arg0: u64), err; opcode -> u64 = |out| out[0]; opcode_raw -> LeafOutput = |out| out);
 leaf!(
@@ -358,7 +323,6 @@ leaf!(
 );
 leaf!(sift_ile_path_cost(arg0: Ptr); path_cost_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_path_info(arg0: Ptr); path_info_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_planner(arg0: Ptr); planner_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_pop(arg0: Ptr), err; pop -> u64 = |out| out[0]);
 leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_predicate(arg0: u64, arg1: u64, arg2: u64), err; predicate_bool -> bool = |out| out[0] != 0);
@@ -392,7 +356,6 @@ pub(super) fn rel_info_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
         ])
     }
 }
-leaf!(sift_ile_join_inputs(path: CPtr); join_inputs_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_rel_facts(rel: u64); rel_facts_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_index_facts(index: u64); index_facts_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_path_facts(path: u64); path_facts_raw -> LeafOutput = |out| out);
@@ -580,9 +543,6 @@ pub(super) fn varnos_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
 }
 pub(super) fn vars_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_var_clause(arg0, i64::from(sys::pg_layout().pvc_recurse_placeholders))
-}
-pub(super) fn vars(arg0: Ptr) -> Result<u64, SiftError> {
-    Ok(u64_p(vars_ptr(arg0)?))
 }
 pub(super) fn concat_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
     unsafe { pg_try_call(|| server::list_concat(arg0.cast(), arg1.cast()).cast()) }

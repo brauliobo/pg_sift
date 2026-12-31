@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
         native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
     })
 }
-pub unsafe fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
+pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
     let ops = store_ops_for_oid(indexoid, false)?;
     if ops.is_null() {
         return Ok(0.0);

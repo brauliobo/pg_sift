@@ -16,6 +16,12 @@ impl RelSet {
         set
     }
 
+    /// The set whose member `64 * i + b` is bit `b` of word `i`.
+    pub fn from_words(words: impl IntoIterator<Item = u64>) -> Self {
+        let mut words = words.into_iter();
+        Self { low: words.next().unwrap_or(0), high: words.collect() }.trimmed()
+    }
+
     pub fn insert(&mut self, rel: u32) {
         let bit = 1 << (rel % BITS);
         match (rel / BITS) as usize {
@@ -43,10 +49,43 @@ impl RelSet {
         }
     }
 
+    pub fn union(mut self, other: &Self) -> Self {
+        self.union_with(other);
+        self
+    }
+
+    pub fn minus(&self, other: &Self) -> Self {
+        Self::from_words((0..).zip(self.words()).map(|(i, word)| word & !other.word(i)))
+    }
+
+    pub fn is_subset(&self, other: &Self) -> bool {
+        (0..).zip(self.words()).all(|(i, word)| word & !other.word(i) == 0)
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        (0..).zip(self.words()).any(|(i, word)| word & other.word(i) != 0)
+    }
+
+    pub fn len(&self) -> usize {
+        self.words().map(|word| word.count_ones() as usize).sum()
+    }
+
+    /// The only member; `None` for any other number of members.
+    pub fn only(&self) -> Option<u32> {
+        let mut members = self.iter();
+        members.next().filter(|_| members.next().is_none())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         (0..)
             .zip(self.words())
             .flat_map(|(i, w)| (0..BITS).filter(move |b| w & (1 << b) != 0).map(move |b| i * BITS + b))
+    }
+
+    fn trimmed(mut self) -> Self {
+        let used = self.high.iter().rposition(|&word| word != 0).map_or(0, |last| last + 1);
+        self.high.truncate(used);
+        self
     }
 
     fn word(&self, index: usize) -> u64 {

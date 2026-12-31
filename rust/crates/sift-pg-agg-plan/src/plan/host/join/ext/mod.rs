@@ -30,12 +30,11 @@ pub use crate::ile::exists_split::{
     sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause, sift_agg_exists_split,
     sift_agg_exists_test_dim_of,
 };
-pub use crate::ile::host_spec::{sift_agg_ext_new, sift_agg_spec_pack, sift_agg_spec_unpack};
+pub use crate::ile::host_spec::{sift_agg_spec_pack, sift_agg_spec_unpack};
 pub use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 pub use crate::ile::jsonb_exact::{sift_agg_test_dim_keys_exact_safe, sift_agg_unnest_tests_exact_safe};
 pub use crate::ile::keys_src::{
-    sift_agg_plan_scan_quals, sift_agg_rel_scannable, sift_agg_rescan_child, sift_agg_source_enter,
-    sift_agg_table_spec_cost,
+    sift_agg_plan_scan_quals, sift_agg_rescan_child, sift_agg_source_enter, sift_agg_table_spec_cost,
 };
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok, agg_sort_raises,
@@ -224,7 +223,7 @@ pub fn lateral_join_dim(
     Ok(u64::from(crate::ile::lat_plan::lateral_join_dim_impl(
         a.cast(),
         a,
-        ptr::null(),
+        None,
         b,
         value0 as u32,
         sh,
@@ -410,7 +409,7 @@ pub fn piped_keeps_fact(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::piped_keeps_fact_rs(a)?))
 }
 pub fn ext_new() -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_agg_ext_new() }?.cast())
+    Ok(crate::ile::host_spec::ext_new_impl()?.cast())
 }
 pub fn vn_rewrite_tlist(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(crate::plan::host::inlines::sift_vn_rewrite_tlist(a)?)

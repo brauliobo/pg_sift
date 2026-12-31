@@ -88,7 +88,7 @@ pub fn lat_levels_of_impl(n: *mut sift_abi::PgNode) -> Result<CSiftAggLatLevels,
 }
 pub fn lat_lift_columns_impl(
     n: *mut sift_abi::PgNode,
-    map: *const u32,
+    map: Option<&[u32]>,
 ) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
     if n.is_null() {
         return Ok((ptr::null_mut(), true));
@@ -110,8 +110,8 @@ pub fn lat_lift_columns_impl(
         let vv = pg_fields::var_info(v.cast());
         let vno = (vv & 0xffff) as usize;
         let lup = ((vv >> 32) & 0xffff) as u32;
-        if !map.is_null() && lup == 1 {
-            let mapped = unsafe { *map.add(vno) };
+        if let Some(map) = map.filter(|_| lup == 1) {
+            let mapped = map.get(vno).copied().unwrap_or(0);
             ok &= mapped != 0;
             remap_var(v, Some(u64::from(mapped)), None, Some(0));
         } else {

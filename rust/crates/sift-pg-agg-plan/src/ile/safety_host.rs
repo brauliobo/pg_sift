@@ -22,6 +22,8 @@ use sift_col_am::agg_heavy::may_raise::{
 };
 use sift_col_am::agg_heavy::tree::{CteRef, QueryWalk, RteSecurity, TreeHost};
 use sift_host::SiftError;
+use sift_pg_base::pg::planner;
+use sift_pg_sys::pg as sys;
 
 use crate::hooks::{pg_children, pg_node_list};
 use crate::ile_pg_entry;
@@ -35,9 +37,7 @@ use super::safety::{
     query_one_row_impl, query_sorts_raise_impl, rte_has_rls_impl, winfunc_raises_impl,
 };
 use crate::abi::consts::RTE_CTE;
-use crate::abi::consts::{
-    BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN, RELOPT_BASEREL,
-};
+use crate::abi::consts::{BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN};
 use crate::ile::pg::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type, list_append,
     list_first, list_len, list_nth, node_tag, u64_ptr,
@@ -684,58 +684,43 @@ impl RaiseHost for IleSafetyHost {
         Ok(expr_type(ex)? == pg_fields::result_type(call_expr as *const _) as u32)
     }
     fn planned_rtes(&self, root: u64) -> Result<Option<Vec<PlannedRte>>, SiftError> {
-        let rw = fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(root).cast());
-        if rw[6] == 0 {
+        // SAFETY: the planner state of a planned query is live.
+        let root = unsafe { planner::live::<sys::PlannerInfo, _>(crate::pg::u64_const::<sift_abi::PgNode>(root))? };
+        let Some(query) = root.parse().filter(|_| root.simple_rel_array_size() > 0) else {
             return Ok(None);
-        }
-        let parse = rw[1];
-        let rtable = pg_fields::rtable(parse as *const _).cast::<sift_abi::PgNode>();
-        let rtable_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) };
-        let all_base = crate::pg::node_ptr(native::planner_raw(root as *mut _)?[0]);
-        let has_setop = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(parse).cast())[4] != 0;
-        let base_empty = native::expression_bool(all_base, 8, 0)?;
-        let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
-        let arr_sz = rw[7] as i32;
-        let mut rtes = Vec::with_capacity(rtable_iter.len());
-        for (idx, rte) in rtable_iter.enumerate() {
-            let rti = (idx + 1) as i32;
-            let rel = if rti < arr_sz {
-                // SAFETY: `rti < simple_rel_array_size`.
-                unsafe { *arr.add(rti as usize) }
-            } else {
-                ptr::null_mut()
+        };
+        let all_base = root.all_baserels();
+        let whole = query.set_operations().is_some() || all_base.is_empty();
+        let mut rtes = Vec::with_capacity(query.rtable().len());
+        for (entry, rti) in query.rtable().of::<sys::RangeTblEntry>().zip(1..) {
+            let Some(rel) = root.rel(rti) else {
+                rtes.push(PlannedRte::Skipped);
+                continue;
             };
-            if rel.is_null() {
+            if entry.rtekind() != sys::RTEKind::RTE_SUBQUERY {
+                rtes.push(PlannedRte::Scan(u64_p(entry.as_ptr())));
+                continue;
+            }
+            let is_dummy = planner::is_dummy(rel)?;
+            let read = if whole {
+                rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL && !is_dummy
+            } else {
+                all_base.contains(rti)
+            };
+            if !read {
                 rtes.push(PlannedRte::Skipped);
                 continue;
             }
-            let rte_w = fields::rte((rte).cast());
-            if rte_w[0] != u64::from(RTE_SUBQUERY) {
-                rtes.push(PlannedRte::Scan(u64_p(rte)));
-                continue;
-            }
-            let rel_w = fields::relation((rel).cast());
-            let is_dummy = rel_w[1] != 0;
-            let skip = if has_setop || base_empty {
-                rel_w[0] != RELOPT_BASEREL || is_dummy
-            } else {
-                !native::bitmap_bool(all_base, 1, rti as u64)?
-            };
-            if skip {
-                rtes.push(PlannedRte::Skipped);
-                continue;
-            }
-            let security_quals = leaf::security_quals(rte)?;
-            let subroot = rel_w[2];
-            let inh = (rte_w[2] & 4) != 0;
-            rtes.push(if subroot != 0 {
-                PlannedRte::Planned { security_quals, subroot }
-            } else if inh {
-                PlannedRte::Appended { security_quals, rti: rti as u32 }
-            } else if !is_dummy {
-                PlannedRte::Unplanned { security_quals, subquery: native_ast::subquery(rte.cast()) }
-            } else {
+            let security_quals = u64_p(entry.security_quals().as_ptr());
+            rtes.push(if let Some(subroot) = rel.subroot() {
+                PlannedRte::Planned { security_quals, subroot: u64_p(subroot.as_ptr()) }
+            } else if entry.inh() {
+                PlannedRte::Appended { security_quals, rti }
+            } else if is_dummy {
                 PlannedRte::Dummy { security_quals }
+            } else {
+                let subquery = entry.subquery().map_or(0, |query| u64_p(query.as_ptr()));
+                PlannedRte::Unplanned { security_quals, subquery }
             });
         }
         Ok(Some(rtes))

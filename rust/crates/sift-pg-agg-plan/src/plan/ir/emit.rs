@@ -1,5 +1,5 @@
 use crate::hooks::{pg_mcxt_delete, sift_json_build_object_calls};
-use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::ile::keys_src::rel_scannable_impl;
 use crate::ile::safety::agg_query_reads_rls;
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
@@ -261,7 +261,7 @@ pub fn plan_statement_impl(
                     if !may_factor {
                         let has_or = sift_agg_query_has_or(parse);
                         let has_func = tlist_has_func_expr(tlist);
-                        if (has_or || has_func) && sift_agg_rel_scannable(relid) {
+                        if (has_or || has_func) && rel_scannable_impl(relid)? {
                             if has_or {
                                 planner::pg_try(|| {
                                     crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.cast())

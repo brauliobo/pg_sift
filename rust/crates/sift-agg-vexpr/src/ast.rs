@@ -32,7 +32,6 @@ pub(crate) const RTEK_RELATION: u32 = 0;
 pub(crate) const RTEK_SUBQUERY: u32 = 1;
 pub(crate) const RTEK_JOIN: u32 = 2;
 pub(crate) const RTEK_FUNCTION: u32 = 3;
-pub(crate) const RTEK_VALUES: u32 = 5;
 pub(crate) const RTEK_CTE: u32 = 6;
 
 /// Common PostgreSQL built-in OIDs.
@@ -124,13 +123,8 @@ pub struct RteInfo {
     pub kind: u32,
     pub relid: u32,
     pub lateral: bool,
-    pub inh: bool,
-    pub security_barrier: bool,
     pub self_reference: bool,
     pub ctelevelsup: u32,
-    pub has_tablesample: bool,
-    pub has_sec_quals: bool,
-    pub has_rls: bool,
     pub subquery: PgPtr,
     pub functions: PgPtr,
     pub values_lists: PgPtr,
@@ -188,8 +182,6 @@ pub trait PgAstHost {
         Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
     }
     fn list_append(&mut self, l: PgPtr, p: PgPtr) -> Result<PgPtr, Self::Err>;
-    fn list_append_unique_ptr(&mut self, l: PgPtr, p: PgPtr) -> Result<PgPtr, Self::Err>;
-    fn list_member_ptr(&mut self, l: PgPtr, p: PgPtr) -> Result<bool, Self::Err>;
     fn list_concat(&mut self, a: PgPtr, b: PgPtr) -> Result<PgPtr, Self::Err>;
     fn list_copy(&mut self, l: PgPtr) -> Result<PgPtr, Self::Err>;
     fn list_copy_tail(&mut self, l: PgPtr, skip: usize) -> Result<PgPtr, Self::Err>;
@@ -203,9 +195,7 @@ pub trait PgAstHost {
     fn nulltest_info(&mut self, n: PgPtr) -> Result<(bool, bool, PgPtr), Self::Err>;
     fn const_text_eq(&mut self, n: PgPtr, want: &str) -> Result<bool, Self::Err>;
     fn const_is_empty_jsonb(&mut self, n: PgPtr) -> Result<bool, Self::Err>;
-    fn str_val_eq(&mut self, str_node: PgPtr, want: &str) -> Result<bool, Self::Err>;
     fn cstr_eq(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Err>;
-    fn cstr_eq_str(&mut self, p: PgPtr, want: &str) -> Result<bool, Self::Err>;
     fn doc_chain(&mut self, expr: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
 
     fn query_rtable(&mut self, q: PgPtr) -> Result<PgPtr, Self::Err>;
@@ -213,7 +203,7 @@ pub trait PgAstHost {
     fn query_ctelist(&mut self, q: PgPtr) -> Result<PgPtr, Self::Err>;
     fn query_has_setops(&mut self, q: PgPtr) -> Result<bool, Self::Err>;
     fn query_has_sublinks(&mut self, q: PgPtr) -> Result<bool, Self::Err>;
-    fn rte_info(&mut self, root: PgPtr, rte: PgPtr) -> Result<RteInfo, Self::Err>;
+    fn rte_info(&mut self, rte: PgPtr) -> Result<RteInfo, Self::Err>;
     fn rtf_single_funcexpr(&mut self, functions: PgPtr) -> Result<PgPtr, Self::Err>;
     fn cte_info(&mut self, cte: PgPtr) -> Result<(PgPtr, bool, PgPtr), Self::Err>;
     fn tle_by_resno(&mut self, tlist: PgPtr, resno: i16) -> Result<(bool, PgPtr), Self::Err>;
@@ -245,7 +235,7 @@ pub(crate) fn resolve_var_rte_info<H: PgAstHost>(
     if rte == 0 {
         return Ok(None);
     }
-    let rinfo = h.rte_info(0, rte)?;
+    let rinfo = h.rte_info(rte)?;
     let vi = h.var_info(v)?;
     Ok(Some((rte, rinfo, vi)))
 }

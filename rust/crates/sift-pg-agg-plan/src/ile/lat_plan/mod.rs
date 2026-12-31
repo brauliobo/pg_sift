@@ -360,7 +360,7 @@ pub fn dimension_rel(
     sub: *mut sift_abi::PgNode,
     t: &Ties,
     attrs: *const sift_abi::PgNode,
-    map: *const u32,
+    map: Option<&[u32]>,
     out: &mut CSiftAggLateralDim,
     fl_low: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -422,7 +422,7 @@ pub fn dimension_rel(
     let lbr = u64_ptr::<c_void>(native::rel_info_raw(lateral as *mut _)?[6]);
     let mut qok = true;
     for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lbr).cast()) } {
-        let c = if !map.is_null() {
+        let c = if let Some(map) = map {
             let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
             let (rem, ok) = remap_columns_impl(cl.cast(), map)?;
             qok &= ok;
@@ -445,7 +445,7 @@ pub fn ungated_sub(
     sub: *const sift_abi::PgNode,
     t: &Ties,
     attrs: *const sift_abi::PgNode,
-    map: *const u32,
+    map: Option<&[u32]>,
     fl_low: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let q = copy_object(sub)?;
@@ -460,12 +460,12 @@ pub fn ungated_sub(
     set_join_quals(q, qn.cast());
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
     fd_set_ptr(q, FD_QUERY_TARGETLIST, list_concat(vis.cast(), junk)?.cast::<sift_abi::PgNode>());
-    if !map.is_null() { lift_outer_cols_impl(q, map) } else { Ok(q) }
+    map.map_or(Ok(q), |map| lift_outer_cols_impl(q, map))
 }
 #[derive(Debug)]
 pub struct SupArg<'a> {
     pub sub: *const sift_abi::PgNode,
-    pub map: *const u32,
+    pub map: Option<&'a [u32]>,
     pub keys: *mut sift_abi::PgNode,
     pub t: &'a Ties,
     pub cols: *mut PgList,

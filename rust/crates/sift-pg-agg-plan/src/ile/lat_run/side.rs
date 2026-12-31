@@ -26,7 +26,7 @@ impl IleLatHost<'_> {
             && (r.up1 || r.up2)
             && !r.local
             && !r.deeper
-            && !(r.up2 && self.map.is_null())
+            && !(r.up2 && self.map.is_none())
             && !vol
         {
             let (p, ok) = lat_lift_columns_impl(outer, self.map)?;

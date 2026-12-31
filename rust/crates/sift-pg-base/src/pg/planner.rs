@@ -2,6 +2,7 @@
 
 use super::borrow::{PgListRef, PgRef};
 use super::guard;
+use super::nodes::PgSetRef;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -23,6 +24,9 @@ pub unsafe fn live<'a, T, U>(object: *const U) -> Result<PgRef<'a, T>, SiftError
 }
 fn raw<T>(object: PgRef<'_, T>) -> *mut T {
     object.as_ptr().cast_mut()
+}
+fn raw_node(node: Option<PgRef<'_, Node>>) -> *mut sys::Node {
+    node.map_or(ptr::null_mut(), |node| raw(node).cast())
 }
 fn raw_list(list: Clauses<'_>) -> *mut sys::List {
     list.as_ptr().cast_mut().cast()
@@ -148,15 +152,38 @@ pub fn nestloop_allowed(join: PgRef<'_, sys::RelOptInfo>) -> bool {
     // SAFETY: the relation is live.
     unsafe { sys::nestloop_allowed(join.as_ptr()) }
 }
-/// SAFETY: the sets must be live and null or Bitmapsets.
-pub unsafe fn implied_equalities(
-    root: Root<'_>,
-    join: *mut sys::Bitmapset,
-    outer: *mut sys::Bitmapset,
+/// The clauses that equivalence classes give for joining `inner` to `outer`; the sets hold range table indexes.
+pub fn implied_equalities<'a>(
+    root: Root<'a>,
+    join: &[u32],
+    outer: &[u32],
     inner: PgRef<'_, sys::RelOptInfo>,
-) -> Result<*mut sys::List, SiftError> {
-    // SAFETY: the caller gives live sets.
-    Ok(guard(|| unsafe { sys::generate_join_implied_equalities(raw(root), join, outer, raw(inner), ptr::null_mut()) })?)
+) -> Result<Clauses<'a>, SiftError> {
+    let set = |rels: &[u32]| {
+        // SAFETY: each step adds to the set of the step before.
+        rels.iter().fold(ptr::null_mut(), |set, &rel| unsafe { sys::bms_add_member(set, rel as c_int) })
+    };
+    // SAFETY: the planner state and the relation are live, and the new list lives with them.
+    unsafe {
+        let clauses = guard(|| {
+            sys::generate_join_implied_equalities(raw(root), set(join), set(outer), raw(inner), ptr::null_mut())
+        })?;
+        Ok(PgListRef::from_raw(clauses.cast()))
+    }
+}
+/// The relations whose columns `expr` reads.
+pub fn varnos<'a>(root: Option<Root<'_>>, expr: PgRef<'a, Node>) -> Result<PgSetRef<'a>, SiftError> {
+    let root = root.map_or(ptr::null_mut(), raw);
+    // SAFETY: both are live, and the new set lives in the planner context.
+    unsafe { Ok(PgSetRef::from_raw(guard(|| sys::pull_varnos(root, raw(expr).cast()))?)) }
+}
+/// The columns of this query level that `clause` reads.
+pub fn vars(clause: PgRef<'_, Node>) -> Result<Clauses<'_>, SiftError> {
+    // SAFETY: the clause is live, and the new list lives in the planner context.
+    unsafe {
+        let vars = guard(|| sys::pull_var_clause(raw(clause).cast(), sys::PVC_RECURSE_PLACEHOLDERS as c_int))?;
+        Ok(PgListRef::from_raw(vars.cast()))
+    }
 }
 /// The distinct rows of the sorted `path`, projected to `target`.
 pub fn distinct_projection(
@@ -250,6 +277,28 @@ pub fn eval_cost(root: Root<'_>, clause: PgRef<'_, Node>) -> Result<(f64, f64), 
 pub fn implies(clauses: Clauses<'_>, predicate: Clauses<'_>) -> Result<bool, SiftError> {
     // SAFETY: both lists are live.
     Ok(guard(|| unsafe { sys::predicate_implied_by(raw_list(predicate), raw_list(clauses), false) })?)
+}
+/// False for an absent expression, as the other questions about expressions.
+pub fn is_volatile(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    // SAFETY: the expression is live, or null.
+    Ok(guard(|| unsafe { sys::contain_volatile_functions(raw_node(expr)) })?)
+}
+pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    // SAFETY: the expression is live, or null.
+    Ok(guard(|| unsafe { sys::contain_subplans(raw_node(expr)) })?)
+}
+pub fn reads_level(expr: Option<PgRef<'_, Node>>, level: u32) -> Result<bool, SiftError> {
+    // SAFETY: the expression is live, or null.
+    Ok(guard(|| unsafe { sys::contain_vars_of_level(raw_node(expr), level as c_int) })?)
+}
+pub fn has_children(relid: u32) -> Result<bool, SiftError> {
+    // SAFETY: the catalog lookup takes any OID.
+    Ok(guard(|| unsafe { sys::has_subclass(relid) })?)
+}
+/// Whether the planner has proved that `rel` gives no rows.
+pub fn is_dummy(rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
+    // SAFETY: the relation is live.
+    Ok(guard(|| unsafe { sys::is_dummy_rel(raw(rel)) })?)
 }
 pub fn strict_vars(clause: PgRef<'_, Node>) -> Result<*mut sys::List, SiftError> {
     // SAFETY: the clause is live.

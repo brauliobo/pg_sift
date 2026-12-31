@@ -539,6 +539,7 @@ MarkBufferDirty
 MaxAllocSize
 MaxBackends
 MaxHeapTuplesPerPage
+MemoizePath
 MemoryContext
 MemoryContextAlloc
 MemoryContextAllocAligned
@@ -1365,6 +1366,7 @@ int64_to_numeric
 int8
 int8_numeric
 int8in
+is_dummy_rel
 is_parallel_safe
 jpiEqual
 jpiGreater

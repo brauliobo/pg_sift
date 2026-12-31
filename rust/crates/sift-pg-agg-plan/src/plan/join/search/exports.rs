@@ -329,10 +329,6 @@ pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
     let ec: *const u8 = ec.cast();
     pg_call_ret(false, || join_ec_equates(u64_p(ec)))
 }
-pub fn sift_agg_std_ec_ops(ec: *const EquivalenceClass) -> bool {
-    let ec: *const u8 = ec.cast();
-    pg_call_ret(false, || join_std_ec_ops(u64_p(ec)))
-}
 pub(crate) fn join_rels_have_index(
     root: *mut sift_abi::PgNode,
     relids: *mut sift_abi::PgNode,

@@ -18,23 +18,18 @@ macro_rules! ile_leaves {
     )*};
 }
 ile_leaves! {
-    pull_vars(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::vars(node);
     check_stack() -> Result<u64, SiftError> => native::expression(ptr::null_mut(), 4, 0);
     list_pair(first: *const sift_abi::PgNode, second: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::expression(first.cast_mut(), 13, second.cast_mut());
     function_collation(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::expression(expr, 18, 0);
-    security_quals(rte: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::expression(rte.cast_mut(), 16, 0);
     bitmap_subset(left: *mut sift_abi::PgNode, right: u64) -> Result<u64, SiftError> => native::expression(left, 7, right);
     localize_var(var: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::rebase_var((var.cast_mut()) as usize as u64);
     change_vars(node: *const sift_abi::PgNode, old: u64, new: u64) -> Result<u64, SiftError> => native::change(node.cast_mut(), 0, old, new);
-    append_unique(list: u64, item: u64) -> Result<u64, SiftError> => native::change(list, 7, item, 0);
     singleton_member(bitmap: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::change(bitmap, 4, 0, 0);
     append_qual(plan: *const sift_abi::PgNode, expr: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::state(plan.cast_mut(), 5, expr.cast_mut(), ptr::null_mut(), 0);
     nullif_args(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::state(expr, 7, 0, ptr::null_mut(), 0);
     delete_first(list: *const PgList) -> Result<u64, SiftError> => native::pop(list as *mut _);
     copy_bitmap(bitmap: u64) -> Result<u64, SiftError> => native::operand(12, bitmap, 0, 0, ptr::null_mut());
     not_arg(expr: u64) -> Result<u64, SiftError> => native::operand(13, expr, 0, 0, ptr::null_mut());
-    add_members(left: u64, right: u64) -> Result<u64, SiftError> => native::operand(9, left, right, 0, ptr::null_mut());
-    difference(left: u64, right: u64) -> Result<u64, SiftError> => native::operand(11, left, right, 0, ptr::null_mut());
     build_superset(callback: u64, have: *mut sift_abi::PgNode, context: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::superset(callback, have, context);
     attribute_name(desc: *mut sift_abi::PgNode, index: u64) -> Result<*mut sift_abi::PgNode, SiftError> => native::attname(desc, index);
     average_width(oid: u32, attno: u64) -> Result<u64, SiftError> => native::width(u64::from(oid), attno);

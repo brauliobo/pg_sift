@@ -254,7 +254,7 @@ pub fn rte_typeof_path_checked<H: JsonbCheckHost>(
     if rte == 0 || attno <= 0 {
         return Ok(false);
     }
-    let info = h.rte_info(0, rte)?;
+    let info = h.rte_info(rte)?;
     if info.kind != RTEK_RELATION {
         return Ok(false);
     }
@@ -376,7 +376,7 @@ pub fn query_has_jsonb_srf<H: JsonbCheckHost>(h: &mut H, q: PgPtr) -> Result<boo
     }
     let rt = h.query_rtable(q)?;
     for rte in h.list_items(rt)? {
-        let info = h.rte_info(0, rte)?;
+        let info = h.rte_info(rte)?;
         if info.kind == RTEK_SUBQUERY && info.subquery != 0 && query_has_jsonb_srf(h, info.subquery)? {
             return Ok(true);
         }
@@ -414,7 +414,7 @@ pub fn strip_checked_srfs_query<H: JsonbCheckHost>(
     let cur_stack = h.list_cons(q, copied)?;
     let rt = h.query_rtable(q)?;
     for rte in h.list_items(rt)? {
-        let info = h.rte_info(0, rte)?;
+        let info = h.rte_info(rte)?;
         if info.kind == RTEK_SUBQUERY && info.subquery != 0 {
             strip_checked_srfs_query(h, info.subquery, cur_stack, cx)?;
         } else if info.kind == RTEK_FUNCTION {

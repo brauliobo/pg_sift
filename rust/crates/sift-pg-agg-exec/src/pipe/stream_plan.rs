@@ -23,15 +23,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_agg_vexpr::ast::{EK_FUNC, EK_VAR, PgAstHost};
-use sift_agg_vexpr::lateral_keys::LateralKeysHost;
 use sift_agg_vexpr::stream::{
     StreamAggSpec, StreamValSpec, classify_stream_agg, compute_stream_costs, date_trunc_fixed_bin,
     stream_is_parallel_safe,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::planner;
 use sift_pg_base::sys::pg_layout;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as sys;
 #[derive(Debug)]
 pub struct StreamPlanCxRs {
     pub root: *mut sift_abi::HostPlannerInfo,
@@ -450,16 +451,16 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             return Ok(());
         }
         let mut ast = PgAstBridge;
-        let snap = ast.rel_snap(input_rel as usize as u64)?;
-        if snap.is_baserel {
-            let relid = snap.relid;
-            let rte = LateralKeysHost::planner_rt_fetch(&mut ast, root as usize as u64, relid)?;
-            let rte_info = ast.rte_info(root as usize as u64, rte)?;
-            if rte_info.kind == pg_layout().rte_relation && sift_agg_rel_owned(rte_info.relid, true) {
+        let input = planner::live::<sys::RelOptInfo, _>(input_rel)?;
+        if input.reloptkind() == sys::RelOptKind::RELOPT_BASEREL {
+            let relid = input.relid();
+            let entry = planner::live::<sys::PlannerInfo, _>(root)?.rte(relid);
+            let table = entry.filter(|entry| entry.rtekind() == sys::RTEKind::RTE_RELATION).map(|entry| entry.relid());
+            if let Some(table) = table.filter(|&table| sift_agg_rel_owned(table, true)) {
                 let mut chk = SiftCoreBArgs { p0: input_rel.cast(), u0: 5, ..SiftCoreBArgs::default() };
                 stream_relation_owned(&mut chk)?;
                 if !chk.b0 {
-                    if !sift_agg_rel_ordered(rte_info.relid, true) {
+                    if !sift_agg_rel_ordered(table, true) {
                         return Ok(());
                     }
                     let ngc = pg_list_len(crate::abi::pg_leaves::u64_p(group_clause))?;
@@ -482,7 +483,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                             av = false;
                             break;
                         }
-                        if av && !sift_agg_rel_sorted_by(rte_info.relid, true, va.as_ptr(), nv as i32) {
+                        if av && !sift_agg_rel_sorted_by(table, true, va.as_ptr(), nv as i32) {
                             return Ok(());
                         }
                     }

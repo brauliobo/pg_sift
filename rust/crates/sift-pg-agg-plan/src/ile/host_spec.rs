@@ -45,9 +45,6 @@ unsafe fn cast_slice_mut<'a, A, B>(ptr: *mut A, len: usize) -> &'a mut [B] {
     let typed: *mut B = ptr.cast();
     unsafe { opt_slice_mut(typed, len) }
 }
-pub unsafe fn sift_agg_ext_new() -> Result<*mut CSiftAggExt, sift_host::SiftError> {
-    ext_new_impl()
-}
 fn list_to_ints(l: *const PgList) -> Vec<i32> {
     // SAFETY: `l` is null or a live PostgreSQL integer `List`.
     unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }.collect()

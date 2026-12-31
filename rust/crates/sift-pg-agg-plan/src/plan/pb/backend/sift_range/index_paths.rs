@@ -376,7 +376,7 @@ pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_store_ops_may_own(access_method as u32, false)))
 }
 pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(unsafe { sift_agg_index_addr_frac((index_id) as u32) }.map(f64::to_bits)?))
+    sift_agg_index_addr_frac(index_id as u32)
 }
 pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_stat_add(25, count as i64)?;

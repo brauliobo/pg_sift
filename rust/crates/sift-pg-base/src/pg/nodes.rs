@@ -1,15 +1,16 @@
 //! Checked access to borrowed PostgreSQL nodes. A field is named after the C field in snake case.
 
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use core::ptr;
 
 use super::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg::{
-    Aggref, BoolExpr, BoolExprType, BoolTestType, BooleanTest, CaseExpr, CaseTestExpr, CaseWhen, CoalesceExpr,
-    CoerceViaIO, CoercionForm, Const, Datum, EquivalenceClass, EquivalenceMember, FuncExpr, JoinType, NodeTag,
-    NullTest, NullTestType, OpExpr, Param, ParamKind, PlaceHolderVar, PlannerGlobal, PlannerInfo, RelOptInfo,
-    RelOptKind, RelabelType, RestrictInfo, RowCompareExpr, SortGroupClause, SpecialJoinInfo, TaggedNode, TargetEntry,
-    Var,
+    Aggref, Bitmapset, BoolExpr, BoolExprType, BoolTestType, BooleanTest, CaseExpr, CaseTestExpr, CaseWhen,
+    CoalesceExpr, CoerceViaIO, CoercionForm, CommonTableExpr, Const, Datum, EquivalenceClass, EquivalenceMember,
+    FuncExpr, JoinPath, JoinType, MemoizePath, NestPath, NodeTag, NullTest, NullTestType, OpExpr, Param, ParamKind,
+    Path, PlaceHolderVar, PlannerGlobal, PlannerInfo, Query, RTEKind, RangeTblEntry, RangeTblFunction, RelOptInfo,
+    RelOptKind, RelabelType, RestrictInfo, RowCompareExpr, SortGroupClause, SpecialJoinInfo, TableSampleClause,
+    TaggedNode, TargetEntry, Var,
 };
 use sift_pg_sys::{Node, pg_bitmap_words, pg_layout};
 
@@ -80,6 +81,12 @@ impl<'a> NodeList<'a> {
     pub fn of<T: TaggedNode + 'a>(self) -> impl Iterator<Item = PgRef<'a, T>> {
         self.iter().flatten().filter_map(PgRef::cast)
     }
+
+    /// The list as a node; `None` when it is NIL.
+    pub fn node(self) -> Option<PgRef<'a, Node>> {
+        // SAFETY: a list that is not NIL starts with the header of every node.
+        unsafe { PgRef::from_raw(self.as_ptr().cast()) }
+    }
 }
 
 impl<'a> PgRef<'a, PlannerInfo> {
@@ -89,6 +96,23 @@ impl<'a> PgRef<'a, PlannerInfo> {
             let (cells, size) = ((*self.as_ptr()).simple_rel_array, (*self.as_ptr()).simple_rel_array_size);
             PgRef::from_raw(if (rti as usize) < size as usize { *cells.add(rti as usize) } else { ptr::null() })
         }
+    }
+}
+
+impl<'a> PgRef<'a, PlannerInfo> {
+    pub fn rte(self, rti: u32) -> Option<PgRef<'a, RangeTblEntry>> {
+        // SAFETY: as for the array of relations, which has the same size.
+        unsafe {
+            let (cells, size) = ((*self.as_ptr()).simple_rte_array, (*self.as_ptr()).simple_rel_array_size);
+            PgRef::from_raw(if (rti as usize) < size as usize { *cells.add(rti as usize) } else { ptr::null() })
+        }
+    }
+}
+
+impl<'a> PgRef<'a, NestPath> {
+    pub fn jpath(self) -> PgRef<'a, JoinPath> {
+        // SAFETY: the struct starts with its join.
+        unsafe { self.retype() }
     }
 }
 
@@ -121,6 +145,9 @@ macro_rules! field {
     (link($t:ty) $name:ident $field:ident) => {
         field!(@read $name $field Option<PgRef<'a, $t>>, |object| PgRef::from_raw(object));
     };
+    (text $name:ident $field:ident) => {
+        field!(@read $name $field Option<&'a CStr>, |text| (!text.is_null()).then(|| CStr::from_ptr(text)));
+    };
     (list $name:ident $field:ident) => {
         field!(@read $name $field NodeList<'a>, |list| PgListRef::from_raw(list.cast()));
     };
@@ -147,6 +174,14 @@ macro_rules! field {
 pub struct PgSetRef<'a>(&'a [usize]);
 
 impl<'a> PgSetRef<'a> {
+    /// SAFETY: null, or a set that stays readable and unchanged for `'a`.
+    pub unsafe fn from_raw(set: *const Bitmapset) -> Self {
+        // SAFETY: the caller gives a readable set.
+        Self(unsafe { pg_bitmap_words(set.cast()) })
+    }
+    pub fn words(self) -> impl Iterator<Item = u64> + 'a {
+        self.0.iter().map(|&word| word as u64)
+    }
     pub fn is_empty(self) -> bool {
         self.0.iter().all(|&word| word == 0)
     }
@@ -204,18 +239,38 @@ node! { TargetEntry { node expr; value(u32) ressortgroupref; value(bool) resjunk
 node! { SortGroupClause { value(u32) tle_sort_group_ref = tleSortGroupRef; value(u32) eqop; value(u32) sortop; value(bool) nulls_first; } }
 node! { PlaceHolderVar { node phexpr; set phrels; set phnullingrels; value(u32) phlevelsup; } }
 node! { PlannerGlobal { value(bool) parallel_mode_ok = parallelModeOK; } }
-node! { PlannerInfo { link(PlannerGlobal) glob; set all_baserels; list eq_classes; list join_info_list; } }
+node! { PlannerInfo {
+    link(PlannerGlobal) glob; link(PlannerInfo) parent_root; link(Query) parse; value(i32) simple_rel_array_size;
+    set all_baserels; set outer_join_rels; list eq_classes; list join_info_list;
+} }
 node! { RelOptInfo {
-    value(RelOptKind) reloptkind; value(u32) relid; value(u32) reltablespace; value(u32) pages; value(f64) tuples;
-    value(f64) rows; value(bool) consider_parallel; list baserestrictinfo; list joininfo;
+    value(RelOptKind) reloptkind; set relids; value(f64) rows; value(bool) consider_parallel; set lateral_relids;
+    value(u32) relid; value(u32) reltablespace; value(RTEKind) rtekind; value(u32) pages; value(f64) tuples;
+    link(PlannerInfo) subroot; list baserestrictinfo; list joininfo;
 } }
 node! { RestrictInfo {
-    node clause; value(bool) is_pushed_down; value(bool) can_join; value(bool) pseudoconstant; set clause_relids; set required_relids;
-    set outer_relids; set left_relids; set right_relids; oids mergeopfamilies;
+    node clause; value(bool) is_pushed_down; value(bool) can_join; value(bool) pseudoconstant; value(bool) is_clone;
+    set clause_relids; set required_relids; set outer_relids; set left_relids; set right_relids; oids mergeopfamilies;
 } }
 node! { EquivalenceClass {
-    link(EquivalenceClass) ec_merged; value(u32) ec_collation; list ec_members; list ec_sources; set ec_relids;
-    value(bool) ec_has_const; value(bool) ec_has_volatile;
+    link(EquivalenceClass) ec_merged; oids ec_opfamilies; value(u32) ec_collation; list ec_members; list ec_sources;
+    set ec_relids; value(bool) ec_has_const; value(bool) ec_has_volatile; value(bool) ec_broken;
 } }
-node! { EquivalenceMember { node em_expr; value(bool) em_is_child; } }
-node! { SpecialJoinInfo { value(JoinType) jointype; set syn_lefthand; set syn_righthand; } }
+node! { EquivalenceMember { node em_expr; set em_relids; value(bool) em_is_child; } }
+node! { SpecialJoinInfo {
+    set min_lefthand; set min_righthand; set syn_lefthand; set syn_righthand; value(JoinType) jointype; value(u32) ojrelid;
+} }
+node! { Path { link(RelOptInfo) parent; } }
+node! { JoinPath { value(JoinType) jointype; list joinrestrictinfo; link(Path) outerjoinpath; link(Path) innerjoinpath; } }
+node! { MemoizePath { link(Path) subpath; } }
+node! { Query {
+    value(bool) has_modifying_cte = hasModifyingCTE; list cte_list = cteList; list rtable; list target_list = targetList;
+    list row_marks = rowMarks; node set_operations = setOperations;
+} }
+node! { RangeTblEntry {
+    value(RTEKind) rtekind; value(u32) relid; value(bool) inh; link(TableSampleClause) tablesample; link(Query) subquery;
+    value(bool) security_barrier; list functions; value(bool) funcordinality; list values_lists; text ctename;
+    value(u32) ctelevelsup; value(bool) self_reference; value(bool) lateral; list security_quals = securityQuals;
+} }
+node! { RangeTblFunction { node funcexpr; } }
+node! { CommonTableExpr { text ctename; node ctequery; value(bool) cterecursive; } }

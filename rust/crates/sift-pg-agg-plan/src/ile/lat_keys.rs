@@ -1,7 +1,7 @@
-use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
+use super::key_rels::{Rel, clauses};
 use super::lat_plan::Tie;
 use super::native;
-use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
+use super::safety::{agg_node_alone, outer_refs_node_impl};
 use crate::abi::consts::{PARAM_EXTERN, RTE_CTE, RTE_FUNCTION, RTE_RELATION, RTE_SUBQUERY, RTE_VALUES};
 use crate::guard;
 use crate::hooks::pg_fields;
@@ -9,28 +9,25 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_COERCE_VIA_IO, TAG_CONST,
     TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY,
-    TAG_SCALAR_ARRAY_OP, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, add_named_target, copy_object, expr_type,
-    index_opt_keys, list_append, list_copy, list_first, list_len, list_nth, node_tag, opexpr_binary, raise_cte_level,
-    remap_var, tree_mutate, u64_ptr,
+    TAG_SCALAR_ARRAY_OP, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, add_named_target, copy_object, index_opt_keys,
+    list_append, list_copy, list_len, list_nth, node_tag, opexpr_binary, raise_cte_level, remap_var, tree_mutate,
+    u64_ptr,
 };
-use crate::plan::bridge::ast::PgAstBridge;
 use crate::plan::bridge::ast_helpers::{make_query_impl, sort_clause_impl};
-use crate::plan::host::client::{bitmap, fd_set, fd_set_ptr};
+use crate::plan::host::client::{fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE, FD_QUERY_RTEPERMINFOS,
     FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_PERMINFOINDEX,
     FD_RANGETBLENTRY_SECURITYQUALS,
 };
 use crate::plan::join::pg::u64_p;
-use crate::plan::join::search::exports::join_key_op;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_agg_vexpr::lateral_keys::{key_rels, key_ties, keys_query, keys_rows};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAT_KEYS_TAG_RTE: i32 = 25;
@@ -116,7 +113,7 @@ fn mutate_key_cols(
         Ok(MutAction::Recurse)
     })
 }
-pub fn lift_outer_cols_impl(sub: *const sift_abi::PgNode, map: *const u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn lift_outer_cols_impl(sub: *const sift_abi::PgNode, map: &[u32]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ok = true;
     let q = tree_mutate(copy_object(sub)?, true, 0, |n| {
         if node_tag(n) != TAG_VAR {
@@ -127,7 +124,7 @@ pub fn lift_outer_cols_impl(sub: *const sift_abi::PgNode, map: *const u32) -> Re
         let vno = (vv & 0xffff) as usize;
         let lup = ((vv >> 32) & 0xffff) as u32;
         if lup == 1 {
-            let mapped = unsafe { *map.add(vno) };
+            let mapped = map.get(vno).copied().unwrap_or(0);
             ok &= mapped != 0;
             remap_var(v, Some(u64::from(mapped)), None, None);
         } else if lup == 2 {
@@ -159,10 +156,7 @@ pub fn subquery_rte_impl(
     }
     native::make_ptr(8, 2, sub, u64::from(lateral), name, cols, ptr::null_mut(), 0, ptr::null_mut())
 }
-pub fn remap_columns_impl(
-    n: *mut sift_abi::PgNode,
-    map: *const u32,
-) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
+pub fn remap_columns_impl(n: *mut sift_abi::PgNode, map: &[u32]) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
     if n.is_null() {
         return Ok((ptr::null_mut(), true));
     }
@@ -174,7 +168,7 @@ pub fn remap_columns_impl(
                 let vv = pg_fields::var_info(v.cast());
                 let vno = (vv & 0xffff) as usize;
                 let lup = ((vv >> 32) & 0xffff) as u32;
-                let mapped = unsafe { *map.add(vno) };
+                let mapped = map.get(vno).copied().unwrap_or(0);
                 ok &= lup == 0 && mapped != 0;
                 remap_var(v, Some(u64::from(mapped)), None, None);
                 return Ok(MutAction::Replace(v));
@@ -194,39 +188,6 @@ pub fn remap_columns_impl(
         Ok(MutAction::Recurse)
     })?;
     Ok((out, ok))
-}
-pub fn keys_query_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgNode,
-    quals: *mut PgList,
-    cols: *mut PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut h = PgAstBridge;
-    Ok(u64_ptr(keys_query(&mut h, u64_p(root), u64_p(rels), u64_p(quals), u64_p(cols))?))
-}
-pub fn keys_rows_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgNode,
-    cols: *mut PgList,
-) -> Result<f64, SiftError> {
-    let mut h = PgAstBridge;
-    keys_rows(&mut h, u64_p(root), u64_p(rels), u64_p(cols))
-}
-pub fn key_rels_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    sh: *const sift_abi::PgNode,
-    at: c_int,
-    cols: *mut PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut h = PgAstBridge;
-    Ok(u64_ptr(key_rels(&mut h, u64_p(root), u64_p(sh), at.max(0) as usize, u64_p(cols))?))
-}
-pub fn key_ties_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut h = PgAstBridge;
-    Ok(u64_ptr(key_ties(&mut h, u64_p(root), u64_p(rels))?))
 }
 pub fn gated_probe_impl(
     probe: *const sift_abi::PgNode,
@@ -276,127 +237,13 @@ pub fn classify_expr_kind(n: *const sift_abi::PgNode) -> Result<u64, SiftError> 
         _ => 0,
     })
 }
-pub fn filter_dim_keys_unique(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::PgNode,
-    have: *mut sift_abi::PgNode,
-    semi_mode: bool,
-    is_plain_rel: bool,
-) -> Result<bool, SiftError> {
-    let rel_relids = native::rel_facts_raw(rel)?[7];
-    let both = native::operand_ptr(10, have, rel_relids, 0, ptr::null_mut())?;
-    let rw = native::planner_raw(root as *mut _)?;
-    let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[4]);
-    let arr_sz = rw[5] as i32;
-    let mut keys: Vec<CSiftAggKey> = Vec::new();
-    let mut h = bitmap(both.cast()).next(-1);
-    while h >= 0 {
-        if h < arr_sz {
-            let hr = unsafe { *arr.add(h as usize) };
-            if !hr.is_null() {
-                let ji = u64_ptr::<c_void>(native::rel_info_raw(hr as *mut _)?[7]);
-                for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((ji).cast()) } {
-                    let riw = native::make_raw(13, ri, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-                    if !native::bitmap_bool(riw[1], 2, rel_relids)? {
-                        continue;
-                    }
-                    if !native::expression_bool(crate::pg::node_ptr(riw[1]), 7, both)?
-                        || node_may_raise_impl(u64_ptr(riw[0]))?
-                        || native_ast::volatile((riw[0]) as *const _)? != 0
-                    {
-                        return Ok(false);
-                    }
-                    let (op, null_safe) = join_key_op(u64_p(ri))?;
-                    let op = u64_ptr::<c_void>(op);
-                    if op.is_null() || null_safe || keys.len() >= 8 {
-                        continue;
-                    }
-                    let args = pg_fields::op_args(op.cast()).cast::<c_void>();
-                    let a = list_first(args.cast_const().cast());
-                    let b = list_nth(args.cast_const().cast(), 1);
-                    let va = native::varnos_ptr(ptr::null_mut(), a as *mut _)?;
-                    let vb = native::varnos_ptr(ptr::null_mut(), b as *mut _)?;
-                    let k = if native::expression_bool(va, 7, rel_relids)? && native::expression_bool(vb, 7, have)? {
-                        a
-                    } else if native::expression_bool(vb, 7, rel_relids)? && native::expression_bool(va, 7, have)? {
-                        b
-                    } else {
-                        ptr::null_mut()
-                    };
-                    if !k.is_null() {
-                        keys.push(CSiftAggKey {
-                            expr: k.cast(),
-                            opno: pg_fields::operator(op.cast()) as u32,
-                            collid: pg_fields::op_collation(op.cast()) as u32,
-                            null_safe: false,
-                        });
-                    }
-                }
-            }
-        }
-        h = bitmap(both.cast()).next(h);
-    }
-    let ecs = u64_ptr::<c_void>(rw[2]);
-    for ec in unsafe { list_iter_ptr::<sift_abi::PgNode>((ecs).cast()) } {
-        let ecw = native::equivalence_raw(ec as *mut _)?;
-        let ec2 = native::make_raw(10, ec, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-        if (ecw[5] & 1) != 0 || (ecw[5] & 2) != 0 || ec2[0] != 0 || ec2[2] == 0 || (ecw[5] & 4) == 0 {
-            continue;
-        }
-        let mems = u64_ptr::<c_void>(ecw[3]);
-        let mut probe: *const sift_abi::PgNode = ptr::null();
-        let mut kexpr: *const sift_abi::PgNode = ptr::null();
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((mems).cast()) } {
-            let emw = native::member_raw(item)?;
-            if emw[0] != 0 {
-                continue;
-            }
-            let vr = native::varnos_ptr(root as *mut _, (emw[1]) as *mut _)?;
-            if native::expression_bool(vr, 8, 0)?
-                || node_may_raise_impl(u64_ptr(emw[1]))?
-                || native_ast::volatile((emw[1]) as *const _)? != 0
-            {
-                continue;
-            }
-            if native::expression_bool(vr, 7, rel_relids)? && kexpr.is_null() {
-                kexpr = u64_ptr(emw[1]);
-            } else if native::expression_bool(vr, 7, have)? && probe.is_null() {
-                probe = u64_ptr(emw[1]);
-            }
-        }
-        if probe.is_null() || kexpr.is_null() || keys.len() >= 8 {
-            continue;
-        }
-        let opfs = u64_ptr::<c_void>(ec2[1]);
-        let pt = expr_type(probe)?;
-        let kt = expr_type(kexpr)?;
-        let mut eq = 0u32;
-        for j_item in unsafe { list_iter_oid(opfs.cast()) } {
-            let opf = u64::from(j_item) as u32;
-            if opf < FIRST_NORMAL_OID {
-                let m =
-                    leaf::family_member(u64::from(opf), u64::from(pt), u64::from(kt), BTEQUAL_STRATEGY_NUMBER as u64)?
-                        as u32;
-                if m != 0 {
-                    eq = m;
-                    break;
-                }
-            }
-        }
-        if eq != 0 && eq < FIRST_NORMAL_OID {
-            keys.push(CSiftAggKey { expr: kexpr.cast(), opno: eq, collid: ecw[4] as u32, null_safe: false });
-        }
-    }
-    Ok(!keys.is_empty() && (semi_mode || (is_plain_rel && rel_unique_on_impl(rel, &keys)?)))
-}
 fn keys_rte(
     root: *mut sift_abi::HostPlannerInfo,
     q: *mut sift_abi::PgNode,
-    rel: *const sift_abi::PgNode,
-    map: *const u32,
+    rti: u32,
+    map: &[u32],
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let rti = native::rel_info_raw(rel as *mut _)?[0];
-    let rte = copy_object(native::rte_ptr(root as *mut _, rti)?)?;
+    let rte = copy_object(native::rte_ptr(root as *mut _, u64::from(rti))?)?;
     let rw = fields::rte((rte).cast());
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
@@ -443,27 +290,25 @@ fn keys_rte(
 }
 pub fn keys_query_build(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut PgList,
+    among: &[Rel<'_>],
     quals_in: *mut PgList,
     cols: *mut PgList,
-    map: *const u32,
+    map: &[u32],
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut quals = list_copy(quals_in)?;
     let q = make_query_impl(ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut())?;
     let mut rtable: *mut PgList = ptr::null_mut();
     let mut from: *mut PgList = ptr::null_mut();
-    for rel in unsafe { list_iter_ptr::<sift_abi::PgNode>((rels).cast()) } {
-        let rte = keys_rte(root, q, rel, map)?;
+    for rel in among {
+        let rte = keys_rte(root, q, rel.relid(), map)?;
         if rte.is_null() {
             return Ok(ptr::null_mut());
         }
         rtable = list_append(rtable, rte)?;
         let rtr = planner::range_ref(list_len(rtable.cast()) as u32)?;
         from = list_append(from, rtr.cast())?;
-        let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-            let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-            quals = list_append(quals, cl.cast())?;
+        for clause in clauses(rel.baserestrictinfo()).filter_map(|filter| filter.clause()) {
+            quals = list_append(quals, clause.as_ptr().cast_mut().cast())?;
         }
     }
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
@@ -487,7 +332,7 @@ pub fn keys_query_build(
         let vv = pg_fields::var_info(cv.cast());
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
-        let mapped = unsafe { *map.add(vno) };
+        let mapped = map.get(vno).copied().unwrap_or(0);
         let mv = native::var_ptr(
             u64::from(mapped),
             i64::from(vatt) as u64,
@@ -614,7 +459,6 @@ pub fn keys_order(
     }
     Ok(())
 }
-pub use super::root_pg_cb::ile_root_pg_cb;
 pub fn key_cols_query_impl(
     sub: *const sift_abi::PgNode,
     cols: *mut PgList,

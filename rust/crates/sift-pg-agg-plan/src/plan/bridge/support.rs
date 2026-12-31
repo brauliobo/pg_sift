@@ -70,7 +70,6 @@ unsafe extern "C" {
 }
 pub use crate::hooks::sift_store_ops_for_oid;
 pub use crate::hooks::{sift_explain_wanted, sift_json_build_object_calls};
-pub use crate::ile::keys_src::sift_agg_rel_scannable;
 pub use crate::ile::safety::agg_query_reads_rls;
 pub use crate::pg::externs::sift_rs_owned_drop;
 pub use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;

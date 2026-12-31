@@ -8,7 +8,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::externs::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
 };
-use crate::shared::plan::bridge_ast::{AstBridgeOp, PgAstBridge};
+use crate::shared::plan::bridge_ast::{AstBridgeOp, BMS_ADD_MEMBER, BMS_NUM_MEMBERS, PgAstBridge};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -18,7 +18,6 @@ use sift_abi::agg::{
 use sift_abi::pg::{JSONBOID, NUMERICOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::lateral_keys::LateralKeysHost;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
@@ -146,14 +145,15 @@ pub fn pg_coll_det(collid: u32) -> Result<bool, SiftError> {
 }
 #[inline]
 pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, member: c_int) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(PgAstBridge.bms_add_member(bms as usize as u64, member as u32)?))
+    let (set, member) = (bms as usize as u64, u64::from(member as u32));
+    Ok(crate::abi::pg_leaves::u64_p(PgAstBridge.call1(AstBridgeOp::BmsOp as u32, set, member, BMS_ADD_MEMBER)?))
 }
 #[inline]
 pub fn pg_bms_count(bms: *const sift_abi::PgBitmapset) -> Result<c_int, SiftError> {
     if bms.is_null() {
         return Ok(0);
     }
-    Ok(PgAstBridge.bms_num_members(bms as usize as u64)? as i32)
+    Ok(PgAstBridge.call1(AstBridgeOp::BmsOp as u32, bms as usize as u64, 0, BMS_NUM_MEMBERS)? as i32)
 }
 #[inline]
 pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_int, SiftError> {

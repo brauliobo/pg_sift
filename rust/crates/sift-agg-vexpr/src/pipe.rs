@@ -14,7 +14,6 @@ pub const JMODE_INNER_EQUI: i32 = 1;
 pub const JMODE_LEFT_EQUI: i32 = 2;
 pub(crate) const JMODE_SEMI_EQUI: i32 = 3;
 pub(crate) const JMODE_ANTI_EQUI: i32 = 4;
-pub(crate) const JMODE_RANGE_SMALL: i32 = 5;
 pub const JMODE_RIGHT_EQUI: i32 = 6;
 pub const JMODE_FULL_EQUI: i32 = 7;
 pub(crate) const JMODE_RANGE_SEMI: i32 = 8;
