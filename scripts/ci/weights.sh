@@ -21,7 +21,7 @@ regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]] || regress_isolat
 # Tests that assert non-preloaded server state (no pg_sift in shared_preload_libraries: VM off, no custom RMGR, preload hints/health).
 # Packed into installcheck-batch-nopreload* and pinned to odd (non-preloaded) shards in scripts/ci/shards.sh.
 regress_no_preload() {
-	[[ $1 == @(col/f2/diag_inspect_maint_health|compat/upgrade/path|core/f2/manifest_error_unwind|core/install_preload_hint|table/f2/delta_maintenance|table/f2/lock_escalation|table/f2/parity|table/f2/vm_orphan_no_preload|table/limits) ]]
+	[[ $1 == @(col/f2/diag_inspect_maint_health|col/f2/meta_marks_suite|compat/upgrade/path|core/f2/manifest_error_unwind|core/install_preload_hint|table/f2/delta_maintenance|table/f2/lock_escalation|table/f2/parity|table/f2/vm_orphan_no_preload|table/limits) ]]
 }
 # regress_pack TEST...: one line "SECONDS TEST..." for each batch, the heaviest first: the tests by measured seconds, longest first, each into the lightest of the batches that
 # the total seconds need (the longest-processing-time rule), the names of a batch in alphabetical order

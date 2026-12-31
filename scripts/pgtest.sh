@@ -782,6 +782,8 @@ tap() (
 	tree_build || return 1
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
 	sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
+	# standalone TAP tests configure their own clusters; do not leak lane-level SIFT_PG_PRELOAD into them
+	[[ -n ${SIFT_POOLED_CLUSTER:-} ]] || unset SIFT_PG_PRELOAD
 	SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]-}" ${tests[@]+"${tests[@]}"}
 )
 
