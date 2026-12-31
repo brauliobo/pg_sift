@@ -1,7 +1,7 @@
 use crate::dml::core::{dir_pressure_rs, maint_lock};
-use crate::dml::core_gscan::sift_rs_f1_load_reg_find;
+use crate::dml::core_gscan::with_load_state;
 use crate::dml::core_orch::F1TblRel;
-use crate::dml::load_exec::{load_publish_c_rs, load_refused_c_rs};
+use crate::dml::load_exec::{load_publish_relid_rs, load_refused_c_rs};
 use crate::dml::promote::promote_sealed;
 use crate::dml::seg_maint::{freeze_groups_rs, merge_rs};
 use crate::table::common::tbl_pg_void;
@@ -47,12 +47,9 @@ pub(crate) fn settle_rs(
     })
 }
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
-    // SAFETY: `sift_rs_f1_load_reg_find` returns a live `LoadState` in the backend registry.
-    sift_rs_f1_load_reg_find(relid).is_some_and(|ld| !load_refused_c_rs(unsafe { ld.as_ref() }))
+    with_load_state(relid, |ld| !load_refused_c_rs(ld)).unwrap_or(false)
 }
 pub fn sift_tbl_bulk_load_publish(relid: u32) {
-    if let Some(ld) = sift_rs_f1_load_reg_find(relid) {
-        // SAFETY: `ld` is a live `LoadState` published from the backend registry.
-        unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_c_rs(ld)) };
-    }
+    // SAFETY: top-level PG entry for publishing a pending bulk load.
+    unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_relid_rs(relid)) };
 }

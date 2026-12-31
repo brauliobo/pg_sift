@@ -9,8 +9,11 @@ use sift_pg_base::pg::pg_entry;
 use sift_table_f1::core_gscan_engine::{
     F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
+/// A live `LoadState` owned by its transaction-scoped PostgreSQL `MemoryContext`.
+#[derive(Copy, Clone, Debug)]
+struct RegisteredLoad(NonNull<LoadState>);
 sift_pg_base::pg_backend_local! {
-    static F1_LOADS: RefCell<F1LoadRegistry<NonNull<LoadState>>> = RefCell::new(F1LoadRegistry::default());
+    static F1_LOADS: RefCell<F1LoadRegistry<RegisteredLoad>> = RefCell::new(F1LoadRegistry::default());
 }
 pub(crate) fn sift_rs_f1_gscan_win_bounds(pos: u32, win_rows: u32, unit_nrows: u32, lo_out: &mut u32, n_out: &mut u32) {
     let (lo, n) = gscan_win_bounds(pos, win_rows, unit_nrows);
@@ -57,20 +60,38 @@ impl CF1XidFinal {
 pub(crate) fn sift_rs_f1_xid_final(arg: &mut CF1XidFinal, xmin: u32, _cmin: u32) -> Result<bool, SiftError> {
     arg.check(xmin)
 }
-pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> Option<NonNull<LoadState>> {
-    F1_LOADS.with(|r| r.borrow().find(relid))
+pub(crate) fn with_load_state<R>(relid: u32, f: impl FnOnce(&mut LoadState) -> R) -> Option<R> {
+    let mut entry = F1_LOADS.with(|r| r.borrow().find(relid))?;
+    // SAFETY: registered `LoadState` lives until removed and deleted on transaction end or `load_finish_rs`.
+    Some(f(unsafe { entry.0.as_mut() }))
 }
-pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: NonNull<LoadState>, subid: u32) {
-    F1_LOADS.with(|r| r.borrow_mut().insert(relid, load_ptr, subid));
+pub(crate) fn load_reg_put(
+    relid: u32,
+    cxt: Option<&sift_abi::HostMemCtx>,
+    state: LoadState,
+    subid: u32,
+) -> Result<(), SiftError> {
+    let raw = crate::dml::c_prims::box_in_mcxt(cxt, state)?;
+    let entry =
+        NonNull::new(raw).map(RegisteredLoad).ok_or_else(|| SiftError::invariant("box_in_mcxt returned null"))?;
+    F1_LOADS.with(|r| r.borrow_mut().insert(relid, entry, subid));
+    Ok(())
 }
-pub(crate) fn sift_rs_f1_load_reg_del(relid: u32) {
-    F1_LOADS.with(|r| r.borrow_mut().remove(relid));
-}
-pub(crate) fn sift_rs_f1_load_reg_snap(by_sub: bool, subid: u32) -> Vec<NonNull<LoadState>> {
+pub(crate) fn load_reg_take_relid(relid: u32) -> Option<*mut LoadState> {
     F1_LOADS.with(|r| {
+        let mut reg = r.borrow_mut();
+        let entry = reg.find(relid)?;
+        reg.remove(relid);
+        Some(entry.0.as_ptr())
+    })
+}
+pub(crate) fn load_reg_relids(by_sub: bool, subid: u32) -> Vec<u32> {
+    let entries = F1_LOADS.with(|r| {
         let reg = r.borrow();
         if by_sub { reg.snapshot_subxact(subid) } else { reg.snapshot_all() }
-    })
+    });
+    // SAFETY: every registered `LoadState` is live while in `F1_LOADS`.
+    entries.into_iter().map(|e| unsafe { e.0.as_ref().relid() }).collect()
 }
 pub(crate) fn sift_rs_f1_load_row_tid(first_vb: u64, unit_idx: u32, row_idx: u32, vb_out: &mut u32, off_out: &mut u16) {
     let (vb, off) = load_row_tid(first_vb, unit_idx, row_idx);

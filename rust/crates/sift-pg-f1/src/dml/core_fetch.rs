@@ -235,8 +235,7 @@ pub(crate) fn slot_locate_rs(
     let Some((g, tok, pos)) = group_locate_rs(rel, st, tid)? else {
         return Ok(false);
     };
-    // SAFETY: `g` is a live `GscanState` in `st`'s fetch cache.
-    slot_store_group_rs(sl, rel, tid, unsafe { &mut *g }, tok, pos)?;
+    slot_store_group_rs(sl, rel, tid, g, tok, pos)?;
     Ok(true)
 }
 /// Copies the data page `blk`; false when it holds the overflow of a row.

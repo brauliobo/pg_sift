@@ -1,10 +1,9 @@
 use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK};
-use crate::dml::c_prims::{box_in_mcxt, mcxt_delete};
+use crate::dml::c_prims::mcxt_delete;
 use crate::dml::common::{active_lock_reload, active_unlock};
 use crate::dml::core::refresh;
 use crate::dml::core_gscan::{
-    sift_rs_f1_load_reg_del, sift_rs_f1_load_reg_find, sift_rs_f1_load_reg_put, sift_rs_f1_load_reg_snap,
-    sift_rs_f1_load_row_tid,
+    load_reg_put, load_reg_relids, load_reg_take_relid, sift_rs_f1_load_row_tid, with_load_state,
 };
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
@@ -29,7 +28,7 @@ use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc};
@@ -65,6 +64,10 @@ pub(crate) struct LoadState {
     rl: Option<LoadRingLeader>,
 }
 impl LoadState {
+    #[inline]
+    pub(crate) const fn relid(&self) -> u32 {
+        self.relid
+    }
     #[inline]
     fn unit_bytes(&self) -> usize {
         #[cfg(feature = "testing")]
@@ -110,11 +113,12 @@ impl LoadState {
 pub(crate) fn load_refused_c_rs(ld: &LoadState) -> bool {
     ld.refused
 }
-unsafe fn drop_load_rs(ld: NonNull<LoadState>) -> Result<(), SiftError> {
-    // SAFETY: `ld` is live until its owning context `cxt` is deleted below.
-    let (relid, cxt) = unsafe { (ld.as_ref().relid, ld.as_ref().cxt) };
-    sift_rs_f1_load_reg_del(relid);
-    unsafe { mcxt_delete(cxt) }
+fn drop_load_relid_rs(relid: u32) -> Result<(), SiftError> {
+    let Some(ld) = load_reg_take_relid(relid) else {
+        return Ok(());
+    };
+    // SAFETY: `ld` was just removed from `F1_LOADS` and deleting its owning context frees it once.
+    unsafe { mcxt_delete((*ld).cxt) }
 }
 fn load_groups_rs(rel: &HostRel, st: &F1TblRel) -> c_int {
     let info = tbl_q(Q_F1_LOAD_FIELDS, rel.as_ptr().cast(), ptr::null(), 3);
@@ -424,21 +428,21 @@ fn flush_load_rs(ld: &mut LoadState, rel: &HostRel, parallel: bool) -> Result<()
     };
     finish_pub_batch(rel, st, pub_out)
 }
-pub(crate) unsafe fn load_publish_c_rs(ld: NonNull<LoadState>) -> Result<(), SiftError> {
-    // SAFETY: caller passes a live `LoadState` from the backend load registry.
-    if !load_refused_c_rs(unsafe { ld.as_ref() }) {
-        unsafe { flush_and_drop_rs(ld)? };
+pub(crate) fn load_publish_relid_rs(relid: u32) -> Result<(), SiftError> {
+    if with_load_state(relid, |ld| !load_refused_c_rs(ld)) == Some(true) {
+        flush_and_drop_relid_rs(relid)?;
     }
     Ok(())
 }
-unsafe fn flush_and_drop_rs(mut ld: NonNull<LoadState>) -> Result<(), SiftError> {
-    // SAFETY: `ld` is a live `LoadState` from the per-backend load registry.
-    let relid = unsafe { ld.as_ref().relid };
+fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
+    let Some(ld) = load_reg_take_relid(relid) else {
+        return Ok(());
+    };
     let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
     let res = if !rel.is_null() {
-        // SAFETY: `rel` is open and `ld` is live until `drop_load_rs`.
+        // SAFETY: `rel` is open and `ld` was uniquely removed from `F1_LOADS` above.
         let r = unsafe {
-            let ld_ref = ld.as_mut();
+            let ld_ref = &mut *ld;
             if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, &*rel, false) } else { Ok(()) }
         };
         let _ = crate::table::f2::pg::close_table(rel, 0);
@@ -446,8 +450,8 @@ unsafe fn flush_and_drop_rs(mut ld: NonNull<LoadState>) -> Result<(), SiftError>
     } else {
         Ok(())
     };
-    // SAFETY: `ld` is being removed from the registry and its context freed.
-    let _ = unsafe { drop_load_rs(ld) };
+    // SAFETY: `ld` is no longer registered and deleting its owning context frees it once.
+    let _ = unsafe { mcxt_delete((*ld).cxt) };
     res
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
@@ -460,15 +464,15 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut
         unsafe {
             tbl_pg_void(ptr::null_mut(), || {
                 loop {
-                    let snap = sift_rs_f1_load_reg_snap(false, 0);
-                    if snap.is_empty() {
+                    let relids = load_reg_relids(false, 0);
+                    if relids.is_empty() {
                         break;
                     }
-                    for ld in snap {
+                    for relid in relids {
                         if ev == 5 || ev == 6 {
-                            flush_and_drop_rs(ld)?;
+                            flush_and_drop_relid_rs(relid)?;
                         } else {
-                            drop_load_rs(ld)?;
+                            drop_load_relid_rs(relid)?;
                         }
                     }
                 }
@@ -486,15 +490,15 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
         unsafe {
             tbl_pg_void(ptr::null_mut(), || {
                 loop {
-                    let snap = sift_rs_f1_load_reg_snap(true, my);
-                    if snap.is_empty() {
+                    let relids = load_reg_relids(true, my);
+                    if relids.is_empty() {
                         break;
                     }
-                    for ld in snap {
+                    for relid in relids {
                         if ev == 3 {
-                            flush_and_drop_rs(ld)?;
+                            flush_and_drop_relid_rs(relid)?;
                         } else {
-                            drop_load_rs(ld)?;
+                            drop_load_relid_rs(relid)?;
                         }
                     }
                 }
@@ -506,9 +510,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
 pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Result<bool, SiftError> {
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
-    if let Some(existing) = sift_rs_f1_load_reg_find(relid) {
-        // SAFETY: `existing` is a live `LoadState` in the backend registry.
-        return Ok(!load_refused_c_rs(unsafe { existing.as_ref() }));
+    if let Some(wanted) = with_load_state(relid, |ld| !load_refused_c_rs(ld)) {
+        return Ok(wanted);
     }
     let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
     let in_rec = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 5) != 0;
@@ -569,9 +572,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
         rl: None,
     };
     // SAFETY: `cxt` was just allocated above.
-    let ld = box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, state)?;
-    let ld_nn = NonNull::new(ld).ok_or_else(|| SiftError::invariant("box_in_mcxt returned null"))?;
-    sift_rs_f1_load_reg_put(relid, ld_nn, subid);
+    load_reg_put(relid, unsafe { cxt.cast::<HostMemCtx>().as_ref() }, state, subid)?;
     Ok(!refused)
 }
 pub(crate) fn load_row_rs(
@@ -584,93 +585,93 @@ pub(crate) fn load_row_rs(
 ) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
-    let mut ld_nn =
-        sift_rs_f1_load_reg_find(relid).ok_or_else(|| SiftError::invariant("missing load state for relation"))?;
-    // SAFETY: `load_wanted_rs` registered a live `LoadState` for `relid`.
-    let ld = unsafe { ld_nn.as_mut() };
-    let lg = load_groups_rs(rel, st);
-    let datasize = crate::table::f2::pg::data_size(
-        ld.desc.cast(),
-        vals_usize.as_ptr().cast_mut().cast(),
-        isnull_sl.as_ptr().cast_mut().cast(),
-    )?;
-    // SAFETY: on 64-bit PostgreSQL targets, `usize` and `u64` have identical size and alignment.
-    let vals_p: *const u64 = vals_usize.as_ptr().cast();
-    let vals_u64 = unsafe { opt_slice(vals_p, vals_usize.len()) };
-    let mut pub_batch: Option<(Vec<CSiftSegEntry>, bool)> = None;
-    if ld.stream {
-        if ld.open && (ld.n >= LOAD_SB_ROWS || ld.bytes >= ld.unit_bytes()) {
-            ld.end_stream_unit()?;
-            if ld.out.as_ref().is_some_and(Sealer::is_full) {
-                ld.end_stream_segment()?;
+    with_load_state(relid, |ld| {
+        let lg = load_groups_rs(rel, st);
+        let datasize = crate::table::f2::pg::data_size(
+            ld.desc.cast(),
+            vals_usize.as_ptr().cast_mut().cast(),
+            isnull_sl.as_ptr().cast_mut().cast(),
+        )?;
+        // SAFETY: on 64-bit PostgreSQL targets, `usize` and `u64` have identical size and alignment.
+        let vals_p: *const u64 = vals_usize.as_ptr().cast();
+        let vals_u64 = unsafe { opt_slice(vals_p, vals_usize.len()) };
+        let mut pub_batch: Option<(Vec<CSiftSegEntry>, bool)> = None;
+        if ld.stream {
+            if ld.open && (ld.n >= LOAD_SB_ROWS || ld.bytes >= ld.unit_bytes()) {
+                ld.end_stream_unit()?;
+                if ld.out.as_ref().is_some_and(Sealer::is_full) {
+                    ld.end_stream_segment()?;
+                }
             }
-        }
-        if !ld.open {
-            load_reserve_run_rs(ld, rel, st, lg)?;
-            if ld.out.as_ref().is_some_and(Sealer::is_open) && ld.run.first != ld.seg_next {
-                ld.end_stream_segment()?;
-            }
-        }
-        let vb =
-            ld.run.first + (ld.run.units as u64) * u64::from(SIFT_TBL_VBLOCKS_SB) + ld.n / u64::from(SIFT_TBL_MAX_OFF);
-        let tid = CItemPointerData::new(vb as u32, (ld.n % u64::from(SIFT_TBL_MAX_OFF) + 1) as u16);
-        let version = if ld.run.vers { Some((crate::table::f2::pg::current_xid()? as u32, cid)) } else { None };
-        let out = ld.out.as_mut().ok_or_else(|| SiftError::invariant("segment writer not initialized"))?;
-        out.reopened(rel);
-        // SAFETY: caller gives valid datums for one row of `rel`.
-        let row = unsafe { RowDatums::new(vals_usize, isnull_sl) };
-        if ld.n == 0 {
-            out.begin_superblock((vb / u64::from(SIFT_SB_PAGES)) as u32)?;
-        }
-        out.add(tid, RowSource::Values(row), version)?;
-    } else {
-        loop {
             if !ld.open {
                 load_reserve_run_rs(ld, rel, st, lg)?;
-            } else if ld.n >= LOAD_SB_ROWS || ld.bytes >= ld.unit_bytes() {
-                ld.end_unit();
-                if ld.run.units == ld.maxunits {
-                    pub_batch = load_end_run_rs(ld, rel, st, true, true, lg)?;
+                if ld.out.as_ref().is_some_and(Sealer::is_open) && ld.run.first != ld.seg_next {
+                    ld.end_stream_segment()?;
+                }
+            }
+            let vb = ld.run.first
+                + (ld.run.units as u64) * u64::from(SIFT_TBL_VBLOCKS_SB)
+                + ld.n / u64::from(SIFT_TBL_MAX_OFF);
+            let tid = CItemPointerData::new(vb as u32, (ld.n % u64::from(SIFT_TBL_MAX_OFF) + 1) as u16);
+            let version = if ld.run.vers { Some((crate::table::f2::pg::current_xid()? as u32, cid)) } else { None };
+            let out = ld.out.as_mut().ok_or_else(|| SiftError::invariant("segment writer not initialized"))?;
+            out.reopened(rel);
+            // SAFETY: caller gives valid datums for one row of `rel`.
+            let row = unsafe { RowDatums::new(vals_usize, isnull_sl) };
+            if ld.n == 0 {
+                out.begin_superblock((vb / u64::from(SIFT_SB_PAGES)) as u32)?;
+            }
+            out.add(tid, RowSource::Values(row), version)?;
+        } else {
+            loop {
+                if !ld.open {
                     load_reserve_run_rs(ld, rel, st, lg)?;
-                }
-            }
-            if load_put_row_rs(ld, vals_u64, isnull_sl, cid, datasize)? {
-                break;
-            }
-            if ld.n == 0 && ld.run.units == 0 {
-                ld.noring = true;
-                pub_batch = Some(load_ring_stop_rs(ld, rel, st)?);
-            } else {
-                if ld.n > 0 {
+                } else if ld.n >= LOAD_SB_ROWS || ld.bytes >= ld.unit_bytes() {
                     ld.end_unit();
+                    if ld.run.units == ld.maxunits {
+                        pub_batch = load_end_run_rs(ld, rel, st, true, true, lg)?;
+                        load_reserve_run_rs(ld, rel, st, lg)?;
+                    }
                 }
-                pub_batch = load_end_run_rs(ld, rel, st, true, true, lg)?;
+                if load_put_row_rs(ld, vals_u64, isnull_sl, cid, datasize)? {
+                    break;
+                }
+                if ld.n == 0 && ld.run.units == 0 {
+                    ld.noring = true;
+                    pub_batch = Some(load_ring_stop_rs(ld, rel, st)?);
+                } else {
+                    if ld.n > 0 {
+                        ld.end_unit();
+                    }
+                    pub_batch = load_end_run_rs(ld, rel, st, true, true, lg)?;
+                }
             }
         }
-    }
-    let (first_vb, unit_idx, row_idx) = (ld.run.first, ld.run.units as u32, ld.n);
-    ld.n += 1;
-    let hoff = MIN_TUP_BITS_OFF + if isnull_sl.iter().any(|&n| n) { (ld.natts + 7) / 8 } else { 0 };
-    ld.bytes += maxalign(hoff) + datasize;
-    finish_pub_batch(rel, st, pub_batch)?;
-    let (mut vb, mut off) = (0u32, 0u16);
-    sift_rs_f1_load_row_tid(first_vb, unit_idx, row_idx as u32, &mut vb, &mut off);
-    *tid_out = CItemPointerData::new(vb, off);
-    Ok(())
+        let (first_vb, unit_idx, row_idx) = (ld.run.first, ld.run.units as u32, ld.n);
+        ld.n += 1;
+        let hoff = MIN_TUP_BITS_OFF + if isnull_sl.iter().any(|&n| n) { (ld.natts + 7) / 8 } else { 0 };
+        ld.bytes += maxalign(hoff) + datasize;
+        finish_pub_batch(rel, st, pub_batch)?;
+        let (mut vb, mut off) = (0u32, 0u16);
+        sift_rs_f1_load_row_tid(first_vb, unit_idx, row_idx as u32, &mut vb, &mut off);
+        *tid_out = CItemPointerData::new(vb, off);
+        Ok(())
+    })
+    .ok_or_else(|| SiftError::invariant("missing load state for relation"))?
 }
 pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
-    let Some(mut ld) = sift_rs_f1_load_reg_find(relid) else {
+    let Some(ld) = load_reg_take_relid(relid) else {
         return Ok(());
     };
     let active_snap = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 6) != 0;
-    // SAFETY: `ld` is live until `drop_load_rs` and `rel` is open.
+    // SAFETY: `ld` was uniquely removed from `F1_LOADS` above and `rel` is open.
     let res = unsafe {
-        let ld_ref = ld.as_mut();
+        let ld_ref = &mut *ld;
         if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, rel, active_snap) } else { Ok(()) }
     };
-    // SAFETY: `ld` is being removed from the registry and its context freed.
-    let _ = unsafe { drop_load_rs(ld) };
+    // SAFETY: `ld` is no longer registered and deleting its owning context frees it once.
+    let _ = unsafe { mcxt_delete((*ld).cxt) };
     res
 }
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {

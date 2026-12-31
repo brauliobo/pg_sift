@@ -86,7 +86,16 @@ pub(crate) fn slot_is_lazy_rs(sl: Option<&HostSlot>) -> bool {
     // SAFETY: `sl` is a live `TupleTableSlot`.
     unsafe { (*ptr::from_ref(sl).cast::<TupleTableSlot>()).tts_ops.cast::<c_void>() == sift_tbl_slot_ops() }
 }
-fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: NonNull<c_void>) -> Result<(), SiftError> {
+/// A palloc'd buffer owned by a `SiftTblSlot` and released with `pfree` on slot clear.
+struct PallocOwned(NonNull<c_void>);
+impl PallocOwned {
+    /// # Safety
+    /// `p` must be a uniquely owned palloc'd allocation valid to free with `pfree`.
+    unsafe fn from_raw(p: *mut c_void) -> Option<Self> {
+        NonNull::new(p).map(Self)
+    }
+}
+fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: PallocOwned) -> Result<(), SiftError> {
     if ss.nowned == ss.capowned {
         let new_cap = (ss.capowned * 2).max(8);
         let new_arr = pg_alloc_in(
@@ -108,7 +117,7 @@ fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: NonNull
     }
     // SAFETY: `ss.nowned < ss.capowned` so `ss.owned` has room at `ss.nowned`.
     let arr = unsafe { opt_slice_mut(ss.owned, ss.capowned as usize) };
-    arr[ss.nowned as usize] = p.as_ptr();
+    arr[ss.nowned as usize] = p.0.as_ptr();
     ss.nowned += 1;
     Ok(())
 }
@@ -167,7 +176,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
             // SAFETY: `ss.rel` is an open relation.
             let rel_ref = unsafe { &*ss.rel };
             let st = tbl_rel(rel_ref)?;
-            let Some((ng, ntok, npos)) = group_locate_rs(rel_ref, st, tid)? else {
+            let Some((ng_ref, ntok, npos)) = group_locate_rs(rel_ref, st, tid)? else {
                 // SAFETY: `ss.rel` is open.
                 let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, ss.rel.cast(), ptr::null(), 0)) };
                 return Err(raise_pg_err(
@@ -177,10 +186,8 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                     Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
                 ));
             };
-            // SAFETY: `ng` is a live `GscanState` returned by `group_locate_rs`.
-            let ng_ref = unsafe { &mut *ng };
             gscan_ref_rs(ng_ref);
-            let old_g = core::mem::replace(&mut ss.g, ng);
+            let old_g = core::mem::replace(&mut ss.g, ptr::from_mut(ng_ref));
             if !old_g.is_null() {
                 // SAFETY: `old_g` was referenced when stored in `ss.g`.
                 unsafe { gscan_unref_rs(old_g) };
@@ -208,8 +215,10 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                     .byval
                     != 0;
                 if !byval {
-                    if let Some(p) = NonNull::new(core::ptr::with_exposed_provenance_mut(vals_sl[k as usize] as usize))
-                    {
+                    // SAFETY: `gscan_fill_rs` palloc'd this pass-by-ref datum inside `slot.tts_mcxt`.
+                    if let Some(p) = unsafe {
+                        PallocOwned::from_raw(core::ptr::with_exposed_provenance_mut(vals_sl[k as usize] as usize))
+                    } {
                         slot_own_tail(mcxt, ss, p)?;
                     }
                 }
@@ -379,10 +388,11 @@ pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Res
     drop(_old_mcxt);
     let copy = copy_res?;
     crate::table::f2::tuple::deform_heap(copy.cast(), desc.cast(), vals.cast(), isnull.cast())?;
-    if let Some(copy_nn) = NonNull::new(copy.cast()) {
+    // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
+    if let Some(copy_owned) = unsafe { PallocOwned::from_raw(copy.cast()) } {
         let (slot, ss) = slot_parts(sl);
         // SAFETY: `slot.tts_mcxt` is null or the owning memory context of `slot`.
-        slot_own_tail(unsafe { slot.tts_mcxt.cast::<HostMemCtx>().as_ref() }, ss, copy_nn)?;
+        slot_own_tail(unsafe { slot.tts_mcxt.cast::<HostMemCtx>().as_ref() }, ss, copy_owned)?;
     }
     crate::table::f2::pg::store_virtual(ptr::from_mut(sl).cast())?;
     let slot = pg_slot(sl);

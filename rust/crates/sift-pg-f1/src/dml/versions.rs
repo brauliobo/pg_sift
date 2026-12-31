@@ -2,7 +2,7 @@
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::c_prims::small_mcxt;
 use crate::dml::core_orch::F1TblRel;
-use crate::dml::gcache::with_gcache;
+use crate::dml::gcache::{gcache_insert_ver_group, gcache_retain_ver_groups, gcache_ver_group};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::dml::mvcc::unit_inserts;
 use crate::dml::seg_layout::seg_is_unfrozen;
@@ -52,17 +52,14 @@ impl SegmentVersions {
         let (segs, current) = (segs_of(dir), st.dir_segs_copy());
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
-            let units = match with_gcache(st, |gc| gc.ver_group(entry.generation).cloned()) {
+            let units = match gcache_ver_group(st, entry.generation) {
                 Some(units) => units,
-                None => {
-                    let group = read_group(rel, entry)?;
-                    with_gcache(st, |gc| gc.insert_ver_group(group))
-                }
+                None => gcache_insert_ver_group(st, read_group(rel, entry)?),
             };
             groups.push(VersionGroup { entry: *entry, units });
         }
         let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
-        with_gcache(st, |gc| gc.retain_ver_groups(&live));
+        gcache_retain_ver_groups(st, &live);
         let versions = Self {
             rel: rel.as_ptr(),
             cxt: cxt.as_ptr(),

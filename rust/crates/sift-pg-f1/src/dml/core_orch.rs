@@ -1,7 +1,7 @@
 //! The states of the open tables of Format 1 in this backend.
 use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use crate::abi::src::SiftDirSnapshotC;
-use crate::dml::c_prims::{dir_off, mcxt_delete, mcxt_reg_cb, rd_at, rel_off};
+use crate::dml::c_prims::{dir_off, mcxt_reg_cb, rd_at, rel_off};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::leaf::{
@@ -9,13 +9,10 @@ use crate::dml::leaf::{
     SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::table::{
-    sift_rs_f1_relcache_evict, sift_rs_f1_relcache_exit_begin, sift_rs_f1_relcache_install, sift_rs_f1_relcache_lookup,
-    sift_rs_f1_relcache_oldest, sift_rs_f1_relcache_pop_delete, sift_rs_f1_relcache_pop_keep,
-    sift_rs_f1_relcache_xact_begin,
+    relcache_drain_deleted, relcache_drain_kept, relcache_evict, relcache_exit_begin, relcache_install,
+    relcache_lookup, relcache_oldest, relcache_xact_begin,
 };
-use crate::host::{
-    sift_cache_delete_context, sift_cache_register, sift_cache_tick, sift_shm_register_before_exit, sift_xact_callback,
-};
+use crate::host::{sift_cache_register, sift_cache_tick, sift_shm_register_before_exit, sift_xact_callback};
 use crate::store::entry::sift_dir_reload;
 use crate::store::host::rel_name_string;
 use crate::store::types::CSiftSegEntry;
@@ -30,7 +27,7 @@ use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_xact_end};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, HostTableState};
@@ -256,39 +253,25 @@ unsafe extern "C" {
     static sift_f1_tbl_cache_kind: c_void;
 }
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
-fn drain_f1_delete_queue() {
-    while let Some(p) = sift_rs_f1_relcache_pop_delete() {
-        // SAFETY: `p` is an expired `F1TblRel` context popped from the delete queue.
-        drop(unsafe { mcxt_delete(p.as_ptr()) });
-    }
-}
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
         return;
     }
-    sift_rs_f1_relcache_xact_begin();
-    drain_f1_delete_queue();
-    while let Some(st) = sift_rs_f1_relcache_pop_keep() {
-        // SAFETY: the cache gives out live states only.
-        drop(end_transaction(unsafe { F1TblRel::from_host(st.as_ptr()) }));
-    }
+    relcache_xact_begin();
+    relcache_drain_deleted();
+    relcache_drain_kept(|st| drop(end_transaction(st)));
 }
 pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
-    sift_rs_f1_relcache_exit_begin();
-    drain_f1_delete_queue();
+    relcache_exit_begin();
+    relcache_drain_deleted();
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
-    sift_rs_f1_relcache_oldest()
+    relcache_oldest()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
-    let Some(cxt) = sift_rs_f1_relcache_evict() else {
-        return false;
-    };
-    // SAFETY: `cxt` is an evictable relcache context not used in this transaction.
-    unsafe { sift_cache_delete_context(cxt.as_ptr()) };
-    true
+    relcache_evict()
 }
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
     fetch_trim_rs(st)?;
@@ -307,16 +290,17 @@ fn register_callbacks() {
         sift_cache_register((&raw const sift_f1_tbl_cache_kind).cast());
     }
 }
-fn new_state(relid: u32, relnumber: u32) -> Result<(NonNull<HostTableState>, NonNull<HostMemCtx>), SiftError> {
+fn new_state(relid: u32, relnumber: u32) -> Result<(&'static F1TblRel, &'static HostMemCtx), SiftError> {
     let cxt = host::cache_context()?;
-    let cxt_nn = NonNull::new(cxt).ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
+    // SAFETY: `cxt` is a newly allocated cache memory context owned by the backend relcache.
+    let cxt_ref = unsafe { cxt.as_ref() }.ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
     let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
-    let st_nn = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("pg_alloc_in returned null"))?;
     // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
-    unsafe { mcxt_reg_cb(cxt_nn.as_ref(), sift_rs_f1_gcache_drop, raw.cast())? };
+    unsafe { mcxt_reg_cb(cxt_ref, sift_rs_f1_gcache_drop, raw.cast())? };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     // SAFETY: `raw` is zeroed, aligned, and at least `size_of::<F1TblRel>()` bytes in `cxt`.
-    let st = unsafe { &*raw.cast::<F1TblRel>() };
+    let st =
+        unsafe { raw.cast::<F1TblRel>().as_ref() }.ok_or_else(|| SiftError::invariant("pg_alloc_in returned null"))?;
     st.relid.set(relid);
     st.relnumber.set(relnumber);
     st.cxt.set(cxt);
@@ -326,14 +310,9 @@ fn new_state(relid: u32, relnumber: u32) -> Result<(NonNull<HostTableState>, Non
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).spill = true };
     st.opts.set(f1_opts_load_rs(relid, cxt.cast())?);
-    Ok((st_nn, cxt_nn))
+    Ok((st, cxt_ref))
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
-    let st = tbl_rel_impl(rel)?;
-    // SAFETY: `tbl_rel_impl` returns a live relcache `F1TblRel` kept alive for the current transaction.
-    Ok(unsafe { F1TblRel::from_host(st.as_ptr()) })
-}
-pub(super) fn tbl_rel_impl(rel: &HostRel) -> Result<NonNull<HostTableState>, SiftError> {
     let rel_ptr = rel.as_ptr();
     let table = table_cache(rel_ptr)?;
     if table.is_f1 == 0 {
@@ -351,14 +330,14 @@ pub(super) fn tbl_rel_impl(rel: &HostRel) -> Result<NonNull<HostTableState>, Sif
     register_callbacks();
     let tick = sift_cache_tick();
     let (relid, relnumber) = (table.id as u32, table.number as u32);
-    if let Some(st) = sift_rs_f1_relcache_lookup(relid, relnumber, table.cached != 0, tick) {
+    if let Some(st) = relcache_lookup(relid, relnumber, table.cached != 0, tick) {
         return Ok(st);
     }
     let (st, cxt) = new_state(relid, relnumber)?;
-    sift_rs_f1_relcache_install(relid, relnumber, tick, st, cxt);
+    relcache_install(relid, relnumber, tick, st, cxt);
     Ok(st)
 }
 pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
     // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel, || tbl_rel_impl(&*rel).map(|st| st.as_ptr().cast())) }
+    unsafe { tbl_pg_val(rel, || tbl_rel(&*rel).map(|st| st.as_host().cast())) }
 }
