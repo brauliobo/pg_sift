@@ -195,7 +195,9 @@ pub unsafe fn sift_agg_two_shared_savings(ap: *mut sift_abi::PgList) -> f64 {
     planner_entry(|| Ok(crate::plan::pb::cost_scan::two_shared_savings_rs(ap.cast())))
 }
 pub unsafe fn sift_agg_two_dim_cost(ap: *mut sift_abi::PgList) -> f64 {
-    planner_entry(|| crate::plan::pb::cost_scan::two_dim_cost_rs(ap.cast()))
+    planner_entry(|| {
+        crate::plan::pb::cost_scan::two_dim_cost_rs(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ap.cast()) })
+    })
 }
 pub unsafe fn sift_agg_var_clustered(r: *mut sift_abi::HostPlannerInfo, v: *mut sift_abi::PgNode, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::export_var_clustered(r.cast(), v, ld))

@@ -1,8 +1,8 @@
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 use crate::plan::cost::model::{
-    SiftCardEst, SiftCardQuery, SiftCardStatsView, SiftCostInputs, SiftRsAggChooseWorkersArgs,
-    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, sift_rs_agg_choose_workers, sift_rs_agg_cold_share,
-    sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
+    SiftCardEst, SiftCardPred, SiftCardStatsView, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
+    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, SiftSampleGranule, sift_rs_agg_choose_workers,
+    sift_rs_agg_cold_share, sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
 };
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{
@@ -11,16 +11,19 @@ use crate::plan::ir::shape_refuse::{
 };
 use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
+use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag, pg_lappend,
     pg_list_make3, pg_pstrdup, pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::scope_options::{
     SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
     sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
@@ -29,6 +32,52 @@ const SCP_SCOPE_IN: c_int = 8;
 use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL};
+pub(crate) type CardStatsView<'a> = PgRef<'a, SiftCardStatsView>;
+pub(crate) type AggSpecRef<'a> = PgRef<'a, CSiftAggSpec>;
+pub(crate) trait CardStatsExt<'a>: Sized {
+    fn get(self) -> &'a SiftCardStatsView;
+    fn col(self, leaf: i32) -> Option<&'a SiftColCardStats>;
+    fn sample(self) -> &'a [SiftSampleGranule];
+    fn leaf_stats(self, leaf: i32) -> Result<Option<&'a SiftColCardStats>, SiftError>;
+}
+impl<'a> CardStatsExt<'a> for CardStatsView<'a> {
+    #[inline]
+    fn get(self) -> &'a SiftCardStatsView {
+        // SAFETY: `CardStatsView` is constructed from a valid `SiftCardStatsView` for `'a`.
+        unsafe { &*self.as_ptr() }
+    }
+    #[inline]
+    fn col(self, leaf: i32) -> Option<&'a SiftColCardStats> {
+        let sv = self.get();
+        (leaf >= 0 && (leaf as u32) < sv.ncols && !sv.cols.is_null()).then(|| unsafe { &*sv.cols.add(leaf as usize) })
+    }
+    #[inline]
+    fn sample(self) -> &'a [SiftSampleGranule] {
+        let sv = self.get();
+        unsafe { crate::guard::opt_slice(sv.sample, sv.n_sample as usize) }
+    }
+    #[inline]
+    fn leaf_stats(self, leaf: i32) -> Result<Option<&'a SiftColCardStats>, SiftError> {
+        let col = crate::plan::host::inlines::sift_card_col(self.as_ptr().cast(), leaf as u64)?;
+        Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
+    }
+}
+pub(crate) trait AggSpecExt<'a> {
+    fn get(self) -> &'a CSiftAggSpec;
+    fn ext(self) -> Option<&'a CSiftAggExt>;
+}
+impl<'a> AggSpecExt<'a> for AggSpecRef<'a> {
+    #[inline]
+    fn get(self) -> &'a CSiftAggSpec {
+        // SAFETY: `AggSpecRef` is constructed from a valid `CSiftAggSpec` for `'a`.
+        unsafe { &*self.as_ptr() }
+    }
+    #[inline]
+    fn ext(self) -> Option<&'a CSiftAggExt> {
+        // SAFETY: `AggSpecRef` guarantees `ext` is null or readable for `'a`.
+        unsafe { self.get().ext.as_ref() }
+    }
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFilterReg {
@@ -108,53 +157,67 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
         })
     }
 }
-fn card_ensure_query_cols(s: *const SiftCardStatsView, q: *const SiftCardQuery) -> Result<(), SiftError> {
-    unsafe {
-        let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
-            return Ok(());
-        };
-        if sv.ensure_col.is_none() {
-            return Ok(());
-        }
-        let call_ensure = |col: u32| -> Result<(), SiftError> {
-            backend::run::path_properties::card_ensure_col(s as *mut sift_abi::PgNode, col as u64)
-        };
-        let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
-        if !qv.preds.is_null() {
-            let preds = crate::guard::opt_slice(qv.preds, npreds);
-            for pred in preds {
-                if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < sv.ncols {
-                    call_ensure(pred.col as u32)?;
-                }
-            }
-        }
-        if !qv.payload_cols.is_null() && qv.npayload > 0 {
-            let pcols = crate::guard::opt_slice(qv.payload_cols, qv.npayload as usize);
-            for &col_u16 in pcols {
-                let col = col_u16 as u32;
-                if col < sv.ncols {
-                    call_ensure(col)?;
-                }
-            }
-        }
-        if qv.lead_col >= 0 && (qv.lead_col as u32) < sv.ncols {
-            call_ensure(qv.lead_col as u32)?;
-        }
-        Ok(())
-    }
-}
-pub fn card_estimate_rs(
-    s: *const SiftCardStatsView,
-    q: *const SiftCardQuery,
-    out: *mut SiftCardEst,
+pub(crate) fn card_ensure_query_cols(
+    sv: CardStatsView<'_>,
+    preds: &[SiftCardPred],
+    payload_cols: &[u16],
+    lead_col: i32,
 ) -> Result<(), SiftError> {
-    card_ensure_query_cols(s, q)?;
-    unsafe { sift_rs_card_estimate(s, q, out) };
+    let raw = sv.get();
+    if raw.ensure_col.is_none() {
+        return Ok(());
+    }
+    let ncols = raw.ncols;
+    let call_ensure =
+        |col: u32| backend::run::path_properties::card_ensure_col(sv.as_ptr() as *mut sift_abi::PgNode, col as u64);
+    for pred in &preds[..preds.len().min(CARD_MAX_PREDS)] {
+        if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < ncols {
+            call_ensure(pred.col as u32)?;
+        }
+    }
+    for &col_u16 in payload_cols {
+        let col = u32::from(col_u16);
+        if col < ncols {
+            call_ensure(col)?;
+        }
+    }
+    if lead_col >= 0 && (lead_col as u32) < ncols {
+        call_ensure(lead_col as u32)?;
+    }
     Ok(())
 }
-pub fn card_sample_kept_rs(s: *const SiftCardStatsView, q: &SiftCardQuery, kept: *mut bool) -> Result<(), SiftError> {
-    card_ensure_query_cols(s, q)?;
-    unsafe { sift_rs_card_sample_kept(s, q, kept) };
+pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf) -> Result<SiftCardEst, SiftError> {
+    card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
+    let q = cq.as_query();
+    let mut out = SiftCardEst {
+        total_live_rows: 0.0,
+        est_rows: 0.0,
+        selectivity: 0.0,
+        g_eff: 0.0,
+        g_total: 0.0,
+        b_pred_comp: 0.0,
+        b_pay_dec: 0.0,
+        key_correlation: 0.0,
+        confidence: 0.0,
+        exact_zero: false,
+        used_scope_l2: false,
+        decided: [0.0; CARD_MAX_PREDS],
+        shared: [false; CARD_MAX_PREDS],
+        has_uncovered_quals: false,
+    };
+    // SAFETY: `sv` is valid, `q` points into `cq`, and `out` is a valid mutable stack value.
+    unsafe { sift_rs_card_estimate(sv.as_ptr(), &raw const q, &raw mut out) };
+    Ok(out)
+}
+pub(super) fn card_sample_kept_buf(
+    sv: CardStatsView<'_>,
+    cq: &mut CardQueryBuf,
+    kept: &mut [bool],
+) -> Result<(), SiftError> {
+    card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
+    let q = cq.as_query();
+    // SAFETY: `sv` is valid, `q` points into `cq`, and `kept` has `sv.n_sample()` entries.
+    unsafe { sift_rs_card_sample_kept(sv.as_ptr(), &q, kept.as_mut_ptr()) };
     Ok(())
 }
 pub(super) fn freg_create_rs(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -391,66 +454,62 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut si
     }
     Ok(keys.cast())
 }
-pub fn scope_parse_rs(text: *const c_char, err_out: *mut *const c_char) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let mut parsed = ptr::null_mut();
-        let st = sift_rs_scope_parse(text, &raw mut parsed, &mut eb);
-        if st != sift_abi::SiftStatus::Ok || parsed.is_null() {
-            let msg = if eb.msg[0] != 0 {
-                let len = (eb.msg_len as usize).min(eb.msg.len());
-                core::str::from_utf8(&eb.msg[..len]).unwrap_or("invalid scope option")
-            } else {
-                "invalid scope option"
-            };
-            if !parsed.is_null() {
-                sift_rs_scope_parsed_drop(parsed.cast());
-            }
-            let dup = pg_pstrdup(msg)?;
-            sift_pg_base::guard::write_opt(err_out, dup);
-            return Ok(ptr::null_mut());
-        }
-        let res = materialize_scope_parsed(parsed);
-        sift_rs_scope_parsed_drop(parsed.cast());
-        res
+struct ScopeParsed(NonNull<SiftRsScopeParsed>);
+impl Drop for ScopeParsed {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was returned by `sift_rs_scope_parse` and is dropped once.
+        unsafe { sift_rs_scope_parsed_drop(self.0.as_ptr().cast()) };
     }
 }
-fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        let all = backend::run::path_properties::new_specs()?;
-        let n = (sift_rs_scope_parsed_len(parsed) as usize).min(SIFT_SCOPE_MAX);
-        for i in 0..n {
-            let mut view = SiftRsScopeSpecView {
-                key_name: ptr::null(),
-                fk: ptr::null(),
-                rel: Default::default(),
-                has_joined: false,
-                joined: Default::default(),
-                has_via: false,
-                via: Default::default(),
-                ncols: 0,
-                max_multiplicity: 0.0,
-                raw_text: ptr::null(),
-            };
-            if !sift_rs_scope_parsed_get(parsed, i as i32, &raw mut view) {
-                break;
-            }
-            let mut cols_list: *mut sift_abi::PgNode = ptr::null_mut();
-            for c in 0..view.ncols {
-                let col = sift_rs_scope_parsed_col(parsed, i as i32, c);
-                if !col.is_null() {
-                    let dup = pg_pstrdup_c(col)?;
-                    cols_list = pg_lappend(cols_list, dup.cast())?;
-                }
-            }
-            backend::run::path_properties::materialize_scope(
-                all,
-                (&raw const view) as *mut sift_abi::PgNode,
-                cols_list,
-            )?;
+pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *const c_char>, SiftError> {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let mut parsed = ptr::null_mut();
+    // SAFETY: `text` is a valid C string; `parsed` and `eb` are valid out-parameters.
+    let st = unsafe { sift_rs_scope_parse(text.as_ptr(), &raw mut parsed, &mut eb) };
+    let owned = NonNull::new(parsed).map(ScopeParsed);
+    let (sift_abi::SiftStatus::Ok, Some(owned)) = (st, owned) else {
+        let msg = if eb.msg[0] != 0 {
+            let len = (eb.msg_len as usize).min(eb.msg.len());
+            core::str::from_utf8(&eb.msg[..len]).unwrap_or("invalid scope option")
+        } else {
+            "invalid scope option"
+        };
+        return Ok(Err(pg_pstrdup(msg)?));
+    };
+    Ok(Ok(materialize_scope_parsed(&owned)?))
+}
+fn materialize_scope_parsed(parsed: &ScopeParsed) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let raw = parsed.0.as_ptr();
+    let all = backend::run::path_properties::new_specs()?;
+    // SAFETY: `parsed` owns a live `SiftRsScopeParsed` handle.
+    let n = (unsafe { sift_rs_scope_parsed_len(raw) } as usize).min(SIFT_SCOPE_MAX);
+    for i in 0..n {
+        let mut view = SiftRsScopeSpecView {
+            key_name: ptr::null(),
+            fk: ptr::null(),
+            rel: Default::default(),
+            has_joined: false,
+            joined: Default::default(),
+            has_via: false,
+            via: Default::default(),
+            ncols: 0,
+            max_multiplicity: 0.0,
+            raw_text: ptr::null(),
+        };
+        if !unsafe { sift_rs_scope_parsed_get(raw, i as i32, &raw mut view) } {
+            break;
         }
-        Ok(all)
+        let mut cols_list: *mut sift_abi::PgNode = ptr::null_mut();
+        for c in 0..view.ncols {
+            let col = unsafe { sift_rs_scope_parsed_col(raw, i as i32, c) };
+            if !col.is_null() {
+                let dup = pg_pstrdup_c(col)?;
+                cols_list = pg_lappend(cols_list, dup.cast())?;
+            }
+        }
+        backend::run::path_properties::materialize_scope(all, (&raw const view) as *mut sift_abi::PgNode, cols_list)?;
     }
+    Ok(all)
 }
 #[derive(Default)]
 struct ScopeMemoState {
@@ -494,7 +553,8 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     if text_ptr.is_null() {
         return Ok(ptr::null_mut());
     }
-    let text_str = unsafe { CStr::from_ptr(text_ptr) }.to_str().unwrap_or("");
+    let text_cstr = unsafe { CStr::from_ptr(text_ptr) };
+    let text_str = text_cstr.to_str().unwrap_or("");
     if text_str.is_empty() || text_str == "off" {
         return Ok(ptr::null_mut());
     }
@@ -504,13 +564,14 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     }
     let cx = backend::run::path_properties::specs_context()?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let mut parse_err = ptr::null();
-    let specs = scope_parse_rs(text_ptr, &raw mut parse_err)?;
-    if specs.is_null() {
-        drop(_mcxt);
-        backend::run::scope_error(text_ptr as *mut sift_abi::PgNode, parse_err as *mut sift_abi::PgNode)?;
-        return Ok(ptr::null_mut());
-    }
+    let specs = match scope_parse_rs(text_cstr)? {
+        Ok(s) => s,
+        Err(parse_err) => {
+            drop(_mcxt);
+            backend::run::scope_error(text_ptr as *mut sift_abi::PgNode, parse_err as *mut sift_abi::PgNode)?;
+            return Ok(ptr::null_mut());
+        }
+    };
     let kept_text = pg_pstrdup(text_str)?;
     drop(_mcxt);
     backend::run::path_properties::publish_specs(relid, cx.cast(), kept_text.cast(), specs)?;

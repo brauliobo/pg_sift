@@ -11,10 +11,9 @@ use crate::plan::consts::{
     RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
-use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
-use crate::plan::pb::core::snapshot_cost_params;
+use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -23,8 +22,9 @@ use sift_cost::group_spill_cost_exact;
 use sift_cost::lookup_keys_guess;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgColStatIr;
 use sift_plan_ir::PgCostParams;
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
@@ -33,10 +33,6 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
         INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => Some(raw_i64),
         _ => None,
     }
-}
-pub(super) fn leaf_stats(view: &SiftCardStatsView, leaf: i32) -> Result<Option<&SiftColCardStats>, SiftError> {
-    let col = crate::plan::host::inlines::sift_card_col(ptr::from_ref(view).cast(), leaf as u64)?;
-    Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
 }
 pub fn card_leaf_rs(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
     let ii = query::index_info(ix.cast());
@@ -55,20 +51,20 @@ pub fn card_ndistinct_stats_rs(rel: *const sift_abi::HostRelOptInfo) -> bool {
 }
 pub fn card_mixed_groups_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    group_exprs: *const sift_abi::PgList,
+    group_exprs: PgListRef<'_, Node>,
     d: &mut [f64],
     rows: f64,
 ) -> Result<f64, SiftError> {
-    for (slot, expr) in d.iter_mut().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }) {
+    for (slot, expr) in d.iter_mut().zip(group_exprs.iter().flatten()) {
         if *slot < 0.0 {
-            let one = pg_list_make1(expr)?;
+            let one = pg_list_make1(expr.as_ptr().cast())?;
             let res = pg::estimate_groups(root.cast(), one, rows);
             let _ = pg_list_free(one.cast());
             let eg = res?;
             *slot = eg;
         }
     }
-    let eg = pg::estimate_groups(root.cast(), group_exprs as *mut sift_abi::PgNode, rows)?;
+    let eg = pg::estimate_groups(root.cast(), group_exprs.as_ptr().cast(), rows)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg))
 }
 pub fn card_group_estimate_rs(
@@ -78,18 +74,9 @@ pub fn card_group_estimate_rs(
     group_exprs: *mut sift_abi::PgList,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    let view: *const SiftCardStatsView = if ix.is_null() {
-        ptr::null()
-    } else {
-        let ii = query::index_info(ix.cast());
-        if (ii.flags & 1) != 0 {
-            ptr::null()
-        } else {
-            let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
-            va.cast()
-        }
-    };
-    let groups = card_groups_rs(root, rel, ix, view, group_exprs, rows.max(1.0))?;
+    let view = super::price::index_view(ix)?;
+    let groups =
+        card_groups_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(group_exprs.cast()) }, rows.max(1.0))?;
     if groups >= 1.0 {
         return Ok(groups);
     }
@@ -111,8 +98,8 @@ pub fn group_spill_cost_rs(
         let (budget, mut eff) = (sp.hash_limit, groups);
         if nkeys > 1 && relid != 0 {
             let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
-            let view = va.cast::<SiftCardStatsView>();
-            let total = if let Some(sv) = view.as_ref() { (sv.total_live_rows as f64).max(1.0) } else { rows.max(1.0) };
+            let view = CardStatsView::from_raw(va.cast());
+            let total = view.map_or(rows.max(1.0), |sv| (sv.get().total_live_rows as f64).max(1.0));
             let mut ndvs = Vec::with_capacity(nkeys as usize);
             let mut all_ok = true;
             let sp_ref = &*spec.cast::<CSiftAggSpec>();
@@ -123,7 +110,7 @@ pub fn group_spill_cost_rs(
                 }
                 let is_col = k.attno > 0;
                 let (attno, jleaf) = (k.attno, k.jleaf);
-                let leaf = if view.is_null() {
+                let leaf = if view.is_none() {
                     -1
                 } else if jleaf > 0 {
                     jleaf - 1
@@ -139,8 +126,8 @@ pub fn group_spill_cost_rs(
                 };
                 let mut ndv = 0.0;
                 if leaf >= 0
-                    && let Some(sv) = view.as_ref()
-                    && let Some(cs) = leaf_stats(sv, leaf)?
+                    && let Some(sv) = view
+                    && let Some(cs) = sv.leaf_stats(leaf)?
                     && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
                     && cs.ndv_est > 0.0
                 {
@@ -390,25 +377,15 @@ pub fn lookup_keys_guess_rs(
 pub fn lookups_guess_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    atts: *const i16,
-    lookups: *const *mut sift_abi::HostRelOptInfo,
-    n: usize,
+    atts: &[i16],
+    lookups: &[*mut sift_abi::HostRelOptInfo],
     input_rows: f64,
 ) -> Result<f64, SiftError> {
-    unsafe {
-        let att_s = if n > 0 { crate::guard::opt_slice(atts, n) } else { &[] };
-        let mut g = Vec::with_capacity(n);
-        for (d, &att) in att_s.iter().enumerate() {
-            let lk = *lookups.add(d);
-            g.push(if att > 0 { lookup_keys_guess_rs(root, rel, att, lk)? } else { 1.0 });
-        }
-        let ri = query::rel_info(rel.cast());
-        Ok(sift_rs_f6_lookups_guess(
-            opt_slice(att_s.as_ptr(), (n as u32) as usize),
-            opt_slice(g.as_ptr(), (n as u32) as usize),
-            n as u32,
-            ri.rows,
-            input_rows,
-        ))
+    let n = atts.len().min(lookups.len());
+    let mut g = Vec::with_capacity(n);
+    for (&att, &lk) in atts[..n].iter().zip(&lookups[..n]) {
+        g.push(if att > 0 { lookup_keys_guess_rs(root, rel, att, lk)? } else { 1.0 });
     }
+    let ri = query::rel_info(rel.cast());
+    Ok(sift_rs_f6_lookups_guess(&atts[..n], &g, n as u32, ri.rows, input_rows))
 }

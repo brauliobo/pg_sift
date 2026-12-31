@@ -12,7 +12,7 @@ use crate::plan::consts::{
     SAGG_SRC_DIM, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID, SIFT_OPEN_OPS, SVD_PG_EXPR, TAG_FUNCEXPR, TAG_OPEXPR,
 };
 use crate::plan::host::pg;
-use crate::plan::pb::core::snapshot_cost_params;
+use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
 use sift_cost::model::CostPair;
@@ -24,6 +24,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
@@ -118,7 +120,7 @@ pub(crate) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftE
 pub fn spec_cols_keys_derive_rs(
     root: *mut sift_abi::HostPlannerInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    spec: *const CSiftAggSpec,
+    spec: AggSpecRef<'_>,
 ) -> Result<
     (
         *mut sift_abi::PgBitmapset,
@@ -130,14 +132,14 @@ pub fn spec_cols_keys_derive_rs(
     ),
     SiftError,
 > {
-    let sp = unsafe { &*spec };
+    let sp = spec.get();
     let mut filter: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut filter_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
     filter = pull_attnos_into(sp.indexqual.cast(), INDEX_VAR, filter)?.cast();
     filter = pull_attnos_into(sp.filter.cast(), INDEX_VAR, filter)?.cast();
     let virt = pull_attnos_into(sp.vqual.cast(), SIFT_AGG_BQ_RELID, ptr::null_mut())?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
-        let vj = backend::sift_range::index_paths::json_leaf(spec as *mut sift_abi::PgNode, i64::from(att))?;
+        let vj = backend::sift_range::index_paths::json_leaf(spec.as_ptr() as *mut sift_abi::PgNode, i64::from(att))?;
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
@@ -192,7 +194,7 @@ pub fn spec_cols_keys_derive_rs(
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
                 root.cast(),
-                spec as *mut sift_abi::PgNode,
+                spec.as_ptr() as *mut sift_abi::PgNode,
                 read,
                 i as i64,
             )?;
@@ -201,8 +203,7 @@ pub fn spec_cols_keys_derive_rs(
             pg_exprs += 1;
         }
     }
-    if !sp.ext.is_null() {
-        let ext = unsafe { &*sp.ext };
+    if let Some(ext) = spec.ext() {
         for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
             let va = backend::run::expression_vars(elem.cast())?;
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((va).cast()) } {
@@ -471,10 +472,11 @@ fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_pg_sys::pg::Pa
     }
     p.cast()
 }
-pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64, SiftError> {
+pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
-    for mut p in unsafe { list_iter_ptr::<sift_abi::PgNode>((arm_paths).cast()) } {
+    for item in arm_paths.iter().flatten() {
+        let mut p: *mut sift_abi::PgNode = item.as_ptr().cast();
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p.cast_const());
             p = pe.outer;
@@ -507,7 +509,8 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64,
                 continue;
             }
             let lb = backend::sift_range::index_paths::relation_flag(spi.parent)?;
-            if lb != 0 || dim_has_lazy_btree_rs(spi.parent, di.dimension.cast()) {
+            let xd = unsafe { di.dimension.cast::<CSiftAggXDim>().as_ref() };
+            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(spi.parent, xd)) {
                 continue;
             }
             let cpi = query::tail::path_info(child.cast());
@@ -520,12 +523,8 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64,
     }
     Ok(extra)
 }
-fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: *const CSiftAggXDim) -> bool {
-    if rel.is_null() || xd.is_null() {
-        return false;
-    }
-    let xd = unsafe { &*xd };
-    if xd.nkeys <= 0 {
+fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim) -> bool {
+    if rel.is_null() || xd.nkeys <= 0 {
         return false;
     }
     let nk = xd.nkeys as usize;

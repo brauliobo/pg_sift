@@ -10,32 +10,16 @@ use super::{bms_membership, list_first, list_len, list_nth, node_tag, pg_lappend
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE, TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::cost::model::{SiftCardEst, SiftCardStatsView};
+use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
-use crate::plan::pb::core::{card_estimate_rs, card_sample_kept_rs};
+use crate::plan::pb::core::{CardStatsExt, CardStatsView, card_estimate_buf, card_sample_kept_buf};
 use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
-fn zero_card_est() -> SiftCardEst {
-    SiftCardEst {
-        total_live_rows: 0.0,
-        est_rows: 0.0,
-        selectivity: 0.0,
-        g_eff: 0.0,
-        g_total: 0.0,
-        b_pred_comp: 0.0,
-        b_pay_dec: 0.0,
-        key_correlation: 0.0,
-        confidence: 0.0,
-        exact_zero: false,
-        used_scope_l2: false,
-        decided: [0.0; CARD_MAX_PREDS],
-        shared: [false; CARD_MAX_PREDS],
-        has_uncovered_quals: false,
-    }
-}
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 fn pg_counted(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -57,18 +41,13 @@ fn pg_counted(
 fn card_rel_apply(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    view: *const SiftCardStatsView,
+    sv: CardStatsView<'_>,
     cq: &mut CardQueryBuf,
 ) -> Result<bool, SiftError> {
-    let Some(sv) = (unsafe { view.as_ref() }) else {
-        return Ok(false);
-    };
-    if sv.rows_from_pg {
+    if sv.get().rows_from_pg {
         return Ok(false);
     }
-    let q = cq.as_query();
-    let mut est = zero_card_est();
-    card_estimate_rs(view, &raw const q, &raw mut est)?;
+    let est = card_estimate_buf(sv, cq)?;
     if est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, cq, &est)? {
         return Ok(false);
     }
@@ -94,12 +73,12 @@ pub(super) fn card_rel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
 ) -> Result<bool, SiftError> {
-    let Some(sv) = (unsafe { view.as_ref() }) else {
+    let Some(sv) = view else {
         return Ok(false);
     };
-    if sv.rows_from_pg || may_leak(root, rel)? {
+    if sv.get().rows_from_pg || may_leak(root, rel)? {
         return Ok(false);
     }
     let ri = query::rel_info(rel.cast());
@@ -111,7 +90,7 @@ pub(super) fn card_rel_rs(
         rli.restrictions
     };
     let mut cq = build_card_query(clauses, ri.relid as u32, ix)?;
-    let applied = card_rel_apply(root, rel, view, &mut cq);
+    let applied = card_rel_apply(root, rel, sv, &mut cq);
     let _ = pg_list_free(cq.rest.cast());
     applied
 }
@@ -119,7 +98,7 @@ fn or_clause_kept(
     or_expr: *const sift_pg_sys::pg::BoolExpr,
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    sv: CardStatsView<'_>,
     out_kept: &mut [bool],
 ) -> Result<bool, SiftError> {
     let mi = query::node_fields::boolean_expr(or_expr as *mut sift_abi::PgNode);
@@ -146,8 +125,7 @@ fn or_clause_kept(
         if aq.npreds == 0 {
             return Ok(false);
         }
-        let q = aq.as_query();
-        card_sample_kept_rs(view, &q, arm_kept.as_mut_ptr())?;
+        card_sample_kept_buf(sv, &mut aq, &mut arm_kept)?;
         for (dst, &src) in out_kept.iter_mut().zip(arm_kept.iter()) {
             *dst |= src;
         }
@@ -158,21 +136,22 @@ pub fn card_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
-    clauses: *mut sift_abi::PgList,
+    view: Option<CardStatsView<'_>>,
+    clauses: PgListRef<'_, Node>,
 ) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
-    let Some(sv) = (unsafe { view.as_ref() }) else {
-        return Ok((-1.0, clauses.cast()));
+    let Some(sv) = view else {
+        return Ok((-1.0, clauses.as_ptr().cast()));
     };
-    if (sv.n_sample == 0 && sv.total_granules == 0) || may_leak(root, rel)? {
-        return Ok((-1.0, clauses.cast()));
+    if (sv.get().n_sample == 0 && sv.get().total_granules == 0) || may_leak(root, rel)? {
+        return Ok((-1.0, clauses.as_ptr().cast()));
     }
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
     let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
     let mut ors: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
-        let rii = query::restrict_info(ri.cast());
+    for ri in clauses.iter().flatten() {
+        let ri = ri.as_ptr().cast();
+        let rii = query::restrict_info(ri);
         let is_or = node_tag(rii.clause.cast()) == TAG_BOOLEXPR && {
             let bmi = query::node_fields::boolean_expr(rii.clause.cast());
             bmi.kind == OR_EXPR
@@ -185,29 +164,26 @@ pub fn card_prune_rs(
     }
     if ors.is_null() {
         let _ = pg_list_free(plain.cast());
-        let mut cq = build_card_query(clauses, relid, ix)?;
-        let q = cq.as_query();
-        let mut est = zero_card_est();
-        card_estimate_rs(view, &raw const q, &raw mut est)?;
+        let mut cq = build_card_query(clauses.as_ptr().cast(), relid, ix)?;
+        let est = card_estimate_buf(sv, &mut cq)?;
         return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest));
     }
-    if sv.n_sample == 0 {
+    if sv.get().n_sample == 0 {
         let _ = pg_list_free(plain.cast());
         let _ = pg_list_free(ors.cast());
-        return Ok((-1.0, clauses.cast()));
+        return Ok((-1.0, clauses.as_ptr().cast()));
     }
-    let ns = sv.n_sample as usize;
+    let ns = sv.get().n_sample as usize;
     let mut kept = vec![true; ns];
     let mut or_kept = vec![false; ns];
     let mut cq = build_card_query(plain.cast(), relid, ix)?;
     if cq.npreds > 0 {
-        let q = cq.as_query();
-        card_sample_kept_rs(view, &q, kept.as_mut_ptr())?;
+        card_sample_kept_buf(sv, &mut cq, &mut kept)?;
     }
     let mut rest = cq.rest;
     for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((ors).cast()) } {
         let rii = query::restrict_info(ri.cast());
-        if or_clause_kept(rii.clause.cast(), relid, ix, view, &mut or_kept)? {
+        if or_clause_kept(rii.clause.cast(), relid, ix, sv, &mut or_kept)? {
             for (k, &ok) in kept.iter_mut().zip(or_kept.iter()) {
                 *k &= ok;
             }
@@ -216,8 +192,7 @@ pub fn card_prune_rs(
         }
     }
     let (mut wsurv, mut wall) = (0.0f64, 0.0f64);
-    let samples = unsafe { sift_pg_base::guard::opt_slice(sv.sample, ns) };
-    for (g, samp) in samples.iter().enumerate() {
+    for (g, samp) in sv.sample().iter().enumerate() {
         let w = samp.weight as f64;
         if kept[g] {
             wsurv += w;
@@ -232,19 +207,21 @@ pub fn card_shape_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
-    clauses: *mut sift_abi::PgList,
+    view: Option<CardStatsView<'_>>,
+    clauses: PgListRef<'_, Node>,
 ) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
     let mut share = 1.0f64;
     let mut others: *mut sift_abi::PgNode = ptr::null_mut();
     let leak = may_leak(root, rel)?;
     let rel_i = query::rel_info(rel.cast());
     let relid = rel_i.relid as u32;
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
+    for ri in clauses.iter().flatten() {
+        let ri = ri.as_ptr().cast();
         let mut matched_ov: Option<f64> = None;
-        if !view.is_null() && !leak {
-            let sv = unsafe { &*view };
-            let rii = query::restrict_info(ri.cast());
+        if let Some(sv) = view
+            && !leak
+        {
+            let rii = query::restrict_info(ri);
             let cl = rii.clause;
             if node_tag(cl.cast()) == TAG_OPEXPR {
                 let oi = query::tail::op_func_info(cl.cast());
@@ -258,7 +235,7 @@ pub fn card_shape_prune_rs(
                     let leaf = leaf_of(ix, relid, vnode)?;
                     if leaf >= 0
                         && pg::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
-                        && let Some(cs) = super::cost::leaf_stats(sv, leaf)?
+                        && let Some(cs) = sv.leaf_stats(leaf)?
                         && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0
                     {
                         matched_ov = Some(cs.zone_overlap_ratio);
@@ -266,10 +243,9 @@ pub fn card_shape_prune_rs(
                 }
             }
         }
-        if let Some(ov) = matched_ov {
+        if let (Some(ov), Some(sv)) = (matched_ov, view) {
             let sa = pg::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
-            let tg = unsafe { (*view).total_granules } as f64;
-            share *= card_shape_prune_factor(sa, ov, tg);
+            share *= card_shape_prune_factor(sa, ov, sv.get().total_granules as f64);
         } else {
             others = pg_lappend(others, ri)?;
         }
@@ -280,22 +256,20 @@ pub fn card_undecided_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
 ) -> Result<Option<Vec<f64>>, SiftError> {
-    let Some(sv) = (unsafe { view.as_ref() }) else {
+    let Some(sv) = view else {
         return Ok(None);
     };
-    if sv.n_sample == 0 || may_leak(root, rel)? {
+    if sv.get().n_sample == 0 || may_leak(root, rel)? {
         return Ok(None);
     }
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let rli = query::rel_lists(rel.cast());
     let mut cq = build_card_query(rli.restrictions, relid, ix)?;
-    let q = cq.as_query();
-    let mut est = zero_card_est();
-    card_estimate_rs(view, &raw const q, &raw mut est)?;
-    let ncols = sv.ncols as usize;
+    let est = card_estimate_buf(sv, &mut cq)?;
+    let ncols = sv.get().ncols as usize;
     let mut keep = vec![1.0f64; ncols];
     let n = cq.npreds.min(CARD_MAX_PREDS);
     for i in 0..n {
@@ -355,7 +329,9 @@ fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::Host
         let mut applied = false;
         if cq.npreds > 0 || !ii.predicate.is_null() || tuples == 0.0 {
             let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
-            applied = card_rel_apply(root, rel, va.cast(), &mut cq)?;
+            if let Some(sv) = unsafe { CardStatsView::from_raw(va.cast()) } {
+                applied = card_rel_apply(root, rel, sv, &mut cq)?;
+            }
         }
         let _ = pg_list_free(cq.rest.cast());
         if applied {

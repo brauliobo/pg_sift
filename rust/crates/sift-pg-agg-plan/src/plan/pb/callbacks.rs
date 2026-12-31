@@ -70,7 +70,10 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec.cast())?;
+        let Some(spec) = (unsafe { super::core::AggSpecRef::from_raw(spec.cast()) }) else {
+            return Ok(());
+        };
+        let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec)?;
         unsafe { *out = price };
         Ok(())
     };

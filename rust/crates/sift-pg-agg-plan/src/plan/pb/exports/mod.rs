@@ -23,7 +23,19 @@ pub unsafe extern "C" fn sift_card_estimate(
     q: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,
 ) {
-    planner_entry(|| crate::plan::pb::core::card_estimate_rs(s.cast(), q.cast(), o.cast()))
+    planner_entry(|| unsafe {
+        let (sp, qp): (
+            *const crate::plan::cost::model::SiftCardStatsView,
+            *const crate::plan::cost::model::SiftCardQuery,
+        ) = (s.cast(), q.cast());
+        if let (Some(sv), Some(qv)) = (crate::plan::pb::core::CardStatsView::from_raw(sp), qp.as_ref()) {
+            let preds = guard::opt_slice(qv.preds, (qv.npreds as usize).min(sift_cost::card_stats::CARD_MAX_PREDS));
+            let payload = guard::opt_slice(qv.payload_cols, qv.npayload.max(0) as usize);
+            crate::plan::pb::core::card_ensure_query_cols(sv, preds, payload, qv.lead_col)?;
+        }
+        crate::plan::cost::model::sift_rs_card_estimate(sp, qp, o.cast());
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_freg_create(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     planner_entry(|| crate::plan::pb::core::freg_create_rs(cx.cast())).cast()
@@ -47,7 +59,19 @@ pub unsafe fn sift_agg_group_exprs_of(r: *mut sift_abi::HostPlannerInfo) -> *mut
     planner_entry(|| crate::plan::pb::core::group_exprs_of_rs(r.cast())).cast()
 }
 pub unsafe extern "C" fn sift_scope_parse(t: *mut sift_abi::PgNode, e: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    planner_entry(|| crate::plan::pb::core::scope_parse_rs(t.cast(), e.cast())).cast()
+    planner_entry(|| {
+        if t.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        match crate::plan::pb::core::scope_parse_rs(unsafe { core::ffi::CStr::from_ptr(t.cast()) })? {
+            Ok(specs) => Ok(specs),
+            Err(msg) => {
+                unsafe { guard::write_opt(e.cast::<*const core::ffi::c_char>(), msg) };
+                Ok(ptr::null_mut())
+            }
+        }
+    })
+    .cast()
 }
 pub unsafe extern "C" fn sift_scope_specs(ix: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     planner_entry(|| crate::plan::pb::core::scope_specs_rs(ix.cast())).cast()
@@ -203,7 +227,9 @@ pub unsafe extern "C" fn sift_agg_card_rel(
     ix: *mut sift_abi::HostIndexOptInfo,
     v: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| card_prune::card_rel_rs(r.cast(), l, ix, v.cast()))
+    planner_entry(|| {
+        card_prune::card_rel_rs(r.cast(), l, ix, unsafe { crate::plan::pb::core::CardStatsView::from_raw(v.cast()) })
+    })
 }
 pub unsafe extern "C" fn sift_agg_card_groups(
     r: *mut sift_abi::PgNode,
@@ -213,7 +239,15 @@ pub unsafe extern "C" fn sift_agg_card_groups(
     g: *mut sift_abi::PgNode,
     rw: f64,
 ) -> f64 {
-    planner_entry(|| card_groups::card_groups_rs(r.cast(), l, ix, v.cast(), g.cast(), rw))
+    planner_entry(|| {
+        let (view, glist) = unsafe {
+            (
+                crate::plan::pb::core::CardStatsView::from_raw(v.cast()),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(g.cast()),
+            )
+        };
+        card_groups::card_groups_rs(r.cast(), l, ix, view, glist, rw)
+    })
 }
 pub unsafe fn sift_agg_rel_paths(
     r: *mut sift_abi::HostPlannerInfo,

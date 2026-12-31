@@ -1,18 +1,19 @@
 use super::backend;
 use super::backend::query;
 use super::card::{CardQueryBuf, build_card_query, leaf_of, may_leak, strip_relabel};
-use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs, leaf_stats};
+use super::core::{CardStatsExt, CardStatsView};
+use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs};
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    bms_is_member, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
-    pg_list_free, pg_list_make1,
+    list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, pg_list_free,
+    pg_list_make1,
 };
 use crate::plan::consts::{
     SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE, TAG_CONST, TAG_OPEXPR,
     TAG_VAR,
 };
-use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
+use crate::plan::cost::model::SiftColCardStats;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -20,6 +21,8 @@ use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
 use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgListRef, PgSet};
+use sift_pg_sys::pg::Node;
 const F_INT2MOD: u64 = 155;
 const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
@@ -116,9 +119,9 @@ fn calendar_groups(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
     e: *const sift_abi::PgNode,
-    dim_key_rels: *const sift_abi::PgBitmapset,
+    dim_key_rels: PgSet<'_>,
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
@@ -169,7 +172,7 @@ fn calendar_groups(
             if pr.is_null() {
                 return Ok(-1.0);
             }
-            if !bms_is_member(r, dim_key_rels) {
+            if r < 0 || !dim_key_rels.contains(r as u32) {
                 let ori = query::rel_info(pr.cast());
                 scale *= ori.rows.max(1.0);
             }
@@ -180,10 +183,9 @@ fn calendar_groups(
             return Ok(-1.0);
         }
     }
-    let cs_opt = if !view.is_null() {
+    let cs_opt = if let Some(sv) = view {
         let leaf = leaf_of(ix, relid, v.cast())?;
-        let sv = unsafe { &*view };
-        leaf_stats(sv, leaf)?
+        sv.leaf_stats(leaf)?
     } else {
         None
     };
@@ -211,7 +213,7 @@ fn calendar_groups(
 fn modulo_groups(
     rel: *const sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    sv: CardStatsView<'_>,
     e: *const sift_abi::PgNode,
     rows: f64,
 ) -> Result<f64, SiftError> {
@@ -238,12 +240,11 @@ fn modulo_groups(
     }
     let ri = query::rel_info(rel.cast());
     let leaf = leaf_of(ix, ri.relid as u32, list_first(oi.args).cast())?;
-    let sv = unsafe { &*view };
-    let Some(cs) = leaf_stats(sv, leaf)? else {
+    let Some(cs) = sv.leaf_stats(leaf)? else {
         return Ok(-1.0);
     };
     let values = if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
-        card_ndv(cs.ndv_est, (sv.total_live_rows as f64).max(1.0), rows)
+        card_ndv(cs.ndv_est, (sv.get().total_live_rows as f64).max(1.0), rows)
     } else {
         -1.0
     };
@@ -253,82 +254,89 @@ fn key_groups(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
     cq: &CardQueryBuf,
     e: *const sift_abi::PgNode,
     rows: f64,
-    dim_key_rels: *const sift_abi::PgBitmapset,
+    dim_key_rels: PgSet<'_>,
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let leaf = if !view.is_null() { leaf_of(ix, relid, e)? } else { -1 };
-    if leaf >= 0 {
-        let sv = unsafe { &*view };
-        if let Some(cs) = leaf_stats(sv, leaf)?
-            && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
-        {
-            let vi = query::var_info(e.cast());
-            let sel = own_quals_sel(root, rel, vi.attno as i16)?;
-            return Ok(card_ndv(leaf_values(cq, cs, leaf), ((sv.total_live_rows as f64) * sel).max(1.0), rows));
+    if let Some(sv) = view {
+        let leaf = leaf_of(ix, relid, e)?;
+        if leaf >= 0 {
+            if let Some(cs) = sv.leaf_stats(leaf)?
+                && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
+            {
+                let vi = query::var_info(e.cast());
+                let sel = own_quals_sel(root, rel, vi.attno as i16)?;
+                return Ok(card_ndv(
+                    leaf_values(cq, cs, leaf),
+                    ((sv.get().total_live_rows as f64) * sel).max(1.0),
+                    rows,
+                ));
+            }
+            return Ok(-1.0);
         }
-        return Ok(-1.0);
     }
     let g = calendar_groups(root, rel, ix, view, e, dim_key_rels)?;
     if g > 0.0 {
         return Ok(g.min(rows));
     }
-    if !view.is_null() { modulo_groups(rel, ix, view, e.cast(), rows) } else { Ok(-1.0) }
+    if let Some(sv) = view { modulo_groups(rel, ix, sv, e.cast(), rows) } else { Ok(-1.0) }
 }
 fn mstats_pg_fresh(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
-    group_exprs: *const sift_abi::PgList,
+    view: Option<CardStatsView<'_>>,
+    group_exprs: PgListRef<'_, Node>,
     d: &[f64],
     rows: f64,
 ) -> Result<bool, SiftError> {
-    if d.is_empty() || view.is_null() {
+    let Some(sv) = view else {
+        return Ok(false);
+    };
+    if d.is_empty() {
         return Ok(false);
     }
-    let sv = unsafe { &*view };
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut pg_est = Vec::with_capacity(d.len());
-    for expr in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.take(d.len()) {
-        let stripped = strip_relabel(expr.cast())?;
+    for expr in group_exprs.iter().flatten().take(d.len()) {
+        let stripped = strip_relabel(expr.as_ptr().cast())?;
         let leaf = leaf_of(ix, relid, stripped)?;
-        let Some(cs) = leaf_stats(sv, leaf)? else {
+        let Some(cs) = sv.leaf_stats(leaf)? else {
             return Ok(false);
         };
         if (cs.flags & SIFT_CSTAT_HAS_MSTATS) == 0 {
             return Ok(false);
         }
-        let one = pg_list_make1(expr)?;
+        let one = pg_list_make1(expr.as_ptr().cast())?;
         let res = pg::estimate_groups(root.cast(), one, rows);
         let _ = pg_list_free(one.cast());
         let eg = res?;
         pg_est.push(eg);
     }
-    Ok(card_mstats_pg_fresh(ri.tuples, sv.total_live_rows, d, &pg_est))
+    Ok(card_mstats_pg_fresh(ri.tuples, sv.get().total_live_rows, d, &pg_est))
 }
 pub fn card_groups_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
-    group_exprs: *const sift_abi::PgList,
+    view: Option<CardStatsView<'_>>,
+    group_exprs: PgListRef<'_, Node>,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    let nge = list_len(group_exprs.cast()) as usize;
+    let nge = group_exprs.len();
     if may_leak(root, rel)? || nge > CARD_MAX_PREDS {
         return Ok(-1.0);
     }
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut dim_key_rels: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for expr in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) } {
-        let ex = backend::run::expression_vars(expr.cast())?;
+    for expr in group_exprs.iter().flatten() {
+        let ex = backend::run::expression_vars(expr.as_ptr().cast())?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
         for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
@@ -348,13 +356,14 @@ pub fn card_groups_rs(
         let _ = pg_list_free(vars.cast());
     }
     let rli = query::rel_lists(rel.cast());
-    let cq = if !view.is_null() { build_card_query(rli.restrictions, relid, ix)? } else { CardQueryBuf::new(1) };
+    let cq = if view.is_some() { build_card_query(rli.restrictions, relid, ix)? } else { CardQueryBuf::new(1) };
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
+    let dim_set = unsafe { PgSet::from_raw(dim_key_rels.cast()) };
     let res = (|| -> Result<(), SiftError> {
-        for (slot, expr) in d.iter_mut().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }) {
-            let stripped = strip_relabel(expr.cast())?;
-            *slot = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_key_rels)?;
+        for (slot, expr) in d.iter_mut().zip(group_exprs.iter().flatten()) {
+            let stripped = strip_relabel(expr.as_ptr().cast())?;
+            *slot = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_set)?;
             if *slot >= 0.0 {
                 known += 1;
             }
@@ -376,7 +385,7 @@ pub fn card_groups_rs(
         return Ok(-1.0);
     }
     if nge > 1 && card_ndistinct_stats_rs(rel) {
-        let eg = pg::estimate_groups(root.cast(), group_exprs as *mut sift_abi::PgNode, rows)?;
+        let eg = pg::estimate_groups(root.cast(), group_exprs.as_ptr().cast(), rows)?;
         return Ok(card_ndv_multi(&d, rows, 0.0).min(eg));
     }
     Ok(if nge == 0 { 1.0 } else { card_ndv_multi(&d, rows, 0.0) })

@@ -1,5 +1,6 @@
 use super::backend::query;
 use super::card_prune::{card_prune_rs, card_shape_prune_rs};
+use super::core::{CardStatsExt, CardStatsView};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
 use super::{
@@ -10,7 +11,6 @@ use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_VAR,
 };
-use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
 use core::cell::RefCell;
@@ -20,22 +20,24 @@ use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgColStatIr;
 const F_SCALARLTSEL: u64 = 103;
 const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
 const F_SCALARGESEL: u64 = 337;
 const SIFT_AGG_LIFT_GROUPS: f64 = 1000.0;
-pub fn index_view(ix: *const sift_abi::HostIndexOptInfo) -> Result<*const SiftCardStatsView, SiftError> {
+pub(super) fn index_view<'a>(ix: *const sift_abi::HostIndexOptInfo) -> Result<Option<CardStatsView<'a>>, SiftError> {
     if ix.is_null() {
-        return Ok(ptr::null());
+        return Ok(None);
     }
     let ii = query::index_info(ix.cast());
     if (ii.flags & 1) != 0 {
-        return Ok(ptr::null());
+        return Ok(None);
     }
     let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
-    Ok(va.cast())
+    Ok(unsafe { CardStatsView::from_raw(va.cast()) })
 }
 fn var_correlation(
     root: *mut sift_abi::HostPlannerInfo,
@@ -247,30 +249,27 @@ pub(super) fn reported_groups_rs(
 fn clauses_prune(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
-    clauses: *const sift_abi::PgList,
+    clauses: PgListRef<'_, Node>,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
     let mut share = 1.0f64;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
-        share *= clause_share(root, rel, item, lead_att, strict_lead)?;
+    for item in clauses.iter().flatten() {
+        share *= clause_share(root, rel, item.as_ptr().cast(), lead_att, strict_lead)?;
     }
     Ok(share)
 }
-fn tid_share(view: *const SiftCardStatsView, lo: u64, hi: u64) -> f64 {
-    unsafe {
-        let Some(sv) = view.as_ref() else {
-            return -1.0;
-        };
-        if sv.n_sample == 0 {
-            return -1.0;
-        }
-        let ns = sv.n_sample as usize;
-        let samples = crate::guard::opt_slice(sv.sample, ns);
-        let mins: Vec<u64> = samples.iter().map(|s| s.tid_min).collect();
-        let maxs: Vec<u64> = samples.iter().map(|s| s.tid_max).collect();
-        tid_share_exact(&mins, &maxs, lo, hi)
+fn tid_share(view: Option<CardStatsView<'_>>, lo: u64, hi: u64) -> f64 {
+    let Some(sv) = view else {
+        return -1.0;
+    };
+    let samples = sv.sample();
+    if samples.is_empty() {
+        return -1.0;
     }
+    let mins: Vec<u64> = samples.iter().map(|s| s.tid_min).collect();
+    let maxs: Vec<u64> = samples.iter().map(|s| s.tid_max).collect();
+    tid_share_exact(&mins, &maxs, lo, hi)
 }
 fn block_share(reloid: u32, lo: u64, hi: u64, lead_att: i16) -> Result<f64, SiftError> {
     let ba = backend::sift_range::index_paths::visible_blocks(reloid as u64)?;
@@ -330,12 +329,12 @@ pub(crate) fn table_prune_rs(
     };
     let (bounded, lo, hi, rest) = tid_bounds_rs(relid, clauses)?;
     let share = if !bounded {
-        clauses_prune(root, rel, clauses, lead_att, false)?
+        clauses_prune(root, rel, unsafe { PgListRef::from_raw(clauses.cast()) }, lead_att, false)?
     } else {
         let va = backend::sift_range::relation_cardinality(reloid as u64, 1)?;
-        let ts = tid_share(va.cast(), lo, hi);
+        let ts = tid_share(unsafe { CardStatsView::from_raw(va.cast()) }, lo, hi);
         let base_sh = if ts >= 0.0 { ts } else { block_share(reloid, lo, hi, lead_att)? };
-        base_sh * clauses_prune(root, rel, rest.cast(), lead_att, false)?
+        base_sh * clauses_prune(root, rel, unsafe { PgListRef::from_raw(rest.cast()) }, lead_att, false)?
     };
     if plan_epoch != 0 {
         TBL_PRUNE_MEMO.with(|m| {
@@ -403,29 +402,30 @@ pub fn f_prune(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
     granules: f64,
     lead: i16,
-    clauses: *mut sift_abi::PgList,
+    clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
     let mut ixc: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
-        if clause_indexed(relid, ix, !view.is_null(), ri.cast())? {
-            ixc = pg_lappend(ixc, ri)?;
+    for ri in clauses.iter().flatten() {
+        let ri = ri.as_ptr().cast();
+        if clause_indexed(relid, ix, view.is_some(), ri)? {
+            ixc = pg_lappend(ixc, ri.cast())?;
         }
     }
-    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, ixc.cast())?;
+    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(ixc.cast()) })?;
     let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest.cast())?;
     let tids = if tbounded { tid_share(view, lo, hi) } else { -1.0 };
     if tids >= 0.0 {
         rest = others;
     }
-    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest.cast())?;
+    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(rest.cast()) })?;
     let mut share = shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
     for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((rest2).cast()) } {
-        let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri.cast())?) { lead } else { -1 };
+        let eff_lead = if lead > 0 || (view.is_some() && param_zone_clause(ri.cast())?) { lead } else { -1 };
         share *= clause_share(root, rel, ri, eff_lead, true)?;
     }
     Ok(share.max(1.0 / granules).min(1.0))
@@ -439,13 +439,13 @@ pub fn index_prune_rs(
     let view = index_view(ix)?;
     let ri = query::rel_info(rel.cast());
     let gc = query::guc_costs();
-    let granules = if let Some(sv) = unsafe { view.as_ref() } {
-        (sv.total_granules.max(1)) as f64
+    let granules = if let Some(sv) = view {
+        (sv.get().total_granules.max(1)) as f64
     } else {
         (ri.tuples.max(1.0) / (gc.granule_rows as f64)).ceil().max(1.0)
     };
     let lead = lead_heap_att_rs(ix)?;
-    f_prune(root, rel, ix, view, granules, lead, clauses)
+    f_prune(root, rel, ix, view, granules, lead, unsafe { PgListRef::from_raw(clauses.cast()) })
 }
 pub(super) fn parts_open_cost_rs(
     base: f64,
@@ -455,8 +455,7 @@ pub(super) fn parts_open_cost_rs(
 ) -> Result<f64, SiftError> {
     let v = index_view(ix)?;
     let ri = query::rel_info(rel.cast());
-    let rows =
-        if let Some(sv) = unsafe { v.as_ref() } { (sv.total_live_rows.max(1)) as f64 } else { ri.tuples.max(1.0) };
+    let rows = if let Some(sv) = v { (sv.get().total_live_rows.max(1)) as f64 } else { ri.tuples.max(1.0) };
     let gc = query::guc_costs();
     Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }
@@ -473,8 +472,8 @@ pub fn clause_prune_rs(
     clauses: *const sift_abi::PgList,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
-    clauses_prune(root, ptr::null(), clauses, lead_att, true)
+    clauses_prune(root, ptr::null(), unsafe { PgListRef::from_raw(clauses.cast()) }, lead_att, true)
 }
-pub fn stats_parts(view: *const SiftCardStatsView) -> f64 {
-    unsafe { view.as_ref() }.map_or(1.0, |sv| (sv.nfiles as f64).max(1.0))
+pub(super) fn stats_parts(view: Option<CardStatsView<'_>>) -> f64 {
+    view.map_or(1.0, |sv| (sv.get().nfiles as f64).max(1.0))
 }

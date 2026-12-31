@@ -279,7 +279,13 @@ pub(crate) fn export_lookups_guess(
     n: c_int,
     ir: f64,
 ) -> Result<f64, SiftError> {
-    Ok(lookups_guess_rs(r.cast(), l, at.cast(), lk.cast(), i64::from(n) as usize, ir)?)
+    let n = n.max(0) as usize;
+    let (atts, lookups) = unsafe {
+        let at_p: *const i16 = at.cast();
+        let lk_p: *const *mut sift_abi::HostRelOptInfo = lk.cast();
+        (crate::guard::opt_slice(at_p, n), crate::guard::opt_slice(lk_p, n))
+    };
+    lookups_guess_rs(r.cast(), l, atts, lookups, ir)
 }
 pub(crate) fn export_cte_root(
     r: *mut sift_abi::PgNode,

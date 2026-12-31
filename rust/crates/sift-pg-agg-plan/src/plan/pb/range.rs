@@ -1,4 +1,5 @@
 use super::backend::query;
+use super::core::{CardStatsExt, CardStatsView};
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
@@ -16,8 +17,9 @@ use crate::plan::star::push::sift_star_coalesce_ranges;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 pub fn range_join_strip_var(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while !n.is_null() && node_tag(n.cast()) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
@@ -165,90 +167,79 @@ pub fn range_join_rows_rs(
     Ok(())
 }
 fn sample_intervals_share(
-    view: *const SiftCardStatsView,
+    sv: CardStatsView<'_>,
     leaf: u32,
     ivs: &[SiftRsInterval],
     granules: f64,
 ) -> Result<f64, SiftError> {
-    unsafe {
-        let sv = &*view;
-        let ns = sv.n_sample as usize;
-        let mut zs = Vec::with_capacity(ns);
-        let mut nrows = Vec::with_capacity(ns);
-        let samples = opt_slice(sv.sample, ns);
-        for (g, samp) in samples.iter().enumerate() {
-            let (nulls, flags, min, max) =
-                backend::sift_range::range::range_stats(view as *mut sift_abi::PgNode, leaf as u64, g as u64)?;
-            zs.push(SiftCardZone { min, max, nnull: nulls as u32, flags: flags as u32 });
-            nrows.push(samp.nrows);
-        }
-        Ok(sift_rs_range_join_sample_share(
-            opt_slice(zs.as_ptr(), (ns as u32) as usize),
-            opt_slice(nrows.as_ptr(), (ns as u32) as usize),
-            ns as u32,
-            &ivs,
-            ivs.len() as u32,
-            granules,
-        ))
+    let samples = sv.sample();
+    let ns = samples.len();
+    let mut zs = Vec::with_capacity(ns);
+    let mut nrows = Vec::with_capacity(ns);
+    for (g, samp) in samples.iter().enumerate() {
+        let (nulls, flags, min, max) =
+            backend::sift_range::range::range_stats(sv.as_ptr() as *mut sift_abi::PgNode, leaf as u64, g as u64)?;
+        zs.push(SiftCardZone { min, max, nnull: nulls as u32, flags: flags as u32 });
+        nrows.push(samp.nrows);
     }
+    Ok(sift_rs_range_join_sample_share(&zs, &nrows, ns as u32, ivs, ivs.len() as u32, granules))
 }
 fn prune_ranges_share(
     root: *mut sift_abi::HostPlannerInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    view: *const SiftCardStatsView,
+    view: Option<CardStatsView<'_>>,
     granules: f64,
     col: *mut sift_abi::PgNode,
-    ranges: *const sift_abi::PgList,
+    ranges: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
+    let cvi = query::var_info(col.cast());
+    let ftype = cvi.typid as u32;
+    let floor_share = 1.0 / granules.max(1.0);
+    let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(ranges.len().max(1));
+    for item in ranges.iter().flatten() {
+        let Some(bound) = backend::sift_range::range::range_bound(item.as_ptr().cast(), ftype as u64)? else {
+            return Ok(1.0);
+        };
+        if let Some((lo, hi)) = bound {
+            raw.push(SiftRsInterval { lo, hi });
+        }
+    }
+    if raw.is_empty() {
+        return Ok(floor_share);
+    }
+    let gf = query::guc_flags();
+    let max_ranges = (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
     unsafe {
-        let cvi = query::var_info(col.cast());
-        let ftype = cvi.typid as u32;
-        let floor_share = 1.0 / granules.max(1.0);
-        let nr_in = list_len(ranges.cast()) as usize;
-        let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(nr_in.max(1));
-        for item in list_iter_ptr::<sift_abi::PgNode>(ranges.cast()) {
-            let Some(bound) = backend::sift_range::range::range_bound(item, ftype as u64)? else {
-                return Ok(1.0);
-            };
-            if let Some((lo, hi)) = bound {
-                raw.push(SiftRsInterval { lo, hi });
-            }
-        }
-        if raw.is_empty() {
-            return Ok(floor_share);
-        }
         let nr = sift_rs_range_join_merge_intervals(raw.as_mut_ptr(), raw.len() as u32) as usize;
         raw.truncate(nr);
-        let gf = query::guc_flags();
-        let max_ranges = (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
         let nr2 =
             sift_star_coalesce_ranges(raw.as_mut_ptr().cast(), raw.len() as core::ffi::c_int, max_ranges) as usize;
         raw.truncate(nr2);
-        if !ix.is_null()
-            && let Some(sv) = view.as_ref()
-            && sv.n_sample > 0
-        {
-            let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
-            if ca.column >= 0 {
-                let leaf = card_leaf_rs(ix, ca.column as i32)?;
-                if leaf >= 0 && (leaf as u32) < sv.ncols {
-                    return sample_intervals_share(view, leaf as u32, &raw, granules);
-                }
+    }
+    if !ix.is_null()
+        && let Some(sv) = view
+        && sv.get().n_sample > 0
+    {
+        let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+        if ca.column >= 0 {
+            let leaf = card_leaf_rs(ix, ca.column as i32)?;
+            if leaf >= 0 && (leaf as u32) < sv.get().ncols {
+                return sample_intervals_share(sv, leaf as u32, &raw, granules);
             }
         }
-        let merged = backend::sift_range::range::merge_clause(
-            root.cast(),
-            col.cast(),
-            raw.as_ptr() as *mut sift_abi::PgNode,
-            raw.len(),
-        )?;
-        if merged.is_null() {
-            return Ok(1.0);
-        }
-        let lead = if !ix.is_null() { lead_heap_att_rs(ix)? } else { 0 };
-        let share = clause_prune_rs(root, merged.cast(), lead)?;
-        Ok(share.max(floor_share).min(1.0))
     }
+    let merged = backend::sift_range::range::merge_clause(
+        root.cast(),
+        col.cast(),
+        raw.as_ptr() as *mut sift_abi::PgNode,
+        raw.len(),
+    )?;
+    if merged.is_null() {
+        return Ok(1.0);
+    }
+    let lead = if !ix.is_null() { lead_heap_att_rs(ix)? } else { 0 };
+    let share = clause_prune_rs(root, merged.cast(), lead)?;
+    Ok(share.max(floor_share).min(1.0))
 }
 fn const_range_qual(
     q: *const sift_abi::PgNode,
@@ -322,6 +313,7 @@ pub fn range_join_prune_rs(
     let baserestrict = rli.restrictions;
     let joininfo = rli.joins;
     let mut share = 1.0f64;
+    let view_ref = unsafe { CardStatsView::from_raw(view) };
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let ext = if sp.ext.is_null() { None } else { Some(unsafe { &*sp.ext }) };
     let ndims = ext.map_or(0, |e| e.ndims.max(0) as usize);
@@ -343,7 +335,9 @@ pub fn range_join_prune_rs(
                 granules,
             )? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {
-                    share = share.min(sample_intervals_share(view, leaf, &[SiftRsInterval { lo, hi }], granules)?);
+                    if let Some(sv) = view_ref {
+                        share = share.min(sample_intervals_share(sv, leaf, &[SiftRsInterval { lo, hi }], granules)?);
+                    }
                 }
                 backend::sift_range::range::RangeIndexHit::Share(v) => {
                     share = share.min(v);
@@ -377,7 +371,8 @@ pub fn range_join_prune_rs(
                     continue;
                 }
                 if let Some(ranges) = range_join_dim_range_consts(root, rng)? {
-                    share = share.min(prune_ranges_share(root, ix, view, granules, col.cast_mut(), ranges.cast())?);
+                    let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
+                    share = share.min(prune_ranges_share(root, ix, view_ref, granules, col.cast_mut(), rl)?);
                 }
             }
         }
@@ -393,7 +388,8 @@ pub fn range_join_prune_rs(
                 ca.column >= 0
             };
             if indexed {
-                share = share.min(prune_ranges_share(root, ix, view, granules, col, ranges.cast())?);
+                let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
+                share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, rl)?);
             }
         }
     }
