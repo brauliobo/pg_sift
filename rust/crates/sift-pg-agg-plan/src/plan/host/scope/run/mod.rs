@@ -199,7 +199,7 @@ pub fn memo_publish(sl: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> Res
         fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<sift_abi::PgNode>());
         return Ok(false);
     }
-    crate::plan::host::invoke::void_ptr(sift_cache_adopt as *mut sift_abi::PgNode, cx)?;
+    unsafe { pg_try_call(|| sift_cache_adopt(cx.cast())) }?;
     let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
     if !prev.is_null() {
         unsafe {

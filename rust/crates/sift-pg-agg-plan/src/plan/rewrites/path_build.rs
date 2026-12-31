@@ -36,6 +36,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::join::search::exports::join_has_custom_path;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
+use sift_pg_base::pg::pg_try_call;
 
 pub fn make_path_impl(
     output_rel: *mut sift_abi::PgNode,
@@ -346,7 +347,7 @@ pub unsafe extern "C" fn sift_agg_explain_index(es: *mut sift_abi::PgExplainStat
             let rnm = crate::pg::node_ptr(catalog::relation_name(u64::from(relid))?.0);
             let _ = catalog::explain_text(lbl.as_ptr() as *mut sift_abi::PgNode, rnm, es.cast())?;
             if !is_table {
-                let _ = invoke::void_ptr_u32(sift_explain_index as *mut sift_abi::PgNode, es.cast(), u64::from(relid))?;
+                pg_try_call(|| sift_explain_index(es.cast(), relid))?;
             }
             Ok(())
         });
@@ -392,28 +393,6 @@ pub unsafe extern "C" fn sift_agg_add_path(
     }
 }
 
-pub fn make_path(
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    methods: *const c_void,
-    startup: f64,
-    total: f64,
-    rows: f64,
-    pathkeys: *mut PgList,
-    custom_private: *mut PgList,
-    custom_paths: *mut PgList,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    (make_path_impl(
-        output_rel.cast(),
-        methods.cast(),
-        startup,
-        total,
-        rows,
-        pathkeys.cast(),
-        custom_private.cast(),
-        custom_paths.cast(),
-    ))
-    .map(|p| p.cast())
-}
 pub unsafe extern "C" fn sift_agg_make_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -424,37 +403,24 @@ pub unsafe extern "C" fn sift_agg_make_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) -> *mut c_void {
+    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths)
+            (make_path_impl(
+                output_rel.cast(),
+                methods.cast(),
+                startup,
+                total,
+                rows,
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
+            ))
+            .map(|p| p.cast())
         })
     }
 }
 
-pub fn make_parallel_path(
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    methods: *const c_void,
-    startup: f64,
-    total: f64,
-    rows: f64,
-    nworkers: i32,
-    pathkeys: *mut PgList,
-    custom_private: *mut PgList,
-    custom_paths: *mut PgList,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    let p = make_path_impl(
-        output_rel.cast(),
-        methods.cast(),
-        startup,
-        total,
-        rows,
-        pathkeys.cast(),
-        custom_private.cast(),
-        custom_paths.cast(),
-    )?;
-    set::parallelism(p, 3, i64::from(nworkers) as u64);
-    Ok(p.cast())
-}
 pub unsafe extern "C" fn sift_agg_make_parallel_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -466,19 +432,21 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) -> *mut c_void {
+    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            make_parallel_path(
-                output_rel,
-                methods,
+            let p = make_path_impl(
+                output_rel.cast(),
+                methods.cast(),
                 startup,
                 total,
                 rows,
-                nworkers,
-                pathkeys,
-                custom_private,
-                custom_paths,
-            )
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
+            )?;
+            set::parallelism(p, 3, i64::from(nworkers) as u64);
+            Ok(p.cast())
         })
     }
 }

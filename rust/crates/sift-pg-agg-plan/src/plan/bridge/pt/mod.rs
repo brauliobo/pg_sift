@@ -19,8 +19,8 @@ use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::cte::exports::sift_agg_window_isolates_key;
 use crate::plan::host::client::{node_tags, read};
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::datum;
 use crate::plan::qual::filter::conjuncts_impl;
@@ -28,6 +28,7 @@ use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_f
 use core::ffi::c_char;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 use sift_planner::plan_rewrites;
 use sift_planner::plan_tail::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 pub type PlanExtFn<'a> = &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
@@ -170,7 +171,7 @@ pub fn plan_bridge_dispatch(
                 out[1] = o.3;
             }
             10 => {
-                let opc = invoke::u32_u32(sift_default_btree_opclass as *mut sift_abi::PgNode, a)?;
+                let opc = u64::from(unsafe { pg_try_call(|| sift_default_btree_opclass(a as u32)) }?);
                 out[0] = catalog::pg_try_cat_function_info_0_71(opc)?;
             }
             11 => {

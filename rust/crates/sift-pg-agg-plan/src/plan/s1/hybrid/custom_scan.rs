@@ -5,9 +5,10 @@ use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
+use sift_pg_base::pg::pg_try_call;
 pub fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
-    let ok = invoke::bool_ptr_u32_ptr(sift_is_score_expr as *mut sift_abi::PgNode, a0, a1, (&raw mut im).cast())?;
+    let ok = u64::from(unsafe { pg_try_call(|| sift_is_score_expr(a0.cast(), a1 as u32, (&raw mut im).cast())) }?);
     Ok(ok | (u64::from(im) << 1))
 }
 pub fn target_member(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -62,7 +63,7 @@ pub fn planner_settings(
             && ext.is_null()
             && crate::plan::expr::compile::spec_serial_why(a0.cast(), sp_ref)?.is_null()
             && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp_ref)?)
-            && invoke::ptr_ptr(sift_agg_par_distinct_why as *mut sift_abi::PgNode, sp)?.is_null();
+            && unsafe { sift_agg_par_distinct_why(sp.cast()) }.is_null();
         let ok = g0.max_workers > 0
             && spar
             && cpar
@@ -95,14 +96,9 @@ pub fn hyb_plan_hyb_scratch_ptrs(
     out[0] = {
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
         let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.cast()) }) != 0;
-        let nw =
-            invoke::int_int_bool_bool(sift_agg_par_fit_workers as *mut sift_abi::PgNode, a4, 0, u64::from(cd))? as i64;
+        let nw = i64::from(sift_agg_par_fit_workers(a4 as i32, false, cd));
         out[1] = if nw > 0 { u64::from(crate::plan::host::inlines::sift_agg_par_two_stage_cap(nw as u32)) } else { 0 };
-        f[0] = if nw > 0 {
-            f64::from_bits(invoke::f64_int(sift_agg_par_participants as *mut sift_abi::PgNode, nw as u64)?)
-        } else {
-            1.0
-        };
+        f[0] = if nw > 0 { sift_agg_par_participants(nw as i32) } else { 1.0 };
         nw as u32 as u64
     };
     Ok((out[0], out[1]))
@@ -139,28 +135,25 @@ pub fn add_parallel_path(
     priv_ = pg::append(priv_, l5)?;
     let meth = unsafe { sift_ap_s1_cb(1) };
     let mut gr = f[1];
-    let cp = crate::plan::rewrites::path_build::make_parallel_path(
+    let cp = crate::plan::rewrites::path_build::make_path_impl(
         a2.cast(),
         meth.cast(),
         f[0],
         f[0],
         gr / f[2],
-        (a5 & 0xFFFF) as i32,
         ptr::null_mut(),
         priv_.cast(),
         ptr::null_mut(),
     )?
     .cast::<sift_abi::PgNode>();
+    crate::plan::host::rewrite::set::parallelism(cp, 3, a5 & 0xFFFF);
     let tgt = fd_ptr(a2, FD_RELOPTINFO_RELTARGET);
-    let g = invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-        create_gather_path as *mut sift_abi::PgNode,
-        a0,
-        a2,
-        cp,
-        tgt,
-        core::ptr::null_mut(),
-        (&raw mut gr).cast(),
-    )?;
+    let g = unsafe {
+        pg_try_call(|| {
+            create_gather_path(a0.cast(), a2.cast(), cp.cast(), tgt.cast(), ptr::null_mut(), (&raw mut gr).cast())
+        })
+    }?
+    .cast::<sift_abi::PgNode>();
     fd_set(g, FD_PATH_STARTUP_COST, f[0].to_bits());
     fd_set(g, FD_PATH_TOTAL_COST, f[0].to_bits());
     pg::add_path(a2, g)?;

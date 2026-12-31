@@ -310,7 +310,7 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
             }?;
         }
         1 => {
-            crate::plan::host::invoke::void_ptr_u32(sift_agg_pipe_semi as *mut PgNode, p0, a.i32s[1] as u64)?;
+            unsafe { pg_try_call(|| sift_agg_pipe_semi(p0.cast(), a.i32s[1] as i32)) }?;
         }
         2 => {
             unsafe { pg_try_call(|| sift_agg_star_attach(p0.cast(), p1.cast())) }?;
@@ -319,7 +319,7 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
             unsafe { pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast())) }?;
         }
         4 => {
-            crate::plan::host::invoke::void_ptr_ptr_ptr_ptr(sift_agg_pipe_cells as *mut PgNode, p0, p1, p2, p3)?;
+            unsafe { pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
         }
         5 => {
             unsafe { pg_try_call(|| sift_agg_pipe_gated(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;

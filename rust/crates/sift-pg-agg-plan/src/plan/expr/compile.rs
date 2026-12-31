@@ -489,9 +489,7 @@ pub fn spec_serial_why(root: *mut sift_abi::HostPlannerInfo, s: &CSiftAggSpec) -
     }
     if distinct {
         for key in &*s.keys {
-            if ast::key_generic((s as *const CSiftAggSpec).cast_mut().cast(), ptr::from_ref(key).cast_mut().cast())?
-                != 0
-            {
+            if crate::plan::node::datum::key_is_generic(s, key)? {
                 return Ok(WHY_GENERIC_DIST.as_ptr());
             }
         }

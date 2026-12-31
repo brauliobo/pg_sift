@@ -47,7 +47,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
-use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::{McxtOps, pg_try_call};
 fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let ap = &mut *p;
@@ -174,12 +174,11 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
         match d {
             7 if c == 1 => {
                 let mut is_max = false;
-                let ok = invoke::bool_ptr_u32_ptr(
-                    sift_is_score_expr as *mut sift_abi::PgNode,
-                    crate::pg::node_ptr(a),
-                    b,
-                    (&raw mut is_max).cast(),
-                )? != 0;
+                let ok = unsafe {
+                    pg_try_call(|| {
+                        sift_is_score_expr(crate::pg::node_ptr(a).cast(), b as u32, (&raw mut is_max).cast())
+                    })
+                }?;
                 out[0] = u64::from(ok && !is_max);
             }
             10 => out[0] = strip_safe_json_casts(p.cast(), crate::pg::node_ptr(a))? as usize as u64,
@@ -269,7 +268,7 @@ pub fn rows_index_price_impl(
     walks: &mut bool,
 ) -> Result<f64, SiftError> {
     let ix_oid = nodes::index(ix.cast_const())[0] as u32;
-    let ord = invoke::ptr_u32_bool(sift_store_order_ops as *mut sift_abi::PgNode, u64::from(ix_oid), 0)?;
+    let ord = unsafe { pg_try_call(|| sift_store_order_ops(ix_oid, false)) }?.cast_mut().cast::<sift_abi::PgNode>();
     let walk_fn: *mut sift_abi::PgNode =
         if !ord.is_null() { field_pointer(ord, FD_SIFTORDEROPS_WALK_ROWS) } else { ptr::null_mut() };
     let can_walk = !walk_fn.is_null();
@@ -482,24 +481,19 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
             let sp = &*spec;
             let bound = if !sp.topk_count.is_null() {
                 let tc = sp.topk_count;
-                invoke::i64_ptr_ptr(
-                    sift_agg_topn_bound as *mut sift_abi::PgNode,
-                    list_first(tc.cast())?.cast(),
-                    list_nth(tc.cast(), 1)?.cast(),
-                )? as i64
+                ({
+                    let arg0 = list_first(tc.cast())?.cast();
+                    let arg1 = list_nth(tc.cast(), 1)?.cast();
+                    pg_try_call(|| sift_agg_topn_bound(arg0, arg1))?
+                } as i64 as u64) as i64
             } else if sp.topk == SIFT_AGG_ROWS_ALL {
                 -2
             } else {
                 i64::from(sp.topk)
             };
-            let _ = invoke::void_ptr_ptr_i64_bool_bool(
-                sift_agg_topn_explain as *mut sift_abi::PgNode,
-                es.cast(),
-                sp.topn_desc.cast(),
-                bound as u64,
-                u64::from(sp.topk_ties),
-                u64::from(sp.topk_ties),
-            )?;
+            pg_try_call(|| {
+                sift_agg_topn_explain(es.cast(), sp.topn_desc.cast(), bound as i64, sp.topk_ties, sp.topk_ties)
+            })?;
             let mut aggs = ptr::null_mut::<sift_abi::PgNode>();
             for agg in list_ptrs(sp.agg_desc.cast()) {
                 aggs = (lappend(aggs.cast(), (nodes::string_value(agg)[0]) as usize as u64)?).cast();

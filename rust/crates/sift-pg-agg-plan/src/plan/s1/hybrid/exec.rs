@@ -11,6 +11,7 @@ use crate::plan::join::pg::p_u64;
 use core::ffi::c_void;
 use core::ptr;
 pub use parallel::*;
+use sift_pg_base::pg::pg_try_call;
 pub fn store_open(
     a0: *mut sift_abi::PgNode,
     a1: u64,
@@ -156,21 +157,26 @@ pub fn bind_store_host(a0: *mut sift_abi::PgNode, a2: u64, a3: u64, a4: u64) -> 
 pub fn hybrid_fields(a0: *mut sift_abi::PgNode, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     let snap = fd_ptr(field_pointer(a0, FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
     let fields = hybrid::hybrid_fields(a0);
-    invoke::void_ptr_ptr_ptr_ptr_u32(
-        sift_vis_begin as *mut sift_abi::PgNode,
-        fields.vis.cast(),
-        crate::pg::node_ptr(a2),
-        snap,
-        crate::pg::node_ptr(a3),
-        a4,
-    )?;
+    unsafe {
+        pg_try_call(|| {
+            sift_vis_begin(
+                fields.vis.cast(),
+                crate::pg::node_ptr(a2).cast(),
+                snap.cast(),
+                crate::pg::node_ptr(a3).cast(),
+                a4 as u32,
+            )
+        })
+    }?;
     Ok(())
 }
 pub fn hybrid_a_bridge(a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let br = invoke::ptr_ptr_bool_bool(sift_hybrid_a_bridge as *mut sift_abi::PgNode, a1, 0, 0)?;
+        let br = unsafe { pg_try_call(|| sift_hybrid_a_bridge(a1.cast(), false, false)) }?
+            .cast_mut()
+            .cast::<sift_abi::PgNode>();
         let st = invoke::hybrid_stats_flags(a1)?;
         out[1] = st;
         (br) as usize as u64
@@ -188,7 +194,7 @@ pub fn worker_count(a2: u64, a3: *mut sift_abi::PgNode) -> Result<(u64, u64), Si
 
     let value: Result<u64, SiftError> = {
         out[1] = if !a3.is_null() { invoke::worker_count(a3)? } else { 0 };
-        invoke::u32_ptr(sift_vis_nblocks as *mut sift_abi::PgNode, crate::pg::node_ptr(a2))
+        unsafe { pg_try_call(|| sift_vis_nblocks(crate::pg::node_ptr(a2).cast())) }.map(u64::from)
     };
     out[0] = value?;
     Ok((out[0], out[1]))
@@ -551,7 +557,7 @@ pub fn index_state_open(
 }
 pub fn end_visibility(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let fields = hybrid::hybrid_fields(a0);
-    invoke::void_ptr(sift_vis_end as *mut sift_abi::PgNode, fields.vis.cast())?;
+    unsafe { pg_try_call(|| sift_vis_end(fields.vis.cast())) }?;
     Ok(())
 }
 pub fn release_visibility_buffer(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -635,7 +641,7 @@ pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))
 }
 pub fn par_estimate(a2: u64) -> Result<u64, SiftError> {
-    Ok(invoke::u64_int(sift_par_estimate as *mut sift_abi::PgNode, a2)?)
+    Ok(sift_par_estimate(a2 as i32) as u64)
 }
 pub fn tupdesc_finalize(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_tupdesc_finalize(a2.cast())?;
@@ -654,7 +660,7 @@ pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_hybrid_end as *mut sift_abi::PgNode, crate::pg::node_ptr(a2))?;
+    unsafe { pg_try_call(|| sift_hybrid_end(crate::pg::node_ptr(a2).cast())) }?;
     Ok(())
 }
 pub fn vis_blocks_allvisible(
@@ -663,18 +669,18 @@ pub fn vis_blocks_allvisible(
     a4: u64,
     a5: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_u32_ptr(sift_vis_blocks_allvisible as *mut sift_abi::PgNode, a2, a3, a4, a5)?;
+    unsafe { pg_try_call(|| sift_vis_blocks_allvisible(a2.cast(), a3.cast(), a4 as u32, a5.cast())) }?;
     Ok(())
 }
 pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(p_u64::<sift_abi::PgNode>(a2).cast(), a3)?)
 }
 pub fn vis_filter_page(a2: *mut sift_abi::PgNode, a3: u64, a4: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::int_ptr_u32_ptr(sift_vis_filter_page as *mut sift_abi::PgNode, a2, a3, a4)?;
+    unsafe { pg_try_call(|| sift_vis_filter_page(a2.cast(), a3 as u32, a4.cast())) }? as i64 as u64;
     Ok(())
 }
 pub fn col_rel(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(invoke::ptr_ptr(sift_col_rel as *mut sift_abi::PgNode, a2)?, FD_SIFTCOLREL_FIRST))
+    Ok(fd_ptr(unsafe { pg_try_call(|| sift_col_rel(a2.cast())) }?.cast::<sift_abi::PgNode>(), FD_SIFTCOLREL_FIRST))
 }
 pub fn runtime_keys(a2: *mut sift_abi::PgNode, a3: u64, a4: u64) -> Result<(), SiftError> {
     pg::runtime_keys(a2, p_u64::<sift_abi::PgNode>(a3).cast(), a4 as i64)?;
@@ -715,5 +721,5 @@ pub fn survey_rows(
     Ok(())
 }
 pub fn hybrid_a_accept(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u64(sift_hybrid_a_accept as *mut sift_abi::PgNode, a2, a3)?)
+    Ok(u64::from(unsafe { pg_try_call(|| sift_hybrid_a_accept(a2.cast(), a3)) }?))
 }

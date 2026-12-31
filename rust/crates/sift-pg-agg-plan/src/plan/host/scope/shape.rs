@@ -179,13 +179,11 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             }
             4 => a.action = (crate::plan::pb::card_prune::export_const_array_len(a.root.cast())? as u32) as i64 as u64,
             5 => {
-                a.action = crate::plan::host::invoke::bool_int_ptr_ptr_ptr(
-                    sift_col_eq_pred as *mut sift_abi::PgNode,
-                    a.attribute as u64,
-                    a.root.cast(),
-                    a.relation.cast(),
-                    a.input.cast(),
-                )?
+                a.action = u64::from(unsafe {
+                    pg_try_call(|| {
+                        sift_col_eq_pred(a.attribute as i32, a.root.cast(), a.relation.cast(), a.input.cast())
+                    })
+                }?)
             }
             6 => a.rows = crate::plan::pb::read::sift_agg_fetch_cost(a.attribute != 0),
             7 => a.rows = crate::plan::pb::read::native_read_cost_rs(a.root.cast(), a.relation.cast())?,

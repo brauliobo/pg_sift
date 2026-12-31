@@ -28,6 +28,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::pg_try_call;
 use sift_planner::plan_rewrites::dispatch_entry;
 /// One way to turn a plan over a fact table into a path; called once per source of the fact table.
 pub(crate) trait FactPaths {
@@ -367,13 +368,14 @@ fn pt_ext_dispatch(
                         f.tab_att = cp.cast();
                     }
                     let _ = crate::plan::host::pg::delete_context(b)?;
-                    let _ = invoke::void_ptr_ptr_ptr_ptr(
-                        sift_agg_part_prune_plan as *mut sift_abi::PgNode,
-                        pc.root.cast(),
-                        pc.parent,
-                        crate::pg::node_ptr(in_u64[0]),
-                        (&raw mut f.spec).cast(),
-                    )?;
+                    pg_try_call(|| {
+                        sift_agg_part_prune_plan(
+                            pc.root.cast(),
+                            pc.parent.cast(),
+                            crate::pg::node_ptr(in_u64[0]).cast(),
+                            (&raw mut f.spec).cast(),
+                        )
+                    })?;
                 } else {
                     let n = in_u64.len();
                     let mut parts = Vec::with_capacity(n);
@@ -381,16 +383,14 @@ fn pt_ext_dispatch(
                     for &sp in in_u64 {
                         let sf = nodes::relation_source(crate::pg::node_ptr(sp));
                         parts.push(CSiftAggPart { relid: sf[0] as u32, is_table: sf[1] != 0 });
-                        let ops_k =
-                            invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, sf[0], sf[1])?;
-                        f.ops = invoke::ptr_ptr_ptr_ptr(
-                            sift_store_caps_intersect as *mut sift_abi::PgNode,
-                            f.ops as *mut sift_abi::PgNode,
-                            ops_k,
-                            cur_cx.cast(),
-                        )?
-                        .cast_const()
-                        .cast();
+                        let ops_k = pg_try_call(|| sift_store_ops_for_oid(sf[0] as u32, (sf[1]) != 0))?
+                            .cast_mut()
+                            .cast::<sift_abi::PgNode>();
+                        f.ops = pg_try_call(|| sift_store_caps_intersect(f.ops.cast(), ops_k.cast(), cur_cx.cast()))?
+                            .cast_mut()
+                            .cast::<sift_abi::PgNode>()
+                            .cast_const()
+                            .cast();
                     }
                     let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;
@@ -579,10 +579,8 @@ pub fn add_rows_partition_paths_impl(
         return Ok(());
     }
     let (fed, scan) = partition_rows_cost((&raw const first).cast())?;
-    let prune_start = invoke::bool_ptr(
-        sift_agg_part_prune_at_start as *mut sift_abi::PgNode,
-        (&raw const first.spec) as *mut sift_abi::PgNode,
-    )? != 0;
+    let prune_start =
+        unsafe { pg_try_call(|| sift_agg_part_prune_at_start((&raw const first.spec).cast_mut().cast())) }?;
     let rows = f64::from_bits(nodes::relation_cost(input_rel)[0]);
     let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
     rows_add_impl(&raw mut first, k, rows / div, fed, scan, ptr::null_mut(), 0.0, 0.0)

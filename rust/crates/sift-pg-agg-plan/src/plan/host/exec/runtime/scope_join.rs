@@ -583,7 +583,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         0
                     }
                     7 => {
-                        invoke::void_ptr(group_filter_invalidate as *mut PgNode, p0.cast())?;
+                        unsafe { group_filter_invalidate(p0.cast()) };
                         0
                     }
                     9 => {

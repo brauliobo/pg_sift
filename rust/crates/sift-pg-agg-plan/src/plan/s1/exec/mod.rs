@@ -44,6 +44,7 @@ use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_take_row};
 use crate::plan::star::exec::sift_star_dim_add;
 use core::ffi::{CStr, c_void};
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 pub fn fake_agg_state(a0: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     let value: Result<*mut PgNode, SiftError> = {
@@ -235,7 +236,7 @@ pub fn set_direct_argument(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -
     Ok(())
 }
 pub fn approx_vec_ok(a0: *mut PgNode) -> Result<(), SiftError> {
-    let ok = invoke::bool_ptr(sift_approx_vec_ok as *mut PgNode, a0)?;
+    let ok = u64::from(unsafe { pg_try_call(|| sift_approx_vec_ok(a0.cast())) }?);
     fd_set(a0, FD_AGGGENAGG_HLL_VEC, ok);
     Ok(())
 }
@@ -255,9 +256,8 @@ pub fn sort_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftErro
     let ao = fd_get(rf, FD_AGGREF_AGGORDER);
     let mut pd = false;
     let w = fnoid == 3984 && varies; // F_MODE == 3984
-    let pc = varies && invoke::bool_ptr_ptr(sift_agg_pct_cont_of as *mut PgNode, rf, (&raw mut pd).cast())? != 0;
-    let pdisc =
-        !pc && varies && invoke::bool_ptr_ptr(sift_agg_pct_disc_of as *mut PgNode, rf, (&raw mut pd).cast())? != 0;
+    let pc = varies && unsafe { pg_try_call(|| sift_agg_pct_cont_of(rf.cast(), (&raw mut pd).cast())) }?;
+    let pdisc = !pc && varies && unsafe { pg_try_call(|| sift_agg_pct_disc_of(rf.cast(), (&raw mut pd).cast())) }?;
     let cut = if pc || pdisc || dist != 0 {
         0
     } else {
@@ -324,7 +324,7 @@ pub fn fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Re
     Ok(())
 }
 pub fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(agg_osa_takes as *mut PgNode, a0, a1)
+    unsafe { pg_try_call(|| agg_osa_takes(a0.cast(), a1.cast())) }.map(u64::from)
 }
 pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     fd_set(a0, FD_AGGGENAGG_NSID, (a1) as usize as u64);

@@ -25,6 +25,7 @@ use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_ne
 use crate::ile::util::sift_agg_input_holds;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
+use sift_pg_base::pg::pg_try_call;
 pub fn index_key_columns(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -53,11 +54,13 @@ pub fn store_ops_for_oid(a0: *mut PgNode, a1: u64, a2: u64, i1: i64) -> Result<u
         } else if is_tbl == 0 {
             false
         } else {
-            let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut PgNode, idx_oid, 1)?;
+            let ops = unsafe { pg_try_call(|| sift_store_ops_for_oid(idx_oid as u32, true)) }?
+                .cast_mut()
+                .cast::<sift_abi::PgNode>();
             let features = inspect::features(ops);
             (features.json & 1) != 0
         };
-        if !ok_jb || invoke::bool(sift_store_ops_any as *mut PgNode)? == 0 {
+        if !ok_jb || !sift_store_ops_any() {
             return {
                 out[0] = 0;
                 Ok(out[0])

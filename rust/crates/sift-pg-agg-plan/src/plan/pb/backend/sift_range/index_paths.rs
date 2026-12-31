@@ -15,13 +15,7 @@ pub fn add_relation_paths(
     rti: u64,
 ) -> Result<(), SiftError> {
     crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte.cast())?;
-    crate::plan::host::invoke::void_ptr_ptr_u32_ptr(
-        sift_agg_col_scan_rel_paths as *mut sift_abi::PgNode,
-        root,
-        rel.cast(),
-        rti,
-        rte,
-    )?;
+    unsafe { pg_try_call(|| sift_agg_col_scan_rel_paths(root.cast(), rel.cast(), rti as u32, rte.cast())) }?;
     Ok(())
 }
 pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{
@@ -397,13 +391,7 @@ pub fn granule_cells(
     spec: *mut sift_abi::PgNode,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(crate::plan::host::invoke::f64_ptr_ptr_ptr_f64(
-        sift_agg_preagg_granule_cells as *mut sift_abi::PgNode,
-        view,
-        index.cast(),
-        spec,
-        rows.to_bits(),
-    )?))
+    Ok(unsafe { pg_try_call(|| sift_agg_preagg_granule_cells(view.cast(), index.cast(), spec.cast(), rows)) }?)
 }
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,

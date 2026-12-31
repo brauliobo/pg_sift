@@ -8,6 +8,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_exec::spill::set::SpillPartitions;
+use sift_pg_base::pg::pg_try_call;
 pub fn index_open(a0: u64) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 
@@ -29,7 +30,9 @@ pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, a0, u64::from(a1 != 0))?;
+        let ops = unsafe { pg_try_call(|| sift_store_ops_for_oid(a0 as u32, a1 != 0)) }?
+            .cast_mut()
+            .cast::<sift_abi::PgNode>();
         if ops.is_null() {
             return {
                 out[0] = 0;
@@ -329,9 +332,9 @@ pub fn star_intersect_pushes(
 }
 pub fn mem_trim_os(a0: u64, a1: u64) -> Result<(), SiftError> {
     if a0 != 0 {
-        invoke::void(sift_mem_trim_os as *mut sift_abi::PgNode)?;
+        sift_mem_trim_os();
     } else {
-        invoke::void_u64(sift_mem_release_os as *mut sift_abi::PgNode, a1)?;
+        sift_mem_release_os(a1 as usize);
     }
     Ok(())
 }
@@ -495,8 +498,9 @@ fn dimension_state(run: *mut sift_abi::PgNode, dim: u64) -> *mut sift_abi::PgNod
 pub fn star_run_aggstarrun_ps_fields(run: *mut sift_abi::PgNode, dim: u64) -> Result<u64, SiftError> {
     Ok(fd_get(fd_ptr(dimension_state(run, dim), FD_PLANSTATE_PLAN), FD_PLAN_TOTAL_COST))
 }
-pub fn mem_used(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::u64_ptr(sift_mem_used as *mut sift_abi::PgNode, a0)?;
+/// Notes how much memory the tracker's context holds now, for its peak and its budget.
+pub fn mem_used(tracker: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| sift_mem_used(tracker.cast())) }?;
     Ok(())
 }
 pub fn star_dense_shape(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -509,16 +513,9 @@ pub fn star_intersect_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError>
     Ok(u64::from(unsafe { sift_star_intersect_empty(a0.cast()) }))
 }
 pub fn mem_init(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_bool_u32_u32_u32(
-        sift_mem_init as *mut sift_abi::PgNode,
-        a0,
-        c"agg_lookup".as_ptr() as *mut sift_abi::PgNode,
-        a1,
-        0,
-        1,
-        1,
-        2,
-    )?;
+    unsafe {
+        pg_try_call(|| sift_mem_init(a0.cast(), c"agg_lookup".as_ptr().cast_mut().cast(), a1.cast(), false, 1, 1, 2))
+    }?;
     Ok(())
 }
 pub fn found_serves(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -529,7 +526,7 @@ pub fn found_column(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Res
     Ok(())
 }
 pub fn pipe_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_pipe_finish as *mut sift_abi::PgNode, a0)?;
+    unsafe { pg_try_call(|| sift_agg_pipe_finish(a0.cast())) }?;
     Ok(())
 }
 pub fn set_aggpipe_held(a1: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> {

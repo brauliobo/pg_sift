@@ -34,6 +34,7 @@ use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
+use sift_pg_base::pg::pg_try_call;
 
 pub fn base_type_oid(oid: u32) -> Result<u32, SiftError> {
     if oid == 0 {
@@ -464,10 +465,7 @@ pub fn mapped_distinct_cells_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
                         if (x.elem.r#fn == SAGG_E_EACH || x.elem.r#fn == SAGG_E_EACH_TEXT)
                             && x.dim[d].mode == SAGG_J_LEFT_EQUI
                         {
-                            return Ok(invoke::bool_ptr(
-                                sift_agg_preagg_has_elem_distinct as *mut sift_abi::PgNode,
-                                ap.rel.cast(),
-                            )? != 0);
+                            return Ok(pg_try_call(|| sift_agg_preagg_has_elem_distinct(ap.rel.cast()))?);
                         }
                         return Ok(true);
                     }
@@ -479,7 +477,7 @@ pub fn mapped_distinct_cells_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
                 return Ok(false);
             }
         }
-        Ok(invoke::bool_ptr(sift_agg_preagg_has_elem_distinct as *mut sift_abi::PgNode, ap.rel.cast())? != 0)
+        Ok(pg_try_call(|| sift_agg_preagg_has_elem_distinct(ap.rel.cast()))?)
     }
 }
 

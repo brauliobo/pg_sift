@@ -39,6 +39,7 @@ use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
 use sift_vec::cte_plan::plan::{join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total};
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
@@ -149,12 +150,7 @@ pub fn add_join_path_impl(
         if !g_ok {
             return Ok(());
         }
-        if invoke::bool_ptr_f64(
-            sift_agg_gen_fits as *mut sift_abi::PgNode,
-            (&raw const ap.spec) as *mut sift_abi::PgNode,
-            held.to_bits(),
-        )? == 0
-        {
+        if !pg_try_call(|| sift_agg_gen_fits((&raw const ap.spec).cast_mut().cast(), held))? {
             let msg = b"the states of a generic aggregate for the groups pass the hash memory limit\0";
             refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
             return Ok(());
@@ -225,18 +221,19 @@ pub fn add_join_path_impl(
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
         if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel.cast(), cp_tot)? || arms_noted {
-            agg_rows = f64::from_bits(invoke::f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr(
-                sift_agg_price_preagg as *mut sift_abi::PgNode,
-                root,
-                rel.cast(),
-                u64::from(ap.relid),
-                (&raw mut ap.spec).cast(),
-                ap.scan as *mut sift_abi::PgNode,
-                groups.to_bits(),
-                agg_rows.to_bits(),
-                cp,
-                (&raw mut preagg_scale).cast(),
-            )?);
+            agg_rows = pg_try_call(|| {
+                sift_agg_price_preagg(
+                    root.cast(),
+                    rel.cast(),
+                    ap.relid,
+                    (&raw mut ap.spec).cast(),
+                    ap.scan.cast(),
+                    groups,
+                    agg_rows,
+                    cp.cast(),
+                    (&raw mut preagg_scale).cast(),
+                )
+            })?;
         }
         extra_total = scale_preagg_extra_total(
             ap.spec.derived_preagg != 0,
@@ -349,15 +346,16 @@ pub fn add_join_path_impl(
         }
         let psafe = par_safe_base
             && !(max_par > 0 && ap.spec.serial_because.is_null())
-            && invoke::bool_ptr_ptr_ptr_ptr_ptr_ptr(
-                sift_agg_join_parallel_safe as *mut sift_abi::PgNode,
-                root,
-                rel.cast(),
-                out_rel.cast(),
-                (&raw const ap.spec) as *mut sift_abi::PgNode,
-                having,
-                child_paths,
-            )? != 0;
+            && pg_try_call(|| {
+                sift_agg_join_parallel_safe(
+                    root.cast(),
+                    rel.cast(),
+                    out_rel.cast(),
+                    (&raw const ap.spec).cast_mut().cast(),
+                    having.cast(),
+                    child_paths.cast(),
+                )
+            })?;
         let old_pa = (nodes::path(cp.cast())[0] >> 16) & 1;
         set::parallelism(cp, old_pa | (u64::from(psafe) << 1), 0);
         ap.spec.date_range_raises = false;

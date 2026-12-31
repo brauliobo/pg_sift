@@ -216,12 +216,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 let att = a.flags as i64;
                 let af = fd_ptr(a.plan.cast_const().cast(), FD_SIFTSTORESCHEMA_ATT_FIRST);
                 let in_st = att > 0 && att <= natts && (arr_rw(af, 4, att as u64, false, 1) as i64) >= 0;
-                let ex = in_st
-                    && crate::plan::host::invoke::bool_ptr_i16(
-                        sift_store_table_col_exact as *mut sift_abi::PgNode,
-                        a.plan.cast(),
-                        att as u64,
-                    )? != 0;
+                let ex = in_st && unsafe { pg_try_call(|| sift_store_table_col_exact(a.plan.cast(), att as i16)) }?;
                 a.action = u64::from(in_st) | (u64::from(ex) << 1);
                 return Ok(true);
             }

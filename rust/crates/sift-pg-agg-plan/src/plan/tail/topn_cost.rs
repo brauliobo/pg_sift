@@ -129,6 +129,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     crate::ile::util::rel_sorted_by_impl(p.relid, p.is_table, atts.as_mut_ptr().cast(), 2)
 }
 use super::topn_rows::sort_exprs_cost;
+use sift_pg_base::pg::pg_try_call;
 pub fn offset_rows(q: *mut sift_abi::PgNode) -> f64 {
     let off = (read::query_limit_offset(q)).cast::<c_void>();
     if !off.is_null() && tag_of(off.cast()) == TAG_CONST {
@@ -210,8 +211,7 @@ pub fn rows_path(
         let off = offset_rows(parse.cast());
         let (sz0, sz1, sz2, sz3) = topn_rows_sizing(k, offered, off, ap.spec.topk_ties, est_groups);
         ap.spec.topn_desc =
-            (invoke::ptr_ptr_int(sift_agg_topn_desc as *mut sift_abi::PgNode, root.cast(), ap.spec.ntopk as u64)?)
-                .cast();
+            (pg_try_call(|| sift_agg_topn_desc(root.cast(), ap.spec.ntopk as i32))?.cast::<sift_abi::PgNode>()).cast();
         let has_tests = !ap.tests.is_null() && dims.is_null();
         let ex_c =
             if has_tests { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(&mut *p.cast())? } else { 0.0 };
@@ -257,13 +257,10 @@ pub fn rows_path(
             )?
             .cast()
         } else {
-            invoke::ptr_ptr_ptr_bool(
-                sift_agg_par_rows_serial_why as *mut sift_abi::PgNode,
-                root.cast(),
-                ap.rel.cast(),
-                u64::from(!dims.is_null()),
-            )?
-            .cast()
+            pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_null()))?
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+                .cast()
         };
         crate::ile::util::force_price_impl(path)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;

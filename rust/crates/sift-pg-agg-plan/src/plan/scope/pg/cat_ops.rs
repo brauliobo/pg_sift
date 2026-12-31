@@ -22,6 +22,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     FreeExprContext, RelationGetNumberOfBlocksInFork, compute_parallel_worker, try_index_open,
 };
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
 unsafe extern "C" {
     fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;
@@ -30,7 +31,7 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     let et = pg::expression_info(u2p(p1))?;
     let (ty, tm, col) = (et.ty, et.typmod, et.collation);
     pg::ast_set_op(p0)?;
-    let ec = invoke::ptr(CreateStandaloneExprContext as *mut sift_abi::PgNode)?;
+    let ec = unsafe { pg_try_call(|| CreateStandaloneExprContext()) }?.cast::<sift_abi::PgNode>();
     let ei = pg::init_expr(p0, ptr::null_mut())?;
     let ev = pg::eval_expr(ei, ec)?;
     let (mut res, nl) = (ev.value, ev.is_null != 0);
@@ -39,7 +40,7 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     if !nl && !bv {
         res = pg::copy_datum(res, 0, tl)?;
     }
-    invoke::void_ptr_bool(FreeExprContext as *mut sift_abi::PgNode, ec, 1)?;
+    unsafe { pg_try_call(|| FreeExprContext(ec.cast(), true)) }?;
     Ok((pg::make_const(ty, tm, col, tl, res, u64::from(nl), u64::from(bv))?) as usize as u64)
 }
 pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
@@ -58,7 +59,7 @@ pub fn schema_col(sp: *const sift_abi::PgNode, v1: u64, idx: i64) -> Result<[u64
     let relid = fd_get(sp, FD_SCOPEPLAN_SPEC_RELID);
     let mut sch = [0u64; 32];
     let cs = if !ix.is_null() {
-        let cr = invoke::ptr_ptr(sift_col_rel as *mut sift_abi::PgNode, irel)?;
+        let cr = unsafe { pg_try_call(|| sift_col_rel(irel.cast())) }?.cast::<sift_abi::PgNode>();
         field_pointer(cr, FD_SIFTCOLREL_SCHEMA)
     } else if !ops.is_null()
         && invoke::bool_u32_bool_ptr(field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA), relid, 1, sch.as_mut_ptr().cast())?
@@ -109,39 +110,49 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
     if b == 3 {
         return match g(0) {
             0 => {
-                invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_part_prune_plan as *mut sift_abi::PgNode,
-                    crate::pg::node_ptr(g(1)),
-                    crate::pg::node_ptr(g(2)),
-                    crate::pg::node_ptr(g(3)),
-                    a,
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        sift_agg_part_prune_plan(
+                            crate::pg::node_ptr(g(1)).cast(),
+                            crate::pg::node_ptr(g(2)).cast(),
+                            crate::pg::node_ptr(g(3)).cast(),
+                            a.cast(),
+                        )
+                    })
+                }?;
                 Ok([0; 4])
             }
             1 => Ok([
-                invoke::f64_ptr_ptr_int(
-                    sift_agg_part_prune_start_share as *mut sift_abi::PgNode,
-                    crate::pg::node_ptr(g(1)),
-                    a,
-                    g(2),
-                )?,
+                unsafe {
+                    pg_try_call(|| {
+                        sift_agg_part_prune_start_share(crate::pg::node_ptr(g(1)).cast(), a.cast(), (g(2)) as i32)
+                    })
+                }?
+                .to_bits(),
                 0,
                 0,
                 0,
             ]),
-            2 => {
-                Ok([(invoke::ptr_ptr(sift_agg_part_prune_pack as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0])
-            }
+            2 => Ok([
+                (unsafe { pg_try_call(|| sift_agg_part_prune_pack(a.cast())) }?.cast::<sift_abi::PgNode>()) as usize
+                    as u64,
+                0,
+                0,
+                0,
+            ]),
             _ => {
                 let mut kept = ptr::null_mut::<sift_abi::PgNode>();
-                let ok = invoke::bool_ptr_int_ptr_int_ptr(
-                    sift_agg_part_prune_packed as *mut sift_abi::PgNode,
-                    crate::pg::node_ptr(g(1)),
-                    g(2),
-                    crate::pg::node_ptr(g(3)),
-                    g(4),
-                    (&raw mut kept).cast(),
-                )?;
+                let ok = u64::from(unsafe {
+                    pg_try_call(|| {
+                        sift_agg_part_prune_packed(
+                            crate::pg::node_ptr(g(1)).cast(),
+                            (g(2)) as i32,
+                            crate::pg::node_ptr(g(3)).cast(),
+                            (g(4)) as i32,
+                            (&raw mut kept).cast(),
+                        )
+                    })
+                }?);
                 Ok([ok, if ok != 0 { (kept) as usize as u64 } else { 0 }, 0, 0])
             }
         };
@@ -196,20 +207,10 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
     let settings = snapshot::planner_settings();
     let maxw = settings.max_workers as i32;
     let spar = (settings.flags & (1 << 4)) != 0;
-    let pw = if ps
-        && is_tbl == 0
-        && maxw > 0
-        && spar
-        && invoke::bool_ptr(sift_agg_par_shareable as *mut sift_abi::PgNode, ss)? != 0
-    {
+    let pw = if ps && is_tbl == 0 && maxw > 0 && spar && unsafe { pg_try_call(|| sift_agg_par_shareable(ss.cast())) }? {
         let pgs = (fd_get(rel, FD_RELOPTINFO_PAGES) as u32).max(1) as f64;
-        invoke::int_ptr_f64_f64_int(
-            compute_parallel_worker as *mut sift_abi::PgNode,
-            rel,
-            pgs.to_bits(),
-            (-1.0f64).to_bits(),
-            maxw as u64,
-        )? as u32 as u64
+        (unsafe { pg_try_call(|| compute_parallel_worker(rel.cast(), pgs, -1.0, maxw as i32)) }? as i64 as u64) as u32
+            as u64
     } else {
         0
     };
@@ -263,9 +264,9 @@ pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) ->
 }
 pub fn col_plan_memo() -> Result<[u64; 4], SiftError> {
     let (mut pl, mut ep) = (0u64, 0u64);
-    let ok = !invoke::ptr_ptr(sift_col_plan_memo as *mut sift_abi::PgNode, (&raw mut pl).cast())?.is_null();
+    let ok = !unsafe { pg_try_call(|| sift_col_plan_memo((&raw mut pl).cast())) }?.is_null();
     if ok {
-        invoke::ptr_ptr(sift_col_plan_cache_memo as *mut sift_abi::PgNode, (&raw mut ep).cast())?;
+        unsafe { pg_try_call(|| sift_col_plan_cache_memo((&raw mut ep).cast())) }?.cast::<sift_abi::PgNode>();
     }
     Ok([u64::from(ok), if ok { pl } else { 0 }, if ok { ep } else { 0 }, 0])
 }
@@ -376,13 +377,18 @@ pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Res
     }
 }
 pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    Ok([invoke::u32_ptr_int(RelationGetNumberOfBlocksInFork as *mut sift_abi::PgNode, a, 0)?, 0, 0, 0])
+    Ok([u64::from(unsafe { pg_try_call(|| RelationGetNumberOfBlocksInFork(a.cast(), 0)) }?), 0, 0, 0])
 }
 pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0])
 }
 pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
-    Ok([(invoke::ptr_u32_u32(try_index_open as *mut sift_abi::PgNode, a, g0)?) as usize as u64, 0, 0, 0])
+    Ok([
+        (unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<sift_abi::PgNode>()) as usize as u64,
+        0,
+        0,
+        0,
+    ])
 }
 pub fn source_enter(a: *mut sift_abi::PgNode, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut sift_abi::PgNode, a, u64::from(g0 != 0), g1)?;

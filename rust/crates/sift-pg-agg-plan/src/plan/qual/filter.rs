@@ -12,8 +12,8 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -26,6 +26,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::pg::pg_try_call;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn run_ql(entry: u32, args: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
@@ -141,13 +142,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         if ap.is_table
-            && invoke::bool_u32_int_ptr_bool(
-                sift_store_table_operand_exact as *mut sift_abi::PgNode,
-                u64::from(col.typid),
-                strat as i64 as u64,
-                kc.cast(),
-                1,
-            )? == 0
+            && !unsafe { pg_try_call(|| sift_store_table_operand_exact(col.typid, strat as i32, kc.cast(), true)) }?
         {
             return Ok(false);
         }

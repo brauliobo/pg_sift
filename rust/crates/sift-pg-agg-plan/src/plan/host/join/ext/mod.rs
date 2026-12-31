@@ -391,7 +391,7 @@ pub fn session_dependent(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::packed_expr_matches(a, false)?))
 }
 pub fn has_numeric_paths(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_agg_has_numeric_paths as *mut PgNode, a)?)
+    Ok(u64::from(unsafe { sift_agg_has_numeric_paths(a.cast()) }))
 }
 pub fn piped_keeps_fact(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::piped_keeps_fact_rs(a)?))

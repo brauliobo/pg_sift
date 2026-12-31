@@ -249,8 +249,8 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
 }
 /* ---- Unnest planner rules shells ---- */
 /// The finite value of the numeric constant `n`, when a double holds it.
-pub fn two_const_double(n: *mut sift_abi::PgNode) -> Result<Option<f64>, sift_host::SiftError> {
-    let n = sift_strip_relabel_const(n);
+pub fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, sift_host::SiftError> {
+    let n = sift_strip_relabel_const(n.cast_mut());
     if n.is_null() || node_kind(n) != 2 {
         return Ok(None);
     }

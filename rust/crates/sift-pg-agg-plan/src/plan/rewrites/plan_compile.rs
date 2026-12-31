@@ -56,6 +56,7 @@ use crate::plan::rewrites::offset_sums::{
 use crate::plan::tail::key_push::compile_filter_impl;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
+use sift_pg_base::pg::pg_try_call;
 
 pub fn plan_rel_impl(p: *const CAggPlan) -> Result<CSiftAggRel, SiftError> {
     // SAFETY: `p` is valid.
@@ -130,12 +131,10 @@ fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CS
         let col = if n == 0 { &mut g.arg } else { &mut g.xcol[n - 1] };
         if !cols_api::plan_column_rs(p.cast(), e, true, ptr::from_mut(col).cast())?
             || crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_DISTINCT, col.typid)? == 0
-            || invoke::bool_u32_u32_bool(
-                sift_agg_col_order_ok as *mut sift_abi::PgNode,
-                u64::from(col.typid),
-                u64::from(expr_type_mod_coll(e)?.2),
-                0,
-            )? == 0
+            || !{
+                let arg1 = expr_type_mod_coll(e)?.2;
+                unsafe { pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false)) }?
+            }
         {
             return Ok(false);
         }
@@ -397,12 +396,9 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         let coll_ok = if arg_ok && !string_agg {
             let e0 = read::tle_expr(list_first(u_args.cast())?.cast::<c_void>()).cast::<c_void>();
             let coll = expr_type_mod_coll(e0.cast())?.2;
-            invoke::bool_u32_u32_bool(
-                sift_agg_col_order_ok as *mut sift_abi::PgNode,
-                u64::from(g.arg.typid),
-                u64::from(coll),
-                u64::from(g.kind == SAGG_MIN || g.kind == SAGG_MAX),
-            )? != 0
+            unsafe {
+                pg_try_call(|| sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
+            }?
         } else {
             true
         };
@@ -463,12 +459,8 @@ fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, S
         return Ok(false);
     }
     set::direct_args(unfiltered, nda);
-    let ref_p = invoke::ptr_ptr_ptr_ptr(
-        sift_agg_gen_compile as *mut sift_abi::PgNode,
-        p.cast(),
-        unfiltered,
-        (&raw mut g).cast(),
-    )?;
+    let ref_p = unsafe { pg_try_call(|| sift_agg_gen_compile(p.cast(), unfiltered.cast(), (&raw mut g).cast())) }?
+        .cast::<sift_abi::PgNode>();
     if ref_p.is_null() {
         return Ok(false);
     }

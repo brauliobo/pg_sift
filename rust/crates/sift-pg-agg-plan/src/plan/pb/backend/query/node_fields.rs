@@ -313,7 +313,7 @@ pub fn count_legs() {
     unsafe { snapshot::sift_ap_count_legs() }
 }
 pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
-    Ok(crate::plan::host::invoke::bool_u64(sift_cache_used_in_xact as *mut sift_abi::PgNode, used)? != 0)
+    Ok(sift_cache_used_in_xact(used))
 }
 pub fn restriction(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     field_pointer(p0, FD_INDEXCLAUSE_RINFO)

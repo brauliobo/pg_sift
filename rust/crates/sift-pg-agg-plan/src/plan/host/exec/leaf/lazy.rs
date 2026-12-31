@@ -57,7 +57,7 @@ pub(crate) fn initialize(
     fd_set_ptr(lz, FD_SIFTSTARLAZY_MEMO, memo);
     fd_set_ptr(lz, FD_SIFTSTARLAZY_MEMO_ARENA, arena);
     if detach != 0 {
-        crate::plan::host::invoke::void_ptr(sift_agg_exec_detach_bypassed as *mut sift_abi::PgNode, state)?;
+        unsafe { pg_try_call(|| sift_agg_exec_detach_bypassed(state.cast())) }?;
     }
     Ok(fd_addr(lz, FD_SIFTSTARLAZY_RD_SHAPE))
 }

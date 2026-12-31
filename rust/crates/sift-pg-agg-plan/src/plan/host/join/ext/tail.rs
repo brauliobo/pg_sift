@@ -388,21 +388,11 @@ pub fn conn_probe_begin(
     value3: u64,
     value4: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    let pb = crate::plan::host::invoke::ptr_ptr_ptr_i16_ptr(
-        sift_conn_probe_begin as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?;
-    crate::plan::host::invoke::void_ptr_ptr_ptr_u32_ptr(
-        sift_conn_probe_batch as *mut sift_abi::PgNode,
-        pb,
-        value2,
-        ptr::null_mut(),
-        value3,
-        value4,
-    )?;
+    let pb = unsafe { pg_try_call(|| sift_conn_probe_begin(a.cast(), b.cast(), value0 as i16, value1.cast())) }?
+        .cast::<sift_abi::PgNode>();
+    unsafe {
+        pg_try_call(|| sift_conn_probe_batch(pb.cast(), value2.cast(), ptr::null_mut(), value3 as u32, value4.cast()))
+    }?;
     Ok(0)
 }
 pub fn check_interrupts() -> Result<u64, SiftError> {

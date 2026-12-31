@@ -32,6 +32,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
+use sift_pg_base::pg::pg_try_call;
 pub fn hyb_scratch_ptrs(sc: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode; 5], SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p[3] = [sc], i = [9]);
@@ -56,13 +57,13 @@ pub fn plan_shape(
     let ok = (sub == 0 || planner::pg_try(|| unsafe { sift_agg_plan_shape(a0, a1, a2) })?)
         && !a3.is_null()
         && sift_hybrid_par_shape_ok(a0.cast(), a1.cast(), a3.cast(), sub != 0)?;
-    out[1] = (invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, a0, a1)?) as usize as u64;
+    out[1] = (unsafe { pg_try_call(|| score_exprs(a0.cast(), a1.cast())) }?.cast::<sift_abi::PgNode>()) as usize as u64;
     let relid = fd_get(a1, FD_RELOPTINFO_RELID);
     let il = fd_get(a1, FD_RELOPTINFO_INDEXLIST);
     let touches = u64::from(planner::pg_try(|| sift_query_touches_sift(a0.cast()))?);
     out[2] = relid | (touches << 32);
     out[3] = il;
-    let is_part = invoke::bool_ptr(is_partition as *mut sift_abi::PgNode, a1)?;
+    let is_part = u64::from(unsafe { pg_try_call(|| is_partition(a1.cast())) }?);
     let sing =
         crate::plan::host::client::bitmap(field_pointer(a0, FD_PLANNERINFO_ALL_BASERELS).cast()).membership() == 1;
     let g7 = snapshot::store_settings();
@@ -81,7 +82,11 @@ pub fn store_ops_may_own(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u6
     let opf = fd_get(a0, FD_INDEXOPTINFO_OPFAMILY);
     let cand = (pred == 0 || pok != 0) && hyp == 0 && {
         sift_store_ops_may_own(am as u32, false)
-            && hyb_serves(invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, oid, 0)?)
+            && hyb_serves(
+                unsafe { pg_try_call(|| sift_store_ops_for_oid(oid as u32, false)) }?
+                    .cast_mut()
+                    .cast::<sift_abi::PgNode>(),
+            )
     };
     let ti = u64::from(crate::ile::periodic_text::text_index_ok(a0)?);
     Ok((
@@ -175,7 +180,7 @@ pub fn mutable(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
 pub fn rte_relid(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let rid = read::rte_relid(a0);
     let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
-        invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, rid, 1)?
+        unsafe { pg_try_call(|| sift_store_ops_for_oid(rid as u32, true)) }?.cast_mut().cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
     };
@@ -204,9 +209,9 @@ pub fn hyb_plan_hyb_scratch_ptrs(
 ) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
-    let ok = invoke::bool_ptr_ptr_ptr(sorted_by_score as *mut sift_abi::PgNode, a0, a1, pk_ptr)?;
-    out[1] = invoke::i64_ptr_bool(scan_limit as *mut sift_abi::PgNode, a0, 1)?;
-    let se = invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, a0, a1)?;
+    let ok = u64::from(unsafe { pg_try_call(|| sorted_by_score(a0.cast(), a1.cast(), pk_ptr.cast())) }?);
+    out[1] = unsafe { pg_try_call(|| scan_limit(a0.cast(), true)) }? as i64 as u64;
+    let se = unsafe { pg_try_call(|| score_exprs(a0.cast(), a1.cast())) }?.cast::<sift_abi::PgNode>();
     out[0] = ok | (u64::from(!se.is_null()) << 1);
     Ok((out[0], out[1]))
 }
@@ -271,7 +276,7 @@ pub fn add_scan_path(
         ptr::null_mut()
     };
     let meth = unsafe { sift_ap_s1_cb(0) };
-    let cp = crate::plan::rewrites::path_build::make_path(
+    let cp = crate::plan::rewrites::path_build::make_path_impl(
         a1.cast(),
         meth.cast(),
         f[0],
@@ -382,14 +387,17 @@ pub fn query_estimate(
     let mut docs = f64::from_bits(tups).max(1.0) * f[0];
     let mut posts = docs;
     let mut dict = 0.0f64;
-    let ok = invoke::bool_ptr_ptr_ptr_ptr_ptr(
-        sift_query_estimate as *mut sift_abi::PgNode,
-        a1,
-        a2,
-        (&raw mut docs).cast(),
-        (&raw mut posts).cast(),
-        (&raw mut dict).cast(),
-    )?;
+    let ok = u64::from(unsafe {
+        pg_try_call(|| {
+            sift_query_estimate(
+                a1.cast(),
+                a2.cast(),
+                (&raw mut docs).cast(),
+                (&raw mut posts).cast(),
+                (&raw mut dict).cast(),
+            )
+        })
+    }?);
     *f = [docs, posts, dict, f64::from_bits(avf)];
     out[1..3].copy_from_slice(&[pgs, tups]);
     out[0] = ok;
@@ -429,7 +437,7 @@ pub fn store_table_qual(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr_ptr(sift_store_table_qual as *mut sift_abi::PgNode, a0, a1)
+    unsafe { pg_try_call(|| sift_store_table_qual(a0.cast(), a1.cast())) }
 }
 pub fn refuse() -> Result<(), SiftError> {
     crate::plan::pb::refuse::export_agg_refuse(
@@ -458,7 +466,7 @@ pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(a2)?))
 }
 pub fn store_bool_qual(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr(sift_store_bool_qual as *mut sift_abi::PgNode, a2)
+    unsafe { pg_try_call(|| sift_store_bool_qual(a2.cast())) }
 }
 pub fn search_key_first(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode, rows: f64) -> Result<bool, SiftError> {
     Ok(unsafe { sift_agg_search_key_first((root).cast(), (rel).cast(), rows) }.map(u64::from)? != 0)

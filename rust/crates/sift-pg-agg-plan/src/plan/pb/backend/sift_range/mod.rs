@@ -245,12 +245,7 @@ pub struct AggregateKindResult {
 }
 pub fn aggregate_kind(name: *mut sift_abi::PgNode, type_id: u64) -> Result<AggregateKindResult, SiftError> {
     let mut k = 0u32;
-    let matched = crate::plan::host::invoke::bool_ptr_u32_ptr(
-        sift_agg_ext_kind as *mut sift_abi::PgNode,
-        name,
-        type_id,
-        (&raw mut k).cast(),
-    )?;
+    let matched = u64::from(unsafe { sift_agg_ext_kind(name.cast(), type_id as u32, (&raw mut k).cast()) });
     let kind = u64::from(k);
     Ok(AggregateKindResult { matched, kind })
 }
@@ -279,11 +274,7 @@ pub fn type_features(expr: Option<*mut sift_abi::PgNode>, type_id: u64) -> Resul
     let cls = crate::plan::host::inlines::sift_agg_class(ty);
     let dk = u64::from(sift_dkey_datum_type(ty as u32));
     let av = u64::from(crate::plan::host::inlines::sift_agg_arg_val_type(ty));
-    let pa = if let Some(expr) = expr {
-        crate::plan::host::invoke::bool_ptr(sift_agg_path_avg_needs_check as *mut sift_abi::PgNode, expr)?
-    } else {
-        0
-    };
+    let pa = if let Some(expr) = expr { u64::from(unsafe { sift_agg_path_avg_needs_check(expr.cast()) }) } else { 0 };
     Ok(TypeFeaturesResult { class: cls, flags: dk | (av << 1) | (pa << 2) })
 }
 pub fn flatten_join_vars(
@@ -339,11 +330,7 @@ pub fn hashed_column(
             let cv = fd_get(expr, FD_CONST_CONSTVALUE);
             if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
                 let dt = pg::packed_bytes(cv)?;
-                let h = crate::plan::host::invoke::u64_ptr_u32(
-                    sift_mstats_hash_bytes as *mut sift_abi::PgNode,
-                    dt.data,
-                    dt.len,
-                )?;
+                let h = unsafe { sift_mstats_hash_bytes(dt.data.cast(), dt.len as u32) };
                 return Ok(HashedColumnResult { matched: 1, hash: h, leaf: lf });
             }
         }
@@ -516,7 +503,7 @@ pub fn index_owned(index: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(index.cast())?))
 }
 pub fn aggregate_direction(aggref: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
-    Ok(crate::plan::host::invoke::int_ptr(sift_argext_aggref_dir as *mut sift_abi::PgNode, aggref)? as i64)
+    Ok(unsafe { pg_try_call(|| sift_argext_aggref_dir(aggref.cast())) }? as i64)
 }
 pub fn refused_at(plan: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))

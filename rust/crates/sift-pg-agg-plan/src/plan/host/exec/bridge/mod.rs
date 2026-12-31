@@ -198,8 +198,7 @@ pub fn prepare_batch(
                 b &= b - 1;
                 let tv = unsafe { *t.add(r) };
                 let ov = if valid_at(r) && tv != i64::MIN && tv != i64::MAX {
-                    crate::plan::host::invoke::i64_ptr_i64(zone_offset_at as *mut sift_abi::PgNode, zn, tv as u64)?
-                        as i64
+                    unsafe { zone_offset_at(zn.cast(), tv as i64) }
                 } else {
                     0
                 };

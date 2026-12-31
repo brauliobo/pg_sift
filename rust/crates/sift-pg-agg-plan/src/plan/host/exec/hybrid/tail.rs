@@ -184,7 +184,7 @@ fn handle_rank_and_par(
                 )?;
             }
             if (a.limit >> 1) != 0 {
-                crate::plan::host::invoke::void_ptr_i64(sift_hybrid_set_limit as *mut PgNode, r, a.limit >> 1)?;
+                unsafe { sift_hybrid_set_limit(r.cast(), (a.limit >> 1) as i64) };
             }
             a.state = r.cast();
             Ok(true)
@@ -379,11 +379,11 @@ fn handle_state_flags_low(
                 let sh = fd_get(ah.cast_const().cast(), FD_SIFTAGGPARDSMHDR_SEG_HANDLE);
                 debug_assert_eq!(magic, 0x5336_5041);
                 let seg = unsafe { pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<sift_abi::PgNode>()) }?;
-                crate::plan::host::invoke::void_ptr_ptr(
-                    sift_par_worker_attach_custom as *mut PgNode,
-                    crate::pg::node_ptr(p2u(ah) + coff),
-                    seg,
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        sift_par_worker_attach_custom(crate::pg::node_ptr(p2u(ah) + coff).cast(), seg.cast())
+                    })
+                }?;
                 *a = crate::plan::host::operations::ApStarExec::default().ptrs((hdr, ah));
             }
         }
@@ -468,7 +468,7 @@ fn handle_state_flags_low(
             }?;
             let nb = unsafe { pg_try_call(|| (sift_vis_nblocks(a.slot.cast())) as u64) }?;
             let nw = fd_get(a.input.cast_const().cast(), FD_PARALLELCONTEXT_NWORKERS);
-            let rp = crate::plan::host::invoke::u32_u32_int(sift_agg_par_radix_parts as *mut PgNode, s, nw)?;
+            let rp = u64::from(sift_agg_par_radix_parts(s as u32, nw as i32));
             let hml = unsafe { pg_try_call(|| (get_hash_memory_limit()) as u64) }?;
             *a = crate::plan::host::operations::ApStarExec::default()
                 .with_u(&[(nb & 0xFFFF_FFFF) | ((nw & 0xFFFF_FFFF) << 32), (na & 0xFFFF_FFFF) | (rp << 32), hml, s])
@@ -476,19 +476,11 @@ fn handle_state_flags_low(
         }
         1 => {
             let nw = fd_get(a.input.cast_const().cast(), FD_PARALLELCONTEXT_NWORKERS);
-            crate::plan::host::invoke::void_ptr_ptr_u32_int_int_size_int_int_f64_u64(
-                sift_agg_par_shape_fill as *mut PgNode,
-                shape.cast(),
-                p2.cast(),
-                a.count,
-                nw,
-                1,
-                0,
-                0,
-                0,
-                a.rows.to_bits(),
-                0,
-            )?;
+            unsafe {
+                pg_try_call(|| {
+                    sift_agg_par_shape_fill(shape.cast(), p2.cast(), (a.count) as u32, nw as i32, 1, 0, 0, 0, a.rows, 0)
+                })
+            }?;
             let pb = 256 + typealign(256, a.index as usize);
             let lb =
                 if !p3.is_null() { unsafe { pg_try_call(|| (GetMemoryChunkSpace(p3.cast())) as u64) }? } else { 0 };
@@ -510,16 +502,13 @@ fn handle_state_flags_low(
         }
         5 => {
             let mut len: usize = 0;
-            a.state = (crate::plan::host::invoke::ptr_ptr_ptr(
-                sift_index_dir_export as *mut sift_abi::PgNode,
-                p1.cast(),
-                (&raw mut len).cast(),
-            )?)
+            a.state = (unsafe { pg_try_call(|| sift_index_dir_export(p1.cast(), (&raw mut len).cast())) }?
+                .cast::<sift_abi::PgNode>())
             .cast();
             a.action = len as u64;
         }
         6 => {
-            a.action = crate::plan::host::invoke::u64_ptr(sift_agg_par_dsm_size as *mut PgNode, shape.cast())?;
+            a.action = unsafe { sift_agg_par_dsm_size(shape.cast()) } as u64;
             if a.count != 0 {
                 unsafe {
                     pg_try_call(|| {

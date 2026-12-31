@@ -39,6 +39,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::pg_try_call;
 pub(super) fn has_unnest_seed(plan: &CAggPlan) -> bool {
     unsafe { plan.xseed.as_ref() }.is_some_and(|seed| seed.unnest)
 }
@@ -532,13 +533,9 @@ pub fn ql_ext_dispatch(
         }
         903 => {
             if in_u64.len() == 1 {
-                out[0] = invoke::bool_u32_int_ptr_bool(
-                    sift_store_table_operand_exact as *mut PgNode,
-                    b,
-                    c as i64 as u64,
-                    a_p,
-                    in_u64[0],
-                )?;
+                out[0] = u64::from(unsafe {
+                    pg_try_call(|| sift_store_table_operand_exact(b as u32, c as i32, a_p.cast(), (in_u64[0]) != 0))
+                }?);
             } else {
                 let (opno, fam, ct, sc, cn, on) = (
                     in_u64[0] as u32,
@@ -589,14 +586,9 @@ pub fn ql_ext_dispatch(
                 if (ct == DATEOID && rt == TIMESTAMPOID) || (ct == TIMESTAMPOID && rt == DATEOID) {
                     let mut st2: c_int = c;
                     let mut v = 0i64;
-                    let rc = invoke::int_u32_u32_datum_ptr_ptr(
-                        xtime_bound as *mut PgNode,
-                        u64::from(ct),
-                        u64::from(rt),
-                        kc[3],
-                        (&raw mut st2).cast(),
-                        (&raw mut v).cast(),
-                    )? as i64 as i32;
+                    let rc = unsafe {
+                        pg_try_call(|| xtime_bound(ct, rt, kc[3] as usize, (&raw mut st2).cast(), (&raw mut v).cast()))
+                    }?;
                     if rc == 3 {
                         st2 = BTLESS_STRATEGY_NUMBER;
                         v = if ct == DATEOID { DATEVAL_NOBEGIN } else { DT_NOBEGIN };

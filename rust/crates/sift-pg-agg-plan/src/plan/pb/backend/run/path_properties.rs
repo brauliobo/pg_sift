@@ -497,7 +497,7 @@ pub(crate) fn plan_qual_sel(
     Ok((r.cost, r.rows))
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
-    crate::plan::host::invoke::void_u32_int(sift_stats_refusal as *mut sift_abi::PgNode, why as u64, (-1i64) as u64)?;
+    unsafe { pg_try_call(|| sift_stats_refusal(why as i32, -1)) }?;
     Ok(())
 }
 pub(crate) fn touch_transaction() -> Result<(), SiftError> {
@@ -524,7 +524,7 @@ pub(crate) fn column_scope(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi
     unsafe { pg_try_call(|| sift_col_options_scope(index.cast()) as *mut sift_abi::PgNode) }
 }
 pub(crate) fn table_scope(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::host::invoke::ptr_ptr(sift_table_scope_option as *mut sift_abi::PgNode, index)
+    unsafe { pg_try_call(|| sift_table_scope_option(index.cast())) }.map(|p| p.cast_mut().cast::<sift_abi::PgNode>())
 }
 pub(crate) fn register_cache(kind: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {

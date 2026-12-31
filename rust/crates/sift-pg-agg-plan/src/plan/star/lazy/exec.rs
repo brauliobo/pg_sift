@@ -346,7 +346,7 @@ pub fn star_lazy_try(
             knat[k] = ((ki >> 8) & 1) != 0;
         }
         let sh = &*m1.2.cast::<CSiftStarShape>();
-        let skip_unsafe = star_lazy::lookup_skip_unsafe(ps, u64::from(xd.probed), fact.cast_mut())? != 0;
+        let skip_unsafe = crate::plan::fuse::exec_safety::lookup_skip_unsafe(ps, xd.probed, fact)?;
         if !lazy_try_eligible(
             xd.mode as u8,
             xd.null_safe,

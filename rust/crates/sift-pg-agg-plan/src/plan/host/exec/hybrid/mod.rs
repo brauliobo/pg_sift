@@ -279,24 +279,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     let kd = fd_get(a.context.cast_const().cast(), FD_SIFTARRQUERY_KIND);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let ta = pg::packed_bytes(val)?;
-                        crate::plan::host::invoke::bool_ptr_ptr_int_i64_ptr(
-                            sift_arr_query_add as *mut sift_abi::PgNode,
-                            p2.cast(),
-                            ta.data,
-                            ta.len,
-                            0,
-                            p3.cast(),
-                        )?
+                        u64::from(unsafe { sift_arr_query_add(p2.cast(), ta.data.cast(), ta.len as u32, 0, p3.cast()) })
                     } else {
                         let iv = if kd == u64::from(SIFT_ARR_INT4) { val as i32 as i64 } else { val as i64 };
-                        crate::plan::host::invoke::bool_ptr_ptr_int_i64_ptr(
-                            sift_arr_query_add as *mut sift_abi::PgNode,
-                            p2.cast(),
-                            ptr::null_mut(),
-                            0,
-                            iv as u64,
-                            p3.cast(),
-                        )?
+                        u64::from(unsafe { sift_arr_query_add(p2.cast(), ptr::null_mut(), 0, iv as i64, p3.cast()) })
                     };
                     a.action = 1;
                     a.value = u64::from(added == 0);

@@ -9,6 +9,7 @@ use crate::plan::abi::unnest::{
     SPK_INT, SPK_STR, STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR, key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
+use crate::plan::qual::scan_bounds::two_const_double;
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
 use crate::plan::unnest::cells::two_dead::{classify_mapping_dim_inner, dead_jexpr_elem_inner, filter_dims_ok_inner};
 use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
@@ -219,13 +220,6 @@ pub fn resolve_sub_var(
         return Ok(Some((false, inner_var.i32s[1] - 1 - inner.keys.count(), sub_attno)));
     }
     Ok(None)
-}
-fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, SiftError> {
-    let mut r = requests::PlanOutput::default();
-    r.i32s[0] = 3;
-    r.arg0 = n.cast_mut();
-    let out = r.execute()?;
-    if out.u64s[0] != 0 { Ok(Some(out.f64s[0])) } else { Ok(None) }
 }
 fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
     let name = crate::plan::host::pg::operator_info(u64::from(opno))?.name.cast();

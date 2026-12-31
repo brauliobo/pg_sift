@@ -15,6 +15,7 @@ use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
 }
@@ -324,7 +325,7 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
     out[1..3].copy_from_slice(&[da, list_length(dd.cast())]);
     let ffs = unsafe { sift_agg_float_factor_sum(crate::pg::node_ptr(a1).cast()) }.map(u64::from)? != 0;
-    let osa = invoke::bool_ptr(sift_agg_osa_eligible as *mut sift_abi::PgNode, crate::pg::node_ptr(a1))?;
+    let osa = u64::from(unsafe { pg_try_call(|| sift_agg_osa_eligible(crate::pg::node_ptr(a1).cast())) }?);
     out[0] = u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1);
     Ok((out[0], out[1], out[2]))
 }
@@ -597,10 +598,6 @@ pub fn list2(a0: u64, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode
 }
 pub fn append(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::append(a0, a1)
-}
-pub fn key_generic(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    // SAFETY: the caller passes a live specification and one of its columns.
-    unsafe { crate::plan::node::datum::key_is_generic(&*a0.cast(), &*a1.cast()) }.map(u64::from)
 }
 pub fn pathtarget_exprs(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_PATHTARGET_EXPRS))

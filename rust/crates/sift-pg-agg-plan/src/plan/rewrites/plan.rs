@@ -48,7 +48,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_vec::cte_plan::plan::{compile_keys_finish, should_fuse_plan_paths};
 fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
@@ -133,7 +133,7 @@ pub fn index_owned_impl(ix: *mut sift_abi::HostIndexOptInfo) -> Result<bool, Sif
     Ok(!hyp
         && sift_store_ops_may_own(relam, false)
         && util::rel_owned_impl(ix_oid, false)?
-        && invoke::bool_u32(sift_scope_journal_managed as *mut sift_abi::PgNode, u64::from(ix_oid))? == 0)
+        && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
 pub fn index_usable_impl(ix: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(safety::index_complete_impl(ix)? && index_owned_impl(ix.cast())?)

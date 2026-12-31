@@ -355,9 +355,6 @@ pub fn star_read_of(a0: *mut sift_abi::PgNode, a1: u64, a2: *mut sift_abi::PgNod
     invoke::void_ptr_int_u64_ptr(sift_star_read_of as *mut sift_abi::PgNode, a0, i1 as u64, a1, a2)?;
     Ok(())
 }
-pub fn lookup_skip_unsafe(a0: *mut sift_abi::PgNode, a1: u64, a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::fuse::exec_safety::lookup_skip_unsafe(a0.cast(), a1 != 0, a2.cast())?))
-}
 pub fn set_starlazy_npay(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
     fd_set(a0, FD_SIFTSTARLAZY_NPAY, a1);
     Ok(())
