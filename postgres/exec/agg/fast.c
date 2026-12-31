@@ -363,7 +363,6 @@ static const SiftResourceId pwt_phase_res[18] = {
 	sift_resource_id(agg_parallel_distinct, dist_export_visits, count),
 	sift_resource_id(agg_topn_execute, topn_run_visits, count),
 	SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens};
-uint64 sift_fast_parent(MemoryContext ctx) { return U(MemoryContextGetParent(ctx)); }
 uint64 sift_fast_phase(uint64 index) {
 	if (index < 17)
 		sift_phase_visit(pwt_phase_res[index]);

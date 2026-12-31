@@ -55,7 +55,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_fast_parent(ctx: *mut sift_abi::HostMemCtx) -> u64;
     pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_clear(slot: *mut sift_abi::HostSlot) -> u64;
     pub fn sift_fast_store(slot: *mut HostSlot) -> u64;

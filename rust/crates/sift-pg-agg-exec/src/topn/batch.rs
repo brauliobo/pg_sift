@@ -3,9 +3,8 @@ use crate::abi::par::{
     PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM, PWT_TAG_RELABEL,
     PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR, SIFT_TOURN_MAX_KEYS,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl, exprType, fast_estate,
+    ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl, exprType,
     get_commutator, getBaseType, lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_cur, node_fields, node_tag,
     palloc0, pwt_pg_entry, sift_plan_array, sift_plan_nulltest, sift_plan_operator, table_open, u64_p,
 };
@@ -38,6 +37,7 @@ use sift_agg_exec::topn_scan::datum_order_i64;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::executor::Executor;
 use sift_pg_base::zero::FromZeros;
 const BT_LESS_STRAT: i32 = 1;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
@@ -267,10 +267,9 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.topk_ties = spec.with_ties;
             agg_spec.vqual = vqual;
             agg_spec.vqual_prune_n = list_len(vqual.cast());
-            let mut ef = [0u64; 4];
-            fast_estate(opaque(s.estate), opaque(ef.as_mut_ptr()));
-            let snap: *mut sift_abi::HostSnap = u64_p(ef[0]);
-            let params: *mut u8 = u64_p(ef[1]);
+            let estate = &*s.estate;
+            let snap = estate.snapshot().map_or(ptr::null_mut(), |sn| sn.as_ptr());
+            let params = estate.parameters();
             c_try(|| sift_agg_bind_params(&raw mut agg_spec, params.cast()))?;
             let zone = &*ops.zone;
             let comp_fn = sift_pg_base::guard::require_cb(zone.compile_quals, "compile_quals")?;

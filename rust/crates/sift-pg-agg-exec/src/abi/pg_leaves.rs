@@ -9,9 +9,6 @@ pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_host::SiftError;
 pub use sift_pg_base::pg::pg_try_call as c_try;
 use sift_pg_base::sys as pg;
-pub fn fast_parent(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_parent(p0.cast()) }
-}
 pub fn fast_tag(p0: *mut u8) -> u64 {
     if p0.is_null() {
         return 0;
@@ -79,9 +76,6 @@ pub fn fast_window_tag(a0: u64) -> u64 {
 pub fn fast_mvcc(p0: *mut u8) -> u64 {
     unsafe { sift_fast_mvcc(p0.cast()) }
 }
-pub fn fast_disabled(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_disabled(p0.cast()) }
-}
 pub fn fast_size(p0: *mut u8) -> u64 {
     unsafe { sift_fast_size(p0.cast()) }
 }
@@ -122,15 +116,6 @@ pub fn fast_owner(p0: *mut u8) -> u64 {
 }
 pub fn fast_grant(p0: *mut u8) -> u64 {
     unsafe { sift_fast_grant(p0.cast()) }
-}
-pub fn fast_budget_join(p0: *mut u8, a2: u64) -> u64 {
-    unsafe { sift_fast_budget_join(p0.cast(), a2) }
-}
-pub fn fast_budget_leave(p0: *mut u8, a2: u64) -> u64 {
-    unsafe { sift_fast_budget_leave(p0.cast(), a2) }
-}
-pub fn fast_budget_close(p0: *mut u8, a2: u64) -> u64 {
-    unsafe { sift_fast_budget_close(p0.cast(), a2) }
 }
 pub fn fast_relation(p0: *mut u8, p1: *mut u8) -> u64 {
     unsafe { sift_fast_relation(p0.cast(), p1.cast()) }
@@ -208,10 +193,6 @@ pub fn mcxt_cur() -> *mut HostMemCtx {
     unsafe { CurrentMemoryContext }
 }
 #[inline]
-pub fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    u64_p(fast_parent(opaque(cx)))
-}
-#[inline]
 pub fn mcxt_chunk_cx(p: *const u8) -> *mut HostMemCtx {
     u64_p(fast_owner(opaque(p)))
 }
@@ -267,34 +248,11 @@ pub fn mcxt_create_small(parent: *mut HostMemCtx, name: &CStr) -> Result<*mut Ho
     }
 }
 #[inline]
-pub fn pwt_slot_getattr(sl: *mut sift_abi::HostSlot, att: c_int) -> Result<(u64, bool), SiftError> {
-    unsafe {
-        c_try(|| {
-            let s = sl.cast();
-            sift_pg_base::pg::exec::slot_getsomeattrs(s, att);
-            let idx = (att - 1) as usize;
-            (*sift_pg_base::pg::exec::slot_values(s).add(idx) as u64, *sift_pg_base::pg::exec::slot_isnull(s).add(idx))
-        })
-    }
-}
-#[inline]
 pub fn pwt_slot_getallattrs(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
             let s = sl.cast();
             sift_pg_base::pg::exec::slot_getsomeattrs(s, sift_pg_base::pg::exec::slot_natts(s) as c_int);
-        })
-    }
-}
-#[inline]
-pub fn pwt_release_slot_buf(sl: *mut sift_abi::HostSlot, buf: &mut i32) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            if *buf != 0 {
-                fast_clear(sl.cast());
-                sift_pg_base::pg::buf::release_buffer(*buf);
-                *buf = 0;
-            }
         })
     }
 }

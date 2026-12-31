@@ -5,14 +5,12 @@ use crate::abi::par::{
     PWT_TAG_PARAM, PWT_TAG_PROJECTIONPATH, PWT_TAG_RELABEL, PWT_TAG_SORTPATH, PWT_TAG_VAR, SIFT_AGG_PARAM_ROWS,
     SIFT_TOURN_MAX_KEYS,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, agg_enabled,
     alloc_null_safe_cstr, c_try, contain_volatile_functions, copyObjectImpl, cstr_from_ptr, exprCollation, exprType,
-    fast_string, fast_window_tag, get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr,
-    get_sortgroupref_clause_noerr, lappend, list_copy_head, list_iter_ptr, list_len, list_nth_ptr, makeString,
-    mcxt_cur, node_fields, node_tag, plan_param, pwt_pg_entry, sift_path_disabled, sift_plan_init, sift_strip_relabel,
-    u64_p,
+    get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr, get_sortgroupref_clause_noerr, lappend,
+    list_copy_head, list_iter_ptr, list_len, list_nth_ptr, makeString, mcxt_cur, node_fields, node_tag, plan_param,
+    pwt_pg_entry, sift_fast_disabled, sift_plan_init, sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
 use crate::common::pg_run;
@@ -103,7 +101,7 @@ pub unsafe fn topn_explain(
     unsafe {
         let mut labels: *mut c_void = ptr::null_mut();
         for k in list_iter_ptr::<u8>(keys.cast()) {
-            let s: *mut c_void = u64_p(fast_string(opaque(k)));
+            let s = sift_pg_base::sys::pg_str_value(k.cast()).cast();
             labels = c_try(|| lappend(labels.cast(), s))?.cast();
         }
         let prop = if prefix { c"Presorted Key".as_ptr() } else { c"Sort Key".as_ptr() };
@@ -374,7 +372,7 @@ unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool
             cur = u64_p(node_fields(16, cur.cast())?[3]);
         }
         if node_tag(path.cast()) != PWT_TAG_CUSTOMPATH
-            && !sift_path_disabled(path.cast_const().cast())
+            && unsafe { sift_fast_disabled(path.cast()) == 0 }
             && node_tag(cur.cast()) != PWT_TAG_SORTPATH
         {
             return Ok(true);
@@ -458,7 +456,7 @@ pub unsafe fn tlist_pos(tlist: *const sift_abi::PgList, inp: *const CSiftAggInpu
 pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out.cast())?;
     let rf = node_fields(17, p.rel.cast_const().cast())?;
-    let inv_tag = fast_window_tag(0) as i32;
+    let inv_tag = sift_pg_base::sys::pg_layout().t_invalid as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
         for te in list_iter_ptr::<u8>(p.scan_tlist.cast()) {

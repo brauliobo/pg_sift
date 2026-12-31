@@ -1,11 +1,10 @@
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;
 use crate::abi::entry::sift_agg_rows_next;
 use crate::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP};
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExecDropSingleTupleTableSlot, c_try, datum_copy_try, exprType, fast_relation, fast_tuple, invariant_check,
-    list_iter_ptr, node_fields, pg_type_len_byval, plan_rte, pwt_pg_entry, pwt_release_slot_buf, pwt_slot_getattr,
-    sift_pwt_buffer_fetch, sift_pwt_fetch, sift_pwt_index_fetch, table_open, table_slot_create, u64_p,
+    ExecDropSingleTupleTableSlot, c_try, datum_copy_try, exprType, invariant_check, list_iter_ptr, node_fields,
+    pg_type_len_byval, plan_rte, pwt_pg_entry, sift_pwt_buffer_fetch, sift_pwt_fetch, sift_pwt_index_fetch, table_open,
+    table_slot_create, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::CSiftAggScanSrc;
@@ -19,7 +18,9 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_exec::unnest::plan::WinOrdItem;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_sys::pg;
 /* ---- 3. SiftAggRowBatch ---- */
 #[derive(Copy, Clone, Debug)]
 struct DimFetchState {
@@ -92,10 +93,10 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                             let rte = plan_rte(ptr::null_mut(), estate, vf[0] as u32, 0)?;
                             let relid = rte[0] as u32;
                             let heap = c_try(|| table_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
-                            let mut rinfo = [0u64; 4];
-                            fast_relation(opaque(heap), opaque(rinfo.as_mut_ptr()));
+                            let is_heap =
+                                (*heap.cast::<pg::RelationData>()).rd_tableam == pg::GetHeapamTableAmRoutine();
                             let sl = c_try(|| table_slot_create(heap, ptr::null_mut()))?;
-                            dims[d] = DimFetchState { heap, slot: sl, key_idx: out.at, is_heap: rinfo[3] != 0 };
+                            dims[d] = DimFetchState { heap, slot: sl, key_idx: out.at, is_heap };
                         }
                     }
                 }
@@ -148,12 +149,15 @@ unsafe fn copy_slot_attr(
     b: &mut CSiftAggRowBatch,
     p: usize,
     i: usize,
-    slot: *mut sift_abi::HostSlot,
+    slot: &sift_abi::HostSlot,
     att: i16,
 ) -> Result<(), SiftError> {
-    let (v, isnull) = pwt_slot_getattr(slot, i32::from(att))?;
-    b.nulls[p][i] = isnull;
-    b.vals[p][i] = if isnull { 0 } else { unsafe { datum_copy_try(v, b.typbyval[i], i32::from(b.typlen[i])) }? };
+    let val = slot.value((att - 1) as usize)?;
+    b.nulls[p][i] = val.is_none();
+    b.vals[p][i] = match val {
+        None => 0,
+        Some(v) => unsafe { datum_copy_try(v as u64, b.typbyval[i], i32::from(b.typlen[i])) }?,
+    };
     Ok(())
 }
 unsafe fn fill_dim_batch(
@@ -194,14 +198,15 @@ unsafe fn fill_dim_batch(
                 }
                 for i in 0..b.nout {
                     if b.dim_of_out[i] == d as i32 {
-                        copy_slot_attr(b, p, i, dim.slot, b.attno[i])?;
+                        copy_slot_attr(b, p, i, &*dim.slot, b.attno[i])?;
                     }
                 }
             }
             Ok(())
         })();
         if buf != INVALID_BUFFER {
-            let _ = pwt_release_slot_buf(dim.slot, &mut buf);
+            let _ = (&*dim.slot).clear();
+            let _ = c_try(|| sift_pg_base::pg::buf::release_buffer(buf));
         }
         res
     }
@@ -280,7 +285,7 @@ unsafe fn fill_row_batch(
                     for i in 0..b.nout {
                         if (*(*spec).out.add(i)).from == SAGG_OUT_HEAP {
                             let att = (*spec).source_attno(source as usize, b.attno[i]);
-                            copy_slot_attr(b, p, i, src.fetch_slot, att)?;
+                            copy_slot_attr(b, p, i, &*src.fetch_slot, att)?;
                         }
                     }
                 }
@@ -323,10 +328,8 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                     return Ok(false);
                 }
             }
-            let mut tsf = [0u64; 4];
-            fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-            let vals: *mut u64 = u64_p(tsf[0]);
-            let nulls: *mut bool = u64_p(tsf[1]);
+            let vals = sift_pg_base::pg::exec::slot_values(slot.cast()).cast::<u64>();
+            let nulls = sift_pg_base::pg::exec::slot_isnull(slot.cast());
             sift_pg_base::guard::copy_opt(bx.vals[bx.at].as_ptr(), vals, bx.nout);
             sift_pg_base::guard::copy_opt(bx.nulls[bx.at].as_ptr(), nulls, bx.nout);
             bx.at += 1;

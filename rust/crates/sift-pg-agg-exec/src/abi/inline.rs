@@ -1,9 +1,8 @@
 use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, fast_budget_close, fast_budget_join, fast_budget_leave,
-    fast_disabled, float_overflow_error, node_fields, node_tag, pg_realloc, pwt_pg_entry, repalloc_huge_try,
+    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, float_overflow_error, node_fields, node_tag, pg_realloc,
+    pwt_pg_entry, repalloc_huge_try, sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave,
     sift_pwt_finalize, sift_pwt_invariant, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
@@ -66,23 +65,19 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
     }
 }
 #[inline]
-pub fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
-    fast_budget_join(opaque(b), u64::from(gen_v)) != 0
+pub unsafe fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
+    unsafe { sift_fast_budget_join(b.cast(), u64::from(gen_v)) != 0 }
 }
 #[inline]
-pub fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
-    fast_budget_leave(opaque(b), u64::from(gen_v)) != 0
+pub unsafe fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
+    unsafe { sift_fast_budget_leave(b.cast(), u64::from(gen_v)) != 0 }
 }
 #[inline]
-pub fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
-    fast_budget_close(opaque(b), u64::from(consumers)) != 0
+pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
+    unsafe { sift_fast_budget_close(b.cast(), u64::from(consumers)) != 0 }
 }
 #[inline]
-pub fn sift_path_disabled(p: *const c_void) -> bool {
-    fast_disabled(opaque(p)) != 0
-}
-#[inline]
-pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
+pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
     pwt_pg_entry(|| unsafe { c_try(|| sift_pwt_finalize(td)) });
 }
 #[inline]

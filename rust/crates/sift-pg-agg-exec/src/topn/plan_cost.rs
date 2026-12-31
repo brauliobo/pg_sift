@@ -4,9 +4,8 @@ use crate::abi::par::{
     PG_UPPERREL_ORDERED, PWT_TAG_CONST, PWT_TAG_CUSTOMPATH, PWT_TAG_LIMITPATH, PWT_TAG_PROJECTIONPATH,
     SIFT_TOURN_MAX_K,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, fast_string, get_attavgwidth,
+    alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, get_attavgwidth,
     get_sortgrouplist_exprs, get_typavgwidth, lappend, lappend_int, lcons, list_copy_tail, list_iter_int,
     list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, makeBoolConst, makeConst, makeFuncExpr, makeString,
     node_fields, node_tag, palloc0, plan_distinct, plan_rte, plan_sort_cost, plan_source_cost, pwt_pg_entry,
@@ -250,7 +249,7 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
             s.with_ties = (node_fields(1, list_nth_ptr(rest.cast(), 2))?[2] & 0xff) != 0;
             s.desc = list_nth_ptr(rest.cast(), 3).cast();
             let ser = list_nth_ptr(rest.cast(), 4);
-            s.serial_because = if !ser.is_null() { u64_p(fast_string(opaque(ser))) } else { ptr::null() };
+            s.serial_because = if !ser.is_null() { sift_pg_base::sys::pg_str_value(ser.cast()) } else { ptr::null() };
             s.skips_offset = (node_fields(1, list_nth_ptr(rest.cast(), 5))?[2] & 0xff) != 0;
             Ok(ptr::from_mut(s))
         })
