@@ -22,6 +22,20 @@ unsafe extern "C" {
     pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
 }
 
+/// Runs `f` below a frame. A panic becomes the error of the call, so that the frame is always popped.
+#[inline]
+fn catch_panic(eb: &mut SiftErrBuf, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> SiftStatus {
+    std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| f(eb))).unwrap_or_else(|payload| panicked(eb, payload))
+}
+
+#[cold]
+#[inline(never)]
+fn panicked(eb: &mut SiftErrBuf, payload: Box<dyn core::any::Any + Send>) -> SiftStatus {
+    drop(payload);
+    eb.set(SiftStatus::ErrPanic, &crate::guard::last_panic(), "", "");
+    SiftStatus::ErrPanic
+}
+
 #[inline(never)]
 unsafe fn pg_rs_call_raw(rel: *mut HostRel, data: *mut u8, call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus) {
     let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
@@ -44,7 +58,7 @@ where
     // SAFETY: the frame is popped before the raise, and `f` has dropped all its values by then.
     unsafe {
         sift_ffi_frame_push(&mut frame, rel);
-        let st = f(&mut eb);
+        let st = catch_panic(&mut eb, f);
         sift_ffi_frame_pop(&mut frame);
         let st = kept::settle(st, Some(&mut eb));
         if st != SiftStatus::Ok {
@@ -89,7 +103,7 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus
             let ctx = &mut *data.cast::<OutCall<T, F>>();
             (core::mem::ManuallyDrop::take(&mut ctx.f), &mut ctx.out)
         };
-        func(out, eb)
+        catch_panic(eb, |eb| func(out, eb))
     }
     let mut ctx = OutCall { out, f: core::mem::ManuallyDrop::new(f) };
     // SAFETY: `pg_rs_call_raw` guarantees `f` returns before any PG error raise.

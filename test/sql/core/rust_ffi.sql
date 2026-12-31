@@ -38,7 +38,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RETURN SQLSTATE || ' ' || substring(SQLERRM FROM 'intentional .*|invalid memory alloc request size|the leader waits.*');
 END $$;
-SELECT kind, pg_temp.try_error(kind) FROM unnest('{0,1,2,3,4,5,6}'::int[]) kind ORDER BY kind;
+SELECT kind, pg_temp.try_error(kind) FROM unnest('{0,1,2,3,4,5,6,9}'::int[]) kind ORDER BY kind;
 -- A worker of a pool job fails at the first, a middle and the last of 64 items: the leader stops, gets the text, and the pool runs the next job.
 SELECT item, pg_temp.try_error(100 + item) FROM unnest('{0,31,63,64,0,64}'::int[]) WITH ORDINALITY t(item, run) ORDER BY run;
 SELECT pg_backend_pid() AS pid \gset

@@ -108,8 +108,9 @@ extern "C" fn count_stop(_arg: *mut c_void) {
     COUNT_JOB.stopped.store(true, Ordering::SeqCst);
 }
 /// Panics in a guard (0), in each helper that runs a closure in a C try frame (1 to 4), in a callback below a guard (6),
-/// or in a callback without a guard (8). Kind 5 raises a PostgreSQL error in a try frame. Kind 100 + N runs a pool job of
-/// 64 items whose item N panics; from 164 on none does.
+/// in a callback without a guard (8) or below the frame of a PostgreSQL call in a callback that hides panics (9).
+/// Kind 5 raises a PostgreSQL error in a try frame. Kind 100 + N runs a pool job of 64 items whose item N panics; from
+/// 164 on none does.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
     use sift_pg_base::pg::{pg_try_call, pg_try_eb};
@@ -135,6 +136,16 @@ pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf)
                 6 => {
                     ffi_catch_keep!((), panic_with("intentional panic in a callback"));
                     Ok(())
+                }
+                9 => {
+                    ffi_catch_or!(
+                        (),
+                        sift_pg_base::pg::frame::global::call(|_| {
+                            panic_with("intentional panic below a frame");
+                            SiftStatus::Ok
+                        })
+                    );
+                    return Ok(());
                 }
                 100.. => {
                     let item = kind as u32 - 100;

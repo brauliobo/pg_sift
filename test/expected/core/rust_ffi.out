@@ -56,7 +56,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RETURN SQLSTATE || ' ' || substring(SQLERRM FROM 'intentional .*|invalid memory alloc request size|the leader waits.*');
 END $$;
-SELECT kind, pg_temp.try_error(kind) FROM unnest('{0,1,2,3,4,5,6}'::int[]) kind ORDER BY kind;
+SELECT kind, pg_temp.try_error(kind) FROM unnest('{0,1,2,3,4,5,6,9}'::int[]) kind ORDER BY kind;
  kind |                try_error                 
 ------+------------------------------------------
     0 | XX000 intentional phase 0 selftest panic
@@ -66,7 +66,8 @@ SELECT kind, pg_temp.try_error(kind) FROM unnest('{0,1,2,3,4,5,6}'::int[]) kind 
     4 | XX000 intentional panic in a try frame
     5 | XX000 invalid memory alloc request size
     6 | XX000 intentional panic in a callback
-(7 rows)
+    9 | XX000 intentional panic below a frame
+(8 rows)
 
 -- A worker of a pool job fails at the first, a middle and the last of 64 items: the leader stops, gets the text, and the pool runs the next job.
 SELECT item, pg_temp.try_error(100 + item) FROM unnest('{0,31,63,64,0,64}'::int[]) WITH ORDINALITY t(item, run) ORDER BY run;
