@@ -130,12 +130,14 @@ pub unsafe fn sift_agg_live_outer_paths(
         let has_ext = native::store_bool(1, 0, 0)?;
         let fl = sift_rs_live_outer_flags(has_ops, has_ext, stage == UPPERREL_GROUP_AGG);
         if (fl & 1) != 0 {
-            let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(
-                root.cast(),
-                input_rel.cast(),
-                output_rel.cast(),
-                extra,
-            );
+            if let Some(rr) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) } {
+                let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(
+                    rr,
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    extra,
+                );
+            }
             native::hooks(
                 1,
                 root as *mut _,

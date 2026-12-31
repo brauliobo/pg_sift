@@ -98,9 +98,11 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         ]);
     }
     if b == 4 {
-        crate::plan::rewrites::path_build::spec_collect_params_impl(a.cast(), unsafe {
-            &mut *crate::pg::node_ptr(g(0)).cast()
-        })?;
+        if let Some(sp) = unsafe { a.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref() } {
+            crate::plan::rewrites::path_build::spec_collect_params_impl(sp, unsafe {
+                &mut *crate::pg::node_ptr(g(0)).cast()
+            })?;
+        }
         return Ok([0; 4]);
     }
     if b == 3 {

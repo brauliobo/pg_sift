@@ -173,7 +173,7 @@ fn presence_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift
     let attno = if tag_of(arg.cast()) == TAG_VAR && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32) {
         read::var_attno(arg) as i64 as i32
     } else {
-        let rel = plan_rel_impl(p)?;
+        let rel = plan_rel_impl(unsafe { &*p })?;
         crate::plan::qual::jsonb::eval::json_presence((&raw const rel).cast_mut().cast(), arg.cast())?
     };
     if attno == 0 {
@@ -240,7 +240,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
                 )?) as usize as u64
             }
             5 => {
-                let rel = plan_rel_impl(p)?;
+                let rel = plan_rel_impl(unsafe { &*p })?;
                 let mut rest = ptr::null_mut::<sift_abi::PgNode>();
                 let quals = unsafe {
                     sift_agg_tests_contains_quals(p.cast(), crate::pg::node_ptr(a).cast(), (&raw mut rest).cast())

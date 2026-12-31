@@ -219,7 +219,14 @@ pub(crate) fn compile_path(
         FD_AGGPLAN_CHECK_PATH_AVG,
         u64::from(fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0 && (features.json & (1 << 13)) != 0),
     );
-    let ok = crate::plan::rewrites::plan::compile_on_impl(p.cast(), group.extra, group.expressions)?;
+    let (ap, extra, gexprs) = unsafe {
+        (
+            &mut *p.cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(group.extra.cast()),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(group.expressions.cast()),
+        )
+    };
+    let ok = crate::plan::rewrites::plan::compile_on_impl(ap, extra, gexprs)?;
     Ok((p, members_flags(p, ok)?))
 }
 pub(crate) fn add_path(
@@ -234,8 +241,15 @@ pub(crate) fn add_path(
     } else {
         ptr::null_mut()
     };
-    crate::plan::rewrites::plan::add_group_path_impl(plan.cast(), group.output.cast(), group.expressions, hv)?;
-    if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(plan.cast(), hv)? {
+    let (ap, gexprs, hv_r) = unsafe {
+        (
+            &mut *plan.cast(),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(group.expressions.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(hv.cast()),
+        )
+    };
+    crate::plan::rewrites::plan::add_group_path_impl(ap, group.output.cast(), gexprs, hv_r)?;
+    if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(ap, hv)? {
         let rt = fd_ptr(plan, FD_AGGPLAN_ROOT);
         let rl = fd_ptr(plan, FD_AGGPLAN_REL);
         let out = fd_ptr(plan, FD_AGGPLAN_OUT);
@@ -253,13 +267,16 @@ pub(crate) fn add_path(
         if unsafe { sift_agg_plan_bind(pp.cast(), (source).cast_const().cast(), relation.cast()) }.map(u64::from)? != 0
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
-            if crate::plan::rewrites::plan::compile_on_impl(pp.cast(), group.extra, group.expressions)? {
-                crate::plan::rewrites::plan::add_group_path_impl(
-                    pp.cast(),
-                    group.output.cast(),
-                    group.expressions,
-                    hv,
-                )?;
+            let (pp_ap, extra, gexprs, hv_r) = unsafe {
+                (
+                    &mut *pp.cast(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(group.extra.cast()),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(group.expressions.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(hv.cast()),
+                )
+            };
+            if crate::plan::rewrites::plan::compile_on_impl(pp_ap, extra, gexprs)? {
+                crate::plan::rewrites::plan::add_group_path_impl(pp_ap, group.output.cast(), gexprs, hv_r)?;
             }
         }
     }
@@ -303,8 +320,16 @@ pub(crate) fn compile_head(
         );
         cols_api::plan_index_rs(p, index_rel)?;
     }
-    let ok = !fd_ptr(p, FD_AGGPLAN_OPS).is_null()
-        && crate::plan::rewrites::plan::compile_head_impl(p.cast(), group.extra, group.expressions)?;
+    let ok = !fd_ptr(p, FD_AGGPLAN_OPS).is_null() && {
+        let (ap, extra, gexprs) = unsafe {
+            (
+                &mut *p.cast(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(group.extra.cast()),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(group.expressions.cast()),
+            )
+        };
+        crate::plan::rewrites::plan::compile_head_impl(ap, extra, gexprs)?
+    };
     Ok((p, if ok { members_flags(p, true)? } else { 0 }))
 }
 pub(crate) fn write_spec(plan: Ptr, spec: Ptr, targets: Ptr) -> Result<(), SiftError> {

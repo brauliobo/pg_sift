@@ -99,7 +99,9 @@ pub fn spec_collect_params(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -
     unsafe {
         let out = b.cast::<*mut core::ffi::c_void>();
         let mut l = *out;
-        crate::plan::rewrites::path_build::spec_collect_params_impl(a.cast(), &mut *(&raw mut l).cast())?;
+        if let Some(sp) = a.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref() {
+            crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut *(&raw mut l).cast())?;
+        }
         *out = l;
     }
     Ok(0)
@@ -166,19 +168,19 @@ pub fn plan_rows_scan_price(
     Ok(0)
 }
 pub fn add_join_path(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
+    ap: &mut crate::plan::abi::rewrite::CAggPlan,
+    b: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
+    value1: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     value2: u64,
     value3: u64,
     value4: u64,
 ) -> Result<u64, SiftError> {
     let hv = if !value0.is_null() { fd_ptr(value0, FD_GROUPPATHEXTRADATA_HAVINGQUAL) } else { ptr::null_mut() };
     crate::plan::rewrites::plan_paths::add_join_path_impl(
-        a.cast(),
+        ap,
         b,
-        hv,
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(hv.cast()) },
         value1,
         f64::from_bits(value2),
         f64::from_bits(value3),

@@ -291,7 +291,18 @@ impl JoinStmt<'_> {
                 join_rows_quiet(u64_p(p), u64_p(ptr::from_ref(sh)))?
                     && join_host::ext::rows_compile(p, u64::from(js.topk))? != 0
             } else {
-                join_host::ext::compile_on(p, js.extra, js.group_exprs)? != 0
+                p.cast::<crate::plan::abi::rewrite::CAggPlan>()
+                    .as_mut()
+                    .map(|ap| {
+                        join_host::ext::compile_on(
+                            ap,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(js.extra.cast()),
+                            sift_pg_base::pg::borrow::PgListRef::from_raw(js.group_exprs.cast()),
+                        )
+                    })
+                    .transpose()?
+                    .unwrap_or(0)
+                    != 0
             };
             if !compiled || !join_seed_resid(u64_p(p), u64_p(ptr::from_ref(sh)))? {
                 return Ok(false);

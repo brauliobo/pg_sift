@@ -130,15 +130,24 @@ pub fn join_add_result(
             )?;
         }
     } else {
-        join_host::ext::tail::add_join_path(
-            p_u64(p),
-            p_u64(group_exprs),
-            p_u64(extra),
-            p_u64(children),
-            startup.to_bits(),
-            total.to_bits(),
-            input_rows.to_bits(),
-        )?;
+        let (ap, ge, ch) = unsafe {
+            (
+                p_u64::<crate::plan::abi::rewrite::CAggPlan>(p).as_mut(),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(group_exprs)),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(children)),
+            )
+        };
+        if let Some(ap) = ap {
+            join_host::ext::tail::add_join_path(
+                ap,
+                ge,
+                p_u64(extra),
+                ch,
+                startup.to_bits(),
+                total.to_bits(),
+                input_rows.to_bits(),
+            )?;
+        }
     }
     Ok(())
 }

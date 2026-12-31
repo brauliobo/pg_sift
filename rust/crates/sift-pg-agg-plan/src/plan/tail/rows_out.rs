@@ -177,7 +177,7 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                     return topn_refused(catalog::format_string(function_name(fnoid)?)?, AGG_REFUSE_TOPN_SHAPE);
                 }
                 let ag = window_aggref(a)?;
-                if !compile_agg_native_impl(p, ag)? {
+                if !compile_agg_native_impl(&mut *p, ag)? {
                     return topn_refused(
                         catalog::pg_try_cat_format_string(function_name(fnoid)?)?,
                         AGG_REFUSE_AGGREGATE,
@@ -214,14 +214,14 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 out[0] = u64::from(ok);
             }
             5 => {
-                if compile_sort_key_impl(p, crate::pg::node_ptr(a), &raw mut col)? {
+                if compile_sort_key_impl(&mut *p, crate::pg::node_ptr(a), &mut col)? {
                     out[0] = u64::from(push_col_key(p, &col, true, b)?);
                 }
             }
             6 => {
-                let rel = plan_rel_impl(p)?;
+                let rel = plan_rel_impl(&*p)?;
                 if crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?
-                    && compile_sort_key_impl(p, crate::pg::node_ptr(a), &raw mut col)?
+                    && compile_sort_key_impl(&mut *p, crate::pg::node_ptr(a), &mut col)?
                 {
                     out[0] = u64::from(push_col_key(p, &col, false, b)?);
                 }

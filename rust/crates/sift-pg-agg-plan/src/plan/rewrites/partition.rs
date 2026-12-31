@@ -42,7 +42,17 @@ struct PartitionStmt {
 }
 impl FactPaths for PartitionStmt {
     fn compile(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
-        if self.topk > 0 { rows_compile_impl(p, self.topk) } else { compile_on_impl(p, self.extra, self.group_exprs) }
+        if self.topk > 0 {
+            rows_compile_impl(p, self.topk)
+        } else {
+            let (extra, gexprs) = unsafe {
+                (
+                    sift_pg_base::pg::borrow::PgRef::from_raw(self.extra.cast()),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(self.group_exprs.cast()),
+                )
+            };
+            compile_on_impl(p, extra, gexprs)
+        }
     }
     fn add(&self, _: &mut CAggPlan) -> Result<(), SiftError> {
         Err(SiftError::invalid("partition paths are added after every partition compiled"))
@@ -96,13 +106,14 @@ fn var_to_top(
 fn pt_ext_dispatch(
     pc: Option<&mut PartRunState<'_>>,
     op: u32,
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
+    a_u: u64,
+    b_u: u64,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
+    let (a, b) = (crate::pg::node_ptr(a_u), crate::pg::node_ptr(b_u));
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -262,7 +273,11 @@ fn pt_ext_dispatch(
                     pc.last_sig.clear();
                     let bound = crate::ile::keys_src::plan_bind_impl(p.cast(), a.cast(), rel)?;
                     if bound {
-                        pc.last_sig = build_source_sig_rs(&*p, rel)?;
+                        pc.last_sig = if let Some(rel_r) = sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast()) {
+                            build_source_sig_rs(&*p, rel_r)?
+                        } else {
+                            Vec::new()
+                        };
                     }
                     let _ = invoke::source_close(rel, sf[1])?;
                     let ix = (*p).index;
@@ -501,7 +516,7 @@ fn run_part_rw(entry: u32, pc: Option<&mut PartRunState<'_>>, args: &[u64]) -> R
     let cell = core::cell::RefCell::new(pc);
     let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
         let mut guard = cell.borrow_mut();
-        pt_ext_dispatch(guard.as_deref_mut(), op, crate::pg::node_ptr(a), crate::pg::node_ptr(b), c, u, i, b8)
+        pt_ext_dispatch(guard.as_deref_mut(), op, a, b, c, u, i, b8)
     });
     let host = PlanRestHost::new(&_ext);
     let mut out = [0u64; 1];
@@ -515,8 +530,9 @@ fn run_part_plan(
     extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgNode,
     topk: u32,
-    first: *mut CAggPlan,
+    first: &mut CAggPlan,
 ) -> Result<u64, SiftError> {
+    let first_ptr = ptr::from_mut(first);
     let leaves = run_part_rw(20, None, &[(root) as usize as u64, (input_rel) as usize as u64])?;
     let mut pc = PartRunState {
         root: root.cast(),
@@ -524,7 +540,7 @@ fn run_part_plan(
         out: output_rel,
         stmt: &PartitionStmt { extra, group_exprs, topk },
         scratch: Box::new(CAggPlan::zero()),
-        first,
+        first: first_ptr,
         last_sig: Vec::new(),
         sig_cx: ptr::null_mut(),
         mcxt_stack: Vec::new(),
@@ -536,13 +552,13 @@ fn run_part_plan(
             (root) as usize as u64,
             (input_rel) as usize as u64,
             leaves,
-            (first.cast::<sift_abi::PgNode>()) as usize as u64,
+            (first_ptr.cast::<sift_abi::PgNode>()) as usize as u64,
         ],
     )? == 0
     {
         return Ok(0);
     }
-    unsafe { (*first).part_leaves = u2p(leaves) };
+    first.part_leaves = u2p(leaves);
     Ok(leaves)
 }
 pub fn partition_paths_impl(
@@ -550,10 +566,11 @@ pub fn partition_paths_impl(
     input_rel: *mut sift_abi::PgNode,
     output_rel: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgNode,
+    group_exprs_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), SiftError> {
+    let group_exprs = group_exprs_r.as_ptr().cast::<sift_abi::PgNode>();
     let mut first = CAggPlan::zero();
-    if run_part_plan(root, input_rel, output_rel, extra, group_exprs, 0, &raw mut first)? == 0 {
+    if run_part_plan(root, input_rel, output_rel, extra, group_exprs, 0, &mut first)? == 0 {
         return Ok(());
     }
     first.spec.part_finish = run_part_rw(
@@ -566,7 +583,9 @@ pub fn partition_paths_impl(
         ],
     )? != 0;
     let having = if !extra.is_null() { nodes::group_having(extra)[0] } else { ptr::null_mut() };
-    add_group_path_impl(&raw mut first, output_rel, group_exprs, having)
+    add_group_path_impl(&mut first, output_rel, group_exprs_r, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(having.cast())
+    })
 }
 pub fn add_rows_partition_paths_impl(
     root: *mut sift_abi::PgNode,
@@ -575,7 +594,7 @@ pub fn add_rows_partition_paths_impl(
     k: u32,
 ) -> Result<(), SiftError> {
     let mut first = CAggPlan::zero();
-    if run_part_plan(root, input_rel, output_rel, ptr::null_mut(), ptr::null_mut(), k, &raw mut first)? == 0 {
+    if run_part_plan(root, input_rel, output_rel, ptr::null_mut(), ptr::null_mut(), k, &mut first)? == 0 {
         return Ok(());
     }
     let (fed, scan) = partition_rows_cost(&first)?;
@@ -655,7 +674,13 @@ pub unsafe fn sift_agg_partition_paths(
 ) {
     unsafe {
         run_pg((), || {
-            partition_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra, group_exprs.cast())
+            partition_paths_impl(
+                root.cast(),
+                input_rel.cast(),
+                output_rel.cast(),
+                extra,
+                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()),
+            )
         });
     }
 }

@@ -82,15 +82,17 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             invoke::source_close(a.root.cast(), u64::from(a.kind != 0))?;
         }
         5 => {
-            crate::plan::rewrites::plan_paths::add_join_path_impl(
-                a.root.cast(),
-                a.relation.cast(),
-                a.input.cast(),
-                a.output.cast(),
-                a.rows,
-                a.startup,
-                a.total,
-            )?;
+            let (ap, rel, inp, out) = unsafe {
+                (
+                    a.root.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(a.relation.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.input.cast()),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(a.output.cast()),
+                )
+            };
+            if let Some(ap) = ap {
+                crate::plan::rewrites::plan_paths::add_join_path_impl(ap, rel, inp, out, a.rows, a.startup, a.total)?;
+            }
         }
         8 => {
             let (mut v, mut k) = (ptr::null::<PgNode>(), ptr::null::<PgNode>());
@@ -214,7 +216,17 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         unsafe { sift_agg_plan_bind(p0.cast(), (p1).cast_const().cast(), p2.cast()) }.map(u64::from)?
                 }
                 18 => {
-                    a.action = u64::from(crate::plan::rewrites::plan::compile_on_impl(p0.cast(), p1.cast(), p2.cast())?)
+                    let (ap, extra, gexprs) = unsafe {
+                        (
+                            p0.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
+                            sift_pg_base::pg::borrow::PgRef::from_raw(p1.cast()),
+                            sift_pg_base::pg::borrow::PgListRef::from_raw(p2.cast()),
+                        )
+                    };
+                    a.action = u64::from(match ap {
+                        Some(ap) => crate::plan::rewrites::plan::compile_on_impl(ap, extra, gexprs)?,
+                        None => false,
+                    });
                 }
                 20 => {
                     a.action = u64::from(crate::plan::pb::core::plan_fact_ok_rs(p0.cast(), p1.cast())?);

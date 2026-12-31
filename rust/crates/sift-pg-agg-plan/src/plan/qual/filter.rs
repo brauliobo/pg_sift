@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             if !has_j || !doc_pres || (!exact_v && is_u) {
                 return Ok(0);
             }
-            let rel = plan_rel_impl(p)?;
+            let rel = plan_rel_impl(ap)?;
             let Some(a_out) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), doc.cast())? else {
                 return Ok(0);
             };

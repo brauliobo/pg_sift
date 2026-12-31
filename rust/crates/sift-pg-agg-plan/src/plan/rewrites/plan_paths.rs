@@ -102,16 +102,21 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
     }
 }
 pub fn add_join_path_impl(
-    p: *mut CAggPlan,
-    group_exprs: *mut sift_abi::PgNode,
-    having: *mut sift_abi::PgNode,
-    child_paths: *mut sift_abi::PgNode,
+    ap: &mut CAggPlan,
+    group_exprs_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    having_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    child_paths_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     mut extra_startup: f64,
     mut extra_total: f64,
     pg_rows: f64,
 ) -> Result<(), SiftError> {
+    let (p, group_exprs, having, child_paths) = (
+        ptr::from_mut(ap),
+        group_exprs_r.as_ptr().cast::<sift_abi::PgNode>(),
+        having_r.map_or(ptr::null_mut(), |h| h.as_ptr().cast::<sift_abi::PgNode>()),
+        child_paths_r.as_ptr().cast::<sift_abi::PgNode>(),
+    );
     unsafe {
-        let ap = &mut *p;
         let root = ap.root.cast::<sift_abi::PgNode>();
         let rel = ap.rel;
         let out_rel = ap.out;
@@ -322,7 +327,7 @@ pub fn add_join_path_impl(
             cp,
         )?;
         ap.spec.serial_because = if try_par {
-            let as_w = outputs_as_written_impl(p, having)?;
+            let as_w = outputs_as_written_impl(ap, having)?;
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool(
                 sift_agg_par_add_path as *mut sift_abi::PgNode,
                 root,
@@ -422,24 +427,37 @@ pub fn add_join_path_impl(
     }
 }
 pub fn add_group_path_impl(
-    p: *mut CAggPlan,
+    ap: &mut CAggPlan,
     output_rel: *mut sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgNode,
-    having: *mut sift_abi::PgNode,
+    group_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    having: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
-    let rows = unsafe {
-        (*p).out = output_rel.cast();
-        f64::from_bits(nodes::relation_cost((*p).rel.cast())[0])
-    };
-    add_join_path_impl(p, group_exprs, having, ptr::null_mut(), 0.0, 0.0, rows)
+    ap.out = output_rel.cast();
+    let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[0]);
+    add_join_path_impl(
+        ap,
+        group_exprs,
+        having,
+        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ptr::null()) },
+        0.0,
+        0.0,
+        rows,
+    )
 }
 pub fn scan_paths_impl(
-    root: *mut sift_abi::PgNode,
-    input_rel: *mut sift_abi::PgNode,
-    output_rel: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgNode,
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    group_exprs_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), SiftError> {
+    let (root, input_rel, output_rel) = (
+        root_r.as_ptr().cast::<sift_abi::PgNode>(),
+        input_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+        output_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+    );
+    let extra = extra_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>());
+    let group_exprs = group_exprs_r.as_ptr().cast::<sift_abi::PgNode>();
     let (srcs, nsrc) = crate::ile::keys_src::rel_sources(root.cast(), input_rel.cast())?;
     let srcs = srcs.cast::<sift_abi::PgNode>();
     let nsrc = nsrc as c_int;
@@ -483,10 +501,15 @@ impl RootRelMask {
     }
 }
 
-fn relids_have_index_fast(root: *mut sift_abi::PgNode, relids: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn relids_have_index_fast(
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    relids_r: sift_pg_base::pg::borrow::PgSet<'_>,
+) -> Result<bool, SiftError> {
+    let relids = relids_r.as_ptr().cast::<sift_abi::PgNode>();
     if relids.is_null() {
         return Ok(false);
     }
+    let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
     let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
     let epoch = snapshot::ast_memo_gen();
     if epoch != 0 && words.len() == 1 {
@@ -537,21 +560,21 @@ fn relids_have_index_fast(root: *mut sift_abi::PgNode, relids: *mut sift_abi::Pg
 }
 
 pub fn upper_paths_impl(
-    root: *mut sift_abi::PgNode,
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     stage: u32,
-    input_rel: *mut sift_abi::PgNode,
-    output_rel: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
+    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
+    let (root, input_rel, output_rel) = (
+        root_r.as_ptr().cast::<sift_abi::PgNode>(),
+        input_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+        output_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+    );
+    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<sift_abi::PgNode>());
     let ur = snapshot::planner_constants();
     if stage == ur.distinct as u32 {
-        if let (Some(r), Some(i), Some(o)) = (
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(input_rel.cast()) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()) },
-        ) {
-            distinct_paths_impl(r, i, o)?;
-        }
+        distinct_paths_impl(root_r, input_rel_r, output_rel_r)?;
         return Ok(());
     }
     let scope_callbacks = |field| {
@@ -591,7 +614,9 @@ pub fn upper_paths_impl(
             )
         }?;
     } else if kind == RELOPT_JOINREL {
-        if relids_have_index_fast(root, crate::pg::node_ptr(ir0[1]))? {
+        if relids_have_index_fast(root_r, unsafe {
+            sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::node_ptr(ir0[1]).cast())
+        })? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
@@ -637,7 +662,9 @@ pub fn upper_paths_impl(
         let ps = read::relopt_scheme(input_rel);
         let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
         if inh {
-            partition_paths_impl(root, input_rel, output_rel, extra, group_exprs.cast())?;
+            partition_paths_impl(root, input_rel, output_rel, extra, unsafe {
+                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast())
+            })?;
         } else {
             unnest_exists_paths_impl(
                 root.cast(),
@@ -653,24 +680,30 @@ pub fn upper_paths_impl(
                 extra,
                 group_exprs.cast(),
             )?;
-            scan_paths_impl(root, input_rel, output_rel, extra, group_exprs.cast())?;
+            scan_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, unsafe {
+                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast())
+            })?;
         }
     }
     order_paths_impl(root, output_rel)
 }
 
 pub(crate) fn subquery_scope_upper_paths(
-    root: *mut sift_abi::PgNode,
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     input_rel: *mut sift_abi::PgNode,
     output_rel: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
+    let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
     let mut ok = !read::relopt_subroot(input_rel).is_null();
     if !ok {
         let ir0 = nodes::relation(input_rel.cast());
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
         let relids = ir0[1] as usize as *mut sift_abi::PgNode;
-        if kind == RELOPT_JOINREL && !relids.is_null() && !relids_have_index_fast(root, relids)? {
+        if kind == RELOPT_JOINREL
+            && !relids.is_null()
+            && !relids_have_index_fast(root_r, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(relids.cast()) })?
+        {
             let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
             let wbits = core::mem::size_of_val(&words[0]) * 8;
             'outer: for (wi, &w) in words.iter().enumerate() {

@@ -66,7 +66,7 @@ fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
             let e = throwing::sort_expression(sgc_u, q0_3)?;
             let mut key = CSiftAggCol::default();
             if tag_of(e) == TAG_CONST
-                || !compile_sort_key_impl(p, e, &raw mut key)?
+                || !compile_sort_key_impl(ap, e, &mut key)?
                 || (ap.spec.ntopk == 0 && !has_win && key.attno == SIFT_AGG_SCORE_ATTNO)
             {
                 ap.spec.topk_ties = ap.spec.ntopk > 0;
@@ -136,7 +136,7 @@ fn rows_served(p: *const CAggPlan) -> Result<bool, SiftError> {
         if ap.spec.nderive == 0 && !ap.rows_from_store {
             return Ok(true);
         }
-        let rel = plan_rel_impl(p)?;
+        let rel = plan_rel_impl(&*p)?;
         Ok(crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?)
     }
 }

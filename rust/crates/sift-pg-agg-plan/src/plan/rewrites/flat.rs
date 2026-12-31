@@ -269,7 +269,7 @@ fn group_by_ties(
 
 fn lookup_col_mut(
     n: *mut sift_abi::PgNode,
-    vars: *mut sift_abi::PgNode,
+    vars: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     rti: u32,
     nulled: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
@@ -278,8 +278,8 @@ fn lookup_col_mut(
     }
     if tag_of(n) == TAG_VAR {
         let mut at = 0i32;
-        for (idx, v) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vars.cast()) }.enumerate() {
-            if pg_equal(v, n)? {
+        for (idx, v) in vars.iter().flatten().enumerate() {
+            if pg_equal(v.as_ptr().cast(), n)? {
                 at = idx as i32;
                 break;
             }
@@ -371,7 +371,12 @@ fn decor_mutator(n: *mut PgNode, d: &mut DecorState) -> Result<u64, SiftError> {
                 set::var_nulling(col, nulled);
                 d.changed = true;
                 let res = if lookup {
-                    let lr = lookup_col_mut(e.cast(), vars.cast(), rti, nulled)?;
+                    let lr = lookup_col_mut(
+                        e.cast(),
+                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(vars.cast()) },
+                        rti,
+                        nulled,
+                    )?;
                     if tag_of(crate::pg::node_ptr(lr)) == TAG_VAR {
                         lr
                     } else {

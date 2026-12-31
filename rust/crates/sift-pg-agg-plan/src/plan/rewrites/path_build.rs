@@ -144,9 +144,7 @@ pub fn collect_params_impl(n: *mut sift_abi::PgNode, out: &mut *mut sift_abi::Pg
     Ok(())
 }
 
-pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    // SAFETY: `spec` is valid.
-    let sp = unsafe { &*spec };
+pub fn spec_collect_params_impl(sp: &CSiftAggSpec, out: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     for n in [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip] {
         collect_params_impl(n.cast(), out)?;
     }
@@ -278,9 +276,7 @@ pub fn postgres_path_for(
     )?)
 }
 
-pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
     let root = ap.root.cast::<c_void>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let q2 = nodes::ordering(parse.cast());

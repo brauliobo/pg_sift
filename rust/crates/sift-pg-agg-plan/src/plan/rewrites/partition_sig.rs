@@ -7,21 +7,22 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::{invoke, rewrite as nodes};
-use core::ffi::c_char;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
-fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
-    if p.is_null() {
+use sift_pg_sys::pg as sys;
+fn push_cstr(s: &mut Vec<u8>, bytes: Option<&[u8]>) {
+    let Some(bytes) = bytes else {
         s.extend_from_slice(&(-1i32).to_le_bytes());
         return;
-    }
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p) };
+    };
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }
-pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<Vec<u8>, SiftError> {
+pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Result<Vec<u8>, SiftError> {
+    let rel = rel_ref.as_ptr().cast::<sift_abi::PgNode>();
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
@@ -117,7 +118,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         if ncols > 0 && sch_info[2] != 0 {
             let cols = crate::guard::opt_slice(u2p::<sift_types::SiftColDef>(sch_info[2]), ncols);
             for c in cols {
-                push_cstr(&mut s, c.name);
+                push_cstr(&mut s, (!c.name.is_null()).then(|| sift_pg_base::cstr::cstr_bytes(c.name)));
             }
         }
         if sc_read {
@@ -137,14 +138,14 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
                 let hdr_len = mkey.offset_from(mcol) as usize;
                 s.extend_from_slice(opt_slice(mcol, hdr_len));
                 for m in 0..l.nmeas as usize {
-                    push_cstr(&mut s, l.meas_key[m].as_ptr());
+                    push_cstr(&mut s, Some(sift_pg_base::cstr::cstr_bytes(l.meas_key[m].as_ptr())));
                 }
                 s.extend_from_slice(&l.ndims.to_le_bytes());
                 let dim_hdr = core::mem::offset_of!(CSiftScopeLayoutDim, flags);
                 for k in 0..l.ndims as usize {
                     s.extend_from_slice(opt_slice((&raw const l.dims[k]).cast(), dim_hdr));
                     for f in 0..l.dims[k].nflags as usize {
-                        push_cstr(&mut s, l.dims[k].flags[f].as_ptr());
+                        push_cstr(&mut s, Some(sift_pg_base::cstr::cstr_bytes(l.dims[k].flags[f].as_ptr())));
                     }
                 }
                 s.extend_from_slice(&l.nrollups.to_le_bytes());

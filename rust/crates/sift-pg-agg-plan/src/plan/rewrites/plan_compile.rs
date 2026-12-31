@@ -58,11 +58,9 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
 use sift_pg_base::pg::pg_try_call;
 
-pub fn plan_rel_impl(p: *const CAggPlan) -> Result<CSiftAggRel, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+pub fn plan_rel_impl(ap: &CAggPlan) -> Result<CSiftAggRel, SiftError> {
     let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
-    let notnull = cols_api::plan_rows_notnull_rs(p as *mut sift_abi::PgNode)?;
+    let notnull = cols_api::plan_rows_notnull_rs(ptr::from_ref(ap).cast_mut().cast())?;
     let int_casts = if !ap.ops.is_null() {
         let jbits = nodes::features(ap.ops.cast())[2];
         let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
@@ -83,9 +81,8 @@ pub fn plan_rel_impl(p: *const CAggPlan) -> Result<CSiftAggRel, SiftError> {
     })
 }
 
-pub fn scan_tlist_has(p: *const CAggPlan, e: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let tl = unsafe { (*p).scan_tlist };
+pub fn scan_tlist_has(ap: &CAggPlan, e: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    let tl = ap.scan_tlist;
     if tl.is_null() {
         return Ok(false);
     }
@@ -99,12 +96,10 @@ pub fn scan_tlist_has(p: *const CAggPlan, e: *mut sift_abi::PgNode) -> Result<bo
     Ok(false)
 }
 
-pub fn add_scan_var(p: *mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if scan_tlist_has(p, e)? {
+pub fn add_scan_var(ap: &mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    if scan_tlist_has(ap, e)? {
         return Ok(());
     }
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
     let mut tl = ap.scan_tlist;
     tlist_add(&mut tl, copy_object(e)?, ptr::null_mut(), false)?;
     ap.scan_tlist = tl;
@@ -121,7 +116,11 @@ fn push_call(ap: &mut CAggPlan, call: CSiftAggCall) -> Result<(), SiftError> {
     unsafe { ap.spec.calls.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), call) }
 }
 
-fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
+fn compile_distinct_row(
+    ap: &mut CAggPlan,
+    row: *mut sift_abi::PgNode,
+    g: &mut CSiftAggCall,
+) -> Result<bool, SiftError> {
     let args = crate::pg::node_ptr(nodes::arguments(row)[0]);
     if args.is_null() || list_len(args) as usize > SIFT_AGG_MAX_DCOLS {
         return Ok(false);
@@ -129,7 +128,7 @@ fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CS
     let mut n = 0usize;
     for &e in leaf::p_list_slice(args) {
         let col = if n == 0 { &mut g.arg } else { &mut g.xcol[n - 1] };
-        if !cols_api::plan_column_rs(p.cast(), e, true, ptr::from_mut(col).cast())?
+        if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, ptr::from_mut(col).cast())?
             || crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_DISTINCT, col.typid)? == 0
             || !{
                 let arg1 = expr_type_mod_coll(e)?.2;
@@ -144,9 +143,7 @@ fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CS
     Ok(true)
 }
 
-fn var_is_map_key(p: *const CAggPlan, kv: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+fn var_is_map_key(ap: &CAggPlan, kv: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let v0 = nodes::var(kv);
     let v1 = nodes::var_source(kv);
     if (v0[2] as u32) != 0 || !bms_is_empty(v1[1]) {
@@ -187,9 +184,7 @@ fn var_is_map_key(p: *const CAggPlan, kv: *mut sift_abi::PgNode) -> Result<bool,
     Ok(false)
 }
 
-fn distinct_counts_rows(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+fn distinct_counts_rows(ap: &CAggPlan, unfiltered: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if !ap.series_rel.is_null()
         || ap.ext_on_keeps_fact
         || ap.xseed.is_null()
@@ -228,7 +223,7 @@ fn distinct_counts_rows(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode) -
             gsets.iter().all(|&s| crate::plan::host::client::contains_int(s.cast(), i64::from(sg[0] as i32)) != 0);
         if !inner.is_null()
             && tag_of(inner) == TAG_VAR
-            && var_is_map_key(p, inner)?
+            && var_is_map_key(ap, inner)?
             && in_all
             && sg[1] != 0
             && coll_det(expr_type_mod_coll(e)?.2)?
@@ -239,18 +234,21 @@ fn distinct_counts_rows(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode) -
     Ok(false)
 }
 
-fn agg_kind_of(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
+fn agg_kind_of(
+    ap: &CAggPlan,
+    unfiltered_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    g: &mut CSiftAggCall,
+) -> Result<bool, SiftError> {
+    let unfiltered = unfiltered_r.as_ptr().cast::<sift_abi::PgNode>();
     if unsafe { sift_agg_agg_kind_with_constant((unfiltered).cast(), (ptr::from_mut(g)).cast()) }.map(u64::from)? != 0 {
         return Ok(true);
     }
     if crate::plan::pb::rules_cte::export_agg_kind(unfiltered, (&raw mut g.kind).cast())? == 0 {
         return Ok(false);
     }
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
     if (g.kind == SAGG_COUNT || g.kind == SAGG_COUNT_DISTINCT)
         && (count_counts_rows_impl(ap.root.cast(), unfiltered)?
-            || (g.kind == SAGG_COUNT_DISTINCT && distinct_counts_rows(p, unfiltered)?))
+            || (g.kind == SAGG_COUNT_DISTINCT && distinct_counts_rows(ap, unfiltered)?))
     {
         g.kind = SAGG_COUNT_STAR;
     } else if g.kind == SAGG_COUNT_DISTINCT
@@ -304,27 +302,31 @@ fn distinct_case_as_filter(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
     Ok(out)
 }
 
-pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let snap = CSiftAggCompileSnap::take(unsafe { &mut *p });
-    let fc = invoke::ptr_ptr_ptr(sift_agg_unnest_filter_as_case as *mut sift_abi::PgNode, p.cast(), agg)?;
+pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    let snap = CSiftAggCompileSnap::take(ap);
+    let fc =
+        invoke::ptr_ptr_ptr(sift_agg_unnest_filter_as_case as *mut sift_abi::PgNode, ptr::from_mut(ap).cast(), agg)?;
     let a = distinct_case_as_filter(fc)?;
     let a0 = nodes::aggregate(a);
     let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     g.restype = (a0[0] >> 32) as u32;
     let unfiltered = crate::pg::node_ptr(copy_object(a)?);
     set::agg_filter(unfiltered, 0);
-    let (ph_ok, new_args) = placeholder_values_impl(p, a0[2])?;
+    let (ph_ok, new_args) = placeholder_values_impl(ap, a0[2])?;
     set::agg_args(unfiltered, crate::pg::node_ptr(new_args));
-    if !ph_ok || !agg_kind_of(p, unfiltered, &mut g)? {
+    let Some(unfiltered_r) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(unfiltered.cast()) }) else {
+        return Ok(false);
+    };
+    if !ph_ok || !agg_kind_of(ap, unfiltered_r, &mut g)? {
         return Ok(false);
     }
     if a0[3] != 0 {
-        match compile_filter_impl(p, a0[3])? {
+        match compile_filter_impl(ap, a0[3])? {
             Some(fcl) => g.fclause = fcl,
             None => {
                 let folded = crate::plan::qual::clause::filter_as_case(a)?;
-                snap.restore(unsafe { &mut *p })?;
-                return Ok(!folded.is_null() && compile_agg_native_impl(p, folded)?);
+                snap.restore(ap)?;
+                return Ok(!folded.is_null() && compile_agg_native_impl(ap, folded)?);
             }
         }
     }
@@ -332,12 +334,11 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
     if g.kind == SAGG_COUNT_DISTINCT && list_len(u_args.cast()) == 1 {
         let e0 = (read::tle_expr(list_first(u_args.cast())?.cast::<c_void>())).cast::<c_void>();
         if tag_of(e0.cast()) == TAG_ROW_EXPR {
-            if !compile_distinct_row(p, e0.cast(), &mut g)? {
-                snap.restore(unsafe { &mut *p })?;
+            if !compile_distinct_row(ap, e0.cast(), &mut g)? {
+                snap.restore(ap)?;
                 return Ok(false);
             }
-            // SAFETY: `p` is valid.
-            push_call(unsafe { &mut *p }, g)?;
+            push_call(ap, g)?;
             return Ok(true);
         }
     }
@@ -346,18 +347,21 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         let string_agg = g.kind == SAGG_STRING_AGG;
         let mut arg = if list_len(u_args.cast()) > 0 {
             let e0 = read::tle_expr(list_first(u_args.cast())?.cast::<c_void>()).cast::<c_void>();
-            crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(p.cast(), (e0) as usize as u64, true, false)?)
+            crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(
+                ptr::from_mut(ap).cast(),
+                (e0) as usize as u64,
+                true,
+                false,
+            )?)
         } else {
             ptr::null_mut()
         };
-        // SAFETY: `p` is valid.
-        let ap = unsafe { &mut *p };
         let prev_fc = ap.in_filter_case;
         if g.kind == SAGG_COUNT {
             let pvs = count_present_vars_impl(ap.root.cast(), unfiltered)?;
             for &y in leaf::p_list_slice(pvs) {
                 arg = y;
-                if cols_api::read_of_rs(p.cast(), arg, true, (&raw mut g.arg).cast())? {
+                if cols_api::read_of_rs(ptr::from_mut(ap).cast(), arg, true, (&raw mut g.arg).cast())? {
                     break;
                 }
             }
@@ -365,7 +369,9 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         let score = !two
             && !string_agg
             && !agg_kind_distinct(g.kind)
-            && unsafe { sift_agg_score_col(p.cast(), (arg).cast(), (&raw mut g.arg).cast()) }.map(u64::from)? != 0;
+            && unsafe { sift_agg_score_col(ptr::from_mut(ap).cast(), (arg).cast(), (&raw mut g.arg).cast()) }
+                .map(u64::from)?
+                != 0;
         let arg_raises = if !ap.root.is_null() {
             safety::planned_expr_may_raise_impl(ap.root, arg)?
         } else {
@@ -375,20 +381,21 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             !two && !agg_kind_valued(g.kind) && !(g.fclause != 0 && sift_agg_ext_piped(ap.xseed.cast()) && arg_raises);
         ap.in_filter_case = a != agg;
         let check_pavg = ap.check_path_avg;
+        let p_raw = ptr::from_mut(ap).cast::<sift_abi::PgNode>();
         let arg_ok = list_len(u_args.cast()) == if two || string_agg { 2 } else { 1 }
             && (score
-                || ((cols_api::read_of_rs(p.cast(), arg, !two, (&raw mut g.arg).cast())?
-                    || cols_api::read_numeric_path_rs(p.cast(), arg as usize as u64, (&raw mut g.arg).cast())?
+                || ((cols_api::read_of_rs(p_raw, arg, !two, (&raw mut g.arg).cast())?
+                    || cols_api::read_numeric_path_rs(p_raw, arg as usize as u64, (&raw mut g.arg).cast())?
                     || (derived_ok
-                        && (cols_api::derived_col_rs(p.cast(), arg, false, (&raw mut g.arg).cast())?
-                            || cols_api::pg_derived_col_rs(p.cast(), arg, false, (&raw mut g.arg).cast())?)))
+                        && (cols_api::derived_col_rs(p_raw, arg, false, (&raw mut g.arg).cast())?
+                            || cols_api::pg_derived_col_rs(p_raw, arg, false, (&raw mut g.arg).cast())?)))
                     && sift_agg_kind_takes_col((&raw const g).cast_mut().cast(), check_pavg)?))
             && !(agg_col_class(&g.arg) == SAGG_C_DATUM
                 && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid)));
-        unsafe { (*p).in_filter_case = prev_fc };
+        ap.in_filter_case = prev_fc;
         let arg2_ok = if arg_ok && two {
             let e1 = read::tle_expr(list_nth(u_args.cast(), 1)?.cast::<c_void>()).cast::<c_void>();
-            cols_api::plan_column_rs(p.cast(), e1.cast(), false, (&raw mut g.arg2).cast())?
+            cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e1.cast(), false, (&raw mut g.arg2).cast())?
                 && agg_arg_cmp_type(g.arg2.typid)
         } else {
             true
@@ -402,8 +409,6 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         } else {
             true
         };
-        // SAFETY: `p` is valid.
-        let ap = unsafe { &*p };
         let d_pg = arg_ok && g.arg.derive > 0 && ap.spec.derive[(g.arg.derive - 1) as usize].kind == SVD_PG_EXPR;
         let d_num = arg_ok && g.arg.derive > 0 && ap.spec.derive[(g.arg.derive - 1) as usize].kind == SVD_NUM_EXPR;
         let (ok, set_datum_scale) = native_agg_post_check(NativeAggPostCheckArgs {
@@ -419,24 +424,21 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             coll_order_ok: coll_ok,
         });
         if !ok {
-            snap.restore(unsafe { &mut *p })?;
+            snap.restore(ap)?;
             return Ok(false);
         }
         if set_datum_scale {
             g.arg.scale = SIFT_AGG_SCALE_DATUM;
         }
     }
-    // SAFETY: `p` is valid.
-    push_call(unsafe { &mut *p }, g)?;
+    push_call(ap, g)?;
     Ok(true)
 }
 
-fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn compile_agg_gen(ap: &mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     let unfiltered = crate::pg::node_ptr(copy_object(a)?);
     set::agg_filter(unfiltered, 0);
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
     let piped_clash = sift_agg_ext_piped(ap.xseed.cast())
         && cols_api::gen_raises_rs(list_make1(a)?)?
         && (ap.derive_raises
@@ -448,41 +450,36 @@ fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, S
         return Ok(false);
     }
     let a0 = nodes::aggregate(a);
-    let (ok1, na) = placeholder_values_impl(p, a0[2])?;
+    let (ok1, na) = placeholder_values_impl(ap, a0[2])?;
     if !ok1 {
         return Ok(false);
     }
     set::agg_args(unfiltered, crate::pg::node_ptr(na));
     let da = nodes::aggregate_position(a)[0];
-    let (ok2, nda) = placeholder_values_impl(p, da)?;
+    let (ok2, nda) = placeholder_values_impl(ap, da)?;
     if !ok2 {
         return Ok(false);
     }
     set::direct_args(unfiltered, nda);
-    let ref_p = unsafe { pg_try_call(|| sift_agg_gen_compile(p.cast(), unfiltered.cast(), (&raw mut g).cast())) }?
-        .cast::<sift_abi::PgNode>();
+    let ref_p =
+        unsafe { pg_try_call(|| sift_agg_gen_compile(ptr::from_mut(ap).cast(), unfiltered.cast(), (&raw mut g).cast())) }?
+            .cast::<sift_abi::PgNode>();
     if ref_p.is_null() {
         return Ok(false);
     }
     if a0[3] != 0 {
-        match compile_filter_impl(p, a0[3])? {
+        match compile_filter_impl(ap, a0[3])? {
             Some(fc) => g.fclause = fc,
             None => return Ok(false),
         }
     }
-    // SAFETY: `p` is valid.
-    unsafe {
-        let ap = &mut *p;
-        ap.spec.genref = leaf::p_lappend(ap.spec.genref.cast(), ref_p.cast())?.cast();
-        ap.spec.gen_written = leaf::p_lappend(ap.spec.gen_written.cast(), a)?.cast();
-        push_call(ap, g)?;
-    }
+    ap.spec.genref = leaf::p_lappend(ap.spec.genref.cast(), ref_p.cast())?.cast();
+    ap.spec.gen_written = leaf::p_lappend(ap.spec.gen_written.cast(), a)?.cast();
+    push_call(ap, g)?;
     Ok(true)
 }
 
-pub fn key_index_of(p: *const CAggPlan, sref: u32) -> Result<i32, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+pub fn key_index_of(ap: &CAggPlan, sref: u32) -> Result<i32, SiftError> {
     let gc = crate::pg::node_ptr(nodes::planner(ap.root.cast())[2]);
     for (i, &sgc) in leaf::p_list_slice(gc).iter().enumerate() {
         if nodes::sort_group_fields(sgc)[0] as u32 == sref {
@@ -493,7 +490,7 @@ pub fn key_index_of(p: *const CAggPlan, sref: u32) -> Result<i32, SiftError> {
     Ok(-1)
 }
 
-fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn compile_grouping(ap: &mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let g0 = nodes::grouping_function(gf);
     let refs = list_to_vec(crate::pg::u64_ptr::<sift_abi::PgList>(g0[0]))?;
     if refs.len() > SIFT_AGG_MAX_KEYS || g0[1] != 0 {
@@ -501,14 +498,12 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
     }
     let mut f = CSiftAggFunc { nargs: refs.len() as i32, key: [0; SIFT_AGG_MAX_KEYS] };
     for (i, &r) in refs.iter().enumerate() {
-        let k = key_index_of(p, r as u32)?;
+        let k = key_index_of(ap, r as u32)?;
         if k < 0 {
             return Ok(false);
         }
         f.key[i] = k;
     }
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
     let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     call.kind = SAGG_GROUPING;
     call.arg.attno = ap.spec.funcs.count();
@@ -518,62 +513,63 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
     Ok(true)
 }
 
-pub fn compile_aggs(p: *mut CAggPlan, e: *mut sift_abi::PgNode, order: i32) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
-    unsafe {
-        (*p).jexpr_order = order;
-        let vs = throwing::var_clause(e, (PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64)?;
-        for &n in leaf::p_list_slice(vs) {
-            let mut n = n;
-            let t = tag_of(n);
-            if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
-                continue;
-            }
-            if t == TAG_AGGREF {
-                let cuts = (*p).cuts;
-                n = crate::plan::pb::misc::cut_find_rs(cuts.cast(), n)?;
-            }
-            if scan_tlist_has(p, n)? {
-                if t == TAG_GROUPING_FUNC && !crate::plan::pb::rules_cte::const_grouping_ok_rs(p.cast(), n)? {
-                    return Ok(agg_refused_at(&mut *p, AGG_REFUSE_KEY, n.cast()));
-                }
-                continue;
-            }
-            if t == TAG_AGGREF {
-                let root = (*p).root.cast::<c_void>();
-                let nonempty = !root.is_null() && {
-                    let parse = read::planner_parse(root).cast::<c_void>();
-                    let q1 = nodes::grouping(parse.cast());
-                    q1[0] != 0 && q1[1] == 0
-                };
-                let norm = crate::plan::expr::compile::sift_vn_bind_agg_rs(n, nonempty)?;
-                let (c0, c1) = if !norm.is_null() {
-                    (norm, n)
-                } else {
-                    (n, crate::plan::expr::compile::sift_vn_filter_to_case_rs(n)?)
-                };
-                if !compile_agg_native_impl(p, c0)?
-                    && (c1.is_null() || !compile_agg_native_impl(p, c1)?)
-                    && !compile_agg_gen(p, n)?
-                {
-                    return Ok(agg_refused_at(&mut *p, AGG_REFUSE_AGGREGATE, n.cast()));
-                }
-            } else if !compile_grouping(p, n)? {
-                return Ok(agg_refused_at(&mut *p, AGG_REFUSE_KEY, n.cast()));
-            }
-            add_scan_var(p, n)?;
+pub fn compile_aggs(ap: &mut CAggPlan, e: *mut sift_abi::PgNode, order: i32) -> Result<bool, SiftError> {
+    ap.jexpr_order = order;
+    let vs = throwing::var_clause(e, (PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64)?;
+    for &n in leaf::p_list_slice(vs) {
+        let mut n = n;
+        let t = tag_of(n);
+        if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
+            continue;
         }
-        Ok(true)
+        if t == TAG_AGGREF {
+            let cuts = ap.cuts;
+            n = crate::plan::pb::misc::cut_find_rs(cuts.cast(), n)?;
+        }
+        if scan_tlist_has(ap, n)? {
+            if t == TAG_GROUPING_FUNC && !crate::plan::pb::rules_cte::const_grouping_ok_rs(ptr::from_mut(ap).cast(), n)?
+            {
+                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, n.cast()));
+            }
+            continue;
+        }
+        if t == TAG_AGGREF {
+            let root = ap.root.cast::<c_void>();
+            let nonempty = !root.is_null() && {
+                let parse = read::planner_parse(root).cast::<c_void>();
+                let q1 = nodes::grouping(parse.cast());
+                q1[0] != 0 && q1[1] == 0
+            };
+            let norm = crate::plan::expr::compile::sift_vn_bind_agg_rs(n, nonempty)?;
+            let (c0, c1) = if !norm.is_null() {
+                (norm, n)
+            } else {
+                (n, crate::plan::expr::compile::sift_vn_filter_to_case_rs(n)?)
+            };
+            if !compile_agg_native_impl(ap, c0)?
+                && (c1.is_null() || !compile_agg_native_impl(ap, c1)?)
+                && !compile_agg_gen(ap, n)?
+            {
+                return Ok(agg_refused_at(ap, AGG_REFUSE_AGGREGATE, n.cast()));
+            }
+        } else if !compile_grouping(ap, n)? {
+            return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, n.cast()));
+        }
+        add_scan_var(ap, n)?;
     }
+    Ok(true)
 }
 
-fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) -> Result<bool, SiftError> {
+fn compile_bin(ap: &mut CAggPlan, e: *mut sift_abi::PgNode, k: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let rs_fn = crate::pg::node_ptr(invoke::column_resolver()?);
-    let rs = CSiftAggResolver { column: rs_fn.cast_const().cast(), ctx: p.cast(), arith_ok: false, elem_relid: 0 };
+    let rs = CSiftAggResolver {
+        column: rs_fn.cast_const().cast(),
+        ctx: ptr::from_mut(ap).cast(),
+        arith_ok: false,
+        elem_relid: 0,
+    };
     let (ok_dt, trunc_us, date_source) = date_trunc_bin_impl((&raw const rs) as *mut sift_abi::PgNode, e, k)?;
     if ok_dt {
-        // SAFETY: `p` is valid.
-        let ap = unsafe { &mut *p };
         let idx = ap.spec.nbins as usize;
         ap.spec.bin[idx] = CSiftAggBin {
             key: ap.spec.keys.count(),
@@ -613,8 +609,8 @@ fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) 
         }
         shape.origin = if shape.origin_null { 0 } else { ok_c[3] as i64 };
         let arg1 = list_nth(crate::pg::node_ptr(f[3]), 1)?.cast::<c_void>();
-        let col_ok = cols_api::plan_column_rs(p.cast(), arg1.cast(), false, k.cast())?;
-        let kt = unsafe { (*k).typid };
+        let col_ok = cols_api::plan_column_rs(ptr::from_mut(ap).cast(), arg1.cast(), false, ptr::from_mut(k).cast())?;
+        let kt = k.typid;
         shape.source_ok = col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
     }
     let mut bin = SiftDateBin::default();
@@ -631,8 +627,6 @@ fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) 
     } else {
         (bin.stride_us, bin.origin, bin.stride_status as u32)
     };
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
     let idx = ap.spec.nbins as usize;
     ap.spec.bin[idx] =
         CSiftAggBin { key: ap.spec.keys.count(), stride_us, origin, date_source: false, out_date: false, status };
@@ -640,16 +634,14 @@ fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) 
     Ok(true)
 }
 
-pub fn affine_key(p: *mut CAggPlan, e: u64) -> Result<bool, SiftError> {
+pub fn affine_key(ap: &mut CAggPlan, e: u64) -> Result<bool, SiftError> {
     let (v, delta, typid) = affine_of_impl(e)?;
     let mut base = zero_col();
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
     let gsets = read::query_grouping_sets(crate::pg::node_ptr(nodes::planner(ap.root.cast())[0])).cast::<c_void>();
     let base_ok = !v.is_null()
         && ap.spec.keys.count() > 0
         && gsets.is_null()
-        && cols_api::plan_column_rs(p.cast(), v, false, (&raw mut base).cast())?;
+        && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), v, false, (&raw mut base).cast())?;
     let (k0_att, k0_der, k0_typ) = if ap.spec.keys.count() > 0 {
         let k0 = ap.spec.keys[0];
         (k0.attno, k0.derive, k0.typid)
@@ -687,9 +679,9 @@ pub fn affine_key(p: *mut CAggPlan, e: u64) -> Result<bool, SiftError> {
 }
 
 pub fn compile_sort_key_impl(
-    p: *mut CAggPlan,
+    ap: &mut CAggPlan,
     source: *mut sift_abi::PgNode,
-    k: *mut CSiftAggCol,
+    k: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let mut value = source;
     while tag_of(value) == TAG_RELABEL {
@@ -700,28 +692,30 @@ pub fn compile_sort_key_impl(
         }
         value = crate::pg::node_ptr(rl[0]);
     }
-    let e = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(p.cast(), value as usize as u64, true, false)?);
-    if unsafe { sift_agg_score_col(p.cast(), (e).cast(), k.cast()) }.map(u64::from)? != 0 {
+    let p_raw = ptr::from_mut(ap).cast::<sift_abi::PgNode>();
+    let e = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(p_raw, value as usize as u64, true, false)?);
+    if unsafe { sift_agg_score_col(p_raw.cast(), (e).cast(), ptr::from_mut(k).cast()) }.map(u64::from)? != 0 {
         return Ok(true);
     }
-    let rel = plan_rel_impl(p)?;
-    let no_xseed = unsafe { (*p).xseed.is_null() };
+    let rel = plan_rel_impl(ap)?;
+    let no_xseed = ap.xseed.is_null();
+    let k_raw = ptr::from_mut(k).cast::<sift_abi::PgNode>();
     let json_col =
         if no_xseed { crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e)? } else { None };
     let ok = if let Some(col) = json_col {
-        unsafe { *k.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggCol>() = col };
+        *k = col;
         true
     } else {
-        cols_api::read_of_rs(p.cast(), e, false, k.cast())?
-            || compile_bin(p, e, k)?
-            || cols_api::derived_col_rs(p.cast(), e, true, k.cast())?
-            || cols_api::pg_derived_col_rs(p.cast(), e, true, k.cast())?
+        cols_api::read_of_rs(p_raw, e, false, k_raw)?
+            || compile_bin(ap, e, k)?
+            || cols_api::derived_col_rs(p_raw, e, true, k_raw)?
+            || cols_api::pg_derived_col_rs(p_raw, e, true, k_raw)?
             || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
-                && cols_api::plan_column_rs(p.cast(), e, true, k.cast())?)
+                && cols_api::plan_column_rs(p_raw, e, true, k_raw)?)
     };
     if ok {
         let cs = if value != source { source } else { e };
-        unsafe { (*k).collid = expr_type_mod_coll(cs)?.2 };
+        k.collid = expr_type_mod_coll(cs)?.2;
         return Ok(true);
     }
     Ok(false)

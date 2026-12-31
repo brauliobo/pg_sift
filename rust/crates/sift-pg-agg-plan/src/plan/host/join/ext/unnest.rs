@@ -133,11 +133,11 @@ pub fn rows_compile(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> 
     Ok(u64::from(crate::plan::tail::topn_rows::rows_compile_impl(a.cast(), b as u32)?))
 }
 pub fn compile_on(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    ap: &mut crate::plan::abi::rewrite::CAggPlan,
+    b: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    value0: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::plan::compile_on_impl(a.cast(), b, value0)?))
+    Ok(u64::from(crate::plan::rewrites::plan::compile_on_impl(ap, b, value0)?))
 }
 pub fn compile_fact(
     a: *mut sift_abi::PgNode,
