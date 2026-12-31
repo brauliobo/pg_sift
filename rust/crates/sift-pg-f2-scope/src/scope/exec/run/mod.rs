@@ -147,8 +147,15 @@ unsafe fn open_nth_source(
             let layout = abi::scope_input_layout(spec, cm.nps, -1);
             let rel_ps =
                 if layout.ps_key_rel >= 0 { list_nth(cm.ps_list.cast(), layout.ps_key_rel) } else { ptr::null_mut() };
-            let Some(kl) =
-                scope_key_list(st.key.cast(), st.key_type, spec.key_array, rel_ps, st.km, cm.ec, spec.nkey_rel_groups)?
+            let Some(kl) = scope_key_list(
+                st.key.cast::<ExprState>().as_mut(),
+                st.key_type,
+                spec.key_array,
+                rel_ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
+                st.km.cast::<CSiftKeyMap>().as_mut(),
+                cm.ec.cast::<PgExprContext>().as_mut(),
+                spec.nkey_rel_groups,
+            )?
             else {
                 st.fallback =
                     c"the relations joined to the scope key give more keys than the summary is read for".as_ptr();

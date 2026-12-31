@@ -9,6 +9,7 @@ use crate::f2::scope::exec::lookup_prep::{
 use crate::f2::scope::exec::map_each::{
     DimRecSlices, cube_leaf_at, dim_rec_at, sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
 };
+use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
@@ -145,7 +146,7 @@ impl LookupAccum {
         sp: &CScopeSpec,
         info: &ScopeSpecInfo,
         sc: &ScopeHandle,
-        dx: Option<&u8>,
+        dx: Option<&CSiftScopeDimExec>,
         ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
         ls: &LookupState,
         shape: SiftScopeShapeC,
@@ -223,7 +224,7 @@ impl LookupAccum {
         sp: &CScopeSpec,
         info: &ScopeSpecInfo,
         sc: &ScopeHandle,
-        dx: Option<&u8>,
+        dx: Option<&CSiftScopeDimExec>,
         ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
         c: &SiftScopeCubeAccC,
         member_id: i64,
@@ -415,7 +416,7 @@ impl LookupAccum {
 pub fn sift_rs_scope_lookup_emit(
     sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
-    dx_ref: Option<&u8>,
+    dx_ref: Option<&CSiftScopeDimExec>,
     ext_ref: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     cube_ref: &SiftScopeCubeAccC,
     key: Datum,
@@ -479,7 +480,7 @@ fn collect_inner_member_filter(
 pub fn sift_rs_scope_lookup_read_member(
     sc: &ScopeHandle,
     sp_ref: &CScopeSpec,
-    dx_ref: Option<&u8>,
+    dx_ref: Option<&CSiftScopeDimExec>,
     ext_ref: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     grain: u32,
     w: &ScopeMonthWindowC,

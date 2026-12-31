@@ -740,7 +740,7 @@ pub unsafe fn add_row(
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
                     sp,
                     sc,
-                    (&raw const st.dx).cast::<u8>().as_ref(),
+                    Some(&st.dx),
                     Some(&st.dim_ext),
                     c,
                     datum,

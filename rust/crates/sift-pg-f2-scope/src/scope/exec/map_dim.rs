@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
     Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, SpecView, check_interrupts_rs,
-    pg_scope_phase_visit_map_dim, read_spec_info, scope_rec_size,
+    pg_scope_phase_visit_map_dim, scope_rec_size,
 };
 use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
@@ -12,6 +12,7 @@ use crate::f2::scope::exec::map_each::{
     sift_f2_scope_map_dim_acc,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
+use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, to_f2b_span};
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
 use crate::scope::store::open::KeyCodes;
@@ -20,7 +21,8 @@ use crate::shared::CScopeSpec;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
-use core::ffi::c_void;
+use sift_pg_base::abi::engine::CSiftKeyMap;
+
 use core::mem::size_of;
 use sift_abi::PgCustomScanState;
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC, dist_window_split};
@@ -89,19 +91,19 @@ pub(super) fn setup_dim_view<'a>(
 pub(super) unsafe fn resolve_array_dist_members(
     sc: &ScopeHandle,
     sp_ref: &crate::shared::CScopeSpec,
-    arg: *mut PgCustomScanState,
+    arg: &mut PgCustomScanState,
     max_members: u32,
 ) -> Result<Option<DistMemberIds<'static>>, sift_host::SiftError> {
     let (st, cm) =
         unsafe { (crate::scope::exec::run::pg::state_tail(arg), crate::scope::exec::run::pg::css_meta(arg)) };
     let Some(kl) = (unsafe {
         crate::scope::exec::run::core::scope_key_list(
-            st.key.cast(),
+            st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut(),
             st.key_type,
             true,
-            core::ptr::null_mut(),
-            st.km,
-            cm.ec,
+            None,
+            st.km.cast::<CSiftKeyMap>().as_mut(),
+            cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
             0,
         )
     })?
@@ -421,7 +423,7 @@ pub(super) fn for_each_ent_month_cube(
 pub(super) fn match_and_resolve_dim_cell(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
@@ -443,7 +445,7 @@ pub(super) fn match_and_resolve_dim_cell(
 pub(super) fn bump_filtered_dist_agg(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     agg_idx: usize,
     fclause: i32,
@@ -548,7 +550,7 @@ fn count_dim_distinct(
     info: &ScopeSpecInfo,
     aggs_desc: &[ScopeAggDesc],
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     cube: &SiftScopeCubeAccC,
     bucket: i32,
@@ -652,28 +654,22 @@ fn count_dim_distinct(
     })
 }
 pub unsafe fn sift_rs_scope_map_dim_emit(
-    sp: *const sift_abi::handles::SiftAggSpec,
+    sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    cube: *const SiftScopeCubeAccC,
+    dx_ref: Option<&CSiftScopeDimExec>,
+    ext_ref: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
+    c: &SiftScopeCubeAccC,
     key: Datum,
     bucket: i32,
     grain: u32,
-    _emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
-    inexact: *mut bool,
+    arg: &mut PgCustomScanState,
+    inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg_scope_phase_visit_map_dim();
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), Some(sc), &mut info);
-        let sp_ref = &*sp.cast::<CScopeSpec>();
-        let ext_ref = ext.as_ref();
-        let dx_ref = dx.cast::<u8>().as_ref();
-        let c = &*cube;
+        let info = SpecView::new(sp_ref).spec_info(Some(sc));
         if info.nmap_active == 0 || c.row_count == 0 {
-            return emit_empty_map(sp_ref, key, &mut *arg);
+            return emit_empty_map(sp_ref, key, arg);
         }
         let Some((sd, nk, dim_slot, has_dist)) = setup_dim_view(sp_ref, ext_ref, c) else {
             *inexact = true;
@@ -823,7 +819,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 &slot_grp,
                 &mut buckets,
                 &mut ht,
-                &mut *arg,
+                arg,
                 &mut inex,
             )?
         {
@@ -831,7 +827,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             return Ok(());
         }
         if buckets.is_empty() {
-            return emit_empty_map(sp_ref, key, &mut *arg);
+            return emit_empty_map(sp_ref, key, arg);
         }
         for b in &buckets {
             if !b.has_rows {
@@ -848,7 +844,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 &b.out_vals,
                 &b.out_nulls,
                 &b.aggs,
-                &mut *arg,
+                arg,
             )?;
         }
         Ok(())

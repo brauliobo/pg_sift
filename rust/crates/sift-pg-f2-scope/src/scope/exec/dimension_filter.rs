@@ -226,7 +226,7 @@ fn cell_matches_prepared(prep: &PreparedDimEmit<'_>, keys: &[i64], inexact: &mut
 pub fn sift_f2_scope_ext_cell_matches(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
@@ -235,10 +235,10 @@ pub fn sift_f2_scope_ext_cell_matches(
         return false;
     }
     let spec_v = Some(SpecView::new(sp));
-    let dx_ref = dx.map(|p| unsafe { &*ptr::from_ref(p).cast::<CSiftScopeDimExec>() });
+
     let nf = spec_v.map_or(0, |v| v.dim_filters().len());
     for f in 0..nf {
-        let flt = load_dim_filter_desc(spec_v, sc, dx_ref, f);
+        let flt = load_dim_filter_desc(spec_v, sc, dx, f);
         if !eval_one_dim_filter(&flt, keys, dim_slot, inexact) {
             return false;
         }
@@ -247,7 +247,7 @@ pub fn sift_f2_scope_ext_cell_matches(
 }
 fn eval_fclause_with_info(
     sp: &CScopeSpec,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     fc: i32,
     key_sl: &[i64],
@@ -257,9 +257,8 @@ fn eval_fclause_with_info(
     fc_missing: bool,
     inexact: &mut bool,
 ) -> bool {
-    let dx_p = dx.map_or(ptr::null(), |p| ptr::from_ref(p).cast::<CSiftScopeDimExec>());
     match eval_dim_fclause_cell(fc, ext.is_some(), key_sl, ds, dim_kinds, fc_code, fc_missing, |idx, v| unsafe {
-        pg_scope_join_filter_match(sp, &*dx_p, ext, idx as i32, v)
+        dx.is_some_and(|dx| pg_scope_join_filter_match(sp, dx, ext, idx as i32, v))
     }) {
         None => {
             *inexact = true;
@@ -270,7 +269,7 @@ fn eval_fclause_with_info(
 }
 fn filter_matches_prepared(
     sp: &CScopeSpec,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     prep: &PreparedDimEmit<'_>,
     j: usize,
@@ -284,7 +283,7 @@ fn filter_matches_prepared(
 pub fn sift_f2_scope_ext_filter_matches(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     j: i32,
     fc: i32,
@@ -405,7 +404,7 @@ pub fn sift_rs_scope_resolve_dim_out(
 }
 fn ext_accumulate_aggs_prepared(
     sp: &CScopeSpec,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     prep: &PreparedDimEmit<'_>,
     aggs_desc: &[ScopeAggDesc],
@@ -528,17 +527,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         let info = SpecView::new(sp_ref).spec_info(Some(sc));
         if info.map_each {
             return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
-                ptr::from_ref(sp_ref).cast(),
-                sc,
-                dx_in.map_or(ptr::null(), |p| ptr::from_ref(p).cast()),
-                ext_ref.map_or(ptr::null(), ptr::from_ref),
-                c,
-                key,
-                bucket,
-                grain,
-                ptr::null(),
-                arg,
-                inexact,
+                sp_ref, sc, dx_in, ext_ref, c, key, bucket, grain, arg, inexact,
             );
         }
         let naggs = info.naggs.max(0) as usize;
@@ -565,7 +554,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
             return Ok(());
         }
-        let dx_ref = dx_in.map(|p| &*ptr::from_ref(p).cast::<u8>());
+
         let Some((sd, nk, dim_slot, _has_dist)) = crate::f2::scope::exec::map_dim::setup_dim_view(sp_ref, ext_ref, c)
         else {
             *inexact = true;
@@ -580,7 +569,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         let rsz = scope_rec_size(&c.shape, nk);
         let mut inex = false;
         let acc_rv = |rv: &DimRecSlices<'_>, aggs: &mut [ScopeAggAccC], has_rows: &mut bool, inex: &mut bool| {
-            ext_accumulate_aggs_prepared(sp_ref, dx_ref, ext_ref, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
+            ext_accumulate_aggs_prepared(sp_ref, dx_in, ext_ref, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
         };
         if info.ngroup_dims == 0 {
             let mut single_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];

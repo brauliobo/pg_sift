@@ -1,7 +1,7 @@
 use crate::f2::cube::abi::SiftScopeMonthTableC;
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 use crate::f2::scope::common::SiftScopeDimSetC;
-use crate::f2::scope::common::{Datum, Oid, ScopeSpecInfo};
+use crate::f2::scope::common::{Datum, Oid};
 pub use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
@@ -228,10 +228,6 @@ impl CScopeStateTail {
 }
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
-pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc: Option<&ScopeHandle>, out: &mut ScopeSpecInfo) {
-    // SAFETY: the caller guarantees that `sp_p` is valid when non-null.
-    *out = unsafe { sp_p.as_ref() }.map(SpecView::new).map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));
-}
 #[inline]
 pub fn flat_need(q: &crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
     q.has_need && q.need.dim_mask == 0 && !q.distinct

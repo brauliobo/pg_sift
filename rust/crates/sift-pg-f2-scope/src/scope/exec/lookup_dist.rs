@@ -10,6 +10,7 @@ use crate::f2::scope::exec::map_each::{
     sift_f2_scope_ent_dim_view,
 };
 use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
+use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::mem::size_of;
@@ -436,7 +437,7 @@ pub(crate) fn accumulate_dim_member_dist(
     sp: &CScopeSpec,
     aggs_desc: &[ScopeAggDesc],
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     keys: &[i64],
     dim_slot: &[i32],
@@ -480,7 +481,7 @@ impl LookupAccum {
         sp: &CScopeSpec,
         info: &ScopeSpecInfo,
         sc: &ScopeHandle,
-        dx: Option<&u8>,
+        dx: Option<&CSiftScopeDimExec>,
         ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
         cube: &SiftScopeCubeAccC,
         bucket: i32,

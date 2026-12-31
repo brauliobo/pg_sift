@@ -1,4 +1,3 @@
-pub(crate) use crate::f2::scope::exec::run::abi::read_spec_info;
 pub(crate) use crate::f2::scope::exec::run::execution::{
     pg_scope_fclause_info, pg_scope_join_filter_match, pg_scope_phase_visit_map_dim, pg_scope_phase_visit_merge_sort,
 };

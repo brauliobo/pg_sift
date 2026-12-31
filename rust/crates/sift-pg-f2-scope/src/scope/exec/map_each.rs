@@ -4,6 +4,7 @@ use crate::f2::scope::common::{
 };
 use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
+use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::exec::run::abi::to_f2b_span;
 use crate::scope::exec::run::core::scope_key_code;
 use crate::scope::exec::run::pg::{css_meta, eval_expr, state_tail};
@@ -22,6 +23,7 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
+use sift_pg_base::abi::engine::CSiftKeyMap;
 /// Member ceiling for clean entity-month presence/cursor distinct scans.
 pub(crate) const EM_DIST_MAX_MEMBERS: u32 = 65_536;
 pub(crate) enum DistMemberIds<'a> {
@@ -165,7 +167,7 @@ pub fn sift_f2_scope_dim_setup<'a>(
 pub fn sift_f2_scope_map_dim_acc(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: Option<&u8>,
+    dx: Option<&CSiftScopeDimExec>,
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     keys: &[i64],
@@ -275,7 +277,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         return Ok(None);
     }
     if sp_ref.key_array {
-        return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg_p, max_members) };
+        return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg, max_members) };
     }
     let (kd, isnull) = unsafe {
         eval_expr(&mut *st.key.cast::<sift_pg_sys::pg::ExprState>(), &mut *cm.ec.cast::<sift_abi::PgExprContext>())

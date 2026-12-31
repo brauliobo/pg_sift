@@ -389,7 +389,7 @@ pub unsafe fn read_summary(
                 let ok = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
                     sp,
-                    (&raw const st.dx).cast::<u8>().as_ref(),
+                    Some(&st.dx),
                     Some(&st.dim_ext),
                     st.time_grain,
                     w,

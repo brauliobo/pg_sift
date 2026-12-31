@@ -8,7 +8,7 @@ use crate::scope::exec::run::pg::{
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
-use core::ffi::c_void;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -48,28 +48,29 @@ pub struct ScopeKeyListOut {
 }
 
 pub unsafe fn scope_key_list(
-    key_es: *mut c_void,
+    key_es: Option<&mut ExprState>,
     key_type: Oid,
     array: bool,
-    rel_ps: *mut c_void,
-    km: *mut c_void,
-    ec: *mut c_void,
+    rel_ps: Option<&mut PlanState>,
+    mut km: Option<&mut CSiftKeyMap>,
+    ec: Option<&mut PgExprContext>,
     n_group_cols: i32,
 ) -> Result<Option<ScopeKeyListOut>, SiftError> {
     unsafe {
         let mut named: Vec<i64> = Vec::new();
-        let has_key = !key_es.is_null();
-        if let Some(es) = key_es.cast::<ExprState>().as_mut() {
-            let (d, isnull) = eval_expr(es, &mut *ec.cast::<PgExprContext>())?;
+        let has_key = key_es.is_some();
+        if let Some(es) = key_es {
+            let (d, isnull) =
+                eval_expr(es, ec.ok_or_else(|| SiftError::invariant("scope key has no expression context"))?)?;
             if !isnull {
                 if !array {
-                    named.push(scope_key_code(key_type, km.cast::<CSiftKeyMap>().as_mut(), d)?);
+                    named.push(scope_key_code(key_type, km.as_deref_mut(), d)?);
                 } else {
                     let (_, elems, nulls, n_d) = deconstruct_array_raw(d)?;
                     for i in 0..n_d {
                         if !*nulls.add(i) {
                             let v = *elems.add(i);
-                            named.push(scope_key_code(key_type, km.cast::<CSiftKeyMap>().as_mut(), v)?);
+                            named.push(scope_key_code(key_type, km.as_deref_mut(), v)?);
                         }
                     }
                     let u = sort_dedup(&mut named);
@@ -77,7 +78,7 @@ pub unsafe fn scope_key_list(
                 }
             }
         }
-        let Some(rel_plan) = rel_ps.cast::<PlanState>().as_mut() else {
+        let Some(rel_plan) = rel_ps else {
             return Ok(Some(ScopeKeyListOut { keys: named, kr_vals: Vec::new(), kr_nulls: Vec::new() }));
         };
         let ng = n_group_cols.max(0) as usize;
@@ -92,7 +93,7 @@ pub unsafe fn scope_key_list(
             if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
                 return Ok(None);
             }
-            raw_keys.push(scope_key_code(typid, km.cast::<CSiftKeyMap>().as_mut(), d)?);
+            raw_keys.push(scope_key_code(typid, km.as_deref_mut(), d)?);
             if ng > 0 {
                 let gv = pg_alloc(ng * size_of::<Datum>(), false)?.cast::<Datum>();
                 let gn = pg_alloc(ng * size_of::<bool>(), false)?.cast::<bool>();
