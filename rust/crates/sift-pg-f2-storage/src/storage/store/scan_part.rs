@@ -396,7 +396,7 @@ fn part_next_granule_id(p: &mut CSiftStorePart) -> Result<Option<u32>, SiftError
         while r.span < r.nspans {
             let hi = (*r.spans.items.add(r.span as usize))[1];
             if r.has_cands {
-                let cn_next = crate::storage::store::filter::next_candidate((&raw mut r.cands).cast(), u64::from(r.g))?;
+                let cn_next = crate::storage::store::filter::next_candidate((&raw const r.cands).cast(), r.g)?;
                 let cand_g = cn_next as u32;
                 if cand_g < hi {
                     r.g = cand_g + 1;

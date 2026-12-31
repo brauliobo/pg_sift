@@ -505,12 +505,6 @@ pub(super) fn quals(list: *mut sift_abi::PgList, dst: *mut u8, cap: c_int) -> Re
         })
     }
 }
-pub(super) fn visible(rel: *mut sift_abi::HostRel) -> Result<f64, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_visible(&*rel)) }
-}
-pub(super) fn blocks(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_blocks(&*rel)) }
-}
 pub(super) fn scoped(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_scoped(rel)) }
 }

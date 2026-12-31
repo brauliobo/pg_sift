@@ -35,13 +35,16 @@ use sift_host::SiftError;
 use std::time::Instant;
 pub(crate) fn store_filter_chunks(p: *mut CSiftStorePart, g: u32, active: *mut u64) -> Result<u32, SiftError> {
     let mut gf = StoreGranFilter { p, gb: unsafe { (*(*p).r).gb }, t0: Instant::now() };
-    unsafe { (*(*p).s).lf.ctx = (&raw mut gf).cast() };
-    let op_count = crate::storage::store::filter::active_filters(
-        unsafe { (&raw mut (*(*p).s).lf).cast() },
-        active.cast(),
-        u64::from(g),
-        u64::from(unsafe { (*gf.gb).nrows }),
-    )?;
+    // SAFETY: `p` has a live scan lazy-filter and granule buffer for `g`.
+    let op_count = unsafe {
+        (*(*p).s).lf.ctx = (&raw mut gf).cast();
+        crate::storage::store::filter::active_filters(
+            (&raw mut (*(*p).s).lf).cast(),
+            active,
+            g,
+            u32::from((*gf.gb).nrows),
+        )?
+    };
     Ok(op_count as u32)
 }
 struct StoreRowHost {
@@ -54,12 +57,14 @@ struct StoreRowHost {
 }
 impl PointRows for StoreRowHost {
     fn point_rows(&mut self) -> Result<Option<usize>, SiftError> {
-        let op_count = crate::storage::store::filter::candidate_rows(
-            unsafe { (&raw mut (*(*self.p).r).cands).cast() },
-            self.point.as_mut_ptr().cast(),
-            u64::from(unsafe { (*(*(*self.p).r).gb).granule_id }),
-            SIFT_POINT_ROWS_MAX as i32,
-        )?;
+        // SAFETY: `self.p` holds live point candidates and granule buffer.
+        let op_count = unsafe {
+            crate::storage::store::filter::candidate_rows(
+                (&raw mut (*(*self.p).r).cands).cast(),
+                &mut self.point,
+                (*(*(*self.p).r).gb).granule_id,
+            )?
+        };
         if op_count < 0 {
             return Ok(None);
         }
@@ -70,12 +75,14 @@ impl PointRows for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
         let chunk = unsafe { (*r.cands.pred).col + 1 };
         let _ = pg_gbuf_ensure_chunks(unsafe { &*o.rel }, r.gb, &[chunk])?;
-        let vf_verified = crate::storage::store::filter::verify_rows(
-            (&raw mut r.cands).cast(),
-            unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
-            self.point.as_mut_ptr().cast(),
-            self.npoint as i32,
-        )?;
+        // SAFETY: `r.cands` and `r.gb.view` are live for `self.point[..self.npoint]`.
+        let vf_verified = unsafe {
+            crate::storage::store::filter::verify_rows(
+                (&raw mut r.cands).cast(),
+                (&raw const (*r.gb).view).cast(),
+                &mut self.point[..self.npoint],
+            )?
+        };
         self.npoint = vf_verified.max(0) as usize;
         unsafe { r.decided.add(r.cands.pred_idx as usize).write(true) };
         if !o.grans.is_null() && !s.replaying {
@@ -118,14 +125,16 @@ impl RowEval for StoreRowHost {
         let cdef = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
             .and_then(|sv| sv.col_ptr(col))
             .unwrap_or(ptr::null());
-        let op_refused = crate::storage::store::filter::refuse_int(
-            cdef.cast(),
-            pr.cast_mut().cast(),
-            unsafe { r.views.add(col).cast() },
-            self.cand.as_mut_ptr().cast(),
-            self.n,
-        )?;
-        Ok(op_refused)
+        // SAFETY: `cdef`, `pr`, and `r.views[col]` are live for `self.cand`.
+        unsafe {
+            crate::storage::store::filter::refuse_int(
+                cdef.cast(),
+                pr.cast(),
+                r.views.add(col).cast(),
+                self.cand.as_mut_ptr(),
+                self.n,
+            )
+        }
     }
     fn eval(&mut self, pred: usize, word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
@@ -142,13 +151,16 @@ impl RowEval for StoreRowHost {
         while bits != 0 {
             let bit = bits.trailing_zeros();
             bits &= bits - 1;
-            let op_verdict = crate::storage::store::filter::pred_row(
-                cdef,
-                pr.cast_mut().cast(),
-                pset.cast(),
-                view,
-                (word * 64 + bit as usize) as i32,
-            )?;
+            // SAFETY: `cdef`, `pr`, `pset`, and `view` are live for the current granule.
+            let op_verdict = unsafe {
+                crate::storage::store::filter::pred_row(
+                    cdef,
+                    pr.cast(),
+                    pset.cast(),
+                    view,
+                    (word * 64 + bit as usize) as i32,
+                )?
+            };
             if op_verdict == 0 {
                 no |= 1u64 << bit;
             } else if op_verdict == 2 {

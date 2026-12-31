@@ -7,7 +7,6 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
-use sift_abi::ffi::CRelFileLocator;
 use sift_f2_part::store::scan::jpath_hash_words;
 use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
@@ -187,22 +186,16 @@ pub(crate) fn jpath_make_key(
             return Ok(None);
         }
         if has_l0 {
-            let (sn_valid, sn_xmin, sn_xmax, sn_cid) = {
-                let (mut xmin, mut xmax, mut cid) = (0, 0, 0);
-                let valid = super::types::sift_store_snapshot_bounds(&mut xmin, &mut xmax, &mut cid);
-                (valid, xmin, xmax, cid)
-            };
-            if !sn_valid {
+            let Some((sn_xmin, sn_xmax, sn_cid)) = super::types::sift_store_snapshot_bounds() else {
                 return Ok(None);
-            }
+            };
             out.has_l0 = true;
             out.l0_hash = l0_hash;
             out.snap_xmin = sn_xmin as u32;
             out.snap_xmax = sn_xmax as u32;
             out.snap_curcid = sn_cid as u32;
         }
-        let mut loc = CRelFileLocator::default();
-        super::types::sift_store_locator(rel, (&raw mut loc).cast());
+        let loc = sift_pg_base::pg::RelFields::locator(rel);
         let schema_hash = if !store.is_null() {
             (*(*store).schema).hash
         } else {

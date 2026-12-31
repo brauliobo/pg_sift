@@ -319,8 +319,7 @@ pub(super) fn hydrate_plan(
 pub(super) fn part_appends(rel: *mut sift_abi::HostRel, part_id: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         pg_try(move || {
-            let mut loc = sift_abi::ffi::CRelFileLocator::default();
-            super::types::sift_store_locator(&*rel, (&raw mut loc).cast());
+            let loc = sift_pg_base::pg::RelFields::locator(&*rel);
             let appends: u64 = sift_part_appends(&loc, part_id as u32);
             let delta: u64 =
                 if super::types::sift_store_recovery() { 0 } else { sift_part_cd_appends(&loc, part_id as u32) };

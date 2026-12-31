@@ -22,7 +22,6 @@ use self::types::{
 };
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
-use crate::storage::store::pg::{pg_close_rel, pg_open_rel};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -34,6 +33,7 @@ use sift_f2_part::store::state::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::xact;
+use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 #[derive(Default)]
 struct StoreFastState {
     cache_registered: bool,
@@ -68,7 +68,7 @@ fn store_att_sig(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
         let info_natts = types::sift_store_natts(rel);
         let natts = info_natts.max(0) as usize;
         let mut cfields = vec![CStoreAttField::default(); natts.max(1)];
-        types::sift_store_attributes(rel, cfields.as_mut_ptr().cast());
+        types::sift_store_attributes(rel, &mut cfields);
         let fields: Vec<StoreAttField<'_>> = cfields[..natts]
             .iter()
             .map(|a| {
@@ -184,8 +184,7 @@ fn store_xact_keep(
 }
 pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        let info_oid = types::sift_store_locator(&*rel, (&raw mut loc).cast());
+        let (loc, info_oid) = ((&*rel).locator(), (&*rel).oid());
         let relid = info_oid;
         let fast_hit = STORE_FAST.with(|f| {
             let b = f.borrow();
@@ -313,9 +312,9 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
     }
 }
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
-    let rel = pg_open_rel(relid)?;
-    let res = store_open_impl(rel);
-    pg_close_rel(rel, false);
+    let rel = OpenRel::<sift_abi::HostRel>::open(relid, LockMode::ACCESS_SHARE)?;
+    let res = store_open_impl(rel.as_ptr());
+    rel.keep_lock();
     res
 }
 #[inline]

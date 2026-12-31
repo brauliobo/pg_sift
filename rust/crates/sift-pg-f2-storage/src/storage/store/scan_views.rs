@@ -36,15 +36,12 @@ fn leaf_has_col_delta(p: *const CSiftStorePart, leaf: usize) -> bool {
     }
 }
 fn exc_payload(p: *mut CSiftStorePart, phys: c_int, r: c_int) -> Result<(*const c_char, u32), SiftError> {
-    let gcx = unsafe { (*(*p).r).gcx };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
-    let res = crate::storage::store::filter::exc_payload(
-        unsafe { (&raw const (*(*(*p).r).gb).view).cast_mut().cast() },
-        phys,
-        r,
-    );
-    drop(_mcxt);
-    let (op_payload, op_length) = res?;
+    // SAFETY: `p` has a live granule context and buffer.
+    let (op_payload, op_length) = unsafe {
+        let gcx = (*(*p).r).gcx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+        crate::storage::store::filter::exc_payload((&raw const (*(*(*p).r).gb).view).cast_mut().cast(), phys, r)?
+    };
     Ok((op_payload.cast(), op_length as u32))
 }
 fn read_wide_blob_raw(
@@ -55,14 +52,10 @@ fn read_wide_blob_raw(
     ref_len: u32,
     gcx: *mut sift_abi::HostMemCtx,
 ) -> Result<(*const c_char, u32), SiftError> {
-    let (op_data, op_bytes) = crate::storage::store::filter::wide(
-        st.cast_mut(),
-        rel.as_ptr(),
-        ref_p.cast_mut().cast(),
-        gcx,
-        c_int::from(attno),
-        u64::from(ref_len),
-    )?;
+    // SAFETY: caller supplies live store, wide blob reference bytes, and memory context.
+    let (op_data, op_bytes) = unsafe {
+        crate::storage::store::filter::wide(st.cast_mut(), rel, ref_p, gcx, c_int::from(attno), u64::from(ref_len))
+    }?;
     Ok((op_data.cast(), op_bytes as u32))
 }
 fn alloc_typed<T>(cond: bool, gcx: *mut sift_abi::HostMemCtx, n: usize) -> Result<*mut T, SiftError> {
@@ -160,17 +153,21 @@ fn codes_view(p: *mut CSiftStorePart, phys: c_int, mask: *const u64) -> Result<O
     let nulls = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
     let tags = pg_alloc(gcx, n.max(1))?.cast::<u8>();
     let dict = pg_alloc(gcx, size_of::<CSiftGranuleDict>())?.cast::<CSiftGranuleDict>();
-    let sc_valid = crate::storage::store::filter::string_codes(
-        (&raw const gb.view).cast_mut(),
-        codes.cast(),
-        nulls.cast(),
-        dict.cast(),
-        phys,
-    )?;
+    // SAFETY: `gb.view` is live and `codes`/`nulls`/`dict`/`tags` are sized for `n` rows.
+    let sc_valid = unsafe {
+        crate::storage::store::filter::string_codes(
+            (&raw const gb.view).cast_mut(),
+            codes.cast(),
+            nulls.cast(),
+            dict.cast(),
+            phys,
+        )?
+    };
     if !sc_valid {
         return Ok(None);
     }
-    crate::storage::store::filter::tags((&raw const gb.view).cast_mut(), tags.cast(), phys)?;
+    // SAFETY: `gb.view` is live and `tags` holds `n` bytes.
+    unsafe { crate::storage::store::filter::tags((&raw const gb.view).cast_mut(), tags.cast(), phys)? };
     for r in 0..n {
         if unsafe { *tags.add(r) } == SIFT_COLTAG_WIDE_BLOB {
             let live = mask.is_null() || unsafe { ((*mask.add(r >> 6) >> (r & 63)) & 1) != 0 };
@@ -195,18 +192,8 @@ fn decode_view_op(
     want_codes: bool,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
-    let mut v: CColView = FromZeros::new_zeroed();
-    crate::storage::store::filter::decode_view(
-        cdef.cast(),
-        gview.cast_mut(),
-        if rows.is_empty() { ptr::null_mut() } else { rows.as_ptr().cast_mut().cast() },
-        (&raw mut v).cast(),
-        phys,
-        rows.len() as i32,
-        u64::from(nrows),
-        want_codes,
-    )?;
-    Ok(v)
+    // SAFETY: caller supplies live column definition and granule view.
+    unsafe { crate::storage::store::filter::decode_view(cdef.cast(), gview.cast_mut(), rows, phys, nrows, want_codes) }
 }
 fn sparse_decoded_view(
     p: *mut CSiftStorePart,
@@ -365,8 +352,8 @@ fn widened_view(
                 lens.add(r).write(0);
                 if exc {
                     let (pay, plen) = exc_payload(p, phys, r as i32)?;
-                    let d_data =
-                        crate::storage::store::filter::numeric_exception(pay.cast_mut().cast(), u64::from(plen), gcx)?;
+                    let pay_bytes = crate::guard::opt_slice(pay.cast::<u8>(), plen as usize);
+                    let d_data = crate::storage::store::filter::numeric_exception(pay_bytes, gcx)?;
                     ss.add(r).write(d_data.cast());
                     lens.add(r).write(plen);
                 } else if !is_n {
@@ -569,14 +556,17 @@ pub(crate) unsafe fn store_deferred_load_elems(ctx: *mut c_void, leaf: c_int, el
         let cdef = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
             .and_then(|sv| sv.col_ptr(leaf as usize))
             .unwrap_or(ptr::null());
-        let res = crate::storage::store::filter::decode_elems(
-            cdef.cast(),
-            unsafe { (&raw const (*r.gb).view).cast_mut() },
-            elems.cast_mut().cast(),
-            unsafe { r.views.add(leaf as usize).cast() },
-            phys,
-            nelems,
-        )
+        // SAFETY: `cdef`, `gb.view`, `elems`, and `r.views[leaf]` are live for the current granule.
+        let res = unsafe {
+            crate::storage::store::filter::decode_elems(
+                cdef.cast(),
+                (&raw const (*r.gb).view).cast_mut(),
+                elems.cast_mut().cast(),
+                r.views.add(leaf as usize).cast(),
+                phys,
+                nelems,
+            )
+        }
         .and_then(|()| patch_loaded_elems(p));
         drop(_mcxt);
         res
@@ -658,10 +648,14 @@ pub(crate) fn store_scan_load_views(
         }
         let phys = if !map.is_null() { c_int::from(unsafe { *(*map).phys_col.add(leaf) }) } else { leaf as i32 };
         if phys < 0 && leaf_is_path_impl(s.store, leaf as i32) {
-            let name = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
-                .and_then(|sv| sv.col(leaf))
-                .map_or(ptr::null(), |c| c.name);
-            crate::storage::store::filter::unsupported_column(name.cast_mut().cast())?;
+            // SAFETY: schema column name is null or a NUL-terminated C string.
+            let name = unsafe {
+                crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                    .and_then(|sv| sv.col(leaf))
+                    .and_then(|c| sift_pg_base::guard::opt_cstr(c.name))
+                    .unwrap_or("")
+            };
+            crate::storage::store::filter::unsupported_column(name)?;
         }
         let v = if phys < 0 {
             constant_view(p, leaf, map, rows)?

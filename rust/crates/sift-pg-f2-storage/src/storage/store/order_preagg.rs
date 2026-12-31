@@ -8,7 +8,7 @@ use crate::host::{
     sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind, sift_agg_preagg_find_dist,
     sift_agg_preagg_find_meas, sift_agg_preagg_fn_map, sift_agg_preagg_row_dim,
 };
-use crate::storage::store::pg::{pg_close_rel, pg_open_rel, pg_part_open_desc};
+use crate::storage::store::pg::pg_part_open_desc;
 use crate::storage::store::scan::store_part_phys_impl;
 use crate::storage::store::store_from_oid_impl;
 use crate::storage::store::types::{
@@ -30,6 +30,7 @@ use sift_f2_part::store::ops::{
     scale_preagg_stored_read_pages,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     for i in 0..st.nkey.max(0) as usize {
         if c_int::from(st.key_cols[i]) == leaf {
@@ -508,57 +509,43 @@ unsafe fn preagg_answered_impl(
             return Ok(0.0);
         }
         let (elem_dims, fonly) = (el_dims, el_filters);
-        let rel = pg_open_rel(relid)?;
-        let res = (|| -> Result<f64, SiftError> {
-            if !synopsis_has_preagg(&*rel.cast::<sift_abi::HostRel>(), ptr::null())? {
-                return Ok(0.0);
-            }
-            let po_plan = crate::storage::store::op_dispatch::cached_plan(rel.cast(), false)?;
-            let plan = po_plan.cast::<CPlanSnapshot>();
-            let pl = &*plan;
-            if pl.total_rows <= pl.total_dead {
-                return Ok(0.0);
-            }
-            if !synopsis_has_preagg(&*rel.cast::<sift_abi::HostRel>(), plan)? {
-                return Ok(0.0);
-            }
-            let vis = if is_table {
-                1.0
-            } else {
-                let vo_share = crate::storage::store::op_dispatch_meta::visible(rel.cast())?;
-                vo_share
-            };
-            if vis <= 0.0 {
-                return Ok(0.0);
-            }
-            let co_op_only = spec.count_only()?;
-            let count_only = sp.count_only_base && quals.is_null() && co_op_only;
-            let gr_op_rows = crate::storage::store::op_dispatch::sift_pg_map_granule_rows();
-            let gran_rows = u64::from(gr_op_rows);
-            let mut cands: Vec<(&CSiftPartDesc, u64)> = Vec::new();
-            let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
-            let np = pl.npartitions.max(0) as usize;
-            for plist in sift_pg_base::guard::opt_slice(pl.partlists, np) {
-                let parts = crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize);
-                for d in parts {
-                    if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0 || d.nrows == 0 || d.col_delta_blk != PG_INVALID_BLOCK
-                    {
-                        continue;
-                    }
-                    cands.push((d, plist.part_id));
-                    rows_vec.push(PreaggPartRows { nrows: d.nrows, ndead: d.ndead });
+        let rel = OpenRel::<sift_abi::HostRel>::open(relid, LockMode::ACCESS_SHARE)?;
+        if !synopsis_has_preagg(&rel, ptr::null())? {
+            return Ok(0.0);
+        }
+        let po_plan = crate::storage::store::op_dispatch::cached_plan(rel.as_ptr(), false)?;
+        let plan = po_plan.cast::<CPlanSnapshot>();
+        let pl = &*plan;
+        if pl.total_rows <= pl.total_dead || !synopsis_has_preagg(&rel, plan)? {
+            return Ok(0.0);
+        }
+        let vis = if is_table { 1.0 } else { crate::storage::store::types::sift_store_visible(&rel)? };
+        if vis <= 0.0 {
+            return Ok(0.0);
+        }
+        let co_op_only = spec.count_only()?;
+        let count_only = sp.count_only_base && quals.is_null() && co_op_only;
+        let gran_rows = u64::from(crate::storage::store::op_dispatch::sift_pg_map_granule_rows());
+        let mut cands: Vec<(&CSiftPartDesc, u64)> = Vec::new();
+        let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
+        let np = pl.npartitions.max(0) as usize;
+        for plist in sift_pg_base::guard::opt_slice(pl.partlists, np) {
+            for d in crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
+                if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0 || d.nrows == 0 || d.col_delta_blk != PG_INVALID_BLOCK {
+                    continue;
                 }
+                cands.push((d, plist.part_id));
+                rows_vec.push(PreaggPartRows { nrows: d.nrows, ndead: d.ndead });
             }
-            let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
-            let mut coverage = PreaggPlan { plan, store: st, rel, cx: cx.cx, quals, is_table, sp, elem_dims, fonly };
-            let share = preagg_answered(query, &rows_vec, |idx, put| {
-                let (d, pid) = cands[idx];
-                coverage.part_coverage(d, pid, put)
-            })?;
-            Ok(share * vis)
-        })();
-        pg_close_rel(rel, true);
-        res
+        }
+        let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
+        let mut coverage =
+            PreaggPlan { plan, store: st, rel: rel.as_ptr(), cx: cx.cx, quals, is_table, sp, elem_dims, fonly };
+        let share = preagg_answered(query, &rows_vec, |idx, put| {
+            let (d, pid) = cands[idx];
+            coverage.part_coverage(d, pid, put)
+        })?;
+        Ok(share * vis)
     }
 }
 pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
@@ -599,50 +586,24 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         let scope_direct =
             sp.has_route && sp.route_has_keys && sp.route_summary_oid != 0 && !sp.has_ext && sp.nparts < 0;
         if scope_direct || spec.uses_scope_summary()? {
-            let base = pg_open_rel(sp.relid)?;
-            let res = match pg_open_rel(sp.route_summary_oid) {
-                Ok(sum) => {
-                    let out = crate::storage::store::op_dispatch_meta::stored_share(base, sum);
-                    pg_close_rel(sum, true);
-                    out
-                }
-                Err(e) => Err(e),
-            };
-            pg_close_rel(base, true);
-            return res;
+            let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
+            let sum = OpenRel::<sift_abi::HostRel>::open(sp.route_summary_oid, LockMode::ACCESS_SHARE)?;
+            return crate::storage::store::op_dispatch_meta::stored_share(base.as_ptr(), sum.as_ptr());
         }
         let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {
             return unsafe { preagg_answered_impl(sp.relid, sp.is_table, &spec, ptr::null_mut()) };
         }
-        let base = pg_open_rel(sp.relid)?;
-        let res = (|| -> Result<f64, SiftError> {
-            let heap = if sp.is_table {
-                base
-            } else {
-                let hi_oid =
-                    unsafe { crate::storage::store::types::sift_store_heap_oid(&*base.cast::<sift_abi::HostRel>()) };
-                pg_open_rel(hi_oid as u32)?
-            };
-            let share_res = match pg_open_rel(derived) {
-                Ok(index) => {
-                    let out = crate::storage::store::op_dispatch_meta::derived_share(
-                        unsafe { &*heap },
-                        unsafe { &*index },
-                        unsafe { &*base },
-                    );
-                    pg_close_rel(index, true);
-                    out
-                }
-                Err(e) => Err(e),
-            };
-            if heap != base {
-                pg_close_rel(heap, true);
-            }
-            share_res
-        })();
-        pg_close_rel(base, true);
-        res
+        let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
+        let opened_heap = if sp.is_table {
+            None
+        } else {
+            let hi_oid = base.indexed_table().unwrap_or(0);
+            Some(OpenRel::<sift_abi::HostRel>::open(hi_oid, LockMode::ACCESS_SHARE)?)
+        };
+        let index = OpenRel::<sift_abi::HostRel>::open(derived, LockMode::ACCESS_SHARE)?;
+        let heap = opened_heap.as_deref().unwrap_or(&base);
+        crate::storage::store::op_dispatch_meta::derived_share(heap, &index, &base)
     })
 }
 pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
@@ -670,20 +631,15 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         if summary_oid == 0 || stored <= 0.0 {
             return Ok(0.0);
         }
-        let rel = pg_open_rel(summary_oid)?;
-        let res = (|| -> Result<(f64, bool, f64), SiftError> {
-            let nb_blocks = crate::storage::store::op_dispatch_meta::blocks(rel.cast())?;
-            let rel_pages = nb_blocks as f64;
-            let need_rp = !(sp.prune_share_ppm > 0 && sp.prune_share_ppm < 1_000_000)
-                && !sp.is_table
-                && sp.nparts == 0
-                && sp.relid != 0
-                && sp.has_vqual;
-            let rp = if need_rp { spec.range_prune()? } else { 1.0 };
-            Ok((rel_pages, need_rp, rp))
-        })();
-        pg_close_rel(rel, true);
-        let (rel_pages, need_rp, rp) = res?;
+        let rel = OpenRel::<sift_abi::HostRel>::open(summary_oid, LockMode::ACCESS_SHARE)?;
+        let rel_pages = f64::from(rel.blocks()?);
+        let need_rp = !(sp.prune_share_ppm > 0 && sp.prune_share_ppm < 1_000_000)
+            && !sp.is_table
+            && sp.nparts == 0
+            && sp.relid != 0
+            && sp.has_vqual;
+        let rp = if need_rp { spec.range_prune()? } else { 1.0 };
+        drop(rel);
         let (pages, decode_work) = scale_preagg_stored_read_pages(
             rel_pages,
             rows,

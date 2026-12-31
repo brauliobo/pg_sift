@@ -6,6 +6,7 @@ use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::host::{SiftScopeL2RootC, SiftScopeMetaC};
+pub(crate) use crate::storage::store::types::sift_store_mvcc;
 use crate::storage::store::types::{
     CSiftColDeltaGranMap, CSiftDynZone, CSiftF2GranuleBuf, CSiftScopePlanSynopsis, CSiftScopePlanSynopsisKey,
     CSiftStorePart,
@@ -15,34 +16,20 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 pub fn pg_open_rel(oid: u32) -> Result<*mut HostRel, SiftError> {
+    // SAFETY: `relation_open` takes any OID and raises on error inside `pg_try`.
     unsafe {
         pg_try(move || sift_pg_base::pg::server::relation_open(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK))
     }
 }
-pub(crate) fn pg_try_rel(oid: u32) -> Result<*mut HostRel, SiftError> {
-    unsafe {
-        pg_try(move || sift_pg_base::pg::externs::try_relation_open(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK))
-    }
-}
-pub(crate) fn pg_try_index(oid: u32) -> Result<*mut HostRel, SiftError> {
-    unsafe {
-        pg_try(move || sift_pg_base::pg::server::try_index_open(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK))
-    }
-}
-pub fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
+pub fn pg_close_rel(rel: *mut HostRel, unlock: bool) {
     if !rel.is_null() {
+        // SAFETY: external caller owns the relation handle returned by `pg_open_rel`.
         let _ = unsafe { pg_try(move || crate::storage::store::types::sift_store_close_rel(rel, unlock)) };
     }
 }
-pub(crate) fn pg_close_index(rel: *mut sift_abi::HostRel) {
-    if !rel.is_null() {
-        let _ =
-            unsafe { pg_try(move || sift_pg_base::pg::externs::index_close(rel, sift_pg_base::abi::consts::NO_LOCK)) };
-    }
-}
-pub(crate) use crate::storage::store::types::sift_store_mvcc;
 pub(crate) fn pg_part_open_desc(
     rel: &sift_abi::HostRel,
     d: *const CSiftPartDesc,
@@ -149,6 +136,7 @@ pub(crate) fn pg_col_delta_granule(
     Ok(op_map.cast())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pg_exc_blocks_pred(
     rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
@@ -159,17 +147,24 @@ pub(crate) fn pg_exc_blocks_pred(
     g: u32,
     leaf: c_int,
 ) -> Result<bool, SiftError> {
-    crate::storage::store::filter::blocks_pred(
-        rel,
-        pin.cast(),
-        unsafe { (*pin).part },
-        cdef.cast(),
-        pred.cast_mut().cast(),
-        exc.cast_mut().cast(),
-        nexc,
-        u64::from(g),
-        leaf,
-    )
+    // SAFETY: `rel` is open; caller supplies live `pin`, `cdef`, `pred`, and `exc` pointers.
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
+                crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
+                    rel: rel.as_ptr(),
+                    pin: pin.cast(),
+                    part: (*pin).part,
+                    def: cdef.cast(),
+                    pred,
+                    ex: exc.cast(),
+                    nex: nexc,
+                    g,
+                    col: leaf,
+                },
+            )
+        })
+    }
 }
 pub(crate) fn pg_part_dict_load(
     rel: &sift_abi::HostRel,
@@ -177,19 +172,30 @@ pub(crate) fn pg_part_dict_load(
     col: c_int,
     kind: c_int,
 ) -> Result<*const c_void, SiftError> {
-    let op_dict = crate::storage::store::filter::load_dict(rel.as_ptr(), part.cast_mut(), col, kind)?;
-    Ok(op_dict.cast_const())
+    // SAFETY: `rel` is open and caller supplies a live `part`.
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load(rel.as_ptr(), part.cast_mut(), col, kind)
+                .cast()
+        })
+    }
 }
 pub(crate) fn pg_dyn_subcol_zone(dp: *const c_void, subcol: i32, g: u32) -> Result<*const CSiftDynZone, SiftError> {
-    let op_zone = crate::storage::store::filter::subcol_zone(dp.cast_mut().cast(), subcol, u64::from(g))?;
-    Ok(op_zone.cast())
+    // SAFETY: caller supplies a live dynamic part pointer.
+    unsafe { pg_try(move || crate::f2::storage::root::api::sift_dyn_subcol_zone(dp.cast(), subcol, g).cast()) }
 }
 pub(crate) fn pg_decode_payloads(
     gview: *const sift_pg_col::host::types::CGranuleView,
     phys: c_int,
     v: &mut CColView,
 ) -> Result<(), SiftError> {
-    crate::storage::store::filter::decode_payloads(gview.cast_mut(), core::ptr::from_mut(v).cast(), phys)
+    let dst = core::ptr::from_mut(v).cast();
+    // SAFETY: caller supplies a live granule `gview`.
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::view::sift_f2_decode_payloads(gview.cast_mut(), phys, dst);
+        })
+    }
 }
 pub(crate) fn pg_invoke_sink(sink: *mut c_void, arg: *mut c_void, b: *const CScanBatchView) -> Result<(), SiftError> {
     crate::storage::store::op_dispatch_scan::invoke_sink(sink, arg, b.cast_mut().cast())
@@ -221,10 +227,8 @@ pub(crate) fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
     }
 }
 pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: &sift_abi::HostRel) -> Result<(), SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let (st, r) = unsafe { crate::host::f2_rel_fields(rel.as_ptr(), false, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.oid) };
+    // SAFETY: `buf` is a `SIFT_ERRCTX_BYTES`-byte stack buffer popped before leaving the frame.
+    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), rel.oid()) };
     Ok(())
 }
 pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {

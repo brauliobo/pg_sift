@@ -2,13 +2,12 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::col_delta::run_pg_out;
-use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::{FormDataPgAttribute, SiftColSchema, SiftF2Store, SiftPartTailView, SiftPartitionEntry};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys::pg::ScanKeyData;
 pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
@@ -289,24 +288,21 @@ sift_pg_base::pg_extern! {
 }
 pub(crate) unsafe fn sift_store_close_rel(rel: *mut HostRel, unlock: bool) {
     use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-    unsafe {
-        sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK });
-    }
+    // SAFETY: caller owns an open relation handle and chooses whether to release its lock.
+    unsafe { sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK }) };
 }
 pub(crate) unsafe fn sift_store_close_table(rel: &HostRel) {
-    unsafe {
-        sift_pg_base::pg::externs::table_close(rel.as_ptr(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
-    }
+    // SAFETY: legacy external caller closes the relation with AccessShareLock.
+    unsafe { sift_pg_base::pg::externs::table_close(rel.as_ptr(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK) };
 }
 #[inline]
 pub(crate) fn sift_store_natts(rel: &HostRel) -> c_int {
+    // SAFETY: `rel` is an open relation with a live tuple descriptor.
     unsafe { sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast())) }
 }
 #[inline]
 pub(crate) fn sift_store_kind(rel: &HostRel) -> u64 {
-    unsafe {
-        u64::from(sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())))
-    }
+    u64::from(sift_pg_base::pg::RelFields::kind(rel))
 }
 #[inline]
 pub(crate) fn sift_store_pages(rel: &HostRel) -> u64 {
@@ -319,22 +315,8 @@ pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_heap_oid(rel: &HostRel) -> u64 {
-    unsafe {
-        u64::from(sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast())))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_store_blocks(rel: &HostRel) -> u64 {
-    unsafe {
-        u64::from(sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(
-            rel.as_ptr(),
-            sift_pg_base::sys::pg_layout().main_forknum,
-        ))
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
+    // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` first.
     unsafe {
         if sift_pg_base::pg::server::ActiveSnapshotSet() {
             sift_pg_base::pg::server::GetActiveSnapshot()
@@ -345,25 +327,23 @@ pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
 }
 #[inline]
 pub(crate) unsafe fn sift_store_locator(rel: &HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32 {
-    let layout = sift_pg_base::sys::pg_layout();
-    let base = rel.as_ptr().cast::<u8>();
-    unsafe {
-        let rd = |off| base.byte_add(off).cast::<u32>().read_unaligned();
-        (*loc).spc_oid = rd(layout.relation_spc);
-        (*loc).db_oid = rd(layout.relation_db);
-        (*loc).rel_number = rd(layout.relation_number);
-        sift_pg_base::sys::pg_relation_id(rel.as_ptr().cast())
-    }
+    use sift_pg_base::pg::RelFields;
+    // SAFETY: caller supplies a writable `CRelFileLocator`.
+    unsafe { *loc = rel.locator() };
+    rel.oid()
 }
-pub(crate) unsafe fn sift_store_attributes(rel: &HostRel, fields: *mut sift_abi::handles::CStoreAttField) {
+pub(crate) fn sift_store_attributes(rel: &HostRel, fields: &mut [CStoreAttField]) {
     let layout = sift_pg_base::sys::pg_layout();
+    // SAFETY: `rel` is an open relation; iterate within both `natts` and `fields.len()`.
     unsafe {
         let desc = sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast());
-        let natts = sift_pg_base::sys::pg_tupdesc_natts(desc).max(0) as usize;
-        let out = fields.cast::<CStoreAttField>();
-        for i in 0..natts {
+        if desc.is_null() {
+            return;
+        }
+        let natts = (sift_pg_base::sys::pg_tupdesc_natts(desc).max(0) as usize).min(fields.len());
+        for (i, slot) in fields[..natts].iter_mut().enumerate() {
             let att = sift_pg_base::sys::pg_tupdesc_full_attr(desc, i);
-            out.add(i).write(CStoreAttField {
+            *slot = CStoreAttField {
                 atttypid: sift_pg_base::sys::pg_att_type(att),
                 atttypmod: sift_pg_base::sys::pg_att_typmod(att),
                 attcollation: sift_pg_base::sys::pg_att_collation(att),
@@ -371,7 +351,7 @@ pub(crate) unsafe fn sift_store_attributes(rel: &HostRel, fields: *mut sift_abi:
                 attgenerated: att.byte_add(layout.att_generated).cast::<u8>().read(),
                 pad: 0,
                 name: att.byte_add(layout.att_name).cast::<c_char>(),
-            });
+            };
         }
     }
 }
@@ -416,24 +396,27 @@ pub(crate) unsafe fn sift_store_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     let layout = sift_pg_base::sys::pg_layout();
     unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc }
 }
-pub(crate) unsafe fn sift_store_snapshot_bounds(xmin: *mut u64, xmax: *mut u64, cid: *mut u64) -> bool {
+pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
+    // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` before reading snapshot bounds.
     unsafe {
-        let sn = sift_store_snapshot();
+        if !sift_pg_base::pg::server::ActiveSnapshotSet() {
+            return None;
+        }
+        let sn = sift_pg_base::pg::server::GetActiveSnapshot();
         if sn.is_null() {
-            return false;
+            return None;
         }
         let layout = sift_pg_base::sys::pg_layout();
-        {
-            let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
-            let subxcnt = sn.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
-            if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(sn) {
-                return false;
-            }
-            *xmin = u64::from(sift_pg_base::sys::pg_snap_xmin(sn.cast()));
-            *xmax = u64::from(sift_pg_base::sys::pg_snap_xmax(sn.cast()));
-            *cid = u64::from(sift_pg_base::sys::pg_snap_cid(sn.cast()));
-            true
+        let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
+        let subxcnt = sn.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
+        if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(sn) {
+            return None;
         }
+        Some((
+            u64::from(sift_pg_base::sys::pg_snap_xmin(sn.cast())),
+            u64::from(sift_pg_base::sys::pg_snap_xmax(sn.cast())),
+            u64::from(sift_pg_base::sys::pg_snap_cid(sn.cast())),
+        ))
     }
 }
 pub(crate) unsafe fn sift_store_quals(
@@ -479,18 +462,22 @@ pub(crate) unsafe fn sift_store_quals(
         valid
     }
 }
-pub(crate) unsafe fn sift_store_visible(rel: &HostRel) -> f64 {
-    use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-    unsafe {
-        let hoid = sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast()));
-        let hrel = sift_pg_base::pg::server::relation_open(hoid, ACCESS_SHARE_LOCK);
-        let cls = sift_pg_base::sys::pg_relation_class(hrel.cast());
-        let pages = sift_pg_base::sys::pg_pg_class_pages(cls);
-        let allvis = sift_pg_base::sys::pg_pg_class_allvisible(cls);
-        let share = if pages > 0 { (f64::from(allvis) / f64::from(pages)).min(1.0) } else { 0.0 };
-        sift_pg_base::pg::externs::relation_close(hrel, ACCESS_SHARE_LOCK);
-        share
-    }
+pub(crate) fn sift_store_visible(rel: &HostRel) -> Result<f64, SiftError> {
+    use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+    let Some(hoid) = rel.indexed_table() else {
+        return Ok(0.0);
+    };
+    let hrel = OpenRel::<sift_abi::HostRel>::open(hoid, LockMode::ACCESS_SHARE)?;
+    // SAFETY: `hrel` is open; `rd_rel` holds `relpages` and `relallvisible`.
+    let (pages, allvis) = unsafe {
+        let cls = sift_pg_base::sys::pg_relation_class(hrel.as_ptr().cast());
+        if cls.is_null() {
+            (0, 0)
+        } else {
+            (sift_pg_base::sys::pg_pg_class_pages(cls), sift_pg_base::sys::pg_pg_class_allvisible(cls))
+        }
+    };
+    Ok(if pages > 0 { (f64::from(allvis) / f64::from(pages)).min(1.0) } else { 0.0 })
 }
 pub use crate::pg::externs::sift_f2_rel_hash;
 pub(crate) use sift_pg_base::pg::server::lappend;
@@ -505,11 +492,12 @@ pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
     mask.iter().take(words).all(|&w| w == 0)
 }
 #[inline]
-pub(crate) fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
+pub(crate) unsafe fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
     if src.is_null() {
         return;
     }
     let words = n.div_ceil(64);
+    // SAFETY: caller guarantees `src` holds at least `words` u64 entries.
     let s = unsafe { crate::guard::opt_slice(src, words) };
     for (d, &m) in dst.iter_mut().take(words).zip(s) {
         *d &= m;
@@ -581,11 +569,7 @@ pub fn pg_free(p: *mut c_void) {
         unsafe { crate::c::sift_host_free(p) };
     }
 }
-pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(&mut eb) };
-    if st == SiftStatus::Ok { Ok(()) } else { Err(err_from_buf(st, &eb)) }
-}
+pub(crate) use sift_pg_base::pg::check_interrupts as pg_check_interrupts;
 #[inline]
 pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {
     unsafe { (*pin).gdir.add(g as usize) }
