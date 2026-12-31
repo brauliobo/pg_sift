@@ -160,6 +160,7 @@
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
 2	fn	sift_rs_util_val_forget
+8	fn	sift_rs_vm_clear_release
 3	fn	sift_rs_vm_resv_clear
 12	fn	sift_tbl_blob_read
 22	fn	sift_tbl_cd_fo_prepare
@@ -170,7 +171,6 @@
 10	fn	sift_tbl_f2_scan_sample_next_tuple
 12	fn	sift_tbl_f2_store_locked_row
 16	fn	sift_tbl_reset_option_rs
-8	fn	sift_tbl_vm_clear_release_cb
 5	fn	sift_tbl_vm_orphan_clear
 7	fn	sift_tbl_vm_orphan_note
 5	fn	sift_tbl_vm_orphan_prep_reaped

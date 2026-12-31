@@ -6,7 +6,6 @@
 1	const	HOR_CBS_DONE
 1	const	INETOID
 1	const	INT4_LESS_OPERATOR
-1	const	PAR_EXIT_REG
 1	const	PG_PD_LOWER_OFF
 1	const	POOL_PTR
 1	const	RUN_BIG
@@ -58,6 +57,7 @@
 5	fn	dsm_host_addin_unlock
 7	fn	dsm_host_raise_invariant
 3	fn	from
+3	fn	has_job
 7	fn	has_lower_claim
 10	fn	hash_search
 4	fn	hor_subxact_cb
@@ -69,6 +69,7 @@
 6	fn	job_prepare
 1	fn	keep_datum_result
 6	fn	leaf_find
+1	fn	lease_pages_take
 33	fn	mutate_impl
 3	fn	on_unpin
 9	fn	par_cv_prep
@@ -83,8 +84,6 @@
 4	fn	run_want
 26	fn	scope_intersect
 6	fn	sel_andnot_into
-9	fn	set_active_participant_state
-9	fn	shm_lease_fill_exit
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update
@@ -131,13 +130,12 @@
 15	fn	sift_mops_vacuumcleanup
 11	fn	sift_part_lock_acquire
 8	fn	sift_pin_cache_drop_if
-12	fn	sift_progress_build_mem
 10	fn	sift_progress_build_rows
 4	fn	sift_progress_detach
 7	fn	sift_progress_launched
 9	fn	sift_progress_pass
-12	fn	sift_progress_phase_total
-8	fn	sift_progress_requests
+4	fn	sift_progress_requests
+1	fn	sift_progress_spill
 12	fn	sift_quar_meta_info
 3	fn	sift_r3_host_bms_next
 6	fn	sift_refuse_partitioned_index
@@ -150,12 +148,12 @@
 7	fn	sift_rs_r3_meta_resolve_minor
 7	fn	sift_rs_r3_part_unlock
 7	fn	sift_rs_r3_part_unlock_pair
+2	fn	sift_rs_r3_progress_set_waiting
 3	fn	sift_rs_r3_worker_get_main
 15	fn	sift_rs_store_caps_intersect
 7	fn	sift_rs_struct_epoch_advance
 21	fn	sift_shm_dhash_delete_if
 10	fn	sift_shm_dhash_lookup_copy
-8	fn	sift_shm_exit_after_connect
 3	fn	sift_sql_host_raise_bm25_no_parts
 4	fn	sift_store_host_raise_no_owner
 11	fn	sift_store_immutable_extents
@@ -170,7 +168,6 @@
 10	fn	step_progress_current
 7	fn	strip_relabel
 3	fn	table_const_type
-4	fn	tid_dynamic
 10	fn	vac_lock_held
 10	fn	with_scan_leader
 6	fn	write_out_res

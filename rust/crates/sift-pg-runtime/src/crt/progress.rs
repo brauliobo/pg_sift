@@ -1,15 +1,16 @@
 use super::{PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch};
 pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
 pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_phase_count, sift_r3_host_prog_read_io,
-    sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info, sift_r3_host_prog_resource_count,
-    sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find, sift_r3_host_prog_table_try,
-    sift_r3_host_prog_test_off, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
+    sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_mutant1, sift_r3_host_prog_phase_count,
+    sift_r3_host_prog_read_io, sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info,
+    sift_r3_host_prog_resource_count, sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find,
+    sift_r3_host_prog_table_try, sift_r3_host_prog_test_off, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
 };
 pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
 use core::ffi::c_char;
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_host::SiftError;
 pub use sift_maint::progress_abi_types::{
@@ -34,9 +35,28 @@ pub(crate) struct CProgressShm {
     pub header: CProgressHeader,
     pub slots: [CProgressSlot; PROGRESS_SLOTS],
 }
-#[derive(Clone, Copy)]
+/// The slot that a job took in shared memory. Dropping it gives the slot back.
+#[repr(transparent)]
+#[derive(Default)]
+pub(crate) struct ClaimedSlot(Option<NonNull<CProgressSlot>>);
+impl Drop for ClaimedSlot {
+    fn drop(&mut self) {
+        let Some(slot) = self.0.filter(|_| !sift_r3_host_prog_mutant1()) else { return };
+        // SAFETY: the table stays mapped, and no other process takes or changes the operation of a slot in use.
+        unsafe {
+            let data = &raw mut (*slot.as_ptr()).data;
+            sift_r3_host_spin_lock(&raw mut (*data).lock);
+            let version = AtomicU64::from_ptr(&raw mut (*data).version);
+            write_begin(version);
+            (*data).row.handle.generation = 0;
+            write_end(version);
+            sift_r3_host_spin_unlock(&raw mut (*data).lock);
+        }
+    }
+}
 pub(crate) struct Frame {
     pub sub: u32,
+    pub claimed: ClaimedSlot,
     pub slot: *mut CProgressSlot,
     pub row: CProgressRow,
     pub io_base: [u64; 13],
@@ -132,6 +152,7 @@ unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             if (*s_ptr).data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
                 f.slot = s_ptr;
+                f.claimed = ClaimedSlot(NonNull::new(s_ptr));
                 let version = AtomicU64::from_ptr(&raw mut (*s_ptr).data.version);
                 write_begin(version);
                 (*s_ptr).data.row = f.row;
@@ -239,9 +260,6 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
             if mode != PublishMode::CheckpointOnly {
                 f.row = *r;
             }
-            if mode == PublishMode::RetireOperation {
-                r.handle.generation = 0;
-            }
             write_end(version);
         }
         sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
@@ -314,8 +332,9 @@ pub(crate) fn release_frame(success: bool) {
         let (row_copy, name_copy, since, should_notice) = {
             let f = &mut st.frames[idx];
             f.row.participants[f.ordinal].state = if success { PROGRESS_COMPLETE } else { PROGRESS_FAILED };
-            let mode = if f.ordinal != 0 { PublishMode::CheckpointOnly } else { PublishMode::RetireOperation };
+            let mode = if f.ordinal != 0 { PublishMode::CheckpointOnly } else { PublishMode::WholeRow };
             publish_frame(f, mode);
+            f.claimed = ClaimedSlot::default();
             let want_notice = success && f.ordinal == 0 && f.row.label[0] != 0 && f.row.phase == phase_count;
             (f.row, f.name, f.since, want_notice)
         };
@@ -430,7 +449,7 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
                 pause_active(&mut st);
                 let row_copy = {
                     let f = &mut st.frames[idx];
-                    publish_frame(f, PublishMode::FreezePhase);
+                    publish_frame(f, PublishMode::WholeRow);
                     f.row.participants[f.ordinal].state = PROGRESS_COMPLETE;
                     f.row
                 };
@@ -453,18 +472,12 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
             let f = &mut st.frames[idx];
             if f.row.phase_seq != 0 {
                 let sum = sift_progress_sum(&f.row);
-                let mut workers_active = false;
-                for i in 1..PROGRESS_PARTICIPANTS {
-                    if f.row.participants[i].pid != 0 && f.row.participants[i].state != PROGRESS_COMPLETE {
-                        workers_active = true;
-                    }
-                }
+                let works = |worker: &CProgressSample| worker.pid != 0 && worker.state != PROGRESS_COMPLETE;
+                let workers_active = f.row.participants[1..].iter().any(works);
                 f.row.prior_bytes += sum.bytes;
                 f.row.prior_temp += sum.io[IO_TEMP_BLKS_WRITTEN];
                 f.row.prior_spills += sum.spills;
-                for i in 1..PROGRESS_PARTICIPANTS {
-                    f.row.participants[i] = CProgressSample::default();
-                }
+                f.row.participants[1..].fill(CProgressSample::default());
                 let ord = f.ordinal;
                 let samp = &mut f.row.participants[ord];
                 samp.io = [0; IO_COUNT];

@@ -31,6 +31,7 @@
 3	fn	col_is_flag
 13	fn	default
 3	fn	dict_dim_1key
+2	fn	drop_tuple_slot
 43	fn	emit_dim_bucket_row
 3	fn	ext_stream
 8	fn	fact_index_cb
@@ -38,13 +39,10 @@
 29	fn	find_worker_cell
 13	fn	fold_distinct_batch
 3	fn	get_valid_bit
-3	fn	hash1_coll
 7	fn	hash_cell_key
 3	fn	index_store_pointer
 46	fn	list_cube_dim_run
 5	fn	list_first_int
-3	fn	make_expression_context
-3	fn	make_tuple_slot
 3	fn	new
 4	fn	new_probe
 2	fn	nkeys
@@ -59,7 +57,6 @@
 19	fn	probe_lookup_table
 8	fn	put_rdim_payload_vec
 3	fn	release_relation
-4	fn	repeatable_read_state
 7	fn	reset
 7	fn	reset
 9	fn	same_col
@@ -69,8 +66,6 @@
 2	fn	sift_two_stream_outer_add_words
 4	fn	slot_col
 4	fn	spec_key_bin
-3	fn	spine_next_group
-3	fn	star_dimension_pointer
 13	fn	star_parent_left
 11	fn	stream_work_cb
 11	fn	t_pg_arm_unwrap

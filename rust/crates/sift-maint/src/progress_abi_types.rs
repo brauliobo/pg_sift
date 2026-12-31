@@ -208,8 +208,7 @@ pub struct CRelStartInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PublishMode {
     CheckpointOnly,
-    FreezePhase,
-    RetireOperation,
+    WholeRow,
 }
 
 #[inline]

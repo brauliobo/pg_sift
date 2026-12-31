@@ -245,7 +245,7 @@ SLICE=${SIFT_FAULT_SLICE:-1/1}
 [[ -n ${SIFT_FAULT_ONLY:-} || ${SLICE%/*} != 1 ]] || {
 	check "the tier has the eight mutants" test "$(wc -w <<<"$mutants")" == 8
 	for m in $mutants; do check "the mutant $m has its tamper" grep -q "^		$m) " "${SIFT_REPO:?}/test/t/fault/matrix.sh"; done
-	for k in 1 2; do check "the library has the hook of the mutant kind $k" grep -rq "SIFT_TEST_MUTANT($k," "${SIFT_REPO:?}/src"; done
+	for k in 1 2; do check "the library has the hook of the mutant kind $k" grep -rq "SIFT_TEST_MUTANT($k," "${SIFT_REPO:?}/postgres"; done
 }
 
 mapfile -t ROWS < <(awk -F'\t' -v t="$TIER" 'NF >= 5 && $1 !~ /^#/ && (t == "full" || $5 == t || $5 == "mutant")' "${SIFT_REPO:?}/test/t/fault/matrix.tsv")
