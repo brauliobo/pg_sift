@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
 pub unsafe fn attach_worker(c: ParCoord<'_>, seg: *mut sift_abi::handles::DsmSegment) -> Result<(), SiftError> {
     unsafe { c_try(|| SharedFileSetAttach(c.files().cast(), seg.cast())) }
 }
-pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
+pub unsafe fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
     pwt_pg_entry(|| unsafe { attach_worker(ParCoord::from_raw(c), seg.cast()) });
 }
 pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut c_void) -> *mut c_void {

@@ -209,7 +209,7 @@ pub unsafe fn prune_plan(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_part_prune_plan(
+pub unsafe fn sift_agg_part_prune_plan(
     root: *mut sift_abi::HostPlannerInfo,
     parent: *mut sift_abi::HostRelOptInfo,
     leaves: *mut sift_abi::PgList,
@@ -435,7 +435,7 @@ pub unsafe fn prune_packed(
     };
     Ok(kept.map(|KeptParts(keep)| keep.cast()))
 }
-pub unsafe extern "C" fn sift_agg_part_prune_packed(
+pub unsafe fn sift_agg_part_prune_packed(
     p: *mut sift_abi::PgList,
     np: c_int,
     ps: *mut sift_pg_base::sys::pg::PlanState,

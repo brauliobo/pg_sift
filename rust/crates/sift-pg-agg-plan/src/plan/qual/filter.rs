@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
                 return Ok(0);
             }
             let rel = plan_rel_impl(p)?;
-            let Some(a_out) = crate::plan::qual::jsonb::doc_of(u64_p(&raw const rel), u64_p(doc))? else {
+            let Some(a_out) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), doc.cast())? else {
                 return Ok(0);
             };
             let leaf = present_leaf_rs(ap, a_out)?;

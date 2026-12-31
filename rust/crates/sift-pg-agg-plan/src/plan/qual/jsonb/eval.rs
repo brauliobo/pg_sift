@@ -109,7 +109,11 @@ impl JqVarsHost for S1JqHost<'_> {
         let ri = jsonb::features(self.rel)?;
         let relid = ri.0 & 0xffff_ffff;
         let pres = if empty {
-            if !use_member && ((ri.0 >> 32) & 1) == 0 && (ri.2 & 1) != 0 && doc_of(self.rel, doc.0)?.is_some() {
+            if !use_member
+                && ((ri.0 >> 32) & 1) == 0
+                && (ri.2 & 1) != 0
+                && doc_of(self.rel, crate::pg::node_ptr(doc.0))?.is_some()
+            {
                 pg_make_const(BOOLOID, u64::from(kind == 2), -1, 1, false, true, 0, false)?
             } else {
                 0
@@ -180,7 +184,7 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId(out))
     }
     fn try_contains(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        let tests = contains_quals(crate::pg::node_ptr(self.rel), crate::pg::node_ptr(n.0))?.cast::<PgList>();
+        let tests = contains_quals(self.rel, crate::pg::node_ptr(n.0))?.cast::<PgList>();
         if !tests.is_null() {
             return Ok(JqNodeId(native_ast::explicit(tests.cast_const())?));
         }
@@ -327,7 +331,7 @@ pub fn json_payload_member(
     Ok(Some((jb.cast_const().cast(), jlen as u32)))
 }
 pub fn json_member(e: *const PgNode, as_text: bool) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
-    let Some((p, _)) = jq_run(u8::from(as_text), 0, 0, u64_p(e))? else {
+    let Some((p, _)) = jq_run(u8::from(as_text), 0, ptr::null(), u64_p(e))? else {
         return Ok(None);
     };
     let snode = crate::pg::node_ptr(make_pg_string(&p.keys[0])?);
@@ -335,13 +339,13 @@ pub fn json_member(e: *const PgNode, as_text: bool) -> Result<Option<(*const PgN
     Ok(Some((crate::pg::u64_const::<PgNode>(p.doc.0), key)))
 }
 pub fn doc_chain(e: *const PgNode) -> Result<(*const PgNode, *mut PgNode), SiftError> {
-    let Some((p, _)) = jq_run(2, 0, 0, u64_p(e))? else {
+    let Some((p, _)) = jq_run(2, 0, ptr::null(), u64_p(e))? else {
         return Ok((ptr::null(), ptr::null_mut()));
     };
     Ok((crate::pg::u64_const::<PgNode>(p.doc.0), crate::pg::node_ptr(keys_to_pg_list(&p.keys)?)))
 }
 pub fn json_qual(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    let Some((p, _)) = jq_run(3, 0, u64_p(rel), u64_p(clause))? else {
+    let Some((p, _)) = jq_run(3, 0, rel, u64_p(clause))? else {
         return Ok(ptr::null_mut());
     };
     let nodes = [
@@ -353,12 +357,11 @@ pub fn json_qual(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNod
     Ok(crate::pg::node_ptr(pg_node_list(&nodes, false)?))
 }
 pub fn bind_json_column(mode: u8, rel: *const PgNode, e: *const PgNode) -> Result<Option<CSiftAggCol>, SiftError> {
-    Ok(jq_run(mode, 0, u64_p(rel), u64_p(e))?.map(|(_, col)| col))
+    Ok(jq_run(mode, 0, rel, u64_p(e))?.map(|(_, col)| col))
 }
 pub fn json_map_member(rel: *const PgNode, e: *const PgNode) -> Result<Option<(CSiftAggCol, *mut PgNode)>, SiftError> {
-    let rel_u = u64_p(rel);
-    let fl = ((jsonb::features(rel_u)?.0 >> 32) & 3) as u8;
-    if let Some((p, col)) = jq_run(7, fl, rel_u, u64_p(e))? {
+    let fl = ((jsonb::features(rel)?.0 >> 32) & 3) as u8;
+    if let Some((p, col)) = jq_run(7, fl, rel, u64_p(e))? {
         let mut pl = crate::pg::node_ptr(keys_to_pg_list(&p.keys)?);
         if p.kind == 4 {
             let c = crate::pg::node_ptr(pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?);
@@ -381,7 +384,7 @@ pub fn json_vars(
         return Ok(crate::pg::node_ptr(native_ast::copy(e)?));
     }
     let mut vs = VarsState {
-        rel: u64_p(rel),
+        rel,
         values,
         truth,
         presence: false,
@@ -399,7 +402,7 @@ pub fn json_vars(
 pub fn json_type_col(rel: *const PgNode, v: *const PgNode) -> Result<Option<CSiftAggCol>, SiftError> {
     let vatt = ((pg_fields::var_info(v) >> 16) & 0xffff) as i16 as i32;
     let vt = pg_fields::var_type(v) as u32;
-    let sch = rel_leaves_schema(u64_p(rel))?;
+    let sch = rel_leaves_schema(rel)?;
     let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
     // SAFETY: `sch` is null or points to the live leaf schema for `rel`.
     if let Some(schema) = unsafe { sch.as_ref() }
@@ -450,7 +453,7 @@ pub fn json_text_unambiguous(s: &CStr) -> bool {
     jsonb_text_unambiguous(s.to_bytes())
 }
 pub fn json_text_qual(rel: *const PgNode, op: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    let Some((p, _)) = jq_run(8, 0, u64_p(rel), u64_p(op))? else {
+    let Some((p, _)) = jq_run(8, 0, rel, u64_p(op))? else {
         return Ok(ptr::null_mut());
     };
     let coll = pg_fields::op_collation(op);
@@ -495,8 +498,8 @@ pub fn json_vars_mutate_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn json_presence(rel: *const PgNode, clause: *const PgNode) -> Result<c_int, SiftError> {
-    Ok(jq_run(4, 0, u64_p(rel), u64_p(clause))?.map_or(0, |(p, _)| p.vatt))
+    Ok(jq_run(4, 0, rel, u64_p(clause))?.map_or(0, |(p, _)| p.vatt))
 }
 pub fn values_exact(rel: *const PgNode) -> Result<bool, SiftError> {
-    Ok(jsonb::features(u64_p(rel))?.1 != 0)
+    Ok(jsonb::features(rel)?.1 != 0)
 }

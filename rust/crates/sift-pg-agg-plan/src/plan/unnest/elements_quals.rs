@@ -6,7 +6,6 @@ use crate::plan::abi::unnest::{
     F_JSONB_NE, INDEX_VAR, IS_NOT_NULL, JBV_NULL, SAGG_V_NONE, SAGG_V_NUMERIC, SIFT_AGG_ELEM_VATT,
     SIFT_ELEM_KIND_JNULL, ext_stream_mut,
 };
-use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, F_JSONB_EQ, F_NUMERIC_JSONB, SAGG_E_EACH};
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
@@ -218,14 +217,6 @@ pub unsafe fn elem_qual_inner(
         }
         Ok(ptr::null_mut())
     }
-}
-pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
-    p: *const CAggPlan,
-    clause: *mut sift_abi::PgNode,
-) -> *mut sift_pg_sys::pg::Expr {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        elem_qual_inner(&mut *p.cast_mut(), clause.cast(), false).map(|p| p.cast())
-    })
 }
 fn elem_cols_mut_node(n: *mut sift_abi::PgNode, ctx: *mut CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {

@@ -160,7 +160,7 @@ pub(crate) fn partition_rows_cost(p: *const sift_abi::PgNode) -> Result<(f64, f6
     Ok((rows, price))
 }
 /// The price of the scan that the plan `p` reads its rows from, null without one.
-pub fn plan_bound_scan(p: *mut c_void) -> Result<*const sift_abi::PgNode, sift_host::SiftError> {
+pub unsafe fn plan_bound_scan(p: *mut c_void) -> Result<*const sift_abi::PgNode, sift_host::SiftError> {
     let mut pi = [ptr::null_mut::<sift_abi::PgNode>(); 16];
     let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
     if !pi[5].is_null() || pi[2].is_null() || !pi[3].is_null() {
@@ -176,7 +176,7 @@ pub fn plan_bound_scan(p: *mut c_void) -> Result<*const sift_abi::PgNode, sift_h
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
     let mut price = ptr::null();
     pg_call(|| {
-        price = plan_bound_scan(p)?;
+        price = unsafe { plan_bound_scan(p) }?;
         Ok(())
     });
     price.cast()

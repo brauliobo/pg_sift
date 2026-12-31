@@ -68,7 +68,11 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                 if (cp[0] & 1) != 0 {
                     let priv0 = unsafe { super::super::list_first::<c_void>(p_u64(cp[2])) };
                     let spec = join_host::ext::spec_unpack(priv0.cast(), ptr::null_mut())?;
-                    rows = if join_host::ext::has_numeric_paths(spec)? != 0 { 0.0 } else { f64::from_bits(rows_bits) };
+                    rows = if unsafe { crate::hooks::sift_agg_has_numeric_paths(spec.cast()) } {
+                        0.0
+                    } else {
+                        f64::from_bits(rows_bits)
+                    };
                     join_host::ext::tail::spec_free(spec)?;
                 } else if (cp[0] & 6) != 0 {
                     rows = f64::from_bits(rows_bits);

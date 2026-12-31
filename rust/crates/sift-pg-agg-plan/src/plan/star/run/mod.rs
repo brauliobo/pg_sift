@@ -109,7 +109,7 @@ pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError>
 #[inline]
 pub unsafe fn star_fill_shape(x: *const CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {
     let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-    let _ = star_leaves::star_shape_of(x.cast(), d as u64, budget, (&raw mut sh).cast())?;
+    unsafe { crate::plan::scope::scan_shell::shape_of_impl(&*x, d as usize, budget, &raw mut sh) }?;
     Ok(sh)
 }
 unsafe fn star_radix_load_checked(
@@ -163,11 +163,11 @@ pub fn star_dim_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u6
             has_found[e] = !r.found[e].is_null();
             dim_bytes[e] = r.dim[e].bytes;
             if !r.have[e] && r.found[e].is_null() && e != d {
-                let _ = star_leaves::star_shape_of(r.x.cast(), e as u64, 0, (&raw mut sh).cast())?;
+                crate::plan::scope::scan_shell::shape_of_impl(&*r.x, e as usize, 0, &raw mut sh)?;
                 min_hash[e] = sift_star_min_hash_bytes(&sh);
             }
         }
-        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, 0, (&raw mut sh).cast())?;
+        crate::plan::scope::scan_shell::shape_of_impl(&*r.x, d as usize, 0, &raw mut sh)?;
         let dense_shape = star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
         let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
         Ok(star_dim_budget(

@@ -69,14 +69,16 @@ impl SortRunHost<'_> {
     fn acc_ptr(&self, sid: u32) -> *mut Acc {
         unsafe { *self.accs.add(sid as usize) }
     }
-    fn write_samples(&self, ptr: *mut u8, count: usize) -> Result<(), SiftError> {
-        let bytes = (count * size_of::<PctF8Rec>()) as u64;
-        let _ = executor::spill_write(self.s.raw_file.cast(), ptr.cast(), bytes)?;
+    fn write_samples(&self, samples: &[PctF8Rec]) -> Result<(), SiftError> {
+        let _ = unsafe {
+            executor::spill_write(self.s.raw_file.cast(), crate::ffi_ptr(samples.as_ptr()), size_of_val(samples) as u64)
+        }?;
         Ok(())
     }
-    fn read_samples(&self, ptr: *mut u8, count: usize) -> Result<(), SiftError> {
-        let bytes = (count * size_of::<PctF8Rec>()) as u64;
-        let _ = executor::spill_read(self.s.raw_file.cast(), ptr.cast(), bytes)?;
+    fn read_samples(&self, samples: &mut [PctF8Rec]) -> Result<(), SiftError> {
+        let _ = unsafe {
+            executor::spill_read(self.s.raw_file.cast(), samples.as_mut_ptr().cast(), size_of_val(samples) as u64)
+        }?;
         Ok(())
     }
     fn fetch_dcol(&self, i: usize) -> Result<(u64, bool), SiftError> {
@@ -114,7 +116,7 @@ impl GenSortHost for SortRunHost<'_> {
         self.s.tds.clear();
         self.s.tds.shrink_to_fit();
         if !self.s.raw_file.is_null() {
-            let _ = executor::spill_close(self.s.raw_file.cast())?;
+            let _ = unsafe { executor::spill_close(self.s.raw_file.cast()) }?;
             self.s.raw_file = core::ptr::null_mut();
         }
         Ok(())
@@ -124,10 +126,10 @@ impl GenSortHost for SortRunHost<'_> {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.cx.cast()) };
             self.s.raw_file = executor::spill_create()?.cast();
         }
-        self.write_samples(crate::ffi_ptr(recs.as_ptr()), recs.len())
+        self.write_samples(recs)
     }
     fn raw_file_rewind(&mut self) -> Result<(), SiftError> {
-        if executor::spill_seek(self.s.raw_file.cast(), 0, 0)? {
+        if unsafe { executor::spill_seek(self.s.raw_file.cast(), 0, 0) }? {
             return Err(SiftError::prereq(
                 "could not rewind percentile spill file",
                 "Check the temporary file storage of the server.",
@@ -136,7 +138,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
     fn raw_file_read_chunk(&mut self, buf: &mut [PctF8Rec]) -> Result<usize, SiftError> {
-        self.read_samples(buf.as_mut_ptr().cast(), buf.len())?;
+        self.read_samples(buf)?;
         Ok(buf.len())
     }
     fn bsort_begin_raw(&mut self) -> Result<(), SiftError> {
@@ -207,7 +209,7 @@ impl GenSortHost for SortRunHost<'_> {
     fn datum_eq(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
         let eq = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
-            u64::from(executor::values_equal(self.s.deq[0].cast(), u64::from(self.s.dcoll[0]), a, b)?)
+            u64::from(unsafe { executor::values_equal(self.s.deq[0].cast(), u64::from(self.s.dcoll[0]), a, b) }?)
         };
         let _ = executor::reset_context(self.s.tcx.cast())?;
         Ok(eq != 0)
@@ -240,7 +242,7 @@ impl GenSortHost for SortRunHost<'_> {
     fn finish_group(&mut self, sid: u32) -> Result<(), SiftError> {
         gen_final(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid))?;
         let ga_cx = unsafe { (*self.s.ga).cx };
-        let _ = executor::rescan_expression_context(ga_cx.cast())?;
+        let _ = unsafe { executor::rescan_expression_context(ga_cx.cast()) }?;
         Ok(())
     }
     fn same_input(&mut self, same_group: bool) -> Result<bool, SiftError> {
@@ -253,12 +255,14 @@ impl GenSortHost for SortRunHost<'_> {
                     let (val, n) = self.fetch_dcol(i)?;
                     same = n == self.s.prevnull[i]
                         && (n
-                            || u64::from(executor::values_equal(
-                                self.s.deq[i].cast(),
-                                u64::from(self.s.dcoll[i]),
-                                self.s.prev[i],
-                                val,
-                            )?) != 0);
+                            || u64::from(unsafe {
+                                executor::values_equal(
+                                    self.s.deq[i].cast(),
+                                    u64::from(self.s.dcoll[i]),
+                                    self.s.prev[i],
+                                    val,
+                                )
+                            }?) != 0);
                     if !same {
                         break;
                     }

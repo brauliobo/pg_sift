@@ -22,7 +22,7 @@ use sift_host::SiftError;
 unsafe extern "C" {
     fn fma(x: f64, y: f64, z: f64) -> f64;
 }
-pub unsafe extern "C" fn sift_agg_ext_kind(name: *const c_char, argtype: u32, kind_out: *mut u32) -> bool {
+pub unsafe fn sift_agg_ext_kind(name: *const c_char, argtype: u32, kind_out: *mut u32) -> bool {
     unsafe {
         let s = sift_pg_base::cstr::cstr_bytes(name);
         let matched = if argtype == FLOAT8OID || argtype == FLOAT4OID {

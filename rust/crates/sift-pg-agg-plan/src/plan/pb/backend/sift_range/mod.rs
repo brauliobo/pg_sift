@@ -6,9 +6,9 @@ pub mod index_paths;
 pub mod range;
 use super::{bridge, op_d, u2p};
 use crate::hooks::{
-    sift_agg_col_scan_rel_paths, sift_agg_ext_kind, sift_agg_par_participants, sift_agg_path_avg_needs_check,
-    sift_agg_preagg_granule_cells, sift_agg_unforced, sift_argext_aggref_dir, sift_dkey_datum_type,
-    sift_mstats_hash_bytes, sift_store_ops_for_oid, sift_store_ops_may_own, sift_tbl_is_f1_oid, sift_text_bytes_equal,
+    sift_agg_ext_kind, sift_agg_par_participants, sift_agg_path_avg_needs_check, sift_agg_unforced,
+    sift_dkey_datum_type, sift_mstats_hash_bytes, sift_store_ops_for_oid, sift_store_ops_may_own, sift_tbl_is_f1_oid,
+    sift_text_bytes_equal,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::safety::root_rte_has_rls_impl;
@@ -243,7 +243,7 @@ pub struct AggregateKindResult {
     pub matched: u64,
     pub kind: u64,
 }
-pub fn aggregate_kind(name: *mut sift_abi::PgNode, type_id: u64) -> Result<AggregateKindResult, SiftError> {
+pub unsafe fn aggregate_kind(name: *mut sift_abi::PgNode, type_id: u64) -> Result<AggregateKindResult, SiftError> {
     let mut k = 0u32;
     let matched = u64::from(unsafe { sift_agg_ext_kind(name.cast(), type_id as u32, (&raw mut k).cast()) });
     let kind = u64::from(k);
@@ -501,9 +501,6 @@ pub fn const_array_len(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 }
 pub fn index_owned(index: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(index.cast())?))
-}
-pub fn aggregate_direction(aggref: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
-    Ok(unsafe { pg_try_call(|| sift_argext_aggref_dir(aggref.cast())) }? as i64)
 }
 pub fn refused_at(plan: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))

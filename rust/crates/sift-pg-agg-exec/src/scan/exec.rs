@@ -293,7 +293,7 @@ pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut si
 pub fn exec_detach_bypassed(ps: PgRef<'_, PlanState>) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_scan_pg_detach(ps.as_ptr())) }
 }
-pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut PlanState) {
+pub unsafe fn sift_agg_exec_detach_bypassed(ps: *mut PlanState) {
     pg_run_void(|| unsafe { PgRef::from_raw(ps) }.map_or(Ok(()), exec_detach_bypassed));
 }
 unsafe fn exec_agg_par_dispatch(

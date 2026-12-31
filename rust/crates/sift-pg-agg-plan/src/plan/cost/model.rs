@@ -403,12 +403,7 @@ pub fn sift_card_ndv_multi(d: &[f64], nkeys: c_int, r_out: f64, cells: f64) -> f
     let s = d;
     card_ndv_multi(s, r_out, cells)
 }
-pub unsafe extern "C" fn sift_card_scope_rows(
-    s: *const SiftCardStatsView,
-    keys: *const u64,
-    nkeys: u32,
-    exact: *mut bool,
-) -> f64 {
+pub unsafe fn sift_card_scope_rows(s: *const SiftCardStatsView, keys: *const u64, nkeys: u32, exact: *mut bool) -> f64 {
     unsafe {
         let (Some(sv), Some(ex)) = (s.as_ref(), exact.as_mut()) else {
             return 0.0;

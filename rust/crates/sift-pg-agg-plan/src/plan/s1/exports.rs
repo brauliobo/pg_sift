@@ -36,7 +36,7 @@ unsafe fn bind_clause_c(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_clause_make(
+pub unsafe fn sift_agg_clause_make(
     cx: *mut sift_abi::PgNode,
     q: *const sift_abi::PgNode,
     s: *mut sift_abi::PgNode,

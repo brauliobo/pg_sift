@@ -77,7 +77,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
     }
     let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     if pass == 0 {
-        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, budget, (&raw mut sh).cast())?;
+        unsafe { crate::plan::scope::scan_shell::shape_of_impl(&*r.x, d as usize, budget, &raw mut sh) }?;
         r.dc[d] = star_leaves::dimcache_try(
             r.ps[d].cast(),
             (&raw const x.dim[d]).cast(),
@@ -360,7 +360,7 @@ pub fn star_open_impl(r_u64: *mut sift_abi::PgNode, pass: u32, scans: u32) -> Re
                 }
             }
         }
-        let _ = star_leaves::mem_used((&raw mut r.mt).cast())?;
+        sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast()))?;
         let mut split = 0u32;
         for d in 0..ndims {
             split += u32::from(star_dim_split(r, d));

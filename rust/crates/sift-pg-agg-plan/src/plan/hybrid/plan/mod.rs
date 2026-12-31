@@ -167,7 +167,8 @@ impl S1HybPlanHost {
         }
         let cand_nw = hybrid_par_nworkers(force, max_par, e_heap_blocks);
         let mut fio_f: [f64; 4] = [0.0; 4];
-        let fio_out = custom_scan::hyb_plan_hyb_scratch_ptrs(self.scratch, cand_nw as u32 as u64, &mut fio_f)?;
+        let fio_out =
+            unsafe { custom_scan::hyb_plan_hyb_scratch_ptrs(self.scratch, cand_nw as u32 as u64, &mut fio_f) }?;
         let nworkers = fio_out.0 as i32;
         if nworkers == 0 {
             return Ok(());
@@ -180,7 +181,7 @@ impl S1HybPlanHost {
         let pack = crate::pg::node_ptr(pg_node_list(&[priv_base, exprs, u64_p(atlist), having], false)?);
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio_f: [f64; 4] = [par_cost, groups, fio_f[0], 0.0];
-        custom_scan::add_parallel_path(self.root, self.out, self.scratch, pack, packed, &mut eio_f)?;
+        unsafe { custom_scan::add_parallel_path(self.root, self.out, self.scratch, pack, packed, &mut eio_f) }?;
         Ok(())
     }
 }

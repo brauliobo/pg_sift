@@ -225,7 +225,7 @@ pub fn gen_fits(spec: &CSiftAggSpec, groups: f64) -> Result<bool, SiftError> {
     let (slot, acc, limit) = (slot as usize, acc as usize, limit as usize);
     Ok(crate::generic::agg::gen_fits(spec_has_gen(spec), groups, spec.calls.count(), slot, acc, limit))
 }
-pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const CSiftAggSpec, groups: f64) -> bool {
+pub unsafe fn sift_agg_gen_fits(spec: *const CSiftAggSpec, groups: f64) -> bool {
     unsafe { s1_pg_call(false, || gen_fits(&*spec, groups)) }
 }
 /// Compiles an aggregate call that PostgreSQL computes itself.
@@ -237,7 +237,7 @@ pub unsafe fn gen_compile(p: *mut c_void, a: *mut PgNode, out: *mut CSiftAggCall
     entries::gen_compile_entry(&mut io)?;
     Ok(u64_p(io.out[0]))
 }
-pub unsafe extern "C" fn sift_agg_gen_compile(p: *mut c_void, a: *mut PgNode, out: *mut CSiftAggCall) -> *mut PgNode {
+pub unsafe fn sift_agg_gen_compile(p: *mut c_void, a: *mut PgNode, out: *mut CSiftAggCall) -> *mut PgNode {
     unsafe { s1_pg_call(ptr::null_mut(), || gen_compile(p, a, out)) }
 }
 pub unsafe fn sift_agg_gen_serial_why(root: *mut sift_abi::HostPlannerInfo, a: *const u8) -> *const c_char {

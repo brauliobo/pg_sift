@@ -98,7 +98,7 @@ fn col_input_attno(c: &CSiftAggCol) -> i32 {
 }
 #[derive(Default, Debug)]
 pub struct VarsState {
-    pub rel: u64,
+    pub rel: *const PgNode,
     values: bool,
     truth: bool,
     presence: bool,
@@ -221,8 +221,8 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
-    let v = pg_fields::strip(e as *const _).cast::<PgNode>();
+pub fn doc_of(rel: *const PgNode, e: *const PgNode) -> Result<Option<c_int>, SiftError> {
+    let v = pg_fields::strip(e.cast()).cast::<PgNode>();
     if v.is_null() || pg_fields::tag(v.cast_const()) != TAG_VAR {
         return Ok(None);
     }
@@ -235,7 +235,7 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     if vno != (ri.0 as u32) || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
-    let att_info = jsonb::aggrel_relid_fields(crate::pg::node_ptr(rel))?;
+    let att_info = jsonb::aggrel_relid_fields(rel.cast_mut())?;
     let is_table = ((ri.0 >> 32) & 1) != 0;
     let res = unsafe {
         if is_table {
@@ -257,7 +257,7 @@ pub fn cstr_opt_ref<'a>(p: Option<sift_pg_base::pg::borrow::PgRef<'a, c_char>>) 
     unsafe { CStr::from_ptr(ptr.as_ptr()) }.to_str().unwrap_or("")
 }
 struct S1JqHost<'a> {
-    rel: u64,
+    rel: *const PgNode,
     vs: Option<&'a mut VarsState>,
 }
 impl JqHost for S1JqHost<'_> {
@@ -408,7 +408,7 @@ impl JqHost for S1JqHost<'_> {
             path_nodes.push(make_pg_string(k)?);
         }
         let path = if path_nodes.is_empty() { 0 } else { pg_node_list(&path_nodes, false)? };
-        let Some(att) = doc_of(self.rel, doc.0)? else {
+        let Some(att) = doc_of(self.rel, crate::pg::node_ptr(doc.0))? else {
             return Ok(JqLeafMeta {
                 att: 0,
                 leaf: -1,
@@ -456,7 +456,7 @@ impl JqHost for S1JqHost<'_> {
         })
     }
 }
-pub fn jq_run(mode: u8, flags: u8, rel: u64, e: u64) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
+pub fn jq_run(mode: u8, flags: u8, rel: *const PgNode, e: u64) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
     if e == 0 || !expr_has_jsonb(e)? {
         return Ok(None);
     }
@@ -490,7 +490,7 @@ pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
 pub(super) fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
     schema.cols()
 }
-pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
+pub fn rel_leaves_schema(rel: *const PgNode) -> Result<*const CSiftColSchema, SiftError> {
     Ok(crate::pg::u64_const::<CSiftColSchema>(jsonb::features(rel)?.3))
 }
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {

@@ -13,16 +13,6 @@ pub fn series_quals(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn series_cost(a: u64) -> Result<u64, SiftError> {
     Ok(sift_agg_series_cost(f64::from_bits(a)).to_bits())
 }
-pub fn unnest_rte_joined(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe {
-        crate::plan::unnest::jsonb::unnest_rte_joined_inner(a.cast(), b.cast(), value0.cast(), &mut *value1.cast())
-    }?))
-}
 pub fn series_rte(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
@@ -38,25 +28,6 @@ pub fn series_seed(
     value1: u64,
 ) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_series_seed((a).cast(), (b).cast(), (value0).cast(), value1 != 0) }.map(u64::from)?)
-}
-pub fn unnest_seed(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe {
-        crate::plan::unnest::jsonb_seed::unnest_seed_inner(&mut *a.cast(), b.cast(), &*value0.cast(), value1 != 0)
-    }?))
-}
-pub fn unnest_tests_seed(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe {
-        crate::plan::unnest::exists::plan::unnest_tests_seed_inner(&mut *a.cast(), b.cast(), value0.cast())
-    }?))
 }
 pub fn unnest_seed_test_dims(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_agg_unnest_seed_test_dims as *mut sift_abi::PgNode, a, b)?)
@@ -75,14 +46,8 @@ pub fn unnest_split_flag(
 ) -> Result<u64, SiftError> {
     Ok(invoke::int_ptr_ptr_ptr(sift_agg_unnest_split_flag as *mut sift_abi::PgNode, a, b, value0)?)
 }
-pub fn unnest_test_ri(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a.cast(), b) }?))
-}
 pub fn unnest_tests_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_unnest_tests_exact_safe((a).cast_const().cast()) }.map(u64::from)?)
-}
-pub fn unnest_where_order_unsafe(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { crate::plan::unnest::plan::where_order_unsafe_inner(&mut *a.cast(), b.cast()) }?))
 }
 pub fn unnest_test_elem_col(
     a: *mut sift_abi::PgNode,

@@ -73,7 +73,7 @@ pub unsafe fn topn_desc(
         Ok(keys)
     }
 }
-pub unsafe extern "C" fn sift_agg_topn_desc(
+pub unsafe fn sift_agg_topn_desc(
     root: *mut sift_abi::HostPlannerInfo,
     nkeys: c_int,
 ) -> *mut sift_abi::PgList {
@@ -118,7 +118,7 @@ pub unsafe fn topn_explain(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_topn_explain(
+pub unsafe fn sift_agg_topn_explain(
     es: *mut sift_abi::PgExplainState,
     keys: *const sift_abi::PgList,
     bound: i64,

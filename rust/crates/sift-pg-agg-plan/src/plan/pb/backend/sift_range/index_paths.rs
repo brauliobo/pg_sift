@@ -8,16 +8,6 @@ use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_pg_base::pg::pg_try_call;
-pub fn add_relation_paths(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::HostRelOptInfo,
-    rte: *mut sift_abi::PgNode,
-    rti: u64,
-) -> Result<(), SiftError> {
-    crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte.cast())?;
-    unsafe { pg_try_call(|| sift_agg_col_scan_rel_paths(root.cast(), rel.cast(), rti as u32, rte.cast())) }?;
-    Ok(())
-}
 pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{
     ColumnEstimateResult, CostSettingsResult, JsonLeafResult,
 };
@@ -384,14 +374,6 @@ pub fn free_spec(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn has_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety::has_any_param_impl(node)?))
-}
-pub fn granule_cells(
-    view: *mut sift_abi::PgNode,
-    index: *mut sift_abi::HostIndexOptInfo,
-    spec: *mut sift_abi::PgNode,
-    rows: f64,
-) -> Result<f64, SiftError> {
-    Ok(unsafe { pg_try_call(|| sift_agg_preagg_granule_cells(view.cast(), index.cast(), spec.cast(), rows)) }?)
 }
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,

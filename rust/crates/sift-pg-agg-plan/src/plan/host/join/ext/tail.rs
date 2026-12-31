@@ -124,24 +124,6 @@ pub fn arm_refused_rows(a: *mut sift_abi::PgNode, value1: u64) -> Result<u64, Si
     unsafe { sift_agg_arm_refused_rows(a.cast(), (12) as u32, ptr::null_mut(), f64::from_bits(value1)) }?;
     Ok(0)
 }
-pub fn unnest_tests_beside(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    unsafe {
-        crate::plan::unnest::exists::plan::unnest_tests_beside_inner(
-            &mut *a.cast(),
-            &*b.cast(),
-            value0.cast(),
-            value1.cast(),
-            value2.cast(),
-        )
-    }?;
-    Ok(0)
-}
 pub fn unnest_exists_seed(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_agg_unnest_exists_seed(a.cast(), b.cast()))) }?;
     Ok(0)
@@ -377,22 +359,6 @@ pub fn explain_index(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u6
 }
 pub fn explain_with_callback(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::void_ptr(a, b)?;
-    Ok(0)
-}
-pub fn conn_probe_begin(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-    value3: u64,
-    value4: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let pb = unsafe { pg_try_call(|| sift_conn_probe_begin(a.cast(), b.cast(), value0 as i16, value1.cast())) }?
-        .cast::<sift_abi::PgNode>();
-    unsafe {
-        pg_try_call(|| sift_conn_probe_batch(pb.cast(), value2.cast(), ptr::null_mut(), value3 as u32, value4.cast()))
-    }?;
     Ok(0)
 }
 pub fn check_interrupts() -> Result<u64, SiftError> {

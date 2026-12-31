@@ -149,6 +149,10 @@ pub static sift_vtbl_bm25_planner_maintenance_exports_plan: sift_pg_base::FnTabl
 use super::exports::bm25_exports;
 bm25_exports! {
     pub unsafe fn sift_key_is_whole(nkey: c_int, keys: *const c_int, exprs: *const sift_abi::PgList, relid: u32, expr: *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { let ks = opt_slice(keys, nkey.max(0) as usize); plan_match::key_is_whole(ks.len(), ks, exprs.cast_mut(), relid, expr) });
+    pub unsafe fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> bool => val(ptr::null_mut(), false, plan_match::is_partition(rel));
+    pub unsafe fn sorted_by_score(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, pk: *mut *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { if let Some(p) = plan_match::sorted_by_score(root, rel)? { *pk = p; Ok(true) } else { Ok(false) } });
+    pub unsafe fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> i64 => val(ptr::null_mut(), 0, plan_match::scan_limit(root, ranked));
+    pub unsafe fn sift_query_estimate(index: *mut sift_abi::HostIndexOptInfo, queries: *mut sift_abi::PgList, docs: *mut f64, postings: *mut f64, dict: *mut f64) -> bool => val(ptr::null_mut(), false, { if let Some((d, p, dc)) = path::query_estimate(index, queries)? { *docs = d; *postings = p; *dict = dc; Ok(true) } else { Ok(false) } });
 }
 bm25_exports! {
     pub unsafe extern "C" fn sift_index_matches_key(index: *mut sift_abi::HostIndexOptInfo, expr: *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { plan_match::index_matches_key(index, expr) });
@@ -156,10 +160,6 @@ bm25_exports! {
     pub unsafe extern "C" fn rel_secured(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> bool => val(ptr::null_mut(), false, { plan_match::rel_secured(root, rel) });
     pub unsafe extern "C" fn score_exprs(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> *mut sift_abi::PgList => val(ptr::null_mut(), ptr::null_mut(), { plan_match::score_exprs(root, rel) });
     pub unsafe extern "C" fn reads_score_of(node: *mut sift_abi::PgNode, relid: u32) -> bool => val(ptr::null_mut(), false, { plan_match::reads_score_of(node, relid) });
-    pub unsafe extern "C" fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> bool => val(ptr::null_mut(), false, plan_match::is_partition(rel));
-    pub unsafe extern "C" fn sorted_by_score(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, pk: *mut *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { if let Some(p) = plan_match::sorted_by_score(root, rel)? { *pk = p; Ok(true) } else { Ok(false) } });
-    pub unsafe extern "C" fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> i64 => val(ptr::null_mut(), 0, plan_match::scan_limit(root, ranked));
-    pub unsafe extern "C" fn sift_query_estimate(index: *mut sift_abi::HostIndexOptInfo, queries: *mut sift_abi::PgList, docs: *mut f64, postings: *mut f64, dict: *mut f64) -> bool => val(ptr::null_mut(), false, { if let Some((d, p, dc)) = path::query_estimate(index, queries)? { *docs = d; *postings = p; *dict = dc; Ok(true) } else { Ok(false) } });
     pub unsafe extern "C" fn score_outputs(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, tlist: *mut sift_abi::PgList) -> *mut sift_abi::PgList => val(ptr::null_mut(), ptr::null_mut(), { build::score_outputs(root, rel, tlist) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn bm25_plan_scan_cb(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, best_path: *mut sift_pg_base::sys::pg::CustomPath, tlist: *mut sift_abi::PgList, clauses: *mut sift_abi::PgList, custom_plans: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::Plan => val(ptr::null_mut(), ptr::null_mut(), { build::plan_scan(root, rel, best_path.cast(), tlist, clauses, custom_plans) .map(|plan| plan.cast()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn bm25_plan_count_cb(root: *mut sift_abi::HostPlannerInfo, _rel: *mut sift_abi::HostRelOptInfo, best_path: *mut sift_pg_base::sys::pg::CustomPath, tlist: *mut sift_abi::PgList, _clauses: *mut sift_abi::PgList, _custom_plans: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::Plan => val(ptr::null_mut(), ptr::null_mut(), { build::plan_count(root, best_path.cast(), tlist).map(|plan| plan.cast()) });

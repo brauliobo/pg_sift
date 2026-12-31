@@ -302,48 +302,37 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
 pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
     let k = a.i32s[0];
     let [p0, p1, p2, p3, p4] = [a.arg0, a.arg1, a.arg2, a.arg3, a.arg4].map(|p| p);
-    match k {
-        0 => {
-            let n = a.i32s[1];
-            a.arg0 = unsafe {
-                pg_try_call(|| sift_agg_pipe_new(p0.cast(), p1.cast(), p2.cast(), p3.cast(), n, p4.cast()).cast())
-            }?;
+    unsafe {
+        match k {
+            0 => {
+                let n = a.i32s[1];
+                a.arg0 =
+                    pg_try_call(|| sift_agg_pipe_new(p0.cast(), p1.cast(), p2.cast(), p3.cast(), n, p4.cast()).cast())?;
+            }
+            1 => pg_try_call(|| sift_agg_pipe_semi(p0.cast(), a.i32s[1] as i32))?,
+            2 => pg_try_call(|| sift_agg_star_attach(p0.cast(), p1.cast()))?,
+            3 => pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast()))?,
+            4 => pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
+            5 => pg_try_call(|| sift_agg_pipe_gated(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
+            7 => pg_try_call(|| sift_agg_group_update(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
+            8 => {
+                invoke::void_ptr_ptr_ptr_ptr(a.arg0, p1, p2, p3, p4)?;
+            }
+            9 => a.arg0 = star_dim(p0.cast(), a.i32s[1]).map(|d| d.cast_mut().cast())?,
+            10 => pg_try_call(|| {
+                sift_star_probe(p0.cast(), p1.cast(), p2.cast());
+            })?,
+            6 => a.arg0 = pg::pipe_filter(a.arg0, a.arg1, a.arg2)?,
+            11 => {
+                a.arg0 = pg::sift_ap_raise_reader();
+            }
+            12 => pg::raise_error(a.arg0)?,
+            13 => a.arg0 = pg::own(a.arg0, a.arg1, a.arg2)?,
+            14 => {
+                pg::drop_owned(a.arg0)?;
+            }
+            _ => {}
         }
-        1 => {
-            unsafe { pg_try_call(|| sift_agg_pipe_semi(p0.cast(), a.i32s[1] as i32)) }?;
-        }
-        2 => {
-            unsafe { pg_try_call(|| sift_agg_star_attach(p0.cast(), p1.cast())) }?;
-        }
-        3 => {
-            unsafe { pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast())) }?;
-        }
-        4 => {
-            unsafe { pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
-        }
-        5 => {
-            unsafe { pg_try_call(|| sift_agg_pipe_gated(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
-        }
-        7 => {
-            unsafe { pg_try_call(|| sift_agg_group_update(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
-        }
-        8 => {
-            invoke::void_ptr_ptr_ptr_ptr(a.arg0, p1, p2, p3, p4)?;
-        }
-        9 => a.arg0 = unsafe { star_dim(p0.cast(), a.i32s[1]) }.map(|d| d.cast_mut().cast())?,
-        10 => {
-            unsafe { pg_try_call(|| (sift_star_probe(p0.cast(), p1.cast(), p2.cast())) as u64) }?;
-        }
-        6 => a.arg0 = pg::pipe_filter(a.arg0, a.arg1, a.arg2)?,
-        11 => {
-            a.arg0 = unsafe { pg::sift_ap_raise_reader() };
-        }
-        12 => pg::raise_error(a.arg0)?,
-        13 => a.arg0 = pg::own(a.arg0, a.arg1, a.arg2)?,
-        14 => {
-            pg::drop_owned(a.arg0)?;
-        }
-        _ => {}
     }
     Ok(())
 }

@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_linear_sum(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -> bool {
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return false;
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
         aggs.iter().any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
 }
-pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -> bool {
+pub unsafe fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -> bool {
     let Some(call) = (unsafe { a.as_ref() }) else {
         return false;
     };

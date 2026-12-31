@@ -629,7 +629,7 @@ pub fn join_demotes_lateral_fact(root: *mut PgNode, base: *mut PgNode, fact: *mu
             }
             let mut dummy = CSiftAggElemRte::default();
             let mut fn_ptr = 0u64;
-            if join_host::ext::unnest_rte_joined(root, other, elem, (&raw mut dummy).cast())? != 0
+            if crate::plan::unnest::jsonb::unnest_rte_joined_inner(root.cast(), other.cast(), elem.cast(), &mut dummy)?
                 || join_host::ext::series_rte(root, other, elem, (&raw mut fn_ptr).cast())? != 0
             {
                 return Ok(true);

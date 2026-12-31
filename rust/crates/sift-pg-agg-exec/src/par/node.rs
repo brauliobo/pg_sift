@@ -50,7 +50,7 @@ pub unsafe fn sift_agg_par_ops(sp: &CSiftAggSpec, ops: *const CSiftStoreOps) -> 
 pub unsafe fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
     unsafe { sift_agg_par_ops(&*(*src).spec, (*src).ops) }
 }
-pub extern "C" fn sift_agg_par_participants(nw: c_int) -> f64 {
+pub fn sift_agg_par_participants(nw: c_int) -> f64 {
     let lp = unsafe { parallel_leader_participation };
     sift_rs_par_participants(nw, lp)
 }
@@ -248,7 +248,7 @@ pub fn par_shape(spec: &CSiftAggSpec, strategy: u32, nworkers: c_int, expected_b
         ..Default::default()
     }
 }
-pub unsafe extern "C" fn sift_agg_par_shape_fill(
+pub unsafe fn sift_agg_par_shape_fill(
     sh: *mut CSiftAggParShape,
     sp: *const CSiftAggSpec,
     st: u32,

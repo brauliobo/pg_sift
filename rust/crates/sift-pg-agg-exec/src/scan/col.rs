@@ -349,7 +349,7 @@ pub unsafe fn col_scan_rel_paths(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
+pub unsafe fn sift_agg_col_scan_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut RelOptInfo,
     _rti: u32,

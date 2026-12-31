@@ -6,7 +6,7 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 use sift_pg_base::pg::pg_try_call;
-pub fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
+pub unsafe fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
     let ok = u64::from(unsafe { pg_try_call(|| sift_is_score_expr(a0.cast(), a1 as u32, (&raw mut im).cast())) }?);
     Ok(ok | (u64::from(im) << 1))
@@ -86,7 +86,7 @@ pub fn planner_settings(
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn hyb_plan_hyb_scratch_ptrs(
+pub unsafe fn hyb_plan_hyb_scratch_ptrs(
     a3: *mut sift_abi::PgNode,
     a4: u64,
     f: &mut [f64; 4],
@@ -103,7 +103,7 @@ pub fn hyb_plan_hyb_scratch_ptrs(
     };
     Ok((out[0], out[1]))
 }
-pub fn add_parallel_path(
+pub unsafe fn add_parallel_path(
     a0: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
     a3: *mut sift_abi::PgNode,

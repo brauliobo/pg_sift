@@ -517,14 +517,20 @@ pub(crate) fn tuple_count(store: *mut sift_abi::PgNode) -> Result<u64, SiftError
 pub(crate) fn new_specs() -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
 }
-pub(crate) fn scope_pairs(index: &sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_scope_am_pairs(index.as_ptr().cast()) as *mut sift_abi::PgNode) }
+#[derive(Clone, Copy)]
+pub(crate) enum ScopeText {
+    ScopeIndex,
+    ColumnIndex,
+    Table,
 }
-pub(crate) fn column_scope(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_col_options_scope(index.cast()) as *mut sift_abi::PgNode) }
-}
-pub(crate) fn table_scope(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_table_scope_option(index.cast())) }.map(|p| p.cast_mut().cast::<sift_abi::PgNode>())
+pub(crate) fn scope_text(index: *mut sift_abi::PgNode, from: ScopeText) -> Result<*const core::ffi::c_char, SiftError> {
+    unsafe {
+        pg_try_call(|| match from {
+            ScopeText::ScopeIndex => sift_scope_am_pairs(index.cast()).cast(),
+            ScopeText::ColumnIndex => sift_col_options_scope(index.cast()).cast(),
+            ScopeText::Table => crate::hooks::sift_table_scope_option(index.cast()).cast(),
+        })
+    }
 }
 pub(crate) fn register_cache(kind: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {

@@ -5,12 +5,10 @@ pub mod exec;
 use super::{op_d, op_e, u2p};
 use crate::hooks::{
     is_partition, scan_limit, score_exprs, sift_agg_par_distinct_why, sift_agg_par_fit_workers,
-    sift_agg_par_participants, sift_col_rel, sift_hybrid_a_accept, sift_hybrid_a_bridge, sift_hybrid_end,
-    sift_is_score_expr, sift_iter_end, sift_iter_next, sift_par_estimate, sift_plan_bind, sift_plan_bind_bridge,
-    sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate, sift_rank_end,
-    sift_state_close, sift_state_query, sift_store_bool_qual, sift_store_ops_for_oid, sift_store_ops_may_own,
-    sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end, sift_vis_filter_page,
-    sorted_by_score,
+    sift_agg_par_participants, sift_col_rel, sift_hybrid_a_bridge, sift_hybrid_end, sift_is_score_expr, sift_iter_end,
+    sift_iter_next, sift_par_estimate, sift_plan_bind, sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs,
+    sift_plan_est_postings, sift_query_estimate, sift_rank_end, sift_state_close, sift_state_query,
+    sift_store_ops_for_oid, sift_store_ops_may_own, sift_vis_begin, sift_vis_end, sorted_by_score,
 };
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::bridge::pg::planner;
@@ -202,7 +200,7 @@ pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> 
     out[0] = g0.work_mem as u64;
     Ok((out[0], out[1], out[2]))
 }
-pub fn hyb_plan_hyb_scratch_ptrs(
+pub unsafe fn hyb_plan_hyb_scratch_ptrs(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
@@ -374,7 +372,7 @@ pub fn widen(a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let f = if ct == 700 { pg::widen(cv)? } else { f64::from_bits(cv) };
     Ok(u64::from(!f.is_nan()))
 }
-pub fn query_estimate(
+pub unsafe fn query_estimate(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
@@ -433,12 +431,6 @@ pub fn aggregate_groups(
     let [_, _, _, _, exprs] = hyb_scratch_ptrs(scratch)?;
     pg::estimate_groups(root, unsafe { *exprs.cast::<*mut sift_abi::PgNode>() }, rows)
 }
-pub fn store_table_qual(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_store_table_qual(a0.cast(), a1.cast())) }
-}
 pub fn refuse() -> Result<(), SiftError> {
     crate::plan::pb::refuse::export_agg_refuse(
         c"search".as_ptr().cast_mut().cast(),
@@ -464,9 +456,6 @@ pub fn path_total(a0: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(), Sif
 }
 pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(a2)?))
-}
-pub fn store_bool_qual(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_store_bool_qual(a2.cast())) }
 }
 pub fn search_key_first(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode, rows: f64) -> Result<bool, SiftError> {
     Ok(unsafe { sift_agg_search_key_first((root).cast(), (rel).cast(), rows) }.map(u64::from)? != 0)

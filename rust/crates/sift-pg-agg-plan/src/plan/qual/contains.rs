@@ -62,7 +62,7 @@ fn op2_info(clause: *mut PgNode) -> Result<Option<(u32, *mut PgNode, *mut PgNode
     )))
 }
 struct Lower {
-    rel: u64,
+    rel: *const PgNode,
     relid: u64,
     doc: *mut PgNode,
     att: c_int,
@@ -259,10 +259,10 @@ impl Lower {
         }
     }
     fn doc_path(&mut self, e: *mut PgNode) -> Result<Option<Vec<Vec<u8>>>, SiftError> {
-        let Some((p, _)) = jq_run(2, 0, 0, (e) as usize as u64)? else {
+        let Some((p, _)) = jq_run(2, 0, ptr::null(), (e) as usize as u64)? else {
             return Ok(None);
         };
-        let Some(att) = doc_of(self.rel, p.doc.0)? else {
+        let Some(att) = doc_of(self.rel, crate::pg::node_ptr(p.doc.0))? else {
             return Ok(None);
         };
         self.doc = crate::pg::node_ptr(p.doc.0);
@@ -466,7 +466,6 @@ impl Lower {
     }
 }
 pub(crate) fn contains_quals(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    let rel = crate::pg::p2u(rel);
     let ri = crate::plan::s1::qual::jsonb::features(rel)?;
     if ri.3 == 0 || ri.1 == 0 {
         return Ok(ptr::null_mut());
@@ -492,7 +491,7 @@ pub(crate) fn contains_quals(rel: *const PgNode, clause: *const PgNode) -> Resul
     };
     if ok { pg_node_list(&l.tests, false).map(|l| crate::pg::node_ptr(l)) } else { Ok(ptr::null_mut()) }
 }
-pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
+pub fn null_test_folded(rel: *const PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
     let tag = pg_fields::tag(n.cast_const());
     let is_nt = tag == TAG_NULLTEST;
     let is_bt = tag == TAG_BOOLTEST;

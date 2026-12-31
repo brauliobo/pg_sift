@@ -18,7 +18,7 @@ impl HybPlanHost for S1HybPlanHost {
         if ok {
             let ses = crate::pg::u64_const::<sift_pg_sys::List>(out.1);
             for se in unsafe { list_iter_ptr::<PgNode>(ses) } {
-                let sc = hybrid::custom_scan::is_score_expr(se, self.relid)?;
+                let sc = unsafe { hybrid::custom_scan::is_score_expr(se, self.relid) }?;
                 ok &= (sc & 1) != 0 && (sc & 2) == 0;
             }
         }
@@ -156,7 +156,12 @@ impl HybPlanHost for S1HybPlanHost {
         clause: HybPtr,
     ) -> Result<HybPushRes, SiftError> {
         if is_table {
-            let q = hybrid::store_table_qual(self.scratch, crate::pg::node_ptr(clause.0))?.cast::<PgNode>();
+            let q = unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::hooks::sift_store_table_qual(self.scratch.cast(), crate::pg::node_ptr(clause.0))
+                })
+            }?
+            .cast::<PgNode>();
             if q.is_null() {
                 return Ok(HybPushRes::default());
             }
@@ -196,14 +201,14 @@ impl HybPlanHost for S1HybPlanHost {
         Ok(hyb_key_set_cap(has_lim, lim, wm))
     }
     fn has_score_exprs(&mut self) -> Result<bool, SiftError> {
-        Ok((hybrid::hyb_plan_hyb_scratch_ptrs(self.root, self.rel, self.scratch)?.0 & 2) != 0)
+        Ok((unsafe { hybrid::hyb_plan_hyb_scratch_ptrs(self.root, self.rel, self.scratch) }?.0 & 2) != 0)
     }
     fn scan_order_and_limit(
         &mut self,
         has_quals: bool,
         has_residual: bool,
     ) -> Result<(bool, bool, i64, bool), SiftError> {
-        let r = hybrid::hyb_plan_hyb_scratch_ptrs(self.root, self.rel, self.scratch)?;
+        let r = unsafe { hybrid::hyb_plan_hyb_scratch_ptrs(self.root, self.rel, self.scratch) }?;
         let sbs = (r.0 & 1) != 0;
         let single = (hybrid::plan_shape(self.root, self.rel, self.out, self.rte, 0)?.0 & 4) != 0;
         let rk = single && sbs;
@@ -320,12 +325,14 @@ impl HybPlanHost for S1HybPlanHost {
             1.0
         };
         let mut qio_f: [f64; 4] = [sel_bm25, 0.0, 0.0, 0.0];
-        let qio_out = hybrid::query_estimate(
-            self.rel,
-            crate::pg::node_ptr(text_ix.0),
-            crate::pg::node_ptr(ptrs_to_pg_list(queries)?),
-            &mut qio_f,
-        )?;
+        let qio_out = unsafe {
+            hybrid::query_estimate(
+                self.rel,
+                crate::pg::node_ptr(text_ix.0),
+                crate::pg::node_ptr(ptrs_to_pg_list(queries)?),
+                &mut qio_f,
+            )
+        }?;
         let has_qest = qio_out.0 != 0;
         let rel_tuples = f64::from_bits(qio_out.2);
         let mut pio_f: [f64; 4] = [1.0, 0.0, 0.0, 0.0];

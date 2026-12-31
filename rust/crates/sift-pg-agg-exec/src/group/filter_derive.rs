@@ -122,7 +122,7 @@ pub unsafe fn group_filter_cache(g_raw: *mut CSiftAggGroup, bs: *const CSiftBatc
     g.filter_cached = true;
     g.filter_sliced = false;
 }
-pub unsafe extern "C" fn group_filter_invalidate(g_raw: *mut c_void) {
+pub unsafe fn group_filter_invalidate(g_raw: *mut c_void) {
     if !g_raw.is_null() {
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_cached = false };
     }

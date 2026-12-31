@@ -501,12 +501,16 @@ pub(super) fn agg_price_rs(
     let answered = preagg_answered_rs(root, rel, ix, spec.as_ptr().cast())?;
     if answered > 0.0 {
         let g_rows = b.table_rows / b.granules;
-        let gc_a = backend::sift_range::index_paths::granule_cells(
-            b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast(),
-            ix.cast_mut(),
-            spec.as_ptr() as *mut sift_abi::PgNode,
-            g_rows,
-        )?;
+        let gc_a = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_agg_preagg_granule_cells(
+                    b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast(),
+                    (ix.cast_mut()).cast(),
+                    (spec as *mut sift_abi::PgNode).cast(),
+                    g_rows,
+                )
+            })
+        }?;
         let scale = preagg_scale_exact(answered, gc_a, g_rows);
         b.f_prune *= scale;
         b.surv = (b.surv * scale).max(1.0);

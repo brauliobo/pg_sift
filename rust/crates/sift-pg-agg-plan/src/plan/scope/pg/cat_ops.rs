@@ -7,7 +7,6 @@ use crate::hooks::{
 };
 use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
 use crate::ile::util::sift_agg_rel_card_view;
-use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
 use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::externs::CreateStandaloneExprContext;
@@ -15,13 +14,10 @@ use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, snapshot};
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost};
-use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::{
-    FreeExprContext, RelationGetNumberOfBlocksInFork, compute_parallel_worker, try_index_open,
-};
+use sift_pg_agg_abi::externs::{FreeExprContext, compute_parallel_worker, try_index_open};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
 unsafe extern "C" {
@@ -270,18 +266,6 @@ pub fn col_plan_memo() -> Result<[u64; 4], SiftError> {
     }
     Ok([u64::from(ok), if ok { pl } else { 0 }, if ok { ep } else { 0 }, 0])
 }
-pub fn card_scope_rows(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i];
-    {
-        let mut ex = false;
-        Ok([
-            unsafe { sift_card_scope_rows(a.cast(), g(0).cast(), g(1) as usize as u32, &raw mut ex) }.to_bits(),
-            0,
-            0,
-            0,
-        ])
-    }
-}
 pub fn set_aggplan_spec_fields(
     a: *mut sift_abi::PgNode,
     in_u64: &[*mut sift_abi::PgNode; 9],
@@ -322,22 +306,6 @@ pub fn set_aggscansrc_router_fields(
         }
     }
 }
-pub fn star_dim_try(a: *mut sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i];
-    {
-        let d = unsafe { sift_agg_star_dim_try(a.cast(), g(0) as i32) }.cast_mut().cast::<sift_abi::PgNode>();
-        if d.is_null() {
-            return Ok([0; 4]);
-        }
-        let ns = fd_get(d, FD_SIFTSTARDIM_SHAPE_NULL_SAFE);
-        let dts = fd_get(d, FD_SIFTSTARDIM_SHAPE_DATE_TO_TS_MASK);
-        let ddts = fd_get(d, FD_SIFTSTARDIM_SHAPE_DIM_DATE_TO_TS_MASK);
-        let ex = fd_get(d, FD_SIFTSTARDIM_EXACT);
-        let nex = fd_get(d, FD_SIFTSTARDIM_NEXACT);
-        let kc0 = arr_rw(fd_addr(d, FD_SIFTSTARDIM_SHAPE_KCLS), 4, 0, false, 0);
-        Ok([u64::from(kc0 == 0 && ns == 0 && dts == 0 && ddts == 0 && ex != 0), ex, nex, 0])
-    }
-}
 pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     {
@@ -375,9 +343,6 @@ pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Res
             Ok([fs | (fa << 16) | (kc << 32), kx | (kr << 32), ft, 0])
         }
     }
-}
-pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    Ok([u64::from(unsafe { pg_try_call(|| RelationGetNumberOfBlocksInFork(a.cast(), 0)) }?), 0, 0, 0])
 }
 pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0])

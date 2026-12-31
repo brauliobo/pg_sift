@@ -190,14 +190,6 @@ pub unsafe fn unnest_seed_inner(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_seed(
-    p: *mut CAggPlan,
-    elem_rel: *mut sift_abi::HostRelOptInfo,
-    rte: *const CSiftAggElemRte,
-    left: bool,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_seed_inner(&mut *p, elem_rel.cast(), &*rte, left) })
-}
 fn is_value_var(p: &CAggPlan, n: *const sift_abi::PgNode, typid: u32) -> Result<bool, SiftError> {
     let vn = node_inspect(n.cast())?;
     if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != typid {

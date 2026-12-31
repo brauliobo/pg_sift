@@ -70,9 +70,7 @@ pub fn present_leaf_rs(ap: &CAggPlan, att: i32) -> Result<i32, SiftError> {
         crate::pg::node_ptr(nodes::column_relation(ap.colrel.cast())[0])
     } else {
         let rel = plan_rel_impl(p)?;
-        crate::plan::qual::jsonb::rel_leaves_schema(crate::pg::p2u(&raw const rel))?
-            .cast_mut()
-            .cast::<sift_abi::PgNode>()
+        crate::plan::qual::jsonb::rel_leaves_schema((&raw const rel).cast())?.cast_mut().cast::<sift_abi::PgNode>()
     };
     if sch.is_null() {
         return Ok(-1);
@@ -113,7 +111,7 @@ fn doc_pres_of(ap: &CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>, Sif
     let v0 = nodes::var(arg);
     if (v0[2] >> 32) as u32 == JSONBOID {
         let rel = plan_rel_impl(ap)?;
-        if let Some(att) = crate::plan::qual::jsonb::doc_of(crate::pg::p2u(&raw const rel), crate::pg::p2u(arg))? {
+        if let Some(att) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), arg)? {
             let leaf = present_leaf_rs(ap, att)?;
             if leaf >= 0 {
                 return Ok(Some((att, leaf)));

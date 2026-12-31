@@ -15,14 +15,14 @@ pub fn set_opexpr_args(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftEr
     fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1);
     Ok(a0)
 }
-pub fn features(a0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn features(rel: *const sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let rid = fd_get(u2p(a0), FD_SIFTAGGREL_RELID);
-        let tbl = fd_ptr(u2p(a0), FD_SIFTAGGREL_TABLE);
-        let cr = fd_ptr(u2p(a0), FD_SIFTAGGREL_COLREL);
-        let ops = fd_ptr(u2p(a0), FD_SIFTAGGREL_OPS);
+        let rid = fd_get(rel, FD_SIFTAGGREL_RELID);
+        let tbl = fd_ptr(rel, FD_SIFTAGGREL_TABLE);
+        let cr = fd_ptr(rel, FD_SIFTAGGREL_COLREL);
+        let ops = fd_ptr(rel, FD_SIFTAGGREL_OPS);
         let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
         let features = inspect::features(ops);
         let g6 = snapshot::path_settings();
@@ -68,11 +68,11 @@ pub fn json_literal(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), S
     out[0] = value?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn json_path_leaf(a0: u64, a1: u64, a2: u64, i1: i64) -> Result<(u64, u64, u64), SiftError> {
+pub fn json_path_leaf(rel: *const sift_abi::PgNode, a1: u64, a2: u64, i1: i64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     out[0] = {
-        pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2], i = [i1]);
+        pack!(ap, p = [rel.cast_mut(), u2p(a1)], u[1] = [a2], i = [i1]);
         let r = op_d(8, ap)?;
         out[1..3].copy_from_slice(&[r.value, r.flags]);
         r.action
@@ -474,9 +474,9 @@ pub fn const_value(a0: *mut sift_abi::PgNode, i1: i64) -> Result<(u64, u64, u64)
 pub fn family_member() -> Result<u64, SiftError> {
     pg::family_member(1976, 20, 20, 3)
 }
-pub fn member(a0: u64, i1: i64) -> Result<u64, SiftError> {
+pub fn member(rel: *const sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
     Ok(u64::from(
-        crate::plan::host::client::bitmap(field_pointer(u2p(a0), FD_SIFTAGGREL_NOTNULL).cast()).member((i1) as i32),
+        crate::plan::host::client::bitmap(field_pointer(rel, FD_SIFTAGGREL_NOTNULL).cast()).member((i1) as i32),
     ))
 }
 pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {

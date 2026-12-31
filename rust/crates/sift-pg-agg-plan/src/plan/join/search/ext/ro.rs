@@ -340,7 +340,7 @@ pub(crate) fn handle_ro_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64])
                         if ((r0[1] >> 3) & 1) != 0 || (pe && ri == crate::plan::join::search::ptr_cast(sh.sub_qual)) {
                             continue;
                         }
-                        if join_host::ext::unnest_test_ri(a.cast(), ri.cast())? != 0 {
+                        if crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a.cast(), ri.cast())? {
                             tests |= join_host::subplans(r0[0])? != 0
                                 || join_host::ext::planned_qual_may_raise(p_u64(p0[0]), r0[0])? != 0;
                         } else if join_host::ext::planned_qual_may_raise(
@@ -369,7 +369,8 @@ pub(crate) fn handle_ro_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64])
                         | (u64::from(tests) << 1)
                         | (u64::from(guarded) << 2)
                         | (u64::from(
-                            p0[3] == 0 || join_host::ext::unnest_where_order_unsafe(a.cast(), fbri.cast())? != 0,
+                            p0[3] == 0
+                                || crate::plan::unnest::plan::where_order_unsafe_inner(&mut *a.cast(), fbri.cast())?,
                         ) << 3)
                         | (((p3[0] >> 4) & 1) << 4)
                         | (u64::from(iq_safe) << 5)

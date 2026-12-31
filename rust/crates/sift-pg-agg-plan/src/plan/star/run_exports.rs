@@ -39,7 +39,9 @@ pub unsafe extern "C" fn sift_agg_star_begin(
             r.cx =
                 crate::plan::host::pg::create_context(cx.cast(), c"sift agg star dimensions".as_ptr().cast())?.cast();
             r.rowcx = crate::plan::host::pg::create_context(cx.cast(), c"sift agg star row".as_ptr().cast())?.cast();
-            let _ = star_leaves::mem_init((&raw mut r.mt).cast(), r.cx.cast())?;
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_mem_init((&raw mut r.mt).cast(), c"agg_lookup".as_ptr(), r.cx.cast(), false, 1, 1, 2)
+            })?;
             let ndims = (*x).ndims;
             r.budget = (star_leaves::hash_limit()? / 2).max(4096 * (ndims.max(1) as u64));
             r.passes = 1;
@@ -164,7 +166,7 @@ pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
             }
             r.pass[d as usize].dirty = false;
             star_record_and_pair(ru)?;
-            let _ = star_leaves::mem_used((&raw mut r.mt).cast())?;
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast()))?;
             Ok(())
         });
     }
@@ -188,7 +190,7 @@ pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool
                 }
                 rr.pass[d].dirty = false;
                 star_record_and_pair(ru)?;
-                let _ = star_leaves::mem_used((&raw mut rr.mt).cast())?;
+                sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut rr.mt).cast()))?;
             }
             Ok(ok)
         })
@@ -216,7 +218,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
             let ru: *mut sift_abi::PgNode = r.cast();
             let r = &mut *r;
             if r.deferred >= 0 {
-                let _ = star_leaves::pipe_finish(p.cast())?;
+                sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_agg_pipe_finish(p.cast()))?;
                 return Ok(());
             }
             r.scans_left -= 1;
@@ -235,7 +237,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                     }
                 }
             }
-            let _ = star_leaves::pipe_finish(p.cast())?;
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_agg_pipe_finish(p.cast()))?;
             Ok(())
         });
     }

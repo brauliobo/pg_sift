@@ -356,7 +356,7 @@ pub unsafe fn pipe_cells(
         call_host(|err| sift_rs_cells_update(g, bs, 0, false, keys, args, acc, filters, ptr::null(), err))
     }
 }
-pub unsafe extern "C" fn sift_agg_pipe_cells(
+pub unsafe fn sift_agg_pipe_cells(
     p: *mut crate::abi::spec::CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *const CSiftBatchSel,

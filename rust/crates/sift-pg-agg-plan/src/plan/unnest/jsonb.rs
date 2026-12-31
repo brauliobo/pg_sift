@@ -5,7 +5,7 @@ use crate::plan::abi::unnest::{
     F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
     F_JSONB_TO_RECORDSET, PARAM_EXEC, RELOPT_BASEREL, RTE_FUNCTION, SAGG_E_PATH, SAGG_E_RECORDSET,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
+use crate::plan::common::pg_call;
 use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
@@ -234,14 +234,6 @@ pub fn unnest_rte_joined_inner(
     }
     out.ord_attno = if rte.i32s[2] != 0 { rtf.i32s[0] + 1 } else { 0 };
     Ok(true)
-}
-pub unsafe extern "C" fn sift_agg_unnest_rte_joined(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::HostRel,
-    rel: *mut sift_abi::HostRel,
-    out: *mut CSiftAggElemRte,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_rte_joined_inner(root, fact, rel, &mut *out) })
 }
 #[repr(C)]
 struct OuterTermsCtx {

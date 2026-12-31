@@ -90,9 +90,6 @@ pub fn expr_hashable_det(g: *mut PgNode) -> Result<bool, SiftError> {
     let hash_proc = (tc.1 >> 32) as u32;
     Ok(eq_opr != 0 && hash_proc != 0)
 }
-pub unsafe extern "C" fn sift_agg_scope_expr_hashable_det(g: *const c_void) -> bool {
-    unsafe { scope_pg_call(false, || expr_hashable_det(g as *mut sift_abi::PgNode)) }
-}
 pub fn expr_only_rel(root: *mut PgNode, n: u64, relid: u32) -> Result<bool, SiftError> {
     let vnos = nodes::base_expression_relids(root, n)?;
     let ok = bms_count(vnos)? == 1 && bms_is_member(relid as i32, vnos)?;

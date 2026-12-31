@@ -409,21 +409,20 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                     }
                     x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                 } else if !sh.elem.is_null() {
-                    if join_host::ext::unnest_seed(
-                        a.cast(),
+                    if !crate::plan::unnest::jsonb_seed::unnest_seed_inner(
+                        &mut *a.cast(),
                         sh.elem.cast(),
-                        crate::plan::join::search::ptr_cast(&raw const sh.rte),
-                        u64::from(sh.elem_left),
-                    )? == 0
-                    {
+                        &sh.rte,
+                        sh.elem_left,
+                    )? {
                         return Ok(out);
                     }
                     join_host::structs::tail::set_aggplan_test_dims(a.cast(), sh.test_dims.cast())?;
                     if allow_tests {
-                        join_host::ext::tail::unnest_tests_beside(
-                            a.cast(),
-                            crate::plan::join::search::ptr_cast(&raw const sh.rte),
-                            p_u64(p0[2]),
+                        crate::plan::unnest::exists::plan::unnest_tests_beside_inner(
+                            &mut *a.cast(),
+                            &sh.rte,
+                            p_u64::<sift_abi::PgNode>(p0[2]),
                             extra.cast(),
                             sh.splits.cast(),
                         )?;
@@ -431,7 +430,11 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                     x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                     (*x_ptr.cast::<CSiftAggExt>()).elem.semi = sh.semi;
                 } else if allow_tests && !sh.splits.is_null() {
-                    if join_host::ext::unnest_tests_seed(a.cast(), extra.cast(), sh.splits.cast())? == 0 {
+                    if !crate::plan::unnest::exists::plan::unnest_tests_seed_inner(
+                        &mut *a.cast(),
+                        extra.cast(),
+                        sh.splits.cast(),
+                    )? {
                         return Ok(out);
                     }
                     x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);

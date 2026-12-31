@@ -1,8 +1,10 @@
 use super::*;
-use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer, read};
+use crate::plan::cost::model::sift_card_scope_rows;
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::summary;
 use crate::plan::host::{inspect, operations, pg};
+use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::c_void;
 use sift_pg_base::guard;
 pub fn aggregate_kind(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
@@ -377,11 +379,9 @@ pub fn watched_snapshot() -> Result<*mut sift_abi::PgNode, SiftError> {
     operations::scope_catalog(&mut ap)?;
     Ok(ap.object.cast())
 }
-pub fn card_scope_rows(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
-    let mut args = [core::ptr::null_mut(); 9];
-    args[..2].copy_from_slice(&[value0.cast(), crate::pg::node_ptr(value1).cast()]);
-    let out = cat_ops::card_scope_rows(a, &args)?;
-    Ok(out[0])
+pub unsafe fn card_scope_rows(a: *mut sift_abi::PgNode, key: *mut sift_abi::PgNode, count: u32) -> f64 {
+    let mut exact = false;
+    unsafe { sift_card_scope_rows(a.cast(), key.cast(), count, &raw mut exact) }
 }
 pub fn set_plan_spec_fields(
     a: *mut sift_abi::PgNode,
@@ -466,10 +466,21 @@ pub fn scan_source_router(
     let out = cat_ops::set_aggscansrc_router_fields(a, &args)?;
     Ok((out[0], out[1], out[2]))
 }
-pub fn star_dimension(a: *mut sift_abi::PgNode, value0: u64) -> Result<(u64, u64, u64), SiftError> {
-    let args = [value0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::star_dim_try(a, &args)?;
-    Ok((out[0], out[1], out[2]))
+pub unsafe fn star_dimension(a: *mut sift_abi::PgNode, dim: i32) -> (bool, u64, u64) {
+    let d = unsafe { sift_agg_star_dim_try(a.cast(), dim) }.cast_mut().cast::<sift_abi::PgNode>();
+    if d.is_null() {
+        return (false, 0, 0);
+    }
+    let exact = fd_get(d, FD_SIFTSTARDIM_EXACT);
+    let plain = [
+        FD_SIFTSTARDIM_SHAPE_NULL_SAFE,
+        FD_SIFTSTARDIM_SHAPE_DATE_TO_TS_MASK,
+        FD_SIFTSTARDIM_SHAPE_DIM_DATE_TO_TS_MASK,
+    ]
+    .iter()
+    .all(|&field| fd_get(d, field) == 0);
+    let kc0 = arr_rw(fd_addr(d, FD_SIFTSTARDIM_SHAPE_KCLS), 4, 0, false, 0);
+    (kc0 == 0 && plain && exact != 0, exact, fd_get(d, FD_SIFTSTARDIM_NEXACT))
 }
 pub fn relation_must_exist(a: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -581,10 +592,6 @@ pub fn snapshot_is_mvcc(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     } else {
         out[0] = ap.action;
     }
-    Ok(out[0])
-}
-pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let out = cat_ops::relation_blocks(a)?;
     Ok(out[0])
 }
 pub fn dependent_objects(

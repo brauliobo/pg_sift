@@ -482,7 +482,7 @@ pub fn hybrid_open(
     let mut exts = Vec::new();
 
     let total_exprs = pg_fields::length(cexprs.cast_const()) as i64;
-    let first_p = if !is_table { exec::col_rel(store_index.cast())?.cast::<c_int>() } else { ptr::null() };
+    let first_p = if !is_table { unsafe { exec::col_rel(store_index.cast()) }?.cast::<c_int>() } else { ptr::null() };
     for ei in i64::from(nqueries)..total_exprs {
         let qi = ei - i64::from(nqueries);
         let q = native_ast::nth(cexprs.cast_const(), ei);

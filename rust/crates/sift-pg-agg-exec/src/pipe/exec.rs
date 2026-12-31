@@ -618,7 +618,7 @@ pub unsafe fn pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), SiftEr
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
+pub unsafe fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
     pg_run_void(|| unsafe { pipe_semi(&mut *p, slot) });
 }
 pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch, e: *mut c_void) {

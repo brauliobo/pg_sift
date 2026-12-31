@@ -363,13 +363,6 @@ pub fn close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     lazy::close(a0)?;
     Ok(())
 }
-pub fn initialize(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a4: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(lazy::initialize(a0, a1, a4).map(|ptr| ptr)?)
-}
 pub fn tle_by_resno(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(field_pointer(field_pointer(a0, FD_PLANSTATE_PLAN), FD_PLAN_TARGETLIST), a1 as i64))
 }

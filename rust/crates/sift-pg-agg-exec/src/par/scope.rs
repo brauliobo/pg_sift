@@ -99,7 +99,7 @@ pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
     pwt_pg_entry(|| shareable(unsafe { &*sp }))
 }
 fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {

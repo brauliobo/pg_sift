@@ -401,10 +401,6 @@ pub fn input_init_table(a2: *mut sift_abi::PgNode, a3: *mut sift_abi::PgNode) ->
     invoke::void_ptr_ptr(sift_agg_input_init_table as *mut sift_abi::PgNode, a2, a3)?;
     Ok(())
 }
-pub fn input_bind(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { sift_agg_input_bind(a0.cast(), a1.cast()) };
-    Ok(())
-}
 pub fn estate_es_param_list_info(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_ESTATE_ES_PARAM_LIST_INFO))
 }
@@ -412,15 +408,6 @@ pub fn star_leaves_planstate_plan_fields_17(a0: *mut sift_abi::PgNode) -> Result
     Ok(fd_get(field_pointer(a0, FD_PLANSTATE_PLAN), FD_INDEXONLYSCAN_INDEXID))
 }
 pub(crate) use pg::ast_varattnos as varattnos;
-pub fn star_shape_of(
-    a0: *const sift_abi::PgNode,
-    a1: u64,
-    a2: u64,
-    a3: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    unsafe { crate::plan::scope::scan_shell::shape_of_impl(&*a0.cast_mut().cast(), a1 as usize, a2, a3.cast()) }?;
-    Ok(())
-}
 pub fn star_dim_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_finish as *mut sift_abi::PgNode, a0)?;
     Ok(())
@@ -512,21 +499,11 @@ pub fn budget_room(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError>
 pub fn star_intersect_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(unsafe { sift_star_intersect_empty(a0.cast()) }))
 }
-pub fn mem_init(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| sift_mem_init(a0.cast(), c"agg_lookup".as_ptr().cast_mut().cast(), a1.cast(), false, 1, 1, 2))
-    }?;
-    Ok(())
-}
 pub fn found_serves(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(sift_agg_found_serves(a0.cast(), a1.cast())?))
 }
 pub fn found_column(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::found_column(a0, a1)?;
-    Ok(())
-}
-pub fn pipe_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_agg_pipe_finish(a0.cast())) }?;
     Ok(())
 }
 pub fn set_aggpipe_held(a1: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> {

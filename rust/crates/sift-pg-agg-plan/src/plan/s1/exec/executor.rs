@@ -1,5 +1,5 @@
 use crate::plan::host::client::{arr_rw, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
-use crate::plan::host::exec::leaf::{CreateTupleDescCopy, ExecBuildProjectionInfo, ExecTypeFromTL, ReScanExprContext};
+use crate::plan::host::exec::leaf::ReScanExprContext;
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
@@ -26,7 +26,9 @@ use sift_pg_agg_abi::externs::{
     FunctionCall2Coll, TupleDescInitEntry, TupleDescInitEntryCollation, fmgr_info_cxt,
 };
 use sift_pg_base::pg::pg_try_call;
-pub fn spill_tell(file: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn spill_tell(file: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let (mut segment, mut offset): (c_int, i64) = (0, 0);
     unsafe { pg_try_call(|| BufFileTell(file.cast(), (&raw mut segment).cast(), (&raw mut offset).cast())) }?;
     Ok((segment as u32 as u64, offset as u64))
@@ -61,7 +63,7 @@ pub fn packed_bytes(value: u64) -> Result<(*mut sift_abi::PgNode, u64), SiftErro
     let packed = pg::packed_bytes(value)?;
     Ok((packed.data, packed.len))
 }
-pub fn function_info(context: *mut sift_abi::PgNode, function: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub unsafe fn function_info(context: *mut sift_abi::PgNode, function: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let info = pg::context_zero(context, struct_size(SZ_FMGRINFO))?;
     unsafe { pg_try_call(|| fmgr_info_cxt(function as u32, info.cast(), context.cast())) }?;
     Ok(info)
@@ -140,22 +142,40 @@ pub fn spill_create() -> Result<*mut sift_abi::PgNode, SiftError> {
 pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)
 }
-pub fn spill_close(file: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn spill_close(file: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| BufFileClose(file.cast())) }?;
     Ok(())
 }
-pub fn spill_seek(file: *mut sift_abi::PgNode, segment: u64, offset: u64) -> Result<bool, SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn spill_seek(file: *mut sift_abi::PgNode, segment: u64, offset: u64) -> Result<bool, SiftError> {
     Ok((unsafe { pg_try_call(|| BufFileSeek(file.cast(), segment as i32, offset as i64, 0)) }? as i64 as u64) != 0)
 }
-pub fn spill_write(file: *mut sift_abi::PgNode, data: *mut sift_abi::PgNode, bytes: u64) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn spill_write(
+    file: *mut sift_abi::PgNode,
+    data: *mut sift_abi::PgNode,
+    bytes: u64,
+) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| BufFileWrite(file.cast(), data.cast(), bytes as usize)) }?;
     Ok(())
 }
-pub fn spill_read(file: *mut sift_abi::PgNode, data: *mut sift_abi::PgNode, bytes: u64) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn spill_read(
+    file: *mut sift_abi::PgNode,
+    data: *mut sift_abi::PgNode,
+    bytes: u64,
+) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| BufFileReadExact(file.cast(), data.cast(), bytes as usize)) }?;
     Ok(())
 }
-pub fn init_attribute(
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn init_attribute(
     desc: *mut sift_abi::PgNode,
     att: u64,
     name: *mut sift_abi::PgNode,
@@ -167,45 +187,25 @@ pub fn init_attribute(
     }?;
     Ok(())
 }
-pub fn init_attribute_collation(desc: *mut sift_abi::PgNode, att: u64, collation: u64) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn init_attribute_collation(desc: *mut sift_abi::PgNode, att: u64, collation: u64) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| TupleDescInitEntryCollation(desc.cast(), att as i16, collation as u32)) }?;
     Ok(())
 }
 pub fn finish_tuple_desc(desc: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     inlines::sift_tupdesc_finalize(desc.cast())
 }
-pub fn copy_tuple_desc(desc: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| CreateTupleDescCopy(desc.cast())) }.map(|p| p.cast::<sift_abi::PgNode>())
-}
-pub fn tuple_desc_from_targets(targets: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| ExecTypeFromTL(targets.cast())) }.map(|p| p.cast::<sift_abi::PgNode>())
-}
-pub fn build_projection(
-    targets: *mut sift_abi::PgNode,
-    context: *mut sift_abi::PgNode,
-    slot: *mut sift_abi::PgNode,
-    state: *mut sift_abi::PgNode,
-    input: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            ExecBuildProjectionInfo(
-                targets.cast(),
-                context.cast(),
-                slot.cast(),
-                state.cast(),
-                fd_ptr(input, FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR).cast(),
-            )
-        })
-    }
-    .map(|p| p.cast::<sift_abi::PgNode>())
-}
 pub use inlines::reset_expr_context as reset_expression_context;
-pub fn rescan_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn rescan_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| ReScanExprContext(context.cast())) }?;
     Ok(())
 }
-pub fn free_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn free_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| FreeExprContext(context.cast(), true)) }?;
     Ok(())
 }
@@ -218,7 +218,14 @@ pub fn set_scan_tuple(context: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNod
 pub fn set_outer_tuple(context: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) {
     fd_set_ptr(context, FD_EXPRCONTEXT_ECXT_OUTERTUPLE, slot);
 }
-pub fn values_equal(info: *mut sift_abi::PgNode, collation: u64, left: u64, right: u64) -> Result<bool, SiftError> {
+/// # Safety
+/// The pointers are live objects of the server.
+pub unsafe fn values_equal(
+    info: *mut sift_abi::PgNode,
+    collation: u64,
+    left: u64,
+    right: u64,
+) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| FunctionCall2Coll(info.cast(), collation as u32, left, right)) }? != 0)
 }
 pub fn aggregate_item(state: *mut sift_abi::PgNode, index: u64) -> u64 {

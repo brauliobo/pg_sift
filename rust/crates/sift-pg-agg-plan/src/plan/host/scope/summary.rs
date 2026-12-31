@@ -26,7 +26,7 @@ use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
-pub fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
+pub unsafe fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
     let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
     let sp = crate::pg::node_ptr(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
     unsafe { pg_try_call(|| sift_scope_pairs_multiset(target.cast(), sp.cast())) }.map(u64::from)

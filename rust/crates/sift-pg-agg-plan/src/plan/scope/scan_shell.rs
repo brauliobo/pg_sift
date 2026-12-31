@@ -418,22 +418,6 @@ pub fn put_cell_impl(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_star_put_cell(
-    c: *const CStarCell,
-    v: usize,
-    isnull: bool,
-    is_key: bool,
-    date_to_ts: bool,
-    i_out: *mut i64,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
-    null_out: *mut bool,
-) {
-    crate::plan::bridge::support::pg_call(|| {
-        let cell = unsafe { &*c };
-        put_cell_impl(cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out)
-    });
-}
 pub fn shape_of_impl(x: &CSiftAggExt, d: usize, budget: u64, sh: *mut CSiftStarShape) -> Result<(), SiftError> {
     let xd = &x.dim[d];
     let mut kcls = [0u32; SIFT_STAR_MAX_KEYS];
@@ -467,7 +451,7 @@ pub fn shape_of_impl(x: &CSiftAggExt, d: usize, budget: u64, sh: *mut CSiftStarS
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_star_shape_of(x: *const CSiftAggExt, d: c_int, budget: u64, sh: *mut CSiftStarShape) {
+pub unsafe fn sift_star_shape_of(x: *const CSiftAggExt, d: c_int, budget: u64, sh: *mut CSiftStarShape) {
     crate::plan::bridge::support::pg_call(|| shape_of_impl(unsafe { &*x }, d as usize, budget, sh));
 }
 pub unsafe extern "C" fn sift_star_read_of(x: *const CSiftAggExt, d: c_int, budget: u64, rd: *mut CStarRead) {

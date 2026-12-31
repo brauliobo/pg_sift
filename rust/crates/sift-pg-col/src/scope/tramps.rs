@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_scope_journals_validate() {
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColDef, n: c_int) -> c_int {
     unsafe { pg_result_out(ptr::null_mut(), -1, |o| crate::scope::decl::sift_rs_scope_time_leaf(d.cast(), n, o)) }
 }
-pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
+pub unsafe fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
         pg_result_out(i.cast(), false, |o| {
             crate::scope::decl::sift_rs_scope_pairs_multiset(&*i.cast::<sift_abi::HostRel>(), s.cast(), o)

@@ -123,12 +123,11 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    let _ = exec::vis_blocks_allvisible(
-        vis,
-        blocks.as_ptr() as *mut sift_abi::PgNode,
-        m as u64,
-        allvis.as_mut_ptr().cast(),
-    )?;
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::hooks::sift_vis_blocks_allvisible(vis.cast(), blocks.as_ptr(), m as u32, allvis.as_mut_ptr().cast())
+        })
+    }?;
     if vm_trusted != 0 {
         let trusted = exec::accepts_key(vm_trusted, vm_arg)? != 0;
         if !trusted {
@@ -156,7 +155,11 @@ pub unsafe fn hybrid_visible_batch_impl(
                 offmask[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
-        let _ = exec::vis_filter_page(vis, u64::from(blk), offmask.as_mut_ptr().cast())?;
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_vis_filter_page(vis.cast(), blk, offmask.as_mut_ptr().cast())
+            })
+        }?;
         for &(_, r) in group {
             let off = (tids[r] & 0xFFFF) as u32;
             let keep = if off > 0 && off <= max_off {

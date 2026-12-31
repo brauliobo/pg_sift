@@ -346,7 +346,7 @@ pub fn rows_scan_target(
         let d = &sp.derive[i];
         if d.kind == SVD_PG_EXPR {
             let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::plan::expr::compile::pgexpr_item_at_pub(spec, d.aux as c_int, (&raw mut it).cast())?;
+            crate::plan::expr::compile::pgexpr_item_at(sp, d.aux as c_int, &mut it)?;
             for k in 0..it.nin as usize {
                 rows_target_add(rel, ix.cast(), it.col[k], unsafe { &mut *(&raw mut exprs).cast() })?;
             }

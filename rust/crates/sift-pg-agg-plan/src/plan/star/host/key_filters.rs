@@ -63,7 +63,7 @@ pub fn star_try_scope_probe(r_u64: *mut sift_abi::PgNode, d: i32, budget: u64) -
             return Ok(false);
         }
         let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, budget, (&raw mut sh).cast())?;
+        crate::plan::scope::scan_shell::shape_of_impl(&*r.x, d as usize, budget, &raw mut sh)?;
         sift_star_dim_init(&mut r.dim[d as usize], &sh);
         let mut kept = 0u32;
         for i in 0..nm {

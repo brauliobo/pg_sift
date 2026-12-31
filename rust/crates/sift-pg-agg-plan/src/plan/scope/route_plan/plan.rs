@@ -155,7 +155,7 @@ pub fn route_share_summary(
         let live_rows = vr[2];
         let (mut share, mut key_share, mut used_join) = (1.0f64, -1.0f64, false);
         if n > 0 && ord == 0 && has_v && n_scope > 0 && live_rows > 0 {
-            let sr = f64::from_bits(cat::tail::card_scope_rows(crate::pg::node_ptr(vr[0]), kptr.cast(), n as u64)?);
+            let sr = unsafe { cat::tail::card_scope_rows(crate::pg::node_ptr(vr[0]), kptr.cast(), n as u32) };
             key_share = (sr / live_rows as f64).clamp(0.0, 1.0);
             share = card_route_share_pg(relid, is_table, member_col, key_share)?;
         } else if n > 0 && summary_oid != 0 && has_v && live_rows > 0 {

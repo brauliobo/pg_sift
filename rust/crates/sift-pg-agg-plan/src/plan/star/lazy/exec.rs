@@ -666,7 +666,7 @@ pub fn star_lazy_try(
             }
         }
         lazy_shared_bind(lz, estate, heap, budget)?;
-        let sh_ptr = star_lazy::initialize(lz, ps, u64::from(xd.probed))?;
+        let sh_ptr = crate::plan::host::exec::leaf::lazy::initialize(lz, ps, u64::from(xd.probed))?;
         drop(mcxt_lz);
         let _mcxt_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         {

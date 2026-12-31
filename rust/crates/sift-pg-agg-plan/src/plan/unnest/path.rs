@@ -371,12 +371,6 @@ pub fn unnest_path_members_inner(
     }
     Ok(tests)
 }
-pub unsafe extern "C" fn sift_agg_unnest_path_members(
-    clause: *const sift_abi::PgNode,
-    rest: *mut *mut sift_pg_sys::pg::Expr,
-) -> *mut sift_abi::PgList {
-    pg_call_ret(ptr::null_mut(), || unnest_path_members_inner(clause.cast(), rest.cast()).map(|p| p.cast()))
-}
 pub fn exists_call(fid: u32) -> bool {
     fid == F_JSONB_EXISTS || fid == F_JSONB_EXISTS_ANY || fid == F_JSONB_EXISTS_ALL
 }

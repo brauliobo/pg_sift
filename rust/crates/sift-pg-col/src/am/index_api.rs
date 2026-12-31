@@ -227,7 +227,7 @@ pub unsafe fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::P
 pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
     unsafe { pg_global::result(|| sift_rs_col_plan_end(started)) };
 }
-pub unsafe extern "C" fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut sift_abi::HostMemCtx {
+pub unsafe fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut sift_abi::HostMemCtx {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             let mut cx = ptr::null_mut();
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_col_handed_sel(
 ) -> f64 {
     unsafe { pg_global::call_out(1.0, |out, eb| sift_rs_col_handed_sel(root.cast(), path.cast(), infix, out, eb)) }
 }
-pub unsafe extern "C" fn sift_col_eq_pred(
+pub unsafe fn sift_col_eq_pred(
     leaf: c_int,
     eq: *const sift_pg_base::sys::pg::OpExpr,
     p: *mut SiftColPred,

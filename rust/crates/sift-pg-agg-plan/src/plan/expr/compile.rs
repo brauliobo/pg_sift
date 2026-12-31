@@ -143,10 +143,12 @@ fn pgexpr_open_pg(
     let n = xr.nin.max(1) as u64;
     let desc = crate::plan::host::pg::template_desc(n as i64)?;
     if xr.nin == 0 {
-        let _ = executor::init_attribute(desc, 1, ptr::null_mut(), u64::from(INT4OID), -1)?;
+        let _ = unsafe { executor::init_attribute(desc, 1, ptr::null_mut(), u64::from(INT4OID), -1) }?;
     } else {
         for i in 0..(xr.nin as usize) {
-            let _ = executor::init_attribute(desc, (i + 1) as u64, ptr::null_mut(), u64::from(xr.inputs[i].typid), -1)?;
+            let _ = unsafe {
+                executor::init_attribute(desc, (i + 1) as u64, ptr::null_mut(), u64::from(xr.inputs[i].typid), -1)
+            }?;
         }
     }
     let _ = executor::finish_tuple_desc(desc)?;

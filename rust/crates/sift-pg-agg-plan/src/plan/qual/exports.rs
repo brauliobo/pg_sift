@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
 }
 pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     // SAFETY: caller passes a live relation descriptor pointer.
-    unsafe { s1_pg_call(ptr::null(), || Ok(rel_leaves_schema(u64_p(rel))?.cast())) }
+    unsafe { s1_pg_call(ptr::null(), || Ok(rel_leaves_schema(rel)?.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_json_doc_att(
     rel: *const sift_abi::PgNode,
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
     // SAFETY: caller passes live relation, expression, and out pointers.
     unsafe {
         s1_pg_call(false, || {
-            let Some(a) = doc_of(u64_p(rel), u64_p(e))? else {
+            let Some(a) = doc_of(rel, e)? else {
                 *att = 0;
                 return Ok(false);
             };

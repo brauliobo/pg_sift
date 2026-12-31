@@ -7,7 +7,7 @@ pub mod path_properties;
 use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
 use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, rel_secured, score_exprs,
-    sift_cache_register, sift_stats_refusal, sift_table_scope_option, sift_xact_touch,
+    sift_cache_register, sift_stats_refusal, sift_xact_touch,
 };
 use crate::ile::bounds::agg_append_and_quals;
 use crate::ile::bounds_exists::agg_date_in_range;

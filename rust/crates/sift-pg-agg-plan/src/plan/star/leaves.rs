@@ -281,7 +281,7 @@ impl LeavesHost for S1LeavesHost<'_> {
             if self.l.src.is_null() {
                 let _ = pg::reset_context(self.l.qualcx)?;
                 self.l.cur_in = self.l.base_in;
-                let _ = star_leaves::input_bind((&raw mut self.l.cur_in).cast(), self.l.estate)?;
+                self.l.cur_in.estate = self.l.estate.cast();
                 self.l.active_qual = self.l.qual;
                 let mut vq_ptr = ptr::null_mut::<sift_abi::PgNode>();
                 if !self.l.pushed.is_null() {
@@ -304,7 +304,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                         vq_ptr = vq_buf.cast();
                     } else {
                         self.l.cur_in = self.l.base_in;
-                        let _ = star_leaves::input_bind((&raw mut self.l.cur_in).cast(), self.l.estate)?;
+                        self.l.cur_in.estate = self.l.estate.cast();
                         if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
                             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast()) };
                             self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
@@ -513,14 +513,31 @@ pub fn dim_leaves_open(
     l.qual = pg::init_qual(residual, ps)?;
     l.active_qual = l.qual;
     l.cur_in = l.base_in;
-    let _ = star_leaves::input_bind((&raw mut l.cur_in).cast(), estate)?;
-    let dcopy = executor::copy_tuple_desc(desc.cast())?;
+    l.cur_in.estate = estate.cast();
+    let dcopy = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CreateTupleDescCopy(desc.cast())) }?
+        .cast::<sift_abi::PgNode>();
     l.scan = pg::single_slot(dcopy, 0)?;
-    let odesc = executor::tuple_desc_from_targets(tlist.cast())?;
+    let odesc = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::ExecTypeFromTL(tlist.cast())) }?
+        .cast::<sift_abi::PgNode>();
     l.out_slot = pg::single_slot(odesc, 0)?;
     l.econtext = executor::expression_context(ps)?;
     let _ = executor::set_scan_tuple(l.econtext, l.scan);
-    l.proj = executor::build_projection(tlist.cast(), l.econtext, l.out_slot, ps, l.scan)?;
+    l.proj = {
+        let input =
+            crate::plan::host::client::fd_ptr(l.scan, crate::plan::host::fields::FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_sys::pg::ExecBuildProjectionInfo(
+                    tlist.cast(),
+                    l.econtext.cast(),
+                    l.out_slot.cast(),
+                    ps.cast(),
+                    input.cast(),
+                )
+            })
+        }?
+        .cast()
+    };
     // SAFETY: `cx` is a valid PG MemoryContext.
     let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), *rl) }?;
     let _ = size_of::<CStarAggBatch>();

@@ -101,13 +101,9 @@ pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
 pub use crate::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim;
 pub use crate::plan::unnest::exists::plan::{
     sift_agg_unnest_exists_seed, sift_agg_unnest_split_flag, sift_agg_unnest_test_info, sift_agg_unnest_test_ri,
-    sift_agg_unnest_tests_beside, sift_agg_unnest_tests_seed,
 };
-pub use crate::plan::unnest::jsonb::sift_agg_unnest_rte_joined;
-pub use crate::plan::unnest::jsonb_seed::{sift_agg_each_value_read, sift_agg_unnest_column, sift_agg_unnest_seed};
-pub use crate::plan::unnest::plan::{
-    sift_agg_quals_in_order, sift_agg_unnest_ready, sift_agg_unnest_where_order_unsafe,
-};
+pub use crate::plan::unnest::jsonb_seed::{sift_agg_each_value_read, sift_agg_unnest_column};
+pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
 pub use crate::plan::unnest::test_dim_plan::{sift_agg_unnest_seed_test_dims, sift_agg_unnest_test_elem_col};
 
 pub fn tupdesc_attr(td: *mut PgNode, idx: u64) -> Result<[u64; 4], SiftError> {
@@ -389,9 +385,6 @@ pub fn spec_pack(a: *const PgNode) -> Result<*mut PgNode, SiftError> {
 }
 pub fn session_dependent(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::packed_expr_matches(a, false)?))
-}
-pub fn has_numeric_paths(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_agg_has_numeric_paths(a.cast()) }))
 }
 pub fn piped_keeps_fact(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::piped_keeps_fact_rs(a)?))

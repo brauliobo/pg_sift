@@ -502,6 +502,6 @@ pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
 pub unsafe fn osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> Result<bool, SiftError> {
     unsafe { Ok(c_try(|| sift_ordered_hypothetical(ga))? || !*nulls) }
 }
-pub unsafe extern "C" fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
+pub unsafe fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
     pg_run(false, || unsafe { osa_takes(ga, nulls) })
 }

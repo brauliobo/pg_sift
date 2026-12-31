@@ -170,7 +170,7 @@ pub fn hybrid_fields(a0: *mut sift_abi::PgNode, a2: u64, a3: u64, a4: u64) -> Re
     }?;
     Ok(())
 }
-pub fn hybrid_a_bridge(a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
+pub unsafe fn hybrid_a_bridge(a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -663,23 +663,10 @@ pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| sift_hybrid_end(crate::pg::node_ptr(a2).cast())) }?;
     Ok(())
 }
-pub fn vis_blocks_allvisible(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    a5: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_vis_blocks_allvisible(a2.cast(), a3.cast(), a4 as u32, a5.cast())) }?;
-    Ok(())
-}
 pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(p_u64::<sift_abi::PgNode>(a2).cast(), a3)?)
 }
-pub fn vis_filter_page(a2: *mut sift_abi::PgNode, a3: u64, a4: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_vis_filter_page(a2.cast(), a3 as u32, a4.cast())) }? as i64 as u64;
-    Ok(())
-}
-pub fn col_rel(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub unsafe fn col_rel(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(unsafe { pg_try_call(|| sift_col_rel(a2.cast())) }?.cast::<sift_abi::PgNode>(), FD_SIFTCOLREL_FIRST))
 }
 pub fn runtime_keys(a2: *mut sift_abi::PgNode, a3: u64, a4: u64) -> Result<(), SiftError> {
@@ -719,7 +706,4 @@ pub fn survey_rows(
 ) -> Result<(), SiftError> {
     f[0] = shell_operation(a0, a1, a2, 4)?.rows;
     Ok(())
-}
-pub fn hybrid_a_accept(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { pg_try_call(|| sift_hybrid_a_accept(a2.cast(), a3)) }?))
 }

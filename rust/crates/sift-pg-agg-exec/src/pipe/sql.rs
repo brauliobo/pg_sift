@@ -61,7 +61,7 @@ pub fn count_refusal(why: c_int, lim: c_int) -> Result<(), SiftError> {
     LOCAL_LIMIT.with(|c| bump_local(c, lim));
     stats_refusal(&mut SiftCoreBArgs { i0: i64::from(why), i1: i64::from(lim), ..SiftCoreBArgs::default() })
 }
-pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
+pub fn sift_stats_refusal(why: c_int, lim: c_int) {
     pg_run_void(|| count_refusal(why, lim));
 }
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
@@ -517,6 +517,6 @@ pub unsafe fn approx_vec_ok(ga: *const AggGenAgg) -> Result<bool, SiftError> {
         (f & 16) != 0,
     ))
 }
-pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const AggGenAgg) -> bool {
+pub unsafe fn sift_approx_vec_ok(ga: *const AggGenAgg) -> bool {
     pg_run(false, || unsafe { approx_vec_ok(ga) })
 }

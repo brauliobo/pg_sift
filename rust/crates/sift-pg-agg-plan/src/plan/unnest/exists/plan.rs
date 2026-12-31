@@ -5,7 +5,7 @@ use crate::hooks::{
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, INDEX_VAR, SAGG_E_RECORDSET, SIFT_AGG_XFLAG_VATT};
-use crate::plan::common::{pg_call, pg_call_ret};
+use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SAGG_E_UNNEST;
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner, array_test_ops_inner};
 use crate::plan::unnest::exists::inits::exists_inits_cost_inner;
@@ -441,15 +441,6 @@ pub unsafe fn unnest_tests_beside_inner(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_tests_beside(
-    p: *mut CAggPlan,
-    own: *const CSiftAggElemRte,
-    out: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
-    splits: *const sift_abi::PgList,
-) {
-    pg_call(|| unsafe { unnest_tests_beside_inner(&mut *p, &*own, out.cast(), extra.cast(), splits.cast()) });
-}
 unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
     unsafe {
         for i_item in list_iter_ptr::<sift_abi::PgNode>(p.tests.cast()) {
@@ -550,9 +541,6 @@ pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftErro
         Ok(sift_rs_un_exists_cost(read_share, rel_i.f64s[1], cpu_op, inits_cost, &test_ops[..n], &parts[..n]))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_cost(p: *mut CAggPlan) -> f64 {
-    pg_call_ret(0.0, || unsafe { unnest_exists_cost_inner(&mut *p) })
-}
 pub unsafe fn unnest_tests_seed_inner(
     p: &mut CAggPlan,
     extra: *mut sift_abi::PgNode,
@@ -590,13 +578,6 @@ pub unsafe fn unnest_tests_seed_inner(
         store_tests(p)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_tests_seed(
-    p: *mut CAggPlan,
-    extra: *mut c_void,
-    splits: *const sift_abi::PgList,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_tests_seed_inner(&mut *p, extra.cast(), splits.cast()) })
-}
 pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
         let batch_ok = p.batch_ok;
@@ -609,7 +590,7 @@ pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::P
         Ok(seeded)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_seed(p: *mut CAggPlan, extra: *mut c_void) -> bool {
+pub unsafe fn sift_agg_unnest_exists_seed(p: *mut CAggPlan, extra: *mut c_void) -> bool {
     pg_call_ret(false, || unsafe { unnest_exists_seed_inner(&mut *p, extra.cast()) })
 }
 pub unsafe fn unnest_exists_compile_inner(

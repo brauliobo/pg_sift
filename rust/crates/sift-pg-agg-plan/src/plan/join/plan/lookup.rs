@@ -416,7 +416,8 @@ fn try_fact(
     let base = join_host::ext::plan_base_relids(root, js.input_rel)?;
     note_try_fact();
     if !elem.is_null() {
-        let ok_un = join_host::ext::unnest_rte_joined(root, fact, elem, (&raw mut sh.rte).cast())? != 0;
+        let ok_un =
+            crate::plan::unnest::jsonb::unnest_rte_joined_inner(root.cast(), fact.cast(), elem.cast(), &mut sh.rte)?;
         let ok_ser = !ok_un && join_host::ext::series_rte(root, fact, elem, (&raw mut sh.series).cast())? != 0;
         if !ok_un && !ok_ser {
             return Ok(());

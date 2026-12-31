@@ -504,6 +504,7 @@ sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
 pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
+    use backend::run::path_properties::{ScopeText, scope_text};
     query::node_fields::count_specs();
     let rmeta = crate::plan::host::inspect::index_relation(index.cast());
     let relid = rmeta.oid;
@@ -516,21 +517,18 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     let scope_am = cat.scope_am as u32;
     let tbl_am = cat.table_am as u32;
     let text_ptr: *const c_char = if relam == scope_am {
-        let pair_text = backend::run::path_properties::scope_pairs(unsafe { &*index })?;
-        let pairs = pair_text.cast::<c_char>();
+        let pairs = scope_text(index.cast(), ScopeText::ScopeIndex)?;
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
         }
         let attname = pg::attribute_name(indrelid as u64, member_att as i64, 1)?.cast::<core::ffi::c_char>();
         let qid = pg::quote_name(attname.cast())?.cast::<core::ffi::c_char>();
-        let message = backend::run::path_properties::scope_message(qid.cast(), pairs.cast())?;
+        let message = backend::run::path_properties::scope_message(qid.cast(), pairs.cast_mut().cast())?;
         message.cast()
     } else if relam == col_am {
-        let options = backend::run::path_properties::column_scope(index.cast())?;
-        options.cast()
+        scope_text(index.cast(), ScopeText::ColumnIndex)?
     } else if !has_rd_index && relam == tbl_am {
-        let options = backend::run::path_properties::table_scope(index.cast())?;
-        options.cast()
+        scope_text(index.cast(), ScopeText::Table)?
     } else {
         return Ok(ptr::null_mut());
     };

@@ -239,9 +239,6 @@ pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: *mut sift_abi::
     }
     Ok(where_test && if raise_rows { late_nontest } else { nontest_raises })
 }
-pub unsafe extern "C" fn sift_agg_unnest_where_order_unsafe(p: *mut CAggPlan, rinfos: *mut sift_abi::PgList) -> bool {
-    pg_call_ret(false, || unsafe { where_order_unsafe_inner(&mut *p, rinfos.cast()) })
-}
 pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let ext = p.spec.ext;
@@ -373,9 +370,6 @@ pub unsafe fn unnest_ready_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
             && unnest_where_inner(p)?
             && unnest_matches_native_inner(p)?)
     }
-}
-pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut CAggPlan) -> bool {
-    pg_call_ret(false, || unsafe { unnest_ready_inner(&mut *p) })
 }
 pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
     p: *const CAggPlan,

@@ -442,7 +442,7 @@ pub fn col_only_elem_slot0_impl(sp: &CSiftAggSpec, col: &CSiftAggCol, reject_emp
         return col_only_elem_slot0_impl(sp, &d.src, reject_empty);
     }
     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-    crate::plan::expr::compile::pgexpr_item_at_pub(spec, d.aux as core::ffi::c_int, (&raw mut it).cast())?;
+    crate::plan::expr::compile::pgexpr_item_at(unsafe { &*spec.cast() }, d.aux as core::ffi::c_int, &mut it)?;
     if reject_empty && it.nin == 0 {
         return Ok(false);
     }

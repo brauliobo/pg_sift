@@ -55,7 +55,7 @@ unsafe fn unsafe_wk(
             || !c_try(|| is_parallel_safe(r, hv.cast()))?)
     }
 }
-pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *const c_char {
+pub unsafe fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *const c_char {
     unsafe {
         let (mut nd, mut ht) = (0u32, false);
         let sp = &*sp;
@@ -97,7 +97,7 @@ pub fn rows_serial_why(root: Root<'_>, rel: Rel<'_>, joins: bool) -> Option<&'st
         c"a Top-N of rows reads its units in one process"
     }))
 }
-pub unsafe extern "C" fn sift_agg_par_rows_serial_why(
+pub unsafe fn sift_agg_par_rows_serial_why(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
     joins: bool,
@@ -715,7 +715,7 @@ pub fn join_parallel_safe(
     }
     Ok(child_paths.iter().flatten().all(|path| path.parallel_safe() && path.param_info().is_none()))
 }
-pub unsafe extern "C" fn sift_agg_join_parallel_safe(
+pub unsafe fn sift_agg_join_parallel_safe(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
     out: *const c_void,

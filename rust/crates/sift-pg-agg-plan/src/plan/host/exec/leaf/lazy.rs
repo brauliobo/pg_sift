@@ -25,7 +25,7 @@ pub(crate) fn sort_support(
         Ok(())
     }
 }
-pub(crate) fn initialize(
+pub(crate) unsafe fn initialize(
     lz: *mut sift_abi::PgNode,
     state: *mut sift_abi::PgNode,
     detach: u64,

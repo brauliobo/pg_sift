@@ -48,7 +48,7 @@ const fn window_bytes(rows: bool, distinct: bool) -> u64 {
     let input = SIFT_PAR_SCAN_BYTES + states * 2 * SIFT_PAR_MIN_SHARE_BYTES;
     input + input.div_ceil(15)
 }
-pub extern "C" fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u32 {
+pub fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u32 {
     unsafe {
         let hash_lim = get_hash_memory_limit() as u64;
         let leader = i32::from(parallel_leader_participation);
@@ -119,12 +119,12 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
     h.lookup_bytes = lookup_bytes;
     h.total_bytes = line_align(at + lookup_bytes);
 }
-pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
+pub unsafe fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
     let mut hdr: CSiftAggParDsmHdr = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_rs_agg_par_dsm_layout(sh_raw.cast(), core::ptr::from_mut(&mut hdr).cast()) };
     hdr.total_bytes + BLOCK_ALIGN
 }
-pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
+pub fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
     unsafe {
         let budget = sift_mem_raw_bytes(if rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM }) as u64;
         let sh = CSiftAggParShape {

@@ -177,7 +177,7 @@ pub fn col_order_ok(typid: u32, collid: u32, total_order: bool) -> Result<bool, 
     crate::pipe::callbacks::coll_info(&mut a)?;
     Ok(a.b0)
 }
-pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool {
+pub fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool {
     pg_run(false, || col_order_ok(typid, collid, total_order))
 }
 pub unsafe fn sift_ht_init_str(

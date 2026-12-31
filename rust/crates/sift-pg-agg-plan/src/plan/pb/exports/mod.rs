@@ -257,7 +257,7 @@ pub unsafe fn sift_agg_rel_paths(
 ) {
     let r: *mut sift_abi::PgNode = r.cast();
     let t: *mut sift_abi::PgNode = t.cast();
-    planner_entry(|| card_prune::rel_paths_rs(r.cast(), l, ri, t.cast()))
+    planner_entry(|| unsafe { card_prune::rel_paths_rs(r.cast(), l, ri, t.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_group_spill_cost(
     s: *mut sift_abi::handles::SiftAggSpec,

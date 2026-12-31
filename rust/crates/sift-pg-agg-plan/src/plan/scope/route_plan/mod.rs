@@ -326,8 +326,8 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             while !cur.is_null() {
                 let r = &mut *cur;
                 if r.keys.is_null() {
-                    let dr = tail::star_dimension(star.cast(), r.dim as u64)?;
-                    if dr.0 != 0 {
+                    let dr = tail::star_dimension(star.cast(), r.dim as i32);
+                    if dr.0 {
                         let router = crate::pg::node_ptr(shared_route_lookup(
                             ops,
                             index,

@@ -603,15 +603,12 @@ pub fn sift_agg_found_open(
             found_collect_probes(ks, kps, po).unwrap_or(0)
         };
         if np > 0 {
-            join_host::ext::tail::conn_probe_begin(
-                cx.cast(),
-                parent,
-                i64::from(key) as u64,
-                f_in.snap.cast(),
-                probe,
-                u64::from(np),
-                one,
-            )?;
+            let run = sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_conn_probe_begin(cx.cast(), parent.cast(), key, f_in.snap.cast())
+            })?;
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_conn_probe_batch(run, probe.cast(), ptr::null_mut(), np as u32, one.cast())
+            })?;
         }
         found.present.n = {
             let (ks, kps, pok, pout) = (

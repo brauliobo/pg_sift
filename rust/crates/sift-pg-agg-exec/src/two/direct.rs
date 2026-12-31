@@ -342,10 +342,10 @@ unsafe fn pct_entry(a: *const c_void, desc: *mut bool, of: fn(Aggref<'_>) -> Res
         Ok(found.is_some())
     })
 }
-pub unsafe extern "C" fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
+pub unsafe fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pct_entry(a, desc, pct_cont_of) }
 }
-pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
+pub unsafe fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pct_entry(a, desc, pct_disc_of) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */

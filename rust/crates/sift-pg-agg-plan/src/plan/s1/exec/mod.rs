@@ -12,8 +12,8 @@ pub mod star_lazy;
 pub mod star_leaves;
 use super::{op_e, u2p};
 use crate::hooks::{
-    agg_osa_takes, sift_agg_pipe_finish, sift_approx_fold_vec_row, sift_approx_vec_ok, sift_mem_init,
-    sift_mem_release_os, sift_mem_trim_os, sift_mem_used, sift_store_ops_for_oid,
+    agg_osa_takes, sift_approx_fold_vec_row, sift_approx_vec_ok, sift_mem_release_os, sift_mem_trim_os,
+    sift_store_ops_for_oid,
 };
 use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_open;
@@ -22,9 +22,7 @@ use crate::plan::bridge::shells::{
 };
 use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
 use crate::plan::dim::plan::sift_dimcache_try;
-use crate::plan::expr::lower::{
-    sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table,
-};
+use crate::plan::expr::lower::{sift_agg_input_add_value, sift_agg_input_init_rel, sift_agg_input_init_table};
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
@@ -235,7 +233,9 @@ pub fn set_direct_argument(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -
     arr_rw(dn, 1, (a1) as usize as u64, true, u64::from(a3 != 0));
     Ok(())
 }
-pub fn approx_vec_ok(a0: *mut PgNode) -> Result<(), SiftError> {
+/// # Safety
+/// The pointers are live aggregate states.
+pub unsafe fn approx_vec_ok(a0: *mut PgNode) -> Result<(), SiftError> {
     let ok = u64::from(unsafe { pg_try_call(|| sift_approx_vec_ok(a0.cast())) }?);
     fd_set(a0, FD_AGGGENAGG_HLL_VEC, ok);
     Ok(())
@@ -323,7 +323,9 @@ pub fn fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Re
     invoke::void_ptr_ptr_ptr_u16(sift_approx_fold_vec_row as *mut PgNode, a0, a1, crate::pg::node_ptr(a2), a3)?;
     Ok(())
 }
-pub fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
+/// # Safety
+/// The pointers are live aggregate states.
+pub unsafe fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| agg_osa_takes(a0.cast(), a1.cast())) }.map(u64::from)
 }
 pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {

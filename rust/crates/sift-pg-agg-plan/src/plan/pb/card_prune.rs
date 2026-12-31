@@ -340,7 +340,7 @@ fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::Host
     }
     Ok(())
 }
-pub(super) fn rel_paths_rs(
+pub(super) unsafe fn rel_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
@@ -352,7 +352,12 @@ pub(super) fn rel_paths_rs(
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    backend::sift_range::index_paths::add_relation_paths(root.cast(), rel, rte.cast(), rti as u64)?;
+    crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte.cast())?;
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::hooks::sift_agg_col_scan_rel_paths(root.cast(), rel.cast(), rti as u32, rte.cast())
+        })
+    }?;
     Ok(())
 }
 pub(crate) fn export_const_array_len(e: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

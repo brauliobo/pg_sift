@@ -51,7 +51,7 @@ pub fn score_outside(root: *mut sift_abi::PgNode, relid: u64) -> Result<bool, Si
         if pg_fields::tag(n as *const _) == TAG_AGGREF {
             continue;
         }
-        if (custom_scan::is_score_expr(n.cast(), relid)? & 1) != 0 {
+        if (unsafe { custom_scan::is_score_expr(n.cast(), relid) }? & 1) != 0 {
             return Ok(true);
         }
         for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
@@ -218,7 +218,9 @@ impl HybridQualsHost for S1HybQualsHost {
         hybrid_type_usable(typid)
     }
     fn bool_qual_to_op(&self, clause: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(hybrid::store_bool_qual(crate::pg::node_ptr(clause))?))
+        Ok(u64_p(unsafe {
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_store_bool_qual(crate::pg::node_ptr(clause)))
+        }?))
     }
     fn commuted_op(&self, op: u64) -> Result<u64, SiftError> {
         commuted_op(crate::pg::node_ptr(op))
