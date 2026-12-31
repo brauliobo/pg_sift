@@ -1,7 +1,6 @@
 use core::cell::Cell;
 use core::ops::Range;
 
-use sift_host::pg_consts::FIRST_DATA_BLKNO;
 use sift_host::{BlockNo, SiftError};
 
 use crate::Extent;
@@ -18,12 +17,13 @@ pub struct ExtentMap {
 }
 
 impl ExtentMap {
-    pub fn new(extents: Vec<Extent>, generation: u64) -> Result<Self, SiftError> {
+    /// No extent may start before `first_block`.
+    pub fn new(extents: Vec<Extent>, generation: u64, first_block: u32) -> Result<Self, SiftError> {
         let mut first_page = Vec::with_capacity(extents.len());
         let mut pages = 0u64;
         for e in &extents {
             if e.nblocks == 0
-                || e.start < FIRST_DATA_BLKNO
+                || e.start < first_block
                 || u64::from(e.start) + u64::from(e.nblocks) > u64::from(MAX_BLOCK)
             {
                 return Err(SiftError::corrupt_index(format!(

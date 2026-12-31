@@ -109,7 +109,8 @@ impl<P: PinnedPage> Deref for Lent<'_, P> {
 
 impl<S: PageSource> StreamReader<S> {
     pub fn open(source: S, extents: Vec<Extent>, id: PageId) -> Result<Self, SiftError> {
-        let map = ExtentMap::new(extents, id.generation).map_err(|found| source.refuse(None, id, found))?;
+        let map = ExtentMap::new(extents, id.generation, source.first_block())
+            .map_err(|found| source.refuse(None, id, found))?;
         Ok(Self { source, id, map, pins: Vec::with_capacity(MAX_PINS), ahead: ReadAhead::default() })
     }
 

@@ -290,3 +290,12 @@ fn plain_bytes_are_a_source() {
     assert!(bytes.read(2, &mut out).is_err());
     assert!(bytes.read(u64::MAX, &mut out).is_err());
 }
+
+#[test]
+fn a_stream_may_not_start_before_the_first_block_of_its_source() {
+    let pages = MemPages::new();
+    let open = |start| StreamReader::open(pages.clone(), vec![Extent { start, nblocks: 1 }], PageId::new(4, 9));
+    let first = pages.first_block();
+    assert!(open(first).is_ok());
+    assert!(open(first - 1).is_err_and(|why| why.to_string().contains("invalid extent")));
+}

@@ -36,6 +36,11 @@ pub trait PageSource {
 
     fn blocks(&self, fork: Fork) -> Result<u32, SiftError>;
 
+    /// The first block that can belong to a stream. Those before it describe the relation.
+    fn first_block(&self) -> u32 {
+        sift_host::pg_consts::FIRST_DATA_BLKNO
+    }
+
     fn pin(&self, at: PageAt) -> Result<Self::Page, SiftError>;
 
     /// Brings the blocks into the cache without keeping them pinned.
@@ -98,6 +103,10 @@ impl<S: PageSource + ?Sized> PageSource for &S {
 
     fn blocks(&self, fork: Fork) -> Result<u32, SiftError> {
         (**self).blocks(fork)
+    }
+
+    fn first_block(&self) -> u32 {
+        (**self).first_block()
     }
 
     fn pin(&self, at: PageAt) -> Result<Self::Page, SiftError> {
