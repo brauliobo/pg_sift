@@ -354,7 +354,6 @@ pub(crate) use crate::eval_direct::*;
 
 pub(crate) use crate::dispatch::eval::eval_call_group_verify;
 pub(crate) use crate::dispatch::eval::eval_call_next_range;
-pub(crate) use crate::dispatch::eval::eval_call_page_fn;
 pub(crate) use crate::dispatch::eval::eval_call_page_step;
 pub(crate) use crate::dispatch::eval::eval_call_verify;
 pub(crate) use crate::dispatch::eval::eval_count_gate;

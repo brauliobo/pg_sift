@@ -33,9 +33,9 @@ typedef struct SiftPlan SiftPlan;
 extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags);
 extern void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter);
 extern uint32 sift_plan_dir_version(const SiftPlan *plan);
-#define sift_plan_export ((void *(*)(const SiftPlan *plan, Size *len)) sift_vtbl_bm25_host[17])
-#define sift_shared_dir ((const SiftDirSnapshot *(*)(const void *shared)) sift_vtbl_bm25_host[53])
-#define sift_plan_bind_shared ((SiftPlan *(*)(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared)) sift_vtbl_bm25_host[16])
+#define sift_plan_export ((void *(*)(const SiftPlan *plan, Size *len)) sift_vtbl_bm25_host[14])
+#define sift_shared_dir ((const SiftDirSnapshot *(*)(const void *shared)) sift_vtbl_bm25_host[50])
+#define sift_plan_bind_shared ((SiftPlan *(*)(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared)) sift_vtbl_bm25_host[13])
 typedef struct SiftPlanStats
 {
 	double		ndocs;
@@ -64,11 +64,9 @@ extern PGDLLIMPORT bool sift_test_block_tf_check;
 #endif
 extern SiftRanker *sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg);
 extern bool sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score);
-#define sift_rank_dead_tid ((void (*)(SiftRanker *r, ItemPointer tid)) sift_vtbl_bm25_host[38])
+#define sift_rank_dead_tid ((void (*)(SiftRanker *r, ItemPointer tid)) sift_vtbl_bm25_host[35])
 extern void sift_rank_end(SiftRanker *r);
-#define sift_rank_parallel ((void (*)(SiftRanker *r, SiftPar *par)) sift_vtbl_bm25_host[39])
-#define sift_eval_count ((int64 (*)(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg)) sift_vtbl_bm25_host[5])
-#define sift_eval_count_ranges ((int64 (*)(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftNextRangeFn next, void *next_arg)) sift_vtbl_bm25_host[6])
+#define sift_rank_parallel ((void (*)(SiftRanker *r, SiftPar *par)) sift_vtbl_bm25_host[36])
 typedef struct SiftGroupCounts
 {
 	int			nkeys;
@@ -80,8 +78,6 @@ typedef struct SiftGroupCounts
 	int64	   *counts;
 	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
 } SiftGroupCounts;
-typedef void (*SiftPageFn) (void *arg, BlockNumber blk, const uint64 *offmask);
-#define sift_eval_pages ((int64 (*)(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPageFn fn, void *fnarg)) sift_vtbl_bm25_host[7])
 extern double sift_plan_est_postings(const SiftPlan *plan);
 typedef struct LeafTerm
 {
@@ -490,6 +486,6 @@ typedef struct SiftMergePolicy
 	uint64		max_merge_bytes;	/* 0 for an uncapped host */
 	bool		subtier_ratio;	/* keep tier-0 merges within one fanin-fold ratio in bytes and docs */
 } SiftMergePolicy;
-#define sift_merge_pick ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)) sift_vtbl_bm25_host[9])
-#define sift_merge_pick_dead ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel)) sift_vtbl_bm25_host[10])
+#define sift_merge_pick ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)) sift_vtbl_bm25_host[6])
+#define sift_merge_pick_dead ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel)) sift_vtbl_bm25_host[7])
 #endif /* SIFT_RUNS_H */

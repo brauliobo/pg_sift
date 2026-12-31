@@ -15,15 +15,12 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<51> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
     crate::analyze_api::sift_analyzer_reset as *const (),
     crate::analyze_api::sift_analyzer_set_positions as *const (),
-    crate::eval_api::sift_eval_count as *const (),
-    crate::eval_api::sift_eval_count_ranges as *const (),
-    crate::eval_api::sift_eval_pages as *const (),
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::merge::sift_merge_pick as *const (),
     crate::merge::sift_merge_pick_dead as *const (),

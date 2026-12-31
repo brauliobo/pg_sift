@@ -322,15 +322,6 @@ pub(crate) unsafe fn eval_call_group_verify(
     unsafe { host_try(|| cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
 #[inline]
-pub(crate) unsafe fn eval_call_page_fn(
-    cb: unsafe extern "C" fn(*mut c_void, u32, *const u64),
-    arg: *mut c_void,
-    blk: u32,
-    offmask: *const u64,
-) -> Result<(), SiftError> {
-    unsafe { host_try(|| cb(arg, blk, offmask)) }
-}
-#[inline]
 pub(crate) unsafe fn eval_call_page_step(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
     arg: *mut c_void,

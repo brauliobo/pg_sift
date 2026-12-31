@@ -57,29 +57,6 @@ pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSift
     unsafe { checked_call(|eb| sift_rs_r3_iter_next(&mut *it, out, &mut ok, eb)) };
     ok
 }
-pub unsafe extern "C" fn sift_eval_pages(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *mut crate::seg_abi::CItemPointerData,
-            bool,
-            *mut *mut sift_abi::handles::Varlena,
-        ) -> bool,
-    >,
-    arg: *mut c_void,
-    fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64)>,
-    fnarg: *mut c_void,
-) -> i64 {
-    let mut n = 0i64;
-    unsafe {
-        checked_call(|eb| {
-            sift_rs_r3_eval_pages(plan, vis, verify, arg, fn_cb, None, fnarg, None, ptr::null_mut(), false, &mut n, eb)
-        })
-    };
-    n
-}
 pub unsafe fn sift_eval_pages_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
@@ -99,13 +76,11 @@ pub unsafe fn sift_eval_pages_ranges(
 ) -> i64 {
     let mut n = 0i64;
     unsafe {
-        checked_call(|eb| {
-            sift_rs_r3_eval_pages(plan, vis, verify, arg, None, fn_cb, fnarg, next, next_arg, true, &mut n, eb)
-        })
+        checked_call(|eb| sift_rs_r3_eval_pages(plan, vis, verify, arg, fn_cb, fnarg, next, next_arg, &mut n, eb))
     };
     n
 }
-pub unsafe extern "C" fn sift_eval_count_ranges(
+pub unsafe fn sift_eval_count_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     verify: Option<
@@ -123,21 +98,6 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
     let mut n = 0i64;
     unsafe { checked_call(|eb| sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, eb)) };
     n
-}
-pub unsafe extern "C" fn sift_eval_count(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *mut crate::seg_abi::CItemPointerData,
-            bool,
-            *mut *mut sift_abi::handles::Varlena,
-        ) -> bool,
-    >,
-    arg: *mut c_void,
-) -> i64 {
-    unsafe { sift_eval_count_ranges(plan, vis, verify, arg, None, ptr::null_mut()) }
 }
 pub unsafe fn sift_eval_count_grouped(
     plan: *mut CSiftPlan,

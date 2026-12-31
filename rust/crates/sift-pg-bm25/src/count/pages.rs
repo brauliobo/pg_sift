@@ -1,6 +1,6 @@
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step, eval_call_verify,
-    eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
+    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_step, eval_call_verify, eval_count_gate,
+    eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
 };
 use crate::host::{
     check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, res_out_to_status,
@@ -33,7 +33,6 @@ pub(super) type GroupVerifyFn = unsafe extern "C" fn(
     *mut i64,
     *mut u8,
 ) -> bool;
-pub(super) type PageFn = Option<unsafe extern "C" fn(*mut c_void, u32, *const u64)>;
 pub(super) type PageStepFn = Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>;
 pub(super) type NextRangeFn = Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>;
 pub(super) struct CountCtx {
@@ -163,7 +162,6 @@ unsafe fn eval_pages_rs(
     vis: *mut c_void,
     verify: VerifyFn,
     arg: *mut c_void,
-    page_fn: PageFn,
     step_fn: PageStepFn,
     fnarg: *mut c_void,
     next: NextRangeFn,
@@ -192,8 +190,6 @@ unsafe fn eval_pages_rs(
                     if !eval_call_page_step(scb, fnarg, pm.blk, pm.offmask.as_ptr())? {
                         break;
                     }
-                } else if let Some(fcb) = page_fn {
-                    eval_call_page_fn(fcb, fnarg, pm.blk, pm.offmask.as_ptr())?;
                 }
             }
             Ok(())
@@ -367,31 +363,21 @@ pub unsafe fn sift_rs_r3_eval_pages(
     vis: *mut c_void,
     verify: VerifyFn,
     arg: *mut c_void,
-    page_fn: PageFn,
     step_fn: PageStepFn,
     fnarg: *mut c_void,
     next: NextRangeFn,
     next_arg: *mut c_void,
-    range_copy: bool,
     out_n: &mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if range_copy {
-            let mut range = *plan;
-            range.mcxt = pg_mcxt_current();
-            let res = eval_pages_rs(&raw mut range, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg);
-            if res.is_ok() {
-                (*plan).stats = range.stats;
-            }
-            res_out_to_status(res, out_n, err)
-        } else {
-            res_out_to_status(
-                eval_pages_rs(plan, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg),
-                out_n,
-                err,
-            )
+        let mut range = *plan;
+        range.mcxt = pg_mcxt_current();
+        let res = eval_pages_rs(&raw mut range, vis, verify, arg, step_fn, fnarg, next, next_arg);
+        if res.is_ok() {
+            (*plan).stats = range.stats;
         }
+        res_out_to_status(res, out_n, err)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -410,7 +396,7 @@ pub unsafe fn sift_rs_r3_eval_count_ranges(
         let r = if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {
             count_visible_rs(plan, vis, next, next_arg)
         } else {
-            eval_pages_rs(plan, vis, verify, arg, None, None, ptr::null_mut(), next, next_arg)
+            eval_pages_rs(plan, vis, verify, arg, None, ptr::null_mut(), next, next_arg)
         };
         res_out_to_status(r, out_n, err)
     }
