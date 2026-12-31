@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every parallel operator runs on the one pool of core/par/ffi.h. A second pool (a thread of its own for a scan, a scorer, a merge) is a second set of cancel, terminate and memory rules to keep right.
-# This fails on a thread created in src/ outside core/par/pool.c. The fix is an operator of core/par/ffi.h (SiftParOps) on that pool, not a thread of its own.
+# This fails on a thread created in src/ outside core/par/pool.c. The MariaDB plugin is left out: its server has no such pool, and it has one thread, for merges. The fix is an operator of core/par/ffi.h (SiftParOps) on that pool, not a thread of its own.
 #   scripts/check/threads.sh [--selftest]
 cd "$(git rev-parse --show-toplevel)" || exit 1
 check() { # ROOT: prints a line for each thread created outside the pool
@@ -8,7 +8,7 @@ check() { # ROOT: prints a line for each thread created outside the pool
 		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' | while IFS=: read -r f n text; do
 			echo "$f:$n: a thread outside the pool:$text  (make the work an operator of core/par/ffi.h on the pool of core/par/ffi.h)"
 		done
-	git -C "$1" grep -nE '(^|[^[:alnum:]_])(std::thread::(spawn|Builder)|thread::(spawn|Builder))\b' -- 'rust/crates/*/src/*.rs' ':!rust/crates/sift-pg-runtime/src/csys/par_pool.rs' ':!rust/crates/*/src/*_test.rs' ':!rust/crates/*/src/*/test.rs' ':!rust/crates/*/src/*/test/*' |
+	git -C "$1" grep -nE '(^|[^[:alnum:]_])(std::thread::(spawn|Builder)|thread::(spawn|Builder))\b' -- 'rust/crates/*/src/*.rs' ':!rust/crates/sift-pg-runtime/src/csys/par_pool.rs' ':!rust/crates/sift-mariadb/' ':!rust/crates/*/src/*_test.rs' ':!rust/crates/*/src/*/test.rs' ':!rust/crates/*/src/*/test/*' |
 		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' | while IFS=: read -r f n text; do
 			echo "$f:$n: a thread outside the pool:$text  (make the work an operator on the shared parallel pool)"
 		done

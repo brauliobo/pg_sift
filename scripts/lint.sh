@@ -234,6 +234,7 @@ drop_selftests() {
 	local i cmd
 	for i in "${!CHECKS[@]}"; do
 		cmd=${CHECKS[i]##*$'\t'}
+		[[ $cmd != *\'* ]] || continue   # the && of a quoted list is not of this command
 		[[ $cmd =~ ^[^\&\|\;]*--selftest\ \&\&\ (.+)$ ]] && cmd=${BASH_REMATCH[1]}
 		[[ $cmd =~ ^(.+)\ \&\&\ [^\&\|\;]*--selftest$ ]] && cmd=${BASH_REMATCH[1]}
 		[[ ! $cmd =~ ^(python3\ -I\ |sh\ )?[^\ ]+\ --selftest$ ]] || cmd='echo "self-test skipped: no script differs from 6.0"'
@@ -321,9 +322,9 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ ${CHECKS[0]} == $'plain\tscripts/check/lint-cache.sh plain --digest '*' -- bash -c true' && ${CHECKS[1]} == *' --digest '* && $(digest 0) != "$(digest 1)" &&
 		${CHECKS[2]} == $'neutral\ttrue' && ${CHECKS[3]} == $'own\tscripts/check/lint-cache.sh own x -- true' ]] ||
 		{ echo "FAIL: tree_cache keys a check by the tree, a check of the history by the history, and leaves neutral and a check with its own inputs: ${CHECKS[*]}"; exit 1; }
-	CHECKS=($'both\tpython3 -I a.py --selftest && python3 -I a.py --strict' $'last\ta.sh && a.sh --selftest' $'only\t\ta.sh --selftest' $'data\tcache.sh x -- a.sh --selftest quick' $'none\ttrue && false')
+	CHECKS=($'both\tpython3 -I a.py --selftest && python3 -I a.py --strict' $'last\ta.sh && a.sh --selftest' $'only\t\ta.sh --selftest' $'data\tcache.sh x -- a.sh --selftest quick' $'none\ttrue && false' $'list\tcache.sh y -- bash -c \'a.sh --selftest && b.sh --selftest\'')
 	drop_selftests
-	[[ $(printf '%s\n' "${CHECKS[@]}") == $'both\tpython3 -I a.py --strict\nlast\ta.sh\nonly\t\techo "self-test skipped: no script differs from 6.0"\ndata\tcache.sh x -- a.sh --selftest quick\nnone\ttrue && false' ]] || { echo "FAIL: drop_selftests keeps every check and drops only self-tests: ${CHECKS[*]}"; exit 1; }
+	[[ $(printf '%s\n' "${CHECKS[@]}") == $'both\tpython3 -I a.py --strict\nlast\ta.sh\nonly\t\techo "self-test skipped: no script differs from 6.0"\ndata\tcache.sh x -- a.sh --selftest quick\nnone\ttrue && false\nlist\tcache.sh y -- bash -c \'a.sh --selftest && b.sh --selftest\'' ]] || { echo "FAIL: drop_selftests keeps every check and drops only self-tests: ${CHECKS[*]}"; exit 1; }
 	echo "lint.sh: seconds of each check, the slowest five, the log of a failure, the cap on parallel checks (LINT_JOBS), the slow checks first (FIRST) and the keys of the cache"
 	exit 0
 fi

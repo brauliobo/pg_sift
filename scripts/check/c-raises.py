@@ -17,8 +17,9 @@ import re
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pg_leaves import rust_leaves
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "bench/steps")]
+from pg_leaves import rust_leaves  # noqa: E402
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
 
 ROOT, QUIET, ALLOW = Path(__file__).resolve().parents[2], "scripts/check/pg-quiet.tsv", "scripts/check/c-raises.allow"
 KEYWORDS = frozenset("defined if for while switch return do else case unsigned int bool void char long short double float struct const sizeof offsetof typeof".split())
