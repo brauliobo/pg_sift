@@ -3,8 +3,9 @@ use crate::entry::misc_api::sift_am_column_query;
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftMatchIter, CSiftPageMatch};
 use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_state_open, sift_state_query};
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info, bm25a_now_us};
+use crate::index_access::host::system::bm25a_now_us;
 use crate::index_access::requests::{IndexFlags, Request};
+use crate::index_access::safe_requests::index_info;
 use crate::index_access::{create_sub_mcxt, unique, unpack_tid, with_errctx};
 use crate::iter::{iter_next_rs, sift_iter_end};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -90,9 +91,7 @@ enum Search {
 fn search(scan: &mut IndexScan<'_>, bitmap: &mut TidBitmap<'_>, work: McxtRef<'_>) -> Result<i64, PgError> {
     let state = SearchState::open(scan, work)?;
     let index = scan.index()?;
-    let mut info = Bm25aIndexInfo::default();
-    // SAFETY: the index is open.
-    unsafe { bm25a_index_info(index.as_ptr(), &raw mut info) };
+    let info = index_info(index)?;
     let columns = info.nkeyatts > 1;
     let found = with_errctx(index.oid(), || {
         let found = state.compile(scan.keys(), columns).and_then(|search| match search {

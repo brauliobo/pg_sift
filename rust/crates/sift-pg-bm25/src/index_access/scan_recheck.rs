@@ -17,9 +17,10 @@ use crate::host::unwrap_or_raise;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::guarded_status;
-use crate::index_access::host::system::{bm25a_check_interrupts_try, bm25a_limit, bm25a_rel_name};
+use crate::index_access::host::system::{bm25a_check_interrupts_try, bm25a_rel_name};
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
+use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
 use crate::index_access::scan_init::bm25a_csc_ranked_vis;
 use crate::index_access::{guarded_call, requests};
@@ -753,7 +754,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: *mut CScanHead) ->
                     if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
                         let mut set = ptr::null_mut();
                         let mut an = false;
-                        let lim = bm25a_limit(7, SIFT_SEMI_MAX_SET) as c_int;
+                        let lim = limit(7, SIFT_SEMI_MAX_SET) as c_int;
                         let kk = if isn { 0 } else { sift_attr_array_set(d, lim, &mut set, &mut an) };
                         if isn || (t.op == SIFT_AT_IN && kk == 0) || (t.op == SIFT_AT_NOT_IN && an) {
                             if !set.is_null() {

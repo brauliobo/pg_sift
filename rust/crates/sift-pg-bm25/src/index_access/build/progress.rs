@@ -5,27 +5,28 @@ use crate::bm25::{
 #[cfg(feature = "testing")]
 use crate::consts::PROGRESS_DOCS;
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
-use crate::host::rs_register_drop;
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info, bm25a_rel_name};
+use crate::host::{rs_register_drop, unwrap_or_raise};
 use crate::index_access::requests::Request;
+use crate::index_access::safe_requests::{hold_build, index_info, notice, unique_error};
+use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit,
-    FreeExecutorState, LockTuple, OidOutputFunctionCall, RelationGetNumberOfBlocksInFork, UnlockTuple,
-    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, table_close,
+    FreeExecutorState, LockTuple, OidOutputFunctionCall, UnlockTuple, XactLockTableWait, deconstruct_array,
+    get_typlenbyvalalign, pg_class_aclcheck, table_close,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot};
 use sift_host::SiftError;
+use sift_maint::format_ux::{write_bytes, write_count, write_duration};
 use sift_pg_base::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL, SIFT_FORMAT_MAJOR,
     SIFT_FORMAT_MINOR,
 };
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::sys::pg_layout;
-use sift_pg_core::sys::root::format_ux::{
-    sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_ux_should_emit_build,
-};
+use sift_pg_core::sys::root::format_ux::sift_ux_should_emit_build;
 use sift_pg_sys::pg::{
     GetUserId, SpeculativeInsertionWait, check_enable_rls, getTypeOutputInfo, pg_mbcliplen,
     pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
@@ -93,7 +94,7 @@ pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(
             pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, i64::from(phase));
             #[cfg(feature = "testing")]
             {
-                requests::BuildProgress { phase: i64::from(phase) }.invoke_checked();
+                unwrap_or_raise(hold_build(phase));
             }
         })
     }
@@ -132,7 +133,7 @@ pub(crate) unsafe fn build_progress_merge_rs(done: u64, total: u64, is_worker: b
         pgstat_progress_update_multi_param(3, ps.as_ptr(), vs.as_ptr());
         #[cfg(feature = "testing")]
         if (done == PROGRESS_DOCS && done < total) || done == total {
-            requests::BuildProgress { phase: if done == total { 102 } else { 101 } }.invoke_checked();
+            unwrap_or_raise(hold_build(if done == total { 102 } else { 101 }));
         }
     })
 }
@@ -168,42 +169,27 @@ pub(crate) unsafe fn build_progress_write_rs(
         pgstat_progress_update_multi_param(5, ps.as_ptr(), vs.as_ptr());
         #[cfg(feature = "testing")]
         if !is_init && step_docs == PROGRESS_DOCS {
-            requests::BuildProgress { phase: 103 }.invoke_checked();
+            unwrap_or_raise(hold_build(103));
         }
     })
 }
-pub(crate) unsafe fn build_progress_end_rs(index: *mut HostRel, docs: f64, nsegs: c_int, elapsed_us: i64) {
-    let _ = unsafe {
-        guarded_call(|| {
-            sift_progress_build_end();
-            if sift_ux_should_emit_build(elapsed_us, docs as u64, false, false) {
-                let mut cb = [0; 32];
-                let mut tb = [0; 32];
-                let mut sb = [0; 32];
-                let cnt = sift_fmt_count(cb.as_mut_ptr(), cb.len(), docs as u64);
-                let dur = sift_fmt_duration(tb.as_mut_ptr(), tb.len(), elapsed_us);
-                let sz = sift_fmt_bytes(
-                    sb.as_mut_ptr(),
-                    sb.len(),
-                    u64::from(RelationGetNumberOfBlocksInFork(index, 0)) * 8192,
-                );
-                let rn = bm25a_rel_name(index);
-                let msg = std::ffi::CString::new(format!(
-                    "sift index \"{}\": built {} docs in {} ({}, {} segments, Format {}.{})",
-                    sift_pg_base::cstr::cstr_lossy(rn),
-                    sift_pg_base::cstr::cstr_lossy(cnt),
-                    sift_pg_base::cstr::cstr_lossy(dur),
-                    sift_pg_base::cstr::cstr_lossy(sz),
-                    nsegs,
-                    SIFT_FORMAT_MAJOR,
-                    SIFT_FORMAT_MINOR,
-                ))
-                .unwrap_or_default();
-                let mut a = requests::BuildNotice { message: (msg.as_ptr().cast_mut()).cast() };
-                let _ = a.call(ptr::null_mut());
-            }
-        })
-    };
+pub(crate) fn build_progress_end_rs(index: &HostRel, docs: u64, segments: usize, micros: i64) -> Result<(), SiftError> {
+    let reported = guarded_call(|| {
+        sift_progress_build_end();
+        sift_ux_should_emit_build(micros, docs, false, false)
+    })?;
+    if !reported {
+        return Ok(());
+    }
+    let (mut docs_text, mut time, mut size) = (String::new(), String::new(), String::new());
+    write_count(&mut docs_text, docs);
+    write_duration(&mut time, micros);
+    write_bytes(&mut size, u64::from(index.blocks()?) * 8192);
+    let format = format!("Format {SIFT_FORMAT_MAJOR}.{SIFT_FORMAT_MINOR}");
+    notice(&format!(
+        "sift index \"{}\": built {docs_text} docs in {time} ({size}, {segments} segments, {format})",
+        index.name()
+    ))
 }
 unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
     // SAFETY: build_home_init_rs registers this callback for the initialized file set.
@@ -211,7 +197,7 @@ unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
 }
 pub(crate) unsafe fn build_home_init_rs(
     cxt: *mut sift_abi::HostMemCtx,
-    shared: *mut c_void,
+    shared: Option<&BuildShare>,
     worker: c_int,
     resident_budget: usize,
 ) -> Result<*mut c_void, SiftError> {
@@ -220,9 +206,9 @@ pub(crate) unsafe fn build_home_init_rs(
             r.budget = resident_budget as u64;
             r.worker = i64::from(worker);
             r.context = cxt.cast();
-            r.fileset = shared.cast();
+            r.fileset = shared.map_or(ptr::null_mut(), BuildShare::as_ptr).cast();
         });
-        if shared.is_null() {
+        if shared.is_none() {
             let fs = a.shared;
             FileSetInit(fs.cast());
             rs_register_drop(cxt, fs.cast(), drop_fileset);
@@ -243,14 +229,9 @@ pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut sift_abi::HostParallelLeade
         })
     }
 }
-pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        sift_progress_checkpoint();
-        requests::AddCounts::run_infallible(|r| {
-            r.shared = shared.cast();
-            r.count_worker = true;
-        });
-    })
+pub(crate) fn build_worker_signal_scanned_rs(shared: &BuildShare) -> Result<(), SiftError> {
+    guarded_call(sift_progress_checkpoint)?;
+    shared.finish_scan()
 }
 /* ---- Unique & Funcs Rust implementations ---- */
 pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut HostSlot, estate: *mut sift_abi::PgExecutorState) {
@@ -296,30 +277,26 @@ pub(crate) unsafe fn unique_wait_rs(
     }
 }
 pub(crate) unsafe fn unique_raise_dup_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     values: *const u64,
     isnull: *const bool,
     is_build: bool,
 ) -> Result<(), SiftError> {
-    let mut hinfo = Bm25aIndexInfo::default();
-    let mut iinfo = Bm25aIndexInfo::default();
-    unsafe {
-        bm25a_index_info(heap, &mut hinfo);
-        bm25a_index_info(index, &mut iinfo);
-    }
-    let mut detail_opt: Option<std::ffi::CString> = None;
+    let table = heap.oid();
+    let columns = index_info(index)?.nkeyatts;
+    let mut key = None;
     guarded_call(|| unsafe {
-        let show = check_enable_rls(hinfo.relid, 0, true) != pg_layout().rls_enabled
-            && pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) == 0;
+        let show = check_enable_rls(table, 0, true) != pg_layout().rls_enabled
+            && pg_class_aclcheck(table, GetUserId(), ACL_SELECT) == 0;
         if !show {
             return;
         }
         let mut cols = String::new();
         let mut vals = String::new();
-        for k in 0..iinfo.nkeyatts {
+        for k in 0..columns {
             let a = requests::ColumnInfo::run_infallible(|r| {
-                r.index = index.cast();
+                r.index = index.as_ptr().cast();
                 r.column = i64::from(k);
             });
             let name = sift_pg_base::cstr::cstr_lossy(a.name.cast());
@@ -345,17 +322,8 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             d.truncate(clip.min(d.len()));
             d.push_str("...");
         }
-        detail_opt = std::ffi::CString::new(d).ok();
+        key = Some(d);
     })?;
-    unsafe {
-        requests::UniqueError {
-            building: is_build,
-            heap: heap.cast(),
-            index: index.cast(),
-            detail: detail_opt.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
-        }
-        .invoke()
-    }?;
-    Ok(())
+    Err(unique_error(heap, index, key.as_deref(), is_build))
 }
 pub(crate) use crate::index_access::index_support::*;

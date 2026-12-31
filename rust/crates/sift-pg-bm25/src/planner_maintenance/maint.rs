@@ -189,7 +189,7 @@ pub(crate) fn worker_step(oid: u32, start: i64, job: Job) -> Result<i32, SiftErr
         in_context(c"sift maintenance step", true, |cx| {
             let budget = Budget::new(c"maint_worker_step", cx)?;
             let Some(index) = text_index::try_open(oid, LockMode::ROW_EXCLUSIVE)? else { return Ok(SIFT_STEP_IDLE) };
-            let step = TextIndex::of(&index).map_or(Ok(SIFT_STEP_IDLE), |text| locked_step(text, start, job))?;
+            let step = TextIndex::of(&index)?.map_or(Ok(SIFT_STEP_IDLE), |text| locked_step(text, start, job))?;
             budget.check()?;
             Ok(step)
         })
@@ -200,7 +200,7 @@ pub(crate) fn worker_step(oid: u32, start: i64, job: Job) -> Result<i32, SiftErr
 fn seal_due(oid: u32) -> Result<(), SiftError> {
     in_transaction(|| {
         let Some(index) = text_index::try_open(oid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
-        if let Some(text) = TextIndex::of(&index) {
+        if let Some(text) = TextIndex::of(&index)? {
             // SAFETY: the index is open.
             let allowed = guard(|| unsafe { sift_maint_worker_options(text.as_ptr()) })?;
             if allowed && open_buffer_due(text, false)? {

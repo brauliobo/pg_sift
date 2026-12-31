@@ -20,7 +20,8 @@ use crate::dispatch::io::{pg_blob_max, pg_dict_max};
 #[cfg(feature = "testing")]
 use crate::dispatch::stats::update_merge_work;
 use crate::index_access::row_texts::{RowTexts, writers_busy};
-use crate::index_access::{check_interrupts, in_context, pg_ereport};
+use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
+use crate::index_access::{check_interrupts, in_context};
 use crate::merge::{MergeQueue, MergeRules, segment_mostly_dead};
 use crate::text_index::TextIndex;
 #[cfg(feature = "testing")]
@@ -34,6 +35,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, HostWriteTarget};
 use sift_bm25::wbuf_pack::{SmallestSeg, merge_hard_cap, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::{RelFields, guard};
 use std::ffi::CString;
 pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
@@ -86,16 +88,11 @@ pub(crate) fn report_exhaustion(index: &TextIndex) -> Result<(), SiftError> {
     if irreducible == 0 {
         return Ok(());
     }
-    Err(pg_ereport(
-        3,
-        &format!(
+    Err(PgError::new(PROGRAM_LIMIT_EXCEEDED, format!(
             "sift index \"{}\" directory exhausted: {irreducible} of {} segments are irreducible under the merge size cap ({cap} bytes)",
             index.name(),
             dir.segs.len()
-        ),
-        Some("No pair of remaining segments fits within the merge size cap, so directory entries cannot be freed."),
-        Some("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index."),
-    ))
+        )).detail("No pair of remaining segments fits within the merge size cap, so directory entries cannot be freed.").hint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.").into())
 }
 /// The directory that a merge is chosen from, and the segments that were chosen.
 struct Selection {
@@ -203,12 +200,12 @@ impl Merger<'_> {
             admitted.min(options.input_limit.max(0) as usize)
         };
         if count < due.min(2) && count == options.input_limit.max(0) as usize {
-            return Err(pg_ereport(
-                3,
+            return Err(PgError::new(
+                PROGRAM_LIMIT_EXCEEDED,
                 "insufficient capacity for the minimum BM25 merge inputs",
-                None,
-                Some("Increase maintenance_work_mem or reduce max_parallel_maintenance_workers."),
-            ));
+            )
+            .hint("Increase maintenance_work_mem or reduce max_parallel_maintenance_workers.")
+            .into());
         }
         if vacuum && count > 1 {
             count = vacuum_round(due as i32, count as i32).max(0) as usize;

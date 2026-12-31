@@ -11,11 +11,8 @@ use crate::consts::{MAX_MERGE_FANIN, MAX_RANGES, RANGES_PER_PARTICIPANT};
 use crate::dispatch::io::seg_maint_budget;
 use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{pg_mem_sample, unwrap_or_raise};
-use crate::index_access::build::ranges::{
-    ranges_close_impl, ranges_publish_impl, ranges_stitch_impl, ranges_worker_impl,
-};
-use crate::index_access::host::build::BuildStorage;
-use crate::index_access::ranges_exec::build_storage;
+use crate::index_access::build::ranges::{ranges_stitch_impl, ranges_worker_impl};
+use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{in_context, pg_call, with_current};
 use crate::runs::CSiftTermCut;
 use crate::runs::entry::sift_runs_write;
@@ -168,15 +165,15 @@ fn term_cuts(live: &Live<'_>, bytes: u64, ranges: usize) -> Result<Vec<CSiftTerm
 }
 
 /// Workers that merge ranges of terms for this backend, which writes the segment.
-struct ParallelMerge {
+struct ParallelMerge<'a> {
     leader: *mut HostParallelLeader,
-    shared: *mut c_void,
+    shared: &'a BuildShare,
     generation: u64,
     cuts: c_int,
     workers: c_int,
 }
 
-impl ParallelMerge {
+impl<'a> ParallelMerge<'a> {
     /// `None` when no worker could be started.
     fn launch(
         index: &TextIndex,
@@ -212,6 +209,7 @@ impl ParallelMerge {
                 return None;
             }
             let generation = sift_store_new_gen(index);
+            let shared = unwrap_or_raise(BuildShare::joined(shared));
             Some(Self { leader, shared, generation, cuts: cuts.len() as c_int, workers })
         })
         .map_err(Into::into)
@@ -231,26 +229,27 @@ impl ParallelMerge {
         let (shared, count) = (self.shared, segs.len() as c_int);
         // SAFETY: the segments can be read, and the workers wait for the score before they start.
         let docs = pg_try(|| unsafe {
-            let BuildStorage { ref_p, budget, .. } = build_storage(shared);
-            let publish = |score| {
-                *ref_p.cast::<CSiftScoreRef>() = score;
-                ranges_publish_impl(shared, self.cuts, self.workers, false);
+            let publish = |score: &CSiftScoreRef| {
+                unwrap_or_raise(shared.plan(0, count as usize, 0, score));
+                unwrap_or_raise(shared.publish_ranges(self.cuts, self.workers, false));
             };
             let fields = sift_seg_index_nfields(segs[0]) > 0;
             if !fields {
-                publish(CSiftScoreRef { avgdl, ..*score });
+                publish(&CSiftScoreRef { avgdl, ..*score });
             }
             let (list, target) = (segs.as_mut_ptr(), writer.as_ptr());
-            let docs = sift_segs_write_docs(list, count, budget, target, self.generation, score, cx.as_ptr());
+            let docs =
+                sift_segs_write_docs(list, count, shared.storage().budget, target, self.generation, score, cx.as_ptr());
             if fields {
-                publish(sift_segw_score_ref(&*docs));
+                publish(&sift_segw_score_ref(&*docs));
             }
             docs
         })?;
         live.release();
         let mut merged = SiftSegEntry::default();
-        pg_try(|| {
-            unwrap_or_raise(ranges_stitch_impl(shared, index.as_ptr(), docs.cast(), &mut merged));
+        // SAFETY: the writer of the documents lives in `cx`, and nothing else uses it.
+        pg_try(|| unsafe {
+            unwrap_or_raise(ranges_stitch_impl(shared, index, &mut *docs, &mut merged));
             pg_mem_sample();
         })?;
         Ok(merged)
@@ -262,7 +261,7 @@ impl ParallelMerge {
             if failed {
                 sift_par_stop(self.leader);
             }
-            ranges_close_impl(self.shared);
+            unwrap_or_raise(self.shared.close());
             if !failed {
                 sift_par_wait(self.leader);
             }
@@ -338,14 +337,14 @@ pub(super) fn merge_ranges(
     merge_alone(index, writer, inputs, score)
 }
 
-fn merge_as_worker(shared: *mut c_void, index: *mut HostRel, seg: *mut DsmSegment) -> Result<(), SiftError> {
+fn merge_as_worker(shared: &BuildShare, index: &HostRel, seg: &DsmSegment) -> Result<(), SiftError> {
     #[cfg(not(feature = "testing"))]
-    return ranges_worker_impl(shared, ptr::null_mut(), index, seg.cast());
+    return ranges_worker_impl(shared, None, index, seg);
     #[cfg(feature = "testing")]
     with_current(|outer| {
         in_context(c"sift merge worker", false, |cx| {
             host::watch_memory(cx)?;
-            outer.switch(|| ranges_worker_impl(shared, ptr::null_mut(), index, seg.cast()))
+            outer.switch(|| ranges_worker_impl(shared, None, index, seg))
         })
     })
 }
@@ -359,7 +358,8 @@ pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, 
         let mut worker = [0usize; 16];
         let worker = worker.as_mut_ptr().cast::<c_void>();
         let begun = host::worker_begin(worker, toc, seg.cast())?;
-        merge_as_worker(begun.shared, begun.index, seg)?;
+        // SAFETY: PostgreSQL gives the worker its segment, which holds the state that the leader set up.
+        unsafe { merge_as_worker(BuildShare::joined(begun.shared)?, &*begun.index, &*seg) }?;
         // SAFETY: the worker has begun above.
         guard(|| unsafe { sift_par_worker_end(worker.cast()) })?;
         Ok(())

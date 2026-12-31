@@ -1,11 +1,13 @@
 use crate::bm25::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::entry::build_plan::SiftBuildParLayoutC;
 use crate::entry::misc_api::sift_estimate_cached;
-use crate::index_access::host::system::{
-    Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
-};
+use crate::host::unwrap_or_raise;
+use crate::index_access::host::system::bm25a_check_interrupts_try;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
+use crate::index_access::safe_requests::{index_info, indexes_of, partition_size};
+use crate::index_access::shared_build::BuildShare;
+use crate::index_access::sqlstate::INTERNAL_ERROR;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
@@ -17,8 +19,10 @@ use crate::planner_maintenance::pg_syms::{
 use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::DsmSegment;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
 use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) unsafe fn type_outfn_setup_rs(
@@ -72,8 +76,7 @@ pub(crate) unsafe fn match_selectivity_rs(
                     continue;
                 }
                 let idx = index_open(oid, ACCESS_SHARE_LOCK);
-                let mut info = Bm25aIndexInfo::default();
-                bm25a_index_info(idx, &mut info);
+                let info = unwrap_or_raise(index_info(&*idx));
                 if info.relkind != RELKIND_HAS_STORAGE_I {
                     index_close(idx, ACCESS_SHARE_LOCK);
                     continue;
@@ -111,14 +114,17 @@ pub(crate) unsafe fn build_info_srf_rs(fcinfo: *mut sift_abi::HostCallInfo) -> R
         }
     })
 }
-pub(super) enum QueueEndpoint {
+pub(super) enum QueueEndpoint<'a> {
     Receiver { context: *mut c_void, worker: c_int },
-    Sender { segment: *mut c_void },
+    Sender { segment: &'a DsmSegment },
 }
-pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) -> *mut sift_abi::handles::ShmMqHandle {
+pub(super) unsafe fn attach_queue(
+    shared: &BuildShare,
+    endpoint: QueueEndpoint<'_>,
+) -> *mut sift_abi::handles::ShmMqHandle {
     unsafe {
         let args = requests::AttachQueue::run_checked(|r| {
-            r.shared = shared.cast();
+            r.shared = shared.as_ptr().cast();
             match endpoint {
                 QueueEndpoint::Receiver { context, worker } => {
                     r.action = 0;
@@ -127,7 +133,7 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
                 }
                 QueueEndpoint::Sender { segment } => {
                     r.action = 1;
-                    r.leader = segment.cast();
+                    r.leader = ptr::from_ref(segment).cast_mut().cast();
                 }
             }
         });
@@ -147,13 +153,12 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
         shm_mq_attach(mq, segment, handle)
     }
 }
-fn queue_error(message: &CStr) {
-    let mut err = SiftErrBuf::default();
-    unsafe { check_st(bm25a_ereport_try(0, message.as_ptr(), ptr::null(), ptr::null(), &mut err), &err) };
+fn queue_error(message: &str) {
+    unwrap_or_raise(Err::<(), PgError>(PgError::new(INTERNAL_ERROR, message)));
 }
 pub(super) unsafe fn send_range(queue: *mut sift_abi::handles::ShmMqHandle, bytes: &[u8]) {
     if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
-        queue_error(c"posting range receiver detached");
+        queue_error("posting range receiver detached");
     }
 }
 pub(super) unsafe fn receive_range(queue: *mut sift_abi::handles::ShmMqHandle) -> (*const u8, usize) {
@@ -162,7 +167,7 @@ pub(super) unsafe fn receive_range(queue: *mut sift_abi::handles::ShmMqHandle) -
     unsafe {
         check_st(bm25a_check_interrupts_try(&mut err), &err);
         if shm_mq_receive(queue, &mut len, &mut data, false) != 0 {
-            queue_error(c"posting range sender detached");
+            queue_error("posting range sender detached");
         }
     }
     (data.cast(), len)
@@ -231,8 +236,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
     unsafe {
         guarded_call(|| {
             let idx = crate::bm25::sift_wt_index(wt);
-            let mut info = Bm25aIndexInfo::default();
-            bm25a_index_info(idx, &mut info);
+            let info = unwrap_or_raise(index_info(&*idx));
             let nc = (info.natts - info.nkeyatts).clamp(0, 8);
             *ncols_out = nc;
             if nc > 0 {
@@ -303,22 +307,14 @@ pub(crate) unsafe fn keyed_indexes_rs(
             }
             let (relid, tbl_oid) = (a.relid as c_int, a.oid as u32);
             let h = relation_open(tbl_oid, ACCESS_SHARE_LOCK);
-            let mut idx_oids = [0u32; 128];
-            let il = requests::ListIndexes::run_checked(|r| {
-                r.capacity = idx_oids.len() as i64;
-                r.relation = h.cast();
-                r.indexes = idx_oids.as_mut_ptr().cast();
-            });
-            let nidx = (il.count.max(0) as usize).min(idx_oids.len());
             let mut n = 0usize;
             let cap_u = cap.max(0) as usize;
-            for &oid in &idx_oids[..nidx] {
+            for oid in unwrap_or_raise(indexes_of(&*h)) {
                 let idx = try_index_open(oid, ACCESS_SHARE_LOCK);
                 if idx.is_null() {
                     continue;
                 }
-                let mut info = Bm25aIndexInfo::default();
-                bm25a_index_info(idx, &mut info);
+                let info = unwrap_or_raise(index_info(&*idx));
                 if info.is_sift_am && info.is_valid && !info.has_pred {
                     let mut ks = [0i32; 32];
                     let ki = requests::IndexKeys::run_checked(|r| {
@@ -438,7 +434,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
         guarded_call(|| {
             let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
             let ldr = sift_par_enter(concurrent);
-            let part_sz = requests::PartitionSize::default().invoke_checked().size as usize;
+            let part_sz = unwrap_or_raise(partition_size());
             let lref = &*lay;
             if !sift_par_setup(
                 ldr,

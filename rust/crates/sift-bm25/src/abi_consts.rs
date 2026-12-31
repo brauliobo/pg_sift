@@ -52,4 +52,3 @@ pub const SIFT_WBUF_FORMAT_FIELDS: u16 = 8;
 pub const SIFT_WBUF_FORMAT_POS: u16 = 10;
 pub const SIFT_WBUF_SUMMARY_MAGIC: u32 = 0x5357_4253;
 pub const SIFT_WBUF_SUMMARY_OFF: usize = 104;
-pub const WAIT_RANGE_FIN: c_int = 3;

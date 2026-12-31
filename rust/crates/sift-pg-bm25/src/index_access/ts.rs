@@ -1,18 +1,19 @@
 use crate::SiftAnalyzerConfig;
 use crate::analyze::builtin_stemmer;
-use crate::consts::ERR_INVALID_PARAM;
 use crate::guard::opt_slice;
 use crate::index_access::host::system::{
-    Bm25aLexRes, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try, bm25a_ts_regconfig_oid_try,
-    bm25a_ts_register_hooks,
+    Bm25aLexRes, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_register_hooks,
 };
-use crate::index_access::requests::{ConfigMap, Lexize, Request};
-use crate::index_access::{pg_call, pg_ereport};
+use crate::index_access::pg_call;
+use crate::index_access::requests::{Lexize, Request};
+use crate::index_access::safe_requests::{text_config, token_dictionaries, token_types};
+use crate::index_access::sqlstate::INVALID_PARAMETER_VALUE;
 use crate::lru_cache::lock_unpoison;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 #[derive(Copy, Clone)]
@@ -106,15 +107,8 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
         if !name.contains('.') && !name.starts_with('"') { format!("pg_catalog.{name}") } else { name.to_owned() };
     let q_c = std::ffi::CString::new(qualified)
         .map_err(|_| SiftError::invalid(format!("unknown sift stemmer \"{name}\"")))?;
-    let Some(oid) = bm25a_ts_regconfig_oid_try(&q_c)? else {
-        return Err(pg_ereport(
-            ERR_INVALID_PARAM,
-            &format!("unknown sift stemmer \"{name}\""),
-            None,
-            Some(
-                "Valid stemmers are \"en\", \"none\" and the names of text search configurations (with their schema unless they are in pg_catalog).",
-            ),
-        ));
+    let Some(oid) = text_config(&q_c)? else {
+        return Err(PgError::new(INVALID_PARAMETER_VALUE, format!("unknown sift stemmer \"{name}\"")).hint("Valid stemmers are \"en\", \"none\" and the names of text search configurations (with their schema unless they are in pg_catalog).").into());
     };
     let mut c = lock_unpoison(&TS_CACHE);
     c.cached_oid = oid;
@@ -147,8 +141,7 @@ fn classify_word(word: &[u8]) -> Option<TokenKind> {
 fn lexize_pg(cfg: u32, kind: TokenKind, input: &[u8]) -> Result<Option<Vec<u8>>, SiftError> {
     let token = kind as i64;
     let config = u64::from(cfg);
-    let lookup = ConfigMap { token, config, lookup_token: true, ..Default::default() };
-    let ndicts = unsafe { lookup.invoke() }?.count;
+    let ndicts = i64::from(token_dictionaries(cfg, kind as c_int)?);
     let mut cur = input.to_vec();
     let mut buf = [0u8; SIFT_MAX_TERM_BYTES * 2 + 64];
     for dictionary in 0..ndicts {
@@ -248,14 +241,13 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
                 return Ok(());
             }
             let oid = ts_config_oid(s)?;
-            let lenmap = bm25a_ts_config_lenmap_try(oid)?;
+            let lenmap = token_types(oid)?;
             if lenmap <= TokenKind::NumWord as c_int {
-                return Err(pg_ereport(
-                    ERR_INVALID_PARAM,
-                    &format!("text search configuration \"{s}\" maps no word tokens"),
-                    None,
-                    None,
-                ));
+                return Err(PgError::new(
+                    INVALID_PARAMETER_VALUE,
+                    format!("text search configuration \"{s}\" maps no word tokens"),
+                )
+                .into());
             }
             Ok(())
         });

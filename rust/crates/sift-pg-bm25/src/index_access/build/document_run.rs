@@ -1,14 +1,16 @@
 use crate::analyze_doc::unique_term;
-use crate::consts::{ERR_PROGRAM_LIMIT, SIFT_MAX_TF};
+use crate::consts::SIFT_MAX_TF;
 use crate::guard::copy_opt;
 use crate::index_access::build::text::BuildText;
 use crate::index_access::build::{BuildCtx, PageDoc, source::analyze_source};
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::document::IndexedRow;
-use crate::index_access::host::system::{bm25a_blcksz, bm25a_limit, bm25a_mem_sample};
+use crate::index_access::host::system::{bm25a_blcksz, bm25a_mem_sample};
+use crate::index_access::safe_requests::limit;
+use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
 use crate::index_access::stored::Stored;
 use crate::index_access::temp_file::TempFile;
-use crate::index_access::{check_interrupts, pack_tid, pg_ereport};
+use crate::index_access::{check_interrupts, pack_tid};
 use crate::runs::entry::{run_new_home, runs_run_note_term};
 use crate::runs::{
     CRunIO, CSiftRun, io_put_attrs_rs, io_put_rs, io_varint_rs, sift_rs_r3_io_init_write, sift_rs_r3_run_finish,
@@ -23,6 +25,7 @@ use sift_bm25::doc_sort::{
 use sift_bm25::varint::term_hash;
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::{McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 
@@ -222,16 +225,16 @@ impl Term {
 impl Limits {
     fn current() -> Self {
         Self {
-            term_count: bm25a_limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) as u32,
-            length: bm25a_limit(LIMIT_DOC_LENGTH, SIFT_MAX_DL) as u32,
-            terms: bm25a_limit(LIMIT_DOC_TERMS, SIFT_MAX_DOC_TERMS),
+            term_count: limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) as u32,
+            length: limit(LIMIT_DOC_LENGTH, SIFT_MAX_DL) as u32,
+            terms: limit(LIMIT_DOC_TERMS, SIFT_MAX_DOC_TERMS),
         }
     }
 
     #[cold]
     fn too_many_terms(&self) -> SiftError {
         let message = format!("sift: document has more than {} distinct terms", self.terms);
-        pg_ereport(ERR_PROGRAM_LIMIT, &message, None, Some("Index smaller documents."))
+        PgError::new(PROGRAM_LIMIT_EXCEEDED, message).hint("Index smaller documents.").into()
     }
 }
 

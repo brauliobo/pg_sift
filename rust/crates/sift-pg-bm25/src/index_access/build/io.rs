@@ -2,10 +2,10 @@ use crate::dispatch::io::{pg_spool_delete, spool_export, spool_open, spool_share
 use crate::guard::opt_slice;
 use crate::host::{pg_alloc_res, pg_spool_close, spool_read, spool_write, unwrap_or_raise};
 use crate::index_access::guarded_call;
-use crate::index_access::host::build::{Bm25aRunMeta, BuildStorage};
-use crate::index_access::ranges_exec::{build_storage, rng_field};
+use crate::index_access::host::build::Bm25aRunMeta;
 use crate::index_access::requests;
 use crate::index_access::requests::Request;
+use crate::index_access::shared_build::{BuildShare, BuildStorage, TestStep};
 use crate::runs::entry::sift_run_file;
 use crate::runs::{CRunHome, CSiftRun, CSiftSpoolRef};
 use core::ffi::{c_char, c_int, c_void};
@@ -126,7 +126,7 @@ pub(crate) unsafe fn build_forget_file_rs(index: *mut HostRel) {
     }
 }
 pub(crate) unsafe fn build_par_hand_over_rs(
-    shared: *mut c_void,
+    shared: &BuildShare,
     part: *mut CBuildPart,
     worker: c_int,
     runs: *mut *mut c_void,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let BuildStorage { fs, arena, .. } = build_storage(shared);
+            let BuildStorage { fs, arena, .. } = shared.storage();
             let mf = unwrap_or_raise(spool_shared_named(arena, fs, sift_run_file(worker, -1)));
             let runs = runs.cast::<*mut CSiftRun>();
             for &run in opt_slice(runs, nruns.max(0) as usize) {
@@ -172,10 +172,10 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
     unsafe {
         guarded_call(|| {
             let a = requests::AdoptRuns { leader: ldr.cast(), ..Default::default() }.invoke_checked();
-            let sh = a.home;
+            let sh = unwrap_or_raise(BuildShare::joined(a.home));
             let parts = a.runs.cast::<CBuildPart>();
             let nw = a.workers as c_int;
-            let BuildStorage { fs, arena, .. } = build_storage(sh);
+            let BuildStorage { fs, arena, .. } = sh.storage();
             for (worker, &pt) in opt_slice(parts, nw.max(0) as usize).iter().enumerate() {
                 let w = worker as c_int;
                 let mf = unwrap_or_raise(spool_open(arena, fs, sift_run_file(w, -1), pt.runs));
@@ -214,13 +214,13 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                 pg_spool_close(mf);
                 unwrap_or_raise(pg_spool_delete(arena.cast(), fs.cast(), sift_run_file(w, -1), pt.runs));
             }
-            let _ = rng_field(sh, 9, |c| c.index = 4);
+            unwrap_or_raise(sh.test_step(TestStep::MemoryPeak));
         })
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
-    shared: *mut c_void,
+    shared: &BuildShare,
     cxt: *mut sift_abi::HostMemCtx,
     worker: c_int,
     part: c_int,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
     unsafe {
         guarded_call(|| {
             if (*spool_slot).is_null() {
-                let BuildStorage { fs, arena, .. } = build_storage(shared);
+                let BuildStorage { fs, arena, .. } = shared.storage();
                 let mut name = [0u8; 40];
                 let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
                 let res = spool_shared_named(arena, fs, fmt_ufile(&mut name, worker, part));
@@ -245,45 +245,28 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
     }
 }
 pub(crate) unsafe fn build_unique_spool_export_rs(
-    shared: *mut c_void,
+    shared: &BuildShare,
     worker: c_int,
     part: c_int,
     spool: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let mut r = unwrap_or_raise(spool_export(spool.cast()));
-            let _ = rng_field(shared, 6, |a| {
-                a.index = i64::from(worker);
-                a.field = i64::from(part);
-                a.data = (&raw mut r).cast();
-                a.flag = true;
-            });
-        })
-    }
+    // SAFETY: the caller's.
+    shared.set_unique_keys(worker, part, unsafe { spool_export(spool.cast()) }?)
 }
 /// Passes the keys that `source` wrote for a partition to `add` and deletes them.
 ///
 /// # Safety
 /// `shared` must be the live state of a parallel build, whose workers have written their keys.
 pub(crate) unsafe fn read_unique_part(
-    shared: *mut c_void,
+    shared: &BuildShare,
     source: c_int,
     part: c_int,
     mut add: impl FnMut(u64, u32, u16) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     // SAFETY: the caller's, and every row was written from a `KeyRow`.
     unsafe {
-        let BuildStorage { fs, arena, .. } = build_storage(shared);
-        let mut href = CSiftSpoolRef::default();
-        guard(|| {
-            rng_field(shared, 6, |a| {
-                a.index = i64::from(source);
-                a.field = i64::from(part);
-                a.data = (&raw mut href).cast();
-                a.flag = false;
-            })
-        })?;
+        let BuildStorage { fs, arena, .. } = shared.storage();
+        let href = shared.unique_keys(source, part)?;
         let mut name = [0u8; 40];
         let name = fmt_ufile(&mut name, source, part);
         let spool = spool_open(arena, fs, name, href)?;

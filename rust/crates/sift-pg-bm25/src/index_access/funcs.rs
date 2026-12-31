@@ -9,13 +9,15 @@ use crate::index_access::build::progress::{
 };
 use crate::index_access::host::system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit, bm25a_matchsel_extract_try, bm25a_mcxt_reset,
-    bm25a_pfree, bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
-    bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try,
-    bm25a_support_inspect_try, bm25a_support_sel_try, bm25a_support_set_sel, bm25a_text_slice,
+    bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_matchsel_extract_try, bm25a_mcxt_reset, bm25a_pfree,
+    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try, bm25a_query_weigh_try,
+    bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try, bm25a_support_inspect_try,
+    bm25a_support_sel_try, bm25a_support_set_sel, bm25a_text_slice,
 };
 use crate::index_access::index_support::call_quiet_check_rs;
-use crate::index_access::{check_stack_depth, pg_call, pg_ereport, status_from_err, with_mcxt};
+use crate::index_access::safe_requests::limit;
+use crate::index_access::sqlstate::{FEATURE_NOT_SUPPORTED, INVALID_PARAMETER_VALUE, NULL_VALUE_NOT_ALLOWED};
+use crate::index_access::{check_stack_depth, pg_call, status_from_err, with_mcxt};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -24,11 +26,9 @@ use sift_abi::handles::Varlena;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::{
-    ERR_FEATURE_NOT_SUPPORTED, ERR_INVALID_PARAM, SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM,
-};
+use sift_pg_base::abi::consts::{SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM};
+use sift_pg_base::pg::PgError;
 use sift_pg_base::sys::pg::Query;
-const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;
 pub(crate) const DEFAULT_MATCH_SEL: f64 = 0.05;
@@ -189,25 +189,21 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, S
             return Ok(None);
         }
         if args.isnull[1] {
-            return Err(pg_ereport(ERR_NULL_NOT_ALLOWED, "the fields to weigh are required", None, None));
+            return Err(PgError::new(NULL_VALUE_NOT_ALLOWED, "the fields to weigh are required").into());
         }
         let (_ft, fp, flen) = detoast_bytes(args.vals[1])?;
         let spec = core::str::from_utf8(opt_slice(fp, flen)).map_err(|_| {
-            pg_ereport(
-                ERR_INVALID_PARAM,
-                "invalid UTF-8 in field weights",
-                None,
-                Some("Write the fields with their weights: \"title^3, body\"."),
-            )
+            PgError::new(INVALID_PARAMETER_VALUE, "invalid UTF-8 in field weights")
+                .hint("Write the fields with their weights: \"title^3, body\".")
         })?;
-        let max_b = bm25a_limit(LIMIT_BOOST, SIFT_MAX_BOOST as u64) as f64;
+        let max_b = limit(LIMIT_BOOST, SIFT_MAX_BOOST as u64) as f64;
         let (names, weights, joined) = parse_field_weights(spec, max_b).map_err(|e| {
             let hint = if matches!(e.kind(), sift_host::SiftErrorKind::Range { .. }) {
                 format!("A weight is a number above 0 and up to {max_b:}: \"title^3, body\".")
             } else {
                 "Write the fields with their weights: \"title^3, body\".".to_owned()
             };
-            pg_ereport(ERR_INVALID_PARAM, &e.to_string(), None, Some(&hint))
+            PgError::new(INVALID_PARAMETER_VALUE, e.to_string()).hint(&hint)
         })?;
         validate_fields(joined.as_bytes())?;
         let name_cs: Vec<std::ffi::CString> =
@@ -223,12 +219,9 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, S
             if cfg.nfields == 0 {
                 let rname_p = bm25a_rel_oid_name_try(idx_oid)?;
                 let rname = if rname_p.is_null() { "" } else { CStr::from_ptr(rname_p).to_str().unwrap_or("") };
-                return Err(pg_ereport(
-                    ERR_INVALID_PARAM,
-                    &format!("index \"{rname}\" has no fields"),
-                    None,
-                    Some("Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body)."),
-                ));
+                return Err(PgError::new(INVALID_PARAMETER_VALUE, format!("index \"{rname}\" has no fields"))
+                    .hint("Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).")
+                    .into());
             }
             bm25a_query_parse_analyze_try(dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
         }
@@ -501,12 +494,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
             let mut args = Bm25aFuncArgs::default();
             bm25a_fcinfo_inspect(fcinfo, &mut args);
             if args.arg0_type == 0 {
-                return Err(pg_ereport(
-                    ERR_FEATURE_NOT_SUPPORTED,
-                    "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
-                    None,
-                    Some("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index."),
-                ));
+                return Err(PgError::new(FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
             }
             *eq_out = bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
             Ok(())
@@ -544,14 +532,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
             return Ok(());
         }
         let name = if is_max { "max_score" } else { "score" };
-        Err(pg_ereport(
-            ERR_FEATURE_NOT_SUPPORTED,
-            &format!("sift.{name}() must be computed by a sift scan of the same relation"),
-            Some(
-                "The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.",
-            ),
-            Some("Call it on the ctid of a table in the FROM clause of the query level that scans the table."),
-        ))
+        Err(PgError::new(FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
     })
 }
 pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {

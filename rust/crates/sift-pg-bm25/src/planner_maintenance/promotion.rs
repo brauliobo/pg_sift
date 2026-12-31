@@ -12,8 +12,8 @@ use crate::consts::{SIFT_SEG_POSITIONS, SIFT_WBUF_FORMAT_POS};
 use crate::dispatch::live::index_analyzer_config;
 use crate::guard::opt_slice;
 use crate::host::unwrap_or_raise;
-use crate::index_access::host::system::bm25a_testing_knob;
 use crate::index_access::row_texts::{KNOB_NO_HEAP_POSITIONS, RowTexts};
+use crate::index_access::safe_requests::test_setting;
 use crate::index_access::sorted_docs::{SortedDocs, sort_docs};
 use crate::index_access::{check_interrupts, in_context};
 use crate::inv_api::{
@@ -250,7 +250,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
         // SAFETY: reads a setting of this backend.
         let temp_files = unsafe { pg::temp_file_limit };
         let stored = sealed.format >= SIFT_WBUF_FORMAT_POS as u8
-            && bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) == 0
+            && test_setting(KNOB_NO_HEAP_POSITIONS) == 0
             && (temp_files < 0 || bytes.saturating_mul(2) <= memory / 2);
         let open_texts = |windowed| RowTexts::open(index, true, windowed, cx);
         let (mut docs, mut texts, stored) = if stored {

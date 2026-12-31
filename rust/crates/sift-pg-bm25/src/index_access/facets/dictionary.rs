@@ -9,9 +9,8 @@ use crate::dict::DictIter;
 use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::host::{pg_pfree, unwrap_or_raise};
 use crate::index_access::child_context;
-use crate::index_access::host::system::{
-    bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_phase_visit, bm25a_rel_nblocks_try,
-};
+use crate::index_access::host::system::{bm25a_mcxt_mem_allocated, bm25a_rel_nblocks_try};
+use crate::index_access::safe_requests::{count_visit, limit};
 use crate::index_access::visible_rows::VisibleRows;
 use crate::index_access::{check_interrupts, pack_tid};
 use crate::liveness::seg_page_live_rs;
@@ -208,7 +207,7 @@ impl<'a> PostingCounter<'a> {
     /// Reads the matches from the superblock `first` on until the memory is full, and tells how many they are.
     fn collect(&mut self, plan: &SearchPlan<'_>, first: u32) -> Result<i64, SiftError> {
         let cx = child_context(self.cx, c"sift facet collect")?;
-        let superblocks = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
+        let superblocks = limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
         let (mut rows, work_mem) = (FacetChunkState::default(), self.work_mem);
         let found = plan.run(self.request.relations, first, cx.mcxt(), &mut |block, page| {
             if !rows.add_page(block, *page, superblocks, work_mem) {
@@ -246,7 +245,7 @@ impl<'a> PostingCounter<'a> {
     }
 
     fn count_rows(&mut self, values: &IndexState<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
-        bm25a_phase_visit(VISIT_COUNT_FORWARD);
+        count_visit(VISIT_COUNT_FORWARD);
         let (relations, mut analyzer) = (self.request.relations, values.analyzer()?);
         // SAFETY: the relations stay open, and the function that asks has an active snapshot.
         let mut visible = unsafe { VisibleRows::open(relations.table(), Some(relations.values()), None, cx) }?;
@@ -265,7 +264,7 @@ impl<'a> PostingCounter<'a> {
     }
 
     fn count_terms(&mut self, values: &IndexState<'_>, segments: &mut Segments<'_>) -> Result<(), SiftError> {
-        bm25a_phase_visit(VISIT_COUNT_DICT);
+        count_visit(VISIT_COUNT_DICT);
         stats::add(Stat::DictionaryChunks, 1);
         let Self { rows, sums, buffered, .. } = self;
         if segments.open.len() < values.segments().len() {
@@ -279,7 +278,7 @@ impl<'a> PostingCounter<'a> {
             })?;
         }
         sums.start(false, 0)?;
-        bm25a_phase_visit(VISIT_OPEN_STREAMS);
+        count_visit(VISIT_OPEN_STREAMS);
         let count = segments.open.len();
         merge_facet_dicts(
             segments,
@@ -326,7 +325,7 @@ impl<'a> PostingCounter<'a> {
 
 /// Counts the values of the rows that match in the keyword index.
 pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
-    bm25a_phase_visit(VISIT_FACET_RESULTS);
+    count_visit(VISIT_FACET_RESULTS);
     let relations = request.relations;
     let searched = IndexState::of_searched(relations, cx)?;
     let plan = searched.plan(request.query)?;

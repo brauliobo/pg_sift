@@ -16,9 +16,11 @@ pub(crate) mod requests;
 pub use crate::index_access::host::system as host_a;
 pub(crate) mod ranges_exec;
 pub(crate) mod row_texts;
+pub(crate) mod safe_requests;
 pub(crate) mod scan_exec;
 pub(crate) mod scan_init;
 pub(crate) mod scan_recheck;
+pub(crate) mod shared_build;
 pub(crate) mod sorted_docs;
 pub(crate) mod sqlstate;
 pub(crate) mod stored;
@@ -30,7 +32,6 @@ pub(crate) mod unique;
 pub(crate) mod visible_rows;
 use crate::pg::externs::sift_pg_raise_status;
 use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
-use core::ffi::{c_char, c_int};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
@@ -144,19 +145,6 @@ pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> T) -> T {
     let res = f();
     unsafe { crate::bm25::sift_errctx_pop(ctx.as_mut_ptr()) };
     res
-}
-pub(crate) fn pg_ereport(code: c_int, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
-    let m = std::ffi::CString::new(msg).unwrap_or_else(|_| c"sift error".to_owned());
-    let d = detail.and_then(|s| std::ffi::CString::new(s).ok());
-    let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
-    let dp: *const c_char = d.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
-    let hp: *const c_char = h.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
-    match unsafe {
-        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_ereport_try(code, m.as_ptr(), dp, hp))
-    } {
-        Err(e) => e,
-        Ok(()) => SiftError::invariant(msg.to_owned()),
-    }
 }
 #[inline]
 pub(crate) fn status_from_err(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> sift_abi::SiftStatus {

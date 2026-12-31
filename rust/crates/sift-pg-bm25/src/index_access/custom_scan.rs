@@ -1,12 +1,12 @@
-pub(crate) use crate::consts::{SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
+use crate::consts::{SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
 use crate::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
 use crate::index_access::host::build::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aScanStats, bm25a_cscan_attr_append, bm25a_cscan_begin_leaf_try,
     bm25a_cscan_count_slot_try, bm25a_cscan_count_tuples, bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try,
     bm25a_cscan_fill_slot_try, bm25a_cscan_rescan_leaf,
 };
-use crate::index_access::host::system::bm25a_limit;
 use crate::index_access::keyed_scan::{KeyedState, keyed_close, keyed_next, keyed_search};
+pub(crate) use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_exec::{
     cscan_count_rs, cscan_dsm_op_rs, cscan_epq_eval_doc_rs, cscan_iter_next_rs, cscan_rank_next_rs,
     cscan_rank_reopen_rs, cscan_start_op_rs, cscan_vis_filter_page_rs,
@@ -207,7 +207,7 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
             return Ok(());
         }
         ss.semi_done = true;
-        let max_set = bm25a_limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) as c_int;
+        let max_set = limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) as c_int;
         for i in 0..ss.info.nsemi {
             let (mut col, mut set, mut nset) = (0, ptr::null_mut(), 0);
             (cscan_semi_scan_rs(ss.pg_handles, i, max_set, &mut col, &mut set, &mut nset))?;
@@ -222,7 +222,7 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
 fn start_scan(ss: &mut CScanState) -> Result<(), SiftError> {
     ss.started = true;
     ss.nsearches += 1;
-    let hint_max = bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
+    let hint_max = limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
     let (late, kheld) = cscan_start_plan(
         ss.info.mode,
         ss.info.nkeys,
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
         if k == 0 && !info.explain_only && lim_n > 0 {
             let n = (lim_n as usize).min(2);
             let opts: Vec<Option<i64>> = (0..n).map(|i| (!lim_nulls[i]).then_some(lim_vals[i])).collect();
-            let hint_max = bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
+            let hint_max = limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
             k = cscan_limit_hint(&opts, hint_max);
         }
         let ncols = (info.ncols.max(0) as usize).min(256);

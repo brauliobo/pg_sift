@@ -1,17 +1,18 @@
-use crate::consts::ERR_INSUFFICIENT_RESOURCES;
 use crate::guard::{opt_cstr_bytes, opt_slice_mut};
 use crate::index_access::build::BuildCtx;
 use crate::index_access::build::runs::{build_key_room, build_scan_left};
 use crate::index_access::document::{IndexedRow, IndexedValue, KeyText};
 use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_mem_sample, bm25a_rel_name};
+use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::stored::Stored;
 use crate::index_access::temp_file::TempFile;
-use crate::index_access::{check_interrupts, child_context, pg_ereport};
+use crate::index_access::{check_interrupts, child_context};
 use core::ptr;
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_bm25::build_plan::{ValueHost, decode_tsvector};
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::sys::pg;
 
@@ -184,12 +185,9 @@ impl JsonbWalkHost for ValueText<'_, '_> {
 fn output_too_large(bs: &BuildCtx<'_>) -> SiftError {
     // SAFETY: the index is open during its build.
     let name = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
-    pg_ereport(
-        ERR_INSUFFICIENT_RESOURCES,
-        &format!("a converted key of index \"{name}\" exceeds its build memory budget"),
-        None,
-        Some("Increase maintenance_work_mem."),
-    )
+    PgError::new(INSUFFICIENT_RESOURCES, format!("a converted key of index \"{name}\" exceeds its build memory budget"))
+        .hint("Increase maintenance_work_mem.")
+        .into()
 }
 
 impl BuildCtx<'_> {

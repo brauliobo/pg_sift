@@ -170,14 +170,14 @@ pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
 pub(super) fn seal_buffer(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     let index = test_index(call, true)?;
-    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
+    let text = TextIndex::of(&index)?.ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
     let sealed = wbuf_seal(text, true)?;
     Ok(Some(u64::from(sealed != 0)))
 }
 
 pub(super) fn buffer_reads(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     let index = test_index(call, false)?;
-    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
+    let text = TextIndex::of(&index)?.ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
     let dir = IndexDirectory::read(text)?;
     let (mut decoded, mut docs, mut format) = (0, 0, 0);
     for entry in dir.segs.iter().filter(|entry| entry.kind == SIFT_SEG_WBUF_OPEN) {

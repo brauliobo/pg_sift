@@ -23,6 +23,7 @@ use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_bm25::build_plan::{count_explicit_fields, derive_key_field_names};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 use sift_pg_base::abi::consts::{
     SQ_AND, SQ_FUZZY, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_REGEX, SQ_TERM, SQ_WILDCARD,
@@ -43,11 +44,10 @@ unsafe fn pg_eval_estimate_with_errctx(
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
-    let mut info = crate::index_access::host::system::Bm25aIndexInfo::default();
-    unsafe { crate::index_access::host::system::bm25a_index_info(index, &mut info) };
+    let relid = unsafe { (*index).oid() };
     let mut ctx = [0u64; 25];
     unsafe {
-        crate::bm25::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
+        crate::bm25::sift_errctx_push(ctx.as_mut_ptr().cast(), relid);
         crate::eval_api::sift_eval_estimate_src(index, srcs, nqueries, est);
         crate::bm25::sift_errctx_pop(ctx.as_mut_ptr().cast());
     }

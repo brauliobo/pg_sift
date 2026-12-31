@@ -5,6 +5,7 @@ use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
 use crate::index_access::pg_call;
 use crate::index_access::requests::Request;
+use crate::index_access::safe_requests::{stored_columns, visit_phase};
 use crate::seg_abi::{CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -75,17 +76,12 @@ pub(crate) fn attr_array_set_impl(
     *out_set = raw.cast::<i64>();
     Ok(u as c_int)
 }
-pub(crate) fn build_attr_layout(index: *mut HostRel, types_out: &mut [u32; SIFT_ATTR_MAXCOLS]) -> u16 {
-    let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
-    let (mut _nkey, mut ncols) = (0, 0);
-    unsafe { bm25a_attr_index_inc_types(index, types_out.as_mut_ptr(), attnos.as_mut_ptr(), &mut _nkey, &mut ncols) };
-    let mut layout = ncols as u16;
-    for c in 0..(ncols.max(0) as usize).min(SIFT_ATTR_MAXCOLS) {
-        if is_intlike(types_out[c]) {
-            layout |= 1u16 << (8 + c);
-        }
-    }
-    layout
+/// The layout of the columns stored beside the keys: their number, and a bit for each that holds numbers.
+pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR_MAXCOLS]) -> Result<u16, SiftError> {
+    let columns = stored_columns(index)?;
+    *types_out = columns.types;
+    let numbers = (0..columns.count).filter(|&column| is_intlike(columns.types[column]));
+    Ok(numbers.fold(columns.count as u16, |layout, column| layout | 1 << (8 + column)))
 }
 struct HeapAttrState {
     heap: *mut HostRel,
@@ -145,7 +141,7 @@ fn attr_src_impl(
     if ncols <= 0 {
         return Ok(ptr::null_mut());
     }
-    { bm25a_test_phase_gate_try(PHASE_BM25_ATTR_SOURCE) }?;
+    visit_phase(PHASE_BM25_ATTR_SOURCE)?;
     let mut intlike = [false; SIFT_ATTR_MAXCOLS];
     for c in 0..(ncols as usize).min(SIFT_ATTR_MAXCOLS) {
         intlike[c] = is_intlike(types[c]);

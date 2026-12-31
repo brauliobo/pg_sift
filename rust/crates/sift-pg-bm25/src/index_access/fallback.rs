@@ -6,7 +6,8 @@ use crate::index_access::host::build::{
     bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf, bm25a_fb_plan_leaf_try,
     bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
 };
-use crate::index_access::host::system::{bm25a_is_utf8, bm25a_limit};
+use crate::index_access::host::system::bm25a_is_utf8;
+use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs};
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
@@ -50,7 +51,7 @@ impl FbScanState {
         Ok((ok, p))
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
             let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
             if !doc_ptr.is_null() {
@@ -60,7 +61,7 @@ impl FbScanState {
         Ok(())
     }
     fn row_score(&self) -> Result<f32, SiftError> {
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
             let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
@@ -75,7 +76,7 @@ impl FbScanState {
         self.empty = false;
         self.clauses.clear();
         let utf8 = bm25a_is_utf8();
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
             let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
             unsafe { fb_bind_clause_rs(self.pg_handles, i as c_int, &mut root, &mut k1, &mut b, &mut ok) }?;

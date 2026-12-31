@@ -3,8 +3,8 @@ use super::host;
 use crate::bm25::{
     require_inspect_access, sift_check_inspect, sift_col_is_index, sift_inspect_expect, sift_inspect_require_ready,
 };
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info};
-use crate::index_access::pg_ereport;
+use crate::index_access::safe_requests::index_info;
+use crate::index_access::sqlstate::WRONG_OBJECT_TYPE;
 #[cfg(feature = "testing")]
 use crate::text_index;
 use crate::text_index::TextIndex;
@@ -12,18 +12,17 @@ use core::ptr;
 use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, RELKIND_INDEX, SIFT_MAINT_LOCK_BLKNO};
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::externs::sift_tbl_is_table;
 use sift_pg_base::pg::{LockMode, OpenRel, RelFields, guard};
 use sift_pg_sys::pg;
-
-const WRONG_OBJECT: i32 = 6;
 
 /// Opens the index that a function of SQL reports on. `instead` is the function for columnar indexes.
 pub(super) fn open_inspected(oid: u32, instead: Option<&str>) -> Result<OpenRel, SiftError> {
     // SAFETY: the functions take no pointers.
     guard(|| unsafe { require_inspect_access(super::pg_syms::bm25a_rel_must_exist(oid)) })?;
     let index = OpenRel::index(oid, LockMode::ACCESS_SHARE)?;
-    if TextIndex::of(&index).is_some() {
+    if TextIndex::of(&index)?.is_some() {
         // SAFETY: the index is open.
         guard(|| unsafe {
             sift_inspect_require_ready(index.as_ptr());
@@ -39,7 +38,11 @@ pub(super) fn open_inspected(oid: u32, instead: Option<&str>) -> Result<OpenRel,
 }
 
 pub(super) fn wrong_object(rel: &HostRel, what: &str, hint: Option<&str>) -> SiftError {
-    pg_ereport(WRONG_OBJECT, &format!("\"{}\" {what}", rel.name()), None, hint)
+    let error = PgError::new(WRONG_OBJECT_TYPE, format!("\"{}\" {what}", rel.name()));
+    match hint {
+        Some(hint) => error.hint(hint).into(),
+        None => error.into(),
+    }
 }
 
 /// Runs `report` on the text index that the first argument names.
@@ -49,7 +52,7 @@ pub(super) fn with_index<T>(
     report: impl FnOnce(&TextIndex, &IndexDirectory) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     let index = open_inspected(host::arg(call, 0) as u32, instead)?;
-    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
+    let text = TextIndex::of(&index)?.ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
     report(text, &IndexDirectory::read(text)?)
 }
 
@@ -58,10 +61,9 @@ pub(super) fn open_maintained(oid: u32) -> Result<Option<(OpenRel, bool)>, SiftE
     // SAFETY: the function takes names that may be null.
     guard(|| unsafe { sift_inspect_expect(oid, ptr::null(), ptr::null()) })?;
     let Some(rel) = OpenRel::existing(oid, LockMode::ACCESS_SHARE)? else { return Ok(None) };
-    let mut info = Bm25aIndexInfo::default();
+    let info = index_info(&rel)?;
     // SAFETY: the relation is open.
     let known = guard(|| unsafe {
-        bm25a_index_info(rel.as_ptr(), &mut info);
         if info.relkind == RELKIND_INDEX as u8 {
             info.is_sift_am || sift_col_is_index(rel.as_ptr())
         } else {
@@ -98,7 +100,7 @@ pub(crate) fn maintenance_busy(index: &HostRel) -> Result<bool, SiftError> {
 pub(super) fn test_index(call: &HostCallInfo, exclusive: bool) -> Result<OpenRel, SiftError> {
     let lock = if exclusive { LockMode::ROW_EXCLUSIVE } else { LockMode::ACCESS_SHARE };
     let index = text_index::open_named(host::arg(call, 0) as u32, lock)?;
-    if TextIndex::of(&index).is_none() {
+    if TextIndex::of(&index)?.is_none() {
         return Err(wrong_object(&index, "is not a sift index", None));
     }
     Ok(index)

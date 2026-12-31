@@ -10,7 +10,8 @@ use crate::consts::LIMIT_FACET_CHUNK_SBS;
 use crate::guard::opt_slice;
 use crate::index_access::block_sb;
 use crate::index_access::child_context;
-use crate::index_access::host::system::{bm25a_format_version, bm25a_limit, bm25a_phase_visit};
+use crate::index_access::host::system::bm25a_format_version;
+use crate::index_access::safe_requests::{count_visit, limit};
 use crate::index_access::visible_rows::VisibleRows;
 use core::ffi::c_int;
 use core::marker::PhantomData;
@@ -169,7 +170,7 @@ struct ColumnCounter<'a> {
 
 impl ColumnCounter<'_> {
     fn hand_on(&mut self, more_follow: bool) -> Result<(), SiftError> {
-        bm25a_phase_visit(VISIT_FLUSH_COUNTS);
+        count_visit(VISIT_FLUSH_COUNTS);
         self.sums.start(more_follow, 0)?;
         self.counts.drain().try_for_each(|(value, count)| self.sums.add(&value, count))
     }
@@ -218,7 +219,7 @@ struct MatchChunk<'a> {
 
 /// Collects the matches from the superblock `first` on until the memory is full.
 fn collect<'a>(request: &Request<'_>, first: u32, memory: usize, cx: McxtRef<'a>) -> Result<MatchChunk<'a>, SiftError> {
-    let most = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
+    let most = limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
     let searched = IndexState::of_searched(request.relations, cx)?;
     let plan = searched.plan(request.query)?;
     let mut chunk = MatchChunk { matches: Matches::new(cx)?, superblocks: 0, last: None, end: None };

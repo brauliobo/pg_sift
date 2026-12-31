@@ -567,14 +567,6 @@ typedef struct F2AsColType
 /* === bm25_pg_a.h === */
 typedef struct
 {
-	int64 code;
-	void *message;
-	void *detail;
-	void *hint;
-} Bm25PgReportError;
-extern SiftStatus bm25_pg_report_error(Bm25PgReportError *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 kind;
 	uint64 value;
 } Bm25PgLimit;

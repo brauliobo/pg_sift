@@ -1,7 +1,8 @@
 use crate::bm25::sift_quarantine_require;
 use crate::consts::SIFT_ANALYZER_KEYWORD;
 use crate::guard::opt_cstr_bytes;
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info};
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::safe_requests::index_info;
 use crate::index_access::sqlstate::{
     FEATURE_NOT_SUPPORTED, INVALID_PARAMETER_VALUE, OBJECT_NOT_IN_PREREQUISITE_STATE, WRONG_OBJECT_TYPE,
 };
@@ -24,13 +25,10 @@ struct FacetIndex {
 
 impl FacetIndex {
     fn open(id: u32) -> Result<Self, PgError> {
-        let mut info = Bm25aIndexInfo::default();
-        // SAFETY: the relation is open when its properties are read.
-        let relation = guard(|| unsafe {
-            let relation = pg::index_open(bm25a_rel_must_exist(id), pg::AccessShareLock);
-            bm25a_index_info(relation.cast(), &raw mut info);
-            relation
-        })?;
+        // SAFETY: the function gives an error for an index that does not exist.
+        let relation = guard(|| unsafe { pg::index_open(bm25a_rel_must_exist(id), pg::AccessShareLock) })?;
+        // SAFETY: the relation is open until this value closes it.
+        let info = index_info(unsafe { &*relation.cast::<HostRel>() })?;
         let index = Self { relation, info };
         if !index.info.is_sift_am || index.info.relkind != b'i' {
             return Err(PgError::new(WRONG_OBJECT_TYPE, format!("\"{}\" is not a sift index", index.name())));

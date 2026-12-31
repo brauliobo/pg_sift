@@ -144,7 +144,7 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
 }
 fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
     let Some(open) = OpenRel::existing(s.relid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
-    if let Some(index) = TextIndex::of(&open) {
+    if let Some(index) = TextIndex::of(&open)? {
         // SAFETY: the index is open.
         let now = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
         if now == s.locator {

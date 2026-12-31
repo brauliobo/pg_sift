@@ -1,0 +1,188 @@
+//! Calls of C whose requests hold only numbers and borrows. A request is made and run in one function of this
+//! module, so C sees no pointer of a caller and keeps none after the call.
+use crate::SiftSegEntry;
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::seg_abi::SIFT_ATTR_MAXCOLS;
+use core::ffi::{CStr, c_char, c_int};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use std::ffi::CString;
+
+/// A field with the layout that C reads, which is valid for the whole call in each of its values.
+///
+/// # Safety
+/// The type must be a number or a borrow.
+pub(super) unsafe trait Field {}
+macro_rules! fields { ($($ty:ty),+) => { $(
+    // SAFETY: a number, or a borrow that is a pointer for C.
+    unsafe impl Field for $ty {}
+)+ } }
+pub(super) use fields;
+fields!(bool, i64, u64, &HostRel, &c_char, Option<&c_char>, Option<&SiftSegEntry>, &mut Bm25aIndexInfo);
+fields!(&mut [u32; SIFT_ATTR_MAXCOLS], &mut [i16; SIFT_ATTR_MAXCOLS]);
+fields!(&mut [u32; MAX_LISTED_INDEXES]);
+
+macro_rules! safe_request {
+    ($name:ident $(<$life:lifetime>)?, $call:ident, $($field:ident : $ty:ty),+) => {
+        #[repr(C)]
+        struct $name $(<$life>)? { $($field: $ty),+ }
+        unsafe extern "C" {
+            fn $call $(<$life>)?(request: &mut $name $(<$life>)?, err: *mut SiftErrBuf) -> SiftStatus;
+        }
+        impl $(<$life>)? $name $(<$life>)? {
+            fn run(mut self) -> Result<Self, SiftError> {
+                const fn is_field<T: Field>() {}
+                const { $(is_field::<$ty>();)+ }
+                // SAFETY: every field is valid for the call, and C returns its errors as the status.
+                crate::guard::call_host(|err| unsafe { $call(&mut self, err) })?;
+                Ok(self)
+            }
+        }
+    };
+}
+
+pub(super) use safe_request;
+
+const MAX_LISTED_INDEXES: usize = 128;
+
+safe_request!(Limit, bm25_pg_limit, kind: i64, value: u64);
+/// The limit `kind` that a test has set, else `default`.
+pub(crate) fn limit(kind: c_int, default: u64) -> u64 {
+    Limit { kind: kind.into(), value: default }.run().map_or(default, |request| request.value)
+}
+
+safe_request!(TestSetting, bm25_pg_test_setting, setting: i64);
+/// The value of a test setting. It is 0 in a build without tests.
+pub(crate) fn test_setting(setting: c_int) -> i64 {
+    if cfg!(not(feature = "testing")) {
+        return 0;
+    }
+    TestSetting { setting: setting.into() }.run().map_or(0, |request| request.setting)
+}
+
+safe_request!(CountVisit, bm25_pg_resource_id, resource: i64);
+/// Counts a step of a loop, for the tests of its cost.
+#[inline]
+pub(crate) fn count_visit(resource: c_int) {
+    if cfg!(feature = "testing") {
+        let counted = CountVisit { resource: resource.into() }.run();
+        debug_assert!(counted.is_ok(), "the count of a visit reports no errors");
+    }
+}
+
+safe_request!(VisitPhase, bm25_pg_visit_phase, phase: i64);
+pub(crate) fn visit_phase(phase: c_int) -> Result<(), SiftError> {
+    VisitPhase { phase: phase.into() }.run().map(drop)
+}
+
+#[cfg(feature = "testing")]
+safe_request!(BuildProgress, bm25_pg_build_progress, phase: i64);
+/// Waits while a test holds a build in `phase`.
+#[cfg(feature = "testing")]
+pub(crate) fn hold_build(phase: c_int) -> Result<(), SiftError> {
+    BuildProgress { phase: phase.into() }.run().map(drop)
+}
+
+safe_request!(IndexInfo<'a>, bm25_pg_index_info, relation: &'a HostRel, info: &'a mut Bm25aIndexInfo);
+/// The properties of an open index. A table has only its id and kind.
+pub(crate) fn index_info(relation: &HostRel) -> Result<Bm25aIndexInfo, SiftError> {
+    let mut info = Bm25aIndexInfo::default();
+    IndexInfo { relation, info: &mut info }.run()?;
+    Ok(info)
+}
+
+safe_request!(IncludedColumns<'a>, bm25_pg_included_columns, keys: i64, count: i64, index: &'a HostRel,
+    types: &'a mut [u32; SIFT_ATTR_MAXCOLS], attributes: &'a mut [i16; SIFT_ATTR_MAXCOLS]);
+/// The columns that an index stores beside its keys.
+pub(crate) struct StoredColumns {
+    pub count: usize,
+    pub types: [u32; SIFT_ATTR_MAXCOLS],
+}
+pub(crate) fn stored_columns(index: &HostRel) -> Result<StoredColumns, SiftError> {
+    let (mut types, mut attributes) = ([0; SIFT_ATTR_MAXCOLS], [0; SIFT_ATTR_MAXCOLS]);
+    let request = IncludedColumns { keys: 0, count: 0, index, types: &mut types, attributes: &mut attributes };
+    let count = request.run()?.count as usize;
+    Ok(StoredColumns { count, types })
+}
+
+safe_request!(CheckHeap<'a>, bm25_pg_check_heap, heap: &'a HostRel);
+/// Fails when the rows of `heap` cannot be indexed.
+pub(crate) fn check_heap(heap: &HostRel) -> Result<(), SiftError> {
+    CheckHeap { heap }.run().map(drop)
+}
+
+safe_request!(BuildNotice<'a>, bm25_pg_build_notice, message: &'a c_char);
+pub(crate) fn notice(message: &str) -> Result<(), SiftError> {
+    BuildNotice { message: first(&c_string(message)?) }.run().map(drop)
+}
+
+safe_request!(PublishDirectory<'a>, bm25_pg_publish_directory, count: i64, index: &'a HostRel,
+    segments: Option<&'a SiftSegEntry>);
+/// Publishes the segments of a new index.
+pub(crate) fn publish_directory(index: &HostRel, segments: &[SiftSegEntry]) -> Result<(), SiftError> {
+    PublishDirectory { count: segments.len() as i64, index, segments: segments.first() }.run().map(drop)
+}
+
+safe_request!(PartitionSize, bm25_pg_partition_size, size: u64);
+/// The bytes that one worker of a build shares.
+pub(crate) fn partition_size() -> Result<usize, SiftError> {
+    PartitionSize { size: 0 }.run().map(|request| request.size as usize)
+}
+
+safe_request!(LockConflicts, bm25_pg_lock_conflicts, wait: bool, conflict: bool, relation: u64);
+/// Tells if another transaction with an id has a lock on `table` that lets it write. With `wait`, waits for its end.
+pub(crate) fn other_writers(table: u32, wait: bool) -> Result<bool, SiftError> {
+    LockConflicts { wait, conflict: false, relation: table.into() }.run().map(|request| request.conflict)
+}
+
+safe_request!(RegConfig<'a>, bm25_pg_reg_config, valid: bool, name: &'a c_char, oid: u64);
+/// The text search configuration of `name`.
+pub(crate) fn text_config(name: &CStr) -> Result<Option<u32>, SiftError> {
+    let request = RegConfig { valid: false, name: first(name), oid: 0 }.run()?;
+    Ok(request.valid.then_some(request.oid as u32))
+}
+
+safe_request!(ConfigMap, bm25_pg_config_map, token: i64, count: i64, config: u64, lookup_token: bool);
+/// The number of token types of a text search configuration.
+pub(crate) fn token_types(config: u32) -> Result<c_int, SiftError> {
+    let request = ConfigMap { token: 0, count: 0, config: config.into(), lookup_token: false };
+    request.run().map(|request| request.token as c_int)
+}
+/// The number of dictionaries that a text search configuration has for `token`.
+pub(crate) fn token_dictionaries(config: u32, token: c_int) -> Result<c_int, SiftError> {
+    let request = ConfigMap { token: token.into(), count: 0, config: config.into(), lookup_token: true };
+    request.run().map(|request| request.count as c_int)
+}
+
+safe_request!(UniqueError<'a>, bm25_pg_unique_error, building: bool, heap: &'a HostRel, index: &'a HostRel,
+    detail: Option<&'a c_char>);
+/// The error of a key that is in a unique index already. `key` names its columns and values.
+pub(crate) fn unique_error(heap: &HostRel, index: &HostRel, key: Option<&str>, building: bool) -> SiftError {
+    let key = match key.map(c_string).transpose() {
+        Ok(key) => key,
+        Err(error) => return error,
+    };
+    match (UniqueError { building, heap, index, detail: key.as_deref().map(first) }).run() {
+        Err(error) => error,
+        Ok(_) => SiftError::invariant("a duplicate key raised no error"),
+    }
+}
+
+safe_request!(ListIndexes<'a>, bm25_pg_list_indexes, capacity: i64, count: i64, relation: &'a HostRel,
+    indexes: &'a mut [u32; MAX_LISTED_INDEXES]);
+/// The first indexes of a table.
+pub(crate) fn indexes_of(relation: &HostRel) -> Result<Vec<u32>, SiftError> {
+    let mut indexes = [0; MAX_LISTED_INDEXES];
+    let request = ListIndexes { capacity: MAX_LISTED_INDEXES as i64, count: 0, relation, indexes: &mut indexes };
+    let count = request.run()?.count as usize;
+    Ok(indexes[..count].to_vec())
+}
+
+/// The first byte of `text`, which C reads up to its end.
+fn first(text: &CStr) -> &c_char {
+    // SAFETY: the text has at least the byte that ends it, and lives as long as the borrow.
+    unsafe { &*text.as_ptr() }
+}
+fn c_string(text: &str) -> Result<CString, SiftError> {
+    CString::new(text).map_err(|_| SiftError::invariant("a message has a zero byte"))
+}

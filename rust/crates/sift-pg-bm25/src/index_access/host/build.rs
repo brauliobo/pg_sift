@@ -1,5 +1,4 @@
 use crate::SiftSegEntry;
-pub(crate) use crate::index_access::host::ranges::*;
 pub(crate) use crate::index_access::host::scan::*;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
@@ -27,20 +26,7 @@ pub(crate) struct Bm25aRunMeta {
     pub resident_bytes: usize,
     pub sum_fdl: [u64; SIFT_MAX_FIELDS],
 }
-#[repr(C)]
-#[derive(Debug, Default)]
-pub(crate) struct BuildStorage {
-    pub fs: *mut sift_pg_base::sys::pg::FileSet,
-    pub arena: *mut c_void,
-    pub ref_p: *mut c_void,
-    pub cut_ptr: *mut c_void,
-    pub seg_ptr: *mut c_void,
-    pub budget: usize,
-    pub npart: c_int,
-    pub f21: bool,
-}
 unsafe extern "C" {
-    pub(crate) fn bm25a_build_storage(shared: *const c_void, out: *mut BuildStorage);
     #[cfg(feature = "testing")]
     static sift_test_blob_max: c_int;
     #[cfg(feature = "testing")]
@@ -58,10 +44,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 /* ---- Build leaves (bm25a_leaf_build) ---- */
-pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { requests::CheckHeap { heap: heap.cast() }.invoke() }?;
-    Ok(())
-}
 pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut HostRel) -> f64 {
     // SAFETY: `heap` is a live `Relation`.
     unsafe { f64::from(sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(heap.cast()))) }
@@ -195,21 +177,6 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt) })
 }
-pub(crate) unsafe fn bm25a_build_publish_dir_try(
-    index: *mut HostRel,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        requests::PublishDirectory {
-            count: i64::from(nsegs),
-            index: index.cast(),
-            segments: crate::host::ffi_input(segs),
-        }
-        .invoke()
-    }?;
-    Ok(())
-}
 pub(crate) fn bm25a_build_result_alloc_try(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
     // SAFETY: `IndexBuildResult` is `{ double heap_tuples; double index_tuples; }`.
     guarded_call(|| unsafe {
@@ -262,24 +229,6 @@ pub(crate) unsafe fn bm25a_build_shrink_runs_try(
     guarded_call(|| unsafe { crate::runs::entry::sift_shrink_runs(runs.cast(), n, target, budget, home.cast()) })
 }
 pub(crate) use crate::bm25::sift_par_divisor as bm25a_build_par_divisor;
-pub(crate) unsafe fn bm25a_build_shared_info(
-    shared: *const c_void,
-    ldr: *const sift_abi::HostParallelLeader,
-    out: *mut Bm25aSharedInfo,
-) {
-    let a = requests::SharedInfo {
-        shared: crate::host::ffi_input(shared),
-        leader: crate::host::ffi_input(ldr),
-        info: out.cast(),
-    };
-    unsafe { a.invoke_infallible() };
-}
-pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: f64, indexed: f64) {
-    unsafe {
-        requests::AddCounts { tuples: reltuples, indexed, shared: shared.cast(), ..Default::default() }
-            .invoke_infallible();
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
     seg: *mut c_void,

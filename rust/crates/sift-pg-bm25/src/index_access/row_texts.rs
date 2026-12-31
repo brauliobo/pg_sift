@@ -2,9 +2,9 @@ use crate::analyze::RsAnalyzer;
 use crate::bm25::{FetchOrder, sift_tbl_read_rules};
 use crate::entry::misc_api::index_analyzer_config;
 use crate::index_access::document::Document;
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_budget_bytes, bm25a_index_info, bm25a_testing_knob};
+use crate::index_access::host::system::bm25a_budget_bytes;
 use crate::index_access::key_values::KeyValues;
-use crate::index_access::requests::{LockConflicts, Request};
+use crate::index_access::safe_requests::{index_info, other_writers, test_setting};
 use crate::index_access::sorted_docs::SortedDocs;
 use crate::index_access::visible_rows::item_pointer;
 use crate::index_access::{check_interrupts, unpack_tid};
@@ -86,24 +86,16 @@ pub(crate) struct RowTerms<'t> {
 
 /// The analyzer options of an index whose positions come from the table, else `None`.
 fn row_analyzer(index: &TextIndex) -> Result<Option<(SiftAnalyzerConfig, u32)>, SiftError> {
-    let mut info = Bm25aIndexInfo::default();
+    let info = index_info(index)?;
     // SAFETY: the index is open.
-    let config = unsafe {
-        bm25a_index_info(index.as_ptr(), &mut info);
-        index_analyzer_config(index.as_ptr())
-    }?;
-    let reads = bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) == 0 && info.positions && !config.keyword;
+    let config = unsafe { index_analyzer_config(index.as_ptr()) }?;
+    let reads = test_setting(KNOB_NO_HEAP_POSITIONS) == 0 && info.positions && !config.keyword;
     Ok(reads.then_some((config, info.heap_relid)))
 }
 
 fn has_transaction_id() -> bool {
     // SAFETY: a read of the state of this backend.
     unsafe { pg::GetTopTransactionIdIfAny() != 0 }
-}
-
-fn other_writers(table: u32, wait: bool) -> Result<bool, SiftError> {
-    // SAFETY: the request holds no pointers.
-    Ok(unsafe { LockConflicts { wait, relation: u64::from(table), ..Default::default() }.invoke() }?.conflict)
 }
 
 /// Tells if another transaction writes the table of `index` whose rows this one could not read yet.

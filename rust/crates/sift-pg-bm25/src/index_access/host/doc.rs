@@ -30,23 +30,6 @@ pub(crate) unsafe fn bm25a_doc_slot_values_try(
     }?;
     Ok(())
 }
-pub(crate) unsafe fn bm25a_attr_index_inc_types(
-    index: *mut HostRel,
-    types_out: *mut u32,
-    attnos_out: *mut i16,
-    nkey_out: &mut c_int,
-    ncols_out: &mut c_int,
-) {
-    let a = requests::IncludedColumns {
-        index: index.cast(),
-        types: types_out.cast(),
-        attributes: attnos_out.cast(),
-        ..Default::default()
-    };
-    let r = unsafe { a.invoke_infallible() };
-    *nkey_out = r.keys as c_int;
-    *ncols_out = r.count as c_int;
-}
 /* ---- Unique leaves ---- */
 pub(crate) type ProberOpenTuple =
     (*mut sift_abi::PgIndexInfo, *mut PgExecutorState, *mut HostSlot, *mut c_void, *mut c_void);

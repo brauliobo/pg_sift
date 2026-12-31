@@ -406,10 +406,11 @@ BM25_TRY(bm25_pg_worker_begin, (SiftParWorker *worker, shm_toc *toc, dsm_segment
 	SharedFileSetAttach(&((SiftBuildShared *) w->shared)->fileset, segment);
 	result->shared = w->shared;
 	result->index = w->index;
-} BM25_END void bm25a_build_storage(const void *shared, BuildStorage *out) {
-	SiftBuildShared *sh = (SiftBuildShared *) shared;
+} BM25_END
+BuildStorage bm25a_build_storage(void *shared) {
+	SiftBuildShared *sh = shared;
 	SiftBuildRanges *rg = &sh->ranges;
-	*out = (BuildStorage) {&sh->fileset.fs, sift_build_spool_arena(sh), &rg->ref,
+	return (BuildStorage) {&sh->fileset.fs, sift_build_spool_arena(sh), &rg->ref,
 						   rg->cut, rg->seg, sh->budget, sh->nparticipants, sh->f21};
 }
 BM25_LEAF(uint64, bm25_pg_shared_size, (void)) { return sizeof(SiftBuildShared); }

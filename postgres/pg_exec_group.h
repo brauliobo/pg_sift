@@ -234,7 +234,6 @@ typedef struct Bm25aSharedInfo
 	Size budget, scan_budget, resident_budget;
 	int unique_partitions;
 	bool f21;
-	int nworkers_launched;
 	double reltuples, indexed;
 	int peak_kb;
 } Bm25aSharedInfo;
@@ -245,7 +244,7 @@ typedef struct BuildStorage
 	int npart;
 	bool f21;
 } BuildStorage;
-extern void bm25a_build_storage(const void *shared, BuildStorage *out);
+extern BuildStorage bm25a_build_storage(void *shared);
 typedef struct Bm25aRangesInfo
 {
 	int seg_gen;

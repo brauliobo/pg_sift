@@ -131,18 +131,6 @@ static void rwait(SiftBuildShared *sh, int kind, int arg) {
 	ConditionVariableCancelSleep();
 }
 
-BM25_REQUEST_BEGIN(bm25_pg_report_error, Bm25PgReportError)
-		static const int cs[] = {ERRCODE_INTERNAL_ERROR,		  ERRCODE_FEATURE_NOT_SUPPORTED,
-								 ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-								 ERRCODE_NULL_VALUE_NOT_ALLOWED,  ERRCODE_INSUFFICIENT_RESOURCES,
-								 ERRCODE_WRONG_OBJECT_TYPE,		  ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE};
-		/* check-errors: allow (forwards Rust error code, detail and hint) */
-		ereport(
-			ERROR,
-			(errcode((a->code >= 0 && a->code < (int64) lengthof(cs)) ? cs[a->code] : ERRCODE_INTERNAL_ERROR),
-			 errmsg("%s", (const char *) a->message), a->detail ? errdetail("%s", (const char *) a->detail) : 0,
-			 a->hint ? errhint("%s", (const char *) a->hint) : 0));
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_limit, Bm25PgLimit)
 		a->value = a->kind == 1	  ? sift_limit_or(term_tf, a->value)
 				  : a->kind == 2  ? sift_limit_or(doc_length, a->value)
@@ -480,7 +468,6 @@ BM25_REQUEST_BEGIN(bm25_pg_shared_info, Bm25PgSharedInfo)
 							  sh->resident_budget,
 							  sh->unique_partitions,
 							  sh->f21,
-							  a->leader ? ((const SiftParLeader *) a->leader)->pcxt->nworkers_launched : 0,
 							  sh->reltuples,
 							  sh->indexed,
 							  sh->peak_kb};
@@ -583,6 +570,8 @@ BM25_REQUEST_BEGIN(bm25_pg_range_field, Bm25PgRangeField)
 		SiftBuildRanges *rg = sh ? &sh->ranges : NULL;
 
 		int sub = (int) a->action, idx = (int) a->index;
+		if (sub == 6 && (idx < 0 || idx >= sh->nparticipants || a->field < 0 || a->field >= sh->unique_partitions))
+			elog(ERROR, "no part %d of the unique keys of participant %d", (int) a->field, idx);
 		if (sub == 1 || sub == 2 || sub == 6) {
 			SiftSpoolRef *slot = sub == 1 ? &rg->starts : sub == 2 ? &rg->fst : pk_slot(sh, idx, (int) a->field);
 			if (a->flag)
@@ -624,7 +613,7 @@ BM25_REQUEST_BEGIN(bm25_pg_range_field, Bm25PgRangeField)
 			rg->nruns = (int) a->index;
 			rg->nsegs = (int) a->field;
 			rg->writer_mem = (Size) a->value;
-			rg->ref = *(const SiftScoreRef *) a->data;
+			rg->ref = *(const SiftScoreRef *) a->score;
 		} else if (sub == 7 && rg->external_fst) {
 			SpinLockAcquire(&sh->mutex);
 			a->flag = rg->range[idx].ent_read;

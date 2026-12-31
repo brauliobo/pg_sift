@@ -3,7 +3,7 @@ use crate::index_access::custom_scan::{CScanState, next_row};
 use crate::index_access::host::build::{
     bm25a_cscan_fill_slot_try, bm25a_cscan_keyed_row_bytes, bm25a_cscan_rank_next_k,
 };
-use crate::index_access::host::system::{bm25a_budget_check_try, bm25a_work_mem_kb};
+use crate::index_access::host::system::{bm25a_work_mem_kb, check_budget};
 use crate::index_access::scan_exec::cscan_keyed_op_rs;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
@@ -12,7 +12,6 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub(crate) type KeyedState = sift_bm25::index_access_keyed_scan_records::KeyedState<KeyedEntry>;
 #[derive(Copy, Clone)]
 pub(crate) struct KeyedEntry {
@@ -179,16 +178,8 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     keyed_close(ss)?;
     let row_bytes = bm25a_cscan_keyed_row_bytes(ss.info.nkeys);
     let need = (ss.keyed.kheld.max(0) as usize).saturating_mul(row_bytes);
-    let wm = bm25a_work_mem_kb();
-    unsafe {
-        host_result!(bm25a_budget_check_try(
-            need,
-            wm,
-            c"a search ordered by keys and score".as_ptr(),
-            c"work_mem".as_ptr(),
-            c"add a LIMIT, or order by fewer matches".as_ptr()
-        ))
-    }?;
+    let hint = "add a LIMIT, or order by fewer matches";
+    check_budget(need, bm25a_work_mem_kb(), "a search ordered by keys and score", "work_mem", hint)?;
     let (_tid, _sc, round_cx, _oi, _ob) = sift_pg_base::guard::host_out(
         (0u64, 0.0f32, ptr::null_mut(), 0, false),
         |(tid, sc, round_cx, oi, ob), eb| unsafe {

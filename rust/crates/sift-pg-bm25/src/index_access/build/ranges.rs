@@ -1,156 +1,119 @@
 use crate::SiftSegEntry;
-use crate::consts::{MAX_MERGE_FANIN, WAIT_RANGE_FIN};
+use crate::consts::MAX_MERGE_FANIN;
 #[cfg(feature = "testing")]
 use crate::index_access::build::io::{UniqueGate, hold_at_unique_gate};
 use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
-use crate::index_access::host::build::{
-    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info, bm25a_ranges_info,
-    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op, bm25a_ranges_wait_try,
-};
-use crate::index_access::host::system::{bm25a_phase_visit, bm25a_testing_knob};
+use crate::index_access::host::build::Bm25aRunMeta;
 use crate::index_access::ranges_exec::{
     build_run_meta_rs, ranges_prepare_write_rs, ranges_stitch_finish_rs, ranges_stitch_one_rs,
     ranges_stitch_plan_fits_rs, ranges_stream_worker_rs, ranges_write_fst_rs, ranges_write_one_rs,
 };
-use crate::seg_abi::SIFT_SEGFMT_FIELDLIVE;
+use crate::index_access::safe_requests::{count_visit, test_setting};
+use crate::index_access::shared_build::{BuildShare, Wait};
+use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE};
+use crate::writer::CSiftSegmentWriter;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::handles::DsmSegment;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{admit_range_writers, runs_score_ref_avgdl, stitch_leader_budget};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
-const WAIT_NEWS: c_int = 0;
-const WAIT_UNIQUE_READY: c_int = 1;
-const WAIT_UNIQUE_FINISHED: c_int = 2;
-const SPIN_TAKE_RANGE: c_int = 0;
-const SPIN_CLAIM_FST: c_int = 1;
-const SPIN_TAKE_UNIQUE_PART: c_int = 2;
-const SPIN_INC_UNIQUE_DONE: c_int = 3;
-const SPIN_CLOSE: c_int = 4;
-const SPIN_RANGE_FIN_POLL: c_int = 5;
-const SPIN_RANGE_TAKEN_POLL: c_int = 6;
-const SPIN_SET_UNIQUE_SOURCES: c_int = 7;
 const KNOB_SEGFMT: c_int = 3;
 const KNOB_FAIL_MERGE: c_int = 4;
 const KNOB_FAIL_WHO: c_int = 5;
 const VISIT_RANGES_WRITE: c_int = 3;
-fn check_unique_loop(
-    shared: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut sinfo = Bm25aSharedInfo::default();
-        bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
-        loop {
-            #[cfg(feature = "testing")]
-            hold_at_unique_gate(UniqueGate::Take)?;
-            let part = bm25a_ranges_spin_op(shared, SPIN_TAKE_UNIQUE_PART, 0);
-            if part >= sinfo.unique_partitions {
-                return Ok(());
-            }
-            build_unique_partition(shared, heap, index, part)?;
-            bm25a_ranges_spin_op(shared, SPIN_INC_UNIQUE_DONE, 0);
+fn check_unique_loop(shared: &BuildShare, heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+    let partitions = shared.info()?.unique_partitions;
+    loop {
+        #[cfg(feature = "testing")]
+        hold_at_unique_gate(UniqueGate::Take)?;
+        let part = shared.take_unique_part()?;
+        if part >= partitions {
+            return Ok(());
         }
+        build_unique_partition(shared, heap, index, part)?;
+        shared.finish_unique_part()?;
     }
 }
 pub(crate) fn ranges_check_unique(
-    shared: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    shared: &BuildShare,
+    heap: &HostRel,
+    index: &HostRel,
     sources: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        bm25a_ranges_spin_op(shared, SPIN_SET_UNIQUE_SOURCES, sources);
-        check_unique_loop(shared, heap, index)?;
-        bm25a_ranges_wait_try(shared, WAIT_UNIQUE_FINISHED, 0)
-    }
+    shared.set_unique_sources(sources)?;
+    check_unique_loop(shared, heap, index)?;
+    shared.wait(Wait::UniqueKeysChecked)
 }
+/// Does the part of a worker in a build of `index`, or in a merge, which has no `heap`.
 pub(crate) fn ranges_worker_impl(
-    shared: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    seg: *mut c_void,
+    shared: &BuildShare,
+    heap: Option<&HostRel>,
+    index: &HostRel,
+    seg: &DsmSegment,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut sinfo = Bm25aSharedInfo::default();
-        bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
-        if sinfo.unique_partitions > 0 {
-            bm25a_ranges_wait_try(shared, WAIT_UNIQUE_READY, 0)?;
-            check_unique_loop(shared, heap, index)?;
-        }
-        let mut seen = 0i32;
-        loop {
-            bm25a_ranges_wait_try(shared, WAIT_NEWS, seen)?;
-            let mut rinfo = Bm25aRangesInfo::default();
-            bm25a_ranges_info(shared, &mut rinfo);
-            if rinfo.seg_gen == seen {
-                return Ok(());
-            }
-            let writer = rinfo.worker_num < rinfo.writers;
-            if writer && rinfo.stream {
-                ranges_stream_worker_rs(shared, index, seg)?;
-            } else if writer {
-                loop {
-                    let i = bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen);
-                    if i < 0 {
-                        break;
-                    }
-                    ranges_write_one_rs(shared, index, rinfo.seg_gen, i, sinfo.budget)?;
-                }
-                if bm25a_ranges_spin_op(shared, SPIN_CLAIM_FST, rinfo.seg_gen) != 0 {
-                    ranges_write_fst_rs(shared, rinfo.seg_gen)?;
-                }
-            }
-            seen = rinfo.seg_gen;
-        }
+    let sinfo = shared.info()?;
+    if let Some(heap) = heap
+        && sinfo.unique_partitions > 0
+    {
+        shared.wait(Wait::UniqueKeysWritten)?;
+        check_unique_loop(shared, heap, index)?;
     }
-}
-pub(crate) fn ranges_close_impl(shared: *mut c_void) {
-    unsafe { bm25a_ranges_spin_op(shared, SPIN_CLOSE, 0) };
-}
-pub(crate) fn ranges_publish_impl(shared: *mut c_void, ncuts: c_int, writers: c_int, stream: bool) {
-    unsafe { bm25a_ranges_publish_leaf(shared, ncuts, writers, stream) };
+    let mut seen = 0;
+    loop {
+        shared.wait(Wait::NextGroup(seen))?;
+        let rinfo = shared.ranges()?;
+        if rinfo.seg_gen == seen {
+            return Ok(());
+        }
+        let writer = rinfo.worker_num < rinfo.writers;
+        if writer && rinfo.stream {
+            ranges_stream_worker_rs(shared, index, seg)?;
+        } else if writer {
+            while let Some(range) = shared.take_range(rinfo.seg_gen)? {
+                ranges_write_one_rs(shared, index, rinfo.seg_gen, range, sinfo.budget)?;
+            }
+            if shared.claim_dictionary(rinfo.seg_gen)? {
+                ranges_write_fst_rs(shared, rinfo.seg_gen)?;
+            }
+        }
+        seen = rinfo.seg_gen;
+    }
 }
 pub(crate) fn ranges_stitch_impl(
-    shared: *mut c_void,
-    index: *mut sift_abi::HostRel,
-    sw: *mut c_void,
-    entry: *mut SiftSegEntry,
+    shared: &BuildShare,
+    index: &HostRel,
+    writer: &mut CSiftSegmentWriter,
+    entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut sinfo, mut rinfo) = (Bm25aSharedInfo::default(), Bm25aRangesInfo::default());
-        bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
-        bm25a_ranges_info(shared, &mut rinfo);
-        let is_seg_merge = rinfo.nsegs > 0;
-        let plan_fits = if is_seg_merge { ranges_stitch_plan_fits_rs(shared) } else { true };
-        let force_full = bm25a_testing_knob(KNOB_FAIL_MERGE) > 0 && bm25a_testing_knob(KNOB_FAIL_WHO) == 1;
-        let budget = stitch_leader_budget(sinfo.budget, is_seg_merge, SIFT_MEM_MIN_MAINT_BYTES, plan_fits, force_full);
-        if rinfo.external_fst {
-            bm25a_ranges_segw_ext_fst(sw);
-        }
-        for next in 0..rinfo.nranges {
-            while bm25a_ranges_spin_op(shared, SPIN_RANGE_FIN_POLL, next) == 0 {
-                if budget > 0
-                    && budget >= rinfo.writer_mem
-                    && bm25a_ranges_spin_op(shared, SPIN_RANGE_TAKEN_POLL, next) == 0
-                {
-                    let i = bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen);
-                    if i >= 0 {
-                        ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget)?;
-                        continue;
-                    }
-                }
-                bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)?;
+    let (sinfo, rinfo) = (shared.info()?, shared.ranges()?);
+    let is_seg_merge = rinfo.nsegs > 0;
+    let plan_fits = if is_seg_merge { ranges_stitch_plan_fits_rs(shared)? } else { true };
+    let force_full = test_setting(KNOB_FAIL_MERGE) > 0 && test_setting(KNOB_FAIL_WHO) == 1;
+    let budget = stitch_leader_budget(sinfo.budget, is_seg_merge, SIFT_MEM_MIN_MAINT_BYTES, plan_fits, force_full);
+    writer.external_fst |= rinfo.external_fst && writer.fmt >= SIFT_SEGFMT_F21;
+    for next in 0..rinfo.nranges {
+        while !shared.range_is_written(next)? {
+            if budget > 0
+                && budget >= rinfo.writer_mem
+                && !shared.range_is_taken(next)?
+                && let Some(range) = shared.take_range(rinfo.seg_gen)?
+            {
+                ranges_write_one_rs(shared, index, rinfo.seg_gen, range, budget)?;
+                continue;
             }
-            ranges_stitch_one_rs(shared, sw, rinfo.seg_gen, next)?;
+            shared.wait(Wait::Range(next))?;
         }
-        ranges_stitch_finish_rs(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry)
+        ranges_stitch_one_rs(shared, writer, rinfo.seg_gen, next)?;
     }
+    ranges_stitch_finish_rs(shared, writer, rinfo.seg_gen, rinfo.external_fst, entry)
 }
 pub(crate) fn ranges_write(
     bs: &mut BuildCtx<'_>,
+    shared: &BuildShare,
     first: usize,
     nruns: usize,
     spool: bool,
@@ -158,7 +121,7 @@ pub(crate) fn ranges_write(
     entry: &mut SiftSegEntry,
 ) -> Result<bool, SiftError> {
     unsafe {
-        bm25a_phase_visit(VISIT_RANGES_WRITE);
+        count_visit(VISIT_RANGES_WRITE);
         if nruns > MAX_MERGE_FANIN || nruns == 0 {
             return Ok(false);
         }
@@ -176,7 +139,7 @@ pub(crate) fn ranges_write(
             blobs[i] = m.maxblob;
             sum_fdl[i] = m.sum_fdl;
         }
-        let segfmt = bm25a_testing_knob(KNOB_SEGFMT);
+        let segfmt = test_setting(KNOB_SEGFMT);
         let skip_fields = segfmt > 0 && segfmt < i64::from(SIFT_SEGFMT_FIELDLIVE);
         let (avgdl, avgdl_ref) =
             runs_score_ref_avgdl(&ndocs[..nruns], &sum_dl[..nruns], &sum_fdl[..nruns], &nfields[..nruns], skip_fields);
@@ -188,7 +151,7 @@ pub(crate) fn ranges_write(
         let (mut ncuts, mut reader_mem, mut splittable) = (0, 0usize, false);
         let mut plan_opaque = ptr::null_mut();
         ranges_prepare_write_rs(
-            bs.shared,
+            shared,
             bs.runs[first..].as_mut_ptr(),
             nruns as i32,
             spool,
@@ -209,7 +172,7 @@ pub(crate) fn ranges_write(
             return Ok(false);
         }
         ranges_prepare_write_rs(
-            bs.shared,
+            shared,
             bs.runs[first..].as_mut_ptr(),
             nruns as i32,
             spool,
@@ -226,9 +189,9 @@ pub(crate) fn ranges_write(
         }
         sift_pg_base::guard::call_host(|__err| {
             crate::index_access::ranges_exec::ranges_exec_write_rs(
-                bs.shared,
+                shared,
                 bs.pcxt,
-                bs.index,
+                &*bs.index,
                 bs.wt,
                 bs.runs[first..].as_mut_ptr(),
                 nruns as i32,

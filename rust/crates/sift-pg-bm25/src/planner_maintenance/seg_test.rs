@@ -179,7 +179,7 @@ pub(super) fn segment_formats(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
 
 pub(super) fn upgrade_format(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     let index = text_index::open_named(host::arg(call, 0) as u32, LockMode::ROW_EXCLUSIVE)?;
-    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift BM25 index", None))?;
+    let text = TextIndex::of(&index)?.ok_or_else(|| wrong_object(&index, "is not a sift BM25 index", None))?;
     // SAFETY: the index is open.
     let upgraded = pg_try(|| unsafe { sift_store_meta_upgrade_bm25_f21(text.as_ptr()) })?;
     if upgraded {

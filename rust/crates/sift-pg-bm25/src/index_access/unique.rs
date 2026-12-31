@@ -7,11 +7,12 @@ use crate::index_access::byte_sort::{ByteSort, Reads};
 use crate::index_access::document::KeyColumns;
 use crate::index_access::host::system::{
     Bm25aDirMeta, Bm25aProbeRowOut, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
-    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_phase_visit, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
+    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
     bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
     bm25a_unique_probe_row_try, bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try,
     bm25a_work_mem_kb,
 };
+use crate::index_access::safe_requests::count_visit;
 use crate::index_access::{check_interrupts, guarded_call, pack_tid, unpack_tid, with_mcxt};
 use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::CSiftSegment;
@@ -208,7 +209,7 @@ fn scan_candidates(
     seen: Option<&DirSnapshotInfo>,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(Vec<u64>, DirSnapshotInfo), SiftError> {
-    bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES);
+    count_visit(VISIT_UNIQUE_CANDIDATES);
     let term = unique_term(key);
     let hash = term_hash(&term);
     let mut dir = ptr::null_mut();
@@ -220,7 +221,7 @@ fn scan_candidates(
         let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
         if let Some(s) = seen {
             if s.version != meta.version {
-                bm25a_phase_visit(VISIT_UNIQUE_SEEN_GENS);
+                count_visit(VISIT_UNIQUE_SEEN_GENS);
             }
         }
         if !p.segcx.is_null() && (!p.segs_valid || p.dir_version != meta.version) {
@@ -397,7 +398,7 @@ fn unique_check_impl(
             unique_lock_tid_rs(p.index, lock_blk, lock_off, true)?;
         }
         if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
-            unique_raise_dup_rs(p.heap, p.index, values, isnull, false)?;
+            unique_raise_dup_rs(&*p.heap, &*p.index, values, isnull, false)?;
         }
         Ok(!duplicated)
     }
@@ -483,7 +484,7 @@ impl<'a> UniqueBuilder<'a> {
                 for &twin in &same {
                     let (blk, off) = unpack_tid(twin);
                     if p.probe_row(blk, off, values.as_ptr(), isnull.as_ptr())?.status != 0 {
-                        unsafe { unique_raise_dup_rs(p.heap, p.index, values.as_ptr(), isnull.as_ptr(), true) }?;
+                        unsafe { unique_raise_dup_rs(&*p.heap, &*p.index, values.as_ptr(), isnull.as_ptr(), true) }?;
                     }
                 }
             }

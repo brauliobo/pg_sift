@@ -4,7 +4,7 @@ use crate::bm25::sift_mem_sort_kb;
 use crate::host::{pg_spool_close, spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise};
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::check_interrupts;
-use crate::index_access::host::system::{bm25a_limit, bm25a_phase_visit};
+use crate::index_access::safe_requests::{count_visit, limit};
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
 use core::ptr;
@@ -159,9 +159,9 @@ impl<'a> Sorter<'a> {
     }
 
     fn sort(self, order: Order, spool: CountSpool) -> Result<ByteSort<'a>, SiftError> {
-        bm25a_phase_visit(VISIT_BEGIN_SORT);
+        count_visit(VISIT_BEGIN_SORT);
         let (mut sort, mut record) = (self.begin(order)?, Vec::new());
-        bm25a_phase_visit(VISIT_LOAD_PENDING);
+        count_visit(VISIT_LOAD_PENDING);
         spool.drain(|value, count| {
             order.pack(value, count, &mut record);
             Ok(sort.put(&record)?)
@@ -172,7 +172,7 @@ impl<'a> Sorter<'a> {
 
     /// Adds the counts of each value.
     fn fold(self, partials: ByteSort<'_>) -> Result<CountSpool, SiftError> {
-        bm25a_phase_visit(VISIT_FOLD);
+        count_visit(VISIT_FOLD);
         let mut partials = partials.finish()?;
         let on_disk = note_disk(&partials, Stat::PartialDiskKb);
         #[cfg(feature = "testing")]
@@ -207,12 +207,12 @@ impl<'a> Sorter<'a> {
 impl<'a> Counts<'a> {
     /// `partial` tells that a value can come more than once.
     fn begin(request: &Request<'_>, cx: McxtRef<'a>, partial: bool, other_kb: i32) -> Result<Self, SiftError> {
-        bm25a_phase_visit(VISIT_FACET_BEGIN);
+        count_visit(VISIT_FACET_BEGIN);
         let quarter = request.work_mem_kb / 4;
-        let limit_kb = bm25a_limit(LIMIT_FACET_SORT_KB, quarter as u64) as i32;
+        let limit_kb = limit(LIMIT_FACET_SORT_KB, quarter as u64) as i32;
         let sorter = Sorter { cx, limit: request.limit, kb: sift_mem_sort_kb(quarter.min(limit_kb)) };
         let order = if partial { Order::Grouped } else { Order::Ranked };
-        bm25a_phase_visit(VISIT_BEGIN_SORT);
+        count_visit(VISIT_BEGIN_SORT);
         let stage = if other_kb + sorter.kb > request.work_mem_kb {
             Stage::Waiting(CountSpool::new(0, cx)?)
         } else {
@@ -234,7 +234,7 @@ impl<'a> Counts<'a> {
     }
 
     fn finish(self, missing: i64) -> Result<SortedBytes<'a>, SiftError> {
-        bm25a_phase_visit(VISIT_FACET_FINISH);
+        count_visit(VISIT_FACET_FINISH);
         let Self { sorter, order, stage, mut record } = self;
         let mut sort = match stage {
             Stage::Waiting(spool) => sorter.sort(order, spool)?,

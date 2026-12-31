@@ -38,7 +38,6 @@
 16	fn	bm25a_doctext_form_datum_try
 26	fn	bm25a_fb_plan_leaf_try
 4	fn	bm25a_fcinfo_set_extra
-9	fn	bm25a_ranges_publish_leaf
 4	fn	bm25a_support_set_sel
 12	fn	bm25a_unique_fetch_row_values_try
 7	fn	bm25a_unique_prober_open_try
@@ -114,7 +113,6 @@
 12	fn	sift_plan_bind_shared
 9	fn	sift_plan_eval_doc
 7	fn	sift_posbuf_grow
-8	fn	sift_post_group_tf
 8	fn	sift_post_pos_record
 11	fn	sift_post_window_seek
 6	fn	sift_query_parse
@@ -235,7 +233,6 @@
 1	text	add a LIMIT, or order by fewer matches
 1	text	egular expression failed: %
 1	text	lob header is invalid
-1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long
 1	text	sift query is too long
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
@@ -249,3 +246,4 @@
 2	fn	item_key
 1	fn	key_of
 1	text	unknown function % of the text index
+6	fn	range

@@ -233,7 +233,7 @@ pub(crate) fn set_rel_pathlist(
         let scores = score_exprs(root, rel)?;
         let found = score_walker_collect(pre.returning, rti, scores)?;
         if !found.is_null() {
-            planner::score_error(0u64, 0)?;
+            return Err(planner::score_in_merge_returning());
         }
     }
     if inh {
@@ -245,7 +245,7 @@ pub(crate) fn set_rel_pathlist(
     }
     let scores = score_exprs(root, rel)?;
     if is_partition(rel)? && reads_max_score(rti, scores)? {
-        planner::score_error(0u64, 1)?;
+        return Err(planner::best_score_of_partitions());
     }
     let cuts = score_cutoffs(rel)?;
     let pk = sorted_by_score(root, rel)?;
@@ -276,7 +276,7 @@ pub(crate) fn set_rel_pathlist(
         return Ok(());
     }
     if g.rls_scores && reads_max_score(rti, scores)? && rel_secured(root, rel)? {
-        planner::score_error(pre.oid, 2)?;
+        return Err(planner::best_score_with_hidden_rows(pre.oid as u32)?);
     }
     let mut filter = ptr::null_mut();
     let mut filter_looked = false;

@@ -11,7 +11,6 @@ pub struct Bm25aSharedInfo {
     pub resident_budget: usize,
     pub unique_partitions: c_int,
     pub f21: bool,
-    pub nworkers_launched: c_int,
     pub reltuples: f64,
     pub indexed: f64,
     pub peak_kb: c_int,

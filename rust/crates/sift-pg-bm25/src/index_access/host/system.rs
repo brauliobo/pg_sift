@@ -1,15 +1,15 @@
 use crate::host::pg_pfree;
+use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::doc::*;
 pub(crate) use crate::index_access::host::funcs::*;
-use crate::index_access::requests::Request;
-use crate::index_access::{guarded_call, requests};
+use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 pub(crate) use sift_bm25::index_access_host_system_records::{
     Bm25aDirMeta, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::PgError;
 use sift_pg_sys::pg::GetDatabaseEncoding;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -87,52 +87,24 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
 }
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
 pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
-pub(crate) unsafe fn bm25a_ereport_try(
-    tag: c_int,
-    msg: *const c_char,
-    detail: *const c_char,
-    hint: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::ReportError {
-        code: i64::from(tag),
-        message: msg.cast_mut(),
-        detail: detail.cast_mut(),
-        hint: hint.cast_mut(),
-    };
-    unsafe { a.call(err) }
-}
 pub(crate) fn bm25a_work_mem_kb() -> c_int {
     unsafe { work_mem }
 }
 pub(crate) use crate::bm25::sift_mem_budget_bytes as bm25a_budget_bytes;
-pub(crate) unsafe fn bm25a_budget_check_try(
+/// Fails when `bytes` are more than `limit_kb`, the value of `setting`. `hint` is what helps besides a higher value.
+pub(crate) fn check_budget(
     bytes: usize,
     limit_kb: c_int,
-    op: *const c_char,
-    guc: *const c_char,
-    hint: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let lim = (limit_kb.max(0) as usize).saturating_mul(1024);
-    if bytes <= lim {
-        return SiftStatus::Ok;
+    what: &str,
+    setting: &str,
+    hint: &str,
+) -> Result<(), PgError> {
+    if bytes <= (limit_kb.max(0) as usize).saturating_mul(1024) {
+        return Ok(());
     }
-    let op_s = if op.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(op) }.to_str().unwrap_or("") };
-    let guc_s = if guc.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(guc) }.to_str().unwrap_or("") };
-    let hint_s = if hint.is_null() { None } else { Some(unsafe { sift_pg_base::guard::cstr_or_empty(hint) }) };
-    let msg = format!("{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)", bytes.saturating_add(1023) / 1024);
-    let hmsg = match hint_s {
-        Some(h) if !h.is_empty() => format!("Raise {guc_s}, or {h}."),
-        _ => format!("Raise {guc_s}."),
-    };
-    let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-    let chint = std::ffi::CString::new(hmsg).unwrap_or_default();
-    unsafe { bm25a_ereport_try(3, cmsg.as_ptr(), ptr::null(), chint.as_ptr(), err) }
-}
-pub(crate) fn bm25a_limit(which: c_int, default_val: u64) -> u64 {
-    let a = requests::Limit { value: default_val, kind: i64::from(which) };
-    unsafe { a.invoke_infallible().value }
+    let needed = bytes.saturating_add(1023) / 1024;
+    let message = format!("{what} needs {needed} kB, more than {setting} ({limit_kb} kB)");
+    Err(PgError::new(PROGRAM_LIMIT_EXCEEDED, message).hint(format!("Raise {setting}, or {hint}.")))
 }
 pub(crate) use crate::pg::externs::GetCurrentTimestamp as bm25a_now_us;
 pub(crate) fn bm25a_is_utf8() -> bool {
@@ -153,28 +125,12 @@ pub(crate) fn bm25a_alloc_small_max() -> usize {
 pub(crate) fn bm25a_format_version() -> c_int {
     unsafe { sift_format_version }
 }
-pub(crate) fn bm25a_testing_knob(which: c_int) -> i64 {
-    let a = requests::TestSetting { setting: i64::from(which) };
-    unsafe { a.invoke_infallible().setting }
-}
-pub(crate) fn bm25a_phase_visit(which: c_int) {
-    let a = requests::ResourceId { resource: i64::from(which) };
-    unsafe { a.invoke_infallible() };
-}
-pub(crate) fn bm25a_test_phase_gate_try(phase: c_int) -> Result<(), SiftError> {
-    unsafe { requests::VisitPhase { phase: i64::from(phase) }.invoke() }?;
-    Ok(())
-}
 pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
     // SAFETY: `rel` is a live `Relation`.
     unsafe { crate::pg::externs::sift_r3_host_rel_name(rel) }
 }
 pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
-}
-pub(crate) unsafe fn bm25a_index_info(index: *mut HostRel, out: *mut Bm25aIndexInfo) {
-    let a = requests::IndexInfo { relation: index.cast(), info: out.cast() };
-    unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out = sift_vis_nblocks(heap) })
@@ -208,16 +164,6 @@ pub(crate) unsafe fn bm25a_datum_detoast_text_try(d: u64) -> Result<*mut sift_ab
 }
 pub(crate) fn bm25a_cstring_to_text_try(bytes: &[u8]) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     guarded_call(|| unsafe { cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() })
-}
-pub(crate) fn bm25a_ts_regconfig_oid_try(qualified: &core::ffi::CStr) -> Result<Option<u32>, SiftError> {
-    let request = requests::RegConfig { name: qualified.as_ptr().cast_mut(), ..Default::default() };
-    let a = unsafe { request.invoke() }?;
-    Ok(a.valid.then_some(a.oid as u32))
-}
-pub(crate) fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
-    let request = requests::ConfigMap { config: u64::from(cfg), ..Default::default() };
-    let a = unsafe { request.invoke() }?;
-    Ok(a.token as c_int)
 }
 pub(crate) use crate::bm25::sift_cache_room as bm25a_ts_cache_room;
 pub(crate) use crate::bm25::sift_cache_tick as bm25a_ts_cache_tick;

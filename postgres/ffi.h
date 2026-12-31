@@ -705,7 +705,6 @@ extern SiftStatus bm25_pg_adopt_runs(Bm25PgAdoptRuns *a, SiftErrBuf *err);
 typedef struct
 {
 	void *shared;
-	void *leader;
 	void *info;
 } Bm25PgSharedInfo;
 extern SiftStatus bm25_pg_shared_info(Bm25PgSharedInfo *a, SiftErrBuf *err);

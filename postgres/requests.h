@@ -349,6 +349,7 @@ typedef struct
 	void *shared;
 	void *data;
 	void *output;
+	const void *score;
 	uint64 value, size;
 } Bm25PgRangeField;
 extern SiftStatus bm25_pg_range_field(Bm25PgRangeField *a, SiftErrBuf *err);
@@ -389,7 +390,7 @@ typedef struct
 } Bm25PgInspectScan;
 extern SiftStatus bm25_pg_inspect_scan(Bm25PgInspectScan *a, SiftErrBuf *err);
 
-extern void bm25a_build_storage(const void *shared, BuildStorage *out);
+extern BuildStorage bm25a_build_storage(void *shared);
 
 extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
 extern Oid bm25a_rel_must_exist(Oid r);

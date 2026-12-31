@@ -2,7 +2,7 @@ use super::search::IndexState;
 use super::stats::{self, Stat};
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::check_interrupts;
-use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::safe_requests::count_visit;
 use crate::planner_maintenance::wread::WbufReader;
 use crate::text_index::TextIndex;
 use core::ffi::c_int;
@@ -74,13 +74,13 @@ impl<'a> BufferedValues<'a> {
         cx: McxtRef<'a>,
         visit: &mut dyn FnMut(u64, &[u8]) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
-        bm25a_phase_visit(VISIT_BUFFER_COUNT);
+        count_visit(VISIT_BUFFER_COUNT);
         if let Some(later) = &mut self.later {
             return later.visit_before(end, visit);
         }
         let begin = || ByteSort::begin(sort_kb.min(LARGEST_SORT_KB), Reads::Once, cx);
         let mut later = (end != u32::MAX).then(begin).transpose()?;
-        bm25a_phase_visit(VISIT_READ_BUFFER);
+        count_visit(VISIT_READ_BUFFER);
         stats::add(Stat::BufferOpens, 1);
         let mut record = Vec::new();
         scan(state, |row, value| {

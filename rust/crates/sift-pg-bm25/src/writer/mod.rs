@@ -1,6 +1,6 @@
 use super::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool, SIFT_ATTR_MAXCOLS,
-    SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
+    SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
 use crate::SiftTermInfo;
 use core::ffi::{c_int, c_void};
@@ -56,7 +56,7 @@ pub struct CSiftSegmentWriter {
     pub(super) dl: *mut u16,
     pub(super) sbdir: *mut c_void,
     pub(super) nsb: u32,
-    pub(super) fmt: u8,
+    pub(crate) fmt: u8,
     pub(super) liverows: *mut c_void,
     pub(super) reg: *mut c_void,
     pub(super) attr: CSiftAttrSrc,
@@ -80,7 +80,7 @@ pub struct CSiftSegmentWriter {
     pub(super) postings: u64,
     pub(super) ent: *mut c_void,
     pub(super) nterms: u64,
-    pub(super) external_fst: bool,
+    pub(crate) external_fst: bool,
     pub(super) hdr: CSiftSegHeaderData,
 }
 /* ---- Direct C-ABI exports (infallible) ---- */
@@ -106,11 +106,4 @@ pub fn sift_segw_range_terms(w: &CSiftSegmentWriter) -> u64 {
 }
 pub fn sift_segw_range_postings(w: &CSiftSegmentWriter) -> u64 {
     w.postings
-}
-pub unsafe fn sift_segw_external_fst(w: *mut CSiftSegmentWriter) {
-    unsafe {
-        if (*w).fmt >= SIFT_SEGFMT_F21 {
-            (*w).external_fst = true;
-        }
-    }
 }

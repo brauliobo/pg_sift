@@ -532,6 +532,7 @@ dependencies = [
  "sift-f1-store",
  "sift-f2-wire",
  "sift-host",
+ "sift-maint",
  "sift-pg-base",
  "sift-pg-core",
  "sift-pg-sys",

@@ -1,6 +1,6 @@
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
-use crate::index_access::host::system::bm25a_ereport_try;
+use crate::index_access::sqlstate::FEATURE_NOT_SUPPORTED;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity,
     contain_leaked_vars, contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array,
@@ -15,7 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
-use sift_pg_base::sys::pg_layout;
+use sift_pg_base::{pg::PgError, sys::pg_layout};
 use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
@@ -192,40 +192,28 @@ pub(super) fn append_target(
         }
     })
 }
-pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
-    if kind == 0 {
-        return unsafe {
-            host_status!(bm25a_ereport_try, 1, c"sift.score() is not available in the RETURNING of MERGE".as_ptr(), ptr::null(), c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr())
-        };
-    } else if kind == 1 {
-        return unsafe {
-            host_status!(
-                bm25a_ereport_try,
-                1,
-                c"sift.max_score() is not available through a partitioned table".as_ptr(),
-                ptr::null(),
-                c"Call it on one partition, or use sift.score().".as_ptr()
-            )
-        };
-    }
-    let relid = relid as u32;
-    let rname = pg_try(|| unsafe { get_rel_name(relid) })?;
+pub(super) fn score_in_merge_returning() -> SiftError {
+    PgError::new(FEATURE_NOT_SUPPORTED, "sift.score() is not available in the RETURNING of MERGE")
+        .hint("Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.")
+        .into()
+}
+pub(super) fn best_score_of_partitions() -> SiftError {
+    PgError::new(FEATURE_NOT_SUPPORTED, "sift.max_score() is not available through a partitioned table")
+        .hint("Call it on one partition, or use sift.score().")
+        .into()
+}
+/// The error of a query for the best score of `relid`, which has rows that the role may not see.
+pub(super) fn best_score_with_hidden_rows(relid: u32) -> Result<SiftError, SiftError> {
+    let name = pg_try(|| unsafe { get_rel_name(relid) })?;
     // SAFETY: the name is null or lives in the context of the planner.
-    let name = unsafe { crate::guard::opt_cstr_bytes(rname) };
-    let name_s = if name.is_empty() { "(unknown)".into() } else { String::from_utf8_lossy(name) };
-    let msg = std::ffi::CString::new(format!(
-        "sift.max_score() is not available on \"{name_s}\" while row-level security or a security barrier view applies"
-    ))
-    .unwrap_or_default();
-    unsafe {
-        host_status!(
-            bm25a_ereport_try,
-            1,
-            msg.as_ptr(),
-            c"It is the best score of all the matches, the rows that the policy hides included.".as_ptr(),
-            c"Use sift.score(), which is that of a row the role may see.".as_ptr()
-        )
-    }
+    let name = String::from_utf8_lossy(unsafe { crate::guard::opt_cstr_bytes(name) });
+    let name = if name.is_empty() { "(unknown)" } else { &*name };
+    let subject = format!("sift.max_score() is not available on \"{name}\"");
+    let message = format!("{subject} while row-level security or a security barrier view applies");
+    Ok(PgError::new(FEATURE_NOT_SUPPORTED, message)
+        .detail("It is the best score of all the matches, the rows that the policy hides included.")
+        .hint("Use sift.score(), which is that of a row the role may see.")
+        .into())
 }
 pub(super) fn touches_sift(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     pg_try(|| crate::bm25::sift_query_touches_sift(root))

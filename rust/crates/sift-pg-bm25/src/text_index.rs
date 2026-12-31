@@ -1,8 +1,9 @@
 use crate::bm25::sift_try_open_index;
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info};
+use crate::index_access::safe_requests::index_info;
 use core::ffi::CStr;
 use core::ops::Deref;
 use sift_abi::HostRel;
+use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_pg_base::pg::{LockMode, OpenRel, PgError, guard};
 
@@ -21,13 +22,9 @@ impl TextIndex {
     }
 
     /// `None` when `index` has another access method.
-    pub(crate) fn of(index: &HostRel) -> Option<&Self> {
-        let mut info = Bm25aIndexInfo::default();
-        // SAFETY: the relation is open for as long as the reference lives.
-        unsafe {
-            bm25a_index_info(index.as_ptr(), &mut info);
-            info.is_sift_am.then(|| Self::from_raw(index.as_ptr()))
-        }
+    pub(crate) fn of(index: &HostRel) -> Result<Option<&Self>, SiftError> {
+        // SAFETY: the index has this access method, and is open for as long as the reference lives.
+        Ok(index_info(index)?.is_sift_am.then(|| unsafe { Self::from_raw(index.as_ptr()) }))
     }
 }
 

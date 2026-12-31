@@ -1,5 +1,5 @@
 use crate::SiftSegEntry;
-use crate::consts::{ERR_PROGRAM_LIMIT, KNOB_RANGE_BYTES};
+use crate::consts::KNOB_RANGE_BYTES;
 use crate::index_access::build::document_run::{DocumentSource, build_document_run};
 use crate::index_access::build::progress::{build_progress_merge_rs, build_progress_write_rs};
 use crate::index_access::build::ranges::ranges_write;
@@ -12,12 +12,13 @@ use crate::index_access::host::build::{
     bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
 };
 use crate::index_access::host::system::{
-    bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
-    bm25a_testing_knob,
+    bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
 };
 use crate::index_access::pack_tid;
 use crate::index_access::ranges_exec::{build_home_merge_progress_rs, build_run_meta_rs, build_run_set_level_rs};
-use crate::index_access::{check_interrupts, pg_ereport, with_mcxt};
+use crate::index_access::safe_requests::{limit, test_setting};
+use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
+use crate::index_access::{check_interrupts, with_mcxt};
 use crate::inv_api::inv_add;
 use crate::inv_api::inv_admit;
 use crate::inv_driver::RowAttributes;
@@ -28,6 +29,7 @@ use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
+use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 const BUILD_SMALL_SCAN: usize = 1usize << 20;
 const LIMIT_MAX_SEGMENTS: c_int = 5;
@@ -173,10 +175,10 @@ unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
     }
 }
 fn spool_ranges(bs: &BuildCtx<'_>, runs: &[*mut c_void]) -> bool {
-    if bs.shared.is_null() {
+    if bs.shared.is_none() {
         return false;
     }
-    if bm25a_testing_knob(KNOB_RANGE_BYTES) > 0 {
+    if test_setting(KNOB_RANGE_BYTES) > 0 {
         return true;
     }
     for &r in runs {
@@ -216,7 +218,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
         let mut lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
         let small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
         let write_budget = if small { bs.budget / 2 } else { bs.budget };
-        let policy_max = (bm25a_limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) as i32).max(1);
+        let policy_max = (limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) as i32).max(1);
         let remaining_bounds = (bs.bounds.len().saturating_sub(bs.nextbound)) as i32;
         let room = policy_max - (bs.segs.len() as i32) - remaining_bounds;
         let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
@@ -258,12 +260,12 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
         let relaxed = build_relax_df_limit(&metrics, lim, room.max(0) as usize, wide_room.max(0) as usize);
         let Some(new_lim) = relaxed else {
             let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index));
-            return Err(pg_ereport(
-                ERR_PROGRAM_LIMIT,
-                &format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
-                None,
-                Some("Index the table in parts, such as its partitions."),
-            ));
+            return Err(PgError::new(
+                PROGRAM_LIMIT_EXCEEDED,
+                format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
+            )
+            .hint("Index the table in parts, such as its partitions.")
+            .into());
         };
         lim = new_lim;
         let ends = compute_group_ends(&metrics, lim);
@@ -325,8 +327,10 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
             let seg_gen = next_seg_gen(bs)?;
             let mut entry = SiftSegEntry::default();
             let sp_now = spool_ranges(bs, &bs.runs[first..first + n]);
-            let wrote_parallel =
-                if !bs.shared.is_null() { ranges_write(bs, first, n, sp_now, seg_gen, &mut entry)? } else { false };
+            let wrote_parallel = match bs.shared {
+                Some(shared) => ranges_write(bs, shared, first, n, sp_now, seg_gen, &mut entry)?,
+                None => false,
+            };
             if !wrote_parallel {
                 bm25a_build_runs_write_tracked_try(
                     bs.runs[first..].as_mut_ptr(),
