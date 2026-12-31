@@ -1,7 +1,8 @@
 //! Relations of the query that list times, and the times a plan answers.
 
-use super::rows::{BARRIERS, ConstRows, PlannedRel, SUBQUERY, constant};
+use super::rows::{BARRIERS, CTE, ConstRows, PlannedRel, SUBQUERY, constant};
 use crate::plan::abi::scope::CScopePlan;
+use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::keys_cube::{QUERY_HAS_SET_RETURNING, selects_only};
 use crate::plan::scope::pg as scope_pg;
@@ -13,7 +14,7 @@ use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_sys::pg::FuncExpr;
+use sift_pg_sys::pg::{FuncExpr, RelabelType};
 use sift_plan_ir::query::{ExprId, ExprType, Exprs, Facts, Interval, Value};
 use sift_scope_plan::periods::{Cmp, MAX_LISTED, TimeType, month_series, time_groups};
 use sift_scope_plan::window::{BOUND_UTC_ONLY, FN_DATE_TIMESTAMP, FN_GENERATE_SERIES_TIMESTAMP};
@@ -30,8 +31,15 @@ impl PlannedRel {
     fn series_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let rte = self.range_entry()?;
         let (flags, ..) = scope_pg::range_entry(rte)?;
-        let subroot: *mut HostPlannerInfo = u2p(scope_pg::relation_size(self.rel)?[3]);
-        if flags & 0xF != SUBQUERY || flags & BARRIERS != 0 || subroot.is_null() {
+        if flags & BARRIERS != 0 {
+            return Ok(None);
+        }
+        let subroot: *mut HostPlannerInfo = match flags & 0xF {
+            SUBQUERY => u2p(scope_pg::relation_size(self.rel)?[3]),
+            CTE => cte_root_rs(self.root, rte).cast(),
+            _ => return Ok(None),
+        };
+        if subroot.is_null() {
             return Ok(None);
         }
         let (query, rels, ..) = scope_pg::planner_query(subroot.cast())?;
@@ -158,10 +166,16 @@ impl<'a> Lister<'a> {
     }
 
     fn target(&mut self, expr: u64) -> Result<Target, SiftError> {
-        let call = Self::node(expr)?.cast::<FuncExpr>();
+        let strip = |mut node: NodeRef<'a>| {
+            while let Some(arg) = node.cast::<RelabelType>().and_then(|relabel| relabel.arg()) {
+                node = arg;
+            }
+            node
+        };
+        let call = strip(Self::node(expr)?).cast::<FuncExpr>();
         let (call, to) = match call {
             Some(call) if call.funcid() == FN_DATE_TIMESTAMP => {
-                (call.args().iter().flatten().next().and_then(PgRef::cast::<FuncExpr>), TimeType::Date)
+                (call.args().iter().flatten().next().and_then(|arg| strip(arg).cast::<FuncExpr>()), TimeType::Date)
             }
             call => (call, TimeType::Timestamp),
         };

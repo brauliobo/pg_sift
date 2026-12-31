@@ -147,6 +147,7 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
             if p.spec.by_key && p.spec.key_array { summary::const_array_len(p.key_expr.cast())? as u32 } else { 0 };
         let mut keys = if p.spec.by_key && p.spec.key_array { if ak > 0 { f64::from(ak) } else { 10.0 } } else { 1.0 };
         let (mut dim, mut others) = (1.0f64, 0u64);
+        let mut month_counted = false;
         let r6 = scope_pg::planner_query(p.root.cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
         let frows = scope_pg::relation_size(p.fact.cast())?[0];
@@ -163,6 +164,7 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
             if !p.month_expr.is_null() && expr_eq(expr, p.month_expr.cast())? {
                 if let Some(buckets) = crate::plan::scope::periods::window::window_grain_buckets(p) {
                     keys *= buckets;
+                    month_counted = true;
                     continue;
                 }
             }
@@ -191,7 +193,14 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
                 others = lappend(others, expr as usize as u64)?;
             }
         }
-        if others != 0 && (p.spec.by_month || p.spec.ngroup_key_dims > 0 || p.spec.nkey_rel_key_groups > 0) {
+        if p.spec.list_cube {
+            if p.spec.by_month
+                && !month_counted
+                && let Some(buckets) = crate::plan::scope::periods::window::window_grain_buckets(p)
+            {
+                keys *= buckets;
+            }
+        } else if others != 0 && (p.spec.by_month || p.spec.ngroup_key_dims > 0 || p.spec.nkey_rel_key_groups > 0) {
             let mult = if p.spec.nkey_rel_key_groups > 0 && !p.spec.by_month {
                 f64::from_bits(tail::estimate_groups(p.root.cast(), others, prows)?)
             } else {

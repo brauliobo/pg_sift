@@ -16,7 +16,7 @@ pub type ConstRows = Vec<Vec<u64>>;
 const MAX_ROWS: usize = 16;
 const VALUES: u64 = 1;
 pub(super) const SUBQUERY: u64 = 2;
-const CTE: u64 = 3;
+pub(super) const CTE: u64 = 3;
 const LATERAL: u64 = 1 << 4;
 const SECURITY_QUALS: u64 = 1 << 5;
 const SELF_REFERENCE: u64 = 1 << 6;
@@ -119,11 +119,12 @@ pub fn find_period_rel(
 fn const_lists(lists: u64) -> Result<Option<ConstRows>, SiftError> {
     let mut rows = ConstRows::new();
     for list in list_ptrs(lists) {
-        let row: Vec<u64> = list_ptrs(list).collect();
-        for &value in &row {
-            if tag(value)? != ST_CONST {
+        let mut row = Vec::new();
+        for value in list_ptrs(list) {
+            let Some(folded) = constant(value)? else {
                 return Ok(None);
-            }
+            };
+            row.push(folded);
         }
         rows.push(row);
     }
@@ -154,12 +155,17 @@ fn selected_rows(query: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
     let mut columns = Vec::new();
     for target in list_ptrs(targets) {
         let (expr, resjunk) = nodes::target_entry_fields(target)?;
+        if resjunk != 0 {
+            return Ok(None);
+        }
         let (kind, value) = strip_relabel(expr)?;
         let column = if kind == ST_VAR { Some(scope_pg::variable(value, 0)?) } else { None };
         columns.push(match column {
-            _ if resjunk != 0 => return Ok(None),
-            None if kind == ST_CONST => Err(value),
             Some([rel, att, 0, _]) if rel == rti && att as i16 > 0 => Ok(att as usize - 1),
+            None => match constant(expr)? {
+                Some(folded) => Err(folded),
+                None => return Ok(None),
+            },
             _ => return Ok(None),
         });
     }
