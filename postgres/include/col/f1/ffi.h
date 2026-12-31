@@ -43,8 +43,6 @@ struct SiftColFill;
 extern double sift_conn_rows_of(Relation rel);
 typedef struct SiftConnKeySet SiftConnKeySet;
 extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
-typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);
-extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg);
 #include "core/sift.h"
 #include "catalog/pg_type_d.h"
 #include "col/col.h"

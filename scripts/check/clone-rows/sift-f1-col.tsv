@@ -36,6 +36,7 @@
 1	const	SIFT_W128_BELOW
 1	const	SIFT_W128_INEXACT
 1	const	SIFT_W128_OK
+3	fn	bit
 11	fn	filter_point_tid_list
 6	fn	init_batch_mask
 5	fn	key_type_ordered

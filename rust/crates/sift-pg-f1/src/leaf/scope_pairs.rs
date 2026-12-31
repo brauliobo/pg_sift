@@ -35,8 +35,6 @@ struct PairScanRs {
     keys: Vec<i64>,
     has_keys: bool,
     out: Vec<CSiftScopePair>,
-    cur: i64,
-    err: Option<SiftError>,
 }
 impl PairScanRs {
     fn new(snap: *mut sift_abi::HostSnap, keys: &[i64], has_keys: bool) -> Self {
@@ -51,8 +49,6 @@ impl PairScanRs {
             keys: keys.to_vec(),
             has_keys,
             out: Vec::new(),
-            cur: 0,
-            err: None,
         }
     }
 }
@@ -86,23 +82,6 @@ unsafe fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
         Ok(first_att == att)
     }
 }
-unsafe extern "C" fn sc_scan_pair_cb(arg: *mut c_void, m: i64, k: i64) {
-    let ps = unsafe { &mut *arg.cast::<PairScanRs>() };
-    if !ps.has_keys || ps.keys.binary_search(&k).is_ok() {
-        ps.out.push(CSiftScopePair { member: m, key: k });
-    }
-}
-unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
-    unsafe {
-        let ps = &mut *arg.cast::<PairScanRs>();
-        match conn_slot_code_rs(sift_pg_base::pg::TableRow::new(&mut *slot.cast()), ps.member, ps.kma) {
-            Ok(Some(member)) => ps.out.push(CSiftScopePair { member, key: ps.cur }),
-            Ok(None) => {}
-            Err(e) => ps.err = Some(e),
-        }
-        ps.err.is_none()
-    }
-}
 unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
     unsafe {
         let use_probe = if ps.has_keys {
@@ -125,10 +104,14 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
                 }
             }
             let mut res = Ok(());
-            for i in 0..ps.keys.len() {
-                ps.cur = ps.keys[i];
-                res = conn_probe_key_rs(p, &mut scan, ps.cur, sc_probe_key_cb, core::ptr::from_mut(ps).cast())
-                    .and_then(|()| ps.err.take().map_or(Ok(()), Err));
+            let (member, kma, out) = (ps.member, ps.kma, &mut ps.out);
+            for &key in &ps.keys {
+                let mut add = |slot: *mut c_void| {
+                    let row = sift_pg_base::pg::TableRow::new(&mut *slot.cast());
+                    out.extend(conn_slot_code_rs(row, member, kma)?.map(|member| CSiftScopePair { member, key }));
+                    Ok(true)
+                };
+                res = conn_probe_key_rs(p, &mut scan, key, &mut add);
                 if res.is_err() {
                     break;
                 }
@@ -139,17 +122,14 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
             let cres = conn_probe_close_rs(&mut scan);
             res.and(cres)?;
         } else {
-            conn_scan_pairs_rs(
-                ps.rel,
-                ps.btree,
-                ps.member,
-                ps.kma,
-                ps.skey,
-                ps.km,
-                ps.snap,
-                sc_scan_pair_cb,
-                core::ptr::from_mut(ps).cast(),
-            )?;
+            let (keys, out) = (ps.has_keys.then_some(&ps.keys), &mut ps.out);
+            let mut add = |member, key| {
+                if keys.is_none_or(|keys| keys.binary_search(&key).is_ok()) {
+                    out.push(CSiftScopePair { member, key });
+                }
+                Ok(())
+            };
+            conn_scan_pairs_rs(ps.rel, ps.btree, ps.member, ps.kma, ps.skey, ps.km, ps.snap, &mut add)?;
         }
         let n = ps.out.len() as c_int;
         if n > 0 {

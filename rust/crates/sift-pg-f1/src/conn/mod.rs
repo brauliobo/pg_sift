@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_conn_changed(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<34> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
     decl::sift_conn_integer_type as *const (),
     decl::sift_conn_specs_free as *const (),
     pg::cpg::sift_conn_connect as *const (),
@@ -416,6 +416,5 @@ pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<34> = sift_pg_base::FnTable(
     pg::fill::sift_conn_probe_open as *const (),
     pg::fill::sift_conn_probe_reads as *const (),
     pg::fill::sift_conn_rows_of as *const (),
-    pg::fill::sift_conn_scan_pairs as *const (),
     pg::fill::sift_conn_slot_word as *const (),
 ]);

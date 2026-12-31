@@ -65,18 +65,6 @@ pub(super) fn pairs_distinct(v: &mut Vec<SiftScopePairC>) {
     sift_host::sort::sort_unstable(v);
     v.dedup();
 }
-unsafe extern "C" fn count_pair_cb(arg: *mut c_void, _a: i64, _b: i64) {
-    if arg.is_null() {
-        return;
-    }
-    unsafe {
-        let p = arg.cast::<u64>();
-        core::ptr::write_unaligned(p, core::ptr::read_unaligned(p) + 1);
-    }
-}
-unsafe extern "C" fn add_pair_cb(arg: *mut c_void, a: i64, b: i64) {
-    unsafe { (*arg.cast::<Vec<SiftScopePairC>>()).push(SiftScopePairC { member: a, key: b }) };
-}
 unsafe fn list_load(
     src: &ScopeSrcC,
     snap: *mut HostSnap,
@@ -84,14 +72,22 @@ unsafe fn list_load(
 ) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
     unsafe {
         let mut n = 0u64;
-        sift_r3_scope_scan_pairs(src, snap, count_pair_cb, (&raw mut n).cast(), true)?;
+        let mut count = |_, _| {
+            n += 1;
+            Ok(())
+        };
+        sift_r3_scope_scan_pairs(src, snap, &mut count, true)?;
         let pair_sz = size_of::<SiftScopePairC>();
         if n > (*budget / pair_sz) as u64 {
             return Ok(None);
         }
         *budget -= (n as usize) * pair_sz;
         let mut v: Vec<SiftScopePairC> = Vec::with_capacity(n as usize);
-        sift_r3_scope_scan_pairs(src, snap, add_pair_cb, (&mut v as *mut Vec<SiftScopePairC>).cast(), false)?;
+        let mut add = |member, key| {
+            v.push(SiftScopePairC { member, key });
+            Ok(())
+        };
+        sift_r3_scope_scan_pairs(src, snap, &mut add, false)?;
         pairs_distinct(&mut v);
         Ok(Some(v))
     }

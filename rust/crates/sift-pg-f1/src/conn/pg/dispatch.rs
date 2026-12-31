@@ -12,10 +12,8 @@ use core::ops::Range;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{TableRow, TableRows, guard};
 use sift_pg_sys::pg::{GetActiveSnapshot, GetLatestSnapshot, IsInParallelMode, RegisterSnapshot};
-pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftConnProbeC {
@@ -47,8 +45,6 @@ pub(crate) struct FillConnC {
     pub(crate) stamp: SiftConnStampC,
     pub(crate) keys: *mut c_void,
     pub(crate) probe: *mut SiftConnProbeC,
-    pub(crate) one: *mut bool,
-    pub(crate) one_cap: u32,
     pub(crate) orphans: bool,
 }
 #[repr(C)]
@@ -181,8 +177,7 @@ pub(crate) fn sift_r3_scope_refuse_entries(max_entries: u32) -> Result<(), sift_
 pub(crate) unsafe fn sift_r3_scope_scan_pairs(
     src: *const ScopeSrcC,
     snap: *mut HostSnap,
-    cb: SiftConnKeyFn,
-    arg: *mut c_void,
+    each: PairFn<'_>,
     collect_km: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -190,7 +185,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         if collect_km && !s.km.is_null() {
             pg::run(|err| pg::raw::keymap_collect_begin(s.km, err))?;
         }
-        conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg)?;
+        conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, each)?;
         if collect_km && !s.km.is_null() {
             pg::run(|err| pg::raw::keymap_collect_end(s.km, err))?;
         }
@@ -231,25 +226,6 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
         Ok(s.cast())
     }
 }
-struct ProbeCollectCtx<'a> {
-    out_att: i16,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    keys: &'a mut Vec<i64>,
-}
-unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
-    unsafe {
-        let ctx = &mut *arg.cast::<ProbeCollectCtx<'_>>();
-        let mut got = None;
-        pg_global::result(|| {
-            got = conn_slot_code_rs(TableRow::new(&mut *slot.cast()), ctx.out_att, ctx.km)?;
-            Ok(())
-        });
-        if let Some(k) = got {
-            ctx.keys.push(k);
-        }
-        true
-    }
-}
 pub(crate) unsafe fn sift_r3_scope_probe_key(
     probe: *mut c_void,
     run: *mut c_void,
@@ -258,8 +234,11 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
     val: i64,
     keys: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut ctx = ProbeCollectCtx { out_att, km, keys };
-    unsafe { conn_probe_key_rs(probe.cast(), run.cast(), val, probe_collect_cb, (&raw mut ctx).cast()) }
+    let mut collect = |slot: *mut c_void| unsafe {
+        keys.extend(conn_slot_code_rs(TableRow::new(&mut *slot.cast()), out_att, km)?);
+        Ok(true)
+    };
+    unsafe { conn_probe_key_rs(probe.cast(), run.cast(), val, &mut collect) }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     run: *mut c_void,

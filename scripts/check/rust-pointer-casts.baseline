@@ -217,7 +217,6 @@ rust/crates/sift-pg-col/src/host/types/f2_abi.rs	1
 rust/crates/sift-pg-f1/src/build/pg/ops.rs	2
 rust/crates/sift-pg-f1/src/dml/datum_io.rs	2
 rust/crates/sift-pg-f1/src/dml/stor_direct.rs	3
-rust/crates/sift-pg-f1/src/engine/pg/cal_key.rs	1
 rust/crates/sift-pg-f1/src/engine/pg/src_docs.rs	1
 rust/crates/sift-pg-f1/src/leaf/predicate_hooks.rs	1
 rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs	1

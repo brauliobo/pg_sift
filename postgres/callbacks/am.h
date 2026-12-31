@@ -245,7 +245,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_conn_route_check_parents ((void (*)(Relation heap, Relation index, uint16 major)) sift_vtbl_col_am[12])
 #define sift_conn_route_serving ((Oid (*)(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)) sift_vtbl_col_am[37])
 #define sift_conn_rows_of ((double (*)(Relation rel)) sift_vtbl_f1_conn[31])
-#define sift_conn_slot_word ((bool (*)(TupleTableSlot *slot, AttrNumber att, int64 *w)) sift_vtbl_f1_conn[33])
+#define sift_conn_slot_word ((bool (*)(TupleTableSlot *slot, AttrNumber att, int64 *w)) sift_vtbl_f1_conn[32])
 #define sift_conn_specs ((SiftConnSpecs * (*)(Relation child_index)) sift_vtbl_f1_conn[16])
 #define sift_conn_tags ((SiftConnTags * (*)(AttrNumber att, const int64 *keys, uint32 nkeys, SiftKeyMap *km)) sift_vtbl_f1_conn[23])
 #define sift_conn_take ((SiftConnWhy (*)(Relation parent_heap, Relation parent_index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen)) sift_vtbl_f1_conn[24])

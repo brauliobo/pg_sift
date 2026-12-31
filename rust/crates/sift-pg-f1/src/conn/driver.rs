@@ -315,7 +315,7 @@ pub unsafe fn sift_rs_conn_fill_one(
     let mut ks = ptr::null_mut();
     if !sift_conn_probe_cheaper(rows, parent_rows) {
         let lim = sift_fill_list_limit();
-        unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim, &mut ks) }?;
+        ks = unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim) }?;
     }
     *keys_out = ks;
     *probing_out = ks.is_null();

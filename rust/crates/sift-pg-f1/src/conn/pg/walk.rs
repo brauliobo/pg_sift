@@ -245,17 +245,6 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     *inserted_out = r.u64s_0;
     r.b0
 }
-pub(crate) unsafe fn sift_r3_conn_scan_keys(
-    parent: *mut c_void,
-    key: i16,
-    snap: *mut sift_abi::HostSnap,
-    cb: unsafe extern "C" fn(*mut c_void, i64, i64),
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: parent, i32s_3: i32::from(key), p1: snap, p2: core::ptr::with_exposed_provenance_mut::<c_void>(cb as usize), p3: arg);
-    status_from_res(unsafe { r.try_call() }, err)
-}
 /* ---- Public C connection entrypoints ---- */
 pub unsafe extern "C" fn sift_conn_inserted_rows(
     _heap: *mut HostRel,

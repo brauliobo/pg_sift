@@ -454,9 +454,7 @@ SIFT_PG_LEAF(sift_parallel_pg_build,
 				(*arg_u320) = sn->xmin;
 				(*arg_b0) = sn->snapshot_type == SNAPSHOT_MVCC;
 				(*arg_b1) = IsolationIsSerializable();
-			} else if (arg_i322 == 6)
-				sift_conn_scan_pairs(arg_p0, InvalidOid, (AttrNumber) (*arg_i323), NULL, InvalidAttrNumber, NULL, (*arg_p1), (SiftConnKeyFn) (*arg_p2), arg_p3);
-			else {
+			} else {
 				SiftConnTags *tags = arg_p0;
 				void		(*fill) (SiftConnTags *, void *) = tags->fill;
 				tags->fill = NULL;

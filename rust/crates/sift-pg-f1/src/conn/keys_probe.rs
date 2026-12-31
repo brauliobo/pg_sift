@@ -1,42 +1,11 @@
-use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
-use crate::conn::pg::walk::sift_r3_conn_scan_keys;
-use core::ffi::{c_int, c_void};
+use crate::conn::pg::probe::{SiftConnProbeC, SiftConnProbeScanC, conn_scan_pairs_rs, has_row};
+use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f1_store::conn_keys_probe_records::{
-    DenseFill, KEYS_DENSE_SLOTS, KeySetData, KeySetState, KeyStats, PROBE_SEEN_MAX,
-};
-use sift_pg_base::host_result;
+use sift_abi::HostMemCtx;
+use sift_f1_store::conn_keys_probe_records::{KeySet, KeySetBuilder, KeyStats, PROBE_SEEN_MAX};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::collections::HashMap;
-unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    let st = unsafe { &mut *arg.cast::<KeyStats>() };
-    if st.rows == 0 {
-        st.lo = k;
-        st.hi = k;
-    } else {
-        st.lo = st.lo.min(k);
-        st.hi = st.hi.max(k);
-    }
-    st.rows += 1;
-}
-unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    sift_pg_base::ffi_catch_keep!((), {
-        let df = unsafe { &mut *arg.cast::<DenseFill>() };
-        let slot = (k as u64).wrapping_sub(df.lo as u64);
-        let w = (slot / 64) as usize;
-        let mask = 1u64 << (slot % 64);
-        if (df.bits[w] & mask) != 0 {
-            if df.twice.is_empty() {
-                df.twice = vec![0u64; df.words];
-            }
-            df.twice[w] |= mask;
-        }
-        df.bits[w] |= mask;
-    })
-}
-unsafe extern "C" fn add_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    unsafe { (*arg.cast::<Vec<i64>>()).push(k) };
-}
 pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
     if n == 0 {
         return 0;
@@ -52,132 +21,74 @@ pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
     }
     k as u32
 }
+/// The keys of `parent`, or null when they need more than `limit` bytes.
+///
+/// # Safety
+/// `parent` is open, `snap` a live snapshot, and `cx` outlives the use of the set.
 pub unsafe fn sift_rs_conn_keyset_load(
     cx: *mut HostMemCtx,
     parent: *mut c_void,
     key: i16,
     snap: *mut sift_abi::HostSnap,
     limit: usize,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut st = KeyStats { rows: 0, lo: 0, hi: 0 };
-        sift_pg_base::host_result!(sift_r3_conn_scan_keys(parent, key, snap, count_key_cb, (&raw mut st).cast()))?;
-        let range = if st.rows == 0 { 0 } else { (st.hi as u64).wrapping_sub(st.lo as u64) };
-        let dense = st.rows > 0 && range < KEYS_DENSE_SLOTS.saturating_mul(st.rows);
-        let bytes = if dense {
-            let slots = range + 1;
-            slots.div_ceil(64) * 8
-        } else {
-            st.rows.saturating_mul(9)
+        let scan = |each: &mut dyn FnMut(i64)| {
+            let mut pair = |key, _| {
+                each(key);
+                Ok(())
+            };
+            conn_scan_pairs_rs(parent.cast(), 0, key, ptr::null_mut(), 0, ptr::null_mut(), snap, &mut pair)
         };
-        if bytes > (limit as u64) {
-            *out = ptr::null_mut();
-            return Ok(());
+        let mut stats = KeyStats::default();
+        scan(&mut |key| stats.add(key))?;
+        if stats.bytes() > limit as u64 {
+            return Ok(ptr::null_mut());
         }
-        let data = if dense {
-            let slots = range + 1;
-            let words = slots.div_ceil(64) as usize;
-            let mut df = DenseFill { lo: st.lo, words, bits: vec![0u64; words], twice: Vec::new() };
-            sift_pg_base::host_result!(sift_r3_conn_scan_keys(parent, key, snap, set_bit_cb, (&raw mut df).cast()))?;
-            KeySetData::Dense { lo: st.lo, slots, bits: df.bits, twice: df.twice }
-        } else {
-            let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
-            host_result!(sift_r3_conn_scan_keys(parent, key, snap, add_key_cb, (&mut keys as *mut Vec<i64>).cast()))?;
-            keys.sort_unstable();
-            let mut uniq: Vec<i64> = Vec::with_capacity(keys.len());
-            let mut again: Vec<bool> = Vec::with_capacity(keys.len());
-            for k in keys {
-                if let Some(&last) = uniq.last()
-                    && last == k
-                {
-                    if let Some(flag) = again.last_mut() {
-                        *flag = true;
-                    }
-                } else {
-                    uniq.push(k);
-                    again.push(false);
-                }
-            }
-            KeySetData::Sorted { keys: uniq, again }
-        };
-        let (boxed, _) = crate::pg::mcxt::pg_own_box(cx, KeySetState { data })?;
-        *out = boxed.cast();
-        Ok(())
+        let mut keys = KeySetBuilder::new(&stats);
+        scan(&mut |key| keys.add(key))?;
+        Ok(crate::pg::mcxt::pg_own_box(cx, keys.finish())?.0.cast())
     }
 }
+/// # Safety
+/// `set` is a set of `sift_rs_conn_keyset_load`.
 pub unsafe fn sift_conn_keyset_has_one(set: *const sift_abi::handles::SiftConnKeySet, k: i64) -> bool {
-    let st = unsafe { &*set.cast::<KeySetState>() };
-    match &st.data {
-        KeySetData::Dense { lo, slots, bits, twice } => {
-            if k < *lo {
-                return false;
-            }
-            let slot = (k as u64).wrapping_sub(*lo as u64);
-            if slot >= *slots {
-                return false;
-            }
-            let w = (slot / 64) as usize;
-            let mask = 1u64 << (slot % 64);
-            if (bits[w] & mask) == 0 {
-                return false;
-            }
-            twice.is_empty() || (twice[w] & mask) == 0
-        }
-        KeySetData::Sorted { keys, again } => {
-            if keys.is_empty() {
-                return false;
-            }
-            keys.binary_search(&k).is_ok_and(|idx| !again[idx])
-        }
-    }
+    unsafe { &*set.cast::<KeySet>() }.has_one(k)
 }
-pub unsafe fn sift_rs_probe_seen_new(cx: *mut HostMemCtx, out: &mut *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (map, _) = crate::pg::mcxt::pg_own_box(cx, HashMap::<i64, bool>::with_capacity(1024))?;
-            *out = map.cast();
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+/// The answers of a probe, kept for keys that come again.
+pub(crate) type SeenKeys = HashMap<i64, bool>;
+/// # Safety
+/// `cx` outlives the use of the map.
+pub(crate) unsafe fn new_seen_keys(cx: *mut HostMemCtx) -> Result<*mut SeenKeys, SiftError> {
+    Ok(unsafe { crate::pg::mcxt::pg_own_box(cx, SeenKeys::with_capacity(1024)) }?.0)
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_conn_probe_batch_loop(
-    probe: *mut c_void,
-    scan: *mut sift_abi::HostIndexScan,
-    seen_ptr: *mut c_void,
+/// Sets `one` for each row to whether the parent has a row with its key. A null key has none.
+///
+/// # Safety
+/// `scan` is open on the live probe `probe`; `keys` and `nulls`, when it is not null, have a value for each row of `one`.
+pub(crate) unsafe fn probe_rows(
+    probe: &SiftConnProbeC,
+    scan: &mut SiftConnProbeScanC,
     keys: *const i64,
     nulls: *const u64,
-    nrows: u32,
-    one: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    one: &mut [bool],
+) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
-            let seen = &mut *seen_ptr.cast::<HashMap<i64, bool>>();
-            for row in 0..nrows {
-                let is_null = !nulls.is_null() && (*nulls.add((row / 64) as usize) >> (row % 64)) & 1 != 0;
-                if is_null {
-                    *one.add(row as usize) = false;
-                    continue;
+        let (seen, nulls) = (&mut *probe.seen.cast::<SeenKeys>(), opt_slice(nulls, one.len().div_ceil(64)));
+        for (row, (&key, one)) in opt_slice(keys, one.len()).iter().zip(one).enumerate() {
+            *one = if nulls.get(row / 64).is_some_and(|word| (word >> (row % 64)) & 1 != 0) {
+                false
+            } else if let Some(&known) = seen.get(&key) {
+                known
+            } else {
+                let found = has_row(probe, scan, key)?;
+                if seen.len() >= PROBE_SEEN_MAX {
+                    seen.clear();
                 }
-                let key = *keys.add(row as usize);
-                let ans = if let Some(&cached) = seen.get(&key) {
-                    cached
-                } else {
-                    let found = sift_r3_conn_probe_seen_one(probe, scan, key)?;
-                    if seen.len() >= PROBE_SEEN_MAX {
-                        seen.clear();
-                    }
-                    seen.insert(key, found);
-                    found
-                };
-                *one.add(row as usize) = ans;
-            }
-            let _ = c_int::default();
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+                seen.insert(key, found);
+                found
+            };
+        }
+        Ok(())
     }
 }
