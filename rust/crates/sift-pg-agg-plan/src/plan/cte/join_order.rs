@@ -53,7 +53,7 @@ fn quiet_sort_rs(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let col = arr_get(idxs, 2, i as u64, true) as i16;
-        let te = expressions::target_by_resno(PgPtr::new(tlist), col as i64 as u64)?.raw.cast::<sift_abi::PgNode>();
+        let te = expressions::target_by_resno(PgPtr::new(tlist), col as i64 as u64)?.cast::<sift_abi::PgNode>();
         let ty = expressions::expression_info(PgPtr::new(read::tle_expr(te)))?[0];
         if checks::user_compared(ty)? != 0 {
             return Ok(false);
@@ -85,7 +85,6 @@ fn expr_nonnull_rs(n: *mut sift_abi::PgNode, input: *mut sift_abi::PgNode) -> Re
         let att = read::var_attno(n) as i16;
         let te = if att > 0 {
             expressions::target_by_resno(PgPtr::new(fd_ptr(input, FD_PLAN_TLIST).cast::<PgNode>()), att as i64 as u64)?
-                .raw
                 .cast::<sift_abi::PgNode>()
         } else {
             ptr::null_mut()
@@ -137,7 +136,7 @@ impl CteJoinOrderHost for PgCteHost {
         if plan.is_null() {
             return out;
         }
-        let p = plan.raw.cast();
+        let p = plan.cast();
         let (raw_tag, _, pk, _, _) = client::node_tags(p, false);
         out.raw_tag = raw_tag as i32;
         out.kind = if pk <= 27 { pk } else { 0 };
@@ -163,7 +162,7 @@ impl CteJoinOrderHost for PgCteHost {
         }
         let mut all_cte_or_any = true;
         let mut all_cte = true;
-        for &sp in client::ptr_list_ptrs(out.init_plan.raw.cast()) {
+        for &sp in client::ptr_list_ptrs(out.init_plan.cast()) {
             let slt = client::fd_get(sp, FD_SP_SL_TYPE);
             if slt != PG_SL_CTE {
                 all_cte = false;
@@ -232,7 +231,7 @@ impl CteJoinOrderHost for PgCteHost {
         out
     }
     fn agg_sorted_drains_ok(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        let p = plan.raw.cast::<sift_abi::PgNode>();
+        let p = plan.cast::<sift_abi::PgNode>();
         let tlist = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
         let ok = fd_get(p, FD_PAGG_STRAT) == PG_AGG_SORTED
             && fd_get(p, FD_PAGG_GSETS) == 0
@@ -252,26 +251,26 @@ impl CteJoinOrderHost for PgCteHost {
     }
     fn join_extra_quiet(&mut self, join: PgPtr, hash_inner: PgPtr) -> Result<bool, SiftError> {
         if !hash_inner.is_null() {
-            Ok(checks::node_quiet(client::fd_ptr(hash_inner.raw.cast(), FD_HASH_KEYS))? != 0
-                && checks::node_quiet(client::fd_ptr(join.raw.cast(), FD_HJ_CLAUSES))? != 0
-                && checks::node_quiet(client::fd_ptr(join.raw.cast(), FD_HJ_KEYS))? != 0)
+            Ok(checks::node_quiet(client::fd_ptr(hash_inner.cast(), FD_HASH_KEYS))? != 0
+                && checks::node_quiet(client::fd_ptr(join.cast(), FD_HJ_CLAUSES))? != 0
+                && checks::node_quiet(client::fd_ptr(join.cast(), FD_HJ_KEYS))? != 0)
         } else {
-            let (_, _, pk) = node_tags(join.raw.cast());
-            Ok(checks::node_quiet(client::fd_ptr(join.raw.cast(), FD_PJOIN_QUAL))? != 0
-                && (pk != 2 || checks::node_quiet(client::fd_ptr(join.raw.cast(), FD_MJ_CLAUSES))? != 0))
+            let (_, _, pk) = node_tags(join.cast());
+            Ok(checks::node_quiet(client::fd_ptr(join.cast(), FD_PJOIN_QUAL))? != 0
+                && (pk != 2 || checks::node_quiet(client::fd_ptr(join.cast(), FD_MJ_CLAUSES))? != 0))
         }
     }
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
-        for &cl in p_list_slice(client::fd_ptr(merge.raw.cast(), FD_MJ_CLAUSES)) {
+        for &cl in p_list_slice(client::fd_ptr(merge.cast(), FD_MJ_CLAUSES)) {
             let lhs = p_list_nth(read::op_args(cl).cast(), 0).cast::<sift_abi::PgNode>();
-            if !expr_nonnull_rs(lhs, outer.raw.cast())? {
+            if !expr_nonnull_rs(lhs, outer.cast())? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
     fn root_outer_exprs_ok(&mut self, plan: PgPtr, check_joinqual: bool) -> Result<bool, SiftError> {
-        let p = plan.raw.cast::<sift_abi::PgNode>();
+        let p = plan.cast::<sift_abi::PgNode>();
         let q = fd_ptr(p, FD_PLAN_QUAL).cast::<PgNode>();
         let tl = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
         let mut ok = !pg_contain_volatile(PgPtr::new(q))?
@@ -285,7 +284,7 @@ impl CteJoinOrderHost for PgCteHost {
         Ok(ok)
     }
     fn plan_subplan_ids(&mut self, plan: PgPtr, include_initplan: bool) -> Result<Vec<i32>, SiftError> {
-        let p = plan.raw.cast::<sift_abi::PgNode>();
+        let p = plan.cast::<sift_abi::PgNode>();
         let mut ids = BTreeSet::new();
         collect_subplans_rs(fd_ptr(p, FD_PLAN_QUAL), &mut ids)?;
         collect_subplans_rs(fd_ptr(p, FD_PLAN_TLIST), &mut ids)?;
@@ -303,7 +302,7 @@ impl CteJoinOrderHost for PgCteHost {
         Ok(ids.into_iter().collect())
     }
     fn lookup_rel_ok(&mut self, rtable: PgPtr, rti: u32, index_oid: u32) -> Result<bool, SiftError> {
-        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1));
+        let rte = p_list_nth(rtable.cast(), (rti as usize).saturating_sub(1));
         let relid = read::rte_relid(rte);
         let relam = pg::relation_am(relid)?;
         if relam != PG_HEAP_AM_OID || checks::rte_raises(PgPtr::new(rte))? != 0 {
@@ -318,7 +317,7 @@ impl CteJoinOrderHost for PgCteHost {
         Ok(true)
     }
     fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32 {
-        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1));
+        let rte = p_list_nth(rtable.cast(), (rti as usize).saturating_sub(1));
         // SAFETY: `rtable` holds live `RangeTblEntry` nodes.
         scan_origin_id_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()) })
     }
@@ -343,21 +342,21 @@ impl CteJoinOrderHost for PgCteHost {
         }
     }
     fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32> {
-        client::ptr_list_vec(init_plan.raw.cast())
+        client::ptr_list_vec(init_plan.cast())
             .into_iter()
             .map(|sp| fd_get(crate::pg::node_ptr(sp), FD_SP_PLAN_ID) as i32)
             .collect()
     }
     fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_plan_rs(plan.raw.cast())
+        quiet_plan_rs(plan.cast())
     }
     fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_sort_rs(plan.raw.cast())
+        quiet_sort_rs(plan.cast())
     }
     fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::rte_raises(rte)? != 0)
     }
     fn subplan_is_quiet(&mut self, stmt: PgPtr, subplan: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::quiet_subplan(stmt.raw.cast(), subplan.raw.cast())? != 0)
+        Ok(checks::quiet_subplan(stmt.cast(), subplan.cast())? != 0)
     }
 }

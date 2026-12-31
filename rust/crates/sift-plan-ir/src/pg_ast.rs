@@ -89,13 +89,13 @@ pub(crate) const CTE_MAX_COPIES: i32 = 32;
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 #[repr(transparent)]
 pub struct PgPtr {
-    pub raw: *mut sift_abi::PgNode,
+    raw: *mut (),
 }
 
 impl PgPtr {
     #[inline]
-    pub const fn new(raw: *mut sift_abi::PgNode) -> Self {
-        Self { raw }
+    pub const fn new<T>(node: *mut T) -> Self {
+        Self { raw: node.cast() }
     }
     #[inline]
     pub const fn cast<T>(self) -> *mut T {

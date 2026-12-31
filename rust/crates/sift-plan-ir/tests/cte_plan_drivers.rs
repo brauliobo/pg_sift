@@ -35,7 +35,7 @@ use sift_plan_ir::pg_ast::{
 };
 
 fn test_node(id: usize) -> PgPtr {
-    PgPtr { raw: core::ptr::without_provenance_mut(id) }
+    PgPtr::new(core::ptr::without_provenance_mut::<()>(id))
 }
 
 #[derive(Default)]
@@ -242,7 +242,7 @@ impl CtePropsSeriesHost for MockAst {
         Ok(Some(SeriesFnArgs { fn_kind: 0, lo: test_node(1), hi: test_node(2), step: test_node(3) }))
     }
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, ()> {
-        let val = match n.raw.addr() {
+        let val = match n.cast::<()>().addr() {
             1 => 10,
             2 => 20,
             _ => 5,

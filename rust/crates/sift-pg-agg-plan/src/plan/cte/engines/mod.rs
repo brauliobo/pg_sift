@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 mod rewrite_ast;
 use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::fd_ptr;
@@ -102,7 +103,7 @@ pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     if !n.is_null() {
         if expressions::is_not(PgPtr::new(n))? != 0 {
             out[0] = 14;
-            out[1] = (expressions::not_arg(PgPtr::new(n))?.raw) as usize as u64;
+            out[1] = (expressions::not_arg(PgPtr::new(n))?.node()) as usize as u64;
         } else {
             let (_, k, _) = node_tags(n.cast());
             out[0] = match k {
@@ -267,7 +268,7 @@ impl PgAstHost for SeriesHost {
                             return Ok(Some(ptr::null_mut()));
                         }
                         return Ok(Some(
-                            expressions::copy_node(PgPtr::new(p_list_nth(b_ptr, (att - 1) as usize)))?.raw,
+                            expressions::copy_node(PgPtr::new(p_list_nth(b_ptr, (att - 1) as usize)))?.node(),
                         ));
                     }
                     Ok(None)
@@ -278,7 +279,7 @@ impl PgAstHost for SeriesHost {
             302 => {
                 let repl = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
                 out[0] = u64_p(mutate_expr(a_ptr, &mut |n| {
-                    if n == b_ptr { Ok(Some(expressions::copy_node(PgPtr::new(repl))?.raw)) } else { Ok(None) }
+                    if n == b_ptr { Ok(Some(expressions::copy_node(PgPtr::new(repl))?.node())) } else { Ok(None) }
                 })?);
             }
             303 => {
@@ -288,7 +289,7 @@ impl PgAstHost for SeriesHost {
                 }
             }
             304 => {
-                let ct = expressions::new_case_test()?.raw;
+                let ct = expressions::new_case_test()?.node();
                 fd_set(ct, FD_CTEST_TYPID, fd_get(a_ptr, FD_FE_RETTYPE));
                 fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
                 fd_set(ct, FD_CTEST_COLL, fd_get(a_ptr, FD_FE_COLLID));
@@ -368,7 +369,7 @@ impl PgAstHost for SeriesHost {
                         let mut host = PgCteHost;
                         let (ok, f) = run_fold_consts(&mut host, ex, 2, 0)?;
                         out[0] = u64::from(ok);
-                        out[1] = u64_p(f.raw);
+                        out[1] = u64_p(f.node());
                     }
                 }
             }
@@ -391,8 +392,8 @@ impl PgAstHost for SeriesHost {
                     )?;
                     out[0] = u64::from(res.ok);
                     out[1] = u64::from(res.multi);
-                    out[2] = (res.c0.raw) as usize as u64;
-                    out[3] = if res.ok { (res.c1.raw) as usize as u64 } else { u64::from(res.clean_empty) };
+                    out[2] = (res.c0.node()) as usize as u64;
+                    out[3] = if res.ok { (res.c1.node()) as usize as u64 } else { u64::from(res.clean_empty) };
                 } else {
                     let (res, expr) = run_series_eval_fn(
                         &mut host,
@@ -408,7 +409,7 @@ impl PgAstHost for SeriesHost {
                         true,
                     )?;
                     out[0] = u64::from(res.ok);
-                    out[1] = (expr.raw) as usize as u64;
+                    out[1] = (expr.node()) as usize as u64;
                 }
             }
             313 => out[0] = u64::from(a as u32 == F_DATE_TIMESTAMP),

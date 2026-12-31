@@ -1,5 +1,6 @@
 use super::*;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
@@ -62,7 +63,7 @@ impl pg::CteRead for PgCteHost {
     }
     fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
         let (ok, result) = run_fold_consts(&mut PgCteHost, pg_ptr(node), 2, depth)?;
-        Ok([u64::from(ok), u64_p(result.raw), 0, 0])
+        Ok([u64::from(ok), u64_p(result.node()), 0, 0])
     }
     fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
         rewrite_tag(node, u64::from(strip))

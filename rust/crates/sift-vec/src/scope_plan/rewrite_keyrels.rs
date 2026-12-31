@@ -18,8 +18,9 @@ pub struct ScopeKeys {
 }
 
 pub trait ScopeRewrite: ScopeHost {
-    fn collect_scopes(&self, root: *mut sift_abi::PgNode) -> Result<ScopeKeys, Self::Error>;
-    fn queries(&self, root: *mut sift_abi::PgNode) -> Result<Vec<*mut sift_abi::PgNode>, Self::Error>;
+    type Node;
+    fn collect_scopes(&self, root: *mut Self::Node) -> Result<ScopeKeys, Self::Error>;
+    fn queries(&self, root: *mut Self::Node) -> Result<Vec<*mut Self::Node>, Self::Error>;
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, Self::Error>;
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, Self::Error>;
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, Self::Error>;
@@ -115,7 +116,7 @@ fn key_column<H: ScopeHost>(h: &H, key_pairs: &[(u32, i32)], q: u64, rti: i32, a
     Ok(vf[2] == 0 && key_column(h, key_pairs, sq, vf[0] as i32, vf[1] as i16)?)
 }
 
-pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut sift_abi::PgNode) -> Result<bool, H::Error> {
+pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut H::Node) -> Result<bool, H::Error> {
     let ScopeKeys { columns: key_pairs, relations } = h.collect_scopes(root)?;
     if relations.is_empty() {
         return Ok(false);

@@ -4,6 +4,7 @@
 //! `sift_pg_pl_cte_leaf` in `src/host_pg/agg_plan_pg_pl_cte.c`.
 pub use sift_plan_ir::cte_leaf_consts::*;
 
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::stats_slot::StatsSlot;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
@@ -121,7 +122,7 @@ pub fn with_cstr<T>(s: &str, f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>
 fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
     // SAFETY: null context registers on CurrentMemoryContext.
     let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(core::ptr::null_mut(), val) }?;
-    Ok(PgPtr { raw: raw.cast() })
+    Ok(PgPtr::new(raw))
 }
 
 // =========================================================================
@@ -145,7 +146,7 @@ pub struct FoldedCache {
 
 pub fn with_folded_cache_mut<R>(cache_ptr: PgPtr, f: impl FnOnce(&mut FoldedCache) -> R) -> Option<R> {
     // SAFETY: `cache_ptr` was created by `folded_cache_new` in the active PG memory context.
-    unsafe { cache_ptr.raw.cast::<FoldedCache>().as_mut() }.map(f)
+    unsafe { cache_ptr.cast::<FoldedCache>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
@@ -171,12 +172,12 @@ pub struct JoinOriginsRs {
 
 pub fn join_origins_ref(ptr: PgPtr) -> Option<&'static JoinOriginsRs> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.raw.cast::<JoinOriginsRs>().as_ref() }
+    unsafe { ptr.cast::<JoinOriginsRs>().as_ref() }
 }
 
 pub fn with_join_origins_mut<R>(ptr: PgPtr, f: impl FnOnce(&mut JoinOriginsRs) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.raw.cast::<JoinOriginsRs>().as_mut() }.map(f)
+    unsafe { ptr.cast::<JoinOriginsRs>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
@@ -191,7 +192,7 @@ pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
         return None;
     }
     // SAFETY: `ptr` was created by `deferred_fence_new` in the active PG memory context.
-    unsafe { (ptr.raw.cast::<DeferredFenceRs>().cast_const()).as_ref() }
+    unsafe { (ptr.cast::<DeferredFenceRs>().cast_const()).as_ref() }
 }
 
 #[derive(Debug)]
@@ -277,7 +278,7 @@ pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
 }
 
 pub fn child(node: PgPtr, field: u16) -> PgPtr {
-    PgPtr { raw: ap_host::field_pointer(node.raw, field) }
+    PgPtr::new(ap_host::field_pointer(node.node(), field))
 }
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
@@ -292,7 +293,7 @@ pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr,
     own_in_pg_mcxt(DeferredFenceRs { fence_rtes: rtes, func_exprs: fes, orig_locs: locs })
 }
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.raw)
+    expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
 }
 pub fn p_ptrs_to_list(ptrs: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
     ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem))
@@ -327,7 +328,7 @@ pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
 pub fn p_list_append_unique_ptr(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    expressions::append_unique(PgPtr::new(l), PgPtr::new(v)).map(|p| p.raw)
+    expressions::append_unique(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
 }
 pub fn p_list_member_ptr(l: *const PgNode, v: *const PgNode) -> bool {
     ap_host::contains_ptr(l.cast(), v) != 0
@@ -339,7 +340,7 @@ pub fn p_bms_empty(b: *const PgNode) -> bool {
     b.is_null()
 }
 pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
-    expressions::bitmap_add(PgPtr::new(b), x as u64).map(|p| p.raw)
+    expressions::bitmap_add(PgPtr::new(b), x as u64).map(|p| p.node())
 }
 pub fn p_bms_members(b: *const PgNode) -> Vec<u32> {
     crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b.cast_mut()))

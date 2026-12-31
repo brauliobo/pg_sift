@@ -141,7 +141,7 @@ pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
 pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
-    Ok(crate::plan::bridge::pg_ast::bms_members(sift_plan_ir::pg_ast::PgPtr::new(bms.cast())))
+    Ok(crate::plan::bridge::pg_ast::bms_members(sift_plan_ir::pg_ast::PgPtr::new(bms)))
 }
 pub fn unpack_cscan_args(
     node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,

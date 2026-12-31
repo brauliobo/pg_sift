@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -89,7 +90,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     if n != p_list_len(coltypes) || n != p_list_len(coltypmods) || n != p_list_len(colcolls) {
         return Ok(());
     }
-    let inner = expressions::copy_node(PgPtr::new(rte))?.raw;
+    let inner = expressions::copy_node(PgPtr::new(rte))?.node();
     fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1);
     fd_set_ptr(inner, FD_RTE_ALIAS, ptr::null_mut::<PgNode>());
     fd_set(inner, FD_RTE_IN_FROM, 1);
@@ -102,7 +103,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     {
         let sval_ptr = crate::pg::node_ptr(crate::plan::cte::leaf::arr_get(nm_node, 8, 1, false));
         let v = crate::pg::node_ptr(make_var(1, (i + 1) as i16, ty, typmod, coll, 0)?);
-        let te = expressions::target_entry(PgPtr::new(v), (i + 1) as u64, PgPtr::new(sval_ptr), 0)?.raw;
+        let te = expressions::target_entry(PgPtr::new(v), (i + 1) as u64, PgPtr::new(sval_ptr), 0)?.node();
         tlist = p_lappend(tlist, te)?;
     }
     let sub = checks::single_rel_query(inner, ptr::null_mut(), u64_p(tlist))?;
@@ -159,7 +160,7 @@ impl CteHoistHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.raw,
+            q.node(),
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
@@ -170,11 +171,11 @@ impl CteHoistHost for PgCteHost {
         Ok(out)
     }
     fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr) {
-        if sl.is_null() || client::node_tags(sl.raw.cast(), false).1 != NK_SUBLINK {
+        if sl.is_null() || client::node_tags(sl.cast(), false).1 != NK_SUBLINK {
             return (false, PgPtr::default(), PgPtr::default());
         }
         (
-            client::fd_get(sl.raw.cast(), FD_SL_TYPE) == PG_SL_ANY,
+            client::fd_get(sl.cast(), FD_SL_TYPE) == PG_SL_ANY,
             super::leaf::child(sl, FD_SL_SUBSELECT),
             super::leaf::child(sl, FD_SL_TESTEXPR),
         )
@@ -186,15 +187,14 @@ impl CteHoistHost for PgCteHost {
         dq: PgPtr,
         safe_queries: PgPtr,
     ) -> Result<(bool, bool), SiftError> {
-        let da = expressions::copy_tail(ancestors, dist as u64)?.raw;
-        let dp = run_parents_top_first(self, PgPtr::new(da))?.raw;
-        let cd = resolve_values_rtes_rs(dq.raw.cast(), da.cast())?;
+        let da = expressions::copy_tail(ancestors, dist as u64)?.node();
+        let dp = run_parents_top_first(self, PgPtr::new(da))?.node();
+        let cd = resolve_values_rtes_rs(dq.cast(), da.cast())?;
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let chk = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((chk).cast(), cd.cast(), q_sz)?;
         let cd_jt = fd_ptr(cd, FD_Q_JOINTREE);
         let fr = expressions::from_expr(PgPtr::new(fd_ptr(cd_jt, FD_FROM_LIST).cast::<PgNode>()), Default::default())?
-            .raw
             .cast::<sift_abi::PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, fr);
         let b1 = checks::body_raises(PgPtr::new(dp), PgPtr::new(chk), PgPtr::new(chk), safe_queries, 0)? != 0;
@@ -211,17 +211,17 @@ impl CteHoistHost for PgCteHost {
         };
         pg::free(chk.cast::<sift_abi::PgNode>())?;
         p_list_free(dp.cast());
-        if da.cast::<sift_abi::PgNode>() != ancestors.raw.cast::<sift_abi::PgNode>() {
+        if da.cast::<sift_abi::PgNode>() != ancestors.cast::<sift_abi::PgNode>() {
             p_list_free(da.cast());
         }
         Ok((b1, b2))
     }
     fn body_quals_implicit(&mut self, body: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let jt = client::fd_ptr(body.raw.cast(), FD_Q_JOINTREE);
+        let jt = client::fd_ptr(body.cast(), FD_Q_JOINTREE);
         if jt.is_null() {
             return Ok(Vec::new());
         }
-        let lp = expressions::implicit_ands(PgPtr::new(fd_ptr(jt, FD_FROM_QUALS)))?.raw;
+        let lp = expressions::implicit_ands(PgPtr::new(fd_ptr(jt, FD_FROM_QUALS)))?.node();
         Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
     }
     fn check_body_keep_raises(
@@ -234,13 +234,12 @@ impl CteHoistHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let chk = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
-        expressions::copy_bytes((chk).cast(), chk_body.raw.cast(), q_sz)?;
-        let kl = pg_list_from(keep.iter().copied())?.raw;
+        expressions::copy_bytes((chk).cast(), chk_body.cast(), q_sz)?;
+        let kl = pg_list_from(keep.iter().copied())?.node();
         let quals =
-            if kl.is_null() { ptr::null_mut::<PgNode>() } else { expressions::explicit_ands(PgPtr::new(kl))?.raw };
-        let b_jt = client::fd_ptr(body.raw.cast(), FD_Q_JOINTREE);
+            if kl.is_null() { ptr::null_mut::<PgNode>() } else { expressions::explicit_ands(PgPtr::new(kl))?.node() };
+        let b_jt = client::fd_ptr(body.cast(), FD_Q_JOINTREE);
         let jt = expressions::from_expr(PgPtr::new(fd_ptr(b_jt, FD_FROM_LIST).cast::<PgNode>()), PgPtr::new(quals))?
-            .raw
             .cast::<sift_abi::PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, jt);
         let r = checks::body_raises(parents_tf, PgPtr::new(chk), PgPtr::new(chk), safe_queries, 0)? != 0;
@@ -249,9 +248,9 @@ impl CteHoistHost for PgCteHost {
         Ok(r)
     }
     fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, SiftError> {
-        let cte = expressions::new_cte()?.raw;
-        let sub = client::fd_ptr(sl.raw.cast(), FD_SL_SUBSELECT);
-        let rte = expressions::new_rte()?.raw.cast::<sift_abi::PgNode>();
+        let cte = expressions::new_cte()?.node();
+        let sub = client::fd_ptr(sl.cast(), FD_SL_SUBSELECT);
+        let rte = expressions::new_rte()?.cast::<sift_abi::PgNode>();
         pg::ast_increment_levels(sub, -1, 1)?;
         let name_str = format!("sift_hoisted_{id}");
         let name_pg = with_cstr(&name_str, |s| expressions::copy_string(s.cast()))?.cast::<PgNode>();
@@ -263,7 +262,7 @@ impl CteHoistHost for PgCteHost {
         fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<sift_abi::PgNode>());
         fd_set(rte, FD_RTE_CTE_LVL, 2);
         fd_set(rte, FD_RTE_IN_FROM, 1);
-        let eref = expressions::make_alias(PgPtr::new(name_pg), Default::default())?.raw.cast::<sift_abi::PgNode>();
+        let eref = expressions::make_alias(PgPtr::new(name_pg), Default::default())?.cast::<sift_abi::PgNode>();
         fd_set_ptr(rte, FD_RTE_EREF, eref);
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) = (
             ptr::null_mut(),
@@ -287,11 +286,11 @@ impl CteHoistHost for PgCteHost {
             } else {
                 format!("c{}", read::tle_resno(tle) as i16)
             };
-            let s_node = with_cstr(&cname, |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.raw))?;
+            let s_node = with_cstr(&cname, |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.node()))?;
             cnames = p_lappend(cnames, s_node)?;
-            ctypes = expressions::append_oid(PgPtr::new(ctypes), ti[0])?.raw;
-            cmods = expressions::append_int(PgPtr::new(cmods), ti[1])?.raw;
-            ccolls = expressions::append_oid(PgPtr::new(ccolls), ti[2])?.raw;
+            ctypes = expressions::append_oid(PgPtr::new(ctypes), ti[0])?.node();
+            cmods = expressions::append_int(PgPtr::new(cmods), ti[1])?.node();
+            ccolls = expressions::append_oid(PgPtr::new(ccolls), ti[2])?.node();
             let v = crate::pg::node_ptr(make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?);
             let te = make_tle(v, attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
@@ -305,24 +304,24 @@ impl CteHoistHost for PgCteHost {
         fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods);
         fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls);
         let wrap = checks::single_rel_query(rte, ptr::null_mut(), u64_p(tlist))?;
-        client::fd_set_ptr(sl.raw, FD_SL_SUBSELECT, wrap);
+        client::fd_set_ptr(sl.node(), FD_SL_SUBSELECT, wrap);
         Ok(PgPtr::new(cte))
     }
     fn insert_ctes_before(&mut self, owner: PgPtr, target: PgPtr, added: &[PgPtr]) -> Result<(), SiftError> {
         let mut out = ptr::null_mut();
-        for &cte in p_list_slice(client::fd_ptr(owner.raw, FD_Q_CTES)) {
-            if cte == target.raw {
+        for &cte in p_list_slice(client::fd_ptr(owner.node(), FD_Q_CTES)) {
+            if cte == target.node() {
                 for &a in added {
-                    out = p_lappend(out, a.raw)?;
+                    out = p_lappend(out, a.node())?;
                 }
             }
             out = p_lappend(out, cte)?;
         }
-        client::fd_set_ptr(owner.raw, FD_Q_CTES, out);
+        client::fd_set_ptr(owner.node(), FD_Q_CTES, out);
         Ok(())
     }
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, SiftError> {
-        let fe = client::fd_ptr(rtf.raw.cast(), FD_RTF_EXPR).cast::<PgNode>();
+        let fe = client::fd_ptr(rtf.cast(), FD_RTF_EXPR).cast::<PgNode>();
         if node_tags(fe.cast()).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
             return Ok(Some((PgPtr::new(fe), fd_get(fe, FD_FE_LOC) as i32)));
         }
@@ -334,20 +333,20 @@ impl CteHoistHost for PgCteHost {
         func_exprs: &[PgPtr],
         orig_locs: &[i32],
     ) -> Result<PgPtr, SiftError> {
-        let rl = pg_list_from(fence_rtes.iter().copied())?.raw;
-        let fl = pg_list_from(func_exprs.iter().copied())?.raw;
+        let rl = pg_list_from(fence_rtes.iter().copied())?.node();
+        let fl = pg_list_from(func_exprs.iter().copied())?.node();
         let mut ll = ptr::null_mut::<PgNode>();
         for &loc in orig_locs {
-            ll = expressions::append_int(PgPtr::new(ll), loc as i64 as u64)?.raw;
+            ll = expressions::append_int(PgPtr::new(ll), loc as i64 as u64)?.node();
         }
         deferred_fence_new(PgPtr::new(rl), PgPtr::new(fl), PgPtr::new(ll))
     }
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32) {
-        client::fd_set(fe.raw.cast(), FD_FE_LOC, loc as i64 as u64);
+        client::fd_set(fe.cast(), FD_FE_LOC, loc as i64 as u64);
     }
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
-        let parse = client::fd_ptr(root.raw.cast(), FD_PINFO_PARSE);
-        PgPtr::new(read::query_rtable(parse).cast())
+        let parse = client::fd_ptr(root.cast(), FD_PINFO_PARSE);
+        PgPtr::new(read::query_rtable(parse))
     }
     fn deferred_fence_parts(&self, df: PgPtr) -> (PgPtr, PgPtr, PgPtr) {
         deferred_fence_ref(df).map_or((PgPtr::default(), PgPtr::default(), PgPtr::default()), |d| {
@@ -358,16 +357,16 @@ impl CteHoistHost for PgCteHost {
         run_cte_inlined(self, cte)
     }
     fn outer_ref_check(&mut self, sub: PgPtr, owner: PgPtr, target: PgPtr) -> Result<bool, SiftError> {
-        outer_ref_walk(self, sub.raw.cast(), owner, target, -1)
+        outer_ref_walk(self, sub.cast(), owner, target, -1)
     }
     fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, SiftError> {
         Ok(run_rel_unnullable_in_from(self, jt, rti))
     }
     fn dep_may_raise_except(&mut self, ctequery: PgPtr, safe_queries: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_raises_except(ctequery.raw.cast(), safe_queries.raw.cast())? != 0)
+        Ok(checks::query_raises_except(ctequery.cast(), safe_queries.cast())? != 0)
     }
     fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(resolve_values_rtes_rs(body.raw.cast(), ancestors.raw.cast())?))
+        Ok(PgPtr::new(resolve_values_rtes_rs(body.cast(), ancestors.cast())?))
     }
     fn body_expr_may_raise_stack(
         &mut self,
@@ -379,10 +378,10 @@ impl CteHoistHost for PgCteHost {
         Ok(checks::body_raises(parents_tf, chk_body, expr, safe_queries, 0)? != 0)
     }
     fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::drop_restated(sl.raw.cast(), owner_ctes.raw.cast())? != 0)
+        Ok(checks::drop_restated(sl.cast(), owner_ctes.cast())? != 0)
     }
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
-        wrap_rte_offset_zero_rs(rte.raw)
+        wrap_rte_offset_zero_rs(rte.node())
     }
     fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {
         Ok(Vec::new())

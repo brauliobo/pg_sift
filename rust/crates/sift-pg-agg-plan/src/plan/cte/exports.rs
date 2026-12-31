@@ -1,4 +1,5 @@
 use crate::guard;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_append};
 use crate::plan::bridge::pg_ast::{from_ptr, to_ptr};
 use crate::plan::cte::adaptive_keys::{
@@ -125,7 +126,7 @@ pub unsafe fn sift_cte_fold_consts(n: *mut sift_abi::PgNode, out: *mut sift_abi:
     planner_entry(|| {
         let (ok, value) = run_fold_consts(&mut PgCteHost, from_ptr(n), 0, 0)?;
         unsafe {
-            sift_pg_base::guard::write_opt(out.cast(), value.raw);
+            sift_pg_base::guard::write_opt(out.cast(), value.node());
         }
         Ok(ok)
     })
@@ -210,7 +211,7 @@ pub unsafe fn sift_cte_prepare_safe_queries(
             return Ok(false);
         };
         unsafe {
-            sift_pg_base::guard::write_opt(es.cast(), queries.raw);
+            sift_pg_base::guard::write_opt(es.cast(), queries.node());
             sift_pg_base::guard::write_opt(fw.cast(), rewritten);
         }
         Ok(true)
@@ -384,13 +385,8 @@ pub unsafe extern "C" fn sift_rs_cte_discover_scans(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *found = run_discover_scans(
-                &mut PgCteHost,
-                PgPtr { raw: node },
-                PgPtr { raw: memo },
-                &mut *has_cte,
-                &mut *scannable,
-            )?;
+            *found =
+                run_discover_scans(&mut PgCteHost, PgPtr::new(node), PgPtr::new(memo), &mut *has_cte, &mut *scannable)?;
             Ok(())
         })
     }
@@ -408,12 +404,8 @@ pub unsafe extern "C" fn sift_rs_cte_reads_scannable(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            (*scannable, *producer, *copies, *raises) = run_reads_scannable_walk(
-                &mut PgCteHost,
-                PgPtr { raw: node },
-                PgPtr { raw: memo },
-                PgPtr { raw: walk },
-            )?;
+            (*scannable, *producer, *copies, *raises) =
+                run_reads_scannable_walk(&mut PgCteHost, PgPtr::new(node), PgPtr::new(memo), PgPtr::new(walk))?;
             Ok(())
         })
     }
@@ -427,12 +419,7 @@ pub unsafe extern "C" fn sift_rs_cte_test_unmapped(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = run_test_unmapped_cte_scan(
-                &mut PgCteHost,
-                PgPtr { raw: plan },
-                PgPtr { raw: stmt },
-                join_origins_new()?,
-            )?;
+            *out = run_test_unmapped_cte_scan(&mut PgCteHost, PgPtr::new(plan), PgPtr::new(stmt), join_origins_new()?)?;
             Ok(())
         })
     }

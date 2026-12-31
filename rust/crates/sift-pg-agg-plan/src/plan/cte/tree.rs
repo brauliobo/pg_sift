@@ -4,6 +4,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::ile::jsonb;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::fold;
 use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 pub use crate::plan::cte::tree_walk::WalkCtrl;
@@ -291,9 +292,10 @@ pub fn no_sql_func(n: *mut PgNode) -> Result<bool, SiftError> {
 }
 
 pub fn dummy_cte_rte(sec_quals: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let rte = expressions::new_rte()?.raw;
+    let rte = expressions::new_rte()?.node();
     fd_set(rte, FD_RTE_KIND, PG_RTE_VALUES);
-    let alias = with_cstr("cte", |s| expressions::make_alias(PgPtr::new(s), Default::default()).map(|p: PgPtr| p.raw))?;
+    let alias =
+        with_cstr("cte", |s| expressions::make_alias(PgPtr::new(s), Default::default()).map(|p: PgPtr| p.node()))?;
     fd_set_ptr(rte, FD_RTE_EREF, alias);
     fd_set_ptr(rte, FD_RTE_SEC_QUALS, sec_quals);
     Ok(rte)
@@ -310,7 +312,7 @@ fn strip_sublinks_rec(node: *mut PgNode, strip_sl: bool, depth: i32) -> Result<(
     if strip_sl && depth == 0 && k == NK_SUBLINK {
         let sub = fd_ptr(node, FD_SL_SUBSELECT);
         if !sub.is_null() && node_tags(sub).1 == NK_QUERY {
-            let clean = expressions::new_query()?.raw;
+            let clean = expressions::new_query()?.node();
             fd_set(clean, FD_Q_CMD_TYPE, PG_CMD_SELECT);
             fd_set(clean, FD_Q_HAS_AGGS, checks::query_one_row(PgPtr::new(sub))?);
             let slt = fd_get(node, FD_SL_TYPE);
@@ -318,8 +320,8 @@ fn strip_sublinks_rec(node: *mut PgNode, strip_sl: bool, depth: i32) -> Result<(
             if (slt == PG_SL_ARRAY || slt == PG_SL_EXPR) && !tlist.is_null() {
                 let e = read::tle_expr(p_list_nth(tlist, 0));
                 let ti = expressions::expression_info(PgPtr::new(e))?;
-                let nc = expressions::null_const(ti[0], ti[1], ti[2])?.raw;
-                let te = expressions::target_entry(PgPtr::new(nc), 1, Default::default(), 0)?.raw;
+                let nc = expressions::null_const(ti[0], ti[1], ti[2])?.node();
+                let te = expressions::target_entry(PgPtr::new(nc), 1, Default::default(), 0)?.node();
                 fd_set_ptr(clean, FD_Q_TLIST, p_lappend(ptr::null_mut(), te)?);
             }
             fd_set_ptr(node, FD_SL_SUBSELECT, clean);
@@ -549,7 +551,7 @@ pub fn remap_reader_expr(
             let vno = read::var_no(n) as u32;
             let vatt = read::var_attno(n) as i32;
             let te = if vlvl == depth && vno == rti && vatt > 0 {
-                expressions::target_by_resno(PgPtr::new(body_tlist), vatt as u64)?.raw
+                expressions::target_by_resno(PgPtr::new(body_tlist), vatt as u64)?.node()
             } else {
                 ptr::null_mut()
             };
@@ -567,7 +569,7 @@ pub fn remap_reader_expr(
                     return Ok(ExprSubst::Refuse);
                 }
             }
-            return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(e))?.raw));
+            return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(e))?.node()));
         }
         Ok(ExprSubst::Keep)
     })
@@ -620,7 +622,7 @@ pub fn postagg_raises(
 
 pub fn body_may_raise(chk: *mut PgNode) -> Result<bool, SiftError> {
     let clean = if checks::jsonb_srf(chk)? != 0 {
-        let c = expressions::copy_node(PgPtr::new(chk))?.raw;
+        let c = expressions::copy_node(PgPtr::new(chk))?.node();
         jsonb::strip_srfs(c, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
         c
     } else {
@@ -666,7 +668,7 @@ pub fn series_subst_mutator(
     substitute_expr(expr, |n| {
         if !fn_ptr.is_null() && n == fn_ptr {
             if !fn_val.is_null() {
-                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(fn_val))?.raw));
+                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(fn_val))?.node()));
             }
             return Ok(ExprSubst::Refuse);
         }
@@ -679,16 +681,16 @@ pub fn series_subst_mutator(
                 if vatt != 1 || fn_val.is_null() {
                     return Ok(ExprSubst::Refuse);
                 }
-                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(fn_val))?.raw));
+                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(fn_val))?.node()));
             }
             if vlvl == 0 && keep_varno != 0 && vno == keep_varno {
-                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(n))?.raw));
+                return Ok(ExprSubst::Replace(expressions::copy_node(PgPtr::new(n))?.node()));
             }
             if vlvl != 0 || vno != varno || vatt < 1 || vatt > rlen {
                 return Ok(ExprSubst::Refuse);
             }
             return Ok(ExprSubst::Replace(
-                expressions::copy_node(PgPtr::new(p_list_nth(row, (vatt - 1) as usize)))?.raw,
+                expressions::copy_node(PgPtr::new(p_list_nth(row, (vatt - 1) as usize)))?.node(),
             ));
         }
         Ok(ExprSubst::Keep)
@@ -701,8 +703,8 @@ pub fn fold_values_expr(n: *mut PgNode) -> Result<Option<*mut PgNode>, SiftError
     if !ok {
         return Ok(None);
     }
-    if !folded.is_null() && client::node_tags(folded.raw, false).1 != NK_CONST {
-        let bad = walk_expr(folded.raw, true, &mut |x| {
+    if !folded.is_null() && client::node_tags(folded.node(), false).1 != NK_CONST {
+        let bad = walk_expr(folded.node(), true, &mut |x| {
             let (_, k, _) = node_tags(x);
             if matches!(
                 k,
@@ -736,19 +738,19 @@ pub fn fold_values_expr(n: *mut PgNode) -> Result<Option<*mut PgNode>, SiftError
             Ok(WalkCtrl::Recurse)
         })?;
         if !bad {
-            let ev = pg::evaluate_node(1, folded.raw)?;
+            let ev = pg::evaluate_node(1, folded.node())?;
             if ev.ok == 0 {
                 return Ok(None);
             }
             folded = PgPtr::new(ev.node);
         }
     }
-    Ok(Some(folded.raw))
+    Ok(Some(folded.node()))
 }
 
 pub fn make_null_const_like(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let ti = expressions::expression_info(PgPtr::new(expr))?;
-    expressions::null_const(ti[0], ti[1], ti[2]).map(|p: PgPtr| p.raw)
+    expressions::null_const(ti[0], ti[1], ti[2]).map(|p: PgPtr| p.node())
 }
 
 pub use crate::plan::bridge::pg::make_var;
@@ -757,11 +759,11 @@ pub fn make_tle(expr: *mut PgNode, resno: i16, name: Option<&str>, resjunk: bool
     if let Some(s) = name {
         with_cstr(s, |sp| {
             expressions::target_entry(PgPtr::new(expr), resno as i64 as u64, PgPtr::new(sp), u64::from(resjunk))
-                .map(|p| p.raw)
+                .map(|p| p.node())
         })
     } else {
         expressions::target_entry(PgPtr::new(expr), resno as i64 as u64, Default::default(), u64::from(resjunk))
-            .map(|p| p.raw)
+            .map(|p| p.node())
     }
 }
 
@@ -802,10 +804,10 @@ fn is_tz_calendar_fn(fid: u32) -> bool {
     )
 }
 pub fn make_int_const(typid: u32, is_i32: bool, val: i64) -> Result<*mut PgNode, SiftError> {
-    expressions::make_const(u64::from(typid), u64::from(is_i32), val as u64).map(|p: PgPtr| p.raw)
+    expressions::make_const(u64::from(typid), u64::from(is_i32), val as u64).map(|p: PgPtr| p.node())
 }
 pub fn make_bool_const(v: bool) -> Result<*mut PgNode, SiftError> {
-    expressions::bool_const(u64::from(v)).map(|p: PgPtr| p.raw)
+    expressions::bool_const(u64::from(v)).map(|p: PgPtr| p.node())
 }
 pub fn planner_replaces(n: *mut PgNode) -> Result<bool, SiftError> {
     deep_walk_with(n, None, 0, true, PlannerReplacesVisitor)

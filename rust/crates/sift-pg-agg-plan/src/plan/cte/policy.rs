@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::keys_src;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
@@ -22,9 +23,9 @@ impl CtePolicyHost for PgCteHost {
     fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = client::fd_ptr(stmt.raw.cast(), FD_PSTMT_RTABLE);
+        let rtable = client::fd_ptr(stmt.cast(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.raw.cast(), &mut |p, _| {
+        stmt_walk(stmt.cast(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list = cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
@@ -90,7 +91,7 @@ impl CtePolicyHost for PgCteHost {
             }
         }
         let mut vars = Vec::new();
-        crate::plan::cte::tree_walk::deep_walk_with(expr.raw, None, 0, false, CollectVars(&mut vars))?;
+        crate::plan::cte::tree_walk::deep_walk_with(expr.node(), None, 0, false, CollectVars(&mut vars))?;
         Ok(vars)
     }
 }

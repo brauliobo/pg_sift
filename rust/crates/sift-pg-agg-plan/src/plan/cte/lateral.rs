@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::abi::join;
 use crate::plan::bridge::ast_helpers;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::leaf::{
@@ -62,17 +63,21 @@ fn split_null_mut_rec(
     mutate_expr(node, &mut |n| {
         let (_, nk, _) = node_tags(n);
         if nk == NK_VAR {
-            let v = expressions::copy_node(PgPtr::new(n))?.raw;
+            let v = expressions::copy_node(PgPtr::new(n))?.node();
             if read::var_levelsup(v) as i32 == depth {
                 let vno = read::var_no(v) as u32;
                 let nr = read::var_nulling(v).cast::<PgNode>();
                 if vno == dim_rti {
-                    fd_set_ptr(v, FD_VAR_NULLING, expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(dim_null))?.raw);
+                    fd_set_ptr(
+                        v,
+                        FD_VAR_NULLING,
+                        expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(dim_null))?.node(),
+                    );
                 } else if vno == elem_rti {
                     fd_set_ptr(
                         v,
                         FD_VAR_NULLING,
-                        expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(elem_null))?.raw,
+                        expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(elem_null))?.node(),
                     );
                 }
             }
@@ -101,21 +106,21 @@ fn inline_mut_rec(node: *mut PgNode, spec: &InlineSpec, depth: i32, qtw_flags: u
                 && let Some(&col_expr) = spec.cols.get((att - 1) as usize)
                 && !col_expr.is_null()
             {
-                let col = expressions::copy_node(PgPtr::new(col_expr))?.raw;
+                let col = expressions::copy_node(PgPtr::new(col_expr))?.node();
                 let vnull = read::var_nulling(n).cast::<PgNode>();
                 let r = if spec.dim_rti != 0 && spec.outer_oj != 0 {
                     let e_null =
                         expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(vnull))?, u64::from(spec.rti))?
-                            .raw;
+                            .node();
                     let d_null = expressions::bitmap_delete(
                         expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(vnull))?, u64::from(spec.rti))?,
                         u64::from(spec.outer_oj),
                     )?
-                    .raw;
+                    .node();
                     split_null_mut_rec(col, spec.elem_rti, spec.dim_rti, e_null, d_null, 0)?
                 } else {
-                    let sing = expressions::bitmap_singleton(u64::from(spec.rti))?.raw;
-                    expressions::add_nulling(PgPtr::new(col), PgPtr::new(sing), PgPtr::new(vnull))?.raw
+                    let sing = expressions::bitmap_singleton(u64::from(spec.rti))?.node();
+                    expressions::add_nulling(PgPtr::new(col), PgPtr::new(sing), PgPtr::new(vnull))?.node()
                 };
                 pg::ast_increment_levels(r, i64::from(depth), 0)?;
                 return Ok(Some(r));
@@ -217,7 +222,7 @@ fn agg_args_walk(node: *mut PgNode, rti: u32, always: &mut *mut PgNode) -> Resul
 }
 
 fn lifted_expr(e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let cp = expressions::copy_node(PgPtr::new(e))?.raw;
+    let cp = expressions::copy_node(PgPtr::new(e))?.node();
     pg::ast_increment_levels(cp, -1, 1)?;
     Ok(cp)
 }
@@ -234,11 +239,11 @@ fn output_of(s: *mut PgNode, rte: *mut PgNode, e: *mut PgNode, name: &str) -> Re
             at += 1;
         }
     }
-    let te = make_tle(expressions::copy_node(PgPtr::new(e))?.raw, (at + 1) as i16, Some(name), false)?;
-    let new_tl = expressions::insert(PgPtr::new(tlist), at as u64, PgPtr::new(te))?.raw;
+    let te = make_tle(expressions::copy_node(PgPtr::new(e))?.node(), (at + 1) as i16, Some(name), false)?;
+    let new_tl = expressions::insert(PgPtr::new(tlist), at as u64, PgPtr::new(te))?.node();
     fd_set_ptr(s, FD_Q_TLIST, new_tl);
     let eref = fd_ptr(rte, FD_RTE_EREF);
-    let sn = with_cstr(name, |sp| expressions::make_string(PgPtr::new(sp)).map(|p: PgPtr| p.raw))?;
+    let sn = with_cstr(name, |sp| expressions::make_string(PgPtr::new(sp)).map(|p: PgPtr| p.node()))?;
     fd_set_ptr(eref, FD_ALIAS_COLNAMES, p_lappend(fd_ptr(eref, FD_ALIAS_COLNAMES), sn)?);
     for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
         fd_set(o, FD_TE_RESNO, (idx + 1) as u64);
@@ -262,7 +267,7 @@ fn hoist_mut(node: *mut PgNode, rti: u32, s: *mut PgNode, rte: *mut PgNode) -> R
                 )?;
                 return Ok(Some(crate::pg::node_ptr(v)));
             }
-            let cp = expressions::copy_node(PgPtr::new(n))?.raw;
+            let cp = expressions::copy_node(PgPtr::new(n))?.node();
             fd_set(cp, FD_VAR_LVLSUP, lvl - 1);
             return Ok(Some(cp));
         }
@@ -277,13 +282,13 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: *mut PgNode) -> Result<*mut Pg
     } else if checks::nonstrict(PgPtr::new(e))? != 0 {
         false
     } else {
-        let rels = expressions::varnos(PgPtr::new(e))?.raw;
+        let rels = expressions::varnos(PgPtr::new(e))?.node();
         p_bms_member(rels, elem_rti as i32) || p_bms_member(rels, dim_rti as i32)
     };
     if null_without {
         return Ok(e);
     }
-    let nt = expressions::new_null_test()?.raw;
+    let nt = expressions::new_null_test()?.node();
     fd_set_ptr(nt, FD_NTEST_ARG, crate::pg::node_ptr(make_var(elem_rti, 1, TEXTOID, -1, PL_DEFAULT_COLLATION_OID, 0)?));
     fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL);
     fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64);
@@ -359,7 +364,7 @@ impl PgAstHost for LatHost {
                     cols_walk_rec(hv, c as u32, b as u32, raising, 0, &mut whole, &mut read_cols)?;
                     let mut always = ptr::null_mut::<PgNode>();
                     for &sgc in p_list_slice(fd_ptr(a_ptr, FD_Q_GCLAUSE)) {
-                        let e = expressions::sort_expression(PgPtr::new(sgc), PgPtr::new(tl))?.raw;
+                        let e = expressions::sort_expression(PgPtr::new(sgc), PgPtr::new(tl))?.node();
                         let ug = checks::ungroup_expr(a_ptr, e)?;
                         always_read_rec(ug, c as u32, &mut always)?;
                     }
@@ -404,7 +409,7 @@ impl PgAstHost for LatHost {
                     }
                     if jtype == PG_JOIN_INNER {
                         let qjt = fd_ptr(a_ptr, FD_Q_JOINTREE);
-                        let mut conds = expressions::implicit_ands(PgPtr::new(fd_ptr(qjt, FD_FROM_QUALS)))?.raw;
+                        let mut conds = expressions::implicit_ands(PgPtr::new(fd_ptr(qjt, FD_FROM_QUALS)))?.node();
                         let jq = fd_ptr(j, FD_JOIN_QUALS);
                         if !jq.is_null() {
                             conds = p_lappend(conds, jq)?;
@@ -418,7 +423,7 @@ impl PgAstHost for LatHost {
                             if conds.is_null() {
                                 ptr::null_mut()
                             } else {
-                                expressions::explicit_ands(PgPtr::new(conds))?.raw
+                                expressions::explicit_ands(PgPtr::new(conds))?.node()
                             },
                         );
                     }
@@ -469,7 +474,7 @@ impl PgAstHost for LatHost {
             }
             405 => {
                 let outer = arg(0);
-                let s = expressions::copy_node(PgPtr::new(arg(1)))?.raw;
+                let s = expressions::copy_node(PgPtr::new(arg(1)))?.node();
                 let nrt = p_list_len(read::query_rtable(a_ptr).cast()) as i32;
                 pg::ast_offset_vars(s, i64::from(nrt), 0)?;
                 pg::ast_increment_levels(s, -1, 1)?;
@@ -518,7 +523,7 @@ impl PgAstHost for LatHost {
                 fd_set_ptr(
                     arr,
                     FD_VAR_NULLING,
-                    expressions::bitmap_remove(expressions::bitmap_copy(PgPtr::new(nr))?, PgPtr::new(crossed))?.raw,
+                    expressions::bitmap_remove(expressions::bitmap_copy(PgPtr::new(nr))?, PgPtr::new(crossed))?.node(),
                 );
                 arr_set(b_ptr, 8, 0, fd_get(j, FD_JOIN_LARG))?;
                 fd_set_ptr(j, FD_JOIN_LARG, crate::pg::node_ptr(arr_get(member, 8, 0, false)));

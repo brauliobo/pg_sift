@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, with_cols_host, zero_col};
 use crate::plan::cte::leaf::{
     FD_AP_COLREL, FD_AP_ELEM_REL, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_NUM_PATHS, FD_AP_OPS, FD_AP_PAIR_DOC, FD_AP_REL,
@@ -151,7 +152,7 @@ pub fn plan_rows_notnull_rs(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
     let pair_doc = fd_get(p, FD_AP_PAIR_DOC) as i32;
     let mut nn = fd_ptr(fd_ptr(p, FD_AP_REL), FD_REL_NOTNULL).cast::<PgNode>();
     if att > 0 || pair_doc > 0 {
-        nn = expressions::bitmap_copy(PgPtr::new(nn))?.raw;
+        nn = expressions::bitmap_copy(PgPtr::new(nn))?.node();
     }
     if att > 0 {
         nn = p_bms_add(nn, att)?;

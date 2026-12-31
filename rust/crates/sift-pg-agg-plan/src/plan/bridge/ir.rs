@@ -9,6 +9,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::pg::{list_to_vec, tag_of};
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -49,7 +50,7 @@ impl PgAstRead for PlIrHost {
         Ok(())
     }
     fn node_kind(&self, n: PgPtr) -> u8 {
-        match tag_of((n.raw).cast()) {
+        match tag_of((n.node()).cast()) {
             TAG_QUERY => PG_NODE_QUERY,
             TAG_RTR => PG_NODE_RANGE_TBL_REF,
             TAG_FROM_EXPR => PG_NODE_FROM_EXPR,
@@ -71,7 +72,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
-        let u = q.raw.cast::<c_void>();
+        let u = q.cast::<c_void>();
         if u.is_null() {
             return PgQueryInfo::default();
         }
@@ -151,7 +152,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn rte_info(&self, r: PgPtr) -> PgRteInfo {
-        let u = (r.raw).cast::<c_void>();
+        let u = (r.node()).cast::<c_void>();
         if u.is_null() {
             return PgRteInfo::default();
         }
@@ -208,7 +209,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {
-        let u = n.raw.cast::<c_void>();
+        let u = n.cast::<c_void>();
         let t = tag_of(u.cast());
         if t == TAG_RTR {
             PgJoinInfo {
@@ -254,7 +255,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn cte_info(&self, c: PgPtr) -> PgCteInfo {
-        let u = c.raw.cast::<c_void>();
+        let u = c.cast::<c_void>();
         if u.is_null() {
             return PgCteInfo::default();
         }
@@ -268,7 +269,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn var_info(&self, v: PgPtr) -> PgVarInfo {
-        let u = v.raw.cast::<c_void>();
+        let u = v.cast::<c_void>();
         if u.is_null() {
             return PgVarInfo::default();
         }
@@ -282,11 +283,11 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn sgc_ref(&self, sgc: PgPtr) -> u32 {
-        let u = sgc.raw.cast::<c_void>();
+        let u = sgc.cast::<c_void>();
         if u.is_null() { 0 } else { nodes::sort_group((u) as usize as u64)[0] as u32 }
     }
     fn wc_partition(&self, wc: PgPtr) -> PgPtr {
-        let u = wc.raw.cast::<c_void>();
+        let u = wc.cast::<c_void>();
         PgPtr::new(if u.is_null() {
             ptr::null_mut::<PgNode>()
         } else {
@@ -294,7 +295,7 @@ impl PgAstRead for PlIrHost {
         })
     }
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
+        let l = ast_helpers::collect_sublinks_impl(q.cast(), 0)?;
         let mut out = Vec::new();
         for sl in list_to_vec(l.cast())? {
             let sq = read::sublink_select(crate::pg::node_ptr(sl)).cast::<PgNode>();
@@ -320,7 +321,7 @@ impl PgAstRead for PlIrHost {
         pg_ast::bms_member(bms, x)
     }
     fn bms_empty(&self, bms: PgPtr) -> bool {
-        bms.raw.is_null()
+        bms.is_null()
     }
     fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
         pg_ast::bms_members(bms)
@@ -342,8 +343,8 @@ impl PgAstRead for PlIrHost {
     }
 }
 pub fn pg_ptr(u: u64) -> PgPtr {
-    PgPtr { raw: u as *mut _ }
+    PgPtr::new(u as *mut sift_abi::PgNode)
 }
 pub fn ptr_u(p: PgPtr) -> u64 {
-    p.raw as u64
+    p.node() as u64
 }

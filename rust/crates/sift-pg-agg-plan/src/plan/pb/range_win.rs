@@ -444,6 +444,7 @@ fn scope_rw_table(n: *mut sift_abi::PgNode, seen: &mut HashSet<u32>, keys: &mut 
     Ok(false)
 }
 impl ScopeRewrite for PgOnlyHost {
+    type Node = sift_abi::PgNode;
     fn collect_scopes(&self, root: *mut PgNode) -> Result<ScopeKeys, SiftError> {
         let mut seen = HashSet::new();
         let mut keys = ScopeKeys::default();

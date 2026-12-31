@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
@@ -26,11 +27,11 @@ use std::collections::BTreeSet;
 impl CteBarrierHost for PgCteHost {
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
-        collect_and_clauses(quals.raw, &mut out)?;
+        collect_and_clauses(quals.node(), &mut out)?;
         Ok(out.into_iter().map(PgPtr::new).collect())
     }
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
-        let p = expr.raw;
+        let p = expr.node();
         let is_sa = node_tags(p).1 == NK_SAOP;
         let opno = fd_get(p, if is_sa { FD_SCALAR_ARR_OPNO } else { FD_OPER_NO }) as u32;
         let args = fd_ptr(p, if is_sa { FD_SCALAR_ARR_ARGS } else { FD_OPER_ARGS });
@@ -81,7 +82,7 @@ impl CteBarrierHost for PgCteHost {
         })
     }
     fn expr_flags(&mut self, expr: PgPtr) -> Result<u32, SiftError> {
-        let p = expr.raw;
+        let p = expr.node();
         let has_const = walk_expr(p, false, &mut |n| {
             Ok(if node_tags(n).1 == NK_CONST { WalkCtrl::Stop } else { WalkCtrl::Recurse })
         })?;
@@ -113,19 +114,19 @@ impl CteBarrierHost for PgCteHost {
         Ok(f)
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?.raw;
+        let lp = expressions::pull_vars(expr)?.node();
         Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
     }
     fn quals_ec_safe_seen(&mut self, clause: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
-        let in_l = pg_list_from(seen.iter().copied())?.raw;
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.raw, flags, in_l)?;
+        let in_l = pg_list_from(seen.iter().copied())?.node();
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.node(), flags, in_l)?;
         let new_ptr = crate::pg::node_ptr(new_l);
         *seen = p_list_vec(new_ptr).into_iter().map(PgPtr::new).collect();
         p_list_free(new_ptr);
         Ok(ok)
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw.cast(), flags, ptr::null_mut())?;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.cast(), flags, ptr::null_mut())?;
         p_list_free(crate::pg::node_ptr(new_l));
         Ok(ok)
     }
@@ -134,29 +135,29 @@ impl CteBarrierHost for PgCteHost {
         Ok(ok.then_some(res))
     }
     fn relids_in_jointree(&mut self, n: PgPtr, include_joins: bool) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = expressions::jointree_relids(n, u64::from(include_joins))?.raw;
+        let bms = expressions::jointree_relids(n, u64::from(include_joins))?.node();
         Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
     }
     fn predicate_refuted(&mut self, mapped: PgPtr, filters: &[PgPtr]) -> Result<bool, SiftError> {
-        let fl = pg_list_from(filters.iter().copied())?.raw;
+        let fl = pg_list_from(filters.iter().copied())?.node();
         let res = expressions::refuted(mapped, PgPtr::new(fl))? != 0;
         p_list_free(fl.cast());
         Ok(res)
     }
     fn pull_varnos(&mut self, quals: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = expressions::varnos(quals)?.raw;
+        let bms = expressions::varnos(quals)?.node();
         Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
     }
     fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
-        (client::fd_get(nt.raw.cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
+        (client::fd_get(nt.cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
     }
     fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {
-        PgPtr::new(unwrap_relabel(n.raw.cast()))
+        PgPtr::new(unwrap_relabel(n.cast()))
     }
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)
     }
     fn remap_reader_expr(&mut self, clause: PgPtr, q: PgPtr, rti: u32) -> Result<Option<PgPtr>, SiftError> {
-        remap_reader_expr(clause.raw.cast(), q.raw.cast(), rti, 0, false)
+        remap_reader_expr(clause.cast(), q.cast(), rti, 0, false)
     }
 }

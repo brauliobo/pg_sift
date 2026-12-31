@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::{keys_src, safety};
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
@@ -38,7 +39,7 @@ fn leader_only_expr_walk(node: *mut PgNode) -> Result<bool, SiftError> {
 }
 impl CteScopeHost for PgCteHost {
     fn plain_scope_rel(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
-        let r = rte.raw.cast::<c_void>();
+        let r = rte.cast::<c_void>();
         if fd_get(r, FD_RTE_RELKIND) != PG_RELKIND_RELATION
             || !fd_ptr(r, FD_RTE_TABLESAMPLE).is_null()
             || fd_get(r, FD_RTE_SEC_QUALS) != 0
@@ -55,7 +56,7 @@ impl CteScopeHost for PgCteHost {
         if sl.is_null() {
             return ScopeSublinkInfo::default();
         }
-        let t = client::fd_get(sl.raw.cast(), FD_SL_TYPE);
+        let t = client::fd_get(sl.cast(), FD_SL_TYPE);
         ScopeSublinkInfo {
             is_any_or_exists: t == PG_SL_ANY || t == PG_SL_EXISTS,
             subselect: super::leaf::child(sl, FD_SL_SUBSELECT),
@@ -70,12 +71,12 @@ impl CteScopeHost for PgCteHost {
         } else {
             0
         };
-        let lp = checks::sublinks(node.raw, mode)?;
+        let lp = checks::sublinks(node.node(), mode)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
     }
     fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, SiftError> {
         if is_query {
-            walk_query(node.raw, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES, true, &mut |n| {
+            walk_query(node.node(), QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES, true, &mut |n| {
                 let (_, k, _) = node_tags(n);
                 if k == NK_QUERY || k == NK_SUBLINK {
                     return Ok(WalkCtrl::Skip);
@@ -86,19 +87,19 @@ impl CteScopeHost for PgCteHost {
                 Ok(WalkCtrl::Recurse)
             })
         } else {
-            leader_only_expr_walk(node.raw)
+            leader_only_expr_walk(node.node())
         }
     }
     fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> PgPtr {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64)
-            .map(|p: PgPtr| p.raw.cast::<c_void>())
+            .map(|p: PgPtr| p.cast::<c_void>())
             .unwrap_or(ptr::null_mut());
         PgPtr::new(if !te.is_null() { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() })
     }
     fn dim_input_leaves(&mut self, expr: PgPtr) -> Result<DimInputLeaves, SiftError> {
         let mut vars = Vec::new();
         let mut opaque = false;
-        walk_expr(expr.raw, true, &mut |n| {
+        walk_expr(expr.node(), true, &mut |n| {
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
                 vars.push(PgPtr::new(n));
@@ -113,7 +114,7 @@ impl CteScopeHost for PgCteHost {
         Ok(DimInputLeaves { opaque, vars })
     }
     fn dim_query_check_items(&mut self, q: PgPtr) -> Result<DimQueryCheckItems, SiftError> {
-        let p = q.raw;
+        let p = q.node();
         let sorts_or_derives_raise = checks::sorts_raise(PgPtr::new(p))? != 0 || checks::derives_raising(p)? != 0;
         let lc = fd_ptr(p, FD_Q_LIMIT_CNT);
         let lo = fd_ptr(p, FD_Q_LIMIT_OFF);
@@ -153,8 +154,8 @@ impl CteScopeHost for PgCteHost {
     }
     fn cte_ancestors(&mut self, top: PgPtr, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = run_find_ancestors(self, top, q)?;
-        let out = p_list_vec(lp.raw).into_iter().map(PgPtr::new).collect();
-        p_list_free(lp.raw);
+        let out = p_list_vec(lp.node()).into_iter().map(PgPtr::new).collect();
+        p_list_free(lp.node());
         Ok(out)
     }
     fn readers_raise_alike_dim(
@@ -165,12 +166,12 @@ impl CteScopeHost for PgCteHost {
         folded_cache: PgPtr,
         independent: &[PgPtr],
     ) -> Result<bool, SiftError> {
-        let indep_list = pg_list_from(independent.iter().copied())?.raw.cast::<c_void>();
+        let indep_list = pg_list_from(independent.iter().copied())?.cast::<c_void>();
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
-            top.raw,
-            owner.raw,
-            cte.raw,
-            folded_cache.raw.cast::<c_void>(),
+            top.node(),
+            owner.node(),
+            cte.node(),
+            folded_cache.cast::<c_void>(),
             3,
             0, // SIFT_CTE_READERS_DIMENSION
             indep_list.cast::<PgNode>(),
@@ -187,19 +188,19 @@ impl CteScopeHost for PgCteHost {
         Ok(ok)
     }
     fn setop_is_union(&self, setop: PgPtr) -> bool {
-        client::fd_get(setop.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+        client::fd_get(setop.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         keys_src::rel_scannable_impl(relid)
     }
     fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_outer_refs(q.raw.cast())? != 0)
+        Ok(checks::query_outer_refs(q.cast())? != 0)
     }
     fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::query_expr_raises(owner, node)? != 0)
     }
     fn cte_query_may_raise(&mut self, node: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_raises(node.raw.cast())? != 0)
+        Ok(checks::query_raises(node.cast())? != 0)
     }
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)

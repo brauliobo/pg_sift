@@ -5,6 +5,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts;
 use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
@@ -152,7 +153,7 @@ pub fn col_mut_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<*mut P
         } else if mode == 2 && k == NK_NULLTEST && fd_get(n, FD_NTEST_ISROW) == 0 {
             let pr = crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0]);
             if !pr.is_null() {
-                let nt = expressions::copy_node(PgPtr::new(n))?.raw;
+                let nt = expressions::copy_node(PgPtr::new(n))?.node();
                 fd_set_ptr(nt, FD_NTEST_ARG, pr);
                 return Ok(Some(nt));
             }
@@ -390,11 +391,11 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let jleaf = (dst.jleaf - 1) as i64 as u64;
                 let typid = u64::from(dst.typid);
                 let head = p_list_make3(
-                    expressions::make_integer(attno)?.raw,
-                    expressions::make_integer(jleaf)?.raw,
-                    expressions::make_integer(typid)?.raw,
+                    expressions::make_integer(attno)?.node(),
+                    expressions::make_integer(jleaf)?.node(),
+                    expressions::make_integer(typid)?.node(),
                 )?;
-                let mem = expressions::concat(PgPtr::new(head), pg_ptr(b))?.raw;
+                let mem = expressions::concat(PgPtr::new(head), pg_ptr(b))?.node();
                 let spec = fd_addr(p, FD_AP_SPEC);
                 let jmembers = fd_ptr(spec, FD_SPEC_JMEMBERS);
                 let mut found = false;
@@ -583,7 +584,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let mut dt = b;
                 let wa = fd_ptr(p, FD_AP_WHY_AT).cast::<PgNode>();
                 if dt == 0 && !wa.is_null() && checks::pgexpr_exec(wa.cast())? == 0 {
-                    let vn = expressions::varnos(PgPtr::new(wa))?.raw;
+                    let vn = expressions::varnos(PgPtr::new(wa))?.node();
                     let relids = fd_ptr(fd_ptr(p, FD_AP_REL), FD_REL_RELIDS).cast::<PgNode>();
                     if expressions::bitmap_subset(PgPtr::new(vn), PgPtr::new(relids))? != 0 {
                         dt = cte::columns(&[7, u64_p(p), 1, 0, 0, 0, 0, 0])?[0];

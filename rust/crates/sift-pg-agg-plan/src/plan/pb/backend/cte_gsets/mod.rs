@@ -180,8 +180,8 @@ pub(crate) fn read_cte(
     }
     if sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim(
         &mut crate::plan::bridge::pg_ast::PgCteHost,
-        sift_plan_ir::pg_ast::PgPtr::new(cte.cast()),
-        sift_plan_ir::pg_ast::PgPtr::new(fd_ptr(wk, FD_CTEWALK_TOP).cast()),
+        sift_plan_ir::pg_ast::PgPtr::new(cte),
+        sift_plan_ir::pg_ast::PgPtr::new(fd_ptr(wk, FD_CTEWALK_TOP)),
         fd_get(wk, FD_CTEWALK_SCOPE_ONLY) != 0,
         fd_get(rd, FD_CTEREAD_RAISES) != 0,
         fd_get(rd, FD_CTEREAD_RAISES_BELOW) != 0,
@@ -348,9 +348,9 @@ pub(crate) fn inline_cte(
         let _oc = scan::enter_proof_cx_rs(wk)?;
         le = sift_plan_ir::cte::scan_driver::run_lateral_share_eligible(
             &mut crate::plan::bridge::pg_ast::PgCteHost,
-            sift_plan_ir::pg_ast::PgPtr::new(cte.cast()),
-            sift_plan_ir::pg_ast::PgPtr::new(q.cast()),
-            sift_plan_ir::pg_ast::PgPtr::new(w_top.cast()),
+            sift_plan_ir::pg_ast::PgPtr::new(cte),
+            sift_plan_ir::pg_ast::PgPtr::new(q),
+            sift_plan_ir::pg_ast::PgPtr::new(w_top),
             r_rz != 0,
             r_rzb != 0,
         )?;

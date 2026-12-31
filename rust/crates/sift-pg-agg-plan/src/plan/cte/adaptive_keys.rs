@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::{
@@ -134,9 +135,9 @@ fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], d
 fn tle_resname_node(tle: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let rn = fd_ptr(tle, FD_TE_RESNAME);
     if !rn.is_null() {
-        expressions::make_string(PgPtr::new(rn)).map(|p: PgPtr| p.raw)
+        expressions::make_string(PgPtr::new(rn)).map(|p: PgPtr| p.node())
     } else {
-        with_cstr("c", |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.raw))
+        with_cstr("c", |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.node()))
     }
 }
 
@@ -149,7 +150,7 @@ fn append_tle_type_info(tle: *mut PgNode, lists: &mut [PgPtr; 3]) -> Result<[u64
 }
 
 fn make_cte_rte_from_query(ctename: &str, cte_q: *mut PgNode, ctelevelsup: u32) -> Result<*mut PgNode, SiftError> {
-    let rte = expressions::new_rte()?.raw;
+    let rte = expressions::new_rte()?.node();
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE);
     let nm = with_cstr(ctename, |s| expressions::copy_string(s.cast()))?;
     fd_set_ptr(rte, FD_RTE_CTENAME, nm);
@@ -165,22 +166,22 @@ fn make_cte_rte_from_query(ctename: &str, cte_q: *mut PgNode, ctelevelsup: u32) 
         cnames = p_lappend(cnames, tle_resname_node(tle)?)?;
         let _ = append_tle_type_info(tle, &mut cols)?;
     }
-    fd_set_ptr(rte, FD_RTE_COLTYPES, cols[0].raw);
-    fd_set_ptr(rte, FD_RTE_COLTYPMODS, cols[1].raw);
-    fd_set_ptr(rte, FD_RTE_COLCOLLS, cols[2].raw);
+    fd_set_ptr(rte, FD_RTE_COLTYPES, cols[0].node());
+    fd_set_ptr(rte, FD_RTE_COLTYPMODS, cols[1].node());
+    fd_set_ptr(rte, FD_RTE_COLCOLLS, cols[2].node());
     let eref =
-        with_cstr(ctename, |s| expressions::make_alias(PgPtr::new(s), PgPtr::new(cnames)).map(|p: PgPtr| p.raw))?;
+        with_cstr(ctename, |s| expressions::make_alias(PgPtr::new(s), PgPtr::new(cnames)).map(|p: PgPtr| p.node()))?;
     fd_set_ptr(rte, FD_RTE_EREF, eref);
     Ok(rte)
 }
 
 fn select_from(rte: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let query = expressions::new_query()?.raw;
+    let query = expressions::new_query()?.node();
     fd_set(query, FD_Q_CMD_TYPE, PG_CMD_SELECT);
     fd_set_ptr(query, FD_Q_RTABLE, p_lappend(ptr::null_mut(), rte)?);
     let from = p_lappend(ptr::null_mut(), crate::pg::node_ptr(checks::range_ref(1)?))?;
     let join = expressions::from_expr(PgPtr::new(from), Default::default())?;
-    fd_set_ptr(query, FD_Q_JOINTREE, join.raw);
+    fd_set_ptr(query, FD_Q_JOINTREE, join.node());
     Ok(query)
 }
 
@@ -197,16 +198,16 @@ fn make_route_cte(
     fd_set_ptr(probe_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(c1, 1, None, false)?)?);
     fd_set_ptr(probe_q, FD_Q_LIMIT_OFF, make_int_const(INT8OID, false, threshold)?);
     fd_set(probe_q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT);
-    let sl = expressions::new_sublink()?.raw;
+    let sl = expressions::new_sublink()?.node();
     fd_set(sl, FD_SL_TYPE, PG_SL_EXISTS);
     fd_set_ptr(sl, FD_SL_SUBSELECT, probe_q);
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64);
-    let route_q = expressions::new_query()?.raw;
+    let route_q = expressions::new_query()?.node();
     fd_set(route_q, FD_Q_CMD_TYPE, PG_CMD_SELECT);
     fd_set(route_q, FD_Q_HAS_SUBLINKS, 1);
-    fd_set_ptr(route_q, FD_Q_JOINTREE, expressions::from_expr(Default::default(), Default::default())?.raw);
+    fd_set_ptr(route_q, FD_Q_JOINTREE, expressions::from_expr(Default::default(), Default::default())?.node());
     fd_set_ptr(route_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(sl, 1, Some("use_scan"), false)?)?);
-    let rcte = expressions::new_cte()?.raw;
+    let rcte = expressions::new_cte()?.node();
     let rnm = with_cstr(route_name, |s| expressions::copy_string(s.cast()))?;
     fd_set_ptr(rcte, FD_CTE_NAME, rnm);
     fd_set(rcte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS);
@@ -217,24 +218,24 @@ fn make_route_cte(
 }
 
 fn make_route_sublink(route_name: &str) -> Result<*mut PgNode, SiftError> {
-    let rte = expressions::new_rte()?.raw;
+    let rte = expressions::new_rte()?.node();
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE);
     let rnm = with_cstr(route_name, |s| expressions::copy_string(s.cast()))?;
     fd_set_ptr(rte, FD_RTE_CTENAME, rnm);
     fd_set(rte, FD_RTE_CTE_LVL, 2);
     fd_set(rte, FD_RTE_IN_FROM, 1);
-    let us = with_cstr("use_scan", |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.raw))?;
+    let us = with_cstr("use_scan", |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.node()))?;
     let eref = with_cstr(route_name, |s| {
-        expressions::make_alias(PgPtr::new(s), PgPtr::new(p_lappend(ptr::null_mut(), us)?)).map(|p: PgPtr| p.raw)
+        expressions::make_alias(PgPtr::new(s), PgPtr::new(p_lappend(ptr::null_mut(), us)?)).map(|p: PgPtr| p.node())
     })?;
     fd_set_ptr(rte, FD_RTE_EREF, eref);
-    fd_set_ptr(rte, FD_RTE_COLTYPES, expressions::append_oid(Default::default(), u64::from(BOOLOID))?.raw);
-    fd_set_ptr(rte, FD_RTE_COLTYPMODS, expressions::append_int(Default::default(), (-1i32) as i64 as u64)?.raw);
-    fd_set_ptr(rte, FD_RTE_COLCOLLS, expressions::append_oid(Default::default(), 0)?.raw);
+    fd_set_ptr(rte, FD_RTE_COLTYPES, expressions::append_oid(Default::default(), u64::from(BOOLOID))?.node());
+    fd_set_ptr(rte, FD_RTE_COLTYPMODS, expressions::append_int(Default::default(), (-1i32) as i64 as u64)?.node());
+    fd_set_ptr(rte, FD_RTE_COLCOLLS, expressions::append_oid(Default::default(), 0)?.node());
     let sub = select_from(rte)?;
     let v = crate::pg::node_ptr(make_var(1, 1, BOOLOID, -1, 0, 0)?);
     fd_set_ptr(sub, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(v, 1, Some("use_scan"), false)?)?);
-    let sl = expressions::new_sublink()?.raw;
+    let sl = expressions::new_sublink()?.node();
     fd_set(sl, FD_SL_TYPE, PG_SL_EXPR);
     fd_set_ptr(sl, FD_SL_SUBSELECT, sub);
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64);
@@ -243,12 +244,12 @@ fn make_route_sublink(route_name: &str) -> Result<*mut PgNode, SiftError> {
 
 fn column_target(attno: i16, ty: [u64; 3], name: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let var = make_var(1, attno, ty[0] as u32, ty[1] as i32, ty[2] as u32, 0)?;
-    Ok(expressions::target_entry(PgPtr::new(crate::pg::node_ptr(var)), attno as u64, PgPtr::new(name), 0)?.raw)
+    Ok(expressions::target_entry(PgPtr::new(crate::pg::node_ptr(var)), attno as u64, PgPtr::new(name), 0)?.node())
 }
 
 fn wrap_arm_query(inner: *mut PgNode, alias_name: &str, gate_qual: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let arm = expressions::new_query()?.raw;
-    let rte = expressions::new_rte()?.raw;
+    let arm = expressions::new_query()?.node();
+    let rte = expressions::new_rte()?.node();
     let (mut colnames, mut tlist, mut attno) = (ptr::null_mut(), ptr::null_mut(), 0i16);
     for &tle in p_list_slice(read::query_target_list(inner).cast()) {
         if read::tle_resjunk(tle) != 0 {
@@ -266,7 +267,7 @@ fn wrap_arm_query(inner: *mut PgNode, alias_name: &str, gate_qual: *mut PgNode) 
     fd_set_ptr(
         rte,
         FD_RTE_ALIAS,
-        with_cstr(alias_name, |s| expressions::make_alias(PgPtr::new(s), Default::default()).map(|p: PgPtr| p.raw))?,
+        with_cstr(alias_name, |s| expressions::make_alias(PgPtr::new(s), Default::default()).map(|p: PgPtr| p.node()))?,
     );
     set_reference_names(rte, alias_name, colnames)?;
     fd_set(rte, FD_RTE_IN_FROM, 1);
@@ -280,27 +281,27 @@ fn wrap_arm_query(inner: *mut PgNode, alias_name: &str, gate_qual: *mut PgNode) 
             PgPtr::new(p_lappend(ptr::null_mut(), crate::pg::node_ptr(checks::range_ref(1)?))?),
             PgPtr::new(gate_qual),
         )?
-        .raw,
+        .node(),
     );
     fd_set_ptr(arm, FD_Q_TLIST, tlist);
     Ok(arm)
 }
 
 fn append_column_name(names: *mut PgNode, name: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let string = |text| expressions::make_string(PgPtr::new(text)).map(|node| node.raw);
+    let string = |text| expressions::make_string(PgPtr::new(text)).map(|node| node.node());
     let node = if name.is_null() { with_cstr("c", string)? } else { string(name)? };
     p_lappend(names, node)
 }
 
 fn set_reference_names(rte: *mut PgNode, alias: &str, names: *mut PgNode) -> Result<(), SiftError> {
     let reference =
-        with_cstr(alias, |text| expressions::make_alias(PgPtr::new(text), PgPtr::new(names)).map(|node| node.raw))?;
+        with_cstr(alias, |text| expressions::make_alias(PgPtr::new(text), PgPtr::new(names)).map(|node| node.node()))?;
     fd_set_ptr(rte, FD_RTE_EREF, reference);
     Ok(())
 }
 
 fn make_setop_arm_rte(arm: *mut PgNode, alias_name: &str) -> Result<*mut PgNode, SiftError> {
-    let rte = expressions::new_rte()?.raw;
+    let rte = expressions::new_rte()?.node();
     let mut colnames = ptr::null_mut();
     for &tle in p_list_slice(read::query_target_list(arm).cast()) {
         if read::tle_resjunk(tle) == 0 {
@@ -328,7 +329,7 @@ fn build_adaptive_query(
     let mut lifted_names = Vec::new();
     let plain_ctes = fd_ptr(plain_q, FD_Q_CTES);
     for (i, &plain_cte) in p_list_slice(plain_ctes).iter().take((key_idx + 1) as usize).enumerate() {
-        let cte = expressions::copy_node(PgPtr::new(plain_cte))?.raw;
+        let cte = expressions::copy_node(PgPtr::new(plain_cte))?.node();
         let rc = fd_get(cte, FD_CTE_REFCOUNT) as i32;
         if i == key_idx as usize {
             fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS);
@@ -343,10 +344,10 @@ fn build_adaptive_query(
     let key_cte = p_list_nth(lifted_ctes, key_idx as usize);
     lifted_ctes =
         p_lappend(lifted_ctes, make_route_cte(&route_name, key_cte, &lifted_names[key_idx as usize], threshold)?)?;
-    let small_q = expressions::copy_node(PgPtr::new(plain_q))?.raw;
-    let large_q = expressions::copy_node(PgPtr::new(alt_q))?.raw;
+    let small_q = expressions::copy_node(PgPtr::new(plain_q))?.node();
+    let large_q = expressions::copy_node(PgPtr::new(alt_q))?.node();
     for q in [small_q, large_q] {
-        let tail = expressions::copy_tail(PgPtr::new(fd_ptr(q, FD_Q_CTES)), (key_idx + 1) as u64)?.raw;
+        let tail = expressions::copy_tail(PgPtr::new(fd_ptr(q, FD_Q_CTES)), (key_idx + 1) as u64)?.node();
         fd_set_ptr(q, FD_Q_CTES, tail);
         fd_set(q, FD_Q_SCLAUSE, 0);
         fd_set(q, FD_Q_DCLAUSE, 0);
@@ -361,22 +362,22 @@ fn build_adaptive_query(
     }
     let not_sl =
         expressions::bool_expr(PG_BOOL_NOT, PgPtr::new(p_lappend(ptr::null_mut(), make_route_sublink(&route_name)?)?))?
-            .raw;
+            .node();
     let arm1 = wrap_arm_query(small_q, ADAPTIVE_SMALL_ALIAS, not_sl)?;
     let arm2 = wrap_arm_query(large_q, ADAPTIVE_LARGE_ALIAS, make_route_sublink(&route_name)?)?;
-    let setop = expressions::new_set_operation()?.raw;
+    let setop = expressions::new_set_operation()?.node();
     fd_set(setop, FD_SET_COMBINE_OP, PG_SET_COMBINE_UNION);
     fd_set(setop, FD_SET_COMBINE_ALL, 1);
     fd_set(setop, FD_SET_COMBINE_LARG, checks::range_ref(1)?);
     fd_set(setop, FD_SET_COMBINE_RARG, checks::range_ref(2)?);
-    let adaptive = expressions::new_query()?.raw;
+    let adaptive = expressions::new_query()?.node();
     fd_set(adaptive, FD_Q_CMD_TYPE, PG_CMD_SELECT);
     fd_set(adaptive, FD_Q_QUERY_ID, fd_get(plain_q, FD_Q_QUERY_ID));
     fd_set_ptr(adaptive, FD_Q_CTES, lifted_ctes);
     let r1 = make_setop_arm_rte(arm1, "*SELECT* 1")?;
     let r2 = make_setop_arm_rte(arm2, "*SELECT* 2")?;
     fd_set_ptr(adaptive, FD_Q_RTABLE, p_lappend(p_lappend(ptr::null_mut(), r1)?, r2)?);
-    fd_set_ptr(adaptive, FD_Q_JOINTREE, expressions::from_expr(Default::default(), Default::default())?.raw);
+    fd_set_ptr(adaptive, FD_Q_JOINTREE, expressions::from_expr(Default::default(), Default::default())?.node());
     fd_set_ptr(adaptive, FD_Q_SETOPS, setop);
     let mut cols = [PgPtr::default(); 3];
     let mut out_tl = ptr::null_mut();
@@ -391,13 +392,13 @@ fn build_adaptive_query(
         fd_set(ote, FD_TE_SGREF, fd_get(tle, FD_TE_SGREF));
         out_tl = p_lappend(out_tl, ote)?;
     }
-    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPES, cols[0].raw);
-    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPMODS, cols[1].raw);
-    fd_set_ptr(setop, FD_SET_COMBINE_COLCOLLS, cols[2].raw);
+    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPES, cols[0].node());
+    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPMODS, cols[1].node());
+    fd_set_ptr(setop, FD_SET_COMBINE_COLCOLLS, cols[2].node());
     fd_set_ptr(adaptive, FD_Q_TLIST, out_tl);
     for field in [FD_Q_SCLAUSE, FD_Q_DCLAUSE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF] {
         let copied = expressions::copy_node(PgPtr::new(fd_ptr(plain_q, field)))?;
-        fd_set_ptr(adaptive, field, copied.raw);
+        fd_set_ptr(adaptive, field, copied.node());
     }
     fd_set(adaptive, FD_Q_HAS_DIST_ON, fd_get(plain_q, FD_Q_HAS_DIST_ON));
     fd_set(adaptive, FD_Q_LIMIT_OPT, fd_get(plain_q, FD_Q_LIMIT_OPT));
@@ -471,7 +472,7 @@ fn adaptive_ext(
         5 => {
             let ctxs = cte::plan(&[4, u64_p(ac_ptr), 0, 0, 0, 0, 0, 0])?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ctxs[0].cast()) };
-            let probe_alt = expressions::copy_node(PgPtr::new(a))?.raw;
+            let probe_alt = expressions::copy_node(PgPtr::new(a))?.node();
             let mut host = PgCteHost;
             run_move_readers(&mut host, PgPtr::new(probe_alt))?;
             out[0] = u64_p(cte::plan(&[2, u64_p(ac_ptr), u64_p(probe_alt), u64_p(b), 0, 0, 0, 0])?[0]);
