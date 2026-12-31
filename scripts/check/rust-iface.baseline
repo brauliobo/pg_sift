@@ -55,7 +55,7 @@ sift-ht out_param 1
 sift-keystore out_param 1
 sift-maint out_param 1
 sift-mariadb extern_c 5
-sift-mariadb raw_ptr 26
+sift-mariadb raw_ptr 24
 sift-pg-agg-abi many_args 7
 sift-pg-agg-abi out_param 3
 sift-pg-agg-abi raw_ptr 36
