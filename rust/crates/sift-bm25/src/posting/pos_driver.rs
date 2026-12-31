@@ -2,6 +2,7 @@
 //! drained from `src/bm25/bridge/pos.c` into `#![forbid(unsafe_code)]` Rust.
 
 use crate::dict::{SIFT_TERM_INLINE, SIFT_TERM_POS2, SIFT_TERM_POS64};
+use core::ops::Range;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 
@@ -228,6 +229,9 @@ impl PosMeta {
     }
 }
 
+/// A position block: its number, its postings and its place in the window.
+type HeldBlock = (u32, PosBlk, Range<usize>);
+
 /// Sliding byte window over a term's position records (`PosWin`).
 #[derive(Clone, Debug, Default)]
 pub struct PosWindow {
@@ -235,6 +239,7 @@ pub struct PosWindow {
     pub lo: u64,
     pub len: usize,
     pub cap: usize,
+    block: Option<HeldBlock>,
 }
 
 impl PosWindow {
@@ -250,6 +255,7 @@ impl PosWindow {
         if off > recs {
             return Err(corrupt_pos(meta.post_off));
         }
+        self.block = None;
         if self.buf.is_empty() || want > self.cap {
             let new_cap = want.max(if self.cap > 0 { self.cap } else { POS_WINDOW });
             self.buf.resize(new_cap + POS_SLACK, 0);
@@ -270,12 +276,21 @@ impl PosWindow {
         Ok(&self.buf[start..self.len])
     }
 
-    pub(crate) fn load_posblk<H: PosIoHost>(
+    /// Block `blk` and its bytes, which the window keeps until it moves.
+    pub(crate) fn posblk<H: PosIoHost>(
         &mut self,
         host: &mut H,
         meta: PosMeta,
         blk: u32,
-    ) -> Result<PosBlk, SiftError> {
+    ) -> Result<(&PosBlk, &[u8]), SiftError> {
+        if self.block.as_ref().is_none_or(|(held, ..)| *held != blk) {
+            self.block = Some(self.load_posblk(host, meta, blk)?);
+        }
+        let (_, block, at) = self.block.as_ref().ok_or_else(|| corrupt_pos(meta.post_off))?;
+        Ok((block, &self.buf[at.clone()]))
+    }
+
+    fn load_posblk<H: PosIoHost>(&mut self, host: &mut H, meta: PosMeta, blk: u32) -> Result<HeldBlock, SiftError> {
         let has_next = blk + 1 < meta.nck;
         let ckpt = meta.read_ckpts(host, blk, if has_next { 2 } else { 1 })?;
         let Some((off, len, k)) = pos_block_span(ckpt[0], ckpt[1], has_next, meta.recs_len(), meta.df, blk) else {
@@ -285,7 +300,9 @@ impl PosWindow {
         if slice.len() < len as usize {
             return Err(corrupt_pos(meta.post_off));
         }
-        PosBlk::open(&slice[..len as usize], k as usize).map_err(|_| corrupt_pos(meta.post_off))
+        let block = PosBlk::open(&slice[..len as usize], k as usize).map_err(|_| corrupt_pos(meta.post_off))?;
+        let start = (off - self.lo) as usize;
+        Ok((blk, block, start..start + len as usize))
     }
 }
 
@@ -293,8 +310,6 @@ impl PosWindow {
 #[derive(Debug, Default)]
 pub struct PosCache {
     pub win: PosWindow,
-    pub cblk: u32,
-    pub bk: Option<PosBlk>,
 }
 
 impl PosCache {
@@ -318,18 +333,8 @@ impl PosCache {
         if (meta.flags & SIFT_TERM_POS2) != 0 {
             let blk = rank >> SIFT_POS_SHIFT;
             let idx = (rank as usize) & (SIFT_POS_EVERY - 1);
-            if self.cblk != blk + 1 || self.bk.is_none() {
-                self.bk = Some(self.win.load_posblk(host, meta, blk)?);
-                self.cblk = blk + 1;
-            }
-            let vals = self
-                .bk
-                .as_ref()
-                .ok_or_else(|| corrupt_pos(meta.post_off))?
-                .get(idx)
-                .map_err(|_| corrupt_pos(meta.post_off))?;
-            out.extend_from_slice(&vals);
-            return Ok(());
+            let (block, data) = self.win.posblk(host, meta, blk)?;
+            return block.each(data, idx, |pos| out.push(pos)).map_err(|_| corrupt_pos(meta.post_off));
         }
         let recs = meta.recs_len();
         let off = meta.read_ckpts(host, rank >> SIFT_POS_SHIFT, 1)?[0];
@@ -363,8 +368,6 @@ pub struct PosReaderState {
     pub recs: u64,
     pub win: PosWindow,
     pub leb: Vec<u8>,
-    pub blk: u32,
-    pub bk: Option<PosBlk>,
     pub given: u32,
 }
 
@@ -380,27 +383,13 @@ impl PosReaderState {
                 recs: meta.poslen,
                 win: PosWindow::default(),
                 leb: Vec::new(),
-                blk: 0,
-                bk: None,
                 given: 0,
             };
         }
         let recs = meta.recs_len();
         if (meta.flags & SIFT_TERM_POS2) != 0 {
             let win = PosWindow { cap: POS_READER_WINDOW.min(recs as usize), ..PosWindow::default() };
-            return Self {
-                meta,
-                buf: Vec::new(),
-                pos: 0,
-                len: 0,
-                next: 0,
-                recs,
-                win,
-                leb: Vec::new(),
-                blk: 0,
-                bk: None,
-                given: 0,
-            };
+            return Self { meta, buf: Vec::new(), pos: 0, len: 0, next: 0, recs, win, leb: Vec::new(), given: 0 };
         }
         Self {
             meta,
@@ -411,8 +400,6 @@ impl PosReaderState {
             recs,
             win: PosWindow::default(),
             leb: Vec::new(),
-            blk: 0,
-            bk: None,
             given: 0,
         }
     }
@@ -422,17 +409,9 @@ impl PosReaderState {
         if rank >= self.meta.df {
             return Err(corrupt_pos(self.meta.post_off));
         }
-        if self.blk != blk + 1 || self.bk.is_none() {
-            self.bk = Some(self.win.load_posblk(host, self.meta, blk)?);
-            self.blk = blk + 1;
-        }
         let idx = (rank as usize) & (SIFT_POS_EVERY - 1);
-        self.leb = self
-            .bk
-            .as_ref()
-            .ok_or_else(|| corrupt_pos(self.meta.post_off))?
-            .to_leb_record(idx)
-            .map_err(|_| corrupt_pos(self.meta.post_off))?;
+        let (block, data) = self.win.posblk(host, self.meta, blk)?;
+        self.leb = block.to_leb_record(data, idx).map_err(|_| corrupt_pos(self.meta.post_off))?;
         self.given = rank + 1;
         Ok(&self.leb)
     }

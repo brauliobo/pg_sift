@@ -15,11 +15,8 @@ const BLK_WIDTH_MASK: u8 = 0x3F;
 const RICE_BITS: usize = 4;
 const RICE_MAX: usize = 15;
 
-fn walk_pos_record(
-    src: &[u8],
-    mut out: Option<&mut Vec<u32>>,
-    checked_add: bool,
-) -> Result<(usize, u32, u32), SiftError> {
+/// Hands the positions of the LEB128 record at the start of `src` to `put`; returns the bytes of the record.
+fn walk_pos_record(src: &[u8], mut put: impl FnMut(u32)) -> Result<usize, SiftError> {
     let mut p = 0usize;
     let (v, u) = get_varint_u32(src).ok_or_else(|| SiftError::corrupt_index("truncated position record header"))?;
     p += u;
@@ -35,30 +32,21 @@ fn walk_pos_record(
     } else {
         1
     };
-    if let Some(vec) = out.as_deref_mut() {
-        vec.reserve(cnt as usize);
-        vec.push(pos);
-    }
+    put(pos);
     for _ in 1..cnt {
         let (g, ug) = get_varint_u32(&src[p..]).ok_or_else(|| SiftError::corrupt_index("truncated position gap"))?;
         p += ug;
-        pos = if checked_add {
-            pos.checked_add(g + 1).ok_or_else(|| SiftError::corrupt_index("position overflow"))?
-        } else {
-            pos.wrapping_add(g + 1)
-        };
-        if let Some(vec) = out.as_deref_mut() {
-            vec.push(pos);
-        }
+        pos = pos.checked_add(g + 1).ok_or_else(|| SiftError::corrupt_index("position overflow"))?;
+        put(pos);
     }
-    Ok((p, cnt, pos))
+    Ok(p)
 }
 
 /// Decodes one LEB128 position record at `src`, returning `(positions, bytes_consumed)`.
 pub fn pos_decode_record(src: &[u8]) -> Result<(Vec<u32>, usize), SiftError> {
-    let mut out = Vec::new();
-    let (used, _, _) = walk_pos_record(src, Some(&mut out), true)?;
-    Ok((out, used))
+    let mut positions = Vec::new();
+    let used = walk_pos_record(src, |pos| positions.push(pos))?;
+    Ok((positions, used))
 }
 
 struct BitWriter<'a> {
@@ -272,10 +260,9 @@ pub fn br_unary(b: &[u8], bp: &mut u64, nbits: u64) -> Option<u32> {
     }
 }
 
-/// Decoded random-access view over one Format 4+ positional block (`SiftPosBlk`).
+/// Where the postings of one Format 4+ positional block are. The bytes stay with their reader.
 #[derive(Clone, Debug)]
 pub struct PosBlk {
-    data: Vec<u8>,
     nbits: u64,
     k: usize,
     raw: bool,
@@ -330,7 +317,6 @@ impl PosBlk {
                 return Err(corrupt());
             }
             return Ok(Self {
-                data: bytes.to_vec(),
                 nbits,
                 k,
                 raw: true,
@@ -402,24 +388,10 @@ impl PosBlk {
             }
         }
 
-        Ok(Self {
-            data: bytes.to_vec(),
-            nbits,
-            k,
-            raw: false,
-            wf,
-            _multi: multi,
-            kr,
-            first_bp,
-            rb,
-            ub,
-            _end_bp: end_bp,
-            cnt,
-            gofs,
-        })
+        Ok(Self { nbits, k, raw: false, wf, _multi: multi, kr, first_bp, rb, ub, _end_bp: end_bp, cnt, gofs })
     }
 
-    fn unary_seek(&self, target_gap: u64) -> Option<u64> {
+    fn unary_seek(&self, data: &[u8], target_gap: u64) -> Option<u64> {
         let mut upos = self.ub;
         let mut skip = target_gap;
         while skip > 0 {
@@ -427,7 +399,7 @@ impl PosBlk {
                 return None;
             }
             let sh = upos & 7;
-            let mut x = br_load64(&self.data, (upos >> 3) as usize) >> sh;
+            let mut x = br_load64(data, (upos >> 3) as usize) >> sh;
             let c = u64::from(x.count_ones());
             if c < skip {
                 skip -= c;
@@ -444,56 +416,60 @@ impl PosBlk {
         (upos <= self.nbits).then_some(upos)
     }
 
-    /// Decodes the sorted occurrence positions of posting `i` (`0..self.k`) (`sift_posblk_get`).
-    pub fn get(&self, i: usize) -> Result<Vec<u32>, SiftError> {
+    /// Hands the sorted positions of posting `i` of the block in `data` to `put`.
+    fn decode(&self, data: &[u8], i: usize, mut put: impl FnMut(u32)) -> Result<(), SiftError> {
         let corrupt = || SiftError::corrupt_index("corrupt posblk posting");
-        if i >= self.k {
-            return Err(corrupt());
+        let mut pos = br_get(data, self.first_bp + (i as u64) * (self.wf as u64), self.wf) as u32;
+        put(pos);
+        if self.cnt[i] == 1 {
+            return Ok(());
         }
-        let n = self.cnt[i] as usize;
-        if self.raw {
-            let start = self.gofs[i] as usize;
-            let end = self.gofs[i + 1] as usize;
-            let (positions, _) = pos_decode_record(&self.data[start..end])?;
-            return Ok(positions);
-        }
-        let mut pos = br_get(&self.data, self.first_bp + (i as u64) * (self.wf as u64), self.wf) as u32;
-        let mut out = Vec::with_capacity(n);
-        out.push(pos);
-        if n == 1 {
-            return Ok(out);
-        }
-        let mut upos = self.unary_seek(self.gofs[i]).ok_or_else(corrupt)?;
+        let mut upos = self.unary_seek(data, self.gofs[i]).ok_or_else(corrupt)?;
         let mut rbp = self.rb + self.gofs[i] * (self.kr as u64);
-        for _ in 1..n {
-            let q = br_unary(&self.data, &mut upos, self.nbits).ok_or_else(corrupt)?;
-            let rem = br_get(&self.data, rbp, self.kr) as u32;
+        for _ in 1..self.cnt[i] {
+            let q = br_unary(data, &mut upos, self.nbits).ok_or_else(corrupt)?;
+            let rem = br_get(data, rbp, self.kr) as u32;
             rbp += self.kr as u64;
             let g = (q << self.kr) | rem;
             pos = pos.checked_add(g + 1).ok_or_else(corrupt)?;
-            out.push(pos);
+            put(pos);
         }
-        Ok(out)
+        Ok(())
     }
 
-    /// Converts posting `i` back to an LEB128 position record (`sift_posblk_record`).
-    pub fn to_leb_record(&self, i: usize) -> Result<Vec<u8>, SiftError> {
-        if self.raw {
-            let start = self.gofs[i] as usize;
-            let end = self.gofs[i + 1] as usize;
-            return Ok(self.data[start..end].to_vec());
+    /// The stored record of posting `i`, for a block that keeps its records as they are.
+    fn raw_record<'d>(&self, data: &'d [u8], i: usize) -> Result<Option<&'d [u8]>, SiftError> {
+        if i >= self.k {
+            return Err(SiftError::corrupt_index("corrupt posblk posting"));
         }
-        let positions = self.get(i)?;
-        let mut out = Vec::new();
-        put_varint(&mut out, (u64::from(positions[0]) << 1) | u64::from(positions.len() > 1));
-        if positions.len() > 1 {
-            put_varint(&mut out, (positions.len() - 2) as u64);
-            let mut prev = positions[0];
-            for &p in &positions[1..] {
-                put_varint(&mut out, u64::from(p - prev - 1));
-                prev = p;
+        Ok(self.raw.then(|| &data[self.gofs[i] as usize..self.gofs[i + 1] as usize]))
+    }
+
+    /// Hands the sorted positions of posting `i` to `put`. `data` is the block that was opened.
+    pub fn each(&self, data: &[u8], i: usize, put: impl FnMut(u32)) -> Result<(), SiftError> {
+        if let Some(record) = self.raw_record(data, i)? {
+            return walk_pos_record(record, put).map(|_| ());
+        }
+        self.decode(data, i, put)
+    }
+
+    /// Posting `i` as an LEB128 position record.
+    pub fn to_leb_record(&self, data: &[u8], i: usize) -> Result<Vec<u8>, SiftError> {
+        if let Some(record) = self.raw_record(data, i)? {
+            return Ok(record.to_vec());
+        }
+        let (mut record, mut prev) = (Vec::new(), None);
+        self.decode(data, i, |pos| {
+            if let Some(prev) = prev {
+                put_varint(&mut record, u64::from(pos - prev - 1));
+            } else {
+                put_varint(&mut record, (u64::from(pos) << 1) | u64::from(self.cnt[i] > 1));
+                if self.cnt[i] > 1 {
+                    put_varint(&mut record, u64::from(self.cnt[i] - 2));
+                }
             }
-        }
-        Ok(out)
+            prev = Some(pos);
+        })?;
+        Ok(record)
     }
 }
