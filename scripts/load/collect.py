@@ -248,9 +248,21 @@ def row3(t: str, i: int) -> str:
     return f"INSERT INTO {t} VALUES ({i}, {i % 64}, {i % 1000}, 'wire tail{i % 97}')"
 
 
+def kept_by_path(db, t: str, ids: set, lo: int, hi: int) -> list:
+    """what the query of kept() did, and which ids T lacks or has too many when it is read through an index and as a whole"""
+    out, where = [], f'FROM {t} WHERE id >= {lo} AND id < {hi}'
+    for path, scans in (('as planned', 'on'), ('whole table', 'off')):
+        sets = '; '.join(f'SET LOCAL enable_{scan} = {scans}' for scan in ('indexscan', 'indexonlyscan', 'bitmapscan'))
+        have = {int(x) for x in db.run(f'BEGIN; {sets}; SELECT id {where}; COMMIT')}
+        out.append(f'{path}: lacks {sorted(ids - have)[:9]}, has too many {sorted(have - ids)[:9]}')
+    return out + db.run(f'EXPLAIN (COSTS OFF) SELECT count(*), count(DISTINCT id), sum(id) {where}')
+
+
 def kept(db, t: str, ids: set, lo: int, hi: int = 10 ** 8) -> dict:
     """lost_rows and dup_rows of T against the ids in [LO, HI) a ledger says it holds"""
     n, d, s = (int(x or 0) for x in db.row(f'SELECT count(*), count(DISTINCT id), sum(id) FROM {t} WHERE id >= {lo} AND id < {hi}'))
+    if (n, d, s) != (len(ids), len(ids), sum(ids)):
+        print(f'{t}: {n} rows, {d} ids, sum {s}; the ledger has {len(ids)} ids, sum {sum(ids)}', *kept_by_path(db, t, ids, lo, hi), sep='\n  ', file=sys.stderr)
     return {'lost_rows': abs(len(ids) - d) + (s != sum(ids) and d == len(ids)), 'dup_rows': n - d}
 
 
