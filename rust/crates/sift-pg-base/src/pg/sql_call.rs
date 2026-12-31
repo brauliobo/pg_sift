@@ -1,6 +1,7 @@
 //! The call that the function manager passes to an SQL function.
 
 use core::ptr;
+use sift_abi::HostCallInfo;
 
 use super::{caught::PgError, entry};
 
@@ -89,7 +90,43 @@ impl<T: IntoDatum> IntoDatum for Option<T> {
 #[derive(Debug)]
 pub struct SqlCall<'a>(&'a CCallInfo, &'a [CNullableDatum]);
 
+/// The arguments of a call that a function still takes as a handle.
+pub trait CallArgs {
+    fn args(&self) -> SqlCall<'_>;
+}
+
+impl CallArgs for HostCallInfo {
+    #[inline]
+    fn args(&self) -> SqlCall<'_> {
+        // SAFETY: a `&HostCallInfo` is the running call.
+        unsafe { SqlCall::from_raw(self.as_ptr().cast()) }
+    }
+}
+
 impl SqlCall<'_> {
+    /// # Safety
+    /// The function manager passed `call`, and keeps it and its `nargs` arguments alive and unchanged.
+    #[inline]
+    unsafe fn from_raw(call: *const CCallInfo) -> Self {
+        // SAFETY: the caller upholds the contract.
+        unsafe {
+            let nargs = usize::from((*call).nargs.unsigned_abs());
+            Self(&*call, crate::guard::opt_slice((&raw const (*call).args).cast(), nargs))
+        }
+    }
+
+    /// Whether argument `index` is NULL or was not passed.
+    #[inline]
+    pub fn is_null(&self, index: usize) -> bool {
+        self.1.get(index).is_none_or(|arg| arg.isnull)
+    }
+
+    /// Argument `index`, or zero when it is NULL.
+    #[inline]
+    pub fn value<T: FromDatum + Default>(&self, index: usize) -> T {
+        self.arg(index).unwrap_or_default()
+    }
+
     pub fn collation(&self) -> u32 {
         self.0.fncollation
     }
@@ -111,9 +148,7 @@ where
     // SAFETY: the function manager keeps the call and its `nargs` arguments alive and unchanged.
     unsafe {
         let datum = entry::run(ptr::null_mut(), move || {
-            let nargs = usize::from((*call).nargs.unsigned_abs());
-            let args = crate::guard::opt_slice((&raw const (*call).args).cast(), nargs);
-            let datum = body(SqlCall(&*call, args))?.into_datum();
+            let datum = body(SqlCall::from_raw(call))?.into_datum();
             Ok((datum.is_none(), datum.unwrap_or_default()))
         });
         (*call).isnull = datum.0;

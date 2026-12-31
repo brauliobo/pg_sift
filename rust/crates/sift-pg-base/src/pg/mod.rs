@@ -101,7 +101,7 @@ pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields};
 #[cfg(feature = "host-pg")]
-pub use sql_call::SqlCall;
+pub use sql_call::{CallArgs, SqlCall};
 #[cfg(feature = "host-pg")]
 pub use table_scan::{ArrayValue, RowValue, TableRow, TableRows};
 #[cfg(feature = "host-pg")]
