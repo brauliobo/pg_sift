@@ -26,11 +26,12 @@ key() {
 }
 
 trim() {
-	local kb total=0 entry
-	find "$cache" -name '*.tmp' -mmin +60 -delete
+	local bytes total=0 entry
+	# an archive or a leftover that is gone was removed by the trim of another build
+	find "$cache" -name '*.tmp' -mmin +60 -exec rm -f {} +
 	while IFS= read -r entry; do
-		kb=$(( $(wc -c <"$entry") / 1024 + 1 ))
-		(( (total += kb) <= ${SIFT_RUST_CACHE_MB:-8192} * 1024 )) || rm -f "$entry"
+		bytes=$({ wc -c <"$entry"; } 2>/dev/null) || continue
+		(( (total += bytes / 1024 + 1) <= ${SIFT_RUST_CACHE_MB:-8192} * 1024 )) || rm -f "$entry"
 	done < <(ls -t "$cache"/*.a 2>/dev/null)
 }
 
@@ -49,8 +50,7 @@ serve() {
 	[[ -f $entry ]] || return 1
 	echo "rust-build: $lib from $entry"
 	# renamed into place: cargo's own artifact is a hard link of LIB and must not be written through
-	cp "$entry" "$lib.tmp" && mv "$lib.tmp" "$lib"
-	touch "$entry"
+	cp "$entry" "$lib.tmp" && mv "$lib.tmp" "$lib" && touch -c "$entry"
 }
 
 compile() {
@@ -118,8 +118,30 @@ selftest() {
 	chmod +x "$t/cargo"
 	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
 	[[ -n $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: an older-mtime archive was not cached" >&2; return 1; }
+	race_selftest
 	incremental_selftest "$t/incremental"
 	echo "rust-build selftest: ok"
+}
+
+# another build empties the cache after this one listed its archives, and while it copies one
+race_selftest() {
+	local real; real=$(command -v wc)
+	mkdir "$t/bin"
+	printf '#!/bin/sh\nif [ -n "$TRIM_WAITS" ]; then : >"%s/listed"; until [ -e "%s/emptied" ]; do sleep 0.05; done; fi\nexec "%s" "$@"\n' "$t" "$t" "$real" >"$t/bin/wc"
+	printf '#!/bin/sh\nrm -f "$1"\nexit 1\n' >"$t/bin/cp"
+	chmod +x "$t/bin/wc"
+	touch "$t/cache/old1.a" "$t/cache/old2.a"
+	echo first >"$t/one/rust/a.rs"; echo second >"$t/two/rust/a.rs"
+	TRIM_WAITS=1 SIFT_RUST_CACHE_MB=0 PATH=$t/bin:$PATH "$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null 2>"$t/trim" &
+	until [[ -e $t/listed ]]; do sleep 0.05; done
+	SIFT_RUST_CACHE_MB=0 "$0" "$t/two" "$t/two/lib.a" "$t/cargo" build "$t/two" >/dev/null
+	: >"$t/emptied"
+	wait $! || { echo "rust-build: two trims at once fail a finished build: $(<"$t/trim")" >&2; return 1; }
+
+	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
+	chmod +x "$t/bin/cp"
+	PATH=$t/bin:$PATH "$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null 2>&1 || :
+	[[ -z $(find "$t/cache" -name '*.a' -size 0) ]] || { echo "rust-build: an archive that went away while it was copied comes back empty" >&2; return 1; }
 }
 
 # the shipped rules and profiles on a workspace of two crates, without a build variable: make and cargo build incrementally and an edit deep in a crate reaches the library
