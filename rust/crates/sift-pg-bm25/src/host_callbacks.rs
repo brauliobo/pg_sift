@@ -15,7 +15,7 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<51> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<43> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
@@ -42,9 +42,6 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<51> = sift_pg_base::FnTabl
     crate::pos_api::sift_post_pos_reader as *const (),
     crate::pos_api::sift_post_positions as *const (),
     crate::posting_tf_api::sift_post_rewind as *const (),
-    crate::postw_api::sift_postw_add as *const (),
-    crate::postw_api::sift_postw_begin as *const (),
-    crate::postw_api::sift_postw_end_term_mem as *const (),
     crate::query_api::sift_query_analyze as *const (),
     crate::query_api::sift_query_deparse as *const (),
     crate::query_api::sift_query_leaf_match as *const (),
@@ -61,11 +58,6 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<51> = sift_pg_base::FnTabl
     crate::seg_live_api::sift_seg_live_docs as *const (),
     crate::seg_api::sift_seg_open as *const (),
     crate::walk_api::sift_seg_walk as *const (),
-    crate::seg_api::sift_segw_add_docs as *const (),
-    crate::seg_api::sift_segw_begin as *const (),
-    crate::seg_api::sift_segw_begin_term as *const (),
-    crate::seg_api::sift_segw_end_term as *const (),
-    crate::seg_api::sift_segw_finish as *const (),
     crate::wbind::scoring::sift_shared_dir as *const (),
 ]);
 #[cfg(feature = "host-pg")]

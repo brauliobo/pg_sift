@@ -7,17 +7,16 @@ use crate::segment::{
 };
 use crate::writer::{
     CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range,
-    sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term,
-    sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish,
-    sift_rs_r3_segw_finish_docs, sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
+    sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_range, sift_rs_r3_segw_captured_attrs,
+    sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_rs_r3_segw_finish_docs, sift_rs_r3_segw_range_entry,
+    sift_rs_r3_segw_receive_term,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::SiftPostingWriter;
 use sift_abi::{HostMemCtx, HostRel};
 /* ---- Segment Writer C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_segw_begin(
+pub unsafe fn sift_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
@@ -47,27 +46,8 @@ pub unsafe fn sift_segw_add_docs_attrs(
 ) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_add_docs_attrs(w, keys, dl, fdl, values, nulls, n) });
 }
-pub unsafe extern "C" fn sift_segw_add_docs(
-    w: *mut CSiftSegmentWriter,
-    keys: *const u64,
-    dl: *const u16,
-    fdl: *const u16,
-    n: c_int,
-) {
-    unsafe { sift_segw_add_docs_attrs(w, keys, dl, fdl, ptr::null(), ptr::null(), n) };
-}
 pub unsafe fn sift_segw_finish_docs(w: *mut CSiftSegmentWriter) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_finish_docs(&mut *w) });
-}
-pub unsafe extern "C" fn sift_segw_begin_term(
-    w: *mut CSiftSegmentWriter,
-    term: *const c_char,
-    len: c_int,
-) -> *mut SiftPostingWriter {
-    unwrap_or_raise(unsafe { sift_rs_r3_segw_begin_term(w, term.cast::<u8>(), len) }).cast()
-}
-pub unsafe extern "C" fn sift_segw_end_term(w: *mut CSiftSegmentWriter) {
-    unwrap_or_raise(unsafe { sift_rs_r3_segw_end_term(w) });
 }
 pub unsafe fn sift_segw_begin_range(
     post: *mut sift_pg_base::abi::engine::CStreamWriter,
@@ -113,7 +93,7 @@ pub unsafe fn sift_segw_adopt_range(
 ) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_adopt_range(w, post, ent, nterms, ref_p) });
 }
-pub unsafe extern "C" fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
+pub unsafe fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_finish(w, entry) });
 }
 /* ---- Segment Reader & DocMap C-ABI entrypoints ---- */

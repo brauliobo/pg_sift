@@ -410,7 +410,7 @@ unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
     unsafe { sift_rs_pw_drop(p.cast::<RsPostw>()) };
 }
 
-pub unsafe extern "C" fn sift_postw_begin(
+pub unsafe fn sift_postw_begin(
     sw: *mut CStreamWriter,
     ref_p: *const CSiftScoreRef,
     mcxt: *mut HostMemCtx,
@@ -462,24 +462,4 @@ pub(crate) unsafe fn sift_postw_expect(w: *mut CSiftPostingWriter, df: u64) {
 pub(crate) unsafe fn sift_postw_spool(w: &CSiftPostingWriter, term_bytes: usize) {
     // SAFETY: `w.rs` is valid.
     unsafe { sift_rs_pw_set_opt(&mut *w.rs, 5, term_bytes as u64) };
-}
-
-pub unsafe extern "C" fn sift_postw_add(
-    w: *mut CSiftPostingWriter,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-    pos: *const u8,
-    poslen: *const u32,
-) {
-    unwrap_or_raise(unsafe { postw_add(w, keys, tf, dl, n, pos, poslen) });
-}
-
-pub unsafe extern "C" fn sift_postw_end_term_mem(
-    w: *mut CSiftPostingWriter,
-    info: *mut SiftTermInfo,
-    mcxt: *mut HostMemCtx,
-) -> *const u8 {
-    unwrap_or_raise(unsafe { postw_end_term_mem(w, info, mcxt) })
 }
