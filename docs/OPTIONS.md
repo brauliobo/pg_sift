@@ -11,7 +11,7 @@
 | `key_order` (`sift_col` / `sift_table`) | `''` | Set 1..8 sort/partition columns (`tenant_id, created_at`) for date-range or tenant pruning |
 | `paths` (`sift_col` / `sift_table`) | `''` | Declare typed JSONB paths (`'auto'` or explicit) to shred JSONB into columnar leaves |
 | `scope` (`sift_col` / `sift_table`) | `''` | Declare M:N tenant/hierarchy scopes (`name: fk -> rel(member, key) [cluster]`) |
-| `sift.backend_cache_kb` | `4096` (4 MB) | Lower for high connection counts or raise for heavy analytical sessions |
+| `sift.backend_cache_kb` | `32768` (32 MB) | Lower for high connection counts or raise for heavy analytical sessions |
 | `sift.shared_cache_kb` | `131072` (128 MB) | Raise to `256MB`–`512MB` when many backends share string dictionaries and leaf statistics |
 | `sift.enable_agg` | `on` | Set `off` per session to verify native PG equivalence or bypass `SiftAgg` in an incident |
 | `sift.explain_refusals` | `off` | Set `on` (or use `EXPLAIN (SIFT)` on PG 18+) to diagnose why a query stayed on the heap |

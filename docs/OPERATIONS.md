@@ -6,21 +6,21 @@ For a first look run `SELECT * FROM sift.health();` (zero rows means nothing nee
 
 ## 1. The 3-Budget O(1) Memory Model
 
-Every allocation in `pg_sift` 6.0 belongs to one of three strictly enforced budgets tracked via `MemoryContextMemAllocated()` (`SiftMemTracker`) — no hardcoded floors override your PostgreSQL settings, and no operational path grows linearly with table size:
+`pg_sift` 6.0 sizes its memory by the settings below — no hardcoded floors override your PostgreSQL settings, and no operational path is meant to grow linearly with table size. What it takes from PostgreSQL's memory contexts is measured against its budget with `MemoryContextMemAllocated()`. Working buffers of the Rust code come from the heap of the process: `pg_backend_memory_contexts` does not show them, and not all of them are counted in a budget yet, so leave headroom above these limits:
 
 | Budget | Controlled By | Default | Governs |
 |---|---|---:|---|
 | Query execution | `work_mem`, `hash_mem_multiplier` | PG defaults | `SiftAgg` hash tables, radix spills, lookup joins, Top-N heaps, set filters |
 | Maintenance & builds | `maintenance_work_mem` | PG default | `CREATE INDEX`, `REINDEX`, `VACUUM`, compaction, `sift.check(..., true)` |
-| Backend cache | `sift.backend_cache_kb` | `4096` (4 MB) | Per-backend LRU across BM25 prefixes, manifests, decoded granules, dicts; the rows a transaction locks one by one count in it |
+| Backend cache | `sift.backend_cache_kb` | `32768` (32 MB) | Per-backend LRU across BM25 prefixes, manifests, decoded granules, dicts; the rows a transaction locks one by one count in it |
 | Shared cache | `sift.shared_cache_kb` | `131072` (128 MB) | Server-wide DSM cap across manifests, parsed dictionaries, leaf stats (`postgresql.conf` and a reload; no role, database or session sets it) |
 
 ### Connection Pooling Math
 
-Because `sift.backend_cache_kb` is a hard ceiling (`-1` unlimited is removed in 6.0), worst-case extension memory is bounded linearly by active pooled connections:
+Because `sift.backend_cache_kb` is a hard ceiling (`-1` unlimited is removed in 6.0), the memory of the caches is bounded linearly by the pooled connections:
 
-- **200 pooled backends** at default `sift.backend_cache_kb = '4MB'` and `sift.shared_cache_kb = '128MB'` stay under **928 MB** of cache memory (`200 × 4 MB + 128 MB`), regardless of how many tables or billions of rows each backend touches.
-- **High-connection pools (500+ connections):** Keep the `4MB` (`4096` kB) default or reduce `sift.backend_cache_kb` below `4MB` at the database or role level (and raise it to `8MB`–`16MB` only where analytical headroom allows), while raising `sift.shared_cache_kb` to `128MB`–`256MB` so backends share dictionaries and lookup tables instead of duplicating them.
+- **200 pooled backends** at default `sift.backend_cache_kb = '32MB'` and `sift.shared_cache_kb = '128MB'` stay under **6.4 GB** of cache memory (`200 × 32 MB + 128 MB`), regardless of how many tables or billions of rows each backend touches.
+- **High-connection pools (500+ connections):** Reduce `sift.backend_cache_kb` to `4MB`–`16MB` at the database or role level (and keep the `32MB` default only where analytical headroom allows), while raising `sift.shared_cache_kb` to `128MB`–`256MB` so backends share dictionaries and lookup tables instead of duplicating them.
 
 ## 2. Disk, Compression, and WAL Sizing
 
