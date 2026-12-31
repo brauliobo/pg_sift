@@ -3,7 +3,9 @@
 # The queue of the cargo builds of one user on one machine, shared by all worktrees: sourced by scripts/build/rust.sh, which calls admit before cargo and release after it.
 #   At most SIFT_RUST_BUILDS (10) builds run at a time, in the order of arrival. 0 lifts the limit and the memory check; CI and a system without flock, /proc or bash 5 have neither.
 #   SIFT_RUST_FIRST=FILE names checkouts, one on each line, that go first: at most three times in a row while others wait.
-#   A build starts when the available memory covers its peak, what the running builds may still take and a reserve for everything else. A head that waited two minutes
+#   A build starts when the available memory covers its peak, what the running builds may still take and a reserve for everything else. The peak is learned for each kind of
+#   job, because most builds find nearly everything compiled: of 74 builds half took less than 128 MB, a quarter over 1.7 GB and a tenth near 4.7 GB.
+#   It must fit with what nine of ten builds of its kind stay under; the running ones count with their average. A head that waited two minutes
 #   lets up to three builds with a smaller peak pass.
 #   The place is a lock of the shell that runs cargo: a killed build releases it and no process of the build inherits it.
 #   rust-queue.sh run CMD...   any other build in the same queue: cargo check, test or clippy, or a script that builds. cargo test holds its place while it compiles, not while
@@ -12,7 +14,7 @@
 #                              CARGO_TARGET_DIR itself calls its cargo with rust-queue.sh run too: under a place that only checks the owner
 #   rust-queue.sh --status     who runs and who waits
 #   rust-queue.sh --selftest
-reserve_mb=6144 patience=${SIFT_RUST_PATIENCE:-120}
+reserve_mb=5120 patience=${SIFT_RUST_PATIENCE:-120}
 proc=${SIFT_RUST_PROC:-/proc} builds=${SIFT_RUST_BUILDS:-10} locks=${XDG_CACHE_HOME:-${HOME:-}/.cache}/sift-rust
 queue=$locks/queue
 
@@ -32,6 +34,23 @@ peak_mb() {
 	local jobs=${CARGO_BUILD_JOBS:-$(nproc)}
 	[[ ! ${MAKEFLAGS:-} =~ (^|\ )-j([0-9]+) ]] || jobs=${BASH_REMATCH[2]}
 	if ((jobs <= 4)); then echo $((jobs * 1536)); elif ((jobs <= 6)); then echo 6144; else echo $(((jobs < 16 ? jobs : 16) * 1024)); fi
+}
+
+# learned_mb KIND MOST: what nine of ten of the last builds of a kind stayed under, and their average. While fewer than ten are known MOST, and 55% of it
+learned_mb() {
+	{ sort -n "$queue/peaks.$1" 2>/dev/null || :; } | awk -v most="$2" '
+		{ peak[NR] = $1; sum += $1 }
+		END { if (NR < 10) print most, int(most * 0.55); else { p = peak[int((NR * 9 + 9) / 10)]; print (p > 512 ? p : 512), int(sum / NR) } }'
+}
+
+# learn: keeps the highest memory of the build that ends, as the waiting ones have measured it, among the last 50 of its kind
+learn() {
+	[[ -n ${kind_of_place:-} && -s $queue/high.$$ ]] || return 0
+	exec 8>"$queue/mutex"
+	flock 8
+	{ cat "$queue/peaks.$kind_of_place" 2>/dev/null || :; awk '{ print int($1) }' "$queue/high.$$"; } | tail -n 50 >"$queue/peaks.new"
+	mv "$queue/peaks.new" "$queue/peaks.$kind_of_place"
+	exec 8>&-
 }
 
 # born PID: the start time of a process, which tells it from a later one with the same number
@@ -109,7 +128,7 @@ claim() {
 	[[ -n $free ]] && roomy "$mine" "$(owed_mb $running)" || return 1
 	exec 9<>"$locks/build-$free.lock"
 	flock -n 9 || return 1
-	echo "$$ $mine" >"$locks/build-$free.lock"
+	echo "$$ $average" >"$locks/build-$free.lock"
 	echo "$$ $EPOCHSECONDS $checkout $what" >"$queue/run.$free"
 	rm -f "$queue/high.$$" "$ticket"
 	[[ -z $passing ]] || echo passed >>"$passing"
@@ -117,13 +136,15 @@ claim() {
 	echo "$streak" >"$queue/streak"
 }
 
-# admit ROOT LIB [PEAK COMMAND]: returns when the build of LIB in the checkout ROOT, or COMMAND, may start, holding descriptor 9
+# admit ROOT LIB [PEAK COMMAND KIND]: returns when the build of LIB in the checkout ROOT, or COMMAND, may start, holding descriptor 9
 admit() {
 	[[ $builds != 0 && -z ${CI:-} && -r $proc/meminfo ]] || return 0
-	local checkout=${1##*/} class=other mine number=0 ticket told= what=${4:-}
+	local checkout=${1##*/} class=other mine average number=0 ticket told= what=${4:-}
 	mine=${3:-$(peak_mb "$1" "${2:-}")}
+	kind_of_place=${5:-lib}.$mine
 	[[ ! -r ${SIFT_RUST_FIRST:-} ]] || ! grep -qxF -- "$checkout" "$SIFT_RUST_FIRST" || class=first
 	mkdir -p "$queue"
+	read -r mine average <<<"$(learned_mb "$kind_of_place" "$mine")"
 	exec 8>"$queue/mutex"
 	flock 8
 	[[ ! -s $queue/number ]] || number=$(<"$queue/number")
@@ -139,7 +160,7 @@ admit() {
 	exec 8>&-
 }
 
-release() { rm -f "$queue/high.$$"; exec 9>&-; }
+release() { learn; rm -f "$queue/high.$$"; exec 9>&-; }
 
 # own ROOT TARGET: cargo names our crates by their path inside the workspace and compares only the times of the files. In a target of two worktrees it takes the crates of one
 # for those of the other, and a check passes or fails on the wrong sources
@@ -191,7 +212,7 @@ run() {
 		peak=4096
 	fi
 	what=${*//$'\n'/ }
-	admit "$root" '' "$peak" ": ${what:0:160}"
+	admit "$root" '' "$peak" ": ${what:0:160}" "$kind"
 	if [[ $kind == test ]]; then exec 5>&1 >&2; fi
 	SIFT_RUST_BUILDS=0 "${compile[@]}" 9>&- || status=$?
 	release
@@ -208,7 +229,7 @@ status() {
 		# a build of an older checkout holds the place without a record: the one here is of an earlier build
 		read -r owner since checkout what <"$queue/run.$i" && [[ $owner == "$pid" ]] || since= what= checkout='an older checkout'
 		running+=" ${pid:--$i}:${peak:-2048}"
-		echo "runs   ${since:+$((EPOCHSECONDS - since))s }$checkout, pid ${pid:--}, peak ${peak:--} MB, may still take $(owed_mb "${pid:--$i}:${peak:-2048}") MB$what"
+		echo "runs   ${since:+$((EPOCHSECONDS - since))s }$checkout, pid ${pid:--}, about ${peak:--} MB, may still take $(owed_mb "${pid:--$i}:${peak:-2048}") MB$what"
 	done 2>/dev/null
 	while IFS= read -r ticket; do
 		read -r since peak checkout what <"$ticket"
@@ -277,7 +298,7 @@ run_selftest() {
 	exec 6>"$locks/build-0.lock"; flock 6
 	(cd "$tree" && exec "$self" run cargo check -j4 -p a 6>&-) 2>/dev/null &
 	until (($(tickets) == 1)); do :; done
-	"$self" --status 6>&- | grep 'waits  1. .* lane (other), needs 10240 MB.*: cargo check -j4 -p a$' >/dev/null || fail "a check does not wait with its own peak and command"
+	"$self" --status 6>&- | grep "waits  1. .* lane (other), needs $((4096 + reserve_mb)) MB.*: cargo check -j4 -p a\$" >/dev/null || fail "a check does not wait with its own peak and command"
 	exec 6>&-
 	wait
 }
@@ -342,6 +363,21 @@ selftest() (
 	memory 60000
 	wait
 	order 's1 s2 s3 large s4' 'a small build does not pass a large one that has no memory'
+	job learns bash -c "echo 700.5 >'$queue/high.'\$PPID"
+	[[ $(<"$queue/peaks.lib.6144") == 700 ]] || fail "a build that ends does not leave its peak: $(cat "$queue"/peaks.*)"
+	printf '%s\n' 900 800 100 600 500 400 300 200 >>"$queue/peaks.lib.6144"
+	[[ $(learned_mb lib.6144 6144) == "6144 3379" ]] || fail "nine builds are enough to learn a peak"
+	echo 5000 >>"$queue/peaks.lib.6144"
+	[[ $(learned_mb lib.6144 6144) == "900 950" ]] || fail "not the peak that nine of ten builds stay under and the average: $(learned_mb lib.6144 6144)"
+	memory $((900 + reserve_mb - 1))
+	mark learned &
+	sleep 0.5
+	[[ ! -e $t/order ]] || fail "a build starts without its learned peak"
+	memory $((900 + reserve_mb))
+	wait $!
+	order learned 'a build waits for more than its learned peak'
+	memory 60000
+	rm "$queue"/peaks.*
 	mkdir -p "$t/tree/rust/target/sift-opt" "$t"/tree/rust/crates/{a,b,c,d}/src
 	lib=$t/tree/rust/target/sift-opt/libsift_rs.a
 	touch -d '1 hour ago' "$t"/tree/rust/{Cargo.toml,crates/{a,b,c,d}/src/lib.rs}
@@ -356,7 +392,7 @@ selftest() (
 	exec 6<>"$locks/build-0.lock"; flock 6
 	echo '70 6000' >"$locks/build-0.lock"; echo '71 1 stale' >"$queue/run.0"
 	"$self" --status >"$t/status" 6>&-
-	grep -q '^runs   an older checkout, pid 70, peak 6000 MB' "$t/status" && grep -q '^memory 60000 MB available' "$t/status" || fail "the status is wrong: $(<"$t/status")"
+	grep -q '^runs   an older checkout, pid 70, about 6000 MB' "$t/status" && grep -q '^memory 60000 MB available' "$t/status" || fail "the status is wrong: $(<"$t/status")"
 	exec 6>&-
 	run_selftest
 	own_selftest
