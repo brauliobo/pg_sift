@@ -499,7 +499,7 @@ pub fn match_planned(
             }
             bms_free(psgl as usize as u64)?;
         }
-        if pl.why.is_null() && reads_rel(raw(pl.pairs_raw), rel0)? {
+        if pl.why.is_null() && reads_rel(pl.pairs_raw, rel0)? {
             pl.why = why;
         }
         Ok(q.cast())

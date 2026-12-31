@@ -45,7 +45,7 @@ fn match_written_pairs(plan: &mut ScopePlan<'_>, legs: &[CSiftScopeLeg; 2], coun
 fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Result<(), SiftError> {
     let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
     let written = plan.pairs_raw;
-    let reads_leg = written.is_some() && reads_rel(raw(written), leg.rel)?;
+    let reads_leg = reads_rel(written, leg.rel)?;
     match classify_refuse_form(written.is_some(), legs, is_pairs, only_bad, reads_leg) {
         1 => set_why(plan, || Ok(sift_rs_scope_match_why(4))),
         2 => set_why(plan, || Ok(sift_rs_scope_match_why(5))),

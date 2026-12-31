@@ -4,7 +4,7 @@ use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{
-    Append, CustomScan, MergeAppend, Plan, PlannedStmt, RTEKind, RangeTblEntry, Scan, SubqueryScan,
+    Append, CustomScan, Join, MergeAppend, Plan, PlannedStmt, RTEKind, RangeTblEntry, Scan, SubPlan, SubqueryScan,
 };
 #[cfg(feature = "host-pg")]
 pub mod plan;
@@ -581,14 +581,18 @@ fn plan_has_lateral_scope(
 
 fn find_sublink_type(root: PgRef<'_, Plan>, plan_id: i32) -> Result<Option<i32>, SiftError> {
     walk_plans([root], |plan| {
-        let p5 = nodes::plan_lefttree_fields(plan.as_ptr().cast())?;
-        let p6 = nodes::plan_initplan_fields(plan.as_ptr().cast())?;
-        for list in [p6.0, p5.3, p6.1, p6.2] {
-            if list != 0 {
-                let r = cat::cat_ap_sublink_id_cb(crate::pg::node_ptr(list), plan_id as u64)? as i64;
-                if r >= 0 {
-                    return Ok(Some(r as i32));
+        let join_quals = plan.node().cast::<Join>().and_then(|join| join.joinqual().node());
+        for list in [plan.init_plan().node(), plan.targetlist().node(), plan.qual().node(), join_quals] {
+            let mut found = None;
+            sift_pg_base::pg::tree::finds(list, false, &mut |node| {
+                if let Some(sub) = node.cast::<SubPlan>().filter(|sub| sub.plan_id() == plan_id) {
+                    found = Some(sub.sub_link_type().0 as i32);
+                    return Ok(Some(true));
                 }
+                Ok(None)
+            })?;
+            if found.is_some() {
+                return Ok(found);
             }
         }
         Ok(None)

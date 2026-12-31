@@ -1,9 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::cat_ops;
-use super::cat_walk::{
-    ReadsRelCtx, SublinkIdCtx, VarMutCtx, match_lax_jsonpath_filter, reads_rel, sublink_id, var_mut,
-};
+use super::cat_walk::{VarMutCtx, match_lax_jsonpath_filter, var_mut};
 use super::u2p;
 use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
@@ -75,11 +73,6 @@ pub fn make_var(
 pub fn nulltest_arg_fields(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nt = new_node(9, [(FD_NULLTEST_ARG, (a) as usize as u64), (FD_NULLTEST_NULLTESTTYPE, u64::from(1 != 0))])?;
     Ok(nt)
-}
-pub fn cat_ap_reads_rel_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    let mut rcx = ReadsRelCtx { rel: b as u32 };
-    let hit = reads_rel(a, &mut rcx)?;
-    Ok(u64::from(hit))
 }
 pub fn set_path_startup_cost_fields(
     a: *mut sift_abi::PgNode,
@@ -174,11 +167,6 @@ pub fn source_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftErr
 pub fn rel_misc_try_index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let out = cat_ops::rel_misc_try_index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw() as u64)?;
     Ok(crate::pg::node_ptr(out[0]))
-}
-pub fn cat_ap_sublink_id_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    let mut scx = SublinkIdCtx { target_id: b as i32, found_type: -1 };
-    let hit = sublink_id(a, &mut scx)?;
-    Ok(if hit { i64::from(scx.found_type) as u64 } else { (-1i64) as u64 })
 }
 pub fn sort_expression(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::sort_expression(u2p(a), u2p(b))

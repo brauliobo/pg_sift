@@ -22,7 +22,8 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::Node;
-use sift_pg_sys::pg::Const;
+use sift_pg_sys::pg::{Const, Query, RTEKind, RangeTblEntry};
+use sift_pg_base::pg::tree::{any_child, any_query_child, QueryWalk};
 use sift_scope_plan::periods::TimeType;
 use sift_scope_plan::window::BOUND_UTC_ONLY;
 use sift_vec::scope_plan::{BT_EQUAL, BT_LESS_EQUAL, ST_CONST, ST_SCALAR_ARRAY_OP, ST_VAR};
@@ -441,6 +442,15 @@ pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftEr
 pub fn semi_ok(p: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     Ok(!(p.semi || p.once) || (key_bound(p) && (!p.spec.key_array || p.spec.scan || p.spec.topk) && !p.spec.by_key))
 }
-pub fn reads_rel(n: *mut sift_abi::PgNode, rel: u32) -> Result<bool, SiftError> {
-    Ok(cat::cat_ap_reads_rel_cb(n, u64::from(rel))? != 0)
+pub fn reads_rel(query: Option<PgRef<'_, Query>>, rel: u32) -> Result<bool, SiftError> {
+    fn reads(node: PgRef<'_, Node>, rel: u32) -> Result<bool, SiftError> {
+        if let Some(entry) = node.cast::<RangeTblEntry>() {
+            return Ok(entry.rtekind() == RTEKind::RTE_RELATION && entry.relid() == rel);
+        }
+        if let Some(query) = node.cast::<Query>() {
+            return any_query_child(query, QueryWalk::EntriesFirst, |child| reads(child, rel));
+        }
+        any_child(node, |child| reads(child, rel))
+    }
+    query.map_or(Ok(false), |query| reads(query.node(), rel))
 }

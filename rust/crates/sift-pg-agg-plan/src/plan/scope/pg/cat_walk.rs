@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::abi::unnest;
-use crate::plan::host::client::{fd_get, fd_set_ptr, list_node};
+use crate::plan::host::client::{fd_set_ptr, list_node};
 use crate::plan::host::client::{list_length, node_tags};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
@@ -10,63 +10,6 @@ use core::ptr;
 use sift_abi::agg;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-#[derive(Debug)]
-pub struct ReadsRelCtx {
-    pub rel: u32,
-}
-pub(super) fn reads_rel(n: *mut sift_abi::PgNode, c: &mut ReadsRelCtx) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-
-    let tag = node_tags(n, false).1;
-
-    if tag == 1 {
-        return Ok(pg::walk_query(n, (reads_rel_cb as *mut u8).cast(), core::ptr::from_mut(c).cast(), 1 << 4)? != 0);
-    }
-    if tag == 23 {
-        let rk = fd_get(n, FD_RANGETBLENTRY_RTEKIND);
-        let rid = fd_get(n, FD_RANGETBLENTRY_RELID);
-        return Ok(rk == 0 && rid as u32 == c.rel);
-    }
-    Ok(pg::walk_expr(n, (reads_rel_cb as *mut u8).cast(), core::ptr::from_mut(c).cast())? != 0)
-}
-pub unsafe extern "C" fn reads_rel_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe { crate::plan::unnest::host::cb_finish(|| reads_rel(n.cast(), &mut *ctx.cast()), true, st, err) }
-}
-#[derive(Debug)]
-pub struct SublinkIdCtx {
-    pub target_id: i32,
-    pub found_type: i32,
-}
-pub(super) fn sublink_id(n: *mut sift_abi::PgNode, c: &mut SublinkIdCtx) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-
-    if unsafe { sift_pg_base::pg::ast::node_tag(n.cast()) } == sift_pg_sys::pg_layout().t_subplan {
-        let pid = fd_get(n, FD_SUBPLAN_PLAN_ID);
-        let slt = fd_get(n, FD_SUBPLAN_SUBLINKTYPE);
-        if pid as i32 == c.target_id {
-            c.found_type = slt as i32;
-            return Ok(true);
-        }
-    }
-    Ok(pg::walk_expr(n, (sublink_id_cb as *mut u8).cast(), core::ptr::from_mut(c).cast())? != 0)
-}
-pub unsafe extern "C" fn sublink_id_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe { crate::plan::unnest::host::cb_finish(|| sublink_id(n.cast(), &mut *ctx.cast()), true, st, err) }
-}
 #[derive(Debug)]
 pub struct VarMutCtx {
     pub mode: i32,
