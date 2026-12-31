@@ -1,4 +1,9 @@
 use crate::abi::vec::CSiftI128;
+use crate::consts::{
+    SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL, SVX_CONST,
+    SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
+    SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::leaves::{check_eval, check_free, check_zone};
 use crate::test::pg::{
@@ -17,14 +22,9 @@ use sift_abi::agg::{
     SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID};
-use sift_pg_base::zero::FromZeros;
-const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;
-use crate::consts::{
-    SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL, SVX_CONST,
-    SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
-    SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
-};
 use sift_pg_base::abi::consts::{ERRCODE_FEATURE_NOT_SUPPORTED, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_base::sys::pg::ERRCODE_SYNTAX_ERROR;
+use sift_pg_base::zero::FromZeros;
 struct VxParser<'a> {
     bytes: &'a [u8],
     pos: usize,

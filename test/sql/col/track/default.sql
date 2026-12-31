@@ -107,4 +107,11 @@ SELECT i AS index, (SELECT count(*) FROM sift._test_col_log_entries(i::regclass)
 DROP TABLE t CASCADE;
 DROP FUNCTION triggers_of(regclass);
 DROP TABLE olds;
+-- An option that names no column of the table
+CREATE TABLE facts (id int PRIMARY KEY, k1 int);
+CREATE INDEX facts_c ON facts USING sift_col (id, k1) WITH (track_changes = 'off');
+\set VERBOSITY sqlstate
+ALTER INDEX facts_c SET (track_changes = 'k9');
+\set VERBOSITY default
+DROP TABLE facts;
 DROP EXTENSION pg_sift_test;

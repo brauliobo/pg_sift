@@ -317,7 +317,6 @@ pub const SIFT_SHRINK_OPEN: u16 = 0;
 pub const SIFT_COL_FORMAT_MAX_READ: i32 = 55;
 pub const SIFT_COL_FORMAT_MIN_READ: i32 = 3;
 pub const ST_NCOLS: usize = 47;
-pub const ERRCODE_UNDEFINED_COLUMN: i32 = 0x0407_0382;
 pub const ERRCODE_UNDEFINED_OBJECT: i32 = pg_sqlstate(b"42704") as i32;
 pub const SIFT_NSECTIONS: usize = 4;
 pub const SIFT_SEGFMT_FMT11: u8 = 11;

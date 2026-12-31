@@ -16,13 +16,14 @@ use sift_abi::HostCallInfo;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I32, SVEC_I64};
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_agg_exec::SipFilter;
-use sift_agg_exec::test_suites_records::{CSiftDuStats, ERRCODE_DIVISION_BY_ZERO};
+use sift_agg_exec::test_suites_records::CSiftDuStats;
 use sift_host::MemHost;
 use sift_ht::{
     CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, SaltedHt,
     UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_base::sys::pg::ERRCODE_DIVISION_BY_ZERO;
 use sift_pg_core::sys::crt::misc::{
     CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
     sift_apipe_start,

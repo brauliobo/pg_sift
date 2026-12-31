@@ -1,7 +1,5 @@
 //! Pure-Rust data records and constants extracted from `sift-pg-agg-exec` (`#![forbid(unsafe_code)]`).
 
-pub const ERRCODE_DIVISION_BY_ZERO: i32 = 0x0200_0812;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct CSiftDuStats {

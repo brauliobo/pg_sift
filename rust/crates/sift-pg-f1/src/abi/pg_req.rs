@@ -2,7 +2,6 @@ pub use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE as ERRCODE_INVALID_P
 pub(crate) use crate::abi::consts::pg_sqlstate;
 pub use crate::abi::consts::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INTERNAL_ERROR};
 pub use crate::abi::consts::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_WRONG_OBJECT_TYPE};
-pub(crate) use crate::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
 use core::ffi::c_void;
 use sift_abi::handles::{
     IndexFetchTableData, Plan, PlannedStmt, ResourceOwnerData, SiftCcPolicy, SiftColParGate, SiftLeafClust,
@@ -10,6 +9,7 @@ use sift_abi::handles::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_pg_base::pg::frame::pg_rs_call;
+pub(crate) use sift_pg_base::sys::pg::ERRCODE_UNDEFINED_COLUMN;
 pub(crate) const ERRCODE_OBJ_NOT_IN_PREREQ: u32 = pg_sqlstate(b"55000");
 pub const F1A_TAG_OPER_EXPR: i32 = 1;
 pub const F1A_TAG_SAO_EXPR: i32 = 2;
