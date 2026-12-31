@@ -1,7 +1,11 @@
 use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Explain;
-use sift_pg_sys::pg::PlannedStmt;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::{
+    Append, CustomScan, MergeAppend, NodeTag, Plan, PlannedStmt, RTEKind, RangeTblEntry, Scan, SubqueryScan,
+};
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -17,9 +21,9 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
-    list_append_unique_oid, list_first, list_len, list_make1, list_member_oid, list_nth, list_oids, p2u,
-    pg_alloc_typed, pg_free, scope_pg_call, strip_relabel, tag, u2p,
+    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, cstr_to_pg, expr_eq, guc_snapshot, lappend, list_append_unique_oid,
+    list_first, list_len, list_make1, list_member_oid, list_nth, list_oids, p2u, pg_alloc_typed, pg_free,
+    scope_pg_call, strip_relabel, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -31,11 +35,9 @@ use core::ptr;
 use sift_abi::sorted::sort_dedup;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes};
-use sift_vec::scope_plan::rewrite_keyrels::{run_scope_placed, run_stmt_has};
 use sift_vec::scope_plan::route_engine::{
     combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_text, routing_key_ok,
 };
-use sift_vec::scope_plan::route_share::run_route_same;
 use std::ffi::CString;
 const SIFT_AGG_SCOPE_ROUTES_MAX: usize = 8;
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
@@ -472,127 +474,184 @@ fn collect_index_scope_rels(
     }
     Ok(rels)
 }
-fn host_ext(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64], _: &[i32], _: &mut [u8]) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        300 if c == 0 => {
-            let ps = nodes::plannedstmt_plantree_fields(a)?;
-            out[0] = ps.0;
-            out[1] = ps.1;
-        }
-        300 | 303 => {
-            let p5 = nodes::plan_lefttree_fields(crate::pg::node_ptr(a))?;
-            let t = tag(a)?;
-            let mut kids = p5.2;
-            if kids == 0 && t == 50 {
-                kids = list_make1(p5.3)?;
-            }
-            out[1] = p5.0;
-            out[2] = p5.1;
-            out[3] = kids;
-            if op == 303 {
-                let p6 = nodes::plan_initplan_fields(crate::pg::node_ptr(a))?;
-                let mut found = -1i64;
-                for list in [p6.0, p5.3, p6.1, p6.2] {
-                    if list != 0 {
-                        let r = cat::cat_ap_sublink_id_cb(crate::pg::node_ptr(list), c as u64)? as i64;
-                        if r >= 0 {
-                            found = r;
-                            break;
-                        }
-                    }
-                }
-                out[0] = found as u64;
-            } else if (1..=3).contains(&c) && t == 65 {
-                out[0] = match c {
-                    1 => u64::from(reads_scope_cscan(crate::pg::node_ptr(a))?),
-                    2 => u64::from((nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 4) != 0),
-                    _ => u64::from((nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 8) != 0),
-                };
-            } else if c == 10 {
-                let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
-                let rels = in_u64[0];
-                let rti = nodes::scan_scanrelid(a)? as i32;
-                if rti > 0 {
-                    let roid = scope_pg::range_relation(crate::pg::node_ptr(list_nth(rtab, rti - 1)?))?.0 as u32;
-                    if list_member_oid(rels, roid)? {
-                        out[0] = 1;
-                    }
-                }
-                if out[0] == 0 && t == 65 && (nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 2) != 0 {
-                    let spec = crate::plan::host::scope::summary::spec_unpack(
-                        crate::pg::node_ptr(nodes::plan_initplan_fields(crate::pg::node_ptr(a))?.3),
-                        core::ptr::null_mut(),
-                    )?;
-                    let sp = tail::spec_route_fields(spec)?;
-                    let is_tab = (sp.2 >> 32) != 0;
-                    let target_oid =
-                        if is_tab { sp.2 as u32 } else { tail::index_relation(sp.2 as u32 as u64)? as u32 };
-                    if list_member_oid(rels, target_oid)? {
-                        out[0] = 1;
-                    }
-                    let _ = crate::plan::host::scope::summary::free_spec(spec)?;
-                }
-                if out[0] == 0 && t == 65 {
-                    let crelids = nodes::scan_flags(crate::pg::node_ptr(a))?.2;
-                    for r in crate::plan::scope::pg_leaf::bms_members(crelids) {
-                        let roid = scope_pg::range_relation(crate::pg::node_ptr(list_nth(rtab, r - 1)?))?.0 as u32;
-                        if list_member_oid(rels, roid)? {
-                            out[0] = 1;
-                            break;
-                        }
-                    }
-                }
-            } else if c == 11 && t == 50 {
-                let rti = nodes::scan_scanrelid(a)? as i32;
-                let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
-                if rti > 0 && (scope_pg::range_entry(crate::pg::node_ptr(list_nth(rtab, rti - 1)?))?.0 & 16) != 0 {
-                    out[0] = p5.3;
-                }
-            }
-        }
-        301 => {
-            let rtab = nodes::plannedstmt_plantree_fields(a)?.2;
-            let mut rels = core::ptr::null_mut::<sift_abi::PgNode>();
-            for item in crate::plan::scope::pg_leaf::list_ptrs(rtab) {
-                let rte = crate::pg::node_ptr(item);
-                let r0 = scope_pg::range_entry(rte)?;
-                let r1 = scope_pg::range_relation(rte)?;
-                if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {
-                    continue;
-                }
-                let oid = tail::relation_must_exist(r1.0)?;
-                let heap = cat::relation_open(oid)?;
-                let ixs = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-                for j_item in unsafe { list_iter_oid(crate::pg::u64_const(ixs)) } {
-                    let ix = cat::index_open(u64::from(j_item))?;
-                    rels = collect_index_scope_rels(ix, rels.cast())?.cast();
-                    let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
-                }
-                let _ = cat::relation_close(heap)?;
-            }
-            out[0] = (rels) as usize as u64;
-        }
-        306 => {
-            let r = unsafe { &*u2p::<CSiftAggScopeRoute>(a) };
-            out[0] = u64::from(r.summary_oid) | ((r.ord as u32 as u64) << 32) | (u64::from(r.once) << 63);
-            out[1] = (r.keys) as usize as u64;
-            out[2] = r.next as usize as u64;
-        }
-        _ => {}
+fn plan_extra_children<'a>(plan: PgRef<'a, Plan>) -> Result<Vec<PgRef<'a, Plan>>, SiftError> {
+    let node = plan.node();
+    if let Some(cs) = node.cast::<CustomScan>() {
+        return Ok(cs.custom_plans().of::<Plan>().collect());
     }
-    Ok(out)
+    if let Some(ap) = node.cast::<Append>() {
+        return Ok(ap.appendplans().of::<Plan>().collect());
+    }
+    if let Some(ma) = node.cast::<MergeAppend>() {
+        return Ok(ma.mergeplans().of::<Plan>().collect());
+    }
+    if matches!(node.tag(), NodeTag::T_BitmapAnd | NodeTag::T_BitmapOr) {
+        let kids = nodes::plan_lefttree_fields(plan.as_ptr().cast())?.2;
+        // SAFETY: `plan_lefttree_fields` returns the `bitmapplans` list of `plan`.
+        let list = unsafe { sift_pg_base::pg::borrow::PgListRef::<Node>::from_raw(u2p(kids)) };
+        return Ok(list.of::<Plan>().collect());
+    }
+    if let Some(sq) = node.cast::<SubqueryScan>() {
+        return Ok(sq.subplan().into_iter().collect());
+    }
+    Ok(Vec::new())
 }
+
+fn walk_plans<'a, T>(
+    seeds: impl IntoIterator<Item = PgRef<'a, Plan>>,
+    mut visit: impl FnMut(PgRef<'a, Plan>) -> Result<Option<T>, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    let mut stack: Vec<PgRef<'a, Plan>> = seeds.into_iter().collect();
+    while let Some(plan) = stack.pop() {
+        if let Some(hit) = visit(plan)? {
+            return Ok(Some(hit));
+        }
+        if let Some(right) = plan.righttree() {
+            stack.push(right);
+        }
+        if let Some(left) = plan.lefttree() {
+            stack.push(left);
+        }
+        stack.extend(plan_extra_children(plan)?);
+    }
+    Ok(None)
+}
+
+fn plan_scans_scope(statement: PgRef<'_, PlannedStmt>, rels: &[u32], root: PgRef<'_, Plan>) -> Result<bool, SiftError> {
+    let rtable = statement.rtable();
+    let rte_oid = |rti: u32| -> Option<u32> {
+        rtable.get(rti.checked_sub(1)? as usize)?.cast::<RangeTblEntry>().map(PgRef::<RangeTblEntry>::relid)
+    };
+    Ok(walk_plans([root], |plan| {
+        let node = plan.node();
+        if let Some(scan) = node.cast::<Scan>()
+            && scan.scanrelid() > 0
+            && rte_oid(scan.scanrelid()).is_some_and(|oid| rels.contains(&oid))
+        {
+            return Ok(Some(()));
+        }
+        if let Some(cs) = node.cast::<CustomScan>() {
+            let flags = nodes::scan_flags(cs.as_ptr().cast())?.3;
+            if (flags & 2) != 0 {
+                let spec = crate::plan::host::scope::summary::spec_unpack(
+                    cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
+                    core::ptr::null_mut(),
+                )?;
+                let sp = tail::spec_route_fields(spec)?;
+                let is_tab = (sp.2 >> 32) != 0;
+                let target_oid = if is_tab { sp.2 as u32 } else { tail::index_relation(sp.2 as u32 as u64)? as u32 };
+                let _ = crate::plan::host::scope::summary::free_spec(spec)?;
+                if rels.contains(&target_oid) {
+                    return Ok(Some(()));
+                }
+            }
+            if cs.custom_relids().iter().any(|r| rte_oid(r as u32).is_some_and(|oid| rels.contains(&oid))) {
+                return Ok(Some(()));
+            }
+        }
+        Ok(None)
+    })?
+    .is_some())
+}
+
+fn plan_has_lateral_scope(
+    statement: PgRef<'_, PlannedStmt>,
+    rels: &[u32],
+    root: PgRef<'_, Plan>,
+) -> Result<bool, SiftError> {
+    let rtable = statement.rtable();
+    Ok(walk_plans([root], |plan| {
+        let Some(sq) = plan.node().cast::<SubqueryScan>() else { return Ok(None) };
+        let rti = sq.scan().scanrelid();
+        let lateral = rti > 0
+            && rtable
+                .get((rti - 1) as usize)
+                .and_then(PgRef::cast::<RangeTblEntry>)
+                .is_some_and(PgRef::lateral);
+        if lateral
+            && let Some(sub) = sq.subplan()
+            && plan_scans_scope(statement, rels, sub)?
+        {
+            return Ok(Some(()));
+        }
+        Ok(None)
+    })?
+    .is_some())
+}
+
+fn find_sublink_type(root: PgRef<'_, Plan>, plan_id: i32) -> Result<Option<i32>, SiftError> {
+    walk_plans([root], |plan| {
+        let p5 = nodes::plan_lefttree_fields(plan.as_ptr().cast())?;
+        let p6 = nodes::plan_initplan_fields(plan.as_ptr().cast())?;
+        for list in [p6.0, p5.3, p6.1, p6.2] {
+            if list != 0 {
+                let r = cat::cat_ap_sublink_id_cb(crate::pg::node_ptr(list), plan_id as u64)? as i64;
+                if r >= 0 {
+                    return Ok(Some(r as i32));
+                }
+            }
+        }
+        Ok(None)
+    })
+}
+
+fn collect_statement_scope_rels(statement: PgRef<'_, PlannedStmt>) -> Result<Vec<u32>, SiftError> {
+    let mut rels = core::ptr::null_mut::<sift_abi::PgNode>();
+    for rte in statement.rtable().of::<RangeTblEntry>() {
+        if rte.rtekind() != RTEKind::RTE_RELATION || rte.relkind() != b'r' as c_char {
+            continue;
+        }
+        let oid = tail::relation_must_exist(u64::from(rte.relid()))?;
+        let heap = cat::relation_open(oid)?;
+        let ixs = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
+        for j_item in unsafe { list_iter_oid(crate::pg::u64_const(ixs)) } {
+            let ix = cat::index_open(u64::from(j_item))?;
+            rels = collect_index_scope_rels(ix, rels.cast())?.cast();
+            let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
+        }
+        let _ = cat::relation_close(heap)?;
+    }
+    Ok(list_oids(rels as usize as u64).collect())
+}
+
 pub unsafe extern "C" fn sift_agg_scope_route_same(a: *const CSiftAggScopeRoute, b: *const CSiftAggScopeRoute) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let h = PgScopeHost::new(&host_ext);
-            run_route_same(&h, p2u(a), p2u(b))
+            let (mut a, mut b) = (a, b);
+            while !a.is_null() && !b.is_null() {
+                let (ra, rb) = (&*a, &*b);
+                if ra.summary_oid != rb.summary_oid
+                    || ra.ord != rb.ord
+                    || ra.once != rb.once
+                    || ra.keys.is_null() != rb.keys.is_null()
+                {
+                    return Ok(false);
+                }
+                if !ra.keys.is_null()
+                    && !exprs::equal(PgRef::<Node>::from_raw(ra.keys.cast()), PgRef::<Node>::from_raw(rb.keys.cast()))?
+                {
+                    return Ok(false);
+                }
+                a = ra.next;
+                b = rb.next;
+            }
+            Ok(a.is_null() && b.is_null())
         })
     }
 }
+
 fn statement_has(statement: PgRef<'_, PlannedStmt>, what: i32) -> Result<bool, SiftError> {
-    run_stmt_has(&PgScopeHost::new(&host_ext), p2u(statement.as_ptr()), what)
+    let seeds = statement.plan_tree().into_iter().chain(statement.subplans().of::<Plan>());
+    Ok(walk_plans(seeds, |plan| {
+        let Some(cs) = plan.node().cast::<CustomScan>() else { return Ok(None) };
+        let hit = match what {
+            0 => reads_scope_cscan(cs.as_ptr().cast())?,
+            1 => (nodes::scan_flags(cs.as_ptr().cast())?.3 & 4) != 0,
+            _ => (nodes::scan_flags(cs.as_ptr().cast())?.3 & 8) != 0,
+        };
+        Ok(hit.then_some(()))
+    })?
+    .is_some())
 }
 /// Whether the statement reads a scope.
 pub fn scope_planned(statement: PgRef<'_, PlannedStmt>) -> Result<bool, SiftError> {
@@ -604,14 +663,36 @@ pub fn scope_scan_planned(statement: PgRef<'_, PlannedStmt>) -> Result<bool, Sif
 }
 /// Why no scope can answer where the statement reads the scope relation.
 pub fn scope_placed(statement: PgRef<'_, PlannedStmt>) -> Result<Option<&'static CStr>, SiftError> {
-    if tail::catalog_state()?.1 as u32 == 0 {
+    if tail::catalog_state()?.1 as u32 == 0 || scope_planned(statement)? {
         return Ok(None);
     }
-    Ok(match run_scope_placed(&PgScopeHost::new(&host_ext), p2u(statement.as_ptr()))? {
-        1 => Some(c"a lateral (correlated) sub-select reads the scope relation"),
-        kind @ (2 | 3) => Some(scope_route_placed_msg(kind == 2)),
-        _ => None,
-    })
+    let rels = collect_statement_scope_rels(statement)?;
+    let Some(plan_tree) = statement.plan_tree() else { return Ok(None) };
+    if rels.is_empty() {
+        return Ok(None);
+    }
+    if plan_has_lateral_scope(statement, &rels, plan_tree)? {
+        return Ok(Some(c"a lateral (correlated) sub-select reads the scope relation"));
+    }
+    if plan_scans_scope(statement, &rels, plan_tree)? {
+        return Ok(None);
+    }
+    let subplans: Vec<_> = statement.subplans().of::<Plan>().collect();
+    for (i, &sub) in subplans.iter().enumerate() {
+        let id = (i + 1) as i32;
+        if !plan_scans_scope(statement, &rels, sub)? {
+            continue;
+        }
+        let mut st = find_sublink_type(plan_tree, id)?;
+        for &item in &subplans {
+            if st.is_some() {
+                break;
+            }
+            st = find_sublink_type(item, id)?;
+        }
+        return Ok(Some(scope_route_placed_msg(st == Some(sift_abi::pg::ARRAY_SUBLINK as i32))));
+    }
+    Ok(None)
 }
 fn unread_plain_rel_oid(rte: *mut sift_abi::PgNode) -> Result<Option<u64>, SiftError> {
     let r0 = scope_pg::range_entry(rte)?;

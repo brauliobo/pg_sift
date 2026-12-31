@@ -1,15 +1,6 @@
-//! Unit tests for `sift_vec::scope_plan_ops` covering spec codec, input layout,
-//! path costing, cover selection,
-//! key/bin-filter rules, route ranking/dedup, list-cube/dim-expr helpers,
-//! key-side tree verification, and mock-host walkers.
+//! Unit tests for `sift_vec::scope_plan` covering spec codec, input layout, and path costing.
 
-use std::collections::HashMap;
-
-use sift_vec::scope_plan::ScopeHost;
-use sift_vec::scope_plan::rewrite_keyrels::run_stmt_has;
-use sift_vec::scope_plan::spec_codec::InputLayoutError;
-use sift_vec::scope_plan::spec_codec::InputLayoutParams;
-use sift_vec::scope_plan::spec_codec::compute_input_layout;
+use sift_vec::scope_plan::spec_codec::{InputLayoutError, InputLayoutParams, compute_input_layout};
 
 #[test]
 fn input_layout_computes_and_validates_slices() {
@@ -63,108 +54,6 @@ fn input_layout_computes_and_validates_slices() {
         compute_input_layout(InputLayoutParams { scan: true, n_exprs: 3, ..p }).unwrap_err(),
         InputLayoutError::ScanExprTooSmall { actual: 3, prefix: 7 }
     );
-}
-
-struct MockHost {
-    plans: HashMap<u64, [u64; 4]>,
-}
-
-impl ScopeHost for MockHost {
-    type Error = ();
-
-    fn node_tag(&self, _: u64, _: u64) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn slist_len(&self, _: u64) -> Result<i32, Self::Error> {
-        Ok(0)
-    }
-    fn slist_nth(&self, _: u64, _: i32) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn slist_nth_int(&self, _: u64, _: i32) -> Result<i32, Self::Error> {
-        unreachable!()
-    }
-    fn slist_append(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn slist_concat(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn slist_member_int(&self, _: u64, _: i32) -> Result<bool, Self::Error> {
-        unreachable!()
-    }
-    fn slist_free(&self, _: u64) -> Result<(), Self::Error> {
-        unreachable!()
-    }
-    fn slist_make1_int(&self, _: i32) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_next(&self, _: u64, _: i32) -> Result<i32, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_has(&self, _: u64, _: i32) -> Result<bool, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_overlap(&self, _: u64, _: u64) -> Result<bool, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_free(&self, _: u64) -> Result<(), Self::Error> {
-        unreachable!()
-    }
-    fn sbms_count(&self, _: u64) -> Result<i32, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_del(&self, _: u64, _: i32) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_copy(&self, _: u64) -> Result<u64, Self::Error> {
-        unreachable!()
-    }
-    fn sbms_empty(&self, _: u64) -> Result<bool, Self::Error> {
-        unreachable!()
-    }
-    fn variable(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn constant(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn expression(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn node_fields(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn query_fields(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn range_table(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn relation(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn equivalence(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
-    fn ext(&self, op: u32, a: u64, _b: u64, c: i32, _: &[u64], _: &[i32], _: &mut [u8]) -> Result<[u64; 4], ()> {
-        if op == 300 {
-            if c == 0 {
-                return Ok([100, 0, 0, 0]);
-            }
-            return Ok(self.plans.get(&a).copied().unwrap_or([0; 4]));
-        }
-        Ok([0; 4])
-    }
-}
-
-#[test]
-fn statement_has_a_nested_plan() {
-    let mut plans = HashMap::new();
-    plans.insert(100, [0, 101, 0, 0]);
-    plans.insert(101, [1, 0, 0, 0]);
-    let host = MockHost { plans };
-    assert!(run_stmt_has(&host, 999, 0).unwrap());
 }
 
 #[test]

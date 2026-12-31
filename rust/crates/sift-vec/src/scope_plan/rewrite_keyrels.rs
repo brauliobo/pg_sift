@@ -1,4 +1,4 @@
-//! Rewrites of scope memberships and the search for scopes in finished plans.
+//! Rewrites of scope memberships.
 
 use sift_abi::pg::ARRAY_SUBLINK;
 use std::collections::HashSet;
@@ -26,11 +26,6 @@ pub trait ScopeRewrite: ScopeHost {
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, Self::Error>;
     fn set_quals(&self, jointree: u64, quals: u64);
 }
-
-/// Host extension opcodes (`ext_cb`).
-pub(crate) const HO_PLAN_STEP: u32 = 300;
-pub(crate) const HO_COLLECT_SCOPE_RELS: u32 = 301;
-pub(crate) const HO_SUBLINK_IN_PLAN: u32 = 303;
 
 fn plain_subselect<H: ScopeHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 {
@@ -195,107 +190,4 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut H::Node) -> Result<b
         }
     }
     Ok(found > 0)
-}
-
-fn walk_plan_tree<H: ScopeHost, T, F>(h: &H, seeds: &[u64], mut visit: F) -> Result<Option<T>, H::Error>
-where
-    F: FnMut(&H, u64) -> Result<(Option<T>, [u64; 3]), H::Error>,
-{
-    let mut stack: Vec<u64> = seeds.iter().copied().filter(|&p| p != 0).collect();
-    while let Some(p) = stack.pop() {
-        let (hit, [left, right, kids]) = visit(h, p)?;
-        if hit.is_some() {
-            return Ok(hit);
-        }
-        if right != 0 {
-            stack.push(right);
-        }
-        if left != 0 {
-            stack.push(left);
-        }
-        for k in h.slist_items(kids)? {
-            if k != 0 {
-                stack.push(k);
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Matches `plan_has` + `stmt_has` in `src/agg/scope/host.c`.
-///
-/// `test_kind`: `0` = `reads_scope`, `1` = `sift_is_scope_scan`, `2` = `sift_is_agg_scan_excl_join_filter`.
-pub fn run_stmt_has<H: ScopeHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool, H::Error> {
-    let info = h.ext0(HO_PLAN_STEP, ps, 0, 0)?;
-    let mut seeds = vec![info[0]];
-    for item in h.slist_items(info[1])? {
-        seeds.push(item);
-    }
-    Ok(walk_plan_tree(h, &seeds, |host, plan| {
-        let s = host.ext0(HO_PLAN_STEP, plan, 0, 1 + test_kind)?;
-        Ok(((s[0] != 0).then_some(()), [s[1], s[2], s[3]]))
-    })?
-    .is_some())
-}
-
-fn plan_scans_scope<H: ScopeHost>(h: &H, ps: u64, rels: u64, root_plan: u64) -> Result<bool, H::Error> {
-    Ok(walk_plan_tree(h, &[root_plan], |host, p| {
-        let s = host.ext(HO_PLAN_STEP, p, ps, 10, &[rels], &[], &mut [])?;
-        Ok(((s[0] != 0).then_some(()), [s[1], s[2], s[3]]))
-    })?
-    .is_some())
-}
-
-fn plan_has_lateral_scope<H: ScopeHost>(h: &H, ps: u64, rels: u64, root_plan: u64) -> Result<bool, H::Error> {
-    Ok(walk_plan_tree(h, &[root_plan], |host, p| {
-        let s = host.ext0(HO_PLAN_STEP, p, ps, 11)?;
-        let hit = s[0] != 0 && plan_scans_scope(host, ps, rels, s[0])?;
-        Ok((hit.then_some(()), [s[1], s[2], s[3]]))
-    })?
-    .is_some())
-}
-
-fn find_sublink_type<H: ScopeHost>(h: &H, root_plan: u64, plan_id: i32) -> Result<i32, H::Error> {
-    Ok(walk_plan_tree(h, &[root_plan], |host, p| {
-        let r = host.ext0(HO_SUBLINK_IN_PLAN, p, 0, plan_id)?;
-        let st = r[0] as i32;
-        Ok(((st >= 0).then_some(st), [r[1], r[2], r[3]]))
-    })?
-    .unwrap_or(-1))
-}
-
-/// Matches `sift_agg_scope_placed` returning `0` = NULL, `1` = lateral, `2` = array_sublink, `3` = other_subplan.
-pub fn run_scope_placed<H: ScopeHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
-    if run_stmt_has(h, ps, 0)? {
-        return Ok(0);
-    }
-    let rels = h.ext1(HO_COLLECT_SCOPE_RELS, ps)?;
-    if rels == 0 {
-        return Ok(0);
-    }
-    let info = h.ext0(HO_PLAN_STEP, ps, 0, 0)?;
-    let plan_tree = info[0];
-    let subplans = info[1];
-    if plan_has_lateral_scope(h, ps, rels, plan_tree)? {
-        return Ok(1);
-    }
-    if plan_scans_scope(h, ps, rels, plan_tree)? {
-        return Ok(0);
-    }
-    let sub_items = h.slist_items(subplans)?;
-    for (i, &sub) in sub_items.iter().enumerate() {
-        let id = (i + 1) as i32;
-        if !plan_scans_scope(h, ps, rels, sub)? {
-            continue;
-        }
-        let mut st = find_sublink_type(h, plan_tree, id)?;
-        for &item in &sub_items {
-            if st >= 0 {
-                break;
-            }
-            st = find_sublink_type(h, item, id)?;
-        }
-        return Ok(if st == ARRAY_SUBLINK as i32 { 2 } else { 3 });
-    }
-    Ok(0)
 }

@@ -30,28 +30,6 @@ pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, S
     ret
 }
 
-pub type PgScopeExtFn<'a> = &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
-pub struct PgScopeHost<'a> {
-    ext_fn: PgScopeExtFn<'a>,
-}
-impl core::fmt::Debug for PgScopeHost<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("PgScopeHost").finish_non_exhaustive()
-    }
-}
-impl<'a> PgScopeHost<'a> {
-    #[inline]
-    pub fn new(ext_fn: PgScopeExtFn<'a>) -> Self {
-        Self { ext_fn }
-    }
-    #[inline]
-    pub fn bind<F>(f: F) -> F
-    where
-        F: Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>,
-    {
-        f
-    }
-}
 macro_rules! scope_access {
     () => {
         #[inline]
@@ -155,23 +133,6 @@ macro_rules! scope_access {
             scope_pg::equivalence(a, c)
         }
     };
-}
-impl ScopeHost for PgScopeHost<'_> {
-    type Error = SiftError;
-    scope_access!();
-    #[inline]
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
-        (self.ext_fn)(op, a, b, c, in_u64, in_i32, io_u8)
-    }
 }
 #[derive(Debug)]
 pub struct PgOnlyHost;

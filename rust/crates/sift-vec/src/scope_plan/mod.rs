@@ -4,7 +4,6 @@ pub mod cube_dim_engine;
 pub mod path_engine;
 pub mod rewrite_keyrels;
 pub mod route_engine;
-pub mod route_share;
 pub mod spec_codec;
 
 pub trait ScopeHost {
@@ -92,8 +91,6 @@ pub const ST_LIST: u64 = 28;
 pub const ST_JOINEXPR: u64 = 32;
 pub const ST_FROMEXPR: u64 = 33;
 pub const ST_RTREF: u64 = 34;
-pub(crate) const ST_CUSTOMPATH: u64 = 35;
-pub(crate) const ST_GATHERPATH: u64 = 36;
 
 /// Subops for `SP_EXPR`.
 pub(crate) const SE_TYPE_MOD_COLL: i32 = 0;
