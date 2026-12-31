@@ -1,6 +1,6 @@
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::host::f1::{
     sift_rs_ks_close, sift_rs_ks_ensure_all, sift_rs_ks_find, sift_rs_ks_find_code, sift_rs_ks_finish_drops,
@@ -21,6 +21,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
 const KS_TAM_FNS: [*const c_void; 14] = [
     (vs_noop_6 as *const u8).cast(),
@@ -41,13 +42,18 @@ const KS_TAM_FNS: [*const c_void; 14] = [
 pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
     unsafe { crate::common::write_fn_table(fns, &KS_TAM_FNS) };
 }
-pub unsafe fn ks_dep_scan(
-    oid: u32,
-    rev: bool,
-    deptype: u8,
-    zsub: bool,
-    zrsub: bool,
-) -> Result<std::vec::Vec<u32>, SiftError> {
+/// The name of attempt `pass` for the store of a column, and the relation that has it already, or 0.
+unsafe fn ks_candidate(
+    heap: &HostRel,
+    col: *const c_char,
+    pass: i32,
+    nsp: u32,
+) -> Result<(*mut c_char, u32), SiftError> {
+    host_out((ptr::null_mut(), 0), |(name, oid), eb| unsafe {
+        crate::ks::sift_ks_candidate(heap.as_ptr(), col, pass, nsp, name, oid, eb)
+    })
+}
+pub fn ks_dep_scan(oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool) -> Result<std::vec::Vec<u32>, SiftError> {
     let (mut arr, mut n) = (ptr::null_mut(), 0);
     unsafe {
         host_result!(crate::ks::sift_ks_scan_dependencies(1259, oid, rev, deptype, zsub, zrsub, &mut arr, &mut n,))?;
@@ -59,7 +65,7 @@ pub unsafe fn ks_dep_scan(
     }
 }
 pub(super) unsafe fn ks_heap_stores(heapoid: u32) -> Result<std::vec::Vec<u32>, SiftError> {
-    let deps = unsafe { ks_dep_scan(heapoid, true, b'a', true, true) }?;
+    let deps = ks_dep_scan(heapoid, true, b'a', true, true)?;
     Ok(deps.into_iter().filter(|&oid| unsafe { sift_keystore_is_store(oid) }).collect())
 }
 pub(super) unsafe fn ks_store_of_col(relid: u32, col: *const c_char) -> Result<bool, SiftError> {
@@ -139,8 +145,8 @@ unsafe fn ks_find_inner(heapoid: u32, attno: i16) -> Result<u32, SiftError> {
     }
 }
 pub unsafe fn sift_ks_ensure_one_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     attno: i16,
     pending_store_out: *mut u32,
     err: &mut SiftErrBuf,
@@ -148,7 +154,7 @@ pub unsafe fn sift_ks_ensure_one_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             *pending_store_out = 0;
-            let hoid = sift_cpg_rel_oid(heap);
+            let hoid = heap.oid();
             let col = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(hoid, attno, o, eb))?;
             host_result!(crate::ks::sift_ks_lock_catalog(hoid))?;
             let mut store = ks_find_inner(hoid, attno)?;
@@ -156,8 +162,7 @@ pub unsafe fn sift_ks_ensure_one_try(
             if store == 0 {
                 let mut pass = 0;
                 loop {
-                    let (mut name, mut cand) = (ptr::null_mut(), 0);
-                    host_result!(crate::ks::sift_ks_candidate(heap, col, pass, hnsp, &mut name, &mut cand,))?;
+                    let (_, cand) = ks_candidate(heap, col, pass, hnsp)?;
                     if cand == 0 {
                         break;
                     }
@@ -175,9 +180,9 @@ pub unsafe fn sift_ks_ensure_one_try(
             }
             if store == 0 {
                 let mut pending = false;
-                host_result!(crate::ks::sift_ks_create(heap, col, index, &mut store, &mut pending,))?;
+                host_result!(crate::ks::sift_ks_create(heap.as_ptr(), col, index.as_ptr(), &mut store, &mut pending,))?;
                 host_result!(crate::ks::sift_ks_depend(store, hoid, b'a'))?;
-                let comm = ks_comment_cstr(col, sift_cpg_rel_name(heap));
+                let comm = ks_comment_cstr(col, sift_cpg_rel_name(heap.as_ptr()));
                 crate::ks::sift_ks_comment(store, comm.as_ptr())?;
                 if pending {
                     *pending_store_out = store;
@@ -185,7 +190,7 @@ pub unsafe fn sift_ks_ensure_one_try(
                     ks_init_store(store)?;
                 }
             }
-            let ioid = sift_cpg_rel_oid(index);
+            let ioid = index.oid();
             if !ks_dep_scan(ioid, false, b'n', false, false)?.contains(&store) {
                 host_result!(crate::ks::sift_ks_depend(ioid, store, b'n'))?;
                 crate::ks::sift_ks_advance_command()?;
@@ -241,15 +246,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> Si
                     let mut target: *mut c_char = ptr::null_mut();
                     let mut pass = 0;
                     loop {
-                        let (mut cand, mut existing) = (ptr::null_mut(), 0);
-                        host_result!(crate::ks::sift_ks_candidate(
-                            heap.cast(),
-                            col,
-                            pass,
-                            nsp,
-                            &mut cand,
-                            &mut existing,
-                        ))?;
+                        let (cand, existing) = ks_candidate(&*heap.cast::<sift_abi::HostRel>(), col, pass, nsp)?;
                         if crate::host::f1::sift_rs_ks_name_matches(was, nsp, cand, cur_name) {
                             break;
                         }
@@ -373,21 +370,15 @@ pub unsafe fn sift_keystore_intern(
     unsafe { pg_global::result_out(0, |out| sift_rs_ks_intern(ks.cast(), batch.cast(), pol.cast(), map, out)) }
 }
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| sift_rs_ks_find(sift_cpg_rel_oid(heap), attno, out))
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| sift_rs_ks_find((*heap).oid(), attno, out)) }
 }
-pub unsafe fn sift_keystore_need(
-    needs: *mut sift_abi::PgList,
-    heap: *mut HostRel,
-    attno: i16,
-) -> *mut sift_abi::PgList {
+pub unsafe fn sift_keystore_need(needs: *mut sift_abi::PgList, heap: &HostRel, attno: i16) -> *mut sift_abi::PgList {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap, ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), ptr::null_mut(), |out| {
             let p = host_out(ptr::null_mut(), |o, eb| {
                 sift_cpg_palloc(sift_cpg_mcxt_current().cast(), core::mem::size_of::<CKeystoreNeed>(), false, o, eb)
             })?;
-            *p.cast::<CKeystoreNeed>() = CKeystoreNeed { heap, relid: sift_cpg_rel_oid(heap), attno, _pad: 0 };
+            *p.cast::<CKeystoreNeed>() = CKeystoreNeed { heap: heap.as_ptr(), relid: heap.oid(), attno, _pad: 0 };
             *out = host_out(ptr::null_mut(), |o, eb| crate::ks::sift_ks_append_need(needs, p.cast(), o, eb))?;
             Ok(())
         })

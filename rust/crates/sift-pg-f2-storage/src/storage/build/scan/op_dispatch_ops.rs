@@ -598,7 +598,7 @@ pub(super) fn scan_prefetch_spans(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let _ = crate::host::sift_f2_prefetch_spans(rel, (*pin).part.cast(), (*pin).gdir, items.cast(), n);
+            let _ = crate::host::sift_f2_prefetch_spans(&*rel, (*pin).part.cast(), (*pin).gdir, items.cast(), n);
         })
     }
 }

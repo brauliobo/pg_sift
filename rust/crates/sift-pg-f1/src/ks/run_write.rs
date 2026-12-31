@@ -182,7 +182,7 @@ fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_h
             }
             Ok(())
         })();
-        sift_ks_unlock_merge_lock(ks.rel);
+        sift_ks_unlock_merge_lock(&*ks.rel);
         res
     }
 }
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_ks_intern(
         sift_ks_cdict_info(batch.cast(), &mut binfo);
         if binfo.n == 0 {
             if is_uninitialized(ks)? {
-                sift_ks_finish_layout_try(ks.rel)?;
+                sift_ks_finish_layout_try(&*ks.rel)?;
             }
             *appended_out = 0;
             return Ok(());

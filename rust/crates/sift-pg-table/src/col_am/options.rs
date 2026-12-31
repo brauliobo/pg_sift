@@ -259,7 +259,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
 }
 fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (stored, isnull) = sift_r3_opt_rel_stored_relopts_try(index)?;
+        let (stored, isnull) = sift_r3_opt_rel_stored_relopts_try(&*index)?;
         if isnull {
             return Ok(());
         }
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    if unsafe { sift_r3_opt_is_build_fresh_try(heap, index)? } {
+    if unsafe { sift_r3_opt_is_build_fresh_try(&*heap, &*index)? } {
         warn_f2_deprecated_impl(index, 0)?;
     }
     Ok(())

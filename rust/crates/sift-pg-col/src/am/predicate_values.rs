@@ -160,11 +160,11 @@ pub unsafe fn sift_r3_rel_desc_attname(desc: *mut sift_abi::PgTupleDesc, attno: 
     let aq = unsafe { attribute_info(desc, attno as i16) };
     aq.name
 }
-pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: *mut u32) {
+pub unsafe fn sift_r3_rel_present_layouts_try(index: &HostRel, layouts_out: *mut u32) {
     unsafe {
-        *layouts_out = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE);
+        *layouts_out = sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_NULLABLE);
         layouts_out.add(1).write(0);
-        layouts_out.add(2).write(sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL));
+        layouts_out.add(2).write(sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_ALL));
     }
 }
 pub(super) unsafe fn alloc_arr<T>(
@@ -178,7 +178,7 @@ pub(super) unsafe fn alloc_arr<T>(
     Ok(p.cast())
 }
 pub unsafe fn build_rel_with_rs(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     present: u32,
 ) -> Result<*mut CSiftColRel, SiftError> {

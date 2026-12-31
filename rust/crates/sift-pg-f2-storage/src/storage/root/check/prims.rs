@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
     sec: *mut CKllSec,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out) }
+    unsafe { crate::host::sift_rs_f2_kll_load(&*rel, part.cast(), sec.cast(), ok_out) }
 }
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
     rel: *mut HostRel,

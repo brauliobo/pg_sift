@@ -9,12 +9,11 @@ use crate::{
     track::hear::sift_r3_th_close_rel_share, track::hear::sift_r3_th_create_trigger,
     track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_is_binary_upgrade,
     track::hear::sift_r3_th_list_free_deep, track::hear::sift_r3_th_open_copy_origin,
-    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_rel_name, track::hear::sift_r3_th_rel_oid,
-    track::hear::sift_r3_th_repack_origin_oid, track::hear::sift_r3_th_subscribed,
-    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
-    track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index, track::hear::th_lock_not_avail,
-    track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin, track::hear::track_ctid,
-    track::hear::tracks_addresses,
+    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_repack_origin_oid,
+    track::hear::sift_r3_th_subscribed, track::hear::sift_r3_th_swap_pre_commit_one,
+    track::hear::sift_r3_th_track_function, track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index,
+    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin,
+    track::hear::track_ctid, track::hear::tracks_addresses,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -22,9 +21,10 @@ use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 pub unsafe fn sift_rs_col_hear_apply(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     plan: *const CHearPlan,
     out: *mut bool,
     err: &mut SiftErrBuf,
@@ -55,11 +55,11 @@ pub unsafe fn sift_rs_col_hear_apply(
             }
             for &wp in &makes {
                 let w = *wp;
-                host_result!(sift_r3_th_create_trigger(w.relid, index, w.events))?;
+                host_result!(sift_r3_th_create_trigger(w.relid, index.as_ptr(), w.events))?;
             }
             for &tp in &enables {
                 let t = &*tp;
-                sift_pg_base::host_result!(sift_r3_th_enable_trigger(heap, t.relid, t.name.as_ptr().cast()))?;
+                sift_pg_base::host_result!(sift_r3_th_enable_trigger(heap.as_ptr(), t.relid, t.name.as_ptr().cast()))?;
             }
             crate::track::hear::drop_triggers_and_cci(index, &drops)?;
             *out = true;
@@ -69,8 +69,8 @@ pub unsafe fn sift_rs_col_hear_apply(
     }
 }
 pub unsafe fn sift_rs_col_hear_may_make(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     concurrent: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_col_hear_may_make(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist.cast())?;
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
                     sift_host_free(tname_raw);
                     s
                 };
-                let iname = sift_pg_base::cstr::cstr_lossy(sift_r3_th_rel_name(index));
+                let iname = index.name();
                 let msg = format!(
                     "could not lock table \"{tname}\" to remove the track_changes triggers of index \"{iname}\"\0"
                 );
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
 }
 pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let tlist = find_trigs_list(copy.cast(), false)?;
+        let tlist = find_trigs_list(&*copy.cast::<sift_abi::HostRel>(), false)?;
         let trigs = extract_trigs(tlist.cast())?;
         let oids: Vec<u32> = trigs.iter().map(|&tp| (*tp).oid).collect();
         sift_r3_th_list_free_deep(tlist.cast());
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
             sift_r3_th_register_swap_xact();
             HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = true);
         }
-        let copy_oid = sift_r3_th_rel_oid(copy.cast());
+        let copy_oid = (*copy.cast::<sift_abi::HostRel>()).oid();
         HEAR_SWAPS.with(|swaps| {
             swaps.borrow_mut().push(HearSwapState { origin, copy: copy_oid, triggers: oids });
         });
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
 pub unsafe fn sift_rs_col_track_function(missing_ok: bool, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_track_function(missing_ok, out, eb)) }
 }
-pub unsafe fn sift_rs_col_track_deaf(heap: *mut HostRel, out: *mut *const c_char) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_track_deaf(heap: &HostRel, out: *mut *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
         let funcoid =
             sift_pg_base::guard::host_out(INVALID_OID, |output, eb| sift_r3_th_track_function(true, output, eb))?;
@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_col_track_deaf(heap: *mut HostRel, out: *mut *const c_char
             *out = c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE".as_ptr();
             return Ok(());
         }
-        let heap_oid = sift_r3_th_rel_oid(heap);
+        let heap_oid = heap.oid();
         let tables = collect_hear_tables(heap_oid, false)?;
         for tbl in tables {
             let sub = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_th_subscribed(tbl, output, eb))?;
@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_col_track_trigger_index(trigger: u32, out: *mut u32, err: 
 pub extern "C" fn sift_rs_col_ric_clear() {
     REINDEX_PAIRS.with(|p| p.borrow_mut().clear());
 }
-pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
+pub fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
     let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
         let v = cell.borrow();
         (v.iter().map(|p| p.origin).collect::<Vec<u32>>(), v.is_empty())
@@ -255,11 +255,11 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
     Ok(())
 }
 pub unsafe extern "C" fn sift_col_ric_origin(index: *mut HostRel) -> u32 {
-    ric_origin_oid(index)
+    ric_origin_oid(unsafe { &*index })
 }
 pub unsafe fn sift_rs_col_swap_origin_evidence(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     row: bool,
     out: *mut CSiftSwapOrigin,
     ok_out: *mut bool,
@@ -275,28 +275,28 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
             rep
         };
         let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+            sift_r3_th_open_copy_origin(heap.as_ptr(), index.as_ptr(), origin, output, eb)
         })?;
         if orig.is_null() {
             *ok_out = false;
             return Ok(());
         }
         let res = (|| -> Result<(), SiftError> {
-            let in_service = !out_of_service(orig.cast())?;
+            let in_service = !out_of_service(&*orig.cast::<sift_abi::HostRel>())?;
             let o = &mut *out;
             o.origin = origin;
             o.ric = ric != INVALID_OID;
             o.in_service = in_service;
             if in_service {
                 o.tracks_addresses = tracks_addresses(orig.cast())?;
-                o.ctid = track_ctid(orig.cast())?;
-                let tlist = find_trigs_list(orig.cast(), row)?;
+                o.ctid = track_ctid(&*orig.cast::<sift_abi::HostRel>())?;
+                let tlist = find_trigs_list(&*orig.cast::<sift_abi::HostRel>(), row)?;
                 let trigs = extract_trigs(tlist.cast())?;
                 let body = (|| -> Result<(), SiftError> {
                     if let Some(&first) = trigs.first() {
                         o.first_trigger = (*first).oid;
                     }
-                    let heap_oid = sift_r3_th_rel_oid(heap);
+                    let heap_oid = heap.oid();
                     o.h = hear_read_impl(heap_oid, index, &trigs)?;
                     o.per_event_shape = o.h[0].whole && o.h[1].whole;
                     for &tp in &trigs {
@@ -304,11 +304,11 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
                         o.per_event_shape &= t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
                     }
                     let own = if o.ctid == row {
-                        hear_read_impl(heap_oid, orig.cast(), &trigs)?
+                        hear_read_impl(heap_oid, &*orig.cast::<sift_abi::HostRel>(), &trigs)?
                     } else {
-                        let own_list = find_trigs_list(orig.cast(), o.ctid)?;
+                        let own_list = find_trigs_list(&*orig.cast::<sift_abi::HostRel>(), o.ctid)?;
                         let own_trigs = extract_trigs(own_list.cast())?;
-                        let own_res = hear_read_impl(heap_oid, orig.cast(), &own_trigs);
+                        let own_res = hear_read_impl(heap_oid, &*orig.cast::<sift_abi::HostRel>(), &own_trigs);
                         sift_r3_th_list_free_deep(own_list.cast());
                         own_res?
                     };
@@ -320,15 +320,15 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
             }
             Ok(())
         })();
-        sift_r3_th_close_rel_share(orig.cast());
+        sift_r3_th_close_rel_share(&*orig.cast::<sift_abi::HostRel>());
         res?;
         *ok_out = true;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_swap_origin(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     triggered: bool,
     out: *mut u32,
     err: &mut SiftErrBuf,
@@ -340,14 +340,14 @@ pub unsafe fn sift_rs_col_swap_origin(
                 sift_r3_th_repack_origin_oid(index, &mut origin);
             }
             let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+                sift_r3_th_open_copy_origin(heap.as_ptr(), index.as_ptr(), origin, output, eb)
             })?;
             if orig.is_null() {
                 *out = INVALID_OID;
                 return Ok(());
             }
-            let ok = if triggered { heard_whole(heap, orig.cast()) } else { Ok(true) };
-            sift_r3_th_close_rel_share(orig.cast());
+            let ok = if triggered { heard_whole(heap, &*orig.cast::<sift_abi::HostRel>()) } else { Ok(true) };
+            sift_r3_th_close_rel_share(&*orig.cast::<sift_abi::HostRel>());
             *out = if ok? { origin } else { INVALID_OID };
             Ok(())
         };

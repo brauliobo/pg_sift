@@ -128,5 +128,5 @@ pub unsafe fn sift_names_renamed_options(
     index: *mut sift_abi::HostRel,
     c: *const SiftNameChange,
 ) -> *mut sift_abi::PgList {
-    unsafe { sift_flip7_names_renamed_options_walk(index, c) }
+    unsafe { sift_flip7_names_renamed_options_walk(&*index, c) }
 }

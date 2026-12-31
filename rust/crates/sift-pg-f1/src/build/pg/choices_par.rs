@@ -368,9 +368,9 @@ pub(crate) unsafe fn scope_minor_flags(index: *mut HostRel) -> Result<(bool, boo
     let has = !unsafe { pg::scan_scope_specs(index) }?.is_null();
     let (mut coded, mut two) = (false, false);
     if has {
-        unsafe { sift_rs_scope_coded(index, &mut coded) }?;
+        unsafe { sift_rs_scope_coded(&*index, &mut coded) }?;
         if !coded {
-            unsafe { sift_rs_scope_two_paths(index, &mut two) }?;
+            unsafe { sift_rs_scope_two_paths(&*index, &mut two) }?;
         }
     }
     Ok((has, coded, two))

@@ -113,7 +113,7 @@ fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError
     })
 }
 pub unsafe fn sift_rs_test_shred(
-    fcinfo: *mut HostCallInfo,
+    fcinfo: &HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     max_elems: u32,
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_test_shred(
         sift_rs_shred_create(spec, &lim, false, &mut sh)?;
         let mut rsi = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
-            host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
+            host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
             sift_rs_shred_jsonb(sh, jb)?;
             let (sh_ref, sp_ref) = (&*sh, &*spec);
             for c in 0..(sp_ref.ncols as usize) {
@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_test_shred(
     }
 }
 pub unsafe fn sift_rs_test_shred_payloads(
-    fcinfo: *mut HostCallInfo,
+    fcinfo: &HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     attname: *const c_char,
@@ -212,7 +212,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
         let mut sh = ptr::null_mut();
         (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
         let res = (|| -> Result<(), SiftError> {
-            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+            let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
             (*sh).pay_fn = Some(sift_shred_pay_jsonb);
             sift_rs_shred_begin(sh)?;
             let mut entered = false;
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
     }
 }
 pub unsafe fn sift_rs_test_shred_recheck(
-    fcinfo: *mut HostCallInfo,
+    fcinfo: &HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     mode: *const c_char,
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
             sift_rs_shred_recheck_create(cur, spec, &mut rc)?;
             let ncols = (*spec).ncols as usize;
             sift_pg_base::guard::opt_slice_mut((*rc).col.cast::<u8>(), ncols).fill(mode_byte);
-            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+            let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
             sift_shred_recheck_begin(rc);
             sift_rs_shred_begin(sh)?;
             sift_rs_shred_value_rc(sh, jb, rc)?;
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         res
     }
 }
-unsafe fn with_shred_srf<F>(fcinfo: *mut HostCallInfo, spec_text: *const c_char, f: F) -> Result<(), SiftError>
+unsafe fn with_shred_srf<F>(fcinfo: &HostCallInfo, spec_text: *const c_char, f: F) -> Result<(), SiftError>
 where
     F: FnOnce(*mut CSiftShredSpec, *mut CSiftShred, *mut c_void) -> Result<(), SiftError>,
 {
@@ -313,7 +313,7 @@ where
         let mut sh = ptr::null_mut();
         (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
         let res = (|| -> Result<(), SiftError> {
-            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+            let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
             f(spec, sh, rsi.cast())
         })();
         sift_shred_free(sh);
@@ -321,7 +321,7 @@ where
     }
 }
 pub unsafe fn sift_rs_test_shred_summary(
-    fcinfo: *mut HostCallInfo,
+    fcinfo: &HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
 ) -> Result<(), SiftError> {

@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_part_visit_tids(
                 off_acc += align8(end);
             }
             host_result!(sift_r3_gp_visit_read_ranges_try(
-                rel,
+                &*rel,
                 part.cast(),
                 ranges.as_ptr(),
                 wn as i32,

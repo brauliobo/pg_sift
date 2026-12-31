@@ -471,7 +471,7 @@ pub(crate) unsafe fn conn_build_impl(heap: *mut HostRel, index: *mut HostRel) ->
         if children.is_empty() {
             let mut swap = 0u32;
             let mut eb2 = SiftErrBuf::default();
-            check_host_st(sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2), &eb2)?;
+            check_host_st(sift_rs_col_swap_origin(&*heap, &*index, false, &mut swap, &mut eb2), &eb2)?;
             if swap != 0 {
                 children = conn_children_vec(swap)?;
             }
@@ -481,7 +481,7 @@ pub(crate) unsafe fn conn_build_impl(heap: *mut HostRel, index: *mut HostRel) ->
             let mut tag_att = 0i16;
             for ch in children {
                 if tag_att == 0 {
-                    (sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att))?;
+                    (sift_rs_scope_journal_tagatt(ch, &*heap, &*index, &mut tag_att))?;
                 }
             }
             let _ = journal_make(index, 0, tag_att)?;

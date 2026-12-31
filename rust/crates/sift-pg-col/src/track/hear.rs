@@ -8,6 +8,7 @@ pub use sift_col_api::track_hear_wire_types::{
 };
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_core::c::sift_host_free;
 const HEAR_BOTH: c_int = HEAR_EVENT_0 | HEAR_EVENT_1;
 const PARENT_LOCK_TRIES: c_int = 20;
@@ -129,10 +130,10 @@ pub fn extract_trigs(list: *const sift_abi::PgList) -> Result<Vec<*mut CHearTrig
 pub fn extract_wants(list: *const sift_abi::PgList) -> Result<Vec<*mut CHearWant>, SiftError> {
     extract_ptr_vec(list)
 }
-pub fn drop_triggers_and_cci(index: *mut HostRel, trigs: &[*mut CHearTrig]) -> Result<(), SiftError> {
+pub fn drop_triggers_and_cci(index: &HostRel, trigs: &[*mut CHearTrig]) -> Result<(), SiftError> {
     unsafe {
         for &tp in trigs {
-            (host_result!(sift_r3_th_drop_trigger(index, (*tp).oid)))?;
+            (host_result!(sift_r3_th_drop_trigger(index.as_ptr(), (*tp).oid)))?;
         }
         sift_r3_th_cci()
     }
@@ -165,15 +166,15 @@ fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
     w
 }
 pub fn tracks_addresses(index: *mut HostRel) -> Result<bool, SiftError> {
-    unsafe { th_tracks_addresses(index) }
+    unsafe { th_tracks_addresses(&*index) }
 }
-pub fn track_ctid(index: *mut HostRel) -> Result<bool, SiftError> {
+pub fn track_ctid(index: &HostRel) -> Result<bool, SiftError> {
     unsafe { th_track_ctid(index) }
 }
-pub fn hear_read_impl(heapoid: u32, index: *mut HostRel, trigs: &[*mut CHearTrig]) -> Result<[CHear; 2], SiftError> {
+pub fn hear_read_impl(heapoid: u32, index: &HostRel, trigs: &[*mut CHearTrig]) -> Result<[CHear; 2], SiftError> {
     unsafe {
         let row = track_ctid(index)?;
-        let addrs = tracks_addresses(index)?;
+        let addrs = tracks_addresses(index.as_ptr())?;
         let tables = collect_hear_tables(heapoid, row)?;
         let mut h = [CHear::default(); 2];
         for e in 0..2 {
@@ -225,13 +226,13 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-pub fn find_trigs_list(index: *mut HostRel, row: bool) -> Result<*mut c_void, SiftError> {
+pub fn find_trigs_list(index: &HostRel, row: bool) -> Result<*mut c_void, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_th_find_trigs(index, row, core::ptr::from_mut(output).cast(), eb)
+        sift_r3_th_find_trigs(index.as_ptr(), row, core::ptr::from_mut(output).cast(), eb)
     })
 }
-pub fn lock_all_other(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
-    let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
+pub fn lock_all_other(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+    let heap_oid = heap.oid();
     let tlist = find_trigs_list(index, false)?;
     let trigs = extract_trigs(tlist.cast())?;
     for &tp in &trigs {
@@ -248,31 +249,31 @@ pub fn lock_all_other(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, S
     }
     Ok(true)
 }
-pub fn lock_to_arm(heap: *mut HostRel, relid: u32) -> Result<bool, SiftError> {
+pub fn lock_to_arm(heap: &HostRel, relid: u32) -> Result<bool, SiftError> {
     unsafe {
-        let heap_oid = sift_r3_th_rel_oid(heap);
+        let heap_oid = heap.oid();
         if relid != heap_oid {
             return lock_briefly_impl(relid, SHARE_ROW_EXCLUSIVE_LOCK);
         }
-        host_result!(sift_r3_th_lock_to_arm_heap(heap, relid))?;
+        host_result!(sift_r3_th_lock_to_arm_heap(heap.as_ptr(), relid))?;
         Ok(true)
     }
 }
-pub fn ric_origin_oid(index: *mut HostRel) -> u32 {
-    let copy_oid = unsafe { sift_r3_th_rel_oid(index) };
+pub fn ric_origin_oid(index: &HostRel) -> u32 {
+    let copy_oid = index.oid();
     REINDEX_PAIRS.with(|cell| cell.borrow().iter().find(|p| p.copy == copy_oid).map_or(INVALID_OID, |p| p.origin))
 }
-pub fn out_of_service(rel: *mut HostRel) -> Result<bool, SiftError> {
+pub fn out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe { th_out_of_service(rel) }
 }
-pub fn heard_whole(heap: *mut HostRel, orig: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    if out_of_service(orig.cast())? {
+pub fn heard_whole(heap: &HostRel, orig: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    if out_of_service(orig)? {
         return Ok(false);
     }
-    let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
-    let tlist = find_trigs_list(orig.cast(), track_ctid(orig.cast())?)?;
+    let heap_oid = heap.oid();
+    let tlist = find_trigs_list(orig, track_ctid(orig)?)?;
     let trigs = extract_trigs(tlist.cast())?;
-    let res = hear_read_impl(heap_oid, orig.cast(), &trigs);
+    let res = hear_read_impl(heap_oid, orig, &trigs);
     unsafe { sift_r3_th_list_free_deep(tlist.cast()) };
     let h = res?;
     Ok(h[0].whole && h[1].whole)
@@ -293,7 +294,7 @@ pub unsafe fn sift_rs_col_hear_tables(
     unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe fn sift_rs_col_hear_find(
-    index: *mut HostRel,
+    index: &HostRel,
     row: bool,
     out: *mut *mut sift_abi::PgList,
     err: &mut SiftErrBuf,
@@ -331,7 +332,7 @@ pub unsafe fn sift_rs_col_hear_all_ok(
 }
 pub unsafe fn sift_rs_col_hear_read(
     heapoid: u32,
-    index: *mut HostRel,
+    index: &HostRel,
     trigs: *const sift_abi::PgList,
     h_out: *mut CHear,
     err: &mut SiftErrBuf,
@@ -353,15 +354,15 @@ pub unsafe fn sift_rs_col_hear_lock_briefly(relid: u32, mode: c_int, out: *mut b
     Ok(())
 }
 pub unsafe fn sift_rs_col_open_heap_briefly(
-    index: *mut HostRel,
+    index: &HostRel,
     mode: c_int,
     what: *const c_char,
     out_rel: *mut *mut HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let heapid = sift_r3_th_index_heap_oid(index);
+        let heapid = sift_r3_th_index_heap_oid(index.as_ptr());
         if !lock_briefly_impl(heapid, mode)? {
-            let iname = sift_pg_base::cstr::cstr_lossy(sift_r3_th_rel_name(index));
+            let iname = index.name();
             let what_s = sift_pg_base::cstr::cstr_lossy(what);
             let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
             th_lock_not_avail(
@@ -376,37 +377,37 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_hear_create(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_hear_create(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let heap_oid = sift_r3_th_rel_oid(heap);
+        let heap_oid = heap.oid();
         let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;
-        let addrs = tracks_addresses(index)?;
+        let addrs = tracks_addresses(index.as_ptr())?;
         let nslots = if addrs { 1 } else { 2 };
         for tbl in tables {
             for slot in 0..nslots {
                 let ev = if addrs { HEAR_BOTH } else { hear_event(slot) };
-                host_result!(sift_r3_th_create_trigger(tbl, index, ev))?;
+                host_result!(sift_r3_th_create_trigger(tbl, index.as_ptr(), ev))?;
             }
         }
         Ok(())
     }
 }
-pub fn sift_rs_col_hear_drop_all(index: *mut HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_hear_drop_all(index: &HostRel) -> Result<(), SiftError> {
     let tlist = find_trigs_list(index, false)?;
     let trigs = extract_trigs(tlist.cast())?;
     drop_triggers_and_cci(index, &trigs)
 }
 pub unsafe fn sift_rs_col_hear_plan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     trigs: *const sift_abi::PgList,
     out_plan: *mut CHearPlan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
+        let heap_oid = heap.oid();
         let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;
-        let addrs = tracks_addresses(index)?;
+        let addrs = tracks_addresses(index.as_ptr())?;
         let nslots = if addrs { 1 } else { 2 };
         let trig_vec = extract_trigs(trigs.cast())?;
         let mut plan = CHearPlan { make: ptr::null_mut(), enable: ptr::null_mut(), drop: ptr::null_mut(), bad: false };
@@ -429,7 +430,7 @@ pub unsafe fn sift_rs_col_hear_plan(
                     }
                 }
                 if on == 0 {
-                    let w = unsafe { th_alloc_want(tbl, want) }?;
+                    let w = th_alloc_want(tbl, want)?;
                     plan_list_append(&mut plan.make, w.cast(), false)?;
                 }
                 plan.bad |= on > 1;

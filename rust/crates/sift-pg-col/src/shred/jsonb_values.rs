@@ -83,18 +83,18 @@ pub unsafe fn sift_flip7_jsonb_spec_group(spec: *const CSiftShredSpec, g: c_int,
     }
 }
 pub unsafe fn sift_flip7_jsonb_index_desc(
-    index: *const sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     natts_out: *mut c_int,
 ) -> *const sift_abi::PgTupleDesc {
-    let info = unsafe { cm_rel_info(index as *mut _) };
+    let info = unsafe { cm_rel_info(index.as_ptr() as *mut _) };
     unsafe { *natts_out = info.natts as c_int };
     info.desc.cast()
 }
-pub unsafe fn sift_flip7_jsonb_present_mask(index: *const sift_abi::HostRel, which: c_int, no_present: bool) -> u32 {
+pub unsafe fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_int, no_present: bool) -> u32 {
     if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
         return 0;
     }
-    let info = unsafe { cm_rel_info(index as *mut _) };
+    let info = unsafe { cm_rel_info(index.as_ptr() as *mut _) };
     let natts = (info.natts as usize).min(31);
     let indkeys = unsafe { sift_pg_base::guard::opt_slice(info.keys, natts) };
     let mut mask = 0u32;
@@ -350,12 +350,12 @@ pub unsafe fn col_shred_create_for_try(
 }
 pub unsafe fn col_shred_create_try(
     mcxt: *mut HostMemCtx,
-    index: *const sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     present: u32,
 ) -> Result<*mut SiftColShredAdapter, SiftError> {
     unsafe {
         let (mut desc, mut natts) = (ptr::null(), 0);
-        let paths = sift_rs_col_shred_index_paths(index.cast(), &mut desc, &mut natts);
+        let paths = sift_rs_col_shred_index_paths(index.as_ptr().cast(), &mut desc, &mut natts);
         if paths.is_null() {
             return Ok(ptr::null_mut());
         }

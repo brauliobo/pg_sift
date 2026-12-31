@@ -100,7 +100,9 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
             }
             if w.vers.len > 0 {
                 let mut allow_compact = false;
-                unsafe { sift_pg_base::host_result!(sift_r3_gpw_allow_compact_vers_try(w.rel, &mut allow_compact)) }?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_gpw_allow_compact_vers_try(w.rel.as_ref(), &mut allow_compact))
+                }?;
                 unsafe {
                     sift_pg_base::host_result!(sift_r3_gpw_vers_maybe_compact_try(
                         allow_compact,
@@ -413,7 +415,7 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
             if !rows.is_null() && memory.is_null() {
                 unsafe {
                     sift_pg_base::host_result!(sift_r3_gpw_uniq_filter_sec_try(
-                        w.rel,
+                        w.rel.as_ref(),
                         rows.cast(),
                         w.cx.cast(),
                         secs.as_mut_ptr(),

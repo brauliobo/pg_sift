@@ -9,7 +9,6 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cpg_mcxt_mem_alloc(cx: *mut HostMemCtx) -> usize => pg_externs::MemoryContextMemAllocated(cx, false);
     pub sift_cpg_shared_blks_read() -> i64 => pg_externs::pgBufferUsage.shared_blks_read;
     pub sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char => pg_sys::pg_relation_class(rel.cast()).byte_add(pg_sys::pg_layout().class_name).cast();
-    pub sift_cpg_f8_datum(v: f64) -> usize => v.to_bits() as usize;
     pub sift_cpg_rel_oid(rel: *mut HostRel) -> u32 => (*rel).oid();
     pub sift_cpg_rel_indrelid(rel: *mut HostRel) -> u32 => pg_sys::pg_pg_index_indrelid(pg_sys::pg_relation_index(rel.cast()));
     pub sift_cpg_rel_kind(rel: *mut HostRel) -> c_char => (*rel).kind() as c_char;
@@ -21,6 +20,11 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16 => sift_pg_sys::pg::get_attnum(relid, name);
     pub sift_cpg_arg_type(fcinfo: *mut HostCallInfo, i: c_int) -> u32 => get_fn_expr_argtype(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()), i);
     pub sift_cpg_slot_drop(slot: *mut sift_abi::HostSlot) -> () => { if !slot.is_null() { pg_server::ExecDropSingleTupleTableSlot(slot); } };
+}
+
+#[inline]
+pub const fn sift_cpg_f8_datum(v: f64) -> usize {
+    v.to_bits() as usize
 }
 
 sift_pg_base::pg_try_status_fns! {

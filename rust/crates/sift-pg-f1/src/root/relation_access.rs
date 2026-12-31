@@ -354,7 +354,7 @@ pub(crate) unsafe fn relops_check_build_features_rs(heap: *mut HostRel, index: *
                 ),
             );
         }
-        if crate::pg::pg_try_call(|| sift_pg_col::scope::tramps::sift_scope_stamp_key(index))? {
+        if crate::pg::pg_try_call(|| sift_pg_col::scope::tramps::sift_scope_stamp_key(&*index))? {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 "a sift_col index of format major 1 has no scope keyed by a date or a timestamp",

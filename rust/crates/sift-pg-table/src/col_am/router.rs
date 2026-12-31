@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
     out_res: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let format1 = sift_r3_col_format1_only_try(index)?;
+        let format1 = sift_r3_col_format1_only_try(&*index)?;
         sift_r3_col_reset_test_workers();
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
 }
 pub unsafe fn sift_rs_col_route_ambuildempty(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let format1 = sift_r3_col_format1_only_try(index)?;
+        let format1 = sift_r3_col_format1_only_try(&*index)?;
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_col_route_aminsert(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut skip = false;
-        sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_WRITE, &mut skip);
+        sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_WRITE, &mut skip);
         let mut inserted = false;
         if !skip {
             host_result!(sift_r3_col_aminsert_run_try(
@@ -171,7 +171,7 @@ unsafe fn route_vacuum_common(
     run: impl FnOnce() -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError>,
 ) -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError> {
     let mut skip = false;
-    unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip) };
+    unsafe { sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_VACUUM, &mut skip) };
     if skip { unsafe { sift_r3_col_vacuum_stats_try(stats).map(|p| p.cast()) } } else { run() }
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(

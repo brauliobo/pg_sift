@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32) -> Result<(), SiftError
                         }
                         let (log, chan) = sift_r3_trk_log_get(idx, false)?;
                         let ctid = crate::track::sift_col_track_ctid(idx);
-                        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(idx, ctid, o, eb))?;
+                        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(&*idx, ctid, o, eb))?;
                         let (mut w0, mut w1, mut ok0, mut ok1) = (0u32, 0u32, false, false);
                         let _ = sift_rs_col_hear_all_ok(trigs.cast(), 0, &mut w0, &mut ok0);
                         let _ = sift_rs_col_hear_all_ok(trigs.cast(), 1, &mut w1, &mut ok1);
@@ -77,18 +77,29 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32) -> Result<(), SiftError
                             && w0 == chan.witness[0]
                             && w1 == chan.witness[1];
                         let mut plan = HearPlanC::default();
-                        host_result!(sift_rs_col_hear_plan(heap.cast(), idx, trigs, (&raw mut plan).cast(),))?;
+                        host_result!(sift_rs_col_hear_plan(
+                            &*heap.cast::<sift_abi::HostRel>(),
+                            &*idx,
+                            trigs,
+                            (&raw mut plan).cast(),
+                        ))?;
                         let why = sift_r3_trk_track_deaf(heap.cast())?;
                         let heard = why.is_null()
                             && !plan.bad
                             && host_out(false, |o, eb| {
-                                sift_rs_col_hear_apply(heap.cast(), idx, (&raw const plan).cast(), o, eb)
+                                sift_rs_col_hear_apply(
+                                    &*heap.cast::<sift_abi::HostRel>(),
+                                    &*idx,
+                                    (&raw const plan).cast(),
+                                    o,
+                                    eb,
+                                )
                             })?;
                         if vouched {
                             let mut nch = SiftTombChanC::default();
                             if heard {
                                 if let Ok(tr2) =
-                                    host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(idx, ctid, o, eb))
+                                    host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(&*idx, ctid, o, eb))
                                 {
                                     nch = chan;
                                     let _ = sift_rs_col_hear_witness(tr2.cast(), 0, &mut nch.witness[0]);
@@ -115,7 +126,7 @@ pub(crate) unsafe fn sift_r3_trk_reconcile_remove(index: *mut HostRel) -> Result
         let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(index, o, eb))?;
         let (log, chan) =
             if nblocks != 0 { sift_r3_trk_log_get(index, false)? } else { (ptr::null_mut(), SiftTombChanC::default()) };
-        sift_rs_col_hear_remove(index)?;
+        sift_rs_col_hear_remove(&*index)?;
         if !log.is_null() && chan.flags != 0 {
             let zero = SiftTombChanC::default();
             sift_r3_trk_log_set_chan(index, log, &zero)?;
@@ -144,7 +155,7 @@ pub(crate) unsafe fn sift_r3_trk_index_close(rel: *mut HostRel, lockmode: c_int)
     unsafe { sift_cpg_index_close(rel, lockmode) };
 }
 pub(crate) unsafe fn sift_r3_trk_hear_has_any(index: *mut HostRel) -> Result<bool, SiftError> {
-    let trigs = host_out(ptr::null_mut(), |o, eb| unsafe { sift_rs_col_hear_find(index, false, o, eb) })?;
+    let trigs = host_out(ptr::null_mut(), |o, eb| unsafe { sift_rs_col_hear_find(&*index, false, o, eb) })?;
     Ok(!trigs.is_null())
 }
 #[inline]

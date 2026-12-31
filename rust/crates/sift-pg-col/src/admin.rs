@@ -60,7 +60,7 @@ use crate::am::relation_access::{
     sift_r3_shm_put_row,
 };
 pub unsafe fn sift_rs_cache_stats(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     scope: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -129,10 +129,10 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     &buf[..end]
 }
-pub unsafe fn sift_rs_shared_memory(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr()))?;
-        crate::pg_prim::init_srf(fcinfo)?;
+        crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
         let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
         let mut listed = [false; NOTES_MAX];
@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         Ok(dst)
     }
 }
-pub unsafe fn sift_rs_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16, out: *mut c_int) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_ix_att_pos(ix: &sift_abi::HostRel, att: i16, out: *mut c_int) -> Result<(), SiftError> {
     unsafe {
         if att <= 0 {
             *out = 0;
@@ -247,23 +247,23 @@ pub unsafe fn sift_rs_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16, out: *mut
 }
 pub unsafe fn sift_rs_ixscan_init(
     s: *mut CSiftIxScan,
-    rel: *mut HostRel,
+    rel: &HostRel,
     ix: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     nkeys: c_int,
     atts: &[i16],
     natts: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         *s = CSiftIxScan {
-            rel,
+            rel: rel.as_ptr(),
             ix: ix.cast(),
-            snap,
+            snap: snap.as_ptr(),
             nkeys,
             natts,
             att: [0; SIFT_IXSCAN_ATTS],
             pos: [0; SIFT_IXSCAN_ATTS],
-            ios: natts != SIFT_IXSCAN_ROW && sift_r3_ix_rel_can_ios(rel, snap),
+            ios: natts != SIFT_IXSCAN_ROW && sift_r3_ix_rel_can_ios(rel.as_ptr(), snap.as_ptr()),
             scan: ptr::null_mut(),
             slot: ptr::null_mut(),
             islot: ptr::null_mut(),
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_ixscan_init(
         let scan = &mut *s;
         for (i, &a) in atts.iter().enumerate() {
             scan.att[i] = a;
-            let p = if a > 0 { sift_r3_ix_att_pos_pg(ix.cast(), a)? } else { 0 };
+            let p = if a > 0 { sift_r3_ix_att_pos_pg(&*ix.cast::<sift_abi::HostRel>(), a)? } else { 0 };
             scan.pos[i] = p;
             scan.ios &= p > 0;
         }

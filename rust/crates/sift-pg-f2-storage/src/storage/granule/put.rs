@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_range_zone_types(
     rel: *mut HostRel,
     rows: *const sift_abi::handles::SiftRows,
 ) -> *mut u32 {
-    unsafe { sift_f2d_gran_range_zone_types(rel, rows.cast()) }
+    unsafe { sift_f2d_gran_range_zone_types(&*rel, rows.cast()) }
 }
 fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
     unsafe {

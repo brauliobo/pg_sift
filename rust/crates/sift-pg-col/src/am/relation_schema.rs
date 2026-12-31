@@ -5,7 +5,7 @@ use crate::am::index_options::{
 use crate::am::predicate_values::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_pfree,
-    sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
+    sift_cpg_rel_close, sift_r3_raise_err_try,
 };
 use crate::host::agg::{sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
 use crate::host::f1::sift_col_row_key_on;
@@ -24,6 +24,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_core::abi::SiftColDef;
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
     let nm = unsafe { sift_pg_base::cstr::cstr_lossy(att_name) };
@@ -39,14 +40,14 @@ unsafe fn alloc_res<T>(mcxt: *mut HostMemCtx, n: usize, zero: bool) -> Result<*m
     unsafe { alloc_arr(mcxt.cast(), n, zero) }
 }
 pub(super) unsafe fn build_rel_with_inner(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
 ) -> Result<*mut CSiftColRel, SiftError> {
     unsafe {
         let r_ptr: *mut CSiftColRel = alloc_res(mcxt, 1, true)?;
         let r = &mut *r_ptr;
-        let info = cm_rel_info(index);
+        let info = cm_rel_info(index.as_ptr());
         let (desc, natts) = (info.desc, info.natts as c_int);
         let ops = crate::common::col_ops_for_index(index)?;
         let format_flags = access::sift_cm_format_flags(ops.cast_mut());
@@ -67,7 +68,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let (paths_raw_p, _) = cm_opt_str_raw(index, 0);
         let paths_raw = if paths_raw_p.is_null() { c"".as_ptr() } else { paths_raw_p };
         let paths_unresolved = sift_rs_col_paths_unresolved(paths_raw);
-        let shred_out = crate::shred::host::col_shred_create_try(mcxt, index.cast(), present)?;
+        let shred_out = crate::shred::host::col_shred_create_try(mcxt, index, present)?;
         r.shred = shred_out.cast();
         let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
         let mut n = 0i32;
@@ -140,7 +141,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let mut dlc_res = i64::from(max_leaves);
         host_result!(access::sift_cm_derived_leaves(
             ops.cast_mut(),
-            index.cast(),
+            index.as_ptr().cast(),
             r_ptr.cast(),
             defs.cast(),
             i64::from(n),
@@ -192,12 +193,12 @@ pub(super) unsafe fn build_rel_with_inner(
         }
         host_result!(access::sift_cm_init_relation(
             ops.cast_mut(),
-            index.cast(),
+            index.as_ptr().cast(),
             r_ptr.cast(),
             defs.cast(),
             names.cast(),
         ))?;
-        if sift_col_row_key_on(index) {
+        if sift_col_row_key_on(index.as_ptr()) {
             let (rk_p, _) = cm_opt_str_raw(index, 21);
             let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
             let rk_b = sift_pg_base::cstr::cstr_bytes(rk);
@@ -218,7 +219,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
         r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk);
         r.meta = CSiftColIndexMeta {
-            indexoid: sift_cpg_rel_oid(index),
+            indexoid: index.oid(),
             heapoid: info.heap_oid,
             valid: false,
             partial: false,
@@ -242,7 +243,7 @@ pub(super) unsafe fn build_rel_with_inner(
     }
 }
 pub unsafe fn sift_r3_rel_build_with_try(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
 ) -> Result<(*mut c_void, u32), SiftError> {
@@ -252,17 +253,17 @@ pub unsafe fn sift_r3_rel_build_with_try(
     }
 }
 pub unsafe fn sift_r3_rel_stored_layout_try(
-    index: *mut HostRel,
+    index: &HostRel,
     rel: *mut CSiftColRel,
 ) -> Result<(bool, u32, u32), SiftError> {
     unsafe {
-        if sift_cpg_rel_oid(index) == sift_col_building {
+        if index.oid() == sift_col_building {
             return Ok((false, 0, 0));
         }
         let (mut stored, mut hash, mut flags) = (false, 0u32, 0u32);
         host_result!(access::sift_cm_stored_layout(
             (*rel).hdr_ops.cast_mut(),
-            index.cast(),
+            index.as_ptr().cast(),
             &mut stored,
             &mut hash,
             &mut flags,
@@ -276,7 +277,7 @@ pub unsafe fn sift_r3_rel_set_status_flags(rel: *mut CSiftColRel, stale: bool, o
     r.out = out_flag;
 }
 pub unsafe fn sift_r3_rel_rekey_run_try(
-    index: *mut HostRel,
+    index: &HostRel,
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
@@ -288,7 +289,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             let (mut stored, mut hash, mut flags) = (false, 0u32, 0u32);
             host_result!(access::sift_cm_stored_layout(
                 ops.cast_mut(),
-                index.cast(),
+                index.as_ptr().cast(),
                 &mut stored,
                 &mut hash,
                 &mut flags,
@@ -297,9 +298,9 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                 return Ok(true);
             }
             let layouts = [
-                sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE),
+                sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_NULLABLE),
                 0u32,
-                sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL),
+                sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_ALL),
             ];
             let mut sc = [ptr::null_mut::<SiftColSchema>(); 3];
             for i in 0..3 {
@@ -317,7 +318,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                 if host_out(false, |o, eb| {
                     access::sift_cm_rekey_layout(
                         ops.cast_mut(),
-                        index.cast(),
+                        index.as_ptr().cast(),
                         s_ptr.cast(),
                         u64::from(hash),
                         i64::from(attno),
@@ -335,7 +336,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
         let mut deb = SiftErrBuf::default();
         let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
         let rekeyed = run?;
-        host_result!(access::sift_cm_invalidate(index.cast()))?;
+        host_result!(access::sift_cm_invalidate(index.as_ptr().cast()))?;
         Ok(rekeyed)
     }
 }
@@ -360,7 +361,7 @@ pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, S
             } else if info.partitioned || !info.valid || crate::host::agg::sift_index_quarantined(idx.cast()) {
                 Ok(0)
             } else {
-                let ops = cm_col_ops(idx.cast())?;
+                let ops = cm_col_ops(&*idx.cast::<sift_abi::HostRel>())?;
                 Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
             }
         })();
@@ -398,11 +399,12 @@ pub unsafe fn sift_r3_rel_cache_snap_state(
         *xcnt_out = snap.count as u32;
     }
 }
-pub unsafe fn sift_r3_rel_private_try(index: *mut HostRel, mcxt: *mut HostMemCtx) -> Result<*mut c_void, SiftError> {
+pub unsafe fn sift_r3_rel_private_try(index: &HostRel, mcxt: *mut HostMemCtx) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let rel = host_out(ptr::null_mut(), |o, eb| crate::host::table::sift_rs_col_build_rel(index, mcxt, o, eb))?;
+        let rel =
+            host_out(ptr::null_mut(), |o, eb| crate::host::table::sift_rs_col_build_rel(index.as_ptr(), mcxt, o, eb))?;
         #[cfg(feature = "testing")]
-        crate::pg_prim::sift_col_test_inval(index);
+        crate::pg_prim::sift_col_test_inval(index.as_ptr());
         Ok(rel)
     }
 }

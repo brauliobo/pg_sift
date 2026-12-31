@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
             return *(info.cache.cast::<*const c_void>());
         }
         pg_result_out(idx, ptr::null(), |out| {
-            *out = cm_col_ops(idx)?;
+            *out = cm_col_ops(&*idx)?;
             Ok(())
         })
     }
@@ -108,11 +108,11 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
         })
     }
 }
-pub unsafe fn sift_col_rel_file_view(idx: *mut HostRel, loc: *const c_void) -> *mut sift_abi::HostRel {
+pub unsafe fn sift_col_rel_file_view(idx: &HostRel, loc: *const c_void) -> *mut sift_abi::HostRel {
     unsafe {
-        pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
-            let st = access::sift_cm_file_view(idx.cast(), (loc as *mut u8).cast(), &mut c_res, eb);
+            let st = access::sift_cm_file_view(idx.as_ptr().cast(), (loc as *mut u8).cast(), &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res.cast();
             }
@@ -120,8 +120,8 @@ pub unsafe fn sift_col_rel_file_view(idx: *mut HostRel, loc: *const c_void) -> *
         })
     }
 }
-pub unsafe fn sift_col_rel_file_view_close(v: *mut sift_abi::HostRel) {
-    unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.cast(), eb)) };
+pub unsafe fn sift_col_rel_file_view_close(v: &sift_abi::HostRel) {
+    unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.as_ptr().cast(), eb)) };
 }
 pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut sift_abi::handles::SiftColRel) -> *mut HostMemCtx {
     unsafe {
@@ -181,13 +181,13 @@ pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftC
         aq.name
     }
 }
-pub unsafe fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *mut sift_abi::PgNode {
-    let info = unsafe { cm_rel_info(idx) };
+pub unsafe fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
+    let info = unsafe { cm_rel_info(idx.as_ptr()) };
     let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
     #[cfg(feature = "testing")]
     unsafe {
-        crate::pg_prim::sift_col_test_inval(idx)
+        crate::pg_prim::sift_col_test_inval(idx.as_ptr())
     };
     let c_b0: bool;
     let c_i1: i64;
@@ -211,11 +211,11 @@ pub unsafe fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *mut sift_ab
             }
         }
         c_b0 = false;
-        c_idx = idx.cast();
+        c_idx = idx.as_ptr().cast();
         c_i1 = k;
     }
     unsafe {
-        pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let st = access::sift_cm_attribute_expr(c_b0, c_i1, c_aq, c_i2, c_u1, c_idx, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res.cast();
@@ -286,8 +286,8 @@ pub unsafe extern "C" fn scan_preds(
         sift_col_key_preds(scan_keys.keys.cast(), scan_keys.count as c_int, k, preds)
     }
 }
-pub unsafe fn sift_jrnl_on(idx: *mut HostRel) -> bool {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_jrnl_on(idx, out)) }
+pub unsafe fn sift_jrnl_on(idx: &HostRel) -> bool {
+    unsafe { sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), false, |out| sift_rs_jrnl_on(idx.as_ptr(), out)) }
 }
 pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut sift_abi::HostRel, idx: *mut HostRel) -> bool {
     unsafe { sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_jrnl_covers_rows(h.cast(), idx, out)) }

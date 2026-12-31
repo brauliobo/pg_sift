@@ -72,7 +72,7 @@ leaf!(
 pg_try_fn!(sift_pdl_pg_f2_journal_enable(i2: i64, p0: *mut HostRel, p1: *mut HostRel) -> () => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_enable(p0, p1, i2 as i16));
 pg_try_fn!(sift_pdl_pg_f2_track_install(p0: *mut HostRel, p1: *mut HostRel, u0: u64) -> () => sift_pg_f2_storage::storage::root::dml::track::sift_f2_track_install(p0, p1, u0 != 0));
 pg_try_fn!(sift_pdl_pg_col_drain_writers(u0: u64, u1: u64) -> () => sift_pg_col::am::tramps::sift_col_drain_writers(u0 as u32, u1 as c_int));
-pg_try_fn!(sift_pdl_pg_jrnl_on(p0: *mut HostRel) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_on(p0)));
+pg_try_fn!(sift_pdl_pg_jrnl_on(p0: *mut HostRel) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_on( &*p0 )));
 leaf!(sift_pdl_pg_conn_relation_oid(p0: *const c_char, p1: *const c_char, u0: u64, u1: u64, u2: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_conn_keys_free(p0: *mut c_void) -> () => crate::host::sift_conn_keys_free(p0.cast()));
 leaf!(sift_pdl_pg_conn_depend(p0: *mut c_void, p1: *mut c_void) -> ());

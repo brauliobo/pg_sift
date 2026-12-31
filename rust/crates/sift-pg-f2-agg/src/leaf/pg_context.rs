@@ -630,7 +630,7 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
     want_tids: bool,
     err: *mut SiftErrBuf,
 ) -> u64 {
-    unsafe { try_pg_or(err, 0, || sift_f2_prefetch_cols(rel, part.cast(), dir.cast(), spans, ns, want, want_tids)) }
+    unsafe { try_pg_or(err, 0, || sift_f2_prefetch_cols(&*rel, part.cast(), dir.cast(), spans, ns, want, want_tids)) }
 }
 pub unsafe fn sift_f2as_pg_call_gran_sink(
     fn_ptr: *const c_void,

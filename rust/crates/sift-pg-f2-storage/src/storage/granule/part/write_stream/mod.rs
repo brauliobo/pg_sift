@@ -135,7 +135,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         ))?;
         let mut minor = 0u16;
         if !w.rel.is_null() && w.single_memory.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(w.rel, &mut minor))?;
+            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(&*w.rel, &mut minor))?;
         }
         if !w.single_rows.is_null()
             && !w.rel.is_null()
@@ -214,7 +214,7 @@ pub(crate) fn part_rows_writer_append_impl(w_ptr: *mut CPartRowsWriter, rows: &C
         let cold = w.tier >= SIFT_TIER_WARM_L1;
         let mut minor = 0u16;
         if ncol_ids == 0 && cold && !w.rel.is_null() && w.single_memory.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(w.rel, &mut minor))?;
+            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(&*w.rel, &mut minor))?;
         }
         let mut from = 0;
         while n > from {

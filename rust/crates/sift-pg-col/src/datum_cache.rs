@@ -122,7 +122,7 @@ pub unsafe fn sift_flip7_dc_pin_register(mcxt: *mut HostMemCtx, ent_id: u64, unp
         values::sift_cm_dc_pin_register(mcxt.cast(), ent_id, (unpin_cb as *mut u8).cast(), eb)
     });
 }
-pub unsafe fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
+pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
     host_out(true, |o, eb| unsafe { values::sift_cm_dc_rel_exists(spc_oid as u64, rel_number as u64, o, eb) })
         .unwrap_or(true)
 }
@@ -225,7 +225,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
 }
 pub unsafe fn sift_flip7_col_emit_cluster_row(
     rsi: *mut sift_abi::handles::ReturnSetInfo,
-    index: *mut HostRel,
+    index: &HostRel,
     col_idx: c_int,
     def: &SiftColDef,
     units: i64,
@@ -238,7 +238,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     let nm: *const c_char = if !d.path.is_null() && unsafe { *d.path } != 0 {
         d.path
     } else {
-        let info = unsafe { cm_rel_info(index) };
+        let info = unsafe { cm_rel_info(index.as_ptr()) };
         let aq = unsafe { attribute_info(info.desc, d.attno) };
         aq.name
     };
@@ -254,20 +254,20 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
         v[3] = lc.n as usize;
         if !lc.useful_pct.is_nan() {
             nulls[4] = false;
-            v[4] = unsafe { sift_cpg_f8_datum(lc.useful_pct) };
+            v[4] = sift_cpg_f8_datum(lc.useful_pct);
         }
         if lc.has_range {
             nulls[5] = false;
             nulls[6] = false;
             nulls[7] = false;
             nulls[10] = false;
-            v[5] = unsafe { sift_cpg_f8_datum(lc.point) };
-            v[6] = unsafe { sift_cpg_f8_datum(lc.range) };
-            v[7] = unsafe { sift_cpg_f8_datum(lc.ideal) };
+            v[5] = sift_cpg_f8_datum(lc.point);
+            v[6] = sift_cpg_f8_datum(lc.range);
+            v[7] = sift_cpg_f8_datum(lc.ideal);
             v[10] = lc.depth as usize;
             if lc.has_corr {
                 nulls[8] = false;
-                v[8] = unsafe { sift_cpg_f8_datum(lc.corr) };
+                v[8] = sift_cpg_f8_datum(lc.corr);
             }
             nulls[9] = false;
             let Ok(v_txt) = (unsafe { crate::pg_prim::cstr_to_text_z(lc.verdict) }) else {
@@ -278,7 +278,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     }
     let _ = unsafe { sift_pg_base::host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nulls.as_ptr())) };
 }
-pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> Result<u32, SiftError> {
+pub fn sift_flip7_shape_range_elem_oid(typid: u32) -> Result<u32, SiftError> {
     host_out(0u64, |o, eb| unsafe { values::sift_cm_shape_range_elem_oid(typid as u64, o, eb) }).map(|oid| oid as u32)
 }
 #[derive(Debug)]

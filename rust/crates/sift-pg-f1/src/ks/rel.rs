@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_ks_ensure_all(
                     continue;
                 }
                 let pending_store: u32 =
-                    host_out(INVALID_OID, |output, eb| sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb))?;
+                    host_out(INVALID_OID, |output, eb| sift_ks_ensure_one_try(&*n.heap, &*index, n.attno, output, eb))?;
                 if pending_store != INVALID_OID {
                     REL_STATE.with(|cell| {
                         cell.borrow_mut().pending_layout.push(pending_store);

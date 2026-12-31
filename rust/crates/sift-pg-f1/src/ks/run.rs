@@ -45,14 +45,14 @@ pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
 pub(crate) fn rel_name(rel: *mut HostRel) -> String {
     let (mut oid, mut file) = (0u32, 0u32);
     let mut buf = [0u8; 128];
-    unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), buf.len()) };
+    unsafe { sift_ks_rel_info(&*rel, &mut oid, &mut file, buf.as_mut_ptr(), buf.len()) };
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
     let (mut oid, mut file) = (0u32, 0u32);
     let mut buf = [0u8; 1];
-    unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
+    unsafe { sift_ks_rel_info(&*rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
     RunKey { epoch, generation, store_oid: oid, rel_file: file }
 }
 pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
@@ -75,7 +75,7 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
     unsafe {
         let empty = is_uninitialized(ks)?;
         let mut snap = CDirSnapView { snap: ptr::null_mut(), segs: ptr::null(), nsegs: 0, version: 0 };
-        host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap))?;
+        host_result!(sift_ks_dir_read_try(&*ks.rel, empty, &mut snap))?;
         if !ks.has_runs || ks.version != snap.version {
             let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
             let runs = match dir_runs(ks.rel, segs, ks.epoch) {

@@ -10,12 +10,11 @@ use crate::host::f1::{
 use crate::host::types::{SIFT_TOMB_DELETE, SiftColSchema, SiftColSegmentC, SiftColUnitC, SiftTombC};
 use crate::leaves::testing;
 use crate::pg_prim::{
-    sift_cpg_active_snap, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
-    sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_arg_type, sift_cpg_arg_xid, sift_cpg_col_open_index,
-    sift_cpg_dir_read, sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close, sift_cpg_lock_page,
-    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_close,
-    sift_cpg_rel_indrelid, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_set_fn_extra, sift_cpg_srf_put,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
+    sift_cpg_active_snap, sift_cpg_arg_i64_array, sift_cpg_arg_type, sift_cpg_col_open_index, sift_cpg_dir_read,
+    sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_maint_lock,
+    sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_must_exist, sift_cpg_set_fn_extra, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
 };
 use crate::scope::journal::SiftConnStampC;
 use crate::test::misc::{TEST_ROW_EXCL as ROW_EXCL, wbuf_test_schema_ptr};
@@ -25,6 +24,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 const EXCL_LOCK: c_int = 7;
 const SIFT_TOMB_CAP: usize = 254;
@@ -76,13 +77,13 @@ fn put_tomb_row(
     let v = [td, xid as usize, cid as usize, kind as u32 as usize, flags as u32 as usize];
     unsafe { host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), [false; 5].as_ptr())) }
 }
-fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result<usize, SiftError> {
+fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usize, SiftError> {
     let mut indexoid = 0u32;
-    unsafe { host_result!(sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), &mut indexoid)) }?;
-    if unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
+    unsafe { host_result!(sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), &mut indexoid)) }?;
+    if fcinfo.args().is_null(2) {
         return Ok(0);
     }
-    if unsafe { sift_cpg_arg_isnull(fcinfo, 1) } {
+    if fcinfo.args().is_null(1) {
         unsafe {
             host_result!(crate::am::relation_access::sift_r3_raise_err_try(
                 1,
@@ -98,11 +99,17 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         let mut sc_u1 = Default::default();
         let mut sc_u2 = Default::default();
         let mut sc_i1 = Default::default();
-        host_result!(testing::sift_cm_test_snapshot_key(fcinfo.cast(), &mut sc_u0, &mut sc_u1, &mut sc_u2, &mut sc_i1))
-            .map(|()| (sc_u0, sc_u1, sc_u2, sc_i1))
+        host_result!(testing::sift_cm_test_snapshot_key(
+            fcinfo.as_ptr().cast(),
+            &mut sc_u0,
+            &mut sc_u1,
+            &mut sc_u2,
+            &mut sc_i1
+        ))
+        .map(|()| (sc_u0, sc_u1, sc_u2, sc_i1))
     }?;
     let (xmin, xmax, curcid, fk) = (sc_u0 as u32, sc_u1 as u32, sc_u2 as u32, sc_i1);
-    let extra = unsafe { sift_cpg_fn_extra(fcinfo) }.cast::<InScopeRs>();
+    let extra = unsafe { sift_cpg_fn_extra(fcinfo.as_ptr()) }.cast::<InScopeRs>();
     let stale = extra.is_null()
         || unsafe {
             let st = &*extra;
@@ -114,7 +121,7 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         };
     let st = if stale {
         let mut keys = keys.to_vec();
-        let fn_mcxt = unsafe { sift_cpg_fn_mcxt(fcinfo) };
+        let fn_mcxt = unsafe { sift_cpg_fn_mcxt(fcinfo.as_ptr()) };
         let (members, n) = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt) };
             let idx = open_col(indexoid, ACCESS_SHARE, 1)?;
@@ -146,7 +153,7 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         if extra.is_null() {
             unsafe {
                 let (b, _) = sift_pg_base::pg::mcxt::pg_own_box(fn_mcxt.cast(), state)?;
-                sift_cpg_set_fn_extra(fcinfo, b.cast());
+                sift_cpg_set_fn_extra(fcinfo.as_ptr(), b.cast());
                 b
             }
         } else {
@@ -159,10 +166,10 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
     };
     Ok(usize::from(unsafe { sift_rs_test_i64_contains((*st).members, (*st).n, fk) }))
 }
-fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Result<(), SiftError> {
+fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Result<(), SiftError> {
     if w == 6 || w == 7 {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-        let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
             unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
@@ -291,7 +298,7 @@ fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -
             )?;
             let e = unsafe { sift_cpg_tomb_find_seg(snap.cast()) };
             if e.is_null() {
-                let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel)) };
+                let rname = unsafe { (*rel).name() };
                 let msg = sift_pg_base::cstr::cstring_lossy(format!("relation \"{rname}\" has no tombstone log"));
                 unsafe {
                     host_result!(crate::am::relation_access::sift_r3_raise_err_try(
@@ -309,14 +316,14 @@ fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -
                 host_result!(testing::sift_cm_test_tomb_page(
                     rel.cast(),
                     u64::from((*e).header_blk),
-                    sift_cpg_arg_bool(fcinfo, 1),
-                    sift_cpg_arg_bool(fcinfo, 2),
+                    fcinfo.args().value::<bool>(1),
+                    fcinfo.args().value::<bool>(2),
                     &mut tc_b2,
                     &mut tc_i1
                 ))
                 .map(|()| (tc_b2, tc_i1))
             }?;
-            crate::test::misc::res_row(fcinfo, &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
+            crate::test::misc::res_row(fcinfo.as_ptr(), &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
         })();
         unsafe { sift_cpg_rel_close(rel, NO_LOCK) };
         *result = r? as u64;
@@ -329,25 +336,25 @@ fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -
                 unsafe { sift_rs_col_log(idx, true, &mut log) }?;
             }
             if log.is_null() {
-                let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx)) };
+                let rname = unsafe { (*idx).name() };
                 crate::common::raise_col_err(
                     7,
                     &format!("relation \"{rname}\" is not a column index with a tombstone log"),
                 )?;
                 return Ok(0);
             }
-            let has_b3 = !unsafe { sift_cpg_arg_isnull(fcinfo, 3) };
-            let tc_b0: bool = !unsafe { sift_cpg_arg_isnull(fcinfo, 1) };
-            let tc_b1: bool = !unsafe { sift_cpg_arg_isnull(fcinfo, 2) };
+            let has_b3 = !fcinfo.args().is_null(3);
+            let tc_b0: bool = !fcinfo.args().is_null(1);
+            let tc_b1: bool = !fcinfo.args().is_null(2);
             let mut tc_u0: u64 = 0;
             let mut tc_u1: u64 = 0;
             let mut tc_u2: u64 = 0;
             let mut tc_u3: u64 = 0;
             if tc_b0 {
-                tc_u0 = unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64;
+                tc_u0 = fcinfo.args().value::<i64>(1) as u64;
             }
             if tc_b1 {
-                tc_u1 = u64::from(unsafe { sift_cpg_arg_xid(fcinfo, 2) });
+                tc_u1 = u64::from(fcinfo.args().value::<u32>(2));
             }
             unsafe {
                 host_result!(testing::sift_cm_test_tomb_channel(
@@ -356,21 +363,21 @@ fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -
                     tc_u0,
                     tc_b1,
                     tc_u1,
-                    has_b3 && { sift_cpg_arg_bool(fcinfo, 3) },
+                    has_b3 && { fcinfo.args().value::<bool>(3) },
                     has_b3,
                     idx.cast(),
                     &mut tc_u2,
                     &mut tc_u3
                 ))
             }?;
-            crate::test::misc::res_row(fcinfo, &[tc_u2 as usize, tc_u3 as usize], &[false; 2])
+            crate::test::misc::res_row(fcinfo.as_ptr(), &[tc_u2 as usize, tc_u3 as usize], &[false; 2])
         })();
         unsafe { sift_cpg_rel_close(idx, ROW_EXCL) };
         *result = r? as u64;
         Ok(())
     } else {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-        let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let hoid = unsafe { sift_cpg_rel_indrelid(idx.cast()) };
         let mut heap = ptr::null_mut();
         unsafe { host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE, &mut heap)) }?;
@@ -384,7 +391,7 @@ fn run_tomb_ops(fcinfo: *mut sift_abi::HostCallInfo, w: i64, result: &mut u64) -
                 test_tomb_info.nentries as u32,
                 test_tomb_info.nrecent as u32,
             );
-            let src = unsafe { open_test_col_source(heap, idx.cast()) }?;
+            let src = unsafe { open_test_col_source(&*heap, &*idx.cast::<sift_abi::HostRel>()) }?;
             let lr = (|| -> Result<(), SiftError> {
                 unsafe { sift_rs_col_begin_zones(src.cast(), ptr::null(), 0, ptr::null(), 0, 0, u32::MAX) }?;
                 let (mut unit, mut uv) =
@@ -496,21 +503,18 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
         }
     }
 }
-unsafe fn open_test_col_source(
-    heap: *mut sift_abi::HostRel,
-    idx: *mut sift_abi::HostRel,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn open_test_col_source(heap: &sift_abi::HostRel, idx: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
         let (mut snap, mut src, nil) = (ptr::null_mut(), ptr::null_mut(), ptr::null());
         (host_result!(sift_cpg_active_snap(&mut snap)))?;
         let cx = sift_cpg_mcxt_current();
-        (sift_rs_col_open(heap, idx, snap.cast(), cx, 0, nil, ptr::null(), &mut src))?;
+        (sift_rs_col_open(heap.as_ptr(), idx.as_ptr(), snap.cast(), cx, 0, nil, ptr::null(), &mut src))?;
         Ok(src.cast())
     }
 }
-pub(crate) fn sift_cm_scope_hash(fcinfo: *mut sift_abi::HostCallInfo, result_out: &mut u64) -> Result<(), SiftError> {
+pub(crate) fn sift_cm_scope_hash(fcinfo: &sift_abi::HostCallInfo, result_out: &mut u64) -> Result<(), SiftError> {
     unsafe {
-        let typid = sift_cpg_arg_type(fcinfo, 0);
+        let typid = sift_cpg_arg_type(fcinfo.as_ptr(), 0);
         if !sift_keymap_type(typid) {
             return host_result!(crate::am::relation_access::sift_r3_raise_err_try(
                 14,
@@ -519,15 +523,15 @@ pub(crate) fn sift_cm_scope_hash(fcinfo: *mut sift_abi::HostCallInfo, result_out
                 ptr::null()
             ));
         }
-        let dc_res = sift_cpg_arg_i64(fcinfo, 0) as u64;
+        let dc_res = fcinfo.args().value::<i64>(0) as u64;
         (*result_out) = sift_member_hash(typid, dc_res as usize);
         Ok(())
     }
 }
-pub(crate) fn sift_cm_scope_rows(fcinfo: *mut sift_abi::HostCallInfo, b0: bool) -> Result<(), SiftError> {
+pub(crate) fn sift_cm_scope_rows(fcinfo: &sift_abi::HostCallInfo, b0: bool) -> Result<(), SiftError> {
     unsafe {
-        let rsi = crate::pg_prim::init_srf(fcinfo)?;
-        let idx = open_col(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE, 1)?;
+        let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
         let r = host_result!(testing::sift_cm_test_scope_rows(idx, b0, rsi.cast()));
         sift_cpg_index_close(idx.cast(), ACCESS_SHARE);
         r
@@ -535,13 +539,13 @@ pub(crate) fn sift_cm_scope_rows(fcinfo: *mut sift_abi::HostCallInfo, b0: bool) 
 }
 pub(crate) fn sift_cm_scope_journals(
     i0: i64,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     result_out: &mut u64,
 ) -> Result<(), SiftError> {
     let w = i0;
     if w == 5 {
         let mut idx = ptr::null_mut();
-        unsafe { host_result!(sift_cpg_col_open_index(sift_cpg_arg_oid(fcinfo, 0), ROW_EXCL, &mut idx)) }?;
+        unsafe { host_result!(sift_cpg_col_open_index(fcinfo.args().value::<u32>(0), ROW_EXCL, &mut idx)) }?;
         let r = (|| -> Result<(), SiftError> {
             unsafe { host_result!(sift_cpg_maint_lock(idx, true, ptr::null_mut())) }?;
             let dr = unsafe { host_result!(testing::sift_cm_test_clear_floor(idx.cast())) };
@@ -551,7 +555,7 @@ pub(crate) fn sift_cm_scope_journals(
         unsafe { sift_cpg_index_close(idx, ROW_EXCL) };
         r
     } else {
-        let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
         let r = (|| -> Result<(), SiftError> {
             let (_snap, _segs, _nsegs, _ver, meta) = host_out(
                 (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
@@ -581,7 +585,7 @@ pub(crate) fn sift_cm_scope_journals(
                 }
                 (*result_out) = u64::from(filled);
             } else {
-                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
                 let mut floors = [[SiftConnStampC::default(); 3]; 8];
                 let mut nj = [0i32; 8];
                 for s in 0..ns.min(8) {
@@ -606,23 +610,23 @@ pub(crate) fn sift_cm_scope_journals(
     }
 }
 pub(crate) fn sift_cm_scope_evaluate(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     i0: i64,
     out_b0: &mut bool,
     out_u0: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if sift_cpg_arg_isnull(fcinfo, 0) || sift_cpg_arg_isnull(fcinfo, 1) || sift_cpg_arg_isnull(fcinfo, 3) {
+        if fcinfo.args().is_null(0) || fcinfo.args().is_null(1) || fcinfo.args().is_null(3) {
             (*out_b0) = true;
             return Ok(());
         }
         if i0 == 6 {
-            let key = sift_cpg_arg_i64(fcinfo, 3);
+            let key = fcinfo.args().value::<i64>(3);
             (*out_u0) = in_scope_eval_rs(fcinfo, &[key])? as u64;
             Ok(())
         } else {
             let (mut elems, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0);
-            (host_result!(sift_cpg_arg_i64_array(fcinfo, 3, &mut elems, &mut nulls, &mut n)))?;
+            (host_result!(sift_cpg_arg_i64_array(fcinfo.as_ptr(), 3, &mut elems, &mut nulls, &mut n)))?;
             let mut keys = Vec::with_capacity(n.max(0) as usize);
             for (i, &null) in sift_pg_base::guard::opt_slice(nulls, n.max(0) as usize).iter().enumerate() {
                 if null {
@@ -640,18 +644,18 @@ pub(super) fn journal_count(idx: *mut c_void, ord: i64) -> Result<c_int, SiftErr
     Ok(scope_spec(idx, ord)?.2 as i32)
 }
 pub(crate) fn sift_cm_scope_probe(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     out_i0: &mut i64,
     out_b0: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let idx = open_col(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE, 1)?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
         let mut sc_b0: bool = false;
         let mut sc_i3 = 0i64;
         let r = host_result!(testing::sift_cm_test_probe_journals(
             idx,
-            i64::from(sift_cpg_arg_i32(fcinfo, 1)),
-            i64::from(sift_cpg_arg_i32(fcinfo, 2)),
+            i64::from(fcinfo.args().value::<i32>(1)),
+            i64::from(fcinfo.args().value::<i32>(2)),
             &mut sc_i3,
             &mut sc_b0
         ));
@@ -664,14 +668,14 @@ pub(crate) fn sift_cm_scope_probe(
 }
 pub(crate) fn sift_cm_scope_validate(
     p1: *mut c_void,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     result_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let idx = p1;
         host_result!(sift_cpg_lock_page(idx.cast(), 0, EXCL_LOCK))?;
         let mut sc_res: bool = false;
-        let r = host_result!(testing::sift_cm_test_scope_check(fcinfo.cast(), idx, &mut sc_res));
+        let r = host_result!(testing::sift_cm_test_scope_check(fcinfo.as_ptr().cast(), idx, &mut sc_res));
         sift_cpg_unlock_page(idx.cast(), 0, EXCL_LOCK);
         r?;
         (*result_out) = sc_res;
@@ -679,16 +683,16 @@ pub(crate) fn sift_cm_scope_validate(
     }
 }
 pub(crate) fn sift_cm_scope_tomb(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     i0: i64,
     result_out: &mut u64,
 ) -> Result<(), SiftError> {
     run_tomb_ops(fcinfo, i0, &mut (*result_out))
 }
-pub(crate) fn sift_cm_scope_connect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub(crate) fn sift_cm_scope_connect(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
-        let ch = open_col(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE, 0)?;
-        let pa = open_col(sift_cpg_arg_oid(fcinfo, 1), SHARE_UPDATE_EXCL, 0)?;
+        let ch = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
+        let pa = open_col(fcinfo.args().value::<u32>(1), SHARE_UPDATE_EXCL, 0)?;
         let mut heap = ptr::null_mut();
         let hoid = sift_cpg_rel_indrelid(pa.cast());
         (host_result!(sift_cpg_table_open(hoid, SHARE_LOCK, &mut heap)))?;
@@ -701,7 +705,7 @@ pub(crate) fn sift_cm_scope_connect(fcinfo: *mut sift_abi::HostCallInfo) -> Resu
 }
 pub(crate) fn sift_cm_scope_buffer(
     i0: i64,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     result_out: &mut u64,
 ) -> Result<(), SiftError> {
     let k = i0;
@@ -718,13 +722,13 @@ pub(crate) fn sift_cm_scope_buffer(
                 super::gucs::SIFT_CSEG_DICT_BLOCKS.load(core::sync::atomic::Ordering::Relaxed) as usize,
             ]
         };
-        let out = crate::test::misc::res_row(fcinfo, &v, &[false; 4])?;
+        let out = crate::test::misc::res_row(fcinfo.as_ptr(), &v, &[false; 4])?;
         (*result_out) = out as u64;
         Ok(())
     } else {
-        let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ROW_EXCL, 0)?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
         unsafe { host_result!(sift_cpg_lock_page(idx.cast(), 0, EXCL_LOCK)) }?;
-        let r = unsafe { host_result!(testing::sift_cm_test_wait(i64::from(sift_cpg_arg_i32(fcinfo, 1)))) };
+        let r = unsafe { host_result!(testing::sift_cm_test_wait(i64::from(fcinfo.args().value::<i32>(1)))) };
         unsafe {
             sift_cpg_unlock_page(idx.cast(), 0, EXCL_LOCK);
             sift_cpg_rel_close(idx.cast(), ROW_EXCL);
@@ -732,16 +736,13 @@ pub(crate) fn sift_cm_scope_buffer(
         r
     }
 }
-pub(crate) fn sift_cm_scope_prepare(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    result_out: &mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_cm_scope_prepare(fcinfo: &sift_abi::HostCallInfo, result_out: &mut u64) -> Result<(), SiftError> {
     unsafe {
-        let idx = open_col(sift_cpg_arg_oid(fcinfo, 0), ROW_EXCL, 0)?;
+        let idx = open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
         let schema = wbuf_test_schema_ptr()?.cast::<SiftColSchema>();
         let base_hash = (*schema).hash;
-        let hash = base_hash ^ (sift_cpg_arg_i32(fcinfo, 1) as u32);
-        sift_test_wbuf_key_leaf = sift_cpg_arg_i32(fcinfo, 2);
+        let hash = base_hash ^ (fcinfo.args().value::<i32>(1) as u32);
+        sift_test_wbuf_key_leaf = fcinfo.args().value::<i32>(2);
         let r = host_result!(testing::sift_cm_test_set_hash(u64::from(hash), idx));
         sift_cpg_rel_close(idx.cast(), ROW_EXCL);
         r?;

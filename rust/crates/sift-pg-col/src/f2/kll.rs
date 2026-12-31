@@ -58,13 +58,13 @@ const _: () = assert!(core::mem::size_of::<CSiftF2KllCols>() == 2052);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllBuild>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllSec>() == 16);
 unsafe fn sift_r3_kll_part_read_section(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
 ) -> Result<(*mut u8, u64, u64), SiftError> {
     unsafe {
         let part_gen = (&*part).hdr.part_gen;
         let (len, out_ptr) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
-            crate::host::f2_part::sift_r3_part_read_section(rel, part.cast(), 0x020C, len_out, ptr_out, err)
+            crate::host::f2_part::sift_r3_part_read_section(rel.as_ptr(), part.cast(), 0x020C, len_out, ptr_out, err)
         })?;
         Ok((out_ptr.cast(), len, part_gen))
     }
@@ -101,11 +101,11 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
     out: *mut CSiftF2KllCols,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f2_kll_columns(index, r.cast(), sketches, out));
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f2_kll_columns(&*index, r.cast(), sketches, out));
     }
 }
 pub unsafe fn sift_rs_f2_kll_columns(
-    index: *mut HostRel,
+    index: &HostRel,
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f2_kll_columns(
         let mut resolved = CSiftF2KllCols::default();
         for c in cols.iter().take(n as usize).filter(|c| c.kll) {
             let (mut typid, mut leaf) = (0u32, 0);
-            sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf)?;
+            sift_r3_kll_resolve_index_col(index.as_ptr(), r, c, &mut typid, &mut leaf)?;
             if !r.is_null() && !out.is_null() {
                 resolved.insert(leaf, c.k, typid);
             }
@@ -280,7 +280,7 @@ pub unsafe fn sift_rs_f2_kll_add_section(
     }
 }
 unsafe fn load_section(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
 ) -> Result<Option<CSiftF2KllSec>, SiftError> {
     unsafe {
@@ -290,23 +290,25 @@ unsafe fn load_section(
         let (data, len, part_gen) = sift_r3_kll_part_read_section(rel, part.cast())?;
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
+            let st = sift_r3_kll_damage_data(rel.as_ptr(), part_gen, &mut eb);
             return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         Ok(Some(CSiftF2KllSec { data, len: len as u32 }))
     }
 }
 pub unsafe fn sift_f2_kll_load(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     out: *mut CSiftF2KllSec,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |found| sift_rs_f2_kll_load(rel, part.cast(), out, found))
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |found| {
+            sift_rs_f2_kll_load(rel, part.cast(), out, found)
+        })
     }
 }
 pub unsafe fn sift_rs_f2_kll_load(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     out: *mut CSiftF2KllSec,
     found_out: *mut bool,
@@ -329,7 +331,7 @@ pub unsafe fn sift_f2_kll_merge_col(sec: *const CSiftF2KllSec, col: u16, dst: *m
 }
 pub unsafe fn sift_rs_f2_kll_merge_part(
     b: *mut CSiftF2KllBuild,
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     desc: *const CPartDesc,
     ok_out: &mut bool,

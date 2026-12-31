@@ -54,7 +54,7 @@ unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: 
     }
 }
 use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
-fn issue_pages(rel: *mut HostRel, part: *const sift_abi::handles::SiftPart, pages: &[u64]) -> Result<u64, SiftError> {
+fn issue_pages(rel: &HostRel, part: *const sift_abi::handles::SiftPart, pages: &[u64]) -> Result<u64, SiftError> {
     unsafe {
         if pages.is_empty() {
             return Ok(0);
@@ -64,7 +64,7 @@ fn issue_pages(rel: *mut HostRel, part: *const sift_abi::handles::SiftPart, page
         for (i, &pg) in pages[..n].iter().enumerate() {
             blks[i] = sift_part_page_block(part.cast(), pg);
         }
-        (sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32))?;
+        (sift_f2d_prefetch_blocks_try(rel.as_ptr(), blks.as_ptr(), n as u32))?;
         Ok(n as u64)
     }
 }
@@ -91,7 +91,7 @@ fn load_pf_part_info(part: *const CSiftPart) -> PrefetchPartInfo {
     }
 }
 fn prefetch_wide_if_applicable(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     info: &PrefetchPartInfo,
     spans: *const [u32; 2],
@@ -105,7 +105,7 @@ fn prefetch_wide_if_applicable(
     }
     let n = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
         sift_r3_wide_prefetch_pages(
-            rel,
+            rel.as_ptr(),
             part.cast(),
             spans,
             nspans,
@@ -120,7 +120,7 @@ fn prefetch_wide_if_applicable(
     Ok(Some(issue_pages(rel, part, &pages[..(n as usize).min(SIFT_PF_BATCH_PAGES)])?))
 }
 unsafe fn prefetch_spans_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -149,7 +149,7 @@ unsafe fn prefetch_spans_impl(
     }
 }
 unsafe fn prefetch_cols_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -220,7 +220,7 @@ unsafe fn prefetch_cols_impl(
         pcopy.read_page = ptr::null_mut();
         pcopy.read_page_mask = 0;
         host_result!(sift_r3_part_read_ranges(
-            rel,
+            rel.as_ptr(),
             (&raw const pcopy),
             hdr_ranges.as_ptr(),
             ng as c_int,
@@ -291,7 +291,7 @@ unsafe fn prefetch_cols_impl(
     }
 }
 pub unsafe fn sift_rs_f2_prefetch_spans(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
     }
 }
 pub unsafe fn sift_rs_f2_prefetch_cols(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -319,20 +319,20 @@ pub unsafe fn sift_rs_f2_prefetch_cols(
     Ok(())
 }
 pub unsafe fn sift_f2_prefetch_spans(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u64, |out| {
             sift_rs_f2_prefetch_spans(rel, part.cast(), dir, spans, nspans, out)
         })
     }
 }
 pub unsafe fn sift_f2_prefetch_cols(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const SiftPart,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -341,7 +341,7 @@ pub unsafe fn sift_f2_prefetch_cols(
     want_tids: bool,
 ) -> u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u64, |out| {
             sift_rs_f2_prefetch_cols(rel, part.cast(), dir, spans, nspans, want, want_tids, out)
         })
     }

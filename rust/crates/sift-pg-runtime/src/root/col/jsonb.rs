@@ -316,7 +316,7 @@ pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_i
     let no_present = SIFT_TEST_COL_NO_PRESENT.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let no_present = false;
-    unsafe { sift_flip7_jsonb_present_mask(index, which, no_present) }
+    unsafe { sift_flip7_jsonb_present_mask(&*index, which, no_present) }
 }
 pub unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int {
     unsafe { (&*(&*a).attr.add(attno as usize)).n }
@@ -549,7 +549,7 @@ pub unsafe fn sift_rs_col_shred_index_paths(
         if *paths == 0 {
             return ptr::null();
         }
-        *desc_out = sift_flip7_jsonb_index_desc(index, natts_out);
+        *desc_out = sift_flip7_jsonb_index_desc(&*index, natts_out);
         paths
     }
 }

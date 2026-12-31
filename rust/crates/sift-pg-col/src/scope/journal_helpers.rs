@@ -1,7 +1,5 @@
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::am::relation_access::{
-    NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_rel_oid, sift_r3_proj_quote_ident,
-};
+use crate::am::relation_access::{NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_r3_proj_quote_ident};
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_get_attname, sift_host_pg_mcxt_delete};
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
@@ -13,8 +11,9 @@ use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use std::format;
-pub(super) unsafe fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut c_char, *mut c_char), SiftError> {
+pub(super) fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut c_char, *mut c_char), SiftError> {
     unsafe {
         let m = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a1, o, eb))?;
         let k = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a2, o, eb))?;
@@ -23,13 +22,13 @@ pub(super) unsafe fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut 
 }
 pub(super) use crate::common::cstr_lossy;
 pub(super) unsafe fn jstmt_str(
-    rel: *mut HostRel,
+    rel: &HostRel,
     m: *const c_char,
     k: *const c_char,
     conc: bool,
 ) -> Result<std::string::String, SiftError> {
     unsafe {
-        let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(sift_cpg_rel_oid(rel))?;
+        let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(rel.oid())?;
         let qm = sift_r3_proj_quote_ident(m)?;
         let qk = sift_r3_proj_quote_ident(k)?;
         let cstr = if conc { "CONCURRENTLY " } else { "" };
@@ -41,9 +40,9 @@ pub(super) unsafe fn jstmt_str(
         ))
     }
 }
-pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: *mut HostRel, index: *mut HostRel) -> Result<i16, SiftError> {
+pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
-        if !crate::am::tramps::sift_col_track_ctid(index) {
+        if !crate::am::tramps::sift_col_track_ctid(index.as_ptr()) {
             return Ok(0);
         }
         let cx = crate::am::relation_access::create_cur_mcxt(c"sift scope journal tag")?;
@@ -55,13 +54,13 @@ pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: *mut HostRel, index: *m
         att
     }
 }
-unsafe fn journal_tagatt(owner: u32, heap: *mut HostRel, index: *mut HostRel) -> Result<i16, SiftError> {
+unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         let (mut specs, mut fact, mut count) = (ptr::null_mut(), 0, 0);
-        host_result!(super::ffi::sift_sc_owner_specs(owner, index, &mut fact, &mut count, &mut specs,))?;
+        host_result!(super::ffi::sift_sc_owner_specs(owner, index.as_ptr(), &mut fact, &mut count, &mut specs,))?;
         let (mut att, n) = (0i16, count as usize);
-        let hoid = sift_cpg_rel_oid(heap);
-        let iinfo = cm_rel_info(index);
+        let hoid = heap.oid();
+        let iinfo = cm_rel_info(index.as_ptr());
         let ik0 = *(iinfo.keys);
         for &s_ptr in sift_pg_base::guard::opt_slice(specs, n) {
             let sv0 = read_spec(s_ptr.cast(), 0);
@@ -96,7 +95,8 @@ unsafe fn journal_tagatt(owner: u32, heap: *mut HostRel, index: *mut HostRel) ->
                     continue;
                 }
                 let mut ic_res: i64 = want1 as i64;
-                if host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res)).is_ok() && ic_res != 0 {
+                if host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res)).is_ok() && ic_res != 0
+                {
                     att = want1;
                     break;
                 }

@@ -280,7 +280,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.b0 = ok;
                     io.cp1 = why;
                 } else if io.i0 == 8 {
-                    sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())?;
+                    sift_rs_f2_kll_columns(&*rel.cast::<sift_abi::HostRel>(), ptr::null(), io.cp0, ptr::null_mut())?;
                 } else if io.i0 == 7 {
                     let st = store_open_impl(rel.cast())?;
                     let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();

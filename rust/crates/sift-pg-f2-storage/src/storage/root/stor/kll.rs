@@ -543,7 +543,7 @@ unsafe fn kll_parts_sketch(
                     }
                     let mut sec = <CSiftF2KllSec as sift_pg_base::zero::FromZeros>::new_zeroed();
                     if !patched
-                        && unsafe { sift_f2_kll_load(idx, part_p.cast(), &mut sec) }
+                        && unsafe { sift_f2_kll_load(&*idx, part_p.cast(), &mut sec) }
                         && unsafe { sift_f2_kll_merge_col(&sec, leaf as u16, out) }
                     {
                         merged_ok = true;

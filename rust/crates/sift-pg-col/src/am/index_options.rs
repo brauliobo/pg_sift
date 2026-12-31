@@ -285,16 +285,16 @@ pub unsafe fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair
     }
     Ok((c_p0.cast(), c_i1 as c_int))
 }
-pub unsafe fn sift_r3_opt_rel_stored_relopts_try(index: *mut HostRel) -> Result<(usize, bool), SiftError> {
+pub unsafe fn sift_r3_opt_rel_stored_relopts_try(index: &HostRel) -> Result<(usize, bool), SiftError> {
     let (mut isnull, mut datum) = (false, 0u64);
     unsafe {
-        host_result!(access::sift_cm_relation_options(index.cast(), &mut isnull, &mut datum))?;
+        host_result!(access::sift_cm_relation_options(index.as_ptr().cast(), &mut isnull, &mut datum))?;
     }
     Ok((datum as usize, isnull))
 }
-pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
+pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        if access::sift_cm_reindexing(index.cast()) {
+        if access::sift_cm_reindexing(index.as_ptr().cast()) {
             return Ok(false);
         }
         let orig = host_out(0u32, |o, eb| sift_rs_col_swap_origin(heap, index, false, o, eb))?;

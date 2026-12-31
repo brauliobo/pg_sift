@@ -409,7 +409,7 @@ fn point_case_failures(kind: i32, pattern: i32, n: usize, nulls: bool, rs: &mut 
         Ok(failures)
     }
 }
-pub unsafe fn sift_rs_test_granule_point(n_in: c_int, seed: c_int) -> Result<c_int, SiftError> {
+pub fn sift_rs_test_granule_point(n_in: c_int, seed: c_int) -> Result<c_int, SiftError> {
     if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
         return Err(SiftError::invalid(format!("rows must be 1 to {SIFT_GRANULE_ROWS}")));
     }

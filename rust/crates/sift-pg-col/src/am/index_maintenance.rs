@@ -202,16 +202,16 @@ pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<(*mut C
         })
     }
 }
-pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: *mut sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
+pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
     unsafe {
-        let trigger_info = access::sift_cm_trigger_info(fcinfo.cast());
+        let trigger_info = access::sift_cm_trigger_info(fcinfo.as_ptr().cast());
         *out_ok = trigger_info.event_trigger;
         trigger_info.statement
     }
 }
-pub unsafe fn cm_peek_format(idx: *mut HostRel) -> Result<(u64, u16, u64), SiftError> {
+pub unsafe fn cm_peek_format(idx: &HostRel) -> Result<(u64, u16, u64), SiftError> {
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
-    unsafe { host_result!(access::sift_cm_peek_format(idx.cast(), &mut c_u0, &mut c_u1, &mut c_u2))? };
+    unsafe { host_result!(access::sift_cm_peek_format(idx.as_ptr().cast(), &mut c_u0, &mut c_u1, &mut c_u2))? };
     Ok((c_u0, c_u1 as u16, c_u2))
 }
 sift_pg_base::pg_status! {
@@ -239,6 +239,6 @@ pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), S
 }
 
 #[inline]
-pub unsafe fn sift_r3_lock_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {
+pub fn sift_r3_lock_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::get_rel_name(oid)) }
 }

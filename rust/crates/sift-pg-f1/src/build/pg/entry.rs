@@ -84,7 +84,12 @@ impl F1IndexBuild {
             sift_rs_conn_auto(heap, index)?;
             sift_rs_conn_route_check_parents(heap, index, 1)?;
             sift_rs_conn_lifecycle(0, heap, index)?;
-            sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
+            sift_rs_scope_resolve(
+                &*heap,
+                &*index,
+                false,
+                if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN },
+            )?;
             sift_rs_scope_precheck(heap, index)?;
         }
         #[cfg(feature = "testing")]
@@ -107,7 +112,7 @@ impl F1IndexBuild {
         let rsp = unsafe { pg::scan_scope_specs(index) }?;
         let scoped = !is_conc && !rsp.is_null();
         if scoped {
-            unsafe { sift_rs_scope_start(index, true) }?;
+            unsafe { sift_rs_scope_start(&*index, true) }?;
             unsafe { pg::push_latest() }?;
         }
         if unsafe { pg_rel_nblocks(heap)? } == 0 {
@@ -136,7 +141,7 @@ impl F1IndexBuild {
         let rsp = unsafe { pg::scan_scope_specs(index) }?;
         let has_scopes = !rsp.is_null();
         if self.concurrent && has_scopes {
-            unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY) }?;
+            unsafe { sift_rs_scope_resolve(&*heap, &*index, true, SIFT_JOURNAL_EMPTY) }?;
         }
         if unsafe { sift_col_track_on(index) } {
             check_host_st(unsafe { sift_rs_col_log_create(index, &mut eb2) }, &eb2)?;
@@ -146,7 +151,7 @@ impl F1IndexBuild {
             unsafe { pg::col_track_reconcile(index.cast()) }?;
         }
         unsafe { sift_rs_conn_lifecycle(1, heap, index) }?;
-        unsafe { sift_rs_scope_start(index, self.concurrent) }?;
+        unsafe { sift_rs_scope_start(&*index, self.concurrent) }?;
         if has_scopes {
             unsafe { sift_rs_scope_floor_after_build(index) }?;
         }

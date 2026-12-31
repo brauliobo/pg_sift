@@ -69,7 +69,7 @@ fn journal_cand_rank(ioid: u32, open_idx: *mut sift_abi::HostRel, scope_key: i16
     let c_att = unsafe { super::host_b2::journal_cand_rank(u64::from(ioid), open_idx) }?;
     Ok(sift_scope_plan::scan_routing::journal_rank_score(c_att as i16, scope_key))
 }
-fn journal_index_inner(rel: *mut HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
+fn journal_index_inner(rel: &HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
     let (oids_ptr, lc_count) = unsafe { super::host_b2::journal_rel_index_list(rel) }?;
     let n = lc_count as usize;
     let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
@@ -105,7 +105,7 @@ fn journal_index_inner(rel: *mut HostRel, member: i16, scope_key: i16, pair_btre
         }
         let close_idx = |r: *mut c_void| -> Result<(), SiftError> {
             {
-                unsafe { super::host_b2::journal_close(r.cast()) };
+                unsafe { super::host_b2::journal_close(&*r.cast::<sift_abi::HostRel>()) };
                 Ok(())
             }
         };
@@ -134,7 +134,7 @@ fn journal_index_inner(rel: *mut HostRel, member: i16, scope_key: i16, pair_btre
     Ok(best)
 }
 pub unsafe fn sift_rs_scope_journal_index(
-    rel: *mut HostRel,
+    rel: &HostRel,
     member: i16,
     scope_key: i16,
     pair_btree: u32,
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_scope_journal_index(
     Ok(())
 }
 pub unsafe fn sift_rs_scope_hop_journal(
-    rel: *mut HostRel,
+    rel: &HostRel,
     hop: c_int,
     a: i16,
     b: i16,
@@ -156,14 +156,14 @@ pub unsafe fn sift_rs_scope_hop_journal(
 }
 pub unsafe fn sift_rs_scope_journal_make(
     spec: *const sift_abi::handles::SiftAggSpec,
-    rel: *mut HostRel,
+    rel: &HostRel,
     hop: c_int,
     member: i16,
     key: i16,
     btree: u32,
     make: c_int,
 ) -> Result<u32, SiftError> {
-    unsafe { super::host_b2::journal_make_lock_check(spec.cast(), rel.cast(), i64::from(member), i64::from(key)) }?;
+    unsafe { super::host_b2::journal_make_lock_check(spec.cast(), rel, i64::from(member), i64::from(key)) }?;
     let (a, b) = if hop == 2 { (key, member) } else { (member, key) };
     let existing = {
         let mut m = 0i16;
@@ -177,14 +177,14 @@ pub unsafe fn sift_rs_scope_journal_make(
     unsafe {
         super::host_b2::journal_make_build_and_finish(
             spec.cast(),
-            rel.cast(),
+            rel,
             i64::from(member),
             i64::from(key),
             make == SIFT_JOURNAL_EMPTY,
         )
     }
 }
-pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
+pub fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     let mut sc_journals: *mut u32 = Default::default();
     let sc_count: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::ffi::sift_sc_managed_journals(&mut sc_journals, output, eb)
@@ -243,6 +243,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { super::host_b2::journal_alter_check(index.cast()) }
+pub unsafe fn sift_rs_scope_journal_alter(index: &HostRel) -> Result<(), SiftError> {
+    unsafe { super::host_b2::journal_alter_check(index) }
 }

@@ -12,11 +12,11 @@ use crate::{host::f1::sift_rs_col_filter_group, host::f1::sift_rs_col_filter_poi
 use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
-    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_arg_oid,
-    pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_index_close,
-    pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_rel_indrelid,
-    pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close,
-    pg_prim::sift_cpg_table_open, pg_prim::sift_cpg_tid_datum,
+    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index,
+    pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create,
+    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row,
+    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
+    pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -31,6 +31,7 @@ pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, Stre
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::CallArgs;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
@@ -133,9 +134,9 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
     WBUF_SCHEMA_CACHE.store(c_res as usize, Ordering::Relaxed);
     Ok(c_res)
 }
-pub(super) fn cstr_arg(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> Result<*mut c_char, SiftError> {
+pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<*mut c_char, SiftError> {
     let mut p = ptr::null_mut();
-    unsafe { host_result!(sift_cpg_arg_cstr(fcinfo, i, &mut p)) }?;
+    unsafe { host_result!(sift_cpg_arg_cstr(fcinfo.as_ptr(), i, &mut p)) }?;
     Ok(p)
 }
 pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
@@ -324,20 +325,17 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
         Ok(())
     }
 }
-pub(super) fn run_col_read_or_counters(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    is_counters: bool,
-) -> Result<usize, SiftError> {
+pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_counters: bool) -> Result<usize, SiftError> {
     unsafe {
-        let oid = sift_cpg_arg_oid(fcinfo, 0);
+        let oid = fcinfo.args().value::<u32>(0);
         let (leaf, preds, flags) = if is_counters {
-            (0, cstr_arg(fcinfo, 1)?, sift_cpg_arg_i32(fcinfo, 2))
+            (0, cstr_arg(fcinfo, 1)?, fcinfo.args().value::<i32>(2))
         } else {
-            (sift_cpg_arg_i32(fcinfo, 1), cstr_arg(fcinfo, 2)?, sift_cpg_arg_i32(fcinfo, 3))
+            (fcinfo.args().value::<i32>(1), cstr_arg(fcinfo, 2)?, fcinfo.args().value::<i32>(3))
         };
         let mut rsi = ptr::null_mut();
         if !is_counters {
-            host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
+            host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
         }
         let (ts, _, _, _, _, _) = open_test_scan(oid, preds, flags, false)?;
         let mut unit = SiftColUnitC::default();
@@ -468,7 +466,7 @@ pub(super) fn run_col_read_or_counters(
                     simd,
                     cnt.tests_made as usize,
                 ];
-                return res_row(fcinfo, &vals, &[false; 10]);
+                return res_row(fcinfo.as_ptr(), &vals, &[false; 10]);
             }
             Ok(0)
         })();
@@ -482,12 +480,12 @@ unsafe extern "C" {
     pub(super) fn sift_cm_wbuf_callbacks() -> *mut c_void;
 }
 pub(super) fn open_arg_relation(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     lock: c_int,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     unsafe {
         let oid = host_out(Default::default(), |oid, eb| {
-            crate::pg_prim::sift_cpg_rel_must_exist(crate::pg_prim::sift_cpg_arg_oid(fcinfo, 0), oid, eb)
+            crate::pg_prim::sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), oid, eb)
         })?;
         host_out(Default::default(), |rel, eb| crate::pg_prim::sift_cpg_rel_open(oid, lock, rel, eb))
     }

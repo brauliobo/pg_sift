@@ -27,7 +27,7 @@ pub struct ScopeStaleState {
     entries: Vec<StaleScopeEntry>,
 }
 pub unsafe fn sift_rs_scope_stale_begin(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     out_st: *mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -41,12 +41,12 @@ pub unsafe fn sift_rs_scope_stale_begin(
     let snap = oc_snapshot;
     let mut entries = Vec::with_capacity(n);
     for i in 0..n {
-        let mut j = ScopeJournals::empty(index, i as i32);
+        let mut j = ScopeJournals::empty(index.as_ptr(), i as i32);
         let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
         let mut vouches = false;
         let mut members = 1.0f64;
         if journals_open(index, i as i32, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            let why = take_journals_loop(&j, snap, now.as_mut_ptr())?;
+            let why = take_journals_loop(&j, unsafe { &*snap }, now.as_mut_ptr())?;
             vouches = why == SIFT_CONN_OK;
             let rc0_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                 super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_scope_stale_begin(
         sift_pg_base::pg::mcxt::pg_own_box(
             mcxt,
             ScopeStaleState {
-                index,
+                index: index.as_ptr(),
                 heap: heap.cast(),
                 snap,
                 priced: 0,
@@ -89,7 +89,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
             vouch_mask |= 1u64 << i;
         }
     }
-    let dc = unsafe { super::host_b2::dir_summary(st.index, st.entries.len() as i64, vouch_mask) }?;
+    let dc = unsafe { super::host_b2::dir_summary(&*st.index, st.entries.len() as i64, vouch_mask) }?;
     let paid = dc.paid;
     let rows = dc.rows;
     let entries = dc.entries;
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
     unsafe {
         let st = &mut *st_p.cast::<ScopeStaleState>();
         if st.floored == 0 {
-            let dc = super::host_b2::dir_summary(st.index, st.entries.len() as i64, 0)?;
+            let dc = super::host_b2::dir_summary(&*st.index, st.entries.len() as i64, 0)?;
             let stored = dc.stored;
             let mut pct_c_percent: i64 = Default::default();
             super::host_b2::scope_refresh_pct(&mut pct_c_percent);
@@ -125,7 +125,11 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
                         continue;
                     }
                     let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    super::host_b2::scope_floor_get(st.index.cast(), stamp.as_mut_ptr().cast(), i as i64)?;
+                    super::host_b2::scope_floor_get(
+                        &*st.index.cast::<sift_abi::HostRel>(),
+                        stamp.as_mut_ptr().cast(),
+                        i as i64,
+                    )?;
                     let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     for k in 0..SIFT_SCOPE_JOURNALS {
@@ -146,7 +150,7 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
                     let why = journals_changed(
                         &e.j,
                         stamp.as_ptr(),
-                        st.snap,
+                        &*st.snap,
                         (limit.max(1.0)) as u32,
                         (ptr::null(), 0),
                         ptr::null_mut(),
@@ -187,7 +191,7 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut ScopeStaleState) -> Result<(), 
     };
     unsafe {
         sift_pg_base::pg::externs::sift_rs_owned_drop(drop_slot);
-        super::host_b2::stale_close(heap, snap);
+        super::host_b2::stale_close(&*heap, &*snap);
     }
     for e in &mut entries {
         e.j.close()?;

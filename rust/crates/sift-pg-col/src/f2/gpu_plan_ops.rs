@@ -84,24 +84,29 @@ pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut HostMemCtx) {
     unsafe { crate::host::f2_store::pg_mcxt_reset(cx) };
 }
 pub use crate::host::f2_store::sift_f2d_mcxt_switch as sift_r3_gpu_switch_cx;
-pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: &mut bool) {
-    unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel) };
+pub unsafe fn sift_r3_gpu_stage_has_pending(rel: &HostRel, out: &mut bool) {
+    unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel.as_ptr()) };
 }
 pub unsafe fn sift_r3_gpu_dv_mask(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pin: *mut c_void,
     gl: u32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     mask_out: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut dg = ptr::null();
-        crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)?;
+        crate::host::f2_part::sift_r3_pin_dv_granule(rel.as_ptr(), pin, gl, &mut dg)?;
         if dg.is_null() {
             return Ok(false);
         }
         let mut n = 0u16;
-        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n))?;
+        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(
+            dg,
+            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            mask_out,
+            &mut n
+        ))?;
         Ok(true)
     }
 }

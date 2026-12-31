@@ -1,8 +1,8 @@
 use super::ffi;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
-    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close,
-    sift_cpg_table_open, sift_r3_lock_rel_name_try,
+    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_table_close, sift_cpg_table_open,
+    sift_r3_lock_rel_name_try,
 };
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
@@ -13,23 +13,24 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use std::format;
 pub(super) unsafe fn check_readable_notice(
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
-    arg_rel: *mut sift_abi::HostRel,
+    arg_rel: &sift_abi::HostRel,
     arg_hop: i64,
     arg_a: i64,
     arg_b: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        check_select(arg_spec.cast(), arg_rel.cast(), arg_a as i16)?;
-        check_select(arg_spec.cast(), arg_rel.cast(), arg_b as i16)?;
+        check_select(arg_spec.cast(), arg_rel, arg_a as i16)?;
+        check_select(arg_spec.cast(), arg_rel, arg_b as i16)?;
         let mut column = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(arg_rel.cast(), 0, &mut column))?;
+        host_result!(ffi::sift_sc_column(arg_rel.as_ptr().cast(), 0, &mut column))?;
         let sv = read_spec(arg_spec.cast(), arg_hop);
         if column.rls {
             let kn = cstr_lossy(sv.key_name);
-            let rname = cstr_lossy(sift_cpg_rel_name(arg_rel.cast()));
+            let rname = arg_rel.name();
             return raise_err(
                 17,
                 &format!("scope \"{kn}\": row-level security applies to \"{rname}\" for this role"),
@@ -43,7 +44,7 @@ pub(super) unsafe fn check_readable_notice(
         }
         if column.row_security {
             let kn = cstr_lossy(sv.key_name);
-            let rname = cstr_lossy(sift_cpg_rel_name(arg_rel.cast()));
+            let rname = arg_rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has row-level security enabled"
             ));
@@ -60,7 +61,7 @@ pub(super) struct PairBtreeCands {
     pub(super) named: bool,
 }
 pub(super) unsafe fn pair_btree_cands(
-    arg_rel: *mut sift_abi::HostRel,
+    arg_rel: &sift_abi::HostRel,
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
     arg_member: i64,
@@ -68,7 +69,7 @@ pub(super) unsafe fn pair_btree_cands(
 ) -> Result<PairBtreeCands, SiftError> {
     unsafe {
         let sv = read_spec(arg_spec.cast(), arg_hop);
-        let (oids, n) = crate::common::rel_index_oids(arg_rel.cast())?;
+        let (oids, n) = crate::common::rel_index_oids(arg_rel.as_ptr().cast())?;
         let arr = if n > 0 {
             match crate::common::palloc_array::<PairBtreeCand>(n, false) {
                 Ok(p) => p,
@@ -149,13 +150,13 @@ pub(super) unsafe fn pair_btree_err(
     }
 }
 pub(super) unsafe fn find_recorded_btree(
-    arg_rel: *mut sift_abi::HostRel,
+    arg_rel: &sift_abi::HostRel,
     arg_owner: u64,
     arg_member: i64,
     arg_key: i64,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let roid = sift_cpg_rel_oid(arg_rel.cast());
+        let roid = arg_rel.oid();
         let edges = ks_dep_scan(arg_owner as u32, false, b'n', true, true)?;
         for edge in edges {
             let mut qk = crate::ks::KsRelation::default();
@@ -178,11 +179,11 @@ pub(super) unsafe fn find_recorded_btree(
     }
 }
 pub(super) unsafe fn table_pairs_btree(
-    arg_fact: *mut sift_abi::HostRel,
+    arg_fact: &sift_abi::HostRel,
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
 ) -> Result<(*mut sift_abi::HostRel, i16, i16, u32), SiftError> {
     unsafe {
-        let foid = sift_cpg_rel_oid(arg_fact.cast());
+        let foid = arg_fact.oid();
         let sv = read_spec(arg_spec.cast(), 0);
         let roid = crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true)?;
         let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
@@ -243,19 +244,14 @@ pub(super) unsafe fn table_pairs_btree(
     }
 }
 pub(super) unsafe fn no_recorded_err(
-    arg_index: *mut sift_abi::HostRel,
+    arg_index: &sift_abi::HostRel,
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
 ) -> Result<(), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec.cast(), arg_hop);
-        let index_ref = host_out(ptr::null(), |out, eb| ffi::sift_sc_index_ref(arg_index.cast(), out, eb))?;
-        let (kn, iname, ra, rb) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sift_cpg_rel_name(arg_index.cast())),
-            cstr_lossy(sv.a),
-            cstr_lossy(sv.b),
-        );
+        let index_ref = host_out(ptr::null(), |out, eb| ffi::sift_sc_index_ref(arg_index.as_ptr().cast(), out, eb))?;
+        let (kn, iname, ra, rb) = (cstr_lossy(sv.key_name), arg_index.name(), cstr_lossy(sv.a), cstr_lossy(sv.b));
         let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
         raise_err(
             6,
@@ -353,20 +349,20 @@ pub(super) unsafe fn check_join_types(
 ) -> Result<(), SiftError> {
     for (label, left, latt, right, ratt) in [("via", 1, 0, 2, 0), ("member", 0, 0, 2, 1), ("scope key", 0, 1, 1, 1)] {
         unsafe {
-            check_same_type(spec, label, rels[left], atts[left][latt], rels[right], atts[right][ratt])?;
+            check_same_type(spec, label, &*rels[left], atts[left][latt], &*rels[right], atts[right][ratt])?;
         }
     }
     Ok(())
 }
 pub(super) unsafe fn check_predicate(
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
-    arg_direct: *mut sift_abi::HostRel,
+    arg_direct: &sift_abi::HostRel,
     arg_btree: u32,
 ) -> Result<(), SiftError> {
     let mut attrs = [0i16; 32];
     let n = host_out(0, |out, eb| unsafe { ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), out, eb) })?;
     for &att in &attrs[..n as usize] {
-        unsafe { check_select(arg_spec.cast(), arg_direct.cast(), att)? };
+        unsafe { check_select(arg_spec.cast(), arg_direct, att)? };
     }
     Ok(())
 }

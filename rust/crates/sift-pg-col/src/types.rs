@@ -45,7 +45,7 @@ pub unsafe fn sift_flip7_types_desc_att_name(desc: *const sift_abi::PgTupleDesc,
     let aq = unsafe { attribute_info(desc as *mut _, attno as i16) };
     aq.name
 }
-pub unsafe fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError> {
+pub fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError> {
     host_out(ptr::null_mut(), |o, eb| unsafe { values::sift_cm_types_format_type(typid as u64, o, eb) })
         .map(|p| p.cast())
 }
@@ -164,7 +164,7 @@ pub unsafe fn sift_flip7_types_numeric_image(
         Ok(img.cast())
     }
 }
-pub unsafe fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
+pub fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
     host_out(0u64, |o, eb| unsafe { values::sift_cm_types_w128_numeric(c"NaN".as_ptr() as *mut _, o, eb) })
         .map(|d| d as usize)
 }

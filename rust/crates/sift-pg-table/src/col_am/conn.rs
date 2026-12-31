@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let info = sift_r3_conn_jrnl_covers_info_try(heap, index)?;
+        let info = sift_r3_conn_jrnl_covers_info_try(&*heap, &*index)?;
         let fmt = FormatMajor::from_u16_or_f1(info.format_major);
         let covers = jrnl_covers_rows(JrnlCoverInfo {
             is_sift_col: info.index_ready,
@@ -108,9 +108,9 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
     out: *mut CSiftConnStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let is_f1_index = sift_r3_conn_rel_is_f1_index_try(rel)?;
+        let is_f1_index = sift_r3_conn_rel_is_f1_index_try(&*rel)?;
         let s = *stamp;
-        let xmin = sift_r3_conn_snap_xmin(snap);
+        let xmin = sift_r3_conn_snap_xmin(snap.as_ref());
         let res = scope_journal_read_stamp(
             is_f1_index,
             if is_f1_index { FormatMajor::F1 } else { FormatMajor::F2 },
@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
     out_rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap));
+        let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap.as_ref()));
         let rows = sift_pg_base::guard::host_out(0u64, |output, eb| {
             sift_r3_conn_jrnl_inserted_rows_try(heap, index, core::ptr::from_ref(&from).cast(), output, eb)
         })?;
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_jrnl_changed(
     SiftRsJrnlChangedArgs { heap, index, stamp, snap, cap, heap_rows, out_keys, out_why }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let why = sift_r3_conn_jrnl_changed_try(heap, index, stamp.cast(), snap, cap, heap_rows, out_keys)?;
+        let why = sift_r3_conn_jrnl_changed_try(&*heap, &*index, stamp.cast(), &*snap, cap, heap_rows, out_keys)?;
         *out_why = why;
         Ok(())
     }
@@ -169,13 +169,13 @@ pub unsafe fn sift_rs_jrnl_unchanged(
             *out_ok = true;
             return Ok(());
         }
-        *out_ok = sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap)?;
+        *out_ok = sift_r3_conn_jrnl_unchanged_try(&*heap, &*index, stamp.cast(), snap.as_ref())?;
         Ok(())
     }
 }
 fn serving_index_impl(parent: *mut c_void, key: i16, want_major: u16) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let (raw, n) = sift_r3_conn_collect_serving_cands_try(parent.cast(), key)?;
+        let (raw, n) = sift_r3_conn_collect_serving_cands_try(&*parent.cast::<sift_abi::HostRel>(), key)?;
         let mut cands: Vec<ParentIndexCandidate> = Vec::new();
         if !raw.is_null() && n > 0 {
             let slice = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize);
@@ -241,7 +241,7 @@ fn serving_parent_impl(
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let err_kind = sift_r3_conn_resolve_parent_rel_try(heap, index, &*spec, parent_out.cast(), key_out)?;
+        let err_kind = sift_r3_conn_resolve_parent_rel_try(&*heap, &*index, &*spec, parent_out.cast(), key_out)?;
         let s = &*spec;
         let (fk, ptable, pkey) = (cstr_str(s.fk), cstr_str(s.parent_table), cstr_str(s.parent_key));
         match err_kind {
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_conn_parents(
             *out_n = 0;
             return Ok(());
         }
-        let major = sift_r3_conn_format_major_try(index)?;
+        let major = sift_r3_conn_format_major_try(&*index)?;
         let sp = &*specs;
         let count = (sp.n.max(0) as usize).min(8);
         let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_conn_parents(
             let mut parent = ptr::null_mut();
             let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
             let table_oid = sift_cpg_rel_oid(parent.cast());
-            sift_r3_conn_table_close_nolock_try(parent.cast());
+            sift_r3_conn_table_close_nolock_try(&*parent.cast::<sift_abi::HostRel>());
             if !refs.iter().any(|r| r.index == pidx) {
                 refs.push(CSiftConnParent { table: table_oid, index: pidx, spec: *spec_ptr });
             }
@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_conn_route_serving(
     out_oid: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let major = sift_r3_conn_format_major_try(index)?;
+        let major = sift_r3_conn_format_major_try(&*index)?;
         let mut key = 0i16;
         let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, major)?;
         *out_oid = pidx;
@@ -412,7 +412,7 @@ fn any_parent_check(
         for spec_ptr in &sp.c[..count] {
             let mut parent = ptr::null_mut();
             let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
-            sift_r3_conn_table_close_nolock_try(parent.cast());
+            sift_r3_conn_table_close_nolock_try(&*parent.cast::<sift_abi::HostRel>());
             if check_f1 && sift_r3_conn_major_of_try(pidx)? == SIFT_FORMAT1_MAJOR {
                 return Ok(true);
             }
@@ -428,7 +428,7 @@ pub unsafe fn sift_rs_conn_route_format1(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let mut f1 = sift_r3_conn_route_format1_precheck_try(heap, index)?;
+            let mut f1 = sift_r3_conn_route_format1_precheck_try(&*heap, &*index)?;
             if !f1 {
                 f1 = any_parent_check(heap, index, 0, true)?;
             }
@@ -448,7 +448,7 @@ pub unsafe fn sift_rs_conn_route_check_parents(
 pub unsafe fn sift_rs_conn_route_alter(heap: *mut HostRel, index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let major = sift_r3_conn_format_major_try(index)?;
+            let major = sift_r3_conn_format_major_try(&*index)?;
             let _ = any_parent_check(heap, index, major, false)?;
             host_result!(sift_r3_conn_journal_alter_try(heap, index))
         })

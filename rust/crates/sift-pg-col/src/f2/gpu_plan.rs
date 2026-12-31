@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let mut kp_nkey = 0;
         sift_r3_gpu_key_prune_begin(q, plan_cx, &mut kp, &mut kp_possible, &mut kp_has_in, &mut kp_nkey)?;
         let mut has_staged = false;
-        sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged);
+        sift_r3_gpu_stage_has_pending(&*qv.rel, &mut has_staged);
         if has_staged {
             copy_why_str(&mut p.why, "this transaction has rows or deletes of its own staged");
         } else {
@@ -600,7 +600,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 let pend_ptr =
                     if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
                 let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-                let has_dg = sift_r3_gpu_dv_mask(qv.rel, pv.parts[pi].pin, gl, qv.snap, mask_buf.as_mut_ptr())?;
+                let has_dg =
+                    sift_r3_gpu_dv_mask(&*qv.rel, pv.parts[pi].pin, gl, qv.snap.as_ref(), mask_buf.as_mut_ptr())?;
                 let mut ndead = 0u32;
                 let mut dead_ptr: *const u32 = ptr::null();
                 if has_dg || !pend_ptr.is_null() {

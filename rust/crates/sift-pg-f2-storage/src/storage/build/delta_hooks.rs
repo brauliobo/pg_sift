@@ -302,7 +302,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)?;
             for i in 0..n_us {
                 let mut ok = false;
-                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i].cast(), at[i].cast(), &mut ok) {
+                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, &*rel, src[i].cast(), at[i].cast(), &mut ok)
+                {
                     crate::host::sift_f2_kll_free(kll);
                     return Err(e);
                 }

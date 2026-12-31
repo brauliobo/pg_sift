@@ -72,7 +72,7 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     }
 }
 pub unsafe fn sift_r3_gp_visit_read_ranges_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     ranges: *const CByteRange,
     n: c_int,
@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             || !part_remote(part.cast()).is_null()
             || n == 1
         {
-            return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
+            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges, n, dst_base, mode, eb);
         }
         let mut sorted = sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize).to_vec();
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
@@ -107,10 +107,10 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         let mut slices = vec![CCopySlice { dst_off: 0, page_off: 0, len: 0 }; cap_n];
         let nreqs = sift_part_slice_ranges(part.cast(), sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
         if nreqs <= 1 {
-            return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
+            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges, n, dst_base, mode, eb);
         }
         granules::sift_cm_gp_visit_read_ranges(
-            rel.cast(),
+            rel.as_ptr().cast(),
             part as *mut _,
             reqs.as_mut_ptr().cast(),
             u64::from(nreqs),

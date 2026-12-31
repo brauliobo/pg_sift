@@ -14,6 +14,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 const LOCK_SHARE_UPDATE_EXCLUSIVE: i64 = 4;
 const LOCK_ACCESS_EXCLUSIVE: i64 = 8;
 const SQL_REFERRING_INDEXES: &CStr = c"SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') WHERE c.relkind IN ('i', 'I') AND EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid";
@@ -102,26 +103,36 @@ fn cci() -> Result<(), SiftError> {
 fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(access::sift_cm_names_set_options(index.cast(), renamed)) }
 }
-fn capture_derived(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> Result<Option<(u32, u32)>, SiftError> {
+fn capture_derived(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<Option<(u32, u32)>, SiftError> {
     let (c_b0, c_u0, c_u1) = unsafe {
         let mut c_b0 = Default::default();
         let mut c_u0 = Default::default();
         let mut c_u1 = Default::default();
-        host_result!(access::sift_cm_names_capture_identity(heap.cast(), index.cast(), &mut c_b0, &mut c_u0, &mut c_u1))
-            .map(|()| (c_b0, c_u0, c_u1))
+        host_result!(access::sift_cm_names_capture_identity(
+            heap.as_ptr().cast(),
+            index.as_ptr().cast(),
+            &mut c_b0,
+            &mut c_u0,
+            &mut c_u1
+        ))
+        .map(|()| (c_b0, c_u0, c_u1))
     }?;
     Ok(c_b0.then_some((c_u0 as u32, c_u1 as u32)))
 }
-fn rekey_derived(heap: *mut HostRel, index: *mut HostRel, bhash: u32, shash: u32) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_names_rekey(heap.cast(), index.cast(), u64::from(bhash), u64::from(shash))) }
+fn rekey_derived(heap: &HostRel, index: &HostRel, bhash: u32, shash: u32) -> Result<(), SiftError> {
+    unsafe {
+        host_result!(access::sift_cm_names_rekey(
+            heap.as_ptr().cast(),
+            index.as_ptr().cast(),
+            u64::from(bhash),
+            u64::from(shash)
+        ))
+    }
 }
 fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), SiftError> {
     unsafe {
         let index = open_rel(true, indexoid, LOCK_ACCESS_EXCLUSIVE)?;
-        let built = crate::pg_prim::sift_cpg_rel_kind(index.cast()) as u8 == b'i';
+        let built = (*index.cast::<sift_abi::HostRel>()).kind() == b'i';
         let renamed = sift_names_renamed_options(index.cast(), ch);
         close_rel(true, index.cast(), LOCK_NO)?;
         host_result!(access::sift_cm_names_rename_attribute(u64::from(indexoid), i64::from(pos), ch.to as *mut _))?;
@@ -162,7 +173,9 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
                 continue;
             }
             let index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
-            if let Some((bhash, shash)) = capture_derived(heap.cast(), index.cast())? {
+            if let Some((bhash, shash)) =
+                capture_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>())?
+            {
                 derived.push((indexoid, bhash, shash));
             }
             let renamed = sift_names_renamed_options(index.cast(), ch);
@@ -198,7 +211,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
             cci()?;
             for (oid, bhash, shash) in derived {
                 let index = open_rel(true, oid, LOCK_NO)?;
-                rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
+                rekey_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>(), bhash, shash)?;
                 close_rel(true, index.cast(), LOCK_NO)?;
             }
         }
@@ -223,14 +236,20 @@ fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
                 if is_derived {
                     let info = crate::am::relation_access::cm_rel_info(index.cast());
                     heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
-                    identity = capture_derived(heap.cast(), index.cast())?;
+                    identity =
+                        capture_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>())?;
                 }
                 set_options(index.cast(), renamed.cast())?;
                 if let Some((bhash, shash)) = identity {
                     cci()?;
                     close_rel(true, index.cast(), LOCK_NO)?;
                     index = open_rel(true, indexoid, LOCK_NO)?;
-                    rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
+                    rekey_derived(
+                        &*heap.cast::<sift_abi::HostRel>(),
+                        &*index.cast::<sift_abi::HostRel>(),
+                        bhash,
+                        shash,
+                    )?;
                 }
                 if !heap.is_null() {
                     close_rel(false, heap.cast(), LOCK_ACCESS_SHARE)?;
@@ -343,11 +362,11 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
         Ok(Some(ch))
     }
 }
-pub unsafe fn sift_rs_col_names_before(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_names_before(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut c_p1, mut c_p2) = (ptr::null_mut(), ptr::null_mut());
         let mut c_u0 = 0u64;
-        (host_result!(access::sift_cm_names_before_ddl(fcinfo.cast(), &mut c_u0, &mut c_p1, &mut c_p2)))?;
+        (host_result!(access::sift_cm_names_before_ddl(fcinfo.as_ptr().cast(), &mut c_u0, &mut c_p1, &mut c_p2)))?;
         sift_rs_names_before_clear();
         let relid = c_u0 as u32;
         if relid != 0 {

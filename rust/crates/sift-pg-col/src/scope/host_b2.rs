@@ -2,9 +2,9 @@ use super::ffi;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED, cm_peek_format, cm_rel_info,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close,
-    sift_cpg_table_open, sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try,
-    sift_r3_proj_quote_ident, sift_r3_raise_err_try,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_table_close, sift_cpg_table_open,
+    sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident,
+    sift_r3_raise_err_try,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::host::f1::{sift_conn_keys_free, sift_conn_tags_add};
@@ -26,22 +26,23 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use std::format;
-pub(super) unsafe fn specs_info(idx: *mut sift_abi::HostRel, sc_i: i64) -> Result<(i64, i64, bool, u64), SiftError> {
+pub(super) unsafe fn specs_info(idx: &sift_abi::HostRel, sc_i: i64) -> Result<(i64, i64, bool, u64), SiftError> {
     unsafe {
         let (mut count, mut spec_ptr) = (0, ptr::null_mut());
-        host_result!(ffi::sift_sc_spec(idx.cast(), -1, &mut count, &mut spec_ptr))?;
+        host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), -1, &mut count, &mut spec_ptr))?;
         let n = i64::from(count);
         let (mut out_paths, mut out_joined, mut out_fact) = (0i64, false, 0u64);
         for i in 0..n {
-            host_result!(ffi::sift_sc_spec(idx.cast(), i as i32, &mut count, &mut spec_ptr,))?;
+            host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), i as i32, &mut count, &mut spec_ptr,))?;
             let sv = read_spec(spec_ptr.cast(), 0);
             if sv.has_joined {
                 out_joined = true;
             }
             if i == sc_i {
                 out_paths = if sv.has_joined { 3 } else { 1 };
-                out_fact = sift_scope_fact_oid(idx.cast()) as u64;
+                out_fact = sift_scope_fact_oid(idx.as_ptr().cast()) as u64;
             }
         }
         Ok((n, out_paths, out_joined, out_fact))
@@ -56,21 +57,21 @@ pub(super) struct ResolvedHop {
     pub(super) key: i64,
 }
 pub(super) unsafe fn resolve_hop(
-    heap: *mut sift_abi::HostRel,
-    idx: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    idx: &sift_abi::HostRel,
     arg_scope: i64,
     arg_hop: i64,
 ) -> Result<ResolvedHop, SiftError> {
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
     unsafe {
-        host_result!(ffi::sift_sc_spec(idx.cast(), arg_scope as i32, &mut count, &mut spec_ptr,))?;
+        host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), arg_scope as i32, &mut count, &mut spec_ptr,))?;
     }
     let j = arg_hop as c_int;
     // SAFETY: caller passes valid heap, index, and spec pointers.
-    let (rel, a, b, bt) = unsafe { sift_rs_scope_path_index(heap.cast(), idx.cast(), spec_ptr.cast(), j) }?;
+    let (rel, a, b, bt) = unsafe { sift_rs_scope_path_index(heap, idx, spec_ptr.cast(), j) }?;
     let jrnl = if bt != 0 {
         // SAFETY: `rel` is a valid opened relation.
-        unsafe { sift_rs_scope_hop_journal(rel, j, a, b, bt) }?
+        unsafe { sift_rs_scope_hop_journal(&*rel, j, a, b, bt) }?
     } else {
         0u32
     };
@@ -102,17 +103,17 @@ pub(super) unsafe fn tags_via_added(arg_tags: *mut SiftConnTagsC, out_added: &mu
     *out_added = !vt.is_null() && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
 }
 pub(super) unsafe fn stale_open(
-    idx: *mut sift_abi::HostRel,
+    idx: &sift_abi::HostRel,
 ) -> Result<(i64, *mut sift_abi::HostRel, *mut sift_abi::HostSnap), SiftError> {
     unsafe {
-        if !sift_col_is_index(idx) {
+        if !sift_col_is_index(idx.as_ptr()) {
             return Ok((0, ptr::null_mut(), ptr::null_mut()));
         }
-        let info = cm_rel_info(idx);
+        let info = cm_rel_info(idx.as_ptr());
         let mut rel_p = info.cache;
         if rel_p.is_null() {
-            rel_p = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(idx, info.index_context, o, eb))?;
-            access::sift_cm_set_cache(idx.cast(), rel_p);
+            rel_p = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(idx.as_ptr(), info.index_context, o, eb))?;
+            access::sift_cm_set_cache(idx.as_ptr().cast(), rel_p);
         }
         let nscope = (*(rel_p.cast::<CSiftColRel>())).nscope;
         if nscope == 0 {
@@ -128,11 +129,11 @@ pub(super) unsafe fn stale_open(
         }
     }
 }
-pub(super) unsafe fn stale_close(arg_heap: *mut sift_abi::HostRel, arg_snap: *mut sift_abi::HostSnap) {
+pub(super) unsafe fn stale_close(arg_heap: &sift_abi::HostRel, arg_snap: &sift_abi::HostSnap) {
     // SAFETY: closes heap and releases snapshot opened by `stale_open`.
     unsafe {
-        sift_cpg_table_close(arg_heap.cast(), NO_LOCK);
-        ffi::sift_sc_release_snapshot(arg_snap);
+        sift_cpg_table_close(arg_heap.as_ptr().cast(), NO_LOCK);
+        ffi::sift_sc_release_snapshot(arg_snap.as_ptr());
     }
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -143,16 +144,12 @@ pub(super) struct DirSummary {
     pub(super) columns: f64,
     pub(super) stored: bool,
 }
-pub(super) unsafe fn dir_summary(
-    idx: *mut sift_abi::HostRel,
-    arg_count: i64,
-    mask: u64,
-) -> Result<DirSummary, SiftError> {
+pub(super) unsafe fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: u64) -> Result<DirSummary, SiftError> {
     unsafe {
         let nsc = arg_count as i32;
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-        host_result!(sift_cpg_dir_read(idx.cast(), &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
+        host_result!(sift_cpg_dir_read(idx.as_ptr().cast(), &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
         let res = (|| -> Result<DirSummary, SiftError> {
             let seg_slice = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
             let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
@@ -164,9 +161,9 @@ pub(super) unsafe fn dir_summary(
             }
             for i in 0..nsc {
                 if ((mask >> i) & 1) != 0 {
-                    paid += host_out(0u64, |o, eb| ffi::sift_sc_paid(idx.cast(), meta.cast(), i, o, eb))?;
+                    paid += host_out(0u64, |o, eb| ffi::sift_sc_paid(idx.as_ptr().cast(), meta.cast(), i, o, eb))?;
                 }
-                let kept = f64::from(host_out(0i32, |o, eb| ffi::sift_sc_kept(idx.cast(), i, o, eb))?);
+                let kept = f64::from(host_out(0i32, |o, eb| ffi::sift_sc_kept(idx.as_ptr().cast(), i, o, eb))?);
                 for s in seg_slice {
                     if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
                         entries += s.ndocs;
@@ -181,14 +178,21 @@ pub(super) unsafe fn dir_summary(
     }
 }
 pub(super) unsafe fn scope_floor_get(
-    arg_index: *mut sift_abi::HostRel,
+    arg_index: &sift_abi::HostRel,
     arg_stamp: *mut sift_abi::ffi::CSiftConnStamp,
     arg_scope: i64,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-        host_result!(sift_cpg_dir_read(arg_index.cast(), &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
+        host_result!(sift_cpg_dir_read(
+            arg_index.as_ptr().cast(),
+            &mut snap,
+            &mut segs,
+            &mut nsegs,
+            &mut ver,
+            &mut meta,
+        ))?;
         ffi::sift_sc_floor(meta.cast(), arg_scope as i32, arg_stamp);
         sift_cpg_dir_free(snap.cast());
         Ok(())
@@ -199,7 +203,13 @@ pub(super) unsafe fn tagatt(
     arg_heap: *mut sift_abi::HostRel,
     arg_index: *mut sift_abi::HostRel,
 ) -> Result<i64, SiftError> {
-    Ok(unsafe { resolve_tagatt_rs(arg_owner as u32, arg_heap.cast(), arg_index.cast()) }? as i64)
+    Ok(unsafe {
+        resolve_tagatt_rs(
+            arg_owner as u32,
+            &*arg_heap.cast::<sift_abi::HostRel>(),
+            &*arg_index.cast::<sift_abi::HostRel>(),
+        )
+    }? as i64)
 }
 pub(super) fn memo_hit() {
     crate::settings::SIFT_CATALOG_MEMO_HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -226,19 +236,19 @@ pub(super) unsafe fn journal_managed_precheck(arg_index: u64) -> Result<bool, Si
 }
 pub(super) unsafe fn journal_make_lock_check(
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let relid = sift_cpg_rel_oid(rel.cast());
+        let relid = rel.oid();
         let (m, k) = sc_attnames2(relid, arg_member as i16, arg_key as i16)?;
         let owner = host_out(false, |o, eb| ffi::sift_sc_owner(relid, o, eb))?;
         if !owner {
             let sv = read_spec(arg_spec.cast(), 0);
-            let js = jstmt_str(rel.cast(), m, k, false)?;
+            let js = jstmt_str(rel, m, k, false)?;
             let kn = cstr_lossy(sv.key_name);
-            let rname = cstr_lossy(sift_cpg_rel_name(rel.cast()));
+            let rname = rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
             ));
@@ -254,26 +264,22 @@ pub(super) unsafe fn journal_make_lock_check(
 }
 pub(super) unsafe fn journal_make_build_and_finish(
     arg_spec: *const sift_abi::handles::SiftScopeSpec,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
     arg_empty: bool,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let relid = sift_cpg_rel_oid(rel.cast());
+        let relid = rel.oid();
         let (m, k) = sc_attnames2(relid, arg_member as i16, arg_key as i16)?;
-        let js_plain = jstmt_str(rel.cast(), m, k, false)?;
-        let js_conc = jstmt_str(rel.cast(), m, k, true)?;
+        let js_plain = jstmt_str(rel, m, k, false)?;
+        let js_conc = jstmt_str(rel, m, k, true)?;
         let js_plain_c = sift_pg_base::cstr::cstring_lossy(js_plain);
-        let journal_name = host_out(ptr::null_mut(), |o, eb| ffi::sift_sc_journal_name(rel.cast(), m, k, o, eb))?;
+        let journal_name =
+            host_out(ptr::null_mut(), |o, eb| ffi::sift_sc_journal_name(rel.as_ptr().cast(), m, k, o, eb))?;
         let sv = read_spec(arg_spec.cast(), 0);
-        let (kn, rname, name, ms, ks) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sift_cpg_rel_name(rel.cast())),
-            cstr_lossy(journal_name),
-            cstr_lossy(m),
-            cstr_lossy(k),
-        );
+        let (kn, rname, name, ms, ks) =
+            (cstr_lossy(sv.key_name), rel.name(), cstr_lossy(journal_name), cstr_lossy(m), cstr_lossy(k));
         let (msg, det, hint) = if arg_empty {
             (
                 format!(
@@ -302,7 +308,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
         );
         host_result!(sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(),))?;
         host_out(0u32, |o, eb| {
-            ffi::sift_sc_create_journal(rel.cast(), m, k, js_plain_c.as_ptr(), journal_name, arg_empty, o, eb)
+            ffi::sift_sc_create_journal(rel.as_ptr().cast(), m, k, js_plain_c.as_ptr(), journal_name, arg_empty, o, eb)
         })
     }
 }
@@ -324,8 +330,8 @@ pub(super) unsafe fn journal_drop_one(arg_index: u64) -> Result<(), SiftError> {
         host_result!(crate::ks::sift_ks_drop_relation(idx))
     }
 }
-pub(super) unsafe fn journal_rel_index_list(arg_rel: *mut sift_abi::HostRel) -> Result<(*mut u32, u64), SiftError> {
-    let (oids, n) = unsafe { crate::common::rel_index_oids(arg_rel) }?;
+pub(super) unsafe fn journal_rel_index_list(arg_rel: &sift_abi::HostRel) -> Result<(*mut u32, u64), SiftError> {
+    let (oids, n) = unsafe { crate::common::rel_index_oids(arg_rel.as_ptr()) }?;
     Ok((oids, n as u64))
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -362,7 +368,7 @@ pub(super) unsafe fn journal_cand_check(
                 if crate::host::agg::sift_index_quarantined(idx) {
                     ok = false;
                 } else {
-                    let (st_k, maj, fl) = cm_peek_format(idx)?;
+                    let (st_k, maj, fl) = cm_peek_format(&*idx)?;
                     ok = st_k == SIFT_FMT_KNOWN as u64
                         && maj == SIFT_FORMAT_MAJOR as u16
                         && (fl & u64::from(SIFT_META_QUARANTINED)) == 0;
@@ -410,22 +416,22 @@ pub(super) unsafe fn journal_cand_rank(arg_oid: u64, arg_open_index: *mut sift_a
         Ok(i64::from(res?))
     }
 }
-pub(super) unsafe fn journal_close(arg_index: *mut sift_abi::HostRel) {
+pub(super) unsafe fn journal_close(arg_index: &sift_abi::HostRel) {
     // SAFETY: closes index relation opened by `journal_cand_check`.
-    unsafe { sift_cpg_index_close(arg_index.cast(), ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_index_close(arg_index.as_ptr().cast(), ACCESS_SHARE_LOCK) };
 }
-pub(super) unsafe fn journal_alter_check(arg_index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) unsafe fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
-        if crate::am::tramps::sift_col_track_ctid(arg_index.cast()) {
+        if crate::am::tramps::sift_col_track_ctid(arg_index.as_ptr().cast()) {
             return Ok(());
         }
-        let users = crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index.cast()))?;
+        let users = crate::scope::tramps::scope_users_vec(arg_index.oid())?;
         let Some(&user) = users.first() else {
             return Ok(());
         };
         let un = sift_r3_lock_rel_name_try(user)?;
         let qun = sift_r3_proj_quote_ident(un)?;
-        let (iname, uns, quns) = (cstr_lossy(sift_cpg_rel_name(arg_index.cast())), cstr_lossy(un), cstr_lossy(qun));
+        let (iname, uns, quns) = (arg_index.name(), cstr_lossy(un), cstr_lossy(qun));
         crate::common::raise_err_with_hint(
             2,
             &format!("index \"{iname}\" is the journal of a scope of index \"{uns}\""),

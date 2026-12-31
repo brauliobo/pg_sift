@@ -141,7 +141,11 @@ pub(crate) fn keystore_string(vs: *mut PgNode, code: u32) -> Result<(*const c_ch
     }
 }
 pub(crate) fn keystore_need(keys: *mut PgNode, rel: *mut PgNode, att: i16) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_need(keys.cast(), rel.cast(), att).cast()) }
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_col::ks_catalog::sift_keystore_need(keys.cast(), &*rel.cast::<sift_abi::HostRel>(), att).cast()
+        })
+    }
 }
 pub(crate) fn pg_try<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
     unsafe { pg_try_call(f) }

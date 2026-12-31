@@ -1,7 +1,7 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_table_open,
+    sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
@@ -14,6 +14,7 @@ use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
 #[repr(C)]
@@ -77,21 +78,21 @@ pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop:
     view
 }
 pub(super) unsafe fn relation_column(
-    rel: *mut HostRel,
+    rel: &HostRel,
     sv: &SpecView,
     col_name: *const c_char,
     via: bool,
     key: bool,
 ) -> Result<i16, SiftError> {
     unsafe {
-        let rid = sift_cpg_rel_oid(rel);
+        let rid = rel.oid();
         let att = sift_cpg_get_attnum(rid, col_name);
         let (kn, rn, cn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name), cstr_lossy(col_name));
         if att == 0 {
             raise_err(5, &format!("scope \"{kn}\": relation \"{rn}\" has no column \"{cn}\""), None, None)?;
         }
         let mut rc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(rel, att, &mut rc))?;
+        host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut rc))?;
         if rc.is_virtual {
             raise_err(
                 2,
@@ -124,7 +125,7 @@ pub(super) unsafe fn relation_column(
                 ),
             )?;
         }
-        let aq = attribute_info(cm_rel_info(rel).desc, att);
+        let aq = attribute_info(cm_rel_info(rel.as_ptr()).desc, att);
         if !aq.not_null && !sv.has_joined {
             raise_err(
                 2,
@@ -137,13 +138,13 @@ pub(super) unsafe fn relation_column(
     }
 }
 pub(super) unsafe fn open_table_and_cols(
-    heap: *mut HostRel,
+    heap: &HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     hop: i64,
 ) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(spec, hop);
-        let hoid = sift_cpg_rel_oid(heap);
+        let hoid = heap.oid();
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
         let (kn, rn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name));
         if roid == hoid {
@@ -167,7 +168,7 @@ pub(super) unsafe fn open_table_and_cols(
         }
         let (mut rc, mut hc) = (ffi::ScopeColumn::default(), ffi::ScopeColumn::default());
         host_result!(ffi::sift_sc_column(rel, 0, &mut rc))?;
-        host_result!(ffi::sift_sc_column(heap, 0, &mut hc))?;
+        host_result!(ffi::sift_sc_column(heap.as_ptr(), 0, &mut hc))?;
         if rc.temporary && !hc.temporary {
             raise_err(
                 2,
@@ -178,8 +179,8 @@ pub(super) unsafe fn open_table_and_cols(
                 Some("Name a permanent table of pairs."),
             )?;
         }
-        let a = relation_column(rel, &sv, sv.a, hop != 0, false)?;
-        let b = relation_column(rel, &sv, sv.b, false, hop == 0)?;
+        let a = relation_column(&*rel, &sv, sv.a, hop != 0, false)?;
+        let b = relation_column(&*rel, &sv, sv.b, false, hop == 0)?;
         if a == b {
             raise_err(
                 2,
@@ -193,25 +194,24 @@ pub(super) unsafe fn open_table_and_cols(
 }
 pub(super) unsafe fn check_select(
     spec: *const sift_abi::handles::SiftAggSpec,
-    rel: *mut HostRel,
+    rel: &HostRel,
     att: i16,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(rel, att, &mut rc))?;
+        host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut rc))?;
         if rc.selectable {
             return Ok(());
         }
         let sv = read_spec(spec, 0);
         let mut uc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(rel, 0, &mut uc))?;
-        let oid = sift_cpg_rel_oid(rel);
+        host_result!(ffi::sift_sc_column(rel.as_ptr(), 0, &mut uc))?;
+        let oid = rel.oid();
         let col = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(oid, att, o, eb))?;
         let qcol = sift_r3_proj_quote_ident(col)?;
         let qrole = sift_r3_proj_quote_ident(uc.label)?;
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
-        let (kn, rname, cs, qcs) =
-            (cstr_lossy(sv.key_name), cstr_lossy(sift_cpg_rel_name(rel)), cstr_lossy(col), cstr_lossy(qcol));
+        let (kn, rname, cs, qcs) = (cstr_lossy(sv.key_name), rel.name(), cstr_lossy(col), cstr_lossy(qcol));
         let (qts, qrs) = (cstr_lossy(qtbl), cstr_lossy(qrole));
         raise_err(
             17,
@@ -226,24 +226,23 @@ pub(super) unsafe fn check_select(
 pub(super) unsafe fn check_same_type(
     spec: *const sift_abi::handles::SiftAggSpec,
     role: &str,
-    x: *mut HostRel,
+    x: &HostRel,
     xa: i16,
-    y: *mut HostRel,
+    y: &HostRel,
     ya: i16,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut xc, mut yc) = (ffi::ScopeColumn::default(), ffi::ScopeColumn::default());
-        host_result!(ffi::sift_sc_column(x.cast(), xa, &mut xc))?;
-        host_result!(ffi::sift_sc_column(y.cast(), ya, &mut yc))?;
+        host_result!(ffi::sift_sc_column(x.as_ptr().cast(), xa, &mut xc))?;
+        host_result!(ffi::sift_sc_column(y.as_ptr().cast(), ya, &mut yc))?;
         if xc.typid == yc.typid {
             return Ok(());
         }
         let sv = read_spec(spec, 0);
-        let xan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, o, eb))?;
-        let yan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, o, eb))?;
-        let (kn, xs, xn, xt) =
-            (cstr_lossy(sv.key_name), cstr_lossy(xan), cstr_lossy(sift_cpg_rel_name(x.cast())), cstr_lossy(xc.label));
-        let (ys, yn, yt) = (cstr_lossy(yan), cstr_lossy(sift_cpg_rel_name(y.cast())), cstr_lossy(yc.label));
+        let xan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(x.oid(), xa, o, eb))?;
+        let yan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(y.oid(), ya, o, eb))?;
+        let (kn, xs, xn, xt) = (cstr_lossy(sv.key_name), cstr_lossy(xan), x.name(), cstr_lossy(xc.label));
+        let (ys, yn, yt) = (cstr_lossy(yan), y.name(), cstr_lossy(yc.label));
         raise_err(
             14,
             &format!(
@@ -255,18 +254,18 @@ pub(super) unsafe fn check_same_type(
     }
 }
 pub unsafe fn scope_relation_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(spec, 0);
-        let hoid = sift_cpg_rel_oid(heap);
+        let hoid = heap.oid();
         let (kn, fks) = (cstr_lossy(sv.key_name), cstr_lossy(sv.fk));
         let fk = sift_cpg_get_attnum(hoid, sv.fk);
         let fk_ix = if fk != 0 {
             let mut ic_res = i64::from(fk);
-            host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res))?;
+            host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res))?;
             ic_res as i16
         } else {
             0
@@ -280,7 +279,7 @@ pub unsafe fn scope_relation_rs(
             )?;
         }
         let mut hc = ffi::ScopeColumn::default();
-        host_result!(ffi::sift_sc_column(heap, fk, &mut hc))?;
+        host_result!(ffi::sift_sc_column(heap.as_ptr(), fk, &mut hc))?;
         if !hc.refusal.is_null() {
             let ws = cstr_lossy(hc.refusal);
             raise_err(
@@ -291,9 +290,9 @@ pub unsafe fn scope_relation_rs(
             )?;
         }
         let named = sift_cpg_get_attnum(hoid, sv.key_name);
-        if sift_col_is_index(index) && named != 0 {
+        if sift_col_is_index(index.as_ptr()) && named != 0 {
             let mut ic_res = i64::from(named);
-            host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res))?;
+            host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res))?;
             if ic_res != 0 {
                 raise_err(
                     13,
@@ -310,7 +309,7 @@ pub unsafe fn scope_relation_rs(
             let (mut names, mut count) = (ptr::null_mut(), 0);
             host_result!(ffi::sift_sc_names(sv.cols_list.cast(), &mut names, &mut count))?;
             let check = (|| -> Result<(), SiftError> {
-                let iinfo = cm_rel_info(index);
+                let iinfo = cm_rel_info(index.as_ptr());
                 let natts = iinfo.natts as usize;
                 let mut seen = std::vec![false; natts.max(1)];
                 let mut seen_key = false;
@@ -392,7 +391,7 @@ pub unsafe extern "C" fn sift_scope_relation(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            let (r, m, k) = scope_relation_rs(heap, index, s.cast())?;
+            let (r, m, k) = scope_relation_rs(&*heap, &*index, s.cast())?;
             *rel = r;
             *member = m;
             *scope_key = k;
@@ -401,12 +400,12 @@ pub unsafe extern "C" fn sift_scope_relation(
     }
 }
 pub(super) unsafe fn col_is_text(
-    index: *mut HostRel,
+    index: &HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     key: bool,
 ) -> Result<bool, SiftError> {
     let sv = unsafe { read_spec(spec, 0) };
-    let hoid = unsafe { cm_rel_info(index) }.heap_oid;
+    let hoid = unsafe { cm_rel_info(index.as_ptr()) }.heap_oid;
     let roid = unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true) }?;
     if roid == 0 {
         return Ok(false);

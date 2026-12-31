@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
             if v.is_empty() {
                 let mut swap = 0u32;
                 let mut eb2 = SiftErrBuf::default();
-                check_host_st(sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2), &eb2)?;
+                check_host_st(sift_rs_col_swap_origin(&*heap, &*index, false, &mut swap, &mut eb2), &eb2)?;
                 if swap != 0 {
                     origin = swap;
                     v = conn_children_vec(origin)?;

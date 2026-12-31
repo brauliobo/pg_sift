@@ -1,6 +1,6 @@
 use crate::am::relation_access::{
     EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_cpg_rel_oid, sift_r3_raise_err_try,
+    sift_r3_raise_err_try,
 };
 use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
@@ -15,6 +15,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{KsNeed, SiftCDict, SiftCcPolicy, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::RelFields;
 use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 use sift_pg_sys::pg::CreateComments;
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
@@ -116,7 +117,7 @@ pub(super) unsafe extern "C" fn vs_false_3(_a: *mut c_void, _b: *mut c_void, _c:
     false
 }
 pub(super) unsafe extern "C" fn vs_refuse_5(r: *mut c_void, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void) {
-    unsafe { vs_refuse_rel(r.cast()) };
+    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6(
     r: *mut c_void,
@@ -126,10 +127,10 @@ pub(super) unsafe extern "C" fn vs_refuse_6(
     _d: *mut c_void,
     _e: u32,
 ) {
-    unsafe { vs_refuse_rel(r.cast()) };
+    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_4(r: *mut c_void, _a: *mut c_void, _b: u32, _c: bool) {
-    unsafe { vs_refuse_rel(r.cast()) };
+    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6i(
     r: *mut c_void,
@@ -139,10 +140,10 @@ pub(super) unsafe extern "C" fn vs_refuse_6i(
     _d: u32,
     _e: *mut c_void,
 ) {
-    unsafe { vs_refuse_rel(r.cast()) };
+    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_1(r: *mut c_void) {
-    unsafe { vs_refuse_rel(r.cast()) };
+    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_ibld(
     t: *mut c_void,
@@ -157,7 +158,7 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     _cs: *mut c_void,
     _sc: *mut c_void,
 ) -> f64 {
-    unsafe { vs_refuse_rel(t.cast()) };
+    unsafe { vs_refuse_rel(&*t.cast::<sift_abi::HostRel>()) };
     0.0
 }
 pub unsafe fn sift_ks_own_view(
@@ -170,29 +171,29 @@ pub unsafe fn sift_ks_own_view(
     unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
 }
 pub unsafe fn sift_ks_rel_info(
-    rel: *mut HostRel,
+    rel: &HostRel,
     oid_out: &mut u32,
     file_out: &mut u32,
     name_buf: *mut u8,
     name_cap: usize,
 ) {
     unsafe {
-        let info = cm_rel_info(rel);
-        *oid_out = sift_cpg_rel_oid(rel);
+        let info = cm_rel_info(rel.as_ptr());
+        *oid_out = rel.oid();
         *file_out = info.file_number;
         if name_cap > 0 {
-            let nm = sift_cpg_rel_name(rel);
+            let nm = sift_cpg_rel_name(rel.as_ptr());
             let len = sift_pg_base::cstr::cstr_bytes(nm).len().min(name_cap - 1);
             sift_pg_base::guard::copy_opt(nm.cast::<u8>(), name_buf, len);
             name_buf.add(len).write(0);
         }
     }
 }
-pub unsafe fn sift_ks_finish_layout_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_ks_finish_layout(rel) }
+pub unsafe fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_ks_finish_layout(rel.as_ptr()) }
 }
 pub unsafe fn sift_ks_dir_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     empty: bool,
     out: &mut CDirSnapView,
     err: &mut SiftErrBuf,
@@ -204,7 +205,7 @@ pub unsafe fn sift_ks_dir_read_try(
     } else {
         unsafe {
             crate::pg_prim::sift_cpg_dir_read(
-                rel,
+                rel.as_ptr(),
                 (&raw mut snap).cast(),
                 &mut segs,
                 &mut nsegs,
@@ -343,16 +344,16 @@ unsafe fn ks_write_run_inner(
         res
     }
 }
-pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {
-    unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
+pub unsafe fn sift_ks_unlock_merge_lock(rel: &HostRel) {
+    unsafe { sift_cpg_unlock_page(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
 pub unsafe fn sift_ks_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_check_interrupts(err) }
 }
-pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
+pub(super) unsafe fn vs_refuse_rel(rel: &HostRel) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            let nm = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel));
+        pg_rs_call(rel.as_ptr(), |eb| {
+            let nm = rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(std::format!("\"{nm}\" is a scope key store, managed by sift"));
             let hint = c"Create or drop the scope indexes of its table instead.";
             sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)

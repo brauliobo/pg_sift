@@ -188,7 +188,7 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *
     unsafe {
         let _f = || {
             let mut is_evtrig = false;
-            let parse = sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig);
+            let parse = sift_r3_lock_evtrig_parsetree(&*fcinfo, &mut is_evtrig);
             if !is_evtrig {
                 return Err(raise_pg_err(
                     TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
