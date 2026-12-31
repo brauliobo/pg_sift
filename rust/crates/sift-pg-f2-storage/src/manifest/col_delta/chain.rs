@@ -308,8 +308,14 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         }
         if !fresh {
             let dir_head = if indexed { anchor.delta_head_blkno } else { INVALID_BLOCK_NUMBER };
+            let waiting = batch.nentries;
             if sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next)? {
                 anchor.max_xid = fxid_max(anchor.max_xid, bmax);
+            } else if batch.nentries != waiting {
+                return Err(internal_err(format!(
+                    "column delta batch lost {} of {waiting} records",
+                    waiting - batch.nentries
+                )));
             }
         }
         let mut remaining = u32::from(batch.nentries);

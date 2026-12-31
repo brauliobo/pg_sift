@@ -32,6 +32,7 @@ TESTING_REGRESS += table/f2/cluster_held_horizon
 TESTING_REGRESS += table/f2/col_delta
 TESTING_REGRESS += table/f2/col_delta_dir
 TESTING_REGRESS += table/f2/col_delta_dir_dropsnap
+TESTING_REGRESS += table/f2/col_delta_dir_full
 TESTING_REGRESS += table/f2/col_delta_fallback_savepoint
 TESTING_REGRESS += table/f2/col_delta_flat_budget
 TESTING_REGRESS += table/f2/col_delta_hot

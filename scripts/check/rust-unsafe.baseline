@@ -17,6 +17,6 @@ sift-pg-f2-scope-maint	6693	4913
 sift-pg-f2-storage	7524	5370
 sift-pg-f2-storage-maint	578	200
 sift-pg-runtime	2542	1568
-sift-pg-table	2773	1693
+sift-pg-table	2759	1679
 sift-simd	69	46
 sift-sqlite	27	42

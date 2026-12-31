@@ -138,26 +138,26 @@ pub(super) fn append_in_place_rs(
             let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>().read_unaligned();
             d.chain_mask = if (h_flags & SIFT_CDPG_CHAIN_MASK) != 0 { h_mask } else { u32::MAX };
             let room = sift_rs_cd_page_append_room(h_flags, used);
-            if !whole && (*b).nbytes > room {
-                sift_col_delta_batch_split(b, room, next, ptr::from_mut(&mut part));
-                batch = &part;
-            }
-            let bre = &*batch;
-            if bre.nentries == 0 || bre.nbytes > room {
+            let nbytes = (*b).nbytes;
+            if (*b).nentries == 0 || (whole && nbytes > room) {
                 return Ok(false);
             }
             if dir_head != INVALID_BLOCK_NUMBER {
                 let mut dpage = ptr::null_mut();
                 (sift_f2_pg_blk_read_try(rel, dir_head, BUFFER_LOCK_EXCLUSIVE, &mut dbuf, &mut dpage))?;
-                if !sift_rs_cddir_cov_can_widen_last(dpage.cast(), opt_slice(bre.bytes, bre.nbytes as usize)) {
-                    if ptr::eq(batch, &part) {
-                        sift_col_delta_batch_free(ptr::from_mut(&mut part));
-                    }
+                if !sift_rs_cddir_cov_can_widen_last(dpage.cast(), opt_slice((*b).bytes, nbytes.min(room) as usize)) {
                     return Ok(false);
                 }
             }
+            if nbytes > room {
+                sift_col_delta_batch_split(b, room, next, ptr::from_mut(&mut part));
+                if part.nentries == 0 {
+                    return Ok(false);
+                }
+                batch = &part;
+            }
             sift_col_delta_xlog_append(rel.cast(), buf, dbuf, batch);
-            d.chain_mask |= cd_chain_mask(bre.attnum_bloom);
+            d.chain_mask |= cd_chain_mask((*batch).attnum_bloom);
             cd_bump_part_append_counters(rel, pid);
             if !whole {
                 let to_free = if ptr::eq(batch, b) { b } else { ptr::from_mut(&mut part) };
