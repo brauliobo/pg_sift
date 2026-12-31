@@ -1,4 +1,4 @@
-62518
+62538
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -7,3 +7,4 @@
 +30	bug fix: a canceled flush keeps the column changes of its transaction, and a replay that stopped halfway fails it
 +103	bug fix: keep coverage pruning on indexed delta lookups, compact decoded pages and run postings
 +2	check: tell copies of a row from different rows at one address
++20	table: maintenance: return cancel errors in fold and lock loops
