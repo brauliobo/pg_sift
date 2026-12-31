@@ -81,6 +81,7 @@ END $$;
 -- A panic kept by a callback that cannot fail: the guard above and the entry fail with it, once. A PostgreSQL error stays.
 SELECT sift._test_guard(25);
 SELECT sift._test_guard(2) AS usable;
+SELECT sift._test_guard(41) AS relations;
 SELECT sift._test_guard(26);
 SELECT sift._test_guard(2) AS usable;
 

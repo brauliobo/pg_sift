@@ -260,6 +260,12 @@ SELECT sift._test_guard(2) AS usable;
       1
 (1 row)
 
+SELECT sift._test_guard(41) AS relations;
+ relations 
+-----------
+         1
+(1 row)
+
 SELECT sift._test_guard(26);
 ERROR:  message 1
 LINE 1: SELECT sift._test_guard(26);

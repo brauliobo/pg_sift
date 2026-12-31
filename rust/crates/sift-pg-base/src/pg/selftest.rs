@@ -12,7 +12,8 @@ use sift_pg_sys::pg::{InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHo
 use std::time::Instant;
 
 use super::{
-    McxtRef, OnRelation, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
+    LockMode, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap, RelFields, SnapFields,
+    SqlCall, SqlState,
     budget::backend_budget,
     entry::{CallScope, FromPg, IntoPg},
     externs,
@@ -310,6 +311,25 @@ fn entry_arguments() -> Result<bool, PgError> {
     Ok(calls_worked && handle == current().as_ptr())
 }
 
+/// A system table and its first index through the owners of a relation and a snapshot.
+fn open_relations() -> Result<bool, PgError> {
+    const PG_CLASS_OID_INDEX: u32 = 2662;
+    let table = OpenRel::table(PG_CLASS, LockMode::ACCESS_SHARE)?;
+    let index = OpenRel::index(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE)?;
+    let fields = table.oid() == PG_CLASS
+        && (table.kind(), index.kind()) == (b'r', b'i')
+        && table.name() == "pg_class"
+        && (table.indexed_table(), index.indexed_table()) == (None, Some(PG_CLASS))
+        && table.locator() != index.locator()
+        && table.blocks()? > 0;
+    let refused = OpenRel::table(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE).is_err()
+        && OpenRel::existing(1, LockMode::ACCESS_SHARE)?.is_none()
+        && OpenRel::any(1, LockMode::ACCESS_SHARE).is_err();
+    let snapshot = RegisteredSnap::latest()?;
+    let frozen = [snapshot.is_running(2)?, snapshot.register()?.is_running(2)?];
+    Ok(fields && refused && frozen == [false, false])
+}
+
 fn allocated() -> i64 {
     // SAFETY: the top context lives as long as the backend.
     unsafe { externs::MemoryContextMemAllocated(TopMemoryContext, true) as i64 }
@@ -410,6 +430,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
             budget_with_forgotten_charge(calls)?;
             calls.raise()?
         }
+        41 => i64::from(open_relations()?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         _ => return Err(SiftError::invalid("unknown case").into()),

@@ -1,7 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::pg::pg_try_eb;
-use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_base::pg::{RelFields, externs as pg_externs, server as pg_server};
 use sift_pg_base::sys as pg_sys;
 pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
@@ -10,9 +10,9 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cpg_shared_blks_read() -> i64 => pg_externs::pgBufferUsage.shared_blks_read;
     pub sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char => pg_sys::pg_relation_class(rel.cast()).byte_add(pg_sys::pg_layout().class_name).cast();
     pub sift_cpg_f8_datum(v: f64) -> usize => v.to_bits() as usize;
-    pub sift_cpg_rel_oid(rel: *mut HostRel) -> u32 => pg_sys::pg_relation_id(rel.cast());
+    pub sift_cpg_rel_oid(rel: *mut HostRel) -> u32 => (*rel).oid();
     pub sift_cpg_rel_indrelid(rel: *mut HostRel) -> u32 => pg_sys::pg_pg_index_indrelid(pg_sys::pg_relation_index(rel.cast()));
-    pub sift_cpg_rel_kind(rel: *mut HostRel) -> c_char => pg_sys::pg_pg_class_relkind(pg_sys::pg_relation_class(rel.cast())) as c_char;
+    pub sift_cpg_rel_kind(rel: *mut HostRel) -> c_char => (*rel).kind() as c_char;
     pub sift_cpg_nargs(fcinfo: *mut HostCallInfo) -> c_int => pg_sys::pg_fcinfo_nargs(fcinfo.cast()) as c_int;
     pub sift_cpg_fn_extra(fcinfo: *mut HostCallInfo) -> *mut c_void => pg_sys::pg_fmgr_extra(pg_sys::pg_fcinfo_flinfo(fcinfo.cast())).cast();
     pub sift_cpg_set_fn_extra(fcinfo: *mut HostCallInfo, p: *mut c_void) -> () => pg_sys::pg_set_fmgr_extra(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()), p.cast());

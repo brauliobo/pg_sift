@@ -45,6 +45,8 @@ pub mod pages;
 #[cfg(feature = "host-pg")]
 pub mod planner;
 #[cfg(feature = "host-pg")]
+mod rel;
+#[cfg(feature = "host-pg")]
 pub(crate) mod report;
 #[cfg(feature = "host-pg")]
 pub mod scratch;
@@ -52,6 +54,8 @@ pub mod scratch;
 pub mod selftest;
 #[cfg(feature = "host-pg")]
 pub mod server;
+#[cfg(feature = "host-pg")]
+mod snapshot;
 #[cfg(feature = "host-pg")]
 pub mod sql_call;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -88,10 +92,14 @@ pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 #[cfg(feature = "host-pg")]
 pub use owned::{PgOwned, forget_reset};
 #[cfg(feature = "host-pg")]
+pub use rel::{OpenRel, RelFields};
+#[cfg(feature = "host-pg")]
 pub use scratch::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]
 pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
+#[cfg(feature = "host-pg")]
+pub use snapshot::{RegisteredSnap, SnapFields};
 #[cfg(feature = "host-pg")]
 pub use sql_call::SqlCall;
 #[cfg(feature = "host-pg")]
