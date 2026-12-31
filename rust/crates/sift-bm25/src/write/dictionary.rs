@@ -1,6 +1,7 @@
 use sift_host::SiftError;
 use sift_page::ByteSink;
 
+use super::segment::largest_part;
 use super::workspace::{Spool, Workspace, read_all};
 use crate::dict::block::DecodedTermMeta;
 use crate::dict::driver::{DictWriteHost, DictWriterState};
@@ -9,8 +10,6 @@ use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POS
 use crate::segment::header::SegmentHeader;
 use sift_abi::ffi::CSiftSectionRef;
 
-const LARGEST: u64 = u32::MAX as u64;
-const LARGEST_64: u64 = 256 << 30;
 const BLOCK_MAX: u32 = u16::MAX as u32;
 const TREE_CHUNK: usize = 4096;
 
@@ -74,13 +73,8 @@ impl<S: Spool> Dictionary<S> {
         })
     }
 
-    pub(super) const fn terms(&self) -> u64 {
-        self.state.nterms
-    }
-
     pub(super) fn add(&mut self, term: &[u8], meta: &DecodedTermMeta, positions: &[u8]) -> Result<(), SiftError> {
-        let largest = if self.state.fmt64 { LARGEST_64 } else { LARGEST };
-        self.state.add(&mut self.parts, term, meta, positions, largest, BLOCK_MAX)
+        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), BLOCK_MAX)
     }
 
     /// Returns how many terms have postings outside the dictionary.

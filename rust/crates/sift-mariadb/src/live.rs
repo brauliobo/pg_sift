@@ -6,13 +6,13 @@
 //! one, because its transaction committed late, cannot be told from the rows read: then the whole queue is read again.
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_host::SiftError;
 
 use crate::bridge::Mapped;
 use crate::build::Builder;
 use crate::documents::{Change, DocId, Key, KeyMap, contains, union};
+use crate::files;
 use crate::index::Index;
 use crate::table::{QueueRow, Table, Waiting};
 
@@ -57,13 +57,12 @@ pub struct Live {
 
 impl Part {
     fn new(index: &Index, documents: Vec<Document>, slot: u32) -> Result<Self, SiftError> {
-        static MADE: AtomicU64 = AtomicU64::new(0);
         if documents.is_empty() {
             return Ok(Self::default());
         }
         let mut builder = Builder::new(&index.recipe, BUDGET)?;
         documents.iter().try_for_each(|document| builder.add(document.doc, &document.text))?;
-        let generation = GENERATION | (MADE.fetch_add(1, Ordering::Relaxed) + 1);
+        let generation = GENERATION | files::number();
         let segment = Some(Arc::new(builder.into_memory(generation, slot)?));
         let by_key = (documents.len() >= MIN_KEY_MAP).then(|| documents.iter().map(|d| (d.key, d.doc)).collect());
         Ok(Self { documents, by_key, segment })

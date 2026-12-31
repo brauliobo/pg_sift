@@ -231,7 +231,7 @@ impl<S: Spool> Documents<S> {
     /// Writes the directory of the superblocks. Returns what the rest of the segment needs.
     pub(super) fn finish<B: ByteSink>(&mut self, sink: &mut B) -> Result<(), SiftError> {
         if self.count == 0 {
-            return Err(SiftError::invariant("sift: segment terms without docs"));
+            return Err(SiftError::invariant("sift: a segment without documents"));
         }
         self.end_superblock(sink)?;
         self.block = Superblock { number: self.block.number, ..Superblock::default() };

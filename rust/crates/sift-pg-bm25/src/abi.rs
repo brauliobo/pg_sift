@@ -168,13 +168,11 @@ pub struct SiftBm25Limits {
     pub regex_bytes: i32,
     pub boost: f64,
 }
-const FOLD_MAX_LEN: i32 = 715_827_882;
-const _: () = assert!(FOLD_MAX_LEN == (i32::MAX - 1) / sift_bm25::analyze::tables::SIFT_FOLD_MAX_EXPAND as i32);
 impl Default for SiftBm25Limits {
     fn default() -> Self {
         Self {
             fields: sift_bm25::SIFT_MAX_FIELDS as i32,
-            fold_bytes: FOLD_MAX_LEN,
+            fold_bytes: sift_bm25::analyze::MAX_FOLDED as i32,
             doc_terms: 1 << 24,
             doc_length: u32::from(sift_bm25::SIFT_MAX_DL),
             term_tf: u32::from(sift_bm25::SIFT_MAX_TF),

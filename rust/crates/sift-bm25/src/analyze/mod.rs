@@ -8,7 +8,7 @@ pub mod config;
 pub mod stem;
 pub mod tables;
 
-pub use config::{AnalyzerConfig, Stemmer, parse_and_validate_fields_max};
+pub use config::{AnalyzerConfig, MAX_FOLDED, Stemmer, check_folded, parse_and_validate_fields_max};
 use sift_abi::varint::put_varint;
 
 use sift_host::SiftError;

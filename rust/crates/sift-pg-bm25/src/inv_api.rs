@@ -34,11 +34,10 @@ use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget};
-use sift_bm25::inv_driver::InvHost;
+use sift_bm25::inv_driver::{InvHost, POOL_MAX_BLOCKS};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 
-const POOL_MAX_BLOCKS: u32 = 60_000;
 #[cfg(feature = "host-pg")]
 const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
 

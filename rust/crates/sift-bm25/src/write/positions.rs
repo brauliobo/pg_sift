@@ -3,12 +3,11 @@ use sift_host::SiftError;
 use sift_page::ByteSink;
 
 use super::input::Input;
-use super::workspace::{Spool, Workspace, read_all};
+use super::workspace::{Workspace, read_all};
 use crate::posting::posblk::{SIFT_POS_EVERY, posblk_put};
 use crate::posting::posblk_stream::{
     BLK_RAW, PosStreamBits, posblk_stream_plan, posblk_stream_put_gap, posblk_stream_write_preamble,
 };
-use crate::write::workspace::SpoolMark;
 
 const IN_MEMORY: u64 = 1024 * 1024;
 const CHECK_EVERY: u32 = 8192;
@@ -75,7 +74,7 @@ fn for_each_gap<W: Workspace>(
     work: &W,
     mut each: impl FnMut(usize, u32, u32, Option<u32>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let mut input = Input::new(raw.reader(SpoolMark::default())?, BLCKSZ);
+    let mut input = Input::new(read_all(raw)?, BLCKSZ);
     for record in 0..records {
         let head = input.number()? as u32;
         let gaps = if head & 1 == 0 { 0 } else { input.number()? as u32 + 1 };

@@ -1,24 +1,13 @@
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
-use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::inv_buf::InvTermInput;
-use sift_bm25::inv_driver::{InvDriver, InvHost};
+use sift_bm25::inv_driver::{InvDriver, InvHost, SpillRunMeta};
 use sift_host::SiftError;
 
 #[repr(C)]
 #[derive(Debug)]
 pub struct RsInvBuf(pub(crate) InvDriver);
-
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSpillMeta {
-    pub ndocs: u32,
-    pub sum_dl: u64,
-    pub sum_fdl: [u64; SIFT_MAX_FIELDS],
-    pub maxdf: u64,
-    pub maxblob: u64,
-    pub dict_bytes: u64,
-}
 
 fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
     // SAFETY: each `SiftTermFreq` carries valid `term`/`len` and optional `pos`/`poslen` buffers.
@@ -172,14 +161,6 @@ pub fn sift_rs_ib_write(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<(),
     b.0.write_segment(host)
 }
 
-pub fn sift_rs_ib_spill(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<SiftSpillMeta, SiftError> {
-    let m = b.0.spill_run(host)?;
-    Ok(SiftSpillMeta {
-        ndocs: m.ndocs,
-        sum_dl: m.sum_dl,
-        sum_fdl: m.sum_fdl,
-        maxdf: m.maxdf,
-        maxblob: m.maxblob,
-        dict_bytes: m.dict_bytes,
-    })
+pub fn sift_rs_ib_spill(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<SpillRunMeta, SiftError> {
+    b.0.spill_run(host)
 }

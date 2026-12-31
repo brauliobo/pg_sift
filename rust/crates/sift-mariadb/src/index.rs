@@ -87,8 +87,8 @@ fn options(definition: &Definition) -> Options {
 
 fn recipe(definition: &Definition, docs_per_page: u32) -> Result<Recipe, SiftError> {
     let options = options(definition);
-    let stemmer = Stemmer::builtin(&options.stemmer)
-        .ok_or_else(|| SiftError::invalid(format!("unknown sift stemmer \"{}\"", options.stemmer)))?;
+    let stemmer = Stemmer::builtin(options.stemmer.as_bytes())
+        .ok_or_else(|| SiftError::invalid(format!("sift: no stemmer has the name \"{}\"", options.stemmer)))?;
     let mut analyzer = AnalyzerConfig::new(options.case_folding, options.accent_folding, stemmer);
     analyzer.prefix_len = options.prefix_index as u8;
     analyzer.fields = options.fields.split(',').filter(|name| !name.is_empty()).map(str::to_owned).collect();

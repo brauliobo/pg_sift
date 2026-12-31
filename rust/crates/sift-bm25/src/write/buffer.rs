@@ -4,15 +4,14 @@ use sift_page::PageSink;
 
 use super::output::{Output, RunOutput, SegmentOutput};
 use super::runs::{Run, RunInfo};
-use super::segment::{SegmentSpec, SegmentWriter};
+use super::segment::{SegmentSpec, SegmentWriter, largest_part};
 use super::workspace::Workspace;
 use crate::inv_buf::InvTermInput;
-use crate::inv_driver::{InvDriver, InvHost};
+use crate::inv_driver::{InvDriver, InvHost, POOL_MAX_BLOCKS};
 use crate::seg_abi_consts::SIFT_SEGFMT_F21;
 use crate::seg_read_plan::sift_rs_seg_postings;
 use crate::segment::batch::DocBatch;
 
-const POOL_BLOCKS: u32 = 60_000;
 const BUDGET_MAX: usize = 2 << 30;
 
 /// Whether the buffer took a document.
@@ -33,9 +32,9 @@ pub struct InvertedBuffer {
 impl InvertedBuffer {
     pub fn new(spec: &SegmentSpec, budget: usize) -> Result<Self, SiftError> {
         let large = spec.format >= SIFT_SEGFMT_F21;
-        let largest = if large { 256 << 30 } else { u64::from(u32::MAX) };
+        let largest = largest_part(large);
         let postings = sift_rs_seg_postings(budget.min(BUDGET_MAX), 0);
-        let mut driver = InvDriver::new(budget, spec.positions, postings, largest, POOL_BLOCKS);
+        let mut driver = InvDriver::new(budget, spec.positions, postings, largest, POOL_MAX_BLOCKS);
         driver.set_f21(large, postings, largest);
         driver.set_fields(spec.fields as i32)?;
         Ok(Self { driver, largest })
@@ -45,21 +44,13 @@ impl InvertedBuffer {
         self.driver.ndocs == 0
     }
 
-    pub fn memory(&self) -> usize {
-        self.driver.allocated_bytes()
-    }
-
-    pub fn last_key(&self) -> Option<u64> {
-        self.driver.docs[..self.driver.ndocs as usize].last().map(|doc| doc >> 16)
-    }
-
     /// Adds a document of `length` words. An empty buffer takes a document of any size.
     pub fn add(&mut self, key: u64, terms: &mut [InvTermInput<'_>], length: u32) -> Result<Added, SiftError> {
-        if !self.is_empty() && (self.is_full() || !self.fits(terms)) {
+        if !self.is_empty() && (self.driver.is_full(POOL_MAX_BLOCKS, u32::MAX, self.largest) || !self.fits(terms)) {
             return Ok(Added::Full);
         }
         self.driver.resolve_only(terms);
-        self.driver.add_attrs(&mut Unlimited, key, terms, length, &[], 0, POOL_BLOCKS, u32::MAX, self.largest)?;
+        self.driver.add_attrs(&mut Unlimited, key, terms, length, &[], 0, POOL_MAX_BLOCKS, u32::MAX, self.largest)?;
         Ok(Added::Yes)
     }
 
@@ -88,13 +79,9 @@ impl InvertedBuffer {
         Ok(sorted.out)
     }
 
-    fn is_full(&self) -> bool {
-        self.driver.is_full(POOL_BLOCKS, u32::MAX, self.largest)
-    }
-
     fn fits(&self, terms: &[InvTermInput<'_>]) -> bool {
         let text = terms.iter().map(|t| t.term.len() + t.pos.map_or(0, <[u8]>::len)).sum();
-        self.driver.fits(terms.len() as i32, text, POOL_BLOCKS)
+        self.driver.fits(terms.len() as i32, text, POOL_MAX_BLOCKS)
     }
 }
 

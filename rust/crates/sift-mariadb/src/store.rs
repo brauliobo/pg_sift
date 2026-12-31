@@ -2,7 +2,6 @@
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::bytes::put_u16_at;
 use sift_bm25::write::{Spool, SpoolMark, Workspace};
@@ -12,8 +11,8 @@ use sift_page::{ByteSink, ByteSource, Extent, PageBytes, PageSink};
 use crate::files::{self, failed};
 
 const PAGE: usize = size_of::<PageBytes>();
-/// A block number is the slot of the segment, then the block in its file.
-const SLOT_SHIFT: u32 = 19;
+/// The blocks of a slot, 4 GB. The first block of a segment is its slot times this.
+const SLOT_BLOCKS: u32 = ((4 << 30) / PAGE as u64) as u32;
 /// The first page of a file is empty.
 const FIRST_BLOCK: u32 = 1;
 const PAGE_SIZE_AT: usize = 18;
@@ -66,10 +65,10 @@ impl PageSink for SegmentPages {
 
     fn reserve(&mut self, want: u32, _min: u32) -> Result<Extent, SiftError> {
         let start = self.next;
-        self.next = start.checked_add(want).filter(|&end| end <= 1 << SLOT_SHIFT).ok_or_else(|| {
+        self.next = start.checked_add(want).filter(|&end| end <= SLOT_BLOCKS).ok_or_else(|| {
             SiftError::limit("sift: a segment is larger than 4 GB", "Load the rows in smaller drains.")
         })?;
-        Ok(Extent { start: self.slot << SLOT_SHIFT | start, nblocks: want })
+        Ok(Extent { start: self.slot * SLOT_BLOCKS + start, nblocks: want })
     }
 
     fn give_back(&mut self, unused: Extent) -> Result<(), SiftError> {
@@ -84,7 +83,7 @@ impl PageSink for SegmentPages {
     fn write(&mut self, block: BlockNo, mut page: Self::Page) -> Result<(), SiftError> {
         // these files hold the size of a page without the version of its layout
         put_u16_at(&mut page[..], PAGE_SIZE_AT, PAGE as u16);
-        let at = (block.as_u32() & ((1 << SLOT_SHIFT) - 1)) as usize * PAGE;
+        let at = (block.as_u32() % SLOT_BLOCKS) as usize * PAGE;
         match &mut self.place {
             Place::File { file, path } => file.write_all_at(&page[..], at as u64).map_err(failed("write", path)),
             Place::Memory(pages) => {
@@ -133,9 +132,8 @@ pub struct TemporaryFile {
 }
 
 fn unnamed_file() -> Result<File, SiftError> {
-    static MADE: AtomicU64 = AtomicU64::new(0);
     let dir = TEMPORARY_DIR.get().map_or("/tmp", String::as_str);
-    let path = format!("{dir}/.sift-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+    let path = format!("{dir}/.sift-{}-{}", std::process::id(), files::number());
     let file =
         OpenOptions::new().read(true).write(true).create_new(true).open(&path).map_err(failed("create", &path))?;
     files::remove(&path);

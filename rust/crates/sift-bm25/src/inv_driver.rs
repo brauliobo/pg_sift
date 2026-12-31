@@ -17,6 +17,8 @@ use crate::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TF};
 const INV_MAX_BUDGET: usize = 2usize << 30;
 const SMALL_DOC_BYTES: usize = 1100;
 const DOC_BATCH: usize = 256;
+/// The most blocks of postings a buffer addresses.
+pub const POOL_MAX_BLOCKS: u32 = 60_000;
 
 #[inline]
 const fn doc_key(d: u64) -> u64 {
@@ -26,6 +28,10 @@ const fn doc_key(d: u64) -> u64 {
 #[inline]
 const fn doc_dl(d: u64) -> u16 {
     d as u16
+}
+
+fn not_taken() -> SiftError {
+    SiftError::invariant("sift: the host of an inverted buffer does not take what it was given")
 }
 
 /// Host callbacks for `InvDriver` (`src/bm25/bridge/inv.c`).
@@ -44,10 +50,10 @@ pub trait InvHost {
         _attrs: Option<&[i64]>,
         _nulls: Option<&[u8]>,
     ) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no segment"))
+        Err(not_taken())
     }
     fn segw_begin_term(&mut self, _term: &[u8], _df: u32, _haspos: bool) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no segment"))
+        Err(not_taken())
     }
     fn segw_put_postings(
         &mut self,
@@ -58,16 +64,16 @@ pub trait InvHost {
         _plen: &[u32],
         _haspos: bool,
     ) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no segment"))
+        Err(not_taken())
     }
     fn segw_end_term(&mut self) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no segment"))
+        Err(not_taken())
     }
     fn run_sample(&mut self, _term: &[u8]) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no run"))
+        Err(not_taken())
     }
     fn run_put(&mut self, _data: &[u8]) -> Result<(), SiftError> {
-        Err(SiftError::invariant("sift: this host takes no run"))
+        Err(not_taken())
     }
 }
 
@@ -476,9 +482,20 @@ impl InvDriver {
         Ok(self.is_full(pool_max, run_docs_limit, dict_max))
     }
 
-    pub fn write_segment<H: InvHost>(&mut self, host: &mut H) -> Result<(), SiftError> {
+    fn used_blocks(&self) -> Vec<&[u8]> {
+        self.blocks[..self.used_blocks as usize].iter().map(Vec::as_slice).collect()
+    }
+
+    fn sorted_terms(&self) -> impl Iterator<Item = (&[u8], &InvTerm)> {
         let mut order = vec![SortTerm::default(); self.nterms as usize];
         sort_terms(&self.terms[..self.nterms as usize], &self.tbytes[..self.tlen], &mut order);
+        order.into_iter().map(|sorted| {
+            let term = &self.terms[sorted.idx as usize];
+            (&self.tbytes[term.term_off as usize..][..usize::from(term.len)], term)
+        })
+    }
+
+    pub fn write_segment<H: InvHost>(&mut self, host: &mut H) -> Result<(), SiftError> {
         let ndocs = self.ndocs as usize;
         let nf = self.nf as usize;
         let na = self.nattrs();
@@ -495,16 +512,13 @@ impl InvDriver {
             let null_opt = if na > 0 { Some(&self.nulls[i..i + k]) } else { None };
             host.segw_add_docs(&dkeys[..k], &ddl[..k], fdl_opt, attr_opt, null_opt)?;
         }
-        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize].iter().map(Vec::as_slice).collect();
+        let blk_refs = self.used_blocks();
         let mut keys = [0u64; INV_CHUNK];
         let mut tf = [0u8; INV_CHUNK];
         let mut dl = [0u16; INV_CHUNK];
         let mut plen = [0u32; INV_CHUNK];
         let mut pbuf = Vec::new();
-        for (ti, st) in order.iter().enumerate() {
-            let t = &self.terms[st.idx as usize];
-            let toff = t.term_off as usize;
-            let tslice = &self.tbytes[toff..toff + usize::from(t.len)];
+        for (ti, (tslice, t)) in self.sorted_terms().enumerate() {
             host.segw_begin_term(tslice, t.df, t.haspos)?;
             let mut cur = InvTermCursor::new(t);
             while cur.left > 0 {
@@ -533,8 +547,6 @@ impl InvDriver {
     }
 
     pub fn spill_run<H: InvHost>(&mut self, host: &mut H) -> Result<SpillRunMeta, SiftError> {
-        let mut order = vec![SortTerm::default(); self.nterms as usize];
-        sort_terms(&self.terms[..self.nterms as usize], &self.tbytes[..self.tlen], &mut order);
         let ndocs = self.ndocs as usize;
         let nf = self.nf as usize;
         let mut meta = SpillRunMeta {
@@ -567,12 +579,9 @@ impl InvDriver {
                 break;
             }
         }
-        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize].iter().map(Vec::as_slice).collect();
+        let blk_refs = self.used_blocks();
         let mut hdr = Vec::with_capacity(300);
-        for (ti, st) in order.iter().enumerate() {
-            let t = &self.terms[st.idx as usize];
-            let toff = t.term_off as usize;
-            let tslice = &self.tbytes[toff..toff + usize::from(t.len)];
+        for (ti, (tslice, t)) in self.sorted_terms().enumerate() {
             host.run_sample(tslice)?;
             encode_spill_term_header(tslice, t.df, t.haspos, &mut hdr);
             host.run_put(&hdr)?;

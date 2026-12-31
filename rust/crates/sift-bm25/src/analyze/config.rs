@@ -3,6 +3,7 @@
 
 use sift_host::SiftError;
 
+use crate::analyze::tables::SIFT_FOLD_MAX_EXPAND;
 use crate::analyze::{SIFT_ANALYZER_VERSION, SIFT_FIELDS_BYTES};
 use crate::varint::term_hash;
 
@@ -17,15 +18,15 @@ pub enum Stemmer {
 
 impl Stemmer {
     /// The stemmer this crate has under a name. `None` when it has none.
-    pub fn builtin(name: &str) -> Option<Self> {
-        match name.to_ascii_lowercase().as_str() {
-            "" | "none" => Some(Self::None),
-            "en" | "english" | "english_stem" => Some(Self::En),
-            _ => None,
+    pub fn builtin(name: &[u8]) -> Option<Self> {
+        let is = |known: &str| name.eq_ignore_ascii_case(known.as_bytes());
+        if name.is_empty() || is("none") {
+            return Some(Self::None);
         }
+        ["en", "english", "english_stem"].into_iter().any(is).then_some(Self::En)
     }
 
-    pub(crate) const fn code(&self) -> u8 {
+    pub const fn code(&self) -> u8 {
         match self {
             Self::None => 0,
             Self::En => 1,
@@ -94,6 +95,19 @@ impl AnalyzerConfig {
     pub(crate) fn nfields(&self) -> usize {
         self.fields.len()
     }
+}
+
+/// The most bytes a word or a keyword is folded from.
+pub const MAX_FOLDED: usize = (i32::MAX as usize - 1) / SIFT_FOLD_MAX_EXPAND;
+
+pub fn check_folded(len: usize, max: usize) -> Result<(), SiftError> {
+    if len <= max {
+        return Ok(());
+    }
+    Err(SiftError::limit(
+        format!("sift: a text of {len} bytes is longer than the {max} bytes a word or a keyword can be folded from"),
+        "Store the text in smaller values, or index it without case and accent folding.",
+    ))
 }
 
 /// Validates comma-separated lowercase field names with a configurable field limit.

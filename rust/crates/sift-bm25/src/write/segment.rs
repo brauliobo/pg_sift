@@ -22,10 +22,14 @@ use crate::segment::batch::{DocBatch, PostingBatch};
 use crate::segment::header::SegmentHeader;
 use crate::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 
-const TERMS_PER_CHECK: u64 = 1024;
 const DOCS_PER_REPORT: u64 = 1024;
 pub(super) const RECORD_PIECE: usize = 8192;
 const HEADER_AT: usize = SIFT_PAGE_DATA_OFFSET as usize;
+
+/// The most bytes the dictionary or the postings of one term may take.
+pub(super) const fn largest_part(large: bool) -> u64 {
+    if large { 256 << 30 } else { u32::MAX as u64 }
+}
 
 /// What a segment is to be.
 #[derive(Copy, Clone, Debug)]
@@ -39,6 +43,7 @@ pub struct SegmentSpec {
 }
 
 /// Writes a segment: first its documents, then its terms, both in ascending order.
+#[derive(Debug)]
 pub struct SegmentWriter<'w, K: PageSink, W: Workspace> {
     spec: SegmentSpec,
     work: &'w W,
@@ -50,17 +55,12 @@ pub struct SegmentWriter<'w, K: PageSink, W: Workspace> {
 }
 
 /// The part of a writer that starts when all documents are there.
+#[derive(Debug)]
 struct Terms<W: Workspace> {
     postings: PostwDriver,
     spools: TermSpools<W::Spool>,
     dictionary: Dictionary<W::Spool>,
     term: Vec<u8>,
-}
-
-impl<K: PageSink, W: Workspace> core::fmt::Debug for SegmentWriter<'_, K, W> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SegmentWriter").field("spec", &self.spec).field("out", &self.out).finish_non_exhaustive()
-    }
 }
 
 impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
@@ -78,7 +78,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
 
     pub fn add_docs(&mut self, docs: &DocBatch<'_>) -> Result<(), SiftError> {
         if self.terms.is_some() {
-            return Err(SiftError::invariant("sift: segment docs must be added before terms"));
+            return Err(SiftError::invariant("sift: a document after the first term of a segment"));
         }
         self.documents.add(docs, &mut self.out, self.work)?;
         if self.documents.count - self.reported >= DOCS_PER_REPORT {
@@ -91,7 +91,10 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
     /// Starts a term that at most `df` documents hold.
     pub fn begin_term(&mut self, term: &[u8], df: u64) -> Result<(), SiftError> {
         if !(1..=SIFT_MAX_TERM_BYTES).contains(&term.len()) {
-            return Err(SiftError::invariant("sift: invalid term length"));
+            return Err(SiftError::invariant(format!(
+                "sift: a term of {} bytes on its way into a segment",
+                term.len()
+            )));
         }
         let field = i32::from(term[0]) - i32::from(SIFT_FIELD_BASE);
         let terms = self.terms()?;
@@ -134,18 +137,14 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
             flags: meta.flags,
             max_bound: meta.max_bound,
         };
-        terms.dictionary.add(&terms.term, &stored, positions)?;
-        if terms.dictionary.terms().is_multiple_of(TERMS_PER_CHECK) {
-            self.work.docs_written(self.documents.count)?;
-        }
-        Ok(())
+        terms.dictionary.add(&terms.term, &stored, positions)
     }
 
     /// Returns the entry of the segment for the directory of the index, and the sink.
     pub fn finish(mut self) -> Result<(CSiftSegEntry, K), SiftError> {
         self.terms()?;
         let Self { spec, out: mut stream, mut header, documents, terms: Some(terms), .. } = self else {
-            return Err(SiftError::invariant("sift: a segment without terms"));
+            return Err(no_terms());
         };
         header.postings.len = stream.tell() - header.postings.off;
         let slots = terms.dictionary.finish(&mut stream, &mut header)?;
@@ -217,7 +216,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
                 term: Vec::new(),
             });
         }
-        self.terms.as_mut().ok_or_else(|| SiftError::invariant("sift: a segment without terms"))
+        self.terms.as_mut().ok_or_else(no_terms)
     }
 
     fn postings(&self, average: f32, of_fields: [f32; SIFT_MAX_FIELDS]) -> PostwDriver {
@@ -230,6 +229,10 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
         postings.fmt11 = format >= SIFT_SEGFMT_FMT11;
         postings
     }
+}
+
+fn no_terms() -> SiftError {
+    SiftError::invariant("sift: a segment whose terms were not started")
 }
 
 fn write_header<K: PageSink>(sink: &mut K, header: &SegmentHeader) -> Result<u32, SiftError> {

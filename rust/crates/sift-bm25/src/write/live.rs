@@ -15,6 +15,7 @@ use crate::segment::live::Live2BoundEntry;
 const DATA: usize = sift_host::SIFT_PAGE_DATA_OFFSET as usize;
 const PAYLOAD: u64 = SIFT_PAGE_PAYLOAD as u64;
 const REGION_HEADER: u64 = 48;
+const REGION_END: usize = 16;
 const BOUNDS_HEADER: u64 = 24;
 const BOUND: u64 = size_of::<Live2BoundEntry>() as u64;
 const FIELD_COUNTS: u64 = SIFT_MAX_FIELDS as u64 * 8;
@@ -109,21 +110,19 @@ pub struct RegionEnd {
 }
 
 impl RegionEnd {
-    pub const BYTES: usize = 16;
-
-    pub fn encode(self) -> [u8; Self::BYTES] {
-        let mut bytes = [0; Self::BYTES];
+    pub fn encode(self) -> [u8; REGION_END] {
+        let mut bytes = [0; REGION_END];
         bytes[..4].copy_from_slice(&self.after.to_le_bytes());
         bytes[8..].copy_from_slice(&self.end.to_le_bytes());
         bytes
     }
 
     fn read(from: &mut dyn ByteSource, index: u64) -> Result<Option<Self>, SiftError> {
-        let at = index * Self::BYTES as u64;
+        let at = index * REGION_END as u64;
         if at == from.len() {
             return Ok(None);
         }
-        let mut bytes = [0; Self::BYTES];
+        let mut bytes = [0; REGION_END];
         from.read(at, &mut bytes)?;
         Ok(Some(Self { after: u32_at(&bytes, 0), end: u64_at(&bytes, 8) }))
     }

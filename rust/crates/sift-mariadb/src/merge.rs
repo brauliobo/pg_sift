@@ -15,7 +15,6 @@ use crate::manifest::{Segment, log_file, segment_file};
 const SMALLEST_TIER: u64 = 1 << 20;
 const PAGES_PER_SUPERBLOCK: i64 = 256;
 const MIN_LOG: u64 = 65536;
-const EVENT: u64 = 24;
 
 struct Plan {
     sources: Vec<Arc<Mapped>>,
@@ -53,7 +52,7 @@ fn pick(index: &Index, full: bool) -> Result<Option<Plan>, SiftError> {
         Ok(picked) => order[first..first + picked].iter().copied().cloned().collect(),
         Err(_) => first_mostly_dead(index, &state, &order)?.into_iter().collect(),
     };
-    let needed = 2 * (state.documents.len() + state.documents.dead().len()) as u64 * EVENT;
+    let needed = 2 * (state.documents.len() + state.documents.dead().len()) as u64 * files::EVENT as u64;
     let compact = full || (sources.is_empty() && state.manifest.log_len > MIN_LOG.max(needed));
     if sources.is_empty() && state.manifest.log_len <= MIN_LOG.max(needed) {
         return Ok(None);

@@ -2,12 +2,20 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_host::SiftError;
 
 use crate::documents::{Change, Event};
 
-const EVENT: usize = 24;
+/// The bytes of an event in the log.
+pub const EVENT: usize = 24;
+
+/// A number this process gives out once.
+pub fn number() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 /// What the system says of an error, without its number.
 pub fn reason(error: &io::Error) -> String {

@@ -9,8 +9,10 @@ use super::workspace::Workspace;
 use crate::runs::{encode_dump_docs, encode_dump_postings, encode_dump_term};
 use crate::segment::batch::{DocBatch, Positions, PostingBatch};
 
-const BATCH: usize = 1024;
-const RUN_BUFFER: usize = 64 * 1024;
+/// Documents or postings that are passed on at once.
+pub(super) const BATCH: usize = 1024;
+/// The most a run is read or written at once.
+pub(super) const RUN_BUFFER: usize = 64 * 1024;
 
 /// What takes sorted documents and terms: a segment or a run.
 pub(super) trait Output {

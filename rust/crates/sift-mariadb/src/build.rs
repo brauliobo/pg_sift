@@ -1,6 +1,5 @@
 //! Texts into a segment.
-use sift_bm25::analyze::tables::SIFT_FOLD_MAX_EXPAND;
-use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch};
+use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch, MAX_FOLDED, check_folded};
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
@@ -15,7 +14,6 @@ use crate::store::{SegmentPages, TemporaryFile, Work};
 const FORMAT: u8 = 1;
 const MERGE_BUDGET: usize = 64 << 20;
 const MAX_TERMS: usize = 1 << 24;
-const MAX_FOLDED: usize = (i32::MAX as usize - 1) / SIFT_FOLD_MAX_EXPAND;
 const WORK: Work = Work { budget: MERGE_BUDGET };
 
 /// How an index reads texts and scores documents.
@@ -30,16 +28,9 @@ pub struct Recipe {
 
 impl Recipe {
     fn check(&self, text: &[u8]) -> Result<(), SiftError> {
-        let (config, len) = (&self.analyzer, text.len());
-        if !config.keyword || !(config.case_fold || config.accent_fold) || len <= MAX_FOLDED {
-            return Ok(());
-        }
-        Err(SiftError::limit(
-            format!(
-                "sift: a text of {len} bytes is longer than the {MAX_FOLDED} bytes a word or a keyword can be folded from"
-            ),
-            "Store the text in smaller values, or index it without case and accent folding.",
-        ))
+        let config = &self.analyzer;
+        let folds = config.keyword && (config.case_fold || config.accent_fold);
+        check_folded(if folds { text.len() } else { 0 }, MAX_FOLDED)
     }
 
     /// The words the index makes of a text, in order.

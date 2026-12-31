@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
-    Analyzer, AnalyzerConfig, DocBagScratch, SIFT_ANALYZER_VERSION, Stemmer, Token, field_term_index,
+    Analyzer, AnalyzerConfig, DocBagScratch, SIFT_ANALYZER_VERSION, Stemmer, Token, check_folded, field_term_index,
     parse_and_validate_fields_max, term_encode_field_lim,
 };
 use sift_bm25::varint::{term_hash, term_hash64};
@@ -58,16 +58,8 @@ impl RsAnalyzer {
         self.build_budget > 0 && self.live_buffer_bytes().saturating_add(extra) > self.build_budget
     }
     pub fn check_fold_len(&self, len: c_int, limits: &SiftBm25Limits, always: bool) -> Result<(), SiftError> {
-        if (always || (self.c_cfg.keyword && (self.c_cfg.case_fold || self.c_cfg.accent_fold)))
-            && len > limits.fold_bytes
-        {
-            return Err(SiftError::limit(
-                format!(
-                    "sift: a text of {len} bytes is longer than the {} bytes a word or a keyword can be folded from",
-                    limits.fold_bytes
-                ),
-                "Store the text in smaller values, or index it without case and accent folding.".to_owned(),
-            ));
+        if always || (self.c_cfg.keyword && (self.c_cfg.case_fold || self.c_cfg.accent_fold)) {
+            check_folded(len.max(0) as usize, limits.fold_bytes.max(0) as usize)?;
         }
         Ok(())
     }
@@ -166,16 +158,7 @@ pub(crate) fn refresh_c_config_hash(cfg: &mut SiftAnalyzerConfig) {
     cfg.hash = term_hash(&key);
 }
 fn builtin_stemmer(name: &[u8]) -> Option<u8> {
-    if name.is_empty() || name.eq_ignore_ascii_case(b"none") {
-        Some(SIFT_STEM_NONE)
-    } else if name.eq_ignore_ascii_case(b"en")
-        || name.eq_ignore_ascii_case(b"english")
-        || name.eq_ignore_ascii_case(b"english_stem")
-    {
-        Some(SIFT_STEM_EN)
-    } else {
-        None
-    }
+    Stemmer::builtin(name).map(|stemmer| stemmer.code())
 }
 pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u64 {
     if len <= 0 || term.is_null() {

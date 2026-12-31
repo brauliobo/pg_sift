@@ -3,13 +3,12 @@ use sift_host::SiftError;
 use sift_page::{ByteSink, ByteSource};
 
 use super::positions::encode_block;
+use super::segment::largest_part;
 use super::workspace::{Spool, Workspace, read_all};
 use crate::posting::pos_driver::{KeySpoolHost, KeySpoolReader, keyspool_add_all, keyspool_encode_list};
 use crate::posting::postw_driver::{EmittedTermMeta, PostwHost, SpoolSlot};
 
 const SLOTS: usize = 15;
-const LARGEST: u64 = u32::MAX as u64;
-const LARGEST_64: u64 = 256 << 30;
 
 /// Parts of the largest term that do not fit in memory.
 #[derive(Debug)]
@@ -66,7 +65,7 @@ impl<B: ByteSink, W: Workspace> TermOut<'_, '_, B, W> {
 
 impl<B: ByteSink, W: Workspace> PostwHost for TermOut<'_, '_, B, W> {
     fn blob_max(&self, fmt64: bool) -> u64 {
-        if fmt64 { LARGEST_64 } else { LARGEST }
+        largest_part(fmt64)
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {

@@ -8,15 +8,12 @@ use sift_host::pg_consts_shared::MAX_MERGE_FANIN;
 use sift_page::{ByteSource, PageSink};
 
 use super::input::Input;
-use super::output::{Output, RunOutput, SegmentOutput};
+use super::output::{BATCH, Output, RUN_BUFFER, RunOutput, SegmentOutput};
 use super::segment::{RECORD_PIECE, SegmentSpec, SegmentWriter};
 use super::workspace::{Spool, Workspace, read_all};
 use crate::SIFT_MAX_FIELDS;
 use crate::runs::plan_shrink_runs;
 use crate::segment::batch::DocBatch;
-
-const BATCH: usize = 1024;
-const BUFFER_MAX: usize = 64 * 1024;
 
 /// What a run holds. Plain data, for a process that opens the bytes by name.
 #[derive(Copy, Clone, Debug)]
@@ -83,9 +80,9 @@ fn fan_in<W: Workspace>(runs: &[Run<W::Spool>], work: &W) -> usize {
 fn merge<O: Output, W: Workspace>(runs: &[Run<W::Spool>], output: &mut O, work: &W) -> Result<(), SiftError> {
     let fields = runs.first().map_or(0, |run| run.info.fields);
     if runs.iter().any(|run| run.info.fields != fields) {
-        return Err(SiftError::invariant("sift: runs with different field counts cannot merge"));
+        return Err(SiftError::invariant("sift: a run has other fields than the one it is merged with"));
     }
-    let buffer = (work.budget() / 2 / runs.len().max(1)).clamp(BLCKSZ, BUFFER_MAX);
+    let buffer = (work.budget() / 2 / runs.len().max(1)).clamp(BLCKSZ, RUN_BUFFER);
     let mut readers = runs.iter().map(|run| RunReader::new(run, buffer)).collect::<Result<Vec<_>, SiftError>>()?;
     merge_docs(&mut readers, fields, output, work)?;
     merge_terms(&mut readers, output, work)
@@ -302,7 +299,7 @@ impl<R: ByteSource> RunReader<R> {
                 }
                 shift += 7;
                 if shift >= 35 {
-                    return Err(SiftError::invariant("sift: invalid build run position"));
+                    return Err(SiftError::invariant("sift: a position in a run does not end"));
                 }
             }
             self.record = match self.record {
