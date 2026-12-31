@@ -125,7 +125,7 @@ pub fn add_join_path_impl(
         let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
             pg_rows
         } else {
-            crate::plan::unnest::plan_cost::unnest_rows_impl(ap, pg_rows)?
+            crate::plan::unnest::plan_cost::unnest_rows_inner(ap, pg_rows)?
         };
         let num_paths = numeric_paths(&raw const ap.spec)?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
@@ -631,7 +631,8 @@ pub fn upper_paths_impl(
                     extra,
                     group_exprs.cast(),
                 )?;
-                unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)?;
+                // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
+                unsafe { unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)? };
                 join_push_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra.cast())?;
                 Ok(())
             })();

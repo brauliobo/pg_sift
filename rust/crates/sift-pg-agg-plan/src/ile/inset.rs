@@ -18,11 +18,12 @@ use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 1. Inset & array helpers ---- */
-pub fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
+unsafe fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
+    // SAFETY: caller provides a live `HostMemCtx` and initialized `CSiftAggInSet`.
     unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) }
 }
 pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) {
-    ile_pg_entry!((), { inset_index_impl(keep, s) })
+    ile_pg_entry!((), { unsafe { inset_index_impl(keep, s) } })
 }
 pub unsafe extern "C" fn sift_agg_array_elems(
     a: *mut c_void,
@@ -59,27 +60,24 @@ fn array_datum_of(
         _ => Ok((0, 0)),
     }
 }
-pub fn array_ints_impl(
+unsafe fn array_ints_impl(
     keep: *mut sift_abi::HostMemCtx,
     arr: *const sift_abi::PgNode,
     vartype: u32,
     params: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
-    vals: *mut *const i64,
-    n_out: *mut c_int,
-) -> Result<bool, SiftError> {
+) -> Result<Option<(*const i64, c_int)>, SiftError> {
+    // SAFETY: caller provides live `keep`, `arr`, `params`, and `estate` handles.
     unsafe {
         let et = expr_type(arr)?;
         let t = native_ast::element_type(u32::from(et))? as u32;
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
-            return Ok(false);
+            return Ok(None);
         }
         let (res, d) = array_datum_of(arr, params, estate)?;
         if res != 3 {
-            *vals = ptr::null();
-            *n_out = 0;
-            return Ok(res == 2 || (res == 1 && allow_unbound));
+            return Ok((res == 2 || (res == 1 && allow_unbound)).then_some((ptr::null(), 0)));
         }
         let aw = native::array_raw(d)?;
         let a_ptr = u64_ptr::<c_void>(aw[0]);
@@ -103,9 +101,8 @@ pub fn array_ints_impl(
         if detoasted_copy {
             pg_free(a_ptr.cast())?;
         }
-        *vals = v;
-        *n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
-        Ok(true)
+        let n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
+        Ok(Some((v, n_out)))
     }
 }
 pub unsafe extern "C" fn sift_agg_array_ints(
@@ -118,7 +115,18 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     vals: *mut *const i64,
     n: *mut c_int,
 ) -> bool {
-    ile_pg_entry!(false, { array_ints_impl(keep, arr.cast(), vartype, params.cast(), estate, allow_unbound, vals, n,) })
+    ile_pg_entry!(false, {
+        // SAFETY: C caller provides live handles and writable `vals`/`n`.
+        unsafe {
+            let Some((v, cnt)) = array_ints_impl(keep, arr.cast(), vartype, params.cast(), estate, allow_unbound)?
+            else {
+                return Ok(false);
+            };
+            *vals = v;
+            *n = cnt;
+            Ok(true)
+        }
+    })
 }
 pub unsafe extern "C" fn sift_agg_inset_of(
     keep: *mut sift_abi::HostMemCtx,
@@ -161,20 +169,12 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             if vno != relid || vlup != 0 || vatt <= 0 {
                 return Ok(false);
             }
-            let (estate, mut vals) = ((*inp).estate, ptr::null());
-            let mut n: c_int = 0;
-            if !array_ints_impl(
-                keep,
-                list_nth(args.cast_const().cast(), 1),
-                vtype,
-                params.cast(),
-                estate,
-                true,
-                &mut vals,
-                &mut n,
-            )? {
+            let estate = (*inp).estate;
+            let Some((vals, n)) =
+                array_ints_impl(keep, list_nth(args.cast_const().cast(), 1), vtype, params.cast(), estate, true)?
+            else {
                 return Ok(false);
-            }
+            };
             let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
             if slot < 0 {
                 return Ok(false);

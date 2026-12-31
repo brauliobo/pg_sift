@@ -90,10 +90,8 @@ pub unsafe fn unnest_rows_inner(p: &CAggPlan, input_rows: f64) -> Result<f64, Si
         crate::plan::host::pg::clamp_rows(raw)
     }
 }
-pub(crate) fn unnest_rows_impl(p: &CAggPlan, input_rows: f64) -> Result<f64, SiftError> {
-    unsafe { unnest_rows_inner(p, input_rows) }
-}
-pub(crate) fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> Result<f64, SiftError> {
+pub(crate) unsafe fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> Result<f64, SiftError> {
+    // SAFETY: caller provides a live `CAggPlan` with valid `xseed` and `spec.key`.
     unsafe {
         let v = rel_card_view(p.relid, p.is_table)?;
         let per_row = if !p.xseed.is_null() && !p.elem_rel.is_null() { elems_per_row(p)? } else { -1.0 };
@@ -262,7 +260,8 @@ pub unsafe fn unnest_pairs_cost_inner(
         }))
     }
 }
-pub(crate) fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) -> Result<bool, SiftError> {
+pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) -> Result<bool, SiftError> {
+    // SAFETY: caller provides a live `CAggPlan` with valid PG planner handles.
     unsafe {
         let map = p.xseed.as_ref().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
         let per_row = if map { elems_per_row(p)? } else { -1.0 };
@@ -442,7 +441,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
         });
     }
 }
-pub(crate) fn unnest_upper_paths_impl(
+pub(crate) unsafe fn unnest_upper_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
