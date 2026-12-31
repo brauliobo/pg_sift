@@ -128,16 +128,23 @@ unsafe extern "C" fn attr_close_cb(arg: *mut c_void) {
         attr_src_close_rs(h.heap, h.slot);
     }
 }
-fn attr_src_impl(
-    wt: *mut sift_abi::HostWriteTarget,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> Result<*mut CSiftAttrSrc, SiftError> {
+fn attr_src_impl(wt: &sift_abi::HostWriteTarget, mcxt: McxtRef<'_>) -> Result<*mut CSiftAttrSrc, SiftError> {
     let mut heap = ptr::null_mut();
     let mut slot = ptr::null_mut();
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
     let mut types = [0u32; SIFT_ATTR_MAXCOLS];
     let mut ncols = 0;
-    unsafe { attr_src_alloc_rs(wt, mcxt, &mut heap, &mut slot, attnos.as_mut_ptr(), types.as_mut_ptr(), &mut ncols) }?;
+    unsafe {
+        attr_src_alloc_rs(
+            wt.as_ptr(),
+            mcxt.as_ptr(),
+            &mut heap,
+            &mut slot,
+            attnos.as_mut_ptr(),
+            types.as_mut_ptr(),
+            &mut ncols,
+        )
+    }?;
     if ncols <= 0 {
         return Ok(ptr::null_mut());
     }
@@ -147,7 +154,7 @@ fn attr_src_impl(
         intlike[c] = is_intlike(types[c]);
     }
     let raw_src = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        bm25a_palloc_try(mcxt, core::mem::size_of::<CSiftAttrSrc>(), true, false, output, eb)
+        bm25a_palloc_try(mcxt.as_ptr(), core::mem::size_of::<CSiftAttrSrc>(), true, false, output, eb)
     })?;
     let state_ptr = Box::into_raw(Box::new(HeapAttrState { heap, slot, ncols, attnos, types, intlike }));
     unsafe {
@@ -162,16 +169,17 @@ fn attr_src_impl(
     Ok(raw_src.cast::<CSiftAttrSrc>())
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
-unsafe fn text_of(
-    index: *mut HostRel,
-    values: *const u64,
-    isnull: *const bool,
-    cx: *mut sift_abi::HostMemCtx,
+fn text_of(
+    index: &HostRel,
+    values: &[u64],
+    isnull: &[bool],
+    cx: McxtRef<'_>,
 ) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
-    // SAFETY: the caller passes an open index, the values of a row of it and a live context.
+    // SAFETY: `index` is open, `values`/`isnull` cover its key columns, and `cx` is live.
     unsafe {
-        let row = KeyColumns::open(&*index, McxtRef::from_raw(ptr::null_mut()))?.row(values.cast(), isnull);
-        Ok(row.document(McxtRef::from_raw(cx))?.map_or(ptr::null_mut(), Document::as_ptr))
+        let row =
+            KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values.as_ptr().cast(), isnull.as_ptr());
+        Ok(row.document(cx)?.map_or(ptr::null_mut(), Document::as_ptr))
     }
 }
 pub unsafe extern "C" fn sift_bm25_assemble_doc(
@@ -180,7 +188,9 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     isnull: *const bool,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::handles::Varlena {
-    pg_call(index, || unsafe { text_of(index, values, isnull, cx) })
+    pg_call(index, || unsafe {
+        text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
+    })
 }
 pub unsafe extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
@@ -192,8 +202,8 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     pg_call(index, || unsafe {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
-        bm25a_doc_slot_values_try(heap, info, slot, estate, values.as_mut_ptr(), isnull.as_mut_ptr())?;
-        text_of(index, values.as_ptr(), isnull.as_ptr(), ptr::null_mut())
+        bm25a_doc_slot_values_try(&*heap, info, slot, estate, &mut values, &mut isnull)?;
+        text_of(&*index, &values, &isnull, McxtRef::from_raw(ptr::null_mut()))
     })
 }
 pub fn sift_attr_array_set(d: u64, max_n: c_int, out_set: &mut *mut i64, any_null: &mut bool) -> c_int {
@@ -204,7 +214,7 @@ pub unsafe extern "C" fn sift_attr_src(
     wt: *mut sift_abi::HostWriteTarget,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftAttrSrc {
-    pg_call(ptr::null_mut(), || attr_src_impl(wt, mcxt))
+    pg_call(ptr::null_mut(), || unsafe { attr_src_impl(&*wt, McxtRef::from_raw(mcxt)) })
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

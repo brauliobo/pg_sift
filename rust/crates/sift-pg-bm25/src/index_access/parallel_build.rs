@@ -44,7 +44,7 @@ pub(crate) fn build_unique_partition(
         let sinfo = shared.info()?;
         let cxt = crate::index_access::create_sub_mcxt(c"sift unique build partition", true)?;
         let res = with_mcxt(cxt, || {
-            let mut keys = UniqueBuilder::begin(heap.as_ptr(), index.as_ptr(), McxtRef::from_raw(cxt), sinfo.budget)?;
+            let mut keys = UniqueBuilder::begin(heap, index, McxtRef::from_raw(cxt), sinfo.budget)?;
             for source in 0..sinfo.nparticipants {
                 read_unique_part(shared, source, partition, |key, blk, off| keys.add(blk, off, key))?;
                 bm25a_mem_sample();

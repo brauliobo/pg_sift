@@ -3,6 +3,7 @@ use crate::analyze::RsAnalyzer;
 use crate::index_access::host::system::{Bm25aFuncArgs, Bm25aSupportInfo};
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
+use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanRoot};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -36,9 +37,7 @@ pub(crate) fn bm25a_query_parse_analyze_try(
         crate::query_api::sift_query_analyze(raw, analyzer)
     })
 }
-/// # Safety
-/// `q` must be a live parsed or analyzed `SiftQuery`.
-pub(crate) unsafe fn bm25a_query_deparse_try(q: *const SiftQuery) -> Result<Vec<u8>, SiftError> {
+pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftError> {
     // SAFETY: `q` is live; `sift_query_deparse` returns a NUL-terminated C string in the current context.
     unsafe {
         let dep = guarded_call(|| crate::query_api::sift_query_deparse(q))?;
@@ -62,15 +61,13 @@ pub(crate) fn bm25a_query_weigh_try(
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }
 }
-/// # Safety
-/// `query` must be an analyzed query.
-pub(crate) unsafe fn bm25a_query_match_doc_try(
-    query: *const SiftQuery,
+pub(crate) fn bm25a_query_match_doc_try(
+    query: &SiftQuery,
     analyzer: &mut RsAnalyzer,
     document: &[u8],
 ) -> Result<bool, SiftError> {
     let (text, length) = (document.as_ptr().cast(), document.len() as c_int);
-    // SAFETY: the caller passes an analyzed query.
+    // SAFETY: `query` is a live analyzed query.
     guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(query, analyzer, text, length) })
 }
 pub(crate) unsafe fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
@@ -92,16 +89,16 @@ pub(crate) struct MatchStats {
     pub query: *mut sift_abi::handles::Varlena,
     pub vardata: *mut c_void,
 }
-pub(crate) unsafe fn bm25a_matchsel_extract_try(
-    root: *mut sift_abi::HostPlannerInfo,
-    args: *mut c_void,
+pub(crate) fn bm25a_matchsel_extract_try(
+    root: PlanRoot<'_>,
+    args: PlanList<'_>,
     var_relid: c_int,
 ) -> Result<Option<MatchStats>, SiftError> {
     let a = unsafe {
         requests::Restriction {
             relid: i64::from(var_relid),
-            root: root.cast(),
-            args: args.cast(),
+            root: root.as_ptr().cast(),
+            args: args.as_ptr().cast(),
             ..Default::default()
         }
         .invoke()
@@ -113,16 +110,19 @@ pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
     let mut a = requests::ReleaseStats { stats: vardata.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
-pub(crate) unsafe fn bm25a_support_inspect_try(req: *mut c_void, out: *mut Bm25aSupportInfo) -> Result<(), SiftError> {
-    unsafe { requests::InspectSupport { request: req.cast(), info: out.cast() }.invoke() }?;
+pub(crate) fn bm25a_support_inspect_try(req: PlanNode<'_>, out: &mut Bm25aSupportInfo) -> Result<(), SiftError> {
+    // SAFETY: `req` is a live planner support request node and `out` is writable.
+    unsafe { requests::InspectSupport { request: req.as_ptr().cast(), info: ptr::from_mut(out).cast() }.invoke() }?;
     Ok(())
 }
-pub(crate) unsafe fn bm25a_support_sel_try(req: *mut c_void) -> Result<MatchStats, SiftError> {
-    let a = unsafe { requests::SupportStats { request: req.cast(), ..Default::default() }.invoke() }?;
+pub(crate) fn bm25a_support_sel_try(req: PlanNode<'_>) -> Result<MatchStats, SiftError> {
+    // SAFETY: `req` is a live planner support request node.
+    let a = unsafe { requests::SupportStats { request: req.as_ptr().cast(), ..Default::default() }.invoke() }?;
     let requests::SupportStats { rel, expr, query, vardata, .. } = a;
     Ok(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata })
 }
-pub(crate) unsafe fn bm25a_support_set_sel(req: *mut c_void, sel: f64) {
-    let mut a = requests::SetSelectivity { selectivity: sel, request: req.cast() };
+pub(crate) fn bm25a_support_set_sel(req: PlanNode<'_>, sel: f64) {
+    let mut a = requests::SetSelectivity { selectivity: sel, request: req.as_ptr().cast() };
+    // SAFETY: `req` is a live planner support request node.
     let _ = unsafe { a.call(ptr::null_mut()) };
 }

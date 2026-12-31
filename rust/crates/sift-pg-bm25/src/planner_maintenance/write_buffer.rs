@@ -289,9 +289,17 @@ pub(super) unsafe fn prepare_insert<'s>(
         // SAFETY: the caller passes the arguments of `aminsert`, and the prober belongs to its statement.
         unsafe {
             if prober.is_null() {
-                *prober = Prober::begin(heap.as_ptr(), index.as_ptr(), info.context)?;
+                *prober = Prober::begin(heap, index, McxtRef::from_raw(info.context))?;
             }
-            (**prober).check(values.cast(), nulls, tid_key, check, key, layout)
+            let n = crate::consts::INDEX_MAX_KEYS;
+            (**prober).check(
+                crate::guard::opt_slice(values.cast(), n),
+                crate::guard::opt_slice(nulls, n),
+                tid_key,
+                check,
+                key,
+                layout,
+            )
         }
     };
     let checked = unique_key.filter(|_| check != UNIQUE_CHECK_NO);
@@ -341,8 +349,7 @@ pub(super) unsafe fn finish_insert(
 ) -> Result<(), SiftError> {
     state.analyzer.reset();
     match unique_key.filter(|_| call.check != UNIQUE_CHECK_NO) {
-        // SAFETY: the caller holds the index open.
-        Some(key) => unsafe { release_key(call.index.as_ptr(), key) },
+        Some(key) => release_key(call.index, key),
         None => Ok(()),
     }
 }

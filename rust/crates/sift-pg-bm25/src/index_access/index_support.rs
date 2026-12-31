@@ -16,29 +16,25 @@ use crate::planner_maintenance::pg_syms::{
     shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_open, table_slot_create,
     tuplestore_putvalues,
 };
-use crate::planner_maintenance::plan::ast::node_inspect;
+use crate::planner_maintenance::plan::ast::{
+    PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, opt_node_ptr, plan_live,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::DsmSegment;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
-use sift_pg_base::pg::{LockMode, OpenRel, PgError, RelFields};
+use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
-pub(crate) unsafe fn type_outfn_setup_rs(
-    typid: u32,
-    mcxt: *mut HostMemCtx,
-    out_finfo: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let fi = memory_context_alloc_zero(mcxt, 64);
-            let (mut of, mut iv) = (0u32, false);
-            getTypeOutputInfo(typid, &mut of, &mut iv);
-            fmgr_info_cxt(of, fi.cast(), mcxt);
-            *out_finfo = fi.cast();
-        })
-    }
+pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<*mut HostMemCtx, SiftError> {
+    guarded_call(|| unsafe {
+        let fi = memory_context_alloc_zero(mcxt.as_ptr(), 64);
+        let (mut of, mut iv) = (0u32, false);
+        getTypeOutputInfo(typid, &mut of, &mut iv);
+        fmgr_info_cxt(of, fi.cast(), mcxt.as_ptr());
+        fi.cast()
+    })
 }
 pub(crate) unsafe fn outfn_call_rs(finfo: *mut c_void, val: u64, out_cstr: &mut *mut c_char) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
@@ -47,8 +43,8 @@ pub(crate) unsafe fn outfn_call_rs(finfo: *mut c_void, val: u64, out_cstr: &mut 
 fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {
     guarded_call(|| indexes.iter().any(|&index| crate::index_access::funcs::sift_index_serves(index, analyzer)))
 }
-pub(crate) unsafe fn match_selectivity_rs(
-    root: *mut sift_abi::HostPlannerInfo,
+pub(crate) fn match_selectivity_rs(
+    root: PlanRoot<'_>,
     stats: &crate::index_access::host::funcs::MatchStats,
     named_oid: Option<u32>,
 ) -> Result<f64, SiftError> {
@@ -56,7 +52,7 @@ pub(crate) unsafe fn match_selectivity_rs(
     let a = unsafe {
         requests::Selectivity::run_ok(|r| {
             r.capacity = oids.len() as i64;
-            r.root = root.cast();
+            r.root = root.as_ptr().cast();
             r.relation = stats.rel.cast();
             r.indexes = stats.expr.cast();
             r.output = oids.as_mut_ptr().cast();
@@ -89,8 +85,8 @@ pub(crate) unsafe fn match_selectivity_rs(
     }
     Ok(sel.clamp(0.0, 1.0))
 }
-pub(crate) unsafe fn build_info_srf_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let a = unsafe { requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.cast()) }?;
+pub(crate) fn build_info_srf_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
+    let a = unsafe { requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.as_ptr().cast()) }?;
     let (res, desc, ver, pg, lz4, zstd, asserts) = (
         a.store,
         a.descriptor,
@@ -259,48 +255,41 @@ pub(crate) unsafe fn attr_src_alloc_rs(
         })
     }
 }
-pub(crate) unsafe fn support_make_match_idx_rs(
-    req: *mut c_void,
-    analyzer_oid: u32,
-    out_node: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::Simplify::run_checked(|r| r.request = req.cast());
-            let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
-            let cnst =
-                crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
-            let new_args = lappend(list_copy(args.cast()), cnst.cast());
-            *out_node = make_func_expr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0).cast();
-        })
-    }
+pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32) -> Result<PlanNode<'a>, SiftError> {
+    let out = guarded_call(|| unsafe {
+        let a = requests::Simplify::run_checked(|r| r.request = req.as_ptr().cast());
+        let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
+        let cnst = crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
+        let new_args = lappend(list_copy(args.cast()), cnst.cast());
+        make_func_expr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
+    })?;
+    // SAFETY: `make_func_expr` returns a live `FuncExpr` node.
+    unsafe { plan_live(out) }
 }
-pub(crate) unsafe fn support_make_index_cond_rs(req: *mut c_void, out_node: &mut *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::IndexCondition::run_checked(|r| r.request = req.cast());
-            let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);
-            *out_node = lappend(ptr::null_mut(), op.cast()).cast();
-        })
-    }
+pub(crate) fn support_make_index_cond_rs<'a>(req: PlanNode<'a>) -> Result<PlanNode<'a>, SiftError> {
+    let out = guarded_call(|| unsafe {
+        let a = requests::IndexCondition::run_checked(|r| r.request = req.as_ptr().cast());
+        let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);
+        lappend(ptr::null_mut(), op.cast())
+    })?;
+    // SAFETY: `lappend` returns a live `List` node.
+    unsafe { plan_live(out) }
 }
-pub(crate) unsafe fn keyed_indexes_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    expr: *mut PgNode,
-    oids_out: *mut u32,
-    cap: c_int,
-    n_out: &mut c_int,
-) -> Result<(), SiftError> {
-    *n_out = 0;
-    // SAFETY: the caller passes nodes of the query that is planned.
+pub(crate) fn keyed_indexes_rs(
+    root: PlanRoot<'_>,
+    expr: Option<PlanNode<'_>>,
+    oids_out: &mut [u32],
+) -> Result<usize, SiftError> {
+    let expr_p = opt_node_ptr(expr);
+    // SAFETY: `root` and `expr` are live nodes of the query being planned.
     let relation = guarded_call(|| unsafe {
         requests::KeyedRelation::run_checked(|r| {
-            r.root = root.cast();
-            r.expression = expr.cast();
+            r.root = root.as_ptr().cast();
+            r.expression = expr_p.cast();
         })
     })?;
     if !relation.valid {
-        return Ok(());
+        return Ok(0);
     }
     let table = OpenRel::open(relation.oid as u32, LockMode::ACCESS_SHARE)?;
     let mut count = 0;
@@ -323,30 +312,29 @@ pub(crate) unsafe fn keyed_indexes_rs(
                 keys.as_ptr(),
                 expressions.descriptor.cast(),
                 relation.relid as u32,
-                expr,
+                expr_p,
             )
         })?;
-        if is_key && count < cap.max(0) as usize {
-            // SAFETY: the caller has room for `cap` ids.
-            unsafe { *oids_out.add(count) = oid };
+        if is_key && count < oids_out.len() {
+            oids_out[count] = oid;
             count += 1;
         }
     }
-    *n_out = count as c_int;
-    Ok(())
+    Ok(count)
 }
-unsafe fn conjunct_matches_rs(n: *mut PgNode, varno: i64, match_fn: u64, match_idx_fn: u64) -> bool {
-    if n.is_null() {
+fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, match_fn: u64, match_idx_fn: u64) -> bool {
+    let Some(n) = n else {
         return false;
-    }
-    let mut a = unsafe { requests::Conjunction::run_checked(|r| r.node = n.cast()) };
+    };
+    let n_p = n.as_ptr().cast();
+    let mut a = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) };
     match a.kind {
         1 => unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
-            .any(|elem| unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) }),
+            .any(|elem| conjunct_matches_rs(unsafe { PlanNode::from_raw(elem.cast()) }, varno, match_fn, match_idx_fn)),
         2 => {
             if a.count == 1 {
-                unsafe { set_opfuncid(n.cast()) };
-                a.oid = unsafe { requests::Conjunction::run_checked(|r| r.node = n.cast()) }.oid;
+                unsafe { set_opfuncid(n_p.cast()) };
+                a.oid = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) }.oid;
             }
             let fid = a.oid;
             if fid != match_fn && fid != match_idx_fn {
@@ -360,10 +348,10 @@ unsafe fn conjunct_matches_rs(n: *mut PgNode, varno: i64, match_fn: u64, match_i
         _ => false,
     }
 }
-pub(crate) unsafe fn call_quiet_check_rs(
+pub(crate) fn call_quiet_check_rs(
     fid: u32,
-    args: *mut c_void,
-    query: *const sift_pg_base::sys::pg::Query,
+    args: PlanList<'_>,
+    query: Option<PlanQuery<'_>>,
     mode_out: &mut c_int,
     q_text_out: &mut *mut c_void,
     idx_oid_out: &mut u32,
@@ -372,8 +360,8 @@ pub(crate) unsafe fn call_quiet_check_rs(
         guarded_call(|| {
             let a = requests::QuietCheck::run_checked(|r| {
                 r.function = u64::from(fid);
-                r.args = args.cast();
-                r.query = crate::host::ffi_input(query);
+                r.args = args.as_ptr().cast();
+                r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
             });
             *mode_out = 0;
             if a.kind == 1 {
@@ -397,7 +385,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
                         ok = false;
                     }
                 }
-                if ok && conjunct_matches_rs(quals.cast(), varno, match_fn, match_idx_fn) {
+                if ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, match_fn, match_idx_fn) {
                     *mode_out = 1;
                 }
             } else if a.kind == 2 {

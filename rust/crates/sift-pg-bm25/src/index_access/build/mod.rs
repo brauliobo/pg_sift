@@ -542,7 +542,7 @@ fn ambuild_impl(
             if unique && ldr.is_null() {
                 unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
                 // SAFETY: the keys are checked before the context is deleted.
-                bs.uniq = Some(UniqueBuilder::begin(heap, index, McxtRef::from_raw(unique_cxt), reserve)?);
+                bs.uniq = Some(UniqueBuilder::begin(&*heap, &*index, McxtRef::from_raw(unique_cxt), reserve)?);
             }
             let mt_budget = if shared.is_some() { bs.shared_budget * bs.nparticipants } else { total_budget };
             let mut tracker = ptr::null_mut();

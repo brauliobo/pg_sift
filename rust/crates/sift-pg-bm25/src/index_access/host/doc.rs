@@ -11,21 +11,21 @@ pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
     unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 pub(crate) unsafe fn bm25a_doc_slot_values_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     slot: *mut HostSlot,
     estate: *mut PgExecutorState,
-    values: *mut u64,
-    isnull: *mut bool,
+    values: &mut [u64],
+    isnull: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
         requests::FormKeys {
-            slot: heap.cast(),
+            slot: heap.as_ptr().cast(),
             info: info.cast(),
             heap: slot.cast(),
             estate: estate.cast(),
-            values: values.cast(),
-            nulls: isnull.cast(),
+            values: values.as_mut_ptr().cast(),
+            nulls: isnull.as_mut_ptr().cast(),
         }
         .invoke()
     }?;
@@ -61,7 +61,7 @@ pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut HostSlot, fetch: *mut c_v
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_probe_row_try(
-    index: *mut HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     estate: *mut PgExecutorState,
     slot: *mut HostSlot,
@@ -69,19 +69,19 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
     pred: *mut c_void,
     blk: u32,
     off: u16,
-    values: *const u64,
-    isnull: *const bool,
+    values: &[u64],
+    isnull: &[bool],
 ) -> Result<Bm25aProbeRowOut, SiftError> {
     let a = unsafe {
         requests::ProbeRow::run_ok(|a| {
-            a.heap = index.cast();
+            a.heap = index.as_ptr().cast();
             a.index = info.cast();
             a.info = estate.cast();
             a.estate = slot.cast();
             a.slot = fetch.cast();
             a.fetch = pred.cast();
-            a.keys = crate::host::ffi_input(values);
-            a.output = crate::host::ffi_input(isnull);
+            a.keys = crate::host::ffi_input(values.as_ptr());
+            a.output = crate::host::ffi_input(isnull.as_ptr());
             a.block = u64::from(blk);
             a.offset = u64::from(off);
         })
@@ -148,8 +148,8 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     fetch: *mut c_void,
     blk: u32,
     off: u16,
-    values: *mut u64,
-    isnull: *mut bool,
+    values: &mut [u64],
+    isnull: &mut [bool],
 ) -> Result<bool, SiftError> {
     let a = unsafe {
         requests::ProbeRow::run_ok(|a| {
@@ -157,8 +157,8 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
             a.index = estate.cast();
             a.info = slot.cast();
             a.estate = fetch.cast();
-            a.slot = values.cast();
-            a.fetch = isnull.cast();
+            a.slot = values.as_mut_ptr().cast();
+            a.fetch = isnull.as_mut_ptr().cast();
             a.check_existing = true;
             a.block = u64::from(blk);
             a.offset = u64::from(off);
