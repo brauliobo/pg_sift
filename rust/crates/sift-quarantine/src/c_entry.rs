@@ -7,7 +7,7 @@ use crate::types::{QuarEntry as RsQuarEntry, QuarKey as RsQuarKey};
 pub const C_QUAR_REASON_LEN: usize = 192;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct CQuarKey {
     pub db: u32,
     pub spc: u32,
@@ -63,6 +63,13 @@ impl Default for CQuarEntry {
             skipped_vacuums: 0,
             refused_scans: 0,
         }
+    }
+}
+
+impl CQuarEntry {
+    /// An index that is out of service since `now_us`.
+    pub fn confirmed(file: CQuarKey, indexoid: u32, now_us: i64) -> Self {
+        Self { used: true, confirmed: true, file, indexoid, detected_at: now_us, ..Self::default() }
     }
 }
 
