@@ -98,7 +98,6 @@ pub const SPI_OK_SELECT: c_int = 5;
 pub const PG_NOTICE: i32 = 18;
 pub const DEPENDENCY_NORMAL: c_char = c_char::from_ne_bytes([b'n']);
 pub const PERFORM_DELETION_CONCURRENTLY: c_int = 0x02;
-pub const PROGRESS_COMMAND_CREATE_INDEX: u64 = 4;
 pub const PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY: u64 = 4;
 pub const PROGRESS_CREATEIDX_SUBPHASE: c_int = 10;
 pub const PROGRESS_CREATEIDX_TUPLES_TOTAL: c_int = 11;

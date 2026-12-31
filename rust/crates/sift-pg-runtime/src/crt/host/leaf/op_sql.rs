@@ -1,4 +1,4 @@
-use crate::abi::consts::{PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY};
+use crate::abi::consts::PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, MyDatabaseId, relation_close, sift_catalog,
@@ -10,7 +10,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_sys::pg::IndexGetRelation;
+use sift_pg_sys::pg::{IndexGetRelation, ProgressCommandType};
 pub(crate) unsafe fn sql_tbl_opts_unapp(a_p0: *mut u8) -> Result<u64, SiftError> {
     unsafe {
         if !crate::crt::host::pg_syms::sift_tbl_is_table(a_p0.cast()) {
@@ -217,7 +217,9 @@ pub(crate) unsafe fn sql_active_idxs() -> Result<(*mut u8, u64), SiftError> {
         for idx in 1..=(nbe as i64) {
             let (mut ba_u0, mut ba_u1, mut ba_u2, mut ba_u3, mut ba_i2) = (0u64, 0u64, 0u64, 0u64, 0i64);
             pg::sift_crt_pg_backend_status(idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2)?;
-            if ba_u0 == u64::from(MyDatabaseId) && ba_u1 == PROGRESS_COMMAND_CREATE_INDEX {
+            if ba_u0 == u64::from(MyDatabaseId)
+                && ba_u1 == u64::from(ProgressCommandType::PROGRESS_COMMAND_CREATE_INDEX.0)
+            {
                 if ba_u2 != 0 {
                     oids.push(ba_u2 as u32);
                 }
