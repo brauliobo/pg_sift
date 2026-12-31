@@ -529,9 +529,14 @@ pub(crate) fn ring_stop_drain(rl: &mut LoadRingLeader, rel: &HostRel) -> Result<
     crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_STOP as i32)?;
     Ok(core::mem::take(&mut rl.segs))
 }
-pub(crate) fn worker_main_rs(toc: *mut c_void, is_ring: bool) -> Result<(), SiftError> {
+#[repr(C)]
+pub(crate) struct ShmToc {
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
+    _backend_thread: core::marker::PhantomData<*mut ()>,
+}
+pub(crate) fn worker_main_rs(toc: &ShmToc, is_ring: bool) -> Result<(), SiftError> {
     let mut w = F1ParWorker::new_zeroed();
-    crate::table::f2::pg::worker_begin((&raw mut w).cast(), toc)?;
+    crate::table::f2::pg::worker_begin((&raw mut w).cast(), ptr::from_ref(toc).cast_mut().cast())?;
     let res = (|| -> Result<(), SiftError> {
         // SAFETY: `worker_begin` opened `w.heap` and attached `w.shared` and `w.parts` in DSM.
         let rel = unsafe { &*w.heap };

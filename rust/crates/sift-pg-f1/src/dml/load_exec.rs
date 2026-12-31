@@ -674,10 +674,26 @@ pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     res
 }
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
-    // SAFETY: PostgreSQL parallel worker entry point.
-    unsafe { tbl_pg_void(ptr::null_mut(), || worker_main_rs(toc, false)) };
+    // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
+    unsafe {
+        tbl_pg_void(ptr::null_mut(), || {
+            let toc = toc
+                .cast::<crate::dml::load_ring::ShmToc>()
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
+            worker_main_rs(toc, false)
+        });
+    }
 }
 pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
-    // SAFETY: PostgreSQL parallel worker entry point.
-    unsafe { tbl_pg_void(ptr::null_mut(), || worker_main_rs(toc, true)) };
+    // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
+    unsafe {
+        tbl_pg_void(ptr::null_mut(), || {
+            let toc = toc
+                .cast::<crate::dml::load_ring::ShmToc>()
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
+            worker_main_rs(toc, true)
+        });
+    }
 }

@@ -311,15 +311,15 @@ impl SiftTblScan {
     /// `PgF1ScanHost` never touches `self.rs`, preserving exclusive access to `PgScanEngine`.
     pub(super) fn run_engine<R>(
         &mut self,
-        slot: *mut HostSlot,
-        extra: *mut c_void,
+        slot: Option<&mut HostSlot>,
+        sample: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
         f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
         let rs = self.rs;
         // SAFETY: `rs` is a separate heap `Box<PgScanEngine>`, disjoint from `SiftTblScan`, and `PgF1ScanHost` never reads `scan.rs`.
         let engine = unsafe { rs.as_mut() }.ok_or_else(|| SiftError::invariant("scan has no engine"))?;
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
-        let mut host = PgF1ScanHost { scan: self, slot, extra, range };
+        let mut host = PgF1ScanHost { scan: self, slot, sample, range };
         f(engine, &mut host)
     }
 }
@@ -357,8 +357,8 @@ pub(super) fn ip_to_key(ip: CItemPointerData) -> u64 {
 #[cfg(feature = "host-pg")]
 pub(crate) struct PgF1ScanHost<'a> {
     pub(super) scan: &'a mut SiftTblScan,
-    pub(super) slot: *mut HostSlot,
-    pub(super) extra: *mut c_void,
+    pub(super) slot: Option<&'a mut HostSlot>,
+    pub(super) sample: Option<&'a mut sift_pg_base::sys::pg::SampleScanState>,
     pub(super) range: Option<(u32, u32)>,
 }
 #[cfg(feature = "host-pg")]
@@ -368,9 +368,12 @@ impl PgF1ScanHost<'_> {
         self.range.is_none_or(|(lo, hi)| blk >= lo && blk <= hi)
     }
     #[inline]
-    pub(super) fn scan_and_slot(&mut self) -> (&mut SiftTblScan, &mut HostSlot) {
-        let slot = self.slot;
-        // SAFETY: caller holds a live `TupleTableSlot` for this scan step, disjoint from `self.scan`.
-        (self.scan, unsafe { &mut *slot })
+    pub(super) fn scan_and_slot(&mut self) -> Result<(&mut SiftTblScan, &mut HostSlot), SiftError> {
+        let slot = self.slot.as_deref_mut().ok_or_else(|| SiftError::invariant("scan step missing slot"))?;
+        Ok((self.scan, slot))
+    }
+    #[inline]
+    pub(super) fn sample_ptr(&mut self) -> *mut sift_pg_base::sys::pg::SampleScanState {
+        self.sample.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut)
     }
 }

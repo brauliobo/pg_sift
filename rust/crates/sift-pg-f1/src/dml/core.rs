@@ -23,9 +23,7 @@ use crate::store::host::SIFT_DIRECTORY_BLKNO;
 use crate::store::pages::{change_page, f1_pages, read_page};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{
-    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, pg_alloc_in, raise_pg_err,
-};
+use crate::table::common::{TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err};
 use crate::table::f2::leaf::{Q_REL_NAME, tbl_q, tbl_q_cstr};
 use crate::tomb::entry::sift_lane_flag_sealed_pages;
 use crate::tomb::runtime::sift_tomb_find_seg;
@@ -185,12 +183,10 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
         }
     }
     let n = new_indices.len();
-    let wbuf = pg_alloc_in(st.cxt.get(), n.max(1) * size_of::<CSiftTblSeg>(), true)?.cast::<CSiftTblSeg>();
+    let mut dst = vec![CSiftTblSeg::default(); n];
     if n > 0 {
         let old_gens: Vec<u64> = old_wbufs.iter().map(|s| s.gen_id).collect();
         let matched = match_wbuf_gens(&old_gens, &new_gens);
-        // SAFETY: `wbuf` was just allocated for `n` `CSiftTblSeg` entries.
-        let dst = unsafe { opt_slice_mut(wbuf, n) };
         for (s, (&seg_idx, &m_idx)) in dst.iter_mut().zip(new_indices.iter().zip(&matched)) {
             if m_idx >= 0 {
                 *s = old_wbufs[m_idx as usize];
@@ -202,7 +198,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
             s.vcap = (e.sb_hi - e.sb_lo + 1) * SIFT_TBL_VBLOCKS_SB;
         }
     }
-    st.replace_wbuf(wbuf, n as c_int, st.dir_version());
+    st.replace_wbuf(&dst, st.dir_version())?;
     Ok(())
 }
 pub(crate) fn refresh(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {

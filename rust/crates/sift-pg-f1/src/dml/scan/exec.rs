@@ -393,7 +393,8 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     s.g = g_res?;
     let want = s.want;
     let g = s.gscan_mut();
-    gscan_want_rs(g, want);
+    // SAFETY: `s.want` is null or a live PostgreSQL `Bitmapset` of needed columns.
+    gscan_want_rs(g, unsafe { want.cast::<sift_pg_sys::pg::Bitmapset>().as_ref() });
     Ok(g)
 }
 fn scan_version_tuple_rs(
@@ -430,7 +431,7 @@ pub(crate) fn scan_store_rs(
 }
 pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan, rv: &mut CSiftTblRowVer) -> Result<bool, SiftError> {
     s.in_context(|s| {
-        let found = s.run_engine(ptr::null_mut(), ptr::null_mut(), |eng, host| eng.next_version(host))?;
+        let found = s.run_engine(None, None, |eng, host| eng.next_version(host))?;
         if let Some(meta) = found {
             *rv = rv_to_c(&meta);
             let in_groups = s.in_groups();

@@ -16,7 +16,7 @@ use std::cell::Cell;
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_f1_store::dirchain::ChainRef;
 use sift_f1_store::tomb::SiftTombKind;
-use sift_pg_f1::dml::store_ks::{CSiftDirPart, sift_rs_f1_dirchain_parts};
+use sift_pg_f1::dml::store_ks::sift_rs_f1_dirchain_parts;
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
@@ -196,8 +196,7 @@ fn f1_store_dirchain_parts() {
         ChainRef { blk: 10, n: 4, at: 0, generation: 1, lineage: 0, lo: [0u8; 40] },
         ChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
     ];
-    let mut parts_ptr: *mut CSiftDirPart = ptr::null_mut();
-    let nparts = sift_rs_f1_dirchain_parts(&leaves, &mut parts_ptr);
+    let (parts_ptr, nparts) = sift_rs_f1_dirchain_parts(&leaves);
     assert_eq!(nparts, 1);
     assert!(!parts_ptr.is_null());
     // SAFETY: `parts_ptr` holds 1 valid `CSiftDirPart`.

@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
                 let bulk_rows = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 5) as u32;
                 let found =
-                    s.in_context(|s| s.run_engine(slot, ptr::null_mut(), |eng, host| eng.bitmap_emit(host, no_vis)))?;
+                    s.in_context(|s| s.run_engine(slot.as_mut(), None, |eng, host| eng.bitmap_emit(host, no_vis)))?;
                 if found {
                     return Ok(true);
                 }
@@ -106,9 +106,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 let (blk, lossy, rc, n) = (it.block, it.lossy, it.recheck, it.count);
                 let offs = (!lossy).then(|| offsets.get(..n.max(0) as usize).unwrap_or(&[]));
                 s.in_context(|s| {
-                    s.run_engine(ptr::null_mut(), ptr::null_mut(), |eng, host| {
-                        eng.bitmap_page(host, blk, offs, true, bulk_rows, no_vis)
-                    })
+                    s.run_engine(None, None, |eng, host| eng.bitmap_page(host, blk, offs, true, bulk_rows, no_vis))
                 })?;
                 if lossy {
                     *lossy_pages += 1;
@@ -150,7 +148,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
             if !crate::table::f2::pg::read_next(stream.cast())? {
                 return Ok(false);
             }
-            s.run_engine(ptr::null_mut(), ptr::null_mut(), |eng, host| eng.analyze_next_block(host))?;
+            s.run_engine(None, None, |eng, host| eng.analyze_next_block(host))?;
             Ok(true)
         })
     }
@@ -190,16 +188,14 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             let s = SiftTblScan::from_raw(scan_raw);
             s.want = index_attrs;
             if !s.g.is_null() {
-                gscan_want_rs(&mut *s.g, index_attrs);
+                gscan_want_rs(&mut *s.g, index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref());
             }
             let mvcc = if mvcc { snapshot.cast::<HostSnap>().as_ref() } else { None };
             let rules = BuildRules { oldest, any_visible: anyvisible, mvcc };
             let mut reltuples = 0.0f64;
             let loop_res: Result<(), SiftError> = (|| -> Result<(), SiftError> {
                 loop {
-                    let Some(meta) =
-                        s.run_engine(ptr::null_mut(), ptr::null_mut(), |eng, host| eng.next_version(host))?
-                    else {
+                    let Some(meta) = s.run_engine(None, None, |eng, host| eng.next_version(host))? else {
                         break;
                     };
                     let mut rv = rv_to_c(&meta);

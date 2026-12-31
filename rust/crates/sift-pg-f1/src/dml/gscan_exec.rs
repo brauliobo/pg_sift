@@ -103,7 +103,7 @@ pub(crate) struct GscanState {
     pub(crate) cached: bool,
     plain: bool,
     hidden: bool,
-    want: *mut c_void,
+    want: Option<core::ptr::NonNull<sift_pg_sys::pg::Bitmapset>>,
     tids: Vec<CItemPointerData>,
     ord: Vec<u32>,
     useg: *mut SiftColSegmentC,
@@ -533,7 +533,7 @@ pub(crate) fn gscan_begin_rs(
             cached: false,
             plain: false,
             hidden: false,
-            want: ptr::null_mut(),
+            want: None,
             tids: Vec::new(),
             ord: Vec::new(),
             useg: ptr::null_mut(),
@@ -585,8 +585,8 @@ pub(crate) fn gscan_range_rs(gs: &mut GscanState, sb_lo: u32, sb_hi: u32) {
 pub(crate) fn gscan_plain_rs(gs: &GscanState) -> bool {
     gs.plain
 }
-pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: *mut c_void) {
-    gs.want = want;
+pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: Option<&sift_pg_sys::pg::Bitmapset>) {
+    gs.want = want.map(core::ptr::NonNull::from);
 }
 pub(crate) fn gscan_cursor_rs(gs: &GscanState) -> (u32, CItemPointerData, u32) {
     let idx = gs.nav.last_row_idx() as usize;
@@ -611,7 +611,10 @@ pub(crate) fn gscan_fill_rs(
     }
     let res = (|| -> Result<(), SiftError> {
         for col in (from + 1)..=to {
-            let need = gs.want.is_null() || crate::table::f2::leaf_fast::attr_member(i64::from(col), gs.want)? != 0;
+            let need = match gs.want {
+                None => true,
+                Some(w) => crate::table::f2::leaf_fast::attr_member(i64::from(col), w.as_ptr().cast())? != 0,
+            };
             let (v, nl) = if need { fill_attr_rs(gs, pos, col as usize)? } else { (0, true) };
             vals_sl[(col - 1) as usize] = v;
             isn_sl[(col - 1) as usize] = nl;

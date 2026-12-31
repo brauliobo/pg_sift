@@ -116,11 +116,12 @@ impl F1ScanHost for PgF1ScanHost<'_> {
     }
     fn store_current(&mut self, in_groups: bool, rv: &F1RowVerMeta) -> Result<(), Self::Err> {
         let mut c_rv = rv_to_c(rv);
-        let (scan, slot) = self.scan_and_slot();
+        let (scan, slot) = self.scan_and_slot()?;
         scan_store_rs(scan, in_groups, &mut c_rv, slot)
     }
     fn clear_slot(&mut self) -> Result<(), Self::Err> {
-        crate::table::f2::pg::clear_slot(self.slot)
+        let slot_ptr = self.slot.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut);
+        crate::table::f2::pg::clear_slot(slot_ptr)
     }
     fn reset_cursor_pos(&mut self, idx: usize, first: u32) {
         self.scan.cursor.index = idx as i32;
@@ -219,13 +220,13 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         unsafe { heap_freetuple(tup_ptr.as_ptr().cast()) };
     }
     fn store_tuple(&mut self, tup_ptr: PgTuplePtr) -> Result<(), Self::Err> {
-        let (_, slot) = self.scan_and_slot();
+        let (_, slot) = self.scan_and_slot()?;
         // SAFETY: `tup_ptr` is a palloc'd `HeapTuple`.
         unsafe { store_tuple_free_rs(slot, tup_ptr.as_ptr().cast()) }
     }
     fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err> {
         let tid = key_tid(row.key);
-        let (scan, slot) = self.scan_and_slot();
+        let (scan, slot) = self.scan_and_slot()?;
         if slot_is_lazy_rs(Some(slot)) {
             let (rel, g) = scan.rel_and_gscan();
             slot_store_group_rs(slot, rel, tid, g, row.token, row.pos)?;
@@ -240,16 +241,17 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         Ok(false)
     }
     fn fetch_visible_tid(&mut self, key: u64, no_visible: bool) -> Result<bool, Self::Err> {
-        let (scan, slot) = self.scan_and_slot();
+        let (scan, slot) = self.scan_and_slot()?;
         let snap = if no_visible { snap_any() } else { scan.snap_ref() };
         Ok(scan.table().fetch_visible(key_tid(key), snap, slot, true, false)?.0)
     }
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
+        let sample_ptr = self.sample_ptr();
         let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(self.scan).cast())?;
         // SAFETY: `chunk_cx` is the scan's owning memory context.
         let _prev_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
         let nb = nvblocks_rs(self.scan.host_rel())? as u32;
-        let nxt = crate::table::f2::pg::sample_block(self.extra.cast(), nb, cur_blk)?;
+        let nxt = crate::table::f2::pg::sample_block(sample_ptr.cast(), nb, cur_blk)?;
         drop(_prev_mcxt);
         Ok((nxt < nb).then_some(nxt))
     }
@@ -258,11 +260,11 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         mcxt_reset(unsafe { self.scan.rowcxt.as_ref() })
     }
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
-        let off = crate::table::f2::pg::sample_tuple(self.extra.cast(), blk, max_off)?;
+        let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;
         Ok((off != 0).then_some(off))
     }
     fn store_sample_tuple(&mut self, tup_ptr: PgTuplePtr) -> Result<(), Self::Err> {
-        let (_, slot) = self.scan_and_slot();
+        let (_, slot) = self.scan_and_slot()?;
         // SAFETY: `tup_ptr` is a live `HeapTupleData`.
         slot_store_tuple_rs(slot, unsafe { tup_ptr.as_ref() })
     }

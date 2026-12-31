@@ -177,14 +177,21 @@ impl F1TblRel {
         // SAFETY: `self.wbuf` holds `self.nwbuf.max(0)` entries and caller ensures exclusive access.
         unsafe { opt_slice_mut(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
     }
-    pub(crate) fn replace_wbuf(&self, new_wbuf: *mut CSiftTblSeg, new_n: c_int, ver: u32) {
+    pub(crate) fn replace_wbuf(&self, segs: &[CSiftTblSeg], ver: u32) -> Result<(), SiftError> {
+        let new_wbuf = pg_alloc_in(self.cxt.get(), segs.len().max(1) * core::mem::size_of::<CSiftTblSeg>(), true)?
+            .cast::<CSiftTblSeg>();
+        if !segs.is_empty() {
+            // SAFETY: `new_wbuf` was just allocated for `segs.len()` `CSiftTblSeg` entries.
+            unsafe { opt_slice_mut(new_wbuf, segs.len()) }.copy_from_slice(segs);
+        }
         let old = self.wbuf.replace(new_wbuf);
-        self.nwbuf.set(new_n);
+        self.nwbuf.set(segs.len() as c_int);
         self.wbuf_version.set(ver);
         if !old.is_null() {
-            // SAFETY: `old` was allocated in `self.cxt` by `refresh_full`.
+            // SAFETY: `old` was allocated in `self.cxt` by `replace_wbuf`.
             unsafe { pfree(old.cast()) };
         }
+        Ok(())
     }
     #[inline]
     pub(crate) fn wbuf_vcap(&self) -> u32 {

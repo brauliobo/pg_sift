@@ -4,7 +4,6 @@ use crate::dml::scan::SiftTblScan;
 use crate::table::common::{tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostSlot;
 use sift_abi::ffi::CItemPointerData;
 use sift_pg_sys::pg::TupleTableSlot;
@@ -34,7 +33,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
         let rel = s.rel();
         tbl_pg_val(rel, || {
             s.desc = (*slot.cast::<TupleTableSlot>()).tts_tupleDescriptor.cast();
-            s.in_context(|s| s.run_engine(slot, ptr::null_mut(), |eng, host| eng.getnextslot(host, direction > 0)))
+            s.in_context(|s| s.run_engine(slot.as_mut(), None, |eng, host| eng.getnextslot(host, direction > 0)))
         })
     }
 }
@@ -50,7 +49,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
         tbl_pg_val(rel, || {
             s.in_context(|s| {
                 let _in_row_context = sift_pg_base::pg::PgMcxtGuard::switch(s.rowcxt);
-                s.run_engine(ptr::null_mut(), scanstate.cast(), |eng, host| eng.sample_next_block(host))
+                s.run_engine(None, scanstate.as_mut(), |eng, host| eng.sample_next_block(host))
             })
         })
     }
@@ -65,7 +64,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     unsafe {
         let s = SiftTblScan::from_raw(scan);
         let rel = s.rel();
-        tbl_pg_val(rel, || s.run_engine(slot, scanstate.cast(), |eng, host| eng.sample_next_tuple(host)))
+        tbl_pg_val(rel, || s.run_engine(slot.as_mut(), scanstate.as_mut(), |eng, host| eng.sample_next_tuple(host)))
     }
 }
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
@@ -80,7 +79,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
         let rel = s.rel();
         tbl_pg_val(rel, || {
             s.in_context(|s| {
-                s.run_engine(slot, ptr::null_mut(), |eng, host| {
+                s.run_engine(slot.as_mut(), None, |eng, host| {
                     eng.analyze_next_tuple(host, &mut *liverows, &mut *deadrows)
                 })
             })
