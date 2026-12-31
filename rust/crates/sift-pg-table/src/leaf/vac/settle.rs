@@ -1,6 +1,7 @@
 //! Brings one partition into its best form: seals and freezes parts, rewrites the ones that need it, and drops what
 //! no transaction can see any more.
 
+use super::dead::DeadRowRule;
 use super::source::HorizonCache;
 use super::stage::Stage;
 use super::{
@@ -40,7 +41,6 @@ pub struct SettleLimits {
     /// Parts with an older transaction are rewritten.
     pub target: u64,
     pub aggressive: bool,
-    pub keep_dead: bool,
 }
 
 /// Settles one partition, and takes what it writes from `left`. Returns whether work was left for later.
@@ -48,15 +48,17 @@ pub fn settle(
     table: VacuumTable<'_>,
     candidate: &SiftPartitionEntry,
     limits: SettleLimits,
+    dead: DeadRowRule,
     left: &mut u64,
 ) -> Result<bool, PgError> {
-    run_vac_settle(&mut Settle { table, candidate, limits, found: None }, limits.keep_dead, left)
+    run_vac_settle(&mut Settle { table, candidate, limits, dead, found: None }, dead.keeps(), left)
 }
 
 struct Settle<'a, 's> {
     table: VacuumTable<'a>,
     candidate: &'s SiftPartitionEntry,
     limits: SettleLimits,
+    dead: DeadRowRule,
     found: Option<(SiftPartitionEntry, Vec<SiftPartDesc>)>,
 }
 
@@ -115,7 +117,7 @@ impl F2VacSettleHost for Settle<'_, '_> {
     }
 
     fn settle_try_stage(&mut self, left: &mut u64, plan: &mut bool, deferred: &mut bool) -> Result<bool, PgError> {
-        let mut stage = Stage::new(self.table, self.candidate, self.limits)?;
+        let mut stage = Stage::new(self.table, self.candidate, self.limits, self.dead)?;
         run_vac_stage(&mut stage, left, plan, deferred)
     }
 
@@ -133,12 +135,12 @@ impl F2VacSettleHost for Settle<'_, '_> {
     }
 
     fn settle_cmp_planned(&mut self, left: &mut u64) -> Result<(), PgError> {
-        compact_planned(self.table, self.candidate, &[], false, self.limits.horizon, left)
+        compact_planned(self.table, self.candidate, &[], self.dead, self.limits.horizon, left)
     }
 
     fn settle_read_parts(&mut self) -> Result<Option<SettlePartsList>, PgError> {
         let Some(entry) = self.table.entry(self.candidate)? else { return Ok(None) };
-        let rule: RewriteRule = self.table.rewrite_rule(self.limits.target, self.limits.keep_dead)?;
+        let rule: RewriteRule = self.table.rewrite_rule(self.limits.target, self.dead)?;
         let parts = self.table.parts(&entry)?;
         let list = parts.iter().map(|part| (part.part_gen, rule.applies(part))).collect();
         self.found = Some((entry, parts));
@@ -152,7 +154,7 @@ impl F2VacSettleHost for Settle<'_, '_> {
         column_updates: bool,
         left: &mut u64,
     ) -> Result<(), PgError> {
-        let SettleLimits { horizon, raw, aggressive, keep_dead, .. } = self.limits;
+        let SettleLimits { horizon, raw, aggressive, .. } = self.limits;
         let found = self.found.take().ok_or_else(|| SiftError::invariant("VACUUM settles parts before it reads them"));
         let (entry, parts) = &found?;
         let mut seal = HorizonCache::new(raw)?;
@@ -167,8 +169,8 @@ impl F2VacSettleHost for Settle<'_, '_> {
         } else {
             rewrite
         };
-        compact_chunks(self.table, entry, parts, rewrite, keep_dead, horizon, left)?;
-        compact_planned(self.table, entry, parts, keep_dead, horizon, left)?;
+        compact_chunks(self.table, entry, parts, rewrite, self.dead, horizon, left)?;
+        compact_planned(self.table, entry, parts, self.dead, horizon, left)?;
         if *left < before {
             self.seal(entry, None, &mut seal)?;
         }
@@ -184,11 +186,11 @@ impl F2VacSettleHost for Settle<'_, '_> {
 }
 
 /// How the parts of a group become one.
-#[derive(Clone, Copy, Debug, Default)]
-struct Merge {
+#[derive(Clone, Copy, Debug)]
+struct PartMerge {
     join: bool,
     keep_level: bool,
-    keep_dead: bool,
+    dead: DeadRowRule,
 }
 
 /// Rewrites a group of parts as one, and returns the bytes written.
@@ -196,7 +198,7 @@ fn compact_group(
     table: VacuumTable<'_>,
     entry: &SiftPartitionEntry,
     gens: &[u64],
-    merge: Merge,
+    merge: PartMerge,
     horizon: u64,
 ) -> Result<u64, PgError> {
     let (cut, bridge) = (table.cut()?, table.needs_bridge()?);
@@ -211,7 +213,7 @@ fn compact_group(
             gens.len() as c_int,
             c_int::from(merge.join),
             merge.keep_level,
-            merge.keep_dead,
+            merge.dead.keeps(),
             bridge,
             horizon,
             cut,
@@ -239,7 +241,7 @@ fn compact_chunks(
     entry: &SiftPartitionEntry,
     parts: &[SiftPartDesc],
     gens: &[u64],
-    keep_dead: bool,
+    dead: DeadRowRule,
     horizon: u64,
     left: &mut u64,
 ) -> Result<(), PgError> {
@@ -265,7 +267,7 @@ fn compact_chunks(
         if !can_rewrite(group.out_bytes, group.gens.len())? {
             break;
         }
-        let merge = Merge { keep_dead, ..Merge::default() };
+        let merge = PartMerge { join: false, keep_level: false, dead };
         *left = left.saturating_sub(compact_group(table, entry, &group.gens, merge, horizon)?);
     }
     Ok(())
@@ -277,7 +279,7 @@ fn compact_planned(
     table: VacuumTable<'_>,
     candidate: &SiftPartitionEntry,
     before: &[SiftPartDesc],
-    keep_dead: bool,
+    dead: DeadRowRule,
     horizon: u64,
     left: &mut u64,
 ) -> Result<(), PgError> {
@@ -306,7 +308,7 @@ fn compact_planned(
             break;
         }
         check_interrupts()?;
-        let merge = Merge { join: group.join, keep_level: group.keep_level, keep_dead };
+        let merge = PartMerge { join: group.join, keep_level: group.keep_level, dead };
         *left = left.saturating_sub(compact_group(table, &entry, gens, merge, horizon)?);
     }
     Ok(())
@@ -328,7 +330,7 @@ pub fn fold_all_column_updates(rel: VacuumRel<'_>) -> Result<Option<UpdatesLeft>
         ddl_flush_all_slabs_try(raw)?;
         Ok::<_, SiftError>(xid_fxid_at(sift_f2d_read_next_fxid(), oldest as u32))
     })??;
-    let mut left = u64::MAX;
+    let (mut left, dead) = (u64::MAX, DeadRowRule::without_indexes(rel));
     let mut partitions = Partitions::read(rel)?;
     while let Some(entry) = partitions.next()? {
         check_interrupts()?;
@@ -337,7 +339,7 @@ pub fn fold_all_column_updates(rel: VacuumRel<'_>) -> Result<Option<UpdatesLeft>
         }
         let parts = table.parts(&entry)?;
         let gens = fold_column_updates(table, &entry, &parts, horizon, true, &[])?;
-        compact_chunks(table, &entry, &parts, &gens, false, horizon, &mut left)?;
+        compact_chunks(table, &entry, &parts, &gens, dead, horizon, &mut left)?;
         table.drop_old_column_updates(&entry, horizon)?;
         let now = table.entry(&entry)?.ok_or_else(|| SiftError::invariant("a partition is gone while it is locked"))?;
         if table.tail(&now)?.has_col_delta {

@@ -128,7 +128,6 @@ pub trait VmSweepHost {
 
     fn vm_active(&mut self) -> Result<bool, Self::Err>;
     fn is_temp_or_recovery(&mut self) -> Result<bool, Self::Err>;
-    fn has_indexes(&mut self) -> Result<bool, Self::Err>;
     fn step_spent(&mut self) -> Result<bool, Self::Err>;
     fn ttl_rearm_rocompat(&mut self) -> Result<(), Self::Err>;
     fn recycle_gen(&mut self) -> Result<u64, Self::Err>;
@@ -754,16 +753,20 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
     Ok((now, Some(VmOrphanPrep { sweep, complete })))
 }
 
+#[derive(Copy, Clone, Debug)]
+pub struct VmVacuumOpts {
+    pub oldest: u64,
+    pub freeze: u64,
+    pub already_swept: bool,
+    pub seen: VmOrphanSeen,
+    pub skip_indexes: bool,
+    /// Whether the indexes may still have entries of dead rows.
+    pub keep_dead: bool,
+}
+
 /// Safe Rust engine for `sift_tbl_vm_vacuum_opts`.
-pub fn vm_vacuum_opts<H: VmSweepHost>(
-    host: &mut H,
-    oldest: u64,
-    freeze: u64,
-    nindexes: usize,
-    already_swept: bool,
-    seen: VmOrphanSeen,
-    skip_indexes: bool,
-) -> Result<bool, H::Err> {
+pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVacuumOpts) -> Result<bool, H::Err> {
+    let VmVacuumOpts { oldest, freeze, already_swept, seen, skip_indexes, keep_dead } = opts;
     let vm_on = host.vm_active()?;
     if host.is_temp_or_recovery()? {
         return Ok(true);
@@ -791,7 +794,6 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
     let plan_budget = (bdg - bdg / 4).min(MAX_ALLOC_SIZE);
     let mut plan = VmPlan::new(&meta, floor, plan_budget);
     let mut win = CountWindow::new(bdg, plan.limit);
-    let keep_dead = skip_indexes && host.has_indexes()?;
     plan_relation(host, oldest, freeze, &mut plan, false, keep_dead)?;
     if plan.incomplete {
         if vm_on {
@@ -819,7 +821,8 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
         } else {
             None
         };
-        let mut fc = FlushState { plan: &plan, nindexes, orphans, skip_partial: keep_dead, deferred: false };
+        let mut fc =
+            FlushState { plan: &plan, nindexes, orphans, skip_partial: skip_indexes && keep_dead, deferred: false };
         if (meta.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) == 0 {
             host.store_counts(false, 0, 0, 0, 0, 0)?;
         }

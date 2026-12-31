@@ -142,7 +142,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
             horizon: sift_standby_safe_horizon(rel, false),
             _hot_cut: sift_f2_hot_cut(sift_f2_rel(rel).cast()),
             skip_scope,
-            keep_dead: false,
+            keep_dead: sift_f2v_keeps_dead(rel),
             skip_gen_from: 0,
             lock_skipped: ptr::null_mut(),
         });
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
             horizon,
             _hot_cut: hot_cut,
             skip_scope: false,
-            keep_dead: false,
+            keep_dead: sift_f2v_keeps_dead(rel),
             skip_gen_from: 0,
             lock_skipped: &mut reloc_busy,
         });

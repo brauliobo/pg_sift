@@ -1,5 +1,6 @@
 //! Settles the parts of one partition without its lock: the new parts are written first, then published at once.
 
+use super::dead::DeadRowRule;
 use super::settle::SettleLimits;
 use super::source::{EntryParts, HorizonCache};
 use super::spool::{Item, Runs, Spool, SpoolPool, log_debug};
@@ -157,8 +158,9 @@ impl<'a, 's> Stage<'a, 's> {
         table: VacuumTable<'a>,
         candidate: &'s SiftPartitionEntry,
         limits: SettleLimits,
+        dead: DeadRowRule,
     ) -> Result<Self, PgError> {
-        let rule = table.rewrite_rule(limits.target, false)?;
+        let rule = table.rewrite_rule(limits.target, dead)?;
         let pool = SpoolPool::new(maintenance_memory(1) as usize);
         Ok(Self { table, candidate, limits, rule, pool, sorting: None, kept: None, rewriting: None })
     }

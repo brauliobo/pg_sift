@@ -226,7 +226,7 @@ impl VacRunMainHost for PgVacMainHost<'_> {
                 if sift_f2v_rel_indisvalid(vr.rel) && sift_col_track_on(vr.rel) {
                     let _ = sift_f2_track_seal_step(vr.rel, false, !sift_f2v_is_autovac(), 0);
                 }
-                sift_f2_tier_maintain(vr.rel, sift_f2_store_open(vr.rel), vr.horizon, false);
+                sift_f2_tier_maintain(vr.rel, sift_f2_store_open(vr.rel), vr.horizon, sift_f2v_keeps_dead(vr.rel));
                 vr.mr = sift_manifest_read_range(vr.rel, ptr::null(), ptr::null());
                 let run_sweep = full || !hand_off_entries(vr.rel, vr.spec, &vr.mr, vr.horizon, vr.cut, backpressure);
                 sift_horizon_vacuum_read_end(vr.rel);
@@ -506,7 +506,7 @@ impl VacTailHost for PgVacMainHost<'_> {
                     horizon: vr.horizon,
                     _hot_cut: vr.cut.at,
                     skip_scope: merged,
-                    keep_dead: false,
+                    keep_dead: sift_f2v_keeps_dead(vr.rel),
                     skip_gen_from: if skip_current { vr.pass_gen_floor } else { 0 },
                     lock_skipped: &mut lock_skipped,
                 });

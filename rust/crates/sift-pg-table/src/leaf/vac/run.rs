@@ -1,11 +1,11 @@
 //! One VACUUM of a Format 2 table, from its first to its last step.
 
-use super::dead::DeadRows;
+use super::dead::VacuumRows;
 use super::oldest::{Oldest, frozen_xid};
 use super::source::{EntryParts, HorizonCache, PinnedPart};
 use super::spool::log;
 use super::{Partitions, SettleLimits, VacuumTable, cutoff, maintenance_memory, pace_pay, settle, step_spent};
-use crate::f2::vm::{VmVacuumOpts, orphan_prep, vacuum_map};
+use crate::f2::vm::{orphan_prep, vacuum_map};
 use crate::host::{
     TableTrace, sift_col_meta_note_ok, sift_del_bulk, sift_dv_consolidate, sift_f2_pace_reset, sift_f2_pin_cache_off,
     sift_f2_say_table_vacuum, sift_f2_scope_refresh, sift_f2_table_trace_begin, sift_f2_tail_relocate_ex,
@@ -43,7 +43,7 @@ use sift_table_am::f2_vac_orch::{
     F2VacFullHost, VacRelstatsCurrent, VacRelstatsNew, VacRunInit, run_vac_full, vac_relstats_dirty,
     vac_should_flush_l0,
 };
-use sift_table_am::vm_sweep::VmOrphanSeen;
+use sift_table_am::vm_sweep::{VmOrphanSeen, VmVacuumOpts};
 
 /// Fewer rows than this wait in the slab for the next VACUUM.
 const FLUSH_ROWS: u64 = 2048;
@@ -160,7 +160,7 @@ struct VacuumRun<'a> {
     rewrite_budget: u64,
     partitions: Partitions,
     window: Option<Box<CSiftMaintWindow>>,
-    dead: DeadRows<'a>,
+    dead: VacuumRows<'a>,
     progress: VacuumProgress,
     parts_done: i32,
     doubted: bool,
@@ -185,13 +185,7 @@ impl<'a> Vacuum<'a> {
         let (horizon, freeze, frozen) = (safe.min(raw), cutoff(next, goal.freeze_limit), frozen_xid(rel));
         let target = if goal.aggressive { horizon } else { freeze.max(frozen.min(horizon)) };
         let skip_indexes = goal.failsafe || goal.skip_indexes;
-        let limits = SettleLimits {
-            horizon,
-            raw,
-            target,
-            aggressive: goal.aggressive,
-            keep_dead: skip_indexes && rel.stats().has_indexes,
-        };
+        let limits = SettleLimits { horizon, raw, target, aggressive: goal.aggressive };
         let meta = table.meta()?;
         let file = file_locator(rel.as_raw());
         let file = RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number };
@@ -225,8 +219,8 @@ impl<'a> Vacuum<'a> {
             trace,
             rewrite_budget: sift_vacuum_rewrite_budget(goal.aggressive),
             window: (explicit && partitions.len() > 1).then(|| Self::window(table, &limits)).transpose()?,
+            dead: VacuumRows::new(rel, indexes, skip_indexes, partitions.len(), maintenance_memory(1)),
             partitions,
-            dead: DeadRows::new(indexes, maintenance_memory(1)),
             progress,
             parts_done: 0,
             doubted: false,
@@ -249,7 +243,6 @@ impl<'a> Vacuum<'a> {
         window.raw = limits.raw;
         window.target = limits.target;
         window.aggressive = limits.aggressive;
-        window.keep_dead = limits.keep_dead;
         window.cut = table.cut()?;
         Ok(window)
     }
@@ -271,7 +264,7 @@ impl<'a> VacuumRun<'a> {
     fn collect(&mut self, at: i32) -> Result<(), PgError> {
         let candidate = self.partitions.get(at)?;
         vacuum_delay()?;
-        self.flush(&candidate)?;
+        let folded = self.flush(&candidate)?;
         let Some(entry) = self.table.entry(&candidate)? else { return Ok(()) };
         let mut parts = EntryParts::open(self.table, entry)?;
         while !step_spent()
@@ -290,6 +283,9 @@ impl<'a> VacuumRun<'a> {
                 self.report_scanned(0);
             }
         }
+        if folded && !step_spent() {
+            self.dead.searched(at);
+        }
         parts.close()
     }
 
@@ -299,7 +295,9 @@ impl<'a> VacuumRun<'a> {
         self.progress.scanned((self.parts_done * PROGRESS_STEPS + steps).min(total), total);
     }
 
-    fn flush(&self, candidate: &SiftPartitionEntry) -> Result<(), PgError> {
+    /// Returns whether the parts have every delete that is old enough. A flush or a fold does nothing while another
+    /// session is at it.
+    fn flush(&self, candidate: &SiftPartitionEntry) -> Result<bool, PgError> {
         let SettleLimits { horizon, raw, aggressive, .. } = self.limits;
         let (rel, part_id, key, spec) = (self.raw(), candidate.part_id, candidate.key_lo.as_ptr(), self.table.spec());
         let tail = self.table.tail(candidate)?;
@@ -315,9 +313,7 @@ impl<'a> VacuumRun<'a> {
             if vac_should_flush_l0(has_slab, must, has_deletes, slab.xid < horizon, settled, rows, FLUSH_ROWS) {
                 guard(|| sift_l0_slab_flush(rel, part_id, key, spec))?;
             }
-            let mut deletes = Oldest::below(self.table, horizon);
-            deletes.chain(part_id, tail.pd_head, SIFT_PT_PEND_DEL)?;
-            if !step_spent() && has_deletes && (aggressive || !deletes.certain || deletes.xid < horizon) {
+            if !step_spent() && has_deletes && (aggressive || self.waits_for_fold(part_id, tail.pd_head)?) {
                 guard(|| sift_del_bulk(rel, part_id, key, ptr::null(), 0, true, spec))?;
             }
             guard(|| sift_dv_consolidate(rel, part_id, key))?;
@@ -325,7 +321,14 @@ impl<'a> VacuumRun<'a> {
         if !step_spent() && tail.has_col_delta {
             self.table.drop_old_column_updates(candidate, horizon)?;
         }
-        Ok(())
+        Ok(!has_deletes || !self.waits_for_fold(part_id, self.table.tail(candidate)?.pd_head)?)
+    }
+
+    /// Whether the deletes from page `head` on have one that is old enough for a part.
+    fn waits_for_fold(&self, part_id: u64, head: u32) -> Result<bool, PgError> {
+        let mut deletes = Oldest::below(self.table, self.limits.horizon);
+        deletes.chain(part_id, head, SIFT_PT_PEND_DEL)?;
+        Ok(!deletes.certain || deletes.xid < self.limits.horizon)
     }
 
     fn collect_dead(&mut self, part_id: u64, part: &SiftPartDesc) -> Result<(), PgError> {
@@ -413,9 +416,15 @@ impl<'a> VacuumRun<'a> {
         Ok(true)
     }
 
+    /// Settles partitions with parallel workers. Returns `None` if they need to be settled one by one.
     fn settle_window(&mut self, partitions: &[i32]) -> Result<Option<Vec<bool>>, PgError> {
+        let kept = partitions.iter().filter(|&&at| self.dead.rule(at).keeps()).count();
+        if kept != 0 && kept != partitions.len() {
+            return Ok(None);
+        }
         let window = self.window.as_mut().ok_or_else(|| SiftError::invariant("VACUUM has no window to settle"))?;
         window.n = partitions.len() as c_int;
+        window.keep_dead = kept != 0;
         for (slot, &at) in window.entries.iter_mut().zip(partitions) {
             let entry = self.partitions.get(at)?;
             // SAFETY: both types describe the same C struct.
@@ -431,14 +440,16 @@ impl<'a> VacuumRun<'a> {
     /// `pg_class` needs new numbers.
     fn finish_table(&mut self) -> Result<(bool, bool), PgError> {
         let (rel, store, limits) = (self.raw(), self.table.store, self.limits);
+        let keep_dead = self.dead.rule_for_all().keeps();
         // SAFETY: the table is open.
-        guard(|| unsafe { sift_f2_tier_maintain(rel, store, limits.horizon, limits.keep_dead) })?;
+        guard(|| unsafe { sift_f2_tier_maintain(rel, store, limits.horizon, keep_dead) })?;
         let options = VmVacuumOpts {
             oldest: limits.raw,
             freeze: self.freeze,
             already_swept: self.orphans_gone,
             seen: self.orphans,
             skip_indexes: self.goal.skip_indexes,
+            keep_dead,
         };
         let complete = vacuum_map(self.table.rel, &mut self.dead.indexes, options)?;
         let meta = self.table.meta()?;
@@ -530,7 +541,8 @@ impl<'a> VacuumRun<'a> {
     }
 
     fn shrink(&self) -> Result<(), PgError> {
-        let (rel, horizon, keep_dead) = (self.raw(), self.limits.horizon, self.limits.keep_dead);
+        let (rel, horizon) = (self.raw(), self.limits.horizon);
+        let keep_dead = self.dead.rule_for_all().keeps();
         let skip_from = if self.explicit || sift_maint_step_active() { self.next_part } else { 0 };
         sift_colz_thread_fini();
         sift_mem_trim_os();
@@ -575,7 +587,7 @@ impl F2VacFullHost for Vacuum<'_> {
     fn vac_settle_one(&mut self, at: i32, left: &mut u64) -> Result<bool, PgError> {
         self.step(|run| {
             let entry = run.partitions.get(at)?;
-            settle(run.table, &entry, run.limits, left)
+            settle(run.table, &entry, run.limits, run.dead.rule(at), left)
         })
     }
 

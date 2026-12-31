@@ -39,7 +39,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_par_drain_begin, sift_f2v_par_drain_end, sift_f2v_par_env, sift_f2v_par_leader_ptrs,
     sift_f2v_par_queue_init, sift_f2v_vm_bounds, sift_f2v_vm_read_page,
 };
-use crate::host::{SettleLimits, VacuumTable, settle};
+use crate::host::{DeadRowRule, SettleLimits, VacuumTable, settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 pub unsafe extern "C" fn sift_vm_dirty_capture(
@@ -163,14 +163,10 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     let w = &mut *window;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let table = VacuumTable::open(VacuumRel::new(rel))?;
-                    let limits = SettleLimits {
-                        horizon: w.horizon,
-                        raw: w.raw,
-                        target: w.target,
-                        aggressive: w.aggressive,
-                        keep_dead: w.keep_dead,
-                    };
-                    let deferred = settle(table, &*(&raw const w.entries[iu]).cast(), limits, &mut { u64::MAX })?;
+                    let limits =
+                        SettleLimits { horizon: w.horizon, raw: w.raw, target: w.target, aggressive: w.aggressive };
+                    let entry = &*(&raw const w.entries[iu]).cast();
+                    let deferred = settle(table, entry, limits, DeadRowRule::of_window(w), &mut { u64::MAX })?;
                     w.steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
                     drop(_mcxt);
                     guard(|| sift_f2d_mcxt_reset(cx))?;

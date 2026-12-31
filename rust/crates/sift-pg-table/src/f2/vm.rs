@@ -12,7 +12,7 @@ use sift_table_am::cache_util_engine::F2OrphanBatch;
 use sift_table_am::vm_plan::{SIFT_VM_WORDS_PER_PAGE, VmGapRange};
 use sift_table_am::vm_sweep::{
     SIFT_VM_LOCK_SLOTS, VmMetaSnap, VmOrphanPrep, VmOrphanSeen, VmOrphanSweepState, VmPartDescInfo, VmPartitionSnap,
-    VmSweepHost, vm_horizon_xid, vm_orphan_prep, vm_vacuum_opts,
+    VmSweepHost, VmVacuumOpts, vm_horizon_xid, vm_orphan_prep, vm_vacuum_opts,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -183,9 +183,9 @@ impl<'a, 'i> PgVmHost<'a, 'i> {
         h.ctx = h.io(1, CVmIo::default())?.p0.cast();
         Ok(h)
     }
-    fn env_flags(&self) -> Result<(bool, bool, bool, bool, usize), PgError> {
+    fn env_flags(&self) -> Result<(bool, bool, bool, usize), PgError> {
         let r = self.io(3, CVmIo::default())?;
-        Ok((r.b0, r.b1, r.b2, r.b3, r.sz))
+        Ok((r.b0, r.b1, r.b3, r.sz))
     }
     fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), PgError> {
         let r = self.io(5, CVmIo { i0: sub, a: arg, ..Default::default() })?;
@@ -208,11 +208,8 @@ impl VmSweepHost for PgVmHost<'_, '_> {
     fn is_temp_or_recovery(&mut self) -> Result<bool, Self::Err> {
         Ok(self.env_flags()?.1)
     }
-    fn has_indexes(&mut self) -> Result<bool, Self::Err> {
-        Ok(self.env_flags()?.2)
-    }
     fn step_spent(&mut self) -> Result<bool, Self::Err> {
-        Ok(self.env_flags()?.3)
+        Ok(self.env_flags()?.2)
     }
     fn ttl_rearm_rocompat(&mut self) -> Result<(), Self::Err> {
         let _ = self.misc_op(1, 0)?;
@@ -259,7 +256,7 @@ impl VmSweepHost for PgVmHost<'_, '_> {
         Ok(self.misc_op(7, 0)?.0)
     }
     fn maint_budget_half(&mut self) -> Result<usize, Self::Err> {
-        Ok(self.env_flags()?.4)
+        Ok(self.env_flags()?.3)
     }
     fn vacuum_delay_point(&mut self) -> Result<(), Self::Err> {
         let _ = self.misc_op(8, 0)?;
@@ -433,22 +430,13 @@ pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransac
 pub fn orphan_prep(rel: VacuumRel<'_>, oldest: u64) -> Result<(VmOrphanSeen, Option<VmOrphanPrep>), PgError> {
     vm_orphan_prep(&mut PgVmHost::new(rel, None)?, oldest)
 }
-#[derive(Copy, Clone, Debug)]
-pub struct VmVacuumOpts {
-    pub oldest: u64,
-    pub freeze: u64,
-    pub already_swept: bool,
-    pub seen: VmOrphanSeen,
-    pub skip_indexes: bool,
-}
 /// Marks the pages whose rows everyone sees. Returns whether no index entry without a row is left.
 pub fn vacuum_map<'a>(
     rel: VacuumRel<'a>,
     indexes: &mut VacuumIndexes<'a>,
     opts: VmVacuumOpts,
 ) -> Result<bool, PgError> {
-    let VmVacuumOpts { oldest, freeze, already_swept, seen, skip_indexes } = opts;
-    let count = indexes.len();
+    let nindexes = indexes.len();
     let mut host = PgVmHost::new(rel, Some(indexes))?;
-    vm_vacuum_opts(&mut host, oldest, freeze, count, already_swept, seen, skip_indexes)
+    vm_vacuum_opts(&mut host, nindexes, opts)
 }

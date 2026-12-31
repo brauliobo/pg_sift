@@ -9,7 +9,7 @@ mod source;
 mod spool;
 mod stage;
 
-pub use dead::row_id;
+pub use dead::{DeadRowRule, row_id};
 pub use partitions::Partitions;
 pub use settle::{SettleLimits, UpdatesLeft, fold_all_column_updates, settle};
 
@@ -103,10 +103,10 @@ impl<'a> VacuumTable<'a> {
         Ok(())
     }
 
-    fn rewrite_rule(self, target: u64, keep_dead: bool) -> Result<RewriteRule, PgError> {
+    fn rewrite_rule(self, target: u64, dead: DeadRowRule) -> Result<RewriteRule, PgError> {
         // SAFETY: the table is open.
         let dead_share = guard(|| unsafe { sift_f2_compact_policy(self.raw()) })?.dead_scale;
-        Ok(RewriteRule { target, dead_share, keep_dead })
+        Ok(RewriteRule { target, dead_share, dead })
     }
 }
 
@@ -116,14 +116,14 @@ struct RewriteRule {
     /// No row may keep an older transaction.
     target: u64,
     dead_share: f64,
-    keep_dead: bool,
+    dead: DeadRowRule,
 }
 
 impl RewriteRule {
     fn applies(&self, part: &SiftPartDesc) -> bool {
         let too_dead = part.ndead > 0 && part.ndead as f64 / part.nrows as f64 >= self.dead_share;
         let too_old = u32::from(part.flags) & SIFT_PART_FLAG_UNFROZEN != 0 && part.min_xid < self.target;
-        part.ext_flags & SIFT_PART_EXT_REMOTE == 0 && (part.level == 0 || (!self.keep_dead && too_dead) || too_old)
+        part.ext_flags & SIFT_PART_EXT_REMOTE == 0 && (part.level == 0 || (!self.dead.keeps() && too_dead) || too_old)
     }
 }
 

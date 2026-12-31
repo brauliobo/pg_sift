@@ -4,7 +4,7 @@ use crate::f2::api_dml_scan::{sift_tbl_f2_parallelscan_estimate, sift_tbl_f2_par
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
-use crate::f2::vm::{VmVacuumOpts, vacuum_map};
+use crate::f2::vm::vacuum_map;
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if, sift_f2_par_plan_stream,
     sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget, sift_f2_store_morsel_stream,
@@ -29,7 +29,7 @@ use sift_pg_base::pg::vacuum::{VacuumIndexes, VacuumRel};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
-use sift_table_am::vm_sweep::VmOrphanSeen;
+use sift_table_am::vm_sweep::{VmOrphanSeen, VmVacuumOpts};
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
 unsafe fn write_report(dst: *mut u8, cap: usize, text: &str) {
@@ -268,6 +268,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                 already_swept: false,
                 seen: VmOrphanSeen::default(),
                 skip_indexes: false,
+                keep_dead: false,
             };
             let complete = vacuum_map(rel, &mut indexes, opts)?;
             let removed = indexes.deleted_entries() as i64;

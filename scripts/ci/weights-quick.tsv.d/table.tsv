@@ -76,6 +76,7 @@ tap-shell-table/f2/point_publication	3	3	3	3
 tap-shell-table/f2/scan_epoch	3	3	3	3
 tap-shell-table/f2/ttl_drop_vm	3	3	3	3
 tap-shell-table/f2/vacuum_keep_dead_vm	3	3	3	3
+tap-shell-table/f2/vacuum_unfolded_delete	8	8	8	8
 tap-shell-table/f2/vacuum_no_double_index_scan	3	3	3	3
 tap-shell-table/f2/vm_non_poison	3	3	3	3
 tap-shell-table/f2/vm_orphan_parallel_ctas	3	3	3	3

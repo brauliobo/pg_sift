@@ -136,7 +136,6 @@ pub unsafe fn vm_io_try(
                 let flags = crate::leaf::rel_flags(rel);
                 io.b0 = sift_tbl_vm_active(rel);
                 io.b1 = (flags & ((1 << 0) | (1 << 1))) != 0;
-                io.b2 = (flags & (1 << 2)) != 0;
                 io.b3 = sift_maint_step_spent(sift_f2_step_budget());
                 io.sz = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
             }

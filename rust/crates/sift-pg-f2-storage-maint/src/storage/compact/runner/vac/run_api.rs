@@ -183,9 +183,9 @@ pub(crate) unsafe fn sift_f2_say_vacuum(tr: *mut c_void, level: c_int, removed: 
     };
 }
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_limits_cd_fold, sift_f2v_maint_ring_swap,
-    sift_f2v_now_us, sift_f2v_rel_id, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env,
-    sift_f2v_vac_update_costs,
+    sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
+    sift_f2v_maint_ring_swap, sift_f2v_now_us, sift_f2v_rel_id, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index,
+    sift_f2v_sweep_env, sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{sift_col_delta_fold_gens, sift_col_delta_gc};
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_compact_pack_tails;

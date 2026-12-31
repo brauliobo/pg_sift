@@ -17,6 +17,7 @@ use self::prims::{
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::compact::runner::f2cv_op::sift_f2v_keeps_dead;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
 use crate::guard::{opt_slice, run_ffi};
@@ -285,7 +286,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
             horizon,
             _hot_cut: hot_cut,
             skip_scope: false,
-            keep_dead: false,
+            keep_dead: sift_f2v_keeps_dead(rel),
             skip_gen_from: 0,
             lock_skipped: ptr::null_mut(),
         });
