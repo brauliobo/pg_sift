@@ -60,7 +60,9 @@ int
 main(void)
 {
 	pgshim_keep();
+	pgshim_xact_begin();
 	test_osa_hold_over_44m_groups();
+	pgshim_xact_end();
 	return sift_check_summary();
 }
 

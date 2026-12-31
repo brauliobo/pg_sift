@@ -180,10 +180,12 @@ test_bounded_topk_and_cursor(void)
 int
 main(void)
 {
+	pgshim_xact_begin();
 	/* Run contention test first before helper threads are spawned */
 	test_worker_pool_contention();
 	test_parallel_inmem();
 	test_external_spill_merge();
 	test_bounded_topk_and_cursor();
+	pgshim_xact_end();
 	return sift_check_summary();
 }

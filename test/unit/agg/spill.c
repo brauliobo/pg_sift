@@ -58,7 +58,9 @@ int
 main(void)
 {
 	pgshim_keep();
+	pgshim_xact_begin();
 	test_512mib_doubling();
+	pgshim_xact_end();
 	return sift_check_summary();
 }
 

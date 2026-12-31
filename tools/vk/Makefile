@@ -39,7 +39,7 @@ PGINC    := $(shell pg_config --includedir-server)
 PGLIB    := -L$(shell pg_config --libdir)
 INC       = $(WTI)/include
 CCFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) -ffp-contract=off -Wall -Werror $(SIFT_INC) -I$(WTI)/tools/kernels -I$(PGINC) $(SIFT_PGCPP) -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $(SANFLAGS)
-CODECOBJ  = $(OUT)/codec/shim.o $(OUT)/codec/ccshim.o $(OUT)/codec/pgshim.o $(OUT)/codec/mcxtshim.o
+CODECOBJ  = $(OUT)/codec/shim.o $(OUT)/codec/ccshim.o $(OUT)/codec/pgshim.o $(OUT)/codec/mcxtshim.o $(OUT)/codec/xactshim.o
 RS_LINK   = $(SIFT_RS_LIB) $(OUT)/rs_shim.o
 CODECLIBS = $(PGLIB) -lpgport $(SIFT_PGLIBS) -lzstd -llz4 $(SIFT_RS_LINK_FLAGS)
 
@@ -65,6 +65,9 @@ $(OUT)/codec/pgshim.o: $(WTI)/test/common/pgshim.c
 	@mkdir -p $(@D)
 	$(CC) $(CCFLAGS) -c -o $@ $<
 $(OUT)/codec/mcxtshim.o: $(WTI)/test/common/mcxtshim.c
+	@mkdir -p $(@D)
+	$(CC) $(CCFLAGS) -c -o $@ $<
+$(OUT)/codec/xactshim.o: $(WTI)/test/common/xactshim.c
 	@mkdir -p $(@D)
 	$(CC) $(CCFLAGS) -c -o $@ $<
 

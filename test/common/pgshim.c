@@ -26,6 +26,7 @@
 #include "storage/dsm.h"
 #include "storage/ipc.h"
 #include "storage/lwlock.h"
+#include "storage/proc.h"
 #include "storage/spin.h"
 #include "utils/resowner.h"
 #include "utils/syscache.h"
@@ -42,7 +43,11 @@ uint64 sift_xlog_pages_written;
 static MemoryContextData pgshim_top_mcxt;
 MemoryContext CurrentMemoryContext = &pgshim_top_mcxt;
 __attribute__((weak)) MemoryContext TopMemoryContext = &pgshim_top_mcxt;
+__attribute__((weak)) MemoryContext TopTransactionContext = &pgshim_top_mcxt;
 __attribute__((weak)) MemoryContext ErrorContext = &pgshim_top_mcxt;
+
+static PGPROC pgshim_proc;
+__attribute__((weak)) PGPROC *MyProc = &pgshim_proc;
 
 /* No cancel arrives here: a test of one defines both */
 __attribute__((weak)) volatile sig_atomic_t InterruptPending = false;
@@ -579,203 +584,6 @@ LWLockRelease(LWLock *lock)
 	(void) lock;
 }
 
-struct BufFile
-{
-	FILE	   *fp;
-	size_t		bytes_written;
-};
-
-static size_t pgshim_bf_creates = 0;
-static size_t pgshim_bf_bytes_written = 0;
-static size_t pgshim_bf_live = 0;
-static size_t pgshim_bf_bytes_live = 0;
-static size_t pgshim_bf_peak_bytes_live = 0;
-
-void
-pgshim_buffile_reset_stats(void)
-{
-	pgshim_bf_creates = 0;
-	pgshim_bf_bytes_written = 0;
-	pgshim_bf_peak_bytes_live = pgshim_bf_bytes_live;
-}
-
-size_t
-pgshim_buffile_creates(void)
-{
-	return pgshim_bf_creates;
-}
-
-size_t
-pgshim_buffile_bytes_written(void)
-{
-	return pgshim_bf_bytes_written;
-}
-
-size_t
-pgshim_buffile_live(void)
-{
-	return pgshim_bf_live;
-}
-
-size_t
-pgshim_buffile_peak_bytes_live(void)
-{
-	return pgshim_bf_peak_bytes_live;
-}
-
-static BufFile *
-buffile_of(FILE *fp, const char *what)
-{
-	BufFile    *f = malloc(sizeof(BufFile));
-
-	if (!f || !fp)
-		pgshim_unreached(what);
-	f->fp = fp;
-	f->bytes_written = 0;
-	pgshim_bf_live++;
-	return f;
-}
-
-BufFile *
-BufFileCreateTemp(bool interXact)
-{
-	(void) interXact;
-	pgshim_bf_creates++;
-	return buffile_of(tmpfile(), "BufFileCreateTemp");
-}
-
-/* The files of every FileSet live in one directory of the process, removed at exit */
-static char pgshim_fs_dir[] = "/tmp/pgshim-fs-XXXXXX";
-
-static void
-fileset_rmdir(void)
-{
-	rmdir(pgshim_fs_dir);
-}
-
-static void
-fileset_path(char *path, size_t len, const char *name)
-{
-	static bool made;
-
-	if (!made && (made = mkdtemp(pgshim_fs_dir) != NULL))
-		atexit(fileset_rmdir);
-	if (!made)
-		pgshim_unreached("mkdtemp");
-	snprintf(path, len, "%s/%s", pgshim_fs_dir, name);
-}
-
-BufFile *
-BufFileCreateFileSet(FileSet *fileset, const char *name)
-{
-	char		path[MAXPGPATH];
-
-	fileset_path(path, sizeof(path), name);
-	pgshim_bf_creates++;
-	return buffile_of(fopen(path, "w+b"), "BufFileCreateFileSet");
-}
-
-BufFile *
-BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok)
-{
-	char		path[MAXPGPATH];
-	FILE	   *fp;
-
-	fileset_path(path, sizeof(path), name);
-	fp = fopen(path, mode == O_RDONLY ? "rb" : "r+b");
-	if (fp == NULL && missing_ok)
-		return NULL;
-	return buffile_of(fp, "BufFileOpenFileSet");
-}
-
-void
-BufFileExportFileSet(BufFile *file)
-{
-	if (fflush(file->fp) != 0)
-		pgshim_unreached("BufFileExportFileSet");
-}
-
-void
-BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok)
-{
-	char		path[MAXPGPATH];
-
-	fileset_path(path, sizeof(path), name);
-	if (unlink(path) != 0 && !missing_ok)
-		pgshim_unreached("BufFileDeleteFileSet");
-}
-
-void
-BufFileClose(BufFile *file)
-{
-	if (!file)
-		return;
-	if (pgshim_bf_live > 0)
-		pgshim_bf_live--;
-	if (pgshim_bf_bytes_live >= file->bytes_written)
-		pgshim_bf_bytes_live -= file->bytes_written;
-	else
-		pgshim_bf_bytes_live = 0;
-	fclose(file->fp);
-	free(file);
-}
-
-void
-BufFileWrite(BufFile *file, const void *ptr, size_t size)
-{
-	if (size > 0 && fwrite(ptr, 1, size, file->fp) != size)
-		pgshim_unreached("BufFileWrite");
-	file->bytes_written += size;
-	pgshim_bf_bytes_written += size;
-	pgshim_bf_bytes_live += size;
-	if (pgshim_bf_bytes_live > pgshim_bf_peak_bytes_live)
-		pgshim_bf_peak_bytes_live = pgshim_bf_bytes_live;
-}
-
-void
-BufFileReadExact(BufFile *file, void *ptr, size_t size)
-{
-	if (size > 0 && fread(ptr, 1, size, file->fp) != size)
-		pgshim_unreached("BufFileReadExact");
-}
-
-size_t
-BufFileRead(BufFile *file, void *ptr, size_t size)
-{
-	return size > 0 ? fread(ptr, 1, size, file->fp) : 0;
-}
-
-size_t
-BufFileReadMaybeEOF(BufFile *file, void *ptr, size_t size, bool eofOK)
-{
-	const size_t got = size > 0 ? fread(ptr, 1, size, file->fp) : 0;
-
-	if (got != size && !(eofOK && got == 0))
-		pgshim_unreached("BufFileReadMaybeEOF");
-	return got;
-}
-
-int
-BufFileSeek(BufFile *file, int fileno, off_t offset, int whence)
-{
-	if (fileno != 0)
-		pgshim_unreached("BufFileSeek");
-	return fseeko(file->fp, offset, whence);
-}
-
-void
-BufFileTell(BufFile *file, int *fileno, off_t *offset)
-{
-	*fileno = 0;
-	*offset = ftello(file->fp);
-}
-
-int
-BufFileSeekBlock(BufFile *file, int64 blknum)
-{
-	return fseeko(file->fp, (off_t) blknum * BLCKSZ, SEEK_SET);
-}
-
 /* Stand-in for PG RecoveryInProgress: standalone harnesses are never in server recovery. */
 __attribute__((weak)) bool
 RecoveryInProgress(void)
@@ -803,11 +611,6 @@ ShmemInitStruct(const char *name, Size size, bool *foundPtr)
 
 static LWLockPadded pgshim_lwlocks[NUM_INDIVIDUAL_LWLOCKS];
 __attribute__((weak)) LWLockPadded *MainLWLockArray = pgshim_lwlocks;
-__attribute__((weak)) ResourceOwner CurrentResourceOwner = NULL;
-
-__attribute__((weak)) ResourceOwner ResourceOwnerCreate(ResourceOwner parent, const char *name) { return (ResourceOwner) (uintptr_t) 1; }
-__attribute__((weak)) void ResourceOwnerRelease(ResourceOwner owner, ResourceReleasePhase phase, bool isCommit, bool isTopLevel) {}
-__attribute__((weak)) void ResourceOwnerDelete(ResourceOwner owner) {}
 
 /*
  * The shared memory of the server: mapped before main, so that every process a test forks sees the same segments at the same addresses, and one outlives the process that made it. A segment

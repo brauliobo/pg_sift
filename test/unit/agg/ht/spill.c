@@ -93,8 +93,10 @@ test_cancel_during_respill(void)
 int
 main(void)
 {
+	pgshim_xact_begin();
 	if (unit_wants("spill_cancel_during_respill"))
 		test_cancel_during_respill();
+	pgshim_xact_end();
 	puts("spill: ok");
 	return 0;
 }

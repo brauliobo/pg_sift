@@ -37,6 +37,10 @@ extern size_t pgshim_peak_bytes(void);
 /* The harness links no storage layer: aborts with the symbol that was reached */
 extern void pgshim_unreached(const char *what) __attribute__((noreturn));
 
+/* Opens and closes a transaction with a real ResourceOwner so spill files and other owned resources work as in a backend */
+extern void pgshim_xact_begin(void);
+extern void pgshim_xact_end(void);
+
 /* BufFile I/O counters for unit tests measuring temporary-file spill behavior */
 extern void pgshim_buffile_reset_stats(void);
 extern size_t pgshim_buffile_creates(void);

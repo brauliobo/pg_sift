@@ -61,7 +61,7 @@ BM25OBJ  = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(BM25BR)))
 SHREDOBJ =
 # every source the three targets decode with, and the stand-ins (arena/spool/codec bridge live in libsift_rs.a + core_util_pg.o)
 CORE =
-OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
+OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/xactshim.o $(OUT)/c/shim.o
 HDR = $(wildcard $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
 ifndef FZ_LIBFUZZER
 DRIVER = $(OUT)/c/driver.o
@@ -85,6 +85,7 @@ $(eval $(call common_obj,$(OUT),cpushim))
 # the stand-ins are not instrumented
 $(eval $(call common_obj,$(OUT),pgshim))
 $(eval $(call common_obj,$(OUT),mcxtshim))
+$(eval $(call common_obj,$(OUT),xactshim))
 
 $(OUT)/c/shim.o: c/shim.c $(HDR)
 	@mkdir -p $(@D)
@@ -147,7 +148,7 @@ TOOL_CFLAGS = -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREF
  -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 TOOL_LINK = $(CC) $(TOOL_CFLAGS) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
 TOOL_AUTOLINK = LC_ALL=C $(TOOL_LINK) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(TOOL_LINK) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
-TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/xactshim.o $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
 
 $(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
 	@mkdir -p $(@D)

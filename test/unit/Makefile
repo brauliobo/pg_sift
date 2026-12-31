@@ -49,7 +49,7 @@ FAST_LDFLAGS :=
 endif
 LDFLAGS  = $(GC_LDFLAGS) $(FAST_LDFLAGS) -Wl,--allow-multiple-definition $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm $(SIFT_RS_LINK_FLAGS)
-SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
+SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o $(B)/xactshim.o
 FX_CRC     = $(B)/fx/crc.o
 FX_CONTEXT = $(B)/fx/context.o
 CACHEBUDGET_LIB = postgres/rt/hooks.c
@@ -87,6 +87,7 @@ $(eval $(call common_obj,$(B),pgshim))
 $(eval $(call common_obj,$(B),mcxtshim))
 $(eval $(call common_obj,$(B),trapshim))
 $(eval $(call common_obj,$(B),memshim))
+$(eval $(call common_obj,$(B),xactshim))
 $(eval $(call common_obj,$(B),cpushim))
 $(eval $(call common_obj,$(B),aggshim))
 

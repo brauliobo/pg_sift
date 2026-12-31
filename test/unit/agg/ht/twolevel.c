@@ -224,8 +224,10 @@ test_upsert_batch_bucket_growth(void)
 int
 main(void)
 {
+	pgshim_xact_begin();
 	test_auto_convert_and_evict();
 	test_upsert_batch_bucket_growth();
+	pgshim_xact_end();
 	return sift_check_summary();
 }
 

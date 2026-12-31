@@ -21,7 +21,7 @@ $(eval $(call sift_rs_harness,$(OUT),pg))
 LDLIBS  += $(SIFT_RS_LINK_FLAGS) -lpthread
 N       ?= 1
 
-OBJ      = $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o
+OBJ      = $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/xactshim.o
 RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 HDR      = $(INC)/col/col.h
 
@@ -33,6 +33,7 @@ $(OUT)/research: research.c research_decode.h research_enc.h research_float.h ge
 
 $(eval $(call common_obj,$(OUT),pgshim))
 $(eval $(call common_obj,$(OUT),mcxtshim))
+$(eval $(call common_obj,$(OUT),xactshim))
 $(eval $(call common_obj,$(OUT),cpushim))
 
 $(OUT)/%.o: %.c $(HDR)
