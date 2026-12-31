@@ -27,7 +27,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::SIFT_MAINT_TIER_DEFAULT;
 use sift_maint::sched::request::{CMaintReq, TIER_P3};
 use sift_maint::shm_defer::SIFT_MK_BM25_MERGE;
-use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
+use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_mops_promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
 use sift_pg_base::pg::{PgMcxtGuard, externs, mcxt, pg_try_call};
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             let body_res: Result<(), SiftError> = (|| {
                 began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
                 pg::vacuum_seal(vc.ops.cast(), index)?;
-                let _ = promote_locked(vc.ops, index, false, false);
+                let _ = sift_rs_mops_promote_locked(&*vc.ops, &*index, false, false)?;
                 pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
                 let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
                 let mut ti = [0u64; 6];

@@ -107,7 +107,7 @@ rs_unsafe fn sift_agg_refusal_row(i: i32, slug: *mut *const c_char, text: *mut *
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn promote_locked(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, seal_active: bool, propagate: bool) -> i32;
+rs_safe fn sift_rs_mops_promote_locked(ops: &sift_abi::HostMaintOps, index: &HostRel, seal_active: bool, propagate: bool) -> Result<i32, SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_index_quarantined(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]

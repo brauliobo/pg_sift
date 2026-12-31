@@ -101,7 +101,7 @@ pub(crate) fn insp_maint_dir_rs(
                         res.merged = rewritten.max(0);
                         job = STORE_JOB_REWRITE as i32;
                     } else {
-                        res.promoted = promote_locked(ops.cast(), index.cast(), true, true);
+                        res.promoted = sift_rs_mops_promote_locked(&*ops.cast(), &*index.cast(), true, true)?;
                         while pg_leaf!(StoreColumn; n0: 6, p0: ops.cast_mut(), p1: index).try_run()?.b0 {
                             res.merged += 1;
                             try_check_interrupts()?;

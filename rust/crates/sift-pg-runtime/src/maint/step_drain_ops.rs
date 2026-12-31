@@ -4,15 +4,14 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 use super::{
     SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, maintenance_reads, my_db_id, my_proc_num, my_proc_pid, now_ts,
-    pg_call, recovery_in_progress, rel_id, sift_dsm_code_id,
+    pg_call, recovery_in_progress, sift_dsm_code_id,
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::csys::dsmreg_entry::{c_str, raised};
 use crate::csys::shm_dsmreg::find;
-use crate::maint::core::{
-    CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end, sift_mops_open_maintain,
-};
+use crate::maint::core::{CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end};
+use crate::maint::core_ops_req::open_maintain;
 use crate::maint::pg;
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::cell::Cell;
@@ -23,14 +22,14 @@ use sift_abi::HostRel;
 use sift_maint::maint_shm_types::CMaintTicket;
 use sift_maint::sched::Settled;
 use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
-use sift_pg_agg_plan_cold::plan::maint::entry::{promote_locked, sift_mops_of};
+use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
+use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_mops_promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::step::{
     BackendRelHold, REL_HELD_MAX, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
     sift_rs_maint_build_matches, sift_rs_vac_holds_drain, sift_rs_vac_holds_empty, sift_rs_vac_holds_end,
     sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq, sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact,
     sift_rs_vac_holds_push, sift_rs_vac_holds_set_seq,
 };
-use sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK;
 use sift_pg_base::pg::externs;
 use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
@@ -296,61 +295,51 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
 ) -> usize {
     let mut args = [0u64; 4];
     let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
-    pg_call(|| {
-        // SAFETY: `sift_require_writable` runs inside `PG_TRY`.
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::host::sql_inspect::sift_require_writable(c"sift.promote()".as_ptr());
-            })
-        }
-    });
-    let index = unsafe { sift_mops_open_maintain(ops, args[2] as u32) };
-    let mut ctx = ErrCtxScratch([0; 256]);
-    let n = unsafe {
-        let _ = sift_maint_lock(index.cast(), true);
-        sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
-        let n = promote_locked(ops, index.cast(), true, true);
+    let mut n = 0i32;
+    pg_call(|| unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::crt::host::sql_inspect::sift_require_writable(c"sift.promote()".as_ptr());
+        })?;
+        let index = open_maintain(&*ops, args[2] as u32)?;
+        let mut ctx = ErrCtxScratch([0; 256]);
+        let _ = sift_maint_lock(index.as_ptr().cast(), true);
+        sift_errctx_push((&raw mut ctx).cast(), index.oid());
+        let res = sift_rs_mops_promote_locked(&*ops, &index, true, true);
         sift_errctx_pop((&raw mut ctx).cast());
-        sift_maint_unlock(index.cast());
-        n
-    };
-    // SAFETY: `index` is a valid open index relation held with `ROW_EXCLUSIVE_LOCK`.
-    unsafe { sift_pg_base::pg::externs::index_close(index.cast(), ROW_EXCLUSIVE_LOCK) };
+        sift_maint_unlock(index.as_ptr().cast());
+        n = res?;
+        Ok(())
+    });
     n as isize as usize
 }
 pub unsafe extern "C" fn sift_mops_sql_merge(
     ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
-    unsafe {
-        let mut n: c_int = 0;
-        let mut args = [0u64; 4];
-        let _ = maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast());
-        let force = args[0] > 1 && args[3] != 0;
-        pg_call(|| {
-            // SAFETY: `sift_require_writable` runs inside `PG_TRY`.
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::host::sql_inspect::sift_require_writable(c"sift.merge()".as_ptr());
-            })
-        });
-        let index = sift_mops_open_maintain(ops, args[2] as u32);
+    let mut n: c_int = 0;
+    let mut args = [0u64; 4];
+    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
+    let force = args[0] > 1 && args[3] != 0;
+    pg_call(|| unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::crt::host::sql_inspect::sift_require_writable(c"sift.merge()".as_ptr());
+        })?;
+        let index = open_maintain(&*ops, args[2] as u32)?;
         let mut ctx = ErrCtxScratch([0; 256]);
         let force_seals = (*ops.cast::<CMaintOpsHead>()).force_seals;
-        {
-            let _ = sift_maint_lock(index.cast(), true);
-            sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
-            let _ = promote_locked(ops, index.cast(), force && force_seals, true);
-        }
-        pg_call(|| {
+        let _ = sift_maint_lock(index.as_ptr().cast(), true);
+        sift_errctx_push((&raw mut ctx).cast(), index.oid());
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let _ = sift_rs_mops_promote_locked(&*ops, &index, force && force_seals, true)?;
             let has_ml = maintenance_reads::has_merge_callback(ops.cast()) != 0;
             if has_ml {
-                n = pg::merge_locked(ops.cast(), index.cast(), force)?;
+                n = pg::merge_locked(ops.cast(), index.as_ptr().cast(), force)?;
             } else {
                 loop {
                     let (mut step, mut busy) = (u64::from(force && n == 0), 0u64);
                     sift_pg_base::host_result!(pg::sift_pg_maint_merge_next(
                         crate::ffi_ptr(ops),
-                        index.cast(),
+                        index.as_ptr().cast(),
                         i64::from(SIFT_GOAL_ANY),
                         &mut step,
                         1,
@@ -363,15 +352,14 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                     pg::check_for_interrupts()?;
                 }
             }
-            sift_errctx_pop((&raw mut ctx).cast());
-            sift_maint_unlock(index.cast());
-            sift_mops_cut_free_end(ops, index.cast());
-            // SAFETY: `index` is a valid open index relation held with `ROW_EXCLUSIVE_LOCK`.
-            sift_pg_base::pg::externs::index_close(index.cast(), ROW_EXCLUSIVE_LOCK);
             Ok(())
-        });
-        n as isize as usize
-    }
+        })();
+        sift_errctx_pop((&raw mut ctx).cast());
+        sift_maint_unlock(index.as_ptr().cast());
+        sift_mops_cut_free_end(ops, index.as_ptr().cast());
+        res
+    });
+    n as isize as usize
 }
 fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host::SiftError> {
     let index = OpenRel::<HostRel>::open(unsafe { pg::rel_must_exist(indexoid) }?, LockMode::ACCESS_SHARE)?;

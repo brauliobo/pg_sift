@@ -4,10 +4,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_log_maint;
     pub(crate) use crate::host::sift_pacer_note_lock_yield;
-    pub(crate) use crate::host::{promote_locked, sift_mops_of, sift_mops_rewrite_ex};
     pub(crate) use crate::host::{sift_api_shrink_blocked_by, sift_inspect_set_busy};
     pub(crate) use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
     pub(crate) use crate::host::{sift_mem_budget_bytes, sift_mem_init_sub};
+    pub(crate) use crate::host::{sift_mops_of, sift_mops_rewrite_ex, sift_rs_mops_promote_locked};
     pub(crate) use crate::host::{
         sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since,
     };
