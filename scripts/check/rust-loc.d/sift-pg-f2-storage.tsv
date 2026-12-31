@@ -1,4 +1,4 @@
-201573
+201583
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -7,3 +7,4 @@
 +14	bug fix: a granule with many updated rows gave wrong rows and copied all its leaves per row: the places are counted once in 32 bits
 +1	bug fix: VACUUM keeps a deleted row until no index has its entry
 +46	new feature: sift.check reports rows that are stored twice
++10	bug fix: free the large values of a failed statement at once

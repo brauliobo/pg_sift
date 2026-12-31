@@ -121,6 +121,22 @@ ROLLBACK TO s;
 COMMIT;
 SELECT count(*) AS rows, lost('timed') FROM timed;
 
+-- the same after a COPY into the table that times out
+SELECT '/tmp/sift_rows_stored_once_' || current_setting('port') || '.tsv' AS copied_tsv \gset
+\setenv COPIED_TSV :copied_tsv
+CALL hot_table('copied');
+COPY (SELECT id + 1000, pad FROM source) TO :'copied_tsv';
+BEGIN;
+INSERT INTO copied SELECT * FROM source;
+SAVEPOINT s;
+SET LOCAL statement_timeout = '1ms';
+\set SHOW_CONTEXT never
+COPY copied FROM :'copied_tsv';
+\set SHOW_CONTEXT errors
+ROLLBACK TO s;
+COMMIT;
+SELECT count(*) AS rows, lost('copied') FROM copied;
+
 -- a column index of a heap table
 CREATE TABLE heaped (id int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO heaped VALUES (1, 'seed');
@@ -195,8 +211,9 @@ SELECT count(*) AS referring FROM refers;
 VACUUM FULL twice;
 SELECT count(*) AS problems FROM sift.check('twice', true);
 
-DROP TABLE once, tried, wide, unstored, timed, source, heaped, refers, twice, owner;
+DROP TABLE once, tried, wide, unstored, timed, copied, source, heaped, refers, twice, owner;
 DROP PROCEDURE hot_table(text);
 DROP FUNCTION state(regclass), found_rows(regclass, int), bytes_of(int, int), no_trigger(), lost(regclass);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
+\! rm -f "$COPIED_TSV"
