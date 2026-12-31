@@ -50,7 +50,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_r3_host_maint_ring: || unsafe { crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast() },
     sift_shm_is_exiting: crate::sys::crt::host::shm_budget::sift_shm_is_exiting,
     sift_comb_queue_init: |a0, a1| unsafe { crate::sys::crt::host::shm::sift_comb_queue_init(a0.cast(), a1) },
-    sift_fc_shm_host_get: |a0| unsafe { crate::sys::crt::host::shm::sift_fc_shm_host_get(a0.cast()) },
+    sift_tier_index: crate::sys::shm::segments::tier_index,
     sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
     sift_struct_epoch_advance: crate::sys::crt::host::shm::sift_struct_epoch_advance,

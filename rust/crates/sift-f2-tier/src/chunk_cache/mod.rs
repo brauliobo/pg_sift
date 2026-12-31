@@ -105,7 +105,7 @@ impl TierCache {
             engine: TierCacheEngine::new(budget, chunk_bytes),
             open: OpenChunks::default(),
             host,
-            index: host.index().filter(|i| i.register_dir(dir, dir_hash)),
+            index: host.index()?.filter(|i| i.register_dir(dir, dir_hash)),
         };
         match cache.index {
             None if persistent => {}

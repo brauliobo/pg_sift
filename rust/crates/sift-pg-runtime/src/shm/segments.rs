@@ -19,15 +19,18 @@ use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_f2_tier::fc_shm::FC_SHARDS;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::shmem::ShmLock;
 use sift_pg_base::zero::zero_slice;
+use sift_pg_f2_storage::storage::tier::index::TierIndex;
 use sift_shm::RelFileLocator;
 
 const LINE: usize = 128;
 const TID_CHUNKS: &CStr = c"sift_shm_tid_dyn_1";
+const TIER_CACHE: &CStr = c"sift_tier_filecache";
 
 /// `None` until the first use, then the memory, or `None` in it when the server has no room for it or mapping failed.
 type Mapped<T> = Cell<Option<Option<T>>>;
@@ -35,6 +38,7 @@ type Mapped<T> = Cell<Option<Option<T>>>;
 sift_pg_base::pg_backend_local! {
     static TID_TABLE: Mapped<&'static TidTable> = const { Cell::new(None) };
     static TID_DYNAMIC: Mapped<&'static TidDynamic> = const { Cell::new(None) };
+    static TIER_INDEX: Mapped<&'static TierIndex> = const { Cell::new(None) };
     static TID_AREA: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static TID_AREA_CONTEXT: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static TID_EXIT_REGISTERED: Cell<bool> = const { Cell::new(false) };
@@ -220,6 +224,36 @@ fn tid_dynamic() -> Result<Option<&'static TidDynamic>, SiftError> {
             // SAFETY: names the lock tranche in this process.
             unsafe { sift_pg_tranche_register(dynamic.tranche, c"sift_shm_tid_dyn".as_ptr()) };
             Ok(Some(dynamic))
+        })
+    })
+}
+
+// SAFETY: `init` makes every lock ready, and zero bytes are valid for the rest.
+unsafe impl Segment for TierIndex {
+    unsafe fn init(at: *mut Self) {
+        // SAFETY: the caller passes the new segment.
+        unsafe {
+            let tranche = sift_pg_tranche_new(TIER_CACHE.as_ptr());
+            (*at).tranche.store(tranche, Ordering::Relaxed);
+            ShmLock::init(&raw mut (*at).dirs, tranche, |_| ());
+            for i in 0..FC_SHARDS {
+                ShmLock::init(&raw mut (*at).shards[i], tranche, |_| ());
+            }
+        }
+    }
+}
+
+/// The index of cached chunks of tiered parts. None when the server has no room for it.
+pub fn tier_index() -> Result<Option<&'static TierIndex>, SiftError> {
+    TIER_INDEX.with(|mapped| {
+        once(mapped, || {
+            let Some(at) = segment::<TierIndex>(TIER_CACHE)? else { return Ok(None) };
+            // SAFETY: the segment holds a valid index, and it stays mapped. The call names its tranche in this process.
+            unsafe {
+                let index = at.as_ref();
+                sift_pg_tranche_register(index.tranche.load(Ordering::Relaxed), TIER_CACHE.as_ptr());
+                Ok(Some(index))
+            }
         })
     })
 }

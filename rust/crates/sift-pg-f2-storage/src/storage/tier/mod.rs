@@ -2,6 +2,8 @@
 pub mod build_anchor;
 pub mod core;
 #[cfg(feature = "host-pg")]
+pub mod index;
+#[cfg(feature = "host-pg")]
 pub mod misc;
 pub mod obj;
 pub mod obj_parse;

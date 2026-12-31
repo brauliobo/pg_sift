@@ -202,7 +202,7 @@ unsafe extern "C" {
     pub(crate) static mut sift_test_segfmt: c_int;
 }
 pub(crate) use crate::crt::catalog_callbacks::{sift_catalog, sift_catalog_absent};
-pub(crate) use crate::crt::vis_dsm::{sift_dsm_code_id, sift_tranche_shared};
+pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
 pub(crate) use crate::csys::dsmreg_entry::sift_dsm_try;
 pub(crate) use crate::f1::lane::write::sift_lane_alter_refuse;
 pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};

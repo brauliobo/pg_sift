@@ -190,94 +190,14 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(fcinfo: *mut sift_abi::HostCal
     ];
     Ok(unsafe { crate::crt::host::leaf::actions::shm_test_epoch_stats(fcinfo.cast(), &mut vals)? } as usize)
 }
-#[repr(C)]
-struct CFcShardHost {
-    lock: [u8; 16],
-    clock: u64,
-    total_entries: u32,
-    pad: u32,
-    total_bytes: u64,
-    slots: [u8; 256 * 72],
-}
-#[repr(C)]
-struct CFcShmHost {
-    magic: u32,
-    pad: u32,
-    cache_gen: core::sync::atomic::AtomicU64,
-    dir_lock: [u8; 16],
-    dirs: [u8; 32 * 512],
-    shards: [CFcShardHost; 32],
-}
-#[repr(C)]
-struct CFcShmViewOut {
-    cache_gen: *mut c_void,
-    dir_lock: *mut c_void,
-    dirs: *mut c_void,
-    shard_lock: [*mut c_void; 32],
-    shard_clock: [*mut c_void; 32],
-    shard_entries: [*mut c_void; 32],
-    shard_bytes: [*mut c_void; 32],
-    shard_slots: [*mut c_void; 32],
-}
-static FC_TRANCHE_ID: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 sift_pg_base::pg_backend_local! {
-    static FC_SHM_HOST: core::cell::Cell<*mut CFcShmHost> = const { core::cell::Cell::new(ptr::null_mut()) };
-    static FC_SHM_FAILED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static TIER_QUOTA_HOST: core::cell::Cell<*mut TierQuota> = const { core::cell::Cell::new(ptr::null_mut()) };
-}
-unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let s = &mut *ptr.cast::<CFcShmHost>();
-        sift_pg_base::zero::zero_slice(s, 1);
-        s.magic = 0x5346_4644;
-        s.cache_gen.store(1, core::sync::atomic::Ordering::Relaxed);
-        let tr = FC_TRANCHE_ID.load(core::sync::atomic::Ordering::Relaxed);
-        pg_syms::LWLockInitialize((&raw mut s.dir_lock).cast(), tr);
-        for sh in &mut s.shards {
-            pg_syms::LWLockInitialize((&raw mut sh.lock).cast(), tr);
-        }
-    }
 }
 unsafe extern "C" fn tier_quota_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let q = &mut *ptr.cast::<TierQuota>();
         sift_pg_base::zero::zero_slice(q, 1);
         pg::sift_crt_pg_spin_init((&raw mut q.lock).cast());
-    }
-}
-pub unsafe fn sift_fc_shm_host_get(out_raw: *mut u8) -> bool {
-    unsafe {
-        let mut host = FC_SHM_HOST.with(core::cell::Cell::get);
-        if host.is_null() && !FC_SHM_FAILED.with(core::cell::Cell::get) {
-            if FC_TRANCHE_ID.load(core::sync::atomic::Ordering::Relaxed) == 0 {
-                let tr = pg_syms::sift_tranche_shared(c"sift_tier_filecache".as_ptr());
-                FC_TRANCHE_ID.store(tr, core::sync::atomic::Ordering::Relaxed);
-            }
-            host =
-                pg_syms::sift_dsm_try(c"sift_tier_filecache".as_ptr(), mem::size_of::<CFcShmHost>(), fc_shm_host_init)
-                    .cast();
-            if host.is_null() {
-                FC_SHM_FAILED.with(|c| c.set(true));
-            } else {
-                FC_SHM_HOST.with(|c| c.set(host));
-            }
-        }
-        if host.is_null() {
-            return false;
-        }
-        let h = &mut *host;
-        let out = &mut *out_raw.cast::<CFcShmViewOut>();
-        out.cache_gen = (&raw mut h.cache_gen).cast();
-        out.dir_lock = (&raw mut h.dir_lock).cast();
-        out.dirs = h.dirs.as_mut_ptr().cast();
-        for i in 0..32usize {
-            out.shard_lock[i] = (&raw mut h.shards[i].lock).cast();
-            out.shard_clock[i] = (&raw mut h.shards[i].clock).cast();
-            out.shard_entries[i] = (&raw mut h.shards[i].total_entries).cast();
-            out.shard_bytes[i] = (&raw mut h.shards[i].total_bytes).cast();
-            out.shard_slots[i] = h.shards[i].slots.as_mut_ptr().cast();
-        }
-        true
     }
 }
 /// The quotas of the tier caches, or null when shared memory has no room for them.

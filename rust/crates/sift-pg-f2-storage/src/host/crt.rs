@@ -71,7 +71,7 @@ c_unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, na
 rs_unsafe fn sift_r3_host_maint_ring() -> *mut c_void;
 c_safe fn sift_shm_is_exiting() -> bool;
 rs_unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int);
-rs_unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool;
+rs_safe fn sift_tier_index() -> Result<Option<&'static crate::storage::tier::index::TierIndex>, sift_host::SiftError>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;

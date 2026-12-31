@@ -28,7 +28,8 @@ pub trait CacheHost: fmt::Debug + Sync {
     fn quota_total(&self, dir_hash: u64) -> Option<u64>;
     fn quota_add(&self, dir_hash: u64, delta: i64);
     fn quota_set(&self, dir_hash: u64, bytes: u64);
-    fn index(&self) -> Option<&'static dyn SharedIndex>;
+    /// The index in shared memory, `None` when the server has no room for it.
+    fn index(&self) -> Result<Option<&'static dyn SharedIndex>, SiftError>;
 }
 
 /// A chunk that the shared index gave up; its file can go.
@@ -40,7 +41,7 @@ pub struct Evicted {
 }
 
 /// The index of cached chunks that all backends share.
-pub trait SharedIndex: fmt::Debug + Sync {
+pub trait SharedIndex: fmt::Debug {
     fn register_dir(&self, dir: &str, dir_hash: u64) -> bool;
     fn directory_ready(&self, dir_hash: u64) -> bool;
     fn pin(&self, dir_hash: u64, key: ChunkKey) -> Option<FcLoc>;
@@ -50,8 +51,8 @@ pub trait SharedIndex: fmt::Debug + Sync {
     /// True when no backend has the chunk pinned.
     fn remove(&self, dir_hash: u64, key: ChunkKey) -> bool;
     fn remove_segment(&self, dir_hash: u64, seg_id: u32);
-    /// The last segment that is recovered, when this backend is the one to go on.
-    fn recover_begin(&self, dir_hash: u64) -> Option<u32>;
+    /// The last segment that is recovered, when this backend is the one to go on, as the one before it `is_dead`.
+    fn recover_begin(&self, dir_hash: u64, is_dead: &dyn Fn(i32) -> bool) -> Option<u32>;
     fn recover_advance(&self, dir_hash: u64, seg_id: u32, next_seg_id: u32);
     fn recover_end(&self, dir_hash: u64, finished: bool);
     fn active_segment(&self, dir_hash: u64) -> u32;

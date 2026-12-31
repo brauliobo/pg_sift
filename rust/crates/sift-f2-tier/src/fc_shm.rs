@@ -2,10 +2,12 @@
 //! (`src/col/f2/tier/filecache.c`) and curl/policy/maint helpers.
 
 use crate::cache::{fc_key_hash, fc_shard_and_home};
+use crate::cache_engine::ChunkKey;
 use crate::s3::{parse_content_range_full, retryable_http_status};
 use crate::wire::RemoteRange;
 
 pub const FC_SHARDS: usize = 32;
+pub const FC_SHARD_SLOTS: usize = 256;
 pub const FC_DIR_COUNT: usize = 32;
 pub const FC_DIR_CAP: usize = 480;
 pub(crate) const FC_TRAILER_LEN: u64 = 8;
@@ -40,6 +42,22 @@ pub struct FcSlotState {
     pub refcount: u32,
     pub state: u8,
     pub dir_id: u8,
+}
+
+/// One shard of the chunks in shared memory. Zero bytes are a shard without chunks.
+#[repr(C)]
+#[derive(Debug)]
+pub struct FcShard {
+    pub clock: u64,
+    pub entries: u32,
+    pub bytes: u64,
+    pub slots: [FcSlotState; FC_SHARD_SLOTS],
+}
+
+impl Default for FcShard {
+    fn default() -> Self {
+        Self { clock: 0, entries: 0, bytes: 0, slots: [FcSlotState::default(); FC_SHARD_SLOTS] }
+    }
 }
 
 /// One cache directory in shared memory, guarded by the lock of the directories.
@@ -194,9 +212,7 @@ fn shard_find(
     slots: &[FcSlotState],
     home: usize,
     dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
+    (hi, lo, idx): ChunkKey,
     match_evicting: bool,
 ) -> (Option<usize>, Option<usize>) {
     let n = slots.len();
@@ -231,89 +247,154 @@ fn shard_find(
     (None, first_free)
 }
 
-pub fn fc_route(dir_hash: u64, hi: u64, lo: u64, idx: u32) -> (usize, usize) {
+pub fn fc_route(dir_hash: u64, (hi, lo, idx): ChunkKey) -> (usize, usize) {
     let h = fc_key_hash(dir_hash, hi, lo, idx);
     let (sh, home) = fc_shard_and_home(h);
     (sh as usize, home as usize)
 }
 
-pub fn fc_shard_pin_loc(
-    slots: &mut [FcSlotState],
-    clock: &mut u64,
-    home: usize,
-    dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-) -> Option<FcLoc> {
-    let (pos, _) = shard_find(slots, home, dir_hash, hi, lo, idx, false);
-    let pos = pos?;
-    let e = &mut slots[pos];
-    *clock = clock.wrapping_add(1);
-    e.tick = *clock;
-    e.refcount = e.refcount.wrapping_add(1);
-    Some(FcLoc { bytes: e.bytes, seg_id: e.seg_id, seg_off: e.seg_off, payload_crc: e.payload_crc })
-}
-
-pub fn fc_shard_unpin(
-    slots: &mut [FcSlotState],
-    home: usize,
-    dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-) -> Option<FcEvictOut> {
-    let (pos, _) = shard_find(slots, home, dir_hash, hi, lo, idx, true);
-    let pos = pos?;
-    let e = &mut slots[pos];
-    let prev = e.refcount;
-    if prev > 0 {
-        e.refcount = prev - 1;
-    }
-    if prev <= 1 && e.state == FC_STATE_EVICTING {
-        let out = FcEvictOut {
-            dir_id: e.dir_id,
-            hash_hi: e.hash_hi,
-            hash_lo: e.hash_lo,
-            idx: e.idx,
-            bytes: e.bytes,
-            seg_id: e.seg_id,
-        };
-        e.state = FC_STATE_TOMB;
-        return Some(out);
-    }
-    None
-}
-
-fn evict_slot(
-    slots: &mut [FcSlotState],
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    cache_gen_delta: &mut u64,
-    vic: usize,
-    evicted: &mut Vec<FcEvictOut>,
-    max_evicted: usize,
-) -> bool {
-    let e = &mut slots[vic];
-    *cache_gen_delta = cache_gen_delta.wrapping_add(1);
-    *total_bytes = total_bytes.saturating_sub(u64::from(e.bytes) + FC_TRAILER_LEN);
-    *total_entries = total_entries.saturating_sub(1);
-    if e.refcount == 0 {
-        if evicted.len() < max_evicted {
-            evicted.push(FcEvictOut {
-                dir_id: e.dir_id,
-                hash_hi: e.hash_hi,
-                hash_lo: e.hash_lo,
-                idx: e.idx,
-                bytes: e.bytes,
-                seg_id: e.seg_id,
-            });
+impl FcSlotState {
+    fn evicted(&self) -> FcEvictOut {
+        FcEvictOut {
+            dir_id: self.dir_id,
+            hash_hi: self.hash_hi,
+            hash_lo: self.hash_lo,
+            idx: self.idx,
+            bytes: self.bytes,
+            seg_id: self.seg_id,
         }
-        e.state = FC_STATE_TOMB;
-        return true;
     }
-    e.state = FC_STATE_EVICTING;
-    false
+}
+
+impl FcShard {
+    fn tick(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+
+    /// Takes a live chunk out of the counts. True when nobody pins it, so that its slot is free.
+    fn give_up(&mut self, pos: usize) -> bool {
+        let e = &mut self.slots[pos];
+        self.bytes = self.bytes.saturating_sub(u64::from(e.bytes) + FC_TRAILER_LEN);
+        self.entries = self.entries.saturating_sub(1);
+        e.state = if e.refcount == 0 { FC_STATE_TOMB } else { FC_STATE_EVICTING };
+        e.refcount == 0
+    }
+
+    fn evict(&mut self, pos: usize, evicted: &mut Vec<FcEvictOut>, max_evicted: usize) -> bool {
+        let free = self.give_up(pos);
+        if free && evicted.len() < max_evicted {
+            evicted.push(self.slots[pos].evicted());
+        }
+        free
+    }
+
+    fn oldest(&self) -> Option<usize> {
+        let live = self.slots.iter().enumerate().filter(|(_, s)| s.state == FC_STATE_LIVE);
+        live.min_by_key(|(_, s)| s.tick).map(|(pos, _)| pos)
+    }
+
+    pub fn pin(&mut self, home: usize, dir_hash: u64, key: ChunkKey) -> Option<FcLoc> {
+        let pos = shard_find(&self.slots, home, dir_hash, key, false).0?;
+        let tick = self.tick();
+        let e = &mut self.slots[pos];
+        e.tick = tick;
+        e.refcount = e.refcount.wrapping_add(1);
+        Some(FcLoc { bytes: e.bytes, seg_id: e.seg_id, seg_off: e.seg_off, payload_crc: e.payload_crc })
+    }
+
+    /// The chunk itself, when it was evicted while pinned and this was the last pin.
+    pub fn unpin(&mut self, home: usize, dir_hash: u64, key: ChunkKey) -> Option<FcEvictOut> {
+        let pos = shard_find(&self.slots, home, dir_hash, key, true).0?;
+        let e = &mut self.slots[pos];
+        e.refcount = e.refcount.saturating_sub(1);
+        (e.refcount == 0 && e.state == FC_STATE_EVICTING).then(|| {
+            e.state = FC_STATE_TOMB;
+            e.evicted()
+        })
+    }
+
+    /// Adds a chunk, and returns the chunks that had to go for it.
+    pub fn insert(
+        &mut self,
+        home: usize,
+        dir_hash: u64,
+        dir_id: u8,
+        key: ChunkKey,
+        loc: FcLoc,
+        budget_bytes: u64,
+        max_evicted: usize,
+    ) -> Vec<FcEvictOut> {
+        let mut evicted = Vec::new();
+        let shard_budget = (u64::from(loc.bytes) + FC_TRAILER_LEN).max(budget_bytes / (FC_SHARDS as u64));
+
+        let (pos, mut free_pos) = shard_find(&self.slots, home, dir_hash, key, false);
+        if let Some(p) = pos {
+            let tick = self.tick();
+            let e = &mut self.slots[p];
+            e.tick = tick;
+            if loc.seg_id > 0 {
+                e.seg_id = loc.seg_id;
+                e.seg_off = loc.seg_off;
+                e.payload_crc = loc.payload_crc;
+            }
+            return evicted;
+        }
+
+        if (free_pos.is_none() || self.entries as usize * 4 >= FC_SHARD_SLOTS * 3)
+            && let Some(oldest) = self.oldest()
+            && self.evict(oldest, &mut evicted, max_evicted)
+        {
+            free_pos = free_pos.or(Some(oldest));
+        }
+
+        if let Some(fp) = free_pos {
+            let tick = self.tick();
+            self.slots[fp] = FcSlotState {
+                dir_hash,
+                hash_hi: key.0,
+                hash_lo: key.1,
+                idx: key.2,
+                bytes: loc.bytes,
+                seg_id: loc.seg_id,
+                seg_off: loc.seg_off,
+                payload_crc: loc.payload_crc,
+                tick,
+                refcount: 0,
+                state: FC_STATE_LIVE,
+                dir_id,
+            };
+            self.entries = self.entries.wrapping_add(1);
+            self.bytes = self.bytes.saturating_add(u64::from(loc.bytes) + FC_TRAILER_LEN);
+        }
+
+        while evicted.len() < max_evicted {
+            let (used, old) = shard_dir_bytes_oldest(&self.slots, dir_hash);
+            let Some(old_pos) = old else {
+                break;
+            };
+            if used <= shard_budget || Some(old_pos) == free_pos {
+                break;
+            }
+            self.evict(old_pos, &mut evicted, max_evicted);
+        }
+        evicted
+    }
+
+    /// True when nobody pins the chunk.
+    pub fn remove(&mut self, home: usize, dir_hash: u64, key: ChunkKey) -> bool {
+        let pos = shard_find(&self.slots, home, dir_hash, key, false).0;
+        pos.is_none_or(|pos| self.give_up(pos))
+    }
+
+    pub fn remove_segment(&mut self, dir_hash: u64, seg_id: u32) {
+        for pos in 0..FC_SHARD_SLOTS {
+            let e = &self.slots[pos];
+            if e.state == FC_STATE_LIVE && e.dir_hash == dir_hash && e.seg_id == seg_id {
+                self.give_up(pos);
+            }
+        }
+    }
 }
 
 fn shard_dir_bytes_oldest(slots: &[FcSlotState], dir_hash: u64) -> (u64, Option<usize>) {
@@ -330,134 +411,6 @@ fn shard_dir_bytes_oldest(slots: &[FcSlotState], dir_hash: u64) -> (u64, Option<
         }
     }
     (total, oldest)
-}
-
-pub fn fc_shard_insert_loc(
-    slots: &mut [FcSlotState],
-    clock: &mut u64,
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    home: usize,
-    dir_hash: u64,
-    dir_id: u8,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    loc: FcLoc,
-    budget_bytes: u64,
-    max_evicted: usize,
-) -> (Vec<FcEvictOut>, u64) {
-    let mut evicted = Vec::new();
-    let mut gen_delta = 0u64;
-    let shard_budget = (u64::from(loc.bytes) + FC_TRAILER_LEN).max(budget_bytes / (FC_SHARDS as u64));
-
-    let (pos, mut free_pos) = shard_find(slots, home, dir_hash, hi, lo, idx, false);
-    if let Some(p) = pos {
-        let e = &mut slots[p];
-        *clock = clock.wrapping_add(1);
-        e.tick = *clock;
-        if loc.seg_id > 0 {
-            e.seg_id = loc.seg_id;
-            e.seg_off = loc.seg_off;
-            e.payload_crc = loc.payload_crc;
-        }
-        return (evicted, gen_delta);
-    }
-
-    if free_pos.is_none() || usize::try_from(*total_entries).unwrap_or(0) * 4 >= slots.len() * 3 {
-        let mut min_t = u64::MAX;
-        let mut vic = None;
-        for (i, s) in slots.iter().enumerate() {
-            if s.state == FC_STATE_LIVE && s.tick < min_t {
-                min_t = s.tick;
-                vic = Some(i);
-            }
-        }
-        if let Some(v) = vic
-            && evict_slot(slots, total_entries, total_bytes, &mut gen_delta, v, &mut evicted, max_evicted)
-            && free_pos.is_none()
-        {
-            free_pos = Some(v);
-        }
-    }
-
-    if let Some(fp) = free_pos {
-        *clock = clock.wrapping_add(1);
-        slots[fp] = FcSlotState {
-            dir_hash,
-            hash_hi: hi,
-            hash_lo: lo,
-            idx,
-            bytes: loc.bytes,
-            seg_id: loc.seg_id,
-            seg_off: loc.seg_off,
-            payload_crc: loc.payload_crc,
-            tick: *clock,
-            refcount: 0,
-            state: FC_STATE_LIVE,
-            dir_id,
-        };
-        *total_entries = total_entries.wrapping_add(1);
-        *total_bytes = total_bytes.saturating_add(u64::from(loc.bytes) + FC_TRAILER_LEN);
-        gen_delta = gen_delta.wrapping_add(1);
-    }
-
-    while evicted.len() < max_evicted {
-        let (used, old) = shard_dir_bytes_oldest(slots, dir_hash);
-        let Some(old_pos) = old else {
-            break;
-        };
-        if used <= shard_budget || Some(old_pos) == free_pos {
-            break;
-        }
-        let _ = evict_slot(slots, total_entries, total_bytes, &mut gen_delta, old_pos, &mut evicted, max_evicted);
-    }
-    (evicted, gen_delta)
-}
-
-pub fn fc_shard_remove(
-    slots: &mut [FcSlotState],
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    home: usize,
-    dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-) -> (bool, u64) {
-    let (pos, _) = shard_find(slots, home, dir_hash, hi, lo, idx, false);
-    let Some(p) = pos else {
-        return (true, 0);
-    };
-    let e = &mut slots[p];
-    *total_bytes = total_bytes.saturating_sub(u64::from(e.bytes) + FC_TRAILER_LEN);
-    *total_entries = total_entries.saturating_sub(1);
-    if e.refcount == 0 {
-        e.state = FC_STATE_TOMB;
-        (true, 1)
-    } else {
-        e.state = FC_STATE_EVICTING;
-        (false, 1)
-    }
-}
-
-pub fn fc_shard_remove_seg(
-    slots: &mut [FcSlotState],
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    dir_hash: u64,
-    seg_id: u32,
-) -> u64 {
-    let mut gen_delta = 0u64;
-    for e in slots.iter_mut() {
-        if e.state == FC_STATE_LIVE && e.dir_hash == dir_hash && e.seg_id == seg_id {
-            gen_delta = gen_delta.wrapping_add(1);
-            *total_bytes = total_bytes.saturating_sub(u64::from(e.bytes) + FC_TRAILER_LEN);
-            *total_entries = total_entries.saturating_sub(1);
-            e.state = if e.refcount == 0 { FC_STATE_TOMB } else { FC_STATE_EVICTING };
-        }
-    }
-    gen_delta
 }
 
 // ---------------------------------------------------------------------------

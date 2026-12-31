@@ -15,9 +15,8 @@ use sift_f2_tier::chunk_cache::{
     TierCache,
 };
 use sift_f2_tier::fc_shm::{
-    FcDirState, FcEvictOut, FcLoc, FcSlotState, fc_dir_active_seg, fc_dir_find, fc_dir_next_seg, fc_dir_ready,
+    FcDirState, FcEvictOut, FcLoc, FcShard, fc_dir_active_seg, fc_dir_find, fc_dir_next_seg, fc_dir_ready,
     fc_dir_recover_advance, fc_dir_recover_begin, fc_dir_recover_end, fc_dir_register, fc_dir_set_active_seg,
-    fc_shard_insert_loc, fc_shard_pin_loc, fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin,
 };
 use sift_f2_tier::wire::TierPartRef;
 use sift_host::SiftError;
@@ -65,18 +64,15 @@ impl CacheHost for Server {
     fn quota_set(&self, dir_hash: u64, bytes: u64) {
         self.quota.lock().unwrap().insert(dir_hash, bytes);
     }
-    fn index(&self) -> Option<&'static dyn SharedIndex> {
-        self.index.map(|i| i as &dyn SharedIndex)
+    fn index(&self) -> Result<Option<&'static dyn SharedIndex>, SiftError> {
+        Ok(self.index.map(|i| i as &dyn SharedIndex))
     }
 }
 
 #[derive(Debug)]
 struct Shard {
     dirs: Vec<FcDirState>,
-    slots: Vec<FcSlotState>,
-    clock: u64,
-    entries: u32,
-    bytes: u64,
+    chunks: FcShard,
 }
 
 /// The shared index with a single shard.
@@ -85,14 +81,14 @@ struct Index(Mutex<Shard>);
 
 impl Index {
     fn new() -> &'static Self {
-        let (dirs, slots) = (vec![FcDirState::default(); 4], vec![FcSlotState::default(); 256]);
-        Box::leak(Box::new(Self(Mutex::new(Shard { dirs, slots, clock: 0, entries: 0, bytes: 0 }))))
+        let (dirs, chunks) = (vec![FcDirState::default(); 4], FcShard::default());
+        Box::leak(Box::new(Self(Mutex::new(Shard { dirs, chunks }))))
     }
     fn with<R>(&self, f: impl FnOnce(&mut Shard) -> R) -> R {
         f(&mut self.0.lock().unwrap())
     }
     fn pins(&self) -> u32 {
-        self.with(|s| s.slots.iter().map(|e| e.refcount).sum())
+        self.with(|s| s.chunks.slots.iter().map(|e| e.refcount).sum())
     }
 }
 
@@ -108,36 +104,27 @@ impl SharedIndex for Index {
     fn directory_ready(&self, dir_hash: u64) -> bool {
         self.with(|s| fc_dir_ready(&s.dirs, dir_hash))
     }
-    fn pin(&self, dir_hash: u64, (hi, lo, idx): (u64, u64, u32)) -> Option<FcLoc> {
-        self.with(|s| fc_shard_pin_loc(&mut s.slots, &mut s.clock, 0, dir_hash, hi, lo, idx))
+    fn pin(&self, dir_hash: u64, key: (u64, u64, u32)) -> Option<FcLoc> {
+        self.with(|s| s.chunks.pin(0, dir_hash, key))
     }
-    fn unpin(&self, dir_hash: u64, (hi, lo, idx): (u64, u64, u32)) -> Option<Evicted> {
-        self.with(|s| fc_shard_unpin(&mut s.slots, 0, dir_hash, hi, lo, idx).map(|v| evicted(&s.dirs, v)))
+    fn unpin(&self, dir_hash: u64, key: (u64, u64, u32)) -> Option<Evicted> {
+        self.with(|s| s.chunks.unpin(0, dir_hash, key).map(|v| evicted(&s.dirs, v)))
     }
-    fn insert(
-        &self,
-        dir_hash: u64,
-        (hi, lo, idx): (u64, u64, u32),
-        loc: FcLoc,
-        budget: u64,
-        max: usize,
-    ) -> Vec<Evicted> {
+    fn insert(&self, dir_hash: u64, key: (u64, u64, u32), loc: FcLoc, budget: u64, max: usize) -> Vec<Evicted> {
         self.with(|s| {
             let id = fc_dir_find(&s.dirs, dir_hash).unwrap() as u8;
-            let Shard { dirs, slots, clock, entries, bytes } = s;
-            let found =
-                fc_shard_insert_loc(slots, clock, entries, bytes, 0, dir_hash, id, hi, lo, idx, loc, budget, max);
-            found.0.into_iter().map(|v| evicted(dirs, v)).collect()
+            let found = s.chunks.insert(0, dir_hash, id, key, loc, budget, max);
+            found.into_iter().map(|v| evicted(&s.dirs, v)).collect()
         })
     }
-    fn remove(&self, dir_hash: u64, (hi, lo, idx): (u64, u64, u32)) -> bool {
-        self.with(|s| fc_shard_remove(&mut s.slots, &mut s.entries, &mut s.bytes, 0, dir_hash, hi, lo, idx).0)
+    fn remove(&self, dir_hash: u64, key: (u64, u64, u32)) -> bool {
+        self.with(|s| s.chunks.remove(0, dir_hash, key))
     }
     fn remove_segment(&self, dir_hash: u64, seg_id: u32) {
-        self.with(|s| fc_shard_remove_seg(&mut s.slots, &mut s.entries, &mut s.bytes, dir_hash, seg_id));
+        self.with(|s| s.chunks.remove_segment(dir_hash, seg_id));
     }
-    fn recover_begin(&self, dir_hash: u64) -> Option<u32> {
-        self.with(|s| fc_dir_recover_begin(&mut s.dirs, dir_hash, 1, |_| false))
+    fn recover_begin(&self, dir_hash: u64, is_dead: &dyn Fn(i32) -> bool) -> Option<u32> {
+        self.with(|s| fc_dir_recover_begin(&mut s.dirs, dir_hash, 1, is_dead))
     }
     fn recover_advance(&self, dir_hash: u64, seg_id: u32, next_seg_id: u32) {
         self.with(|s| fc_dir_recover_advance(&mut s.dirs, dir_hash, seg_id, next_seg_id));
@@ -466,7 +453,7 @@ fn chunks_that_the_shared_index_evicts_lose_their_files() {
     for (peer, chunks) in peers.iter_mut().zip([0..40, 40..80]) {
         read_chunks(peer, &mut store, chunks);
     }
-    let live = index.with(|s| s.entries as usize);
+    let live = index.with(|s| s.chunks.entries as usize);
     assert_eq!((dir.files().len(), index.pins()), (live, 0));
     assert!(dir.bytes() <= budget);
 }

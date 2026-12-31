@@ -182,7 +182,8 @@ impl TierCache {
         if index.directory_ready(dir_hash) {
             return Ok(());
         }
-        let Some(recovered) = index.recover_begin(dir_hash) else { return Ok(()) };
+        let is_dead = |pid| self.host.process_is_dead(pid);
+        let Some(recovered) = index.recover_begin(dir_hash, &is_dead) else { return Ok(()) };
         let mut recovery = Recovery { index, dir_hash, finished: false };
         let mut max_seg = recovered;
         for (seg_id, _) in self.list_segments()? {

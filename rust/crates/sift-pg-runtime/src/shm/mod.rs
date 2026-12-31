@@ -13,7 +13,7 @@ pub mod quar_qset;
 #[cfg(feature = "host-pg")]
 pub mod retired;
 #[cfg(feature = "host-pg")]
-pub(crate) mod segments;
+pub mod segments;
 #[cfg(feature = "host-pg")]
 pub mod tbl_fast_intent;
 #[cfg(feature = "host-pg")]
