@@ -101,9 +101,9 @@ stor_fns! {
     pub srcsel_read(col: i64, a: *mut crate::abi::ws::SiftSrcSelC, cu: *mut crate::abi::ws::SiftColUnitC, vec: *mut crate::abi::ws::SiftColVecC) -> () => sift_rs_srcsel_read(a, cu, col as c_int, vec);
     pub f1_unit_head(col: i64, unit: *mut crate::abi::ws::SiftColUnitC, ent: *mut crate::abi::ws::SiftCHeadEntC, desc: u64, want: u64) -> u64 =>
         sift_pg_base::guard::result_out(false, |out| sift_rs_f1_unit_head(unit, col as c_int, desc != 0, want as u32, ent, out)).map(u64::from);
-    pub(crate) unit_hist(part: &mut crate::dml::reader_exec::TblPartRs, dim: c_int, def: *const u8, cx: *mut sift_abi::HostMemCtx, need: *const crate::abi::ws::SiftSrcRollupNeedC, dict: *mut crate::abi::ws::SiftSrcDictC, hist: *mut crate::abi::ws::SiftSrcHistC) -> bool =>
+    pub(crate) unit_hist(part: &mut crate::dml::reader_exec::TblPartRs<'_>, dim: c_int, def: *const u8, cx: *mut sift_abi::HostMemCtx, need: *const crate::abi::ws::SiftSrcRollupNeedC, dict: *mut crate::abi::ws::SiftSrcDictC, hist: *mut crate::abi::ws::SiftSrcHistC) -> bool =>
         sift_pg_base::guard::result_out(false, |result| sift_rs_f1_unit_hist((&raw const part.unit).cast(), dim, def.cast(), cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need, dict, hist, result));
-    pub(crate) unit_rollup(part: &mut crate::dml::reader_exec::TblPartRs, col: c_int, cx: *mut sift_abi::HostMemCtx, need: *const crate::abi::ws::SiftSrcRollupNeedC, dict: *mut crate::abi::ws::SiftSrcDictC, rollup: *mut crate::abi::ws::SiftSrcRollupC) -> bool =>
+    pub(crate) unit_rollup(part: &mut crate::dml::reader_exec::TblPartRs<'_>, col: c_int, cx: *mut sift_abi::HostMemCtx, need: *const crate::abi::ws::SiftSrcRollupNeedC, dict: *mut crate::abi::ws::SiftSrcDictC, rollup: *mut crate::abi::ws::SiftSrcRollupC) -> bool =>
         sift_pg_base::guard::result_out(false, |result| sift_rs_f1_unit_rollup((&raw const part.unit).cast(), col, cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need, dict, rollup, result));
     pub cseg_live_rows(input_seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => crate::seg::core_exports::cseg_live_rows(input_seg);
     pub cseg_bulkdelete(seg: *mut sift_pg_col::host::types::SiftColSegmentC, cb: *mut c_void, cbstate: *mut c_void, stats: *mut sift_abi::handles::SiftAggScanStats) -> u64 =>
