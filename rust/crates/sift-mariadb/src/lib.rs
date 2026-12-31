@@ -1,7 +1,7 @@
 //! Full text search for MariaDB: the functions of `mariadb/sql/functions.sql` over indexes kept in files of their own.
 
 #[cfg(feature = "plugin")]
-use sift_rs as _;
+use old_engine as _;
 
 mod bridge;
 #[cfg(feature = "plugin")]
