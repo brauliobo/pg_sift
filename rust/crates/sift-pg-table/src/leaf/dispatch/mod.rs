@@ -244,7 +244,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     x.hot_blocking_attrs = hb;
                     pg_call(33, &mut CSiftF2PgIo { p0: io.p0, p1: io.p1, a: 2, ..Default::default() })?;
                     x.protected_attrs =
-                        (crate::leaf::cd_exec::sift_col_delta_protected_attrs(io.p0.cast(), io.p1.cast())).cast();
+                        crate::leaf::cd_exec::sift_col_delta_protected_attrs(io.p0.cast(), io.p1.cast())?.cast();
                     Ok(())
                 })();
                 drop(_old_mcxt);

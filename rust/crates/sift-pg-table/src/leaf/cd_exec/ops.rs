@@ -408,7 +408,7 @@ use crate::host::sift_f2s_kept;
 pub unsafe fn sift_col_delta_protected_attrs(
     rel: *mut sift_abi::HostRel,
     store_p: *const crate::types::CSiftF2Store,
-) -> *mut u8 {
+) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
         let s = &*store_p;
         let mut atts: Vec<i16> = Vec::new();
@@ -441,8 +441,6 @@ pub unsafe fn sift_col_delta_protected_attrs(
             }
         }
         crate::leaf::cd_index_deltas(rel, store_p.cast(), atts.as_ptr().cast(), atts.len() as u32, !has_connect)
-            .unwrap_or(ptr::null_mut())
-            .cast()
     }
 }
 struct ChainOutRs {
