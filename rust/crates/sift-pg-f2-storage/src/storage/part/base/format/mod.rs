@@ -8,8 +8,7 @@ use crate::f2::storage::part::base::wide::sift_r3_wide_open;
 use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
 use crate::f2::storage::part::base::{
     CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_INLINE,
-    SIFT_SEC_FLAG_NO_CRC, part_extents, part_extlist_pages, part_header_blk, part_nextlist_pages, part_part_gen,
-    part_part_id, part_total_extents, sift_r3_part_crc32c,
+    SIFT_SEC_FLAG_NO_CRC,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{mem, ptr};
@@ -32,17 +31,13 @@ pub(crate) unsafe fn bulk_finish_with_point(
         sift_r3_pf_bulk_finish_try(bw, run)
     }
 }
-use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_free};
+use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::{
     CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
     SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
     SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
     SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
-#[inline]
-fn relname_str(rel: *mut HostRel) -> String {
-    unsafe { rel.as_ref() }.map_or_else(String::new, |rel| rel.name())
-}
 fn fits_header_page(secs: &[CSecInput]) -> bool {
     let mut bytes = core::mem::size_of::<CPartHeaderData>() as u64
         + (secs.len() as u64) * core::mem::size_of::<CSecDirEntry>() as u64;
@@ -152,14 +147,13 @@ fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
     }
 }
 
-fn write_stream_impl(
-    rel: *mut HostRel,
+unsafe fn write_stream_impl(
+    rel: &HostRel,
     pin: &CPartIn,
     secs: &[CSecInput],
     dir: &mut [CSecDirEntry],
     stream_bytes: u64,
-    ext: *const CExtent,
-    next: c_int,
+    ext: &[CExtent],
     pre_extended: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -167,11 +161,11 @@ fn write_stream_impl(
         let npages = payload_pages(stream_bytes);
         let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
         let holdoff = sift_r3_pf_holdoff_count();
-        let (bw, run) = sift_r3_pf_bulk_open_try(&*rel, ext, next, pre_extended, pin.bulk_tail)?;
+        let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext.as_ptr(), ext.len() as i32, pre_extended, pin.bulk_tail)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
-            for &ex in sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) {
+            for &ex in ext {
                 for b in 0..ex.nblocks {
                     if g >= npages {
                         break;
@@ -230,22 +224,22 @@ fn write_stream_impl(
     }
 }
 
-pub(crate) fn part_write_header_page_impl(
-    rel: *mut HostRel,
+unsafe fn part_write_header_page_impl(
+    rel: &HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
     pin: &CPartIn,
-    secs: *const CSecInput,
-    dir: *mut CSecDirEntry,
-    nsec: c_int,
+    secs: &[CSecInput],
+    dir: &mut [CSecDirEntry],
     stream_bytes: u64,
-    ext: *const CExtent,
-    ninline: u32,
+    ext: &[CExtent],
     total_extents: u32,
     extlist: u32,
     inline_bytes: u32,
     inline_stream: bool,
 ) -> Result<(), SiftError> {
+    let nsec = secs.len() as i32;
+    let ninline = ext.len() as u32;
     let mut img = [0u64; BLCKSZ / 8];
     let page = img.as_mut_ptr().cast::<c_char>();
     let fixed =
@@ -268,35 +262,35 @@ pub(crate) fn part_write_header_page_impl(
         );
         if ninline > 0 {
             sift_pg_base::guard::copy_opt(
-                ext.cast::<u8>(),
+                ext.as_ptr().cast::<u8>(),
                 pdata.add(h.extents_off as usize).cast::<u8>(),
                 (ninline as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize).iter().enumerate() {
+        for (i, s) in secs.iter().enumerate() {
             if !s.inline_in_header {
                 continue;
             }
-            let d = &mut *dir.add(i);
+            let d = &mut dir[i];
             d.off += h.inline_meta_off as u64;
             let dst = pdata.add(d.off as usize);
             if let Some(fill) = s.fill {
                 sift_r3_pf_call_fill_try(fill, s.fill_arg, 0, s.len, dst)?;
                 if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-                    d.crc32c = sift_r3_part_crc32c(dst.cast(), s.len as usize);
+                    d.crc32c = sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(dst.cast(), s.len as usize));
                 }
             } else if s.len > 0 {
                 sift_pg_base::guard::copy_opt(s.data.cast::<u8>(), dst.cast::<u8>(), s.len as usize);
             }
         }
         sift_pg_base::guard::copy_opt(
-            dir.cast::<u8>(),
+            dir.as_ptr().cast::<u8>(),
             pdata.add(h.secdir_off as usize).cast::<u8>(),
-            (nsec.max(0) as usize) * core::mem::size_of::<CSecDirEntry>(),
+            core::mem::size_of_val(dir),
         );
         sift_r3_pf_page_set_used(page, fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes);
         sift_r3_pf_page_seal(page);
-        sift_r3_pf_write_hdr_xlog_try(&*rel, hdr_blk, page)?;
+        sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
     }
     Ok(())
 }
@@ -315,8 +309,8 @@ pub(crate) fn part_write_version_impl(rel: *mut HostRel, fmt21_flags: u32) -> Re
     }
     Ok(if fmt21_flags != 0 { SIFT_PARTHDR_VERSION_2_1 } else { SIFT_PARTHDR_VERSION_2_0 })
 }
-pub(crate) fn part_admit_impl(
-    rel: *mut HostRel,
+pub(super) unsafe fn part_admit_impl(
+    rel: &HostRel,
     pin: &mut CPartIn,
     pages: u64,
     ninline: u32,
@@ -325,20 +319,20 @@ pub(crate) fn part_admit_impl(
         if pin.admission.is_null() {
             return Ok(true);
         }
-        let cost = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline);
+        let cost = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
         let mut ok = false;
-        sift_r3_pf_admission_accept_try(&*rel, pin.admission, cost, &mut ok)?;
+        sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
         if !ok {
             return Ok(false);
         }
-        pin.part_gen = sift_r3_pf_manifest_new_gen_try(&*rel)?;
+        pin.part_gen = sift_r3_pf_manifest_new_gen_try(rel)?;
         Ok(true)
     }
 }
 /// Names the index in an error about a newer format.
-fn name_index(rel: *mut HostRel, found: SiftError) -> SiftError {
+fn name_index(rel: &HostRel, found: SiftError) -> SiftError {
     let SiftErrorKind::Unsupported { msg } = found.kind() else { return found };
-    let msg = format!("sift index \"{}\": {msg}", relname_str(rel));
+    let msg = format!("sift index \"{}\": {msg}", rel.name());
     SiftError::new(SiftErrorKind::Unsupported { msg }).with_detail(found.detail()).with_hint(found.hint())
 }
 
@@ -373,24 +367,20 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
     Ok(part)
 }
 
-unsafe fn open_part(rel: *mut HostRel, at: PartAt) -> Result<*mut CSiftPart, SiftError> {
+fn open_part(rel: &HostRel, at: PartAt) -> Result<*mut CSiftPart, SiftError> {
     // SAFETY: the caller keeps the relation open.
     unsafe {
-        let header = PartHeader::open(&f2_pages(&*rel), at).map_err(|found| name_index(rel, found))?;
-        keep_part(rel, &header, ptr::null_mut())
+        let header = PartHeader::open(&f2_pages(rel), at).map_err(|found| name_index(rel, found))?;
+        keep_part(rel.as_ptr(), &header, ptr::null_mut())
     }
 }
-fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {
-    unsafe {
-        let pieces = sift_pg_base::guard::opt_slice_mut(ext, *next as usize);
-        if let Some(prev) = pieces.last_mut()
-            && prev.start + prev.nblocks == start
-        {
-            prev.nblocks += nblocks;
-            return;
-        }
-        ext.add(*next as usize).write(CExtent { start, nblocks });
-        *next += 1;
+fn add_piece(pieces: &mut Vec<CExtent>, start: u32, nblocks: u32) {
+    if let Some(prev) = pieces.last_mut()
+        && prev.start + prev.nblocks == start
+    {
+        prev.nblocks += nblocks;
+    } else {
+        pieces.push(CExtent { start, nblocks });
     }
 }
 pub mod format_exports;

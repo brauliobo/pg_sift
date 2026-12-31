@@ -311,7 +311,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
         let end = prr.end;
         let router = prr.router;
         let part = prr.part;
-        let pgen = crate::f2::storage::part::base::part_part_gen(part);
+        let pgen = crate::storage::part::base::api::open_part(part)?.part_gen();
         let dir = prr.dir;
         let npred = prr.npred;
         let pred = prr.pred;

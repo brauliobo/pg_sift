@@ -237,7 +237,7 @@ pub(crate) unsafe fn wide_write_impl(
             if pin.inline_extent_cap >= 0 {
                 ninline = ninline.min(pin.inline_extent_cap as u32);
             }
-            let admitted = part_admit_impl(rel.as_ptr(), pin, npages, ninline)?;
+            let admitted = part_admit_impl(rel, pin, npages, ninline)?;
             if !admitted {
                 return Ok(false);
             }

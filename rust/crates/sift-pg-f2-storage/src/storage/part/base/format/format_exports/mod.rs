@@ -40,7 +40,7 @@ pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
         d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 || s.fill.is_some() {
             0
         } else {
-            sift_r3_part_crc32c(s.data, s.len as usize)
+            sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(s.data, s.len as usize))
         };
     }
 }
@@ -95,7 +95,7 @@ pub unsafe fn sift_part_build_desc(
     }
 }
 
-pub fn sift_r3_part_write_header_page(
+pub unsafe fn sift_r3_part_write_header_page(
     rel: *mut sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
@@ -111,22 +111,23 @@ pub fn sift_r3_part_write_header_page(
     inline_bytes: u32,
     inline_stream: bool,
 ) -> Result<(), sift_host::SiftError> {
-    part_write_header_page_impl(
-        rel,
-        hdr_blk,
-        hdr_ver,
-        pin,
-        secs,
-        dir,
-        nsec,
-        stream_bytes,
-        ext,
-        ninline,
-        total_extents,
-        extlist,
-        inline_bytes,
-        inline_stream,
-    )
+    unsafe {
+        let n = nsec as usize;
+        part_write_header_page_impl(
+            &*rel,
+            hdr_blk,
+            hdr_ver,
+            pin,
+            sift_pg_base::guard::opt_slice(secs, n),
+            sift_pg_base::guard::opt_slice_mut(dir, n),
+            stream_bytes,
+            sift_pg_base::guard::opt_slice(ext, ninline as usize),
+            total_extents,
+            extlist,
+            inline_bytes,
+            inline_stream,
+        )
+    }
 }
 pub fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
@@ -256,7 +257,7 @@ pub unsafe fn sift_r3_part_write(
             let max_inl = (((SIFT_PAGE_PAYLOAD as u64) - (fixed + inline_bytes) as u64)
                 / core::mem::size_of::<CExtent>() as u64) as u32;
             ninline = max_inl.min(if pin.inline_extent_cap >= 0 { pin.inline_extent_cap as u32 } else { u32::MAX });
-            admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
+            admitted = part_admit_impl(&*rel, &mut pin, npages, ninline)?;
             if !admitted {
                 if !compressed.is_null() {
                     pg_mcxt_delete(compressed);
@@ -319,13 +320,12 @@ pub unsafe fn sift_r3_part_write(
                 hdr_blk = sift_r3_pf_fsm_alloc_meta_try(&*rel, ptr::null_mut())?;
                 if npages > 0 {
                     write_stream_impl(
-                        rel,
+                        &*rel,
                         &pin,
                         &secs[..nsec as usize],
                         &mut dir[..nsec as usize],
                         stream_bytes,
-                        ext,
-                        next,
+                        sift_pg_base::guard::opt_slice(ext, next as usize),
                         pre_extended,
                     )?;
                 }
@@ -334,16 +334,14 @@ pub unsafe fn sift_r3_part_write(
                 let mut actual = pin;
                 actual.fmt21_flags = fmt21_flags;
                 part_write_header_page_impl(
-                    rel,
+                    &*rel,
                     hdr_blk,
                     hdr_ver,
                     &actual,
-                    secs.as_ptr(),
-                    dir.as_mut_ptr(),
-                    nsec,
+                    &secs[..nsec as usize],
+                    &mut dir[..nsec as usize],
                     stream_bytes,
-                    ext,
-                    ninline,
+                    sift_pg_base::guard::opt_slice(ext, ninline as usize),
                     next as u32,
                     extlist,
                     inline_bytes,

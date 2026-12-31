@@ -156,7 +156,7 @@ pub(super) unsafe fn subgran_prune_rows(
             return Ok(true);
         }
 
-        let part_gen = crate::f2::storage::part::base::part_part_gen(pr.part);
+        let part_gen = crate::storage::part::base::api::open_part(pr.part)?.part_gen();
         let mut use_key = pr.npred > 0 && part_gen >= pr.keys.trusted_gen && pr.plan.state == SIFT_KEY_PLAN_RANGES;
         if use_key {
             let spec = &(&*f).spec;
