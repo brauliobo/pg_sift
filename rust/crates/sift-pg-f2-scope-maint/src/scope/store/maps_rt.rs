@@ -105,7 +105,7 @@ pub(super) unsafe fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i3
 }
 
 pub(super) unsafe fn map_columns(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     slot: *mut CScopeSlot,
     measure: &CSiftScopeMapMeasure,
     view: &CGranuleView,
@@ -195,13 +195,12 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     span_ptr: *const CSiftScopeSpan,
 ) -> bool {
     unsafe {
-        let p = &*p_ptr;
         let (st, sc, rb, m, span) =
             (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr.cast::<CRowBuf>(), &*m_ptr, &*span_ptr);
         let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
@@ -234,12 +233,11 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const c_void,
     span_ptr: *const CSiftScopeSpan,
 ) -> bool {
     unsafe {
-        let p = &*p_ptr;
         let (st, sc, rb, span) = (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr.cast::<CRowBuf>(), &*span_ptr);
         if sc.map_meas.is_null() {
             return true;
@@ -290,7 +288,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const CRowBuf,
     row: i32,
     m_slot: i32,
@@ -298,7 +296,6 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
     isnull: *mut u8,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let (st, sc, rb) = (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr);
         let idx = (m_slot - base_measures_of(sc)) as usize;
         let map = &(*sc.map_meas).entry[idx];
@@ -340,7 +337,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
 }
 /* ---- 3. ent_batch hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     first: u32,
@@ -348,11 +345,10 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     keep: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let (mut s_ptr, mut local) = (ptr::null_mut(), 0u32);
-        sift_pg_over_slot_of(p_ptr, first, &mut s_ptr, &mut local)?;
+        sift_pg_over_slot_of(p, first, &mut s_ptr, &mut local)?;
         let (member_leaf, mut leaf) = ((*p.sc).member_leaf, -1i32);
-        let rs = sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), member_leaf, false, &mut leaf);
+        let rs = sift_pg_slot_phys_direct(p, s_ptr.cast(), member_leaf, false, &mut leaf);
         rs?;
         if leaf < 0 {
             sift_pg_base::guard::opt_slice_mut(keep.cast::<u8>(), ng as usize).fill(1);
@@ -360,9 +356,9 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
         }
         let (cx, old) = super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr())?;
         let mut part = ptr::null_mut();
-        let mut rs = sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part);
+        let mut rs = sift_pg_over_slot_part(p, s_ptr.cast(), &mut part);
         if rs.is_ok() {
-            rs = super::members_scan_rt::member_mask_probe_rust(&*p_ptr, part, leaf, local, ng, members, n, keep);
+            rs = super::members_scan_rt::member_mask_probe_rust(p, part, leaf, local, ng, members, n, keep);
         }
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
@@ -370,12 +366,11 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     }
 }
 unsafe fn route_want_slots(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     members: &[i64],
 ) -> Result<Option<Vec<bool>>, sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
-        if p.meta.is_null() || p.n == 0 {
+        if p.meta.is_null() || p.n.get() == 0 {
             return Ok(None);
         }
         let m = &*p.meta;
@@ -407,10 +402,10 @@ unsafe fn route_want_slots(
             }
             all.extend_from_slice(&homes[..nh as usize]);
         }
-        let mut want = vec![false; p.n as usize];
+        let mut want = vec![false; p.n.get() as usize];
         let mg = if use_er { rgen } else { m.hdr.max_part_gen };
-        let s_s = sift_pg_base::guard::opt_slice(p.s, p.n as usize);
-        for i in 0..(p.n as usize) {
+        let s_s = sift_pg_base::guard::opt_slice(p.s, p.n.get() as usize);
+        for i in 0..(p.n.get() as usize) {
             if s_s[i].part_gen > mg {
                 want[i] = true;
             }
@@ -440,7 +435,7 @@ unsafe fn route_want_slots(
                     sift_rs_f2a_scope_node_refs(p.meta, nd_ptr, refs.as_mut_ptr(), &mut nr)?;
                     for rf in refs.iter().take(nr as usize) {
                         let (mut sl_ptr, mut lg) = (ptr::null_mut(), 0u32);
-                        sift_pg_over_slot_of(p_ptr, rf.global_granule_idx, &mut sl_ptr, &mut lg)?;
+                        sift_pg_over_slot_of(p, rf.global_granule_idx, &mut sl_ptr, &mut lg)?;
                         if !sl_ptr.is_null() {
                             let idx = (sl_ptr.cast::<CScopeSlot>().offset_from(p.s)) as usize;
                             want[idx] = true;
@@ -453,7 +448,7 @@ unsafe fn route_want_slots(
     }
 }
 pub(crate) unsafe fn members_cubes_try_em_or_route(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
@@ -472,7 +467,6 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
             *handled_out = true;
             return Ok(has_ws);
         }
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let out = out_ptr;
         let mems = sift_pg_base::guard::opt_slice(members, n as usize);
@@ -509,7 +503,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
                 return Ok(has_ws);
             }
         }
-        if let Some(v) = route_want_slots(p_ptr, mems)? {
+        if let Some(v) = route_want_slots(p, mems)? {
             *ws_out = v;
             has_ws = true;
         }
@@ -517,7 +511,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
-    p_ptr: *mut c_void,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     g: u32,
     r_ptr: *const SiftScopeRowsFullC,
@@ -538,7 +532,7 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
-    p_ptr: *mut c_void,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     g: u32,
     r_ptr: *mut SiftScopeRowsFullC,

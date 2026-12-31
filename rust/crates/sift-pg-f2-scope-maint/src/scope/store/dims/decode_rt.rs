@@ -29,12 +29,12 @@ use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn for_each_selected_dim(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     dim_mask: u32,
     mut f: impl FnMut(usize, &crate::scope::store::cfg::structs::CScopeDimDesc, i32) -> Result<(), sift_host::SiftError>,
 ) {
-    let p = unsafe { &*p_ptr };
+    let p = p_ptr;
     let sc = unsafe { &*p.sc };
     unsafe {
         crate::pg_result(p.rel, || {
@@ -51,14 +51,9 @@ unsafe fn for_each_selected_dim(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_dims_want(
-    p_ptr: *mut CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    dim_mask: u32,
-    want: *mut bool,
-) {
+pub(crate) unsafe fn sift_f2s_dims_want(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot, dim_mask: u32, want: *mut bool) {
     unsafe {
-        let store = &*(*p_ptr).store.cast::<CF2Store>();
+        let store = &*p_ptr.store.cast::<CF2Store>();
         for_each_selected_dim(p_ptr, s_ptr, dim_mask, |_d, desc, phys| {
             if phys >= 0 {
                 *want.add(phys as usize) = true;
@@ -81,11 +76,10 @@ pub(crate) unsafe fn sift_f2s_dims_want(
         });
     }
 }
-unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
+unsafe fn canon_plan(p: &CScopeParts) -> *const CSiftScopeDimPlan {
     unsafe {
-        let p = &mut *p_ptr;
-        if p.dim_plan.is_null() && !p.meta.is_null() {
-            let cx = (*p_ptr).cx;
+        if p.dim_plan.get().is_null() && !p.meta.is_null() {
+            let cx = p.cx;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
             {
@@ -139,18 +133,18 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                 });
                 drop(_mcxt);
             }
-            p.dim_plan = plan_ptr.cast();
+            p.dim_plan.set(plan_ptr.cast());
         }
-        p.dim_plan.cast()
+        p.dim_plan.get().cast()
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_canon_str(p: *mut CScopeParts, s: *const c_char, len: u32) -> i64 {
+pub(crate) unsafe fn sift_f2s_dim_canon_str(p: &CScopeParts, s: *const c_char, len: u32) -> i64 {
     unsafe {
         let plan = canon_plan(p);
         if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, s, len) }
     }
 }
-unsafe fn get_flag_str(p: *mut CScopeParts, code: u32, len: &mut u32) -> *const c_char {
+unsafe fn get_flag_str(p: &CScopeParts, code: u32, len: &mut u32) -> *const c_char {
     unsafe {
         *len = 0;
         let plan = canon_plan(p);
@@ -163,7 +157,7 @@ unsafe fn get_flag_str(p: *mut CScopeParts, code: u32, len: &mut u32) -> *const 
     }
 }
 pub(crate) unsafe fn sift_f2s_dims_decode(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     v: &CGranuleView,
     at: *const u16,
@@ -172,7 +166,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
     r_ptr: *mut CScopeRows,
 ) {
     unsafe {
-        let store = &*(*p_ptr).store.cast::<CF2Store>();
+        let store = &*p_ptr.store.cast::<CF2Store>();
         let nr = u32::from((*(*v).hdr).nrows);
         let r = &mut *r_ptr;
         let out_n = nsel.max(1) as usize;
@@ -314,9 +308,8 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const CRowBuf, row: i32, d: i32) -> i64 {
+pub(crate) unsafe fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: *const CRowBuf, row: i32, d: i32) -> i64 {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let desc = &sc.dim_desc[d as usize];
         let (leaf, rb, r) = (usize::from(desc.leaf as u16), &*rb_ptr, row as usize);
@@ -332,7 +325,7 @@ pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const C
                 if *(*rb.isnull.add(leaf)).add(r) {
                     SIFT_SCOPE_DIM_DICT_NULL
                 } else {
-                    let c = sift_f2s_dim_canon_str(p_ptr, *(*rb.s.add(leaf)).add(r), *(*rb.slen.add(leaf)).add(r));
+                    let c = sift_f2s_dim_canon_str(p, *(*rb.s.add(leaf)).add(r), *(*rb.slen.add(leaf)).add(r));
                     if c >= 0 { c } else { SIFT_SCOPE_DIM_DICT_UNSEEN }
                 }
             }
@@ -356,7 +349,7 @@ pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const C
                 let mut fstr = [ptr::null::<u8>(); 3];
                 let mut flen = [0u32; 3];
                 for b in 0..usize::from(desc.nflag_codes).min(3) {
-                    fstr[b] = get_flag_str(p_ptr, desc.flag_codes[b], &mut flen[b]).cast();
+                    fstr[b] = get_flag_str(p, desc.flag_codes[b], &mut flen[b]).cast();
                 }
                 let es = *rb.estart.add(parent as usize);
                 let mut mask = 0u8;

@@ -193,12 +193,11 @@ impl ScopeOpenHost for Opener<'_> {
                 sift_f2s_parts_new(rel, store.cast(), heap, cfg, read.snap, pairs, nparts)
             })?;
             (*self.sc).entity.arg = self.p;
-            let p = &mut *self.p;
-            p.path_meas = need.path_meas;
-            p.map_meas = need.map_meas;
-            p.list_meas = need.list_meas;
-            p.need_complete_maps = read.request.complete_maps;
-            p.need = SiftScopeNeedMaskC {
+            (*self.p).path_meas = need.path_meas;
+            (*self.p).map_meas = need.map_meas;
+            (*self.p).list_meas = need.list_meas;
+            (*self.p).need_complete_maps = read.request.complete_maps;
+            (*self.p).need = SiftScopeNeedMaskC {
                 meas_mask: SiftMeasMaskC { w: need.meas.w },
                 dim_mask: need.dim_mask,
                 map_mask: SiftMeasMaskC { w: need.map.w },
@@ -208,12 +207,12 @@ impl ScopeOpenHost for Opener<'_> {
                 dim_bins: need.dim_bins,
                 ..FromZeros::new_zeroed()
             };
-            p.added_span = read.span;
-            p.excl_leaf = match read.excl_col {
+            (*self.p).added_span = read.span;
+            (*self.p).excl_leaf = match read.excl_col {
                 col if col > 0 => *(*store).att_first.add(col as usize),
                 _ => -1,
             };
-            p.km = read.key_map;
+            (*self.p).km = read.key_map;
             pg_try_copy(|| sift_f2s_parts_meta(self.p, meta.cast()))?;
             (*self.p).fkeys = read.keys.as_ptr();
             (*self.p).nfkeys = read.request.nkeys;
@@ -262,10 +261,9 @@ impl ScopeOpenHost for Opener<'_> {
         let epoch = self.meta().hdr.meta_epoch;
         // SAFETY: `open_parts` made the parts and `sref` is in the plan.
         unsafe {
-            let p = &mut *self.p;
-            p.pair_gen = if self.read.request.live { (*self.sref).meta_gen } else { 0 };
+            (*self.p).pair_gen = if self.read.request.live { (*self.sref).meta_gen } else { 0 };
             let has_epoch = self.owner != self.rel && epoch != 0;
-            p.membership_epoch = if has_epoch { epoch } else { p.pair_gen };
+            (*self.p).membership_epoch = if has_epoch { epoch } else { (*self.p).pair_gen };
         }
     }
     fn take_edits(&mut self) -> bool {
@@ -290,7 +288,7 @@ impl ScopeOpenHost for Opener<'_> {
     fn object_pairs(&mut self) -> Result<(), SiftError> {
         // SAFETY: `open_parts` made the parts.
         unsafe {
-            (*self.p).pm = pg_try_copy(|| sift_f2s_object_pairs(self.p))?;
+            (*self.p).pm.set(pg_try_copy(|| sift_f2s_object_pairs(&*self.p))?);
         }
         Ok(())
     }
@@ -306,7 +304,7 @@ impl ScopeOpenHost for Opener<'_> {
                 }
                 probed
             })?;
-            (*self.p).pm = pairs.cast();
+            (*self.p).pm.set(pairs.cast());
         }
         Ok(())
     }
@@ -315,7 +313,7 @@ impl ScopeOpenHost for Opener<'_> {
         unsafe {
             let (sc, value) = (&*self.sc, self.read.keys[key as usize]);
             pg_try_copy(|| {
-                let entity = sift_f2s_entity(self.p);
+                let entity = sift_f2s_entity(&*self.p);
                 let mut root = SiftScopeL2RootC::default();
                 let mut edit = SiftScopeEditC::default();
                 let root = sift_scope_l2_find(&sc.meta, value, &mut root);
@@ -338,9 +336,9 @@ impl ScopeOpenHost for Opener<'_> {
     fn dirty_keys(&mut self) -> Result<(), SiftError> {
         // SAFETY: `load_edit_pairs` set the pairs of the edited members.
         unsafe {
-            let (sc, p) = (&*self.sc, &mut *self.p);
-            let (pm, edits) = (p.pm.cast(), (&raw mut p.key_edits).cast());
-            p.nkey_edits = pg_try_copy(|| sift_scope_dirty_fast(&sc.meta, pm, sc.changed, sc.nchanged, edits))?;
+            let sc = &*self.sc;
+            let (pm, edits) = ((*self.p).pm.get().cast(), (&raw mut (*self.p).key_edits).cast());
+            (*self.p).nkey_edits = pg_try_copy(|| sift_scope_dirty_fast(&sc.meta, pm, sc.changed, sc.nchanged, edits))?;
         }
         Ok(())
     }
@@ -351,7 +349,7 @@ impl ScopeOpenHost for Opener<'_> {
     fn finish(&mut self) -> Result<(), SiftError> {
         // SAFETY: every earlier step succeeded, so all of the read is set.
         unsafe {
-            if let Some(added) = (*self.p).added.as_ref() {
+            if let Some(added) = (*self.p).added.get().as_ref() {
                 sift_pg_w5b_xs_add_added(added.n.into(), (added.nbufs + added.ncslabs).into());
             }
             if !self.read.request.live {
@@ -369,17 +367,16 @@ impl Opener<'_> {
         let (flags, null_leaf) = (self.meta().hdr.flags, sift_scope_null_filter_leaf(self.meta()));
         // SAFETY: `p` holds `n` slots.
         unsafe {
-            let p = &mut *self.p;
-            p.meta_dual_excl = flags & SIFT_SMETA_DUAL_EXCL != 0;
-            p.meta_excl_covered = flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED) != 0
-                && p.excl_leaf >= 0
-                && p.excl_leaf == null_leaf;
-            p.need_summary_excl = p.excl_leaf >= 0 && !p.meta_excl_covered;
-            p.any_dirty = p.need_summary_excl;
-            for slot in sift_pg_base::guard::opt_slice_mut(p.s, p.n.max(0) as usize) {
+            (*self.p).meta_dual_excl = flags & SIFT_SMETA_DUAL_EXCL != 0;
+            (*self.p).meta_excl_covered = flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED) != 0
+                && (*self.p).excl_leaf >= 0
+                && (*self.p).excl_leaf == null_leaf;
+            (*self.p).need_summary_excl = (*self.p).excl_leaf >= 0 && !(*self.p).meta_excl_covered;
+            (*self.p).any_dirty = (*self.p).need_summary_excl;
+            for slot in sift_pg_base::guard::opt_slice_mut((*self.p).s, (*self.p).n.get().max(0) as usize) {
                 let deleted = slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen;
                 slot.dirty = !slot.pruned && slot.part_gen != 0 && deleted;
-                p.any_dirty |= slot.dirty;
+                (*self.p).any_dirty |= slot.dirty;
             }
         }
     }
@@ -393,10 +390,10 @@ impl Opener<'_> {
             sc.ord = self.read.ord;
             sc.snap = self.read.snap;
             sc.max_part_gen = sc.meta.hdr.max_part_gen;
-            sc.entity = sift_f2s_entity(self.p);
-            sc.source = sift_f2s_source(self.p);
+            sc.entity = sift_f2s_entity(&*self.p);
+            sc.source = sift_f2s_source(&*self.p);
             sc.member_leaf = cfg.member_leaf;
-            sc.patched_leaves = (*self.p).patched_leaves;
+            sc.patched_leaves = (*self.p).patched_leaves.get();
             sc.dset_filter_meas = cfg.dset_filter_meas;
             sc.nrings = cfg.nrings;
             let cols = (*(*self.store).schema).cols;

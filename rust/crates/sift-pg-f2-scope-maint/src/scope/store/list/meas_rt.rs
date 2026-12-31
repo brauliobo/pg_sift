@@ -261,11 +261,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
     }
 }
 #[inline]
-pub(crate) unsafe fn phys_direct(
-    p: *mut CScopeParts,
-    s: *mut CScopeSlot,
-    leaf: i32,
-) -> Result<i32, sift_host::SiftError> {
+pub(crate) unsafe fn phys_direct(p: &CScopeParts, s: *mut CScopeSlot, leaf: i32) -> Result<i32, sift_host::SiftError> {
     let mut ph = -1i32;
     unsafe { sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph)? };
     Ok(ph)
@@ -289,14 +285,14 @@ unsafe extern "C" fn list_scan_part_cb(
             sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)?;
             let p = &*p_ptr;
             let (s, mut part) = (p.s, ptr::null_mut());
-            sift_pg_over_slot_part(p_ptr, s, &mut part)?;
-            let pphys = phys_direct(p_ptr, s, i32::from(parent))?;
-            let vphys = phys_direct(p_ptr, s, i32::from(val))?;
+            sift_pg_over_slot_part(&*p_ptr, s, &mut part)?;
+            let pphys = phys_direct(&*p_ptr, s, i32::from(parent))?;
+            let vphys = phys_direct(&*p_ptr, s, i32::from(val))?;
             let mut pv_exact = pphys >= 0 && vphys >= 0;
             if pv_exact {
                 let (mut pe, mut ve) = (false, false);
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)?;
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)?;
+                sift_pg_slot_leaf_exact(&*p_ptr, s.cast(), pphys, &mut pe)?;
+                sift_pg_slot_leaf_exact(&*p_ptr, s.cast(), vphys, &mut ve)?;
                 pv_exact = pe && ve;
             }
             let part_ncols = ((*part).hdr.ncols) as usize;
@@ -307,13 +303,13 @@ unsafe extern "C" fn list_scan_part_cb(
                 if cand_bad_s[ci as usize] {
                     continue;
                 }
-                let ephys = phys_direct(p_ptr, s, i32::from(cand_leaves_s[ci as usize]))?;
+                let ephys = phys_direct(&*p_ptr, s, i32::from(cand_leaves_s[ci as usize]))?;
                 if pphys < 0 || ephys < 0 {
                     cand_bad_s[ci as usize] = true;
                     continue;
                 }
                 let mut e_exact = false;
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact)?;
+                sift_pg_slot_leaf_exact(&*p_ptr, s.cast(), ephys, &mut e_exact)?;
                 if !pv_exact || !e_exact {
                     cand_exact_s[ci as usize] = false;
                 }
@@ -398,17 +394,17 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
     }
 }
 pub(crate) unsafe fn for_each_matching_list(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     list_mask: CSiftMeasMask,
     mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure) -> Result<(), sift_host::SiftError>,
 ) {
-    let sc = unsafe { &*(*p_ptr).sc };
+    let sc = unsafe { &*p_ptr.sc };
     if sc.list_meas.is_null() {
         return;
     }
     let lists = unsafe { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
     unsafe {
-        crate::pg_result((*p_ptr).rel, || {
+        crate::pg_result(p_ptr.rel, || {
             for i in 0..usize::from(lists.n).min(lists.entry.len()) {
                 let m = &lists.entry[i];
                 if !list_mask.and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m))).any() {
@@ -421,7 +417,7 @@ pub(crate) unsafe fn for_each_matching_list(
     }
 }
 pub(crate) unsafe fn sift_f2s_lists_want(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     list_mask: CSiftMeasMask,
     want: *mut bool,

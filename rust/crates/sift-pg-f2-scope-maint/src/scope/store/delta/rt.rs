@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut CScopeSlot,
     miss: *const u64,
     nmiss: u32,
@@ -331,8 +331,8 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
         let mut part = ptr::null_mut();
-        sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)?;
-        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
+        sift_pg_over_slot_part(p, s_ptr.cast(), &mut part)?;
+        let s = &*s_ptr.cast::<CScopeSlot>();
         if sift_pg_part_section(part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) {
             return Ok(());
         }

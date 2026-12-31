@@ -450,7 +450,7 @@ pub fn range_cube(
                 let wspan = CSiftScopeSpan { lo: whole_lo, hi: whole_hi, all: false, hi_open: false, pad: [0; 6] };
                 let p = sc.entity.arg;
                 let mut wg = 0i32;
-                let r_g = sift_rs_f2b_gone_span_cube(p, key, wspan, (&raw mut gone).cast(), &mut wg);
+                let r_g = sift_rs_f2b_gone_span_cube(&*p, key, wspan, (&raw mut gone).cast(), &mut wg);
                 if let Err(e) = r_g {
                     sift_scube_free(out);
                     return Err(e);

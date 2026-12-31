@@ -29,7 +29,7 @@ pub(crate) unsafe fn sift_scope_dict_code(n: u32, off: *const u32, bytes: *const
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_maps_decode(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut CScopeSlot,
     v: *const CGranuleView,
     at: *const u16,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     r: *mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let config = &*(*p).sc;
+        let config = &*p.sc;
         let entries = map_measures(config);
         let float_meas = CSiftMeasMask { w: config.shape.float_meas.w };
         let rn = r.as_ref().map_or(0, |rows| rows.n);
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             if done.test(i as u32) || !map_mask.test(u32::from(mi.slot)) {
                 continue;
             }
-            let group_parent = map_parent(&*p, mi);
+            let group_parent = map_parent(p, mi);
             let mut proj: [CSiftMapProjection; SIFT_SCOPE_MEAS_CAP] = [CSiftMapProjection {
                 m: ptr::null(),
                 val: 0,
@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 if !map_mask.test(u32::from(m.slot)) {
                     continue;
                 }
-                if map_parent(&*p, m) != group_parent {
+                if map_parent(p, m) != group_parent {
                     continue;
                 }
                 let columns = map_columns(p, s, m, &*v)?;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     }
 }
 pub(crate) unsafe fn sift_f2s_maps_slab_exact(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     rb: *const c_void,
     want: CSiftMeasMask,
     span: *const CSiftScopeSpan,
@@ -203,25 +203,29 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     if !want.any() {
         return exact;
     }
-    let config = unsafe { &*(*p).sc };
+    let config = unsafe { &*p.sc };
     for m in unsafe { map_measures(config) } {
         let sl = u32::from(m.slot);
-        if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {
+        if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p, rb, m, span) } {
             exact.clear(sl);
         }
     }
     exact
 }
-pub(crate) unsafe fn sift_f2s_maps_slab_complete(p: *const c_void, rb: *const c_void, span: &CSiftScopeSpan) -> bool {
-    unsafe { sift_f2b_hook_map_slab_check_complete(p.cast(), rb, span) }
+pub(crate) unsafe fn sift_f2s_maps_slab_complete(
+    p: &crate::scope::store::structs::CScopeParts,
+    rb: *const c_void,
+    span: &CSiftScopeSpan,
+) -> bool {
+    unsafe { sift_f2b_hook_map_slab_check_complete(p, rb, span) }
 }
 pub(crate) unsafe fn sift_f2s_map_slab(
-    p: *const c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     rb: *const c_void,
     row: i32,
     m: i32,
     value: *mut i64,
     isnull: *mut u8,
 ) {
-    unsafe { sift_f2b_hook_map_slab_eval(p.cast(), rb.cast(), row, m, value, isnull) };
+    unsafe { sift_f2b_hook_map_slab_eval(p, rb.cast(), row, m, value, isnull) };
 }

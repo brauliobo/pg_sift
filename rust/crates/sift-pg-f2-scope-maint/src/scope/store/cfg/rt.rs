@@ -663,14 +663,14 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_init(
-    p: *const c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_init(p.cast(), out) }
+    unsafe { sift_pg_pred_init(p, out) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_want(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     want: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -678,16 +678,16 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_want(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_slab(
-    p: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     rb: *const c_void,
     row: i32,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_slab(p.cast(), rb, row, ok) }
+    unsafe { sift_pg_pred_slab(p, rb, row, ok) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,

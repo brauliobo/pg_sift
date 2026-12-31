@@ -325,10 +325,9 @@ pub(crate) unsafe fn refresh_write_budgeted(
             core::ptr::from_ref(old),
             core::ptr::from_ref(diff).cast(),
         );
-        let p = &mut *p_raw;
-        p.mr = *mr;
+        (*p_raw).mr = *mr;
         sift_f2s_parts_meta(p_raw, core::ptr::from_ref(old).cast());
-        spec.nrows = sift_f2s_parts_rows(p);
+        spec.nrows = sift_f2s_parts_rows(&*p_raw);
         let mut give_up = |why| {
             note_fallback_reason(fallback_reason_out, why);
             spm_free(pm);
@@ -338,33 +337,34 @@ pub(crate) unsafe fn refresh_write_budgeted(
         if diff.nadded > 0 {
             let mm_ptr = (&raw mut old.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>();
             let had_maps = i32::from((*mm_ptr).n);
-            if !sift_f2s_maps_append(p_raw, mm_ptr.cast()) {
+            if !sift_f2s_maps_append(&*p_raw, mm_ptr.cast()) {
                 return give_up(c"maps_append");
             }
             if i32::from((*mm_ptr).n) > had_maps {
                 sift_f2s_maps_bind_from((&raw mut cfg).cast(), store.cast(), had_maps);
                 crate::scope::store::build_rt::spec_copy_shape(&mut spec, &cfg);
             }
-            if !sift_f2s_dims_append(p, &raw mut spec, (&raw mut dim_plan).cast()) {
+            if !sift_f2s_dims_append(&*p_raw, &raw mut spec, (&raw mut dim_plan).cast()) {
                 return give_up(c"dims_append");
             }
         }
         if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
-            p.excl_leaf = i32::from(spec.null_filter_leaf);
+            (*p_raw).excl_leaf = i32::from(spec.null_filter_leaf);
         }
         let mut held = SiftScopeRowHitsC::default();
         if sift_f2s_absorbs(spec.flags) {
-            p.absorbed = sift_f2s_absorb(p_raw, rel.cast(), core::ptr::from_ref(diff).cast(), (&raw mut held).cast());
+            (*p_raw).absorbed =
+                sift_f2s_absorb(&*p_raw, rel.cast(), core::ptr::from_ref(diff).cast(), (&raw mut held).cast());
         }
-        spec.absorbed = p.absorbed.cast();
+        spec.absorbed = (*p_raw).absorbed.cast();
         spec.held = &held;
-        let old_src = sift_f2s_view_source(p_raw, SIFT_F2S_VIEW_OLD);
-        let taken_src = sift_f2s_view_source(p_raw, SIFT_F2S_VIEW_TAKEN);
-        let abs_changed = p.absorbed != p.absorbed_old;
+        let old_src = sift_f2s_view_source(&*p_raw, SIFT_F2S_VIEW_OLD);
+        let taken_src = sift_f2s_view_source(&*p_raw, SIFT_F2S_VIEW_TAKEN);
+        let abs_changed = (*p_raw).absorbed != (*p_raw).absorbed_old;
         spec.old_src = if abs_changed { (&raw const old_src).cast() } else { ptr::null() };
         spec.taken_src = if abs_changed { (&raw const taken_src).cast() } else { ptr::null() };
-        spec.moves = !p.moved.is_null();
-        let src = sift_f2s_source(p);
+        spec.moves = !(*p_raw).moved.get().is_null();
+        let src = sift_f2s_source(&*p_raw);
         let mut defer_rebuild = false;
         let mut defer_reason: *const c_char = ptr::null();
         let nkeys = (*pm).nkeys;
@@ -408,8 +408,8 @@ pub(crate) unsafe fn refresh_write_budgeted(
         spec.remapped_compaction = remapped_compaction;
         spec.retired_lossless = diff.nretired > 0
             && diff.nadded > 0
-            && sift_f2s_lineage_retired_lossless(rel.cast(), core::ptr::from_ref(diff).cast(), p_raw);
-        let sp = sift_f2s_sibling_preagg_open(heap, rel.cast(), store, &cfg, p.excl_leaf);
+            && sift_f2s_lineage_retired_lossless(rel.cast(), core::ptr::from_ref(diff).cast(), &*p_raw);
+        let sp = sift_f2s_sibling_preagg_open(heap, rel.cast(), store, &cfg, (*p_raw).excl_leaf);
         let mm_n =
             i32::from((*(&raw const old.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n);
         let par_ok = storage.base == storage.summaries.cast()
@@ -423,9 +423,9 @@ pub(crate) unsafe fn refresh_write_budgeted(
             spec.defer_rebuild = &mut defer_rebuild;
             spec.defer_rebuild_reason = &mut defer_reason;
         }
-        p.sibling_preagg = sp.cast();
+        (*p_raw).sibling_preagg = sp.cast();
         let chunk_dirty = refresh_object(old, &mut spec, pm, diff, changed, (&raw const src).cast());
-        p.sibling_preagg = ptr::null_mut();
+        (*p_raw).sibling_preagg = ptr::null_mut();
         sift_f2s_sibling_preagg_close(sp);
         sift_f2s_obj_close(rebuilt.as_mut_ptr().cast());
         spm_free(pm);

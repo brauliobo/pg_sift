@@ -115,7 +115,6 @@
 4	fn	bridge_reap_dead_builds
 17	fn	build_all
 9	fn	c_layout_to_rust
-55	fn	cache_slab_entry
 4	fn	call_name
 6	fn	ci128_add_i64
 7	fn	civil_from_days
@@ -290,10 +289,12 @@
 7	fn	sift_f2b_hook_dim_repalloc
 10	fn	sift_f2b_hook_dv_entry_rows
 22	fn	sift_f2b_hook_map_slab_check_exact
+7	fn	sift_f2b_hook_px_slot_state
 12	fn	sift_f2s_absorb
+52	fn	sift_f2s_added_rows
 13	fn	sift_f2s_build_pairs
 12	fn	sift_f2s_commit_scopes
-7	fn	sift_f2s_cursor_find
+8	fn	sift_f2s_cursor_find
 10	fn	sift_f2s_cursor_part
 11	fn	sift_f2s_derived_readiness
 16	fn	sift_f2s_dims_finalize
@@ -306,14 +307,13 @@
 15	fn	sift_f2s_gone_cube
 17	fn	sift_f2s_input_slice_budget
 12	fn	sift_f2s_key_map
-7	fn	sift_f2s_keys_mask
 12	fn	sift_f2s_lazy_slot_load
 10	fn	sift_f2s_lineage_has_consumers
 11	fn	sift_f2s_lineage_retired_lossless
 16	fn	sift_f2s_lists_want
 14	fn	sift_f2s_map_accum_cells
 12	fn	sift_f2s_map_part_exact
-10	fn	sift_f2s_maps_append
+7	fn	sift_f2s_maps_append
 10	fn	sift_f2s_maps_count
 13	fn	sift_f2s_maps_decode
 14	fn	sift_f2s_maps_from_p1
@@ -325,16 +325,18 @@
 14	fn	sift_f2s_mem_translate
 16	fn	sift_f2s_mem_translate_transient
 10	fn	sift_f2s_member_add
-13	fn	sift_f2s_member_mask
+12	fn	sift_f2s_member_mask
 13	fn	sift_f2s_members_cubes
-5	fn	sift_f2s_object_pairs
+8	fn	sift_f2s_object_pairs
 15	fn	sift_f2s_overlay_open
-5	fn	sift_f2s_predicate_init
-8	fn	sift_f2s_predicate_slab
+7	fn	sift_f2s_predicate_init
+12	fn	sift_f2s_predicate_slab
+9	fn	sift_f2s_predicate_want
 12	fn	sift_f2s_px_may_hit
 10	fn	sift_f2s_readiness_memo
 11	fn	sift_f2s_replacements
 7	fn	sift_f2s_reserve_publication
+8	fn	sift_f2s_rowset_sink
 14	fn	sift_f2s_scan
 11	fn	sift_f2s_slot_pending
 14	fn	sift_f2s_span_rows
@@ -448,7 +450,6 @@
 5	fn	sift_scope_sub_state_free
 4	fn	sift_sday_bytes
 11	fn	sift_spm_patched
-8	fn	slab_owns_any_cb
 8	fn	slice_at
 7	fn	sort_entity_leaf
 6	fn	span_meets
@@ -601,7 +602,6 @@
 6	struct	SlabSlot
 19	struct	TransformEventHdr
 6	struct	VariantExcEntry
-6	struct	ZeroReadMask
 1	text	FILTER must read supported base columns that fit in the inde
 1	text	INCLUDE columns must be supported numeric measures.
 1	text	Invalid compressed scope hot header.
@@ -684,6 +684,8 @@
 1	text	scope summary packed blob exceeds 1 GiB limit
 1	text	scope summary packed section exceeds sub-chunk limit
 1	text	sift lookup validation
+1	text	sift scope column delta
+1	text	sift scope column delta
 1	text	sift: a list of distinct values is longer than its bytes
 1	text	the derived list header has invalid fields
 1	text	the embedded pre-aggregate lies outside the derived list

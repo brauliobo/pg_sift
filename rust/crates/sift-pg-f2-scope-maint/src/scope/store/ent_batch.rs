@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 pub(crate) unsafe fn sift_rs_f2b_span_rows(
-    p: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     r: *mut c_void,

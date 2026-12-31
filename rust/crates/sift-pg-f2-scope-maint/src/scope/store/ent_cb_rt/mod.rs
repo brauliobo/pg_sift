@@ -116,24 +116,24 @@ unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGra
             let p = &*p_ptr;
             let sc = &*p.sc;
             let mut g = 0u32;
-            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-            let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+            let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+            let mz = sift_f2s_slot_zone(&*p_ptr, s, sc.member_leaf, g);
             *h_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
             let h = &mut *h_ptr;
-            h.nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
+            h.nrows = u32::from((*sift_f2s_slot_gdesc(&*p_ptr, s, g)).nrows);
             h.member = zone_of(&mz, 1);
-            h.nabsorbed = sift_f2s_absorbed_count(p_ptr, s.cast(), g);
+            h.nabsorbed = sift_f2s_absorbed_count(&*p_ptr, s.cast(), g);
             if sc.time_leaf >= 0 {
-                let tz = sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g);
+                let tz = sift_f2s_slot_zone(&*p_ptr, s, sc.time_leaf, g);
                 h.time = zone_of(&tz, sc.time_unit);
             }
             if p.excl_leaf >= 0 {
-                let ez = sift_f2s_slot_zone(p_ptr, s, p.excl_leaf, g);
+                let ez = sift_f2s_slot_zone(&*p_ptr, s, p.excl_leaf, g);
                 h.has_filter_zone = true;
                 h.filter = zone_of(&ez, 1);
             }
             for q in 1..(sc.nrings.max(0) as usize).min(4) {
-                let rz = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[q - 1], g);
+                let rz = sift_f2s_slot_zone(&*p_ptr, s, sc.ring_leaf[q - 1], g);
                 h.extra_topk[q - 1] = zone_of(&rz, sc.ring_unit[q - 1]);
             }
         }
@@ -145,12 +145,12 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         let p = &*p_ptr;
         let sc = &*p.sc;
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
         let p_cx = (*p_ptr).cx;
         let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         #[cfg(feature = "testing")]
-        if !p.build.is_null() && !p.pm.is_null() && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) {
-            let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+        if !p.build.is_null() && !p.pm.get().is_null() && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) {
+            let mz = sift_f2s_slot_zone(&*p_ptr, s, sc.member_leaf, g);
             if (mz.flags & SIFT_ZONE_NONE) == 0
                 && mz.nnull == 0
                 && mz.lo_bits == mz.hi_bits
@@ -161,12 +161,9 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 super::slot_abi::count_sparse_cube_read();
             }
         }
-        let (all_p, months_p, days_p) = (
-            (&raw mut (*p_ptr).all),
-            (&raw mut (*p_ptr).months).cast::<c_void>(),
-            (&raw mut (*p_ptr).days).cast::<c_void>(),
-        );
-        let live = (&raw mut (*p_ptr).cube_live);
+        let (all_p, months_p, days_p) =
+            ((*p_ptr).all.as_ptr(), (*p_ptr).months.as_ptr().cast::<c_void>(), (*p_ptr).days.as_ptr().cast::<c_void>());
+        let live = (*p_ptr).cube_live.as_ptr();
         if *live {
             sift_scube_clear(all_p);
             sift_smonth_clear(months_p.cast());
@@ -177,16 +174,16 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             sift_sday_init(days_p.cast());
             *live = true;
         }
-        let used_preagg = sift_f2s_absorbed_count(p_ptr, s.cast(), g) == 0
-            && !sift_f2s_view_counts_cells(p_ptr.cast(), s.cast())
-            && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p);
+        let used_preagg = sift_f2s_absorbed_count(&*p_ptr, s.cast(), g) == 0
+            && !sift_f2s_view_counts_cells(&*p_ptr, s.cast())
+            && sift_f2s_preagg_single_day(&*p_ptr, s, g, all_p, months_p, days_p);
         if !used_preagg {
             let last = crate::pg_result_val(p.rel, || {
-                p.last_rows.get(p, c"sift scope last granule", (gidx, p.view), || {
+                p.last_rows.get(p, c"sift scope last granule", (gidx, p.view.get()), || {
                     let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
                     r.want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
                     r.want_filter = p.excl_leaf >= 0;
-                    decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, &mut r);
+                    decode_sel(&*p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, &mut r);
                     r
                 })
             });
@@ -205,10 +202,10 @@ unsafe extern "C" fn src_rows(arg: *mut c_void, gidx: u32, r: *mut CScopeRowsFul
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
         with_reset_gcx(&*p_ptr, || {
             decode_sel(
-                p_ptr,
+                &*p_ptr,
                 s,
                 g,
                 ptr::null(),
@@ -226,15 +223,24 @@ unsafe extern "C" fn src_tail_ring(arg: *mut c_void, gidx: u32, ring: u32, max: 
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
             let mut g = 0u32;
-            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+            let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
             with_reset_gcx(&*p_ptr, || {
                 let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
                 r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
-                let last = (*p_ptr).last_rows.held((gidx, (*p_ptr).view));
+                let last = (*p_ptr).last_rows.held((gidx, (*p_ptr).view.get()));
                 if let Some(last) = last.filter(|last| ring == 0 || last.want_extra & (1u8 << (ring - 1)) != 0) {
                     r = last;
                 } else {
-                    decode_sel(p_ptr, s, g, ptr::null(), 0, if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 }, 0, &mut r);
+                    decode_sel(
+                        &*p_ptr,
+                        s,
+                        g,
+                        ptr::null(),
+                        0,
+                        if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
+                        0,
+                        &mut r,
+                    );
                 }
                 let (vals, nulls) = if ring == 0 {
                     (r.time, r.time_null)
@@ -259,9 +265,9 @@ unsafe fn src_runs_inner(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> Res
         let p = &*p_ptr;
         let sc = &*p.sc;
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let pm = parts_pairs(p_ptr);
-        let z = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+        let pm = parts_pairs(&*p_ptr);
+        let z = sift_f2s_slot_zone(&*p_ptr, s, sc.member_leaf, g);
         if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
             let (mut key, mut multi) = (0i64, false);
             sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key)?;
@@ -271,7 +277,7 @@ unsafe fn src_runs_inner(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> Res
         let held = p.member_rows.get(p, c"sift scope member", gidx, || {
             let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
             let batch = if p.build.is_null() { 0 } else { DEC_BATCH };
-            decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, batch, &mut r);
+            decode_sel(&*p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, batch, &mut r);
             MemberRows { n: r.n, members: r.member, nulls: r.member_null }
         })?;
         let mut m_buf = vec![0i64; held.n.max(1) as usize];
@@ -296,9 +302,9 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
     }
     n
 }
-pub(crate) unsafe fn sift_f2s_source(p: *mut CScopeParts) -> SiftScopeGranSourceC {
+pub(crate) unsafe fn sift_f2s_source(p: &CScopeParts) -> SiftScopeGranSourceC {
     SiftScopeGranSourceC {
-        arg: p.cast(),
+        arg: ptr::from_ref(p).cast_mut().cast(),
         head: (src_head as *const u8).cast(),
         cube: (src_cube as *const u8).cast(),
         tail_ring: (src_tail_ring as *const u8).cast(),
@@ -312,28 +318,28 @@ unsafe extern "C" fn ent_live(arg: *mut c_void, gidx: u32, row: u32) -> bool {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
         let mut rows = ptr::null();
-        let n = sift_f2s_granule_gone(p_ptr, s, g, &mut rows);
+        let n = sift_f2s_granule_gone(&*p_ptr, s, g, &mut rows);
         !sift_f2s_has_row(sift_pg_base::guard::opt_slice(rows, n as usize), row)
     }
 }
 unsafe extern "C" fn ent_owns(arg: *mut c_void, member: i64, key: i64) -> bool {
-    unsafe { sift_f2s_owns(arg.cast(), member, key) }
+    unsafe { sift_f2s_owns(&*arg.cast(), member, key) }
 }
 unsafe extern "C" fn ent_old_owns(arg: *mut c_void, member: i64, key: i64, owns: *mut bool) -> bool {
     unsafe {
         let p = &*arg.cast::<CScopeParts>();
-        if p.npair_unknown > 0
+        if p.npair_unknown.get() > 0
             && sift_rs_f2b_i64_in_sorted(
-                sift_pg_base::guard::opt_slice(p.pair_unknown, p.npair_unknown as usize),
+                sift_pg_base::guard::opt_slice(p.pair_unknown.get(), p.npair_unknown.get() as usize),
                 member,
             )
         {
             return false;
         }
         let mut res = false;
-        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res));
+        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(p.pm_object.get().cast(), member, key, &mut res));
         *owns = res;
         true
     }
@@ -347,7 +353,7 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
 ) -> u32 {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let pm_ptr = parts_pairs(p_ptr);
+        let pm_ptr = parts_pairs(&*p_ptr);
         let pm = &*pm_ptr;
         if pm.probe.is_null() && pm.base.is_null() {
             return sift_rs_f2b_ent_owns_count_mem(

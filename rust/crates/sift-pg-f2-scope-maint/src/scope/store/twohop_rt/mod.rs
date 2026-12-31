@@ -344,9 +344,8 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         spool_map(c"scope pair map", pairs, mem.as_mut_ptr().cast(), sift_pg_pairs_multiset(index.cast(), spec.cast()))
     }
 }
-unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
+unsafe fn probe_edited_inner(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let spec = sc.spec;
         let spec_r = &*spec;
@@ -364,7 +363,7 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
             #[cfg(feature = "testing")]
             debug1_str(&format!(
                 "scope pair edit probe: changed={} visits={_visits} pairs={} multiset={} coded={}",
-                p.npair_changed,
+                p.npair_changed.get(),
                 (*_map).npairs,
                 u8::from(multiset),
                 u8::from(!mm.is_null())
@@ -383,8 +382,8 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
                 p.km,
                 mm,
                 p.snap,
-                p.pair_changed,
-                p.npair_changed,
+                p.pair_changed.get(),
+                p.npair_changed.get(),
                 pairs,
                 kf,
                 p.nfkeys,
@@ -410,8 +409,8 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
                 p.fkeys,
                 p.nfkeys,
                 pairs,
-                p.pair_changed,
-                p.npair_changed,
+                p.pair_changed.get(),
+                p.npair_changed.get(),
                 false,
                 &mut v,
             ) {
@@ -437,8 +436,8 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
                     mm,
                     p.km,
                     p.snap,
-                    p.pair_changed,
-                    p.npair_changed,
+                    p.pair_changed.get(),
+                    p.npair_changed.get(),
                     kf,
                     p.nfkeys,
                     false,
@@ -480,8 +479,8 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
                 ptr::null_mut(),
                 mm,
                 p.snap,
-                p.pair_changed,
-                p.npair_changed,
+                p.pair_changed.get(),
+                p.npair_changed.get(),
                 groups,
                 ptr::null(),
                 0,
@@ -502,8 +501,8 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
                         ptr::null_mut(),
                         mm,
                         p.snap,
-                        p.pair_changed,
-                        p.npair_changed,
+                        p.pair_changed.get(),
+                        p.npair_changed.get(),
                         ptr::null(),
                         0,
                         false,
@@ -585,14 +584,13 @@ unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePa
         Ok(map)
     }
 }
-pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut SiftScopePairMapC {
+pub(crate) unsafe fn sift_f2s_probe_edited(p: &CScopeParts) -> *mut SiftScopePairMapC {
     let mut map = ptr::null_mut();
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         crate::pg_result(owner.cast(), || {
-            map = probe_edited_inner(p_ptr)?;
+            map = probe_edited_inner(p)?;
             Ok(())
         });
     }

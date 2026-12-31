@@ -21,10 +21,10 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::{SiftF2BuildRange, SiftF2BuildRangeOut, SiftF2ScopeFuse, SiftScopeMeta};
 use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) unsafe fn sift_f2s_object_pairs(p: *mut crate::scope::store::structs::CScopeParts) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_object_pairs(p: &crate::scope::store::structs::CScopeParts) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {
-        let rel = super::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_object_pairs(p, &mut ret_val));
     }
     ret_val

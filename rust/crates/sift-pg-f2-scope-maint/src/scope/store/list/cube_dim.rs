@@ -64,7 +64,7 @@ pub(crate) struct GranuleDimValues {
 impl GranuleDimValues {
     pub(crate) fn read_granule_dims(
         cfg: &SlcDimConfig,
-        p_ptr: *mut CScopeParts,
+        p_ptr: &CScopeParts,
         s_ptr: *mut CScopeSlot,
         v: &CGranuleView,
         nr: usize,

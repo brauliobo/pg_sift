@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
 pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
     rel: *mut HostRel,
     d_ptr: *const CSiftF2PartDiff,
-    pts_ptr: *const crate::scope::store::structs::CScopeParts,
+    pts: &crate::scope::store::structs::CScopeParts,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -298,34 +298,31 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
         let mut xf_off: Vec<u32> = Vec::new();
         let mut xf_len: Vec<u32> = Vec::new();
         let mut xf_sr: Vec<u64> = Vec::new();
-        if !pts_ptr.is_null() {
-            let pts = &*pts_ptr;
-            let s_s = sift_pg_base::guard::opt_slice(pts.s, (pts.n + pts.nadd).max(0) as usize);
-            for i in 0..((pts.n + pts.nadd).max(0) as usize) {
-                let sl = &s_s[i];
-                if !add_set.contains(&sl.part_gen) {
-                    continue;
-                }
-                let mut pt = sl.part;
-                if pt.is_null() && sl.d.header_blk != INVALID_BLOCK_NUMBER {
-                    sift_pg_part_open(rel, sl.d.header_blk, sl.d.part_gen, 0, &mut pt)?;
-                }
-                if pt.is_null() {
-                    continue;
-                }
-                let (mut flags, mut nsrc, mut found) = (0u32, 0u32, false);
-                let mut srcs = ptr::null_mut();
-                sift_pg_transform_read_part_ev(rel, pt, &mut flags, &mut srcs, &mut nsrc, &mut found)?;
-                if !found {
-                    continue;
-                }
-                xf_fl.push(flags);
-                xf_off.push(xf_sr.len() as u32);
-                xf_len.push(nsrc);
-                if nsrc > 0 && !srcs.is_null() {
-                    xf_sr.extend_from_slice(sift_pg_base::guard::opt_slice(srcs, nsrc as usize));
-                    sift_host_free(srcs);
-                }
+        let s_s = sift_pg_base::guard::opt_slice(pts.s, (pts.n.get() + pts.nadd).max(0) as usize);
+        for i in 0..((pts.n.get() + pts.nadd).max(0) as usize) {
+            let sl = &s_s[i];
+            if !add_set.contains(&sl.part_gen) {
+                continue;
+            }
+            let mut pt = sl.part;
+            if pt.is_null() && sl.d.header_blk != INVALID_BLOCK_NUMBER {
+                sift_pg_part_open(rel, sl.d.header_blk, sl.d.part_gen, 0, &mut pt)?;
+            }
+            if pt.is_null() {
+                continue;
+            }
+            let (mut flags, mut nsrc, mut found) = (0u32, 0u32, false);
+            let mut srcs = ptr::null_mut();
+            sift_pg_transform_read_part_ev(rel, pt, &mut flags, &mut srcs, &mut nsrc, &mut found)?;
+            if !found {
+                continue;
+            }
+            xf_fl.push(flags);
+            xf_off.push(xf_sr.len() as u32);
+            xf_len.push(nsrc);
+            if nsrc > 0 && !srcs.is_null() {
+                xf_sr.extend_from_slice(sift_pg_base::guard::opt_slice(srcs, nsrc as usize));
+                sift_host_free(srcs);
             }
         }
         let mut log = CSiftLineageLog::default();

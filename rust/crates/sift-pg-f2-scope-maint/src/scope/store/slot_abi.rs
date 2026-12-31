@@ -68,7 +68,7 @@ pub(crate) struct CScopeRowsFull {
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
 pub(crate) struct CGranViewWrap {
-    pub p: *mut CScopeParts,
+    pub p: *const CScopeParts,
     pub s: *mut CScopeSlot,
     pub g: u32,
     pub _pad0: u32,
@@ -201,15 +201,15 @@ pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_tim
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
 pub(crate) unsafe fn slot_part_open(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     let s = unsafe { &mut *s_ptr };
     if s.part.is_null() {
         let mut part = core::ptr::null_mut();
         unsafe {
-            let rel = (*p_ptr).rel;
-            let mcxt = (*p_ptr).cx;
+            let rel = p_ptr.rel;
+            let mcxt = p_ptr.cx;
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                 sift_pg_w5a_part_open_desc(rel, &s.d, s.part_id as u32, &mut part)

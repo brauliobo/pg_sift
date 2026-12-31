@@ -27,7 +27,7 @@ use std::collections::HashSet;
 pub(super) const SLC_OVERLAY_MAX_ROWS: usize = 4096;
 
 unsafe fn mark_leaf(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     leaf: i32,
     want: &mut [bool],
@@ -41,7 +41,7 @@ unsafe fn mark_leaf(
 }
 
 unsafe fn mark_leaf_list(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     leaves: &[u16],
     want: &mut [bool],
@@ -62,15 +62,15 @@ pub(super) unsafe fn replacement_touches_list_cube(
     cfg: &CScopeCfgFull,
     grp: &CSiftScopeListCubeGroup,
 ) -> bool {
-    if !p.has_replacements {
+    if !p.has_replacements.get() {
         return false;
     }
-    if p.patched_leaves.is_null() || !p.predicate.is_null() {
+    if p.patched_leaves.get().is_null() || !p.predicate.is_null() {
         return true;
     }
     let ncols = unsafe { (*p.store).ncols };
     let is_patched =
-        |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.add(leaf as usize) } };
+        |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.get().add(leaf as usize) } };
     is_patched(cfg.member_leaf)
         || is_patched(cfg.time_leaf)
         || is_patched(p.excl_leaf)
@@ -95,7 +95,7 @@ struct OpenedGranule {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_granule_filtered(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     cfg: &CScopeCfgFull,
     excl_leaf: i32,
     grp: Option<&CSiftScopeListCubeGroup>,
@@ -105,32 +105,31 @@ unsafe fn open_granule_filtered(
     member_filter: Option<&[i64]>,
 ) -> Result<Option<OpenedGranule>, sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let mut part_ptr = ptr::null_mut();
-        sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr)?;
+        sift_pg_over_slot_part(p, s_ptr.cast(), &mut part_ptr)?;
         let ncols = usize::from((*part_ptr).hdr.ncols);
         let mut want = vec![false; ncols.max(1)];
-        let mp = mark_leaf(p_ptr, s_ptr, cfg.member_leaf, &mut want)?;
-        let tp = mark_leaf(p_ptr, s_ptr, cfg.time_leaf, &mut want)?;
+        let mp = mark_leaf(p, s_ptr, cfg.member_leaf, &mut want)?;
+        let tp = mark_leaf(p, s_ptr, cfg.time_leaf, &mut want)?;
         if mp < 0 || tp < 0 {
             return Ok(None);
         }
-        let ep = if excl_leaf >= 0 { mark_leaf(p_ptr, s_ptr, excl_leaf, &mut want)? } else { -1 };
+        let ep = if excl_leaf >= 0 { mark_leaf(p, s_ptr, excl_leaf, &mut want)? } else { -1 };
         if !p.predicate.is_null() {
-            sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
+            sift_f2b_hook_cfg_predicate_want(p, s_ptr.cast(), want.as_mut_ptr())?;
         }
         let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
-            pp = mark_leaf(p_ptr, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
+            pp = mark_leaf(p, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
             if pp < 0
-                || !mark_leaf_list(p_ptr, s_ptr, &ginfo.str_leaf[..usize::from(ginfo.nstr)], &mut want, &mut sp)?
-                || !mark_leaf_list(p_ptr, s_ptr, &ginfo.val_leaf[..usize::from(ginfo.nval)], &mut want, &mut vp)?
+                || !mark_leaf_list(p, s_ptr, &ginfo.str_leaf[..usize::from(ginfo.nstr)], &mut want, &mut sp)?
+                || !mark_leaf_list(p, s_ptr, &ginfo.val_leaf[..usize::from(ginfo.nval)], &mut want, &mut vp)?
             {
                 return Ok(None);
             }
         }
         let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_view_open_project(&mut gv, p_ptr, s_ptr.cast(), g, want.as_mut_ptr(), mp, ep)?;
+        sift_pg_view_open_project(&mut gv, p, s_ptr.cast(), g, want.as_mut_ptr(), mp, ep)?;
         let nr = usize::from(gv.gd.nrows);
         if nr == 0 {
             return Ok(Some(OpenedGranule {
@@ -185,11 +184,11 @@ unsafe fn open_granule_filtered(
             ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
             rows.excluded = ex_vec.as_mut_ptr();
         }
-        sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
+        sift_f2s_exclude_absorbed(p, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
         if !p.predicate.is_null() {
             let mut pass = true;
             sift_f2b_hook_cfg_predicate_filter(
-                p_ptr,
+                p,
                 s_ptr.cast(),
                 (&raw const gv.v).cast(),
                 ptr::null(),
@@ -240,7 +239,7 @@ impl<'a> GranScanCtx<'a> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let Some(og) = open_granule_filtered(
-                    self.p_ptr,
+                    &*self.p_ptr,
                     self.cfg,
                     self.excl_leaf,
                     Some(self.grp),
@@ -257,7 +256,7 @@ impl<'a> GranScanCtx<'a> {
                 }
                 let mut dead_ords_ptr = ptr::null();
                 let dead_sl = if skip_dead {
-                    let nd = sift_f2s_granule_gone(self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
+                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
                     opt_slice(dead_ords_ptr, nd as usize)
                 } else {
                     &[]
@@ -412,14 +411,14 @@ impl<'a> GranScanCtx<'a> {
             let mut live_md: HashSet<(i64, i32)> = HashSet::new();
             for &gidx in base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(self.p_ptr, gidx, &mut g);
+                let s_ptr = sift_f2s_slot_of(&*self.p_ptr, gidx, &mut g);
                 if s_ptr.is_null() {
                     continue;
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
                 let step_ok = (|| -> Result<bool, sift_host::SiftError> {
                     let Some(og) = open_granule_filtered(
-                        self.p_ptr,
+                        &*self.p_ptr,
                         self.cfg,
                         self.excl_leaf,
                         None,
@@ -435,7 +434,7 @@ impl<'a> GranScanCtx<'a> {
                         return Ok(true);
                     }
                     let mut dead_ords_ptr = ptr::null();
-                    let nd = sift_f2s_granule_gone(self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
+                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
                     let dead_sl = opt_slice(dead_ords_ptr, nd as usize);
                     for r in 0..og.nr {
                         if og.mn[r]

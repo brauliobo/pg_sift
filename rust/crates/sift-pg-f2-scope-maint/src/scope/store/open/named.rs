@@ -43,7 +43,7 @@ pub(crate) unsafe fn add_named_parts(
     meta: *const SiftScopeMetaC,
 ) -> Result<NamedParts, SiftError> {
     // SAFETY: by contract.
-    let (plan, meta, bridge) = unsafe { (PlanSnapshotView::new(&*plan), &*meta, BridgeRead::of(p)) };
+    let (plan, meta, bridge) = unsafe { (PlanSnapshotView::new(&*plan), &*meta, BridgeRead::of(&*p)) };
     let mut resolver = Resolver {
         p,
         plan,
@@ -136,11 +136,10 @@ impl<'a> Resolver<'a> {
     fn finish(self, found: NamedParts) {
         // SAFETY: `p` holds `n` slots; the mask and the deletes were allocated by this read.
         unsafe {
-            let p = &mut *self.p;
-            let slots = opt_slice_mut(p.s, p.n.max(0) as usize);
+            let slots = opt_slice_mut((*self.p).s, (*self.p).n.get().max(0) as usize);
             sift_host::sort::sort_by_key(slots, |slot| slot.base);
-            p.bridged = found.bridged;
-            p.bridge_rows = self.dead.n;
+            (*self.p).bridged = found.bridged;
+            (*self.p).bridge_rows = self.dead.n;
             free_opt(self.mask.flatten().map_or(ptr::null_mut(), |mask| mask.want));
             free_opt(self.dead.tids);
         }
@@ -221,7 +220,7 @@ impl NamedPartsHost for Resolver<'_> {
         unsafe {
             pg_try_copy(|| {
                 let (base, n) = (e.base_granule_idx, e.ngranules);
-                let slot = sift_f2s_parts_add(self.p, desc.cast(), part_id, base, n);
+                let slot = sift_f2s_parts_add(&*self.p, desc.cast(), part_id, base, n);
                 (*slot).bridge_dead = dead;
                 (*slot).phys_first = sift_v3_part_phys_first_at(self.meta, entry);
             })

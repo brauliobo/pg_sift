@@ -36,7 +36,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
 unsafe fn cached_slab_cells_inner(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     sref_ptr: &CCachedSlabRef,
     order: *const *const CScopeAdded,
     count: i32,
@@ -47,8 +47,7 @@ unsafe fn cached_slab_cells_inner(
     out: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
-        let (a, sref, spec) = (&*p.added, sref_ptr, &(*p.store).spec);
+        let (a, sref, spec) = (&*p.added.get(), sref_ptr, &(*p.store).spec);
         let mut rb = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)?;
         let cnt = count.max(0) as usize;
@@ -103,7 +102,7 @@ unsafe fn cached_slab_cells_inner(
     }
 }
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     sref_ptr: &CCachedSlabRef,
     order: *const *const CScopeAdded,
     count: i32,
@@ -114,21 +113,20 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     out: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        let rel = (*p_ptr).rel;
+        let rel = p_ptr.rel;
         crate::pg_result(rel, || {
             cached_slab_cells_inner(p_ptr, sref_ptr, order, count, base, leaves, nleaves, cells, out)
         });
     }
 }
 pub(crate) unsafe fn fold_dv_entry(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     e_ptr: *const CScopeDvDeltaEntry,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: *mut c_void,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let (sc, e) = (&*p.sc, &*e_ptr);
         let mut rows = sift_f2s_dv_entry_rows(e_ptr.cast());
         let comb = CSiftMeasMask { w: p.need.meas_mask.w }.or(CSiftMeasMask { w: p.need.map_mask.w });
@@ -141,7 +139,7 @@ pub(crate) unsafe fn fold_dv_entry(
         let member_s = sift_pg_base::guard::opt_slice(e.member, e.nrows as usize);
         let time_null_s = sift_pg_base::guard::opt_slice(e.time_null, e.nrows as usize);
         for i in 0..e.nrows as usize {
-            if !sift_f2s_owns(p_ptr, member_s[i], scope_key) {
+            if !sift_f2s_owns(p, member_s[i], scope_key) {
                 continue;
             }
             let t = if !e.time.is_null() { *e.time.add(i) } else { 0 };
@@ -153,13 +151,13 @@ pub(crate) unsafe fn fold_dv_entry(
     }
 }
 pub(crate) unsafe fn sift_f2s_dv_delta_sink(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: *mut c_void,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(&*p_ptr) } {
+    let p = p_ptr;
+    if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(p_ptr) } {
         return false;
     }
     let sc = unsafe { &*p.sc };
@@ -177,7 +175,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             unsafe { crate::c::sift_host_free(m.want) };
         }
     };
-    for i in 0..p.n.max(0) as usize {
+    for i in 0..p.n.get().max(0) as usize {
         let s_ptr = unsafe { p.s.add(i) };
         let s = unsafe { &*s_ptr };
         if s.part_gen == 0
@@ -210,7 +208,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     let ok = unsafe {
         crate::pg_result_val(p.rel, || -> Result<bool, sift_host::SiftError> {
             let mut seen_gens = HashSet::new();
-            for i in 0..p.n.max(0) as usize {
+            for i in 0..p.n.get().max(0) as usize {
                 let s_ptr = p.s.add(i);
                 let s = &*s_ptr;
                 let mut meta_excl = false;
@@ -325,33 +323,27 @@ fn mix_sig_u64(h: u64, v: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
-pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
+pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
     unsafe {
-        let p = &*p_ptr;
         if p.nchanged != 0 || p.need_summary_excl {
             sift_pg_w5a_xs_bypass(if p.nchanged != 0 { c"changed_pairs".as_ptr() } else { c"null_filter".as_ptr() });
         }
-        if !p.any_dirty
-            || p.pair_gen == 0
-            || p.nchanged != 0
-            || p.need_summary_excl
-            || !sift_f2s_snap_cacheable(&*p_ptr)
-        {
+        if !p.any_dirty || p.pair_gen == 0 || p.nchanged != 0 || p.need_summary_excl || !sift_f2s_snap_cacheable(p) {
             return false;
         }
-        let ready = (&raw mut (*p_ptr).live_sig_ready);
-        let dv_sig = (&raw mut (*p_ptr).live_dv_sig);
+        let ready = p.live_sig_ready.as_ptr();
+        let dv_sig = p.live_dv_sig.as_ptr();
         if *ready {
             return *dv_sig != 0;
         }
         let snap_xmin = sift_pg_vis_snap_xmin(p.snap);
         let (mut all_settled, mut settled_after) = (snap_xmin != 0, 0u64);
-        let mut stamps = Vec::with_capacity(p.n.max(1) as usize);
+        let mut stamps = Vec::with_capacity(p.n.get().max(1) as usize);
         let mut cd_sig = 0u64;
-        for i in 0..p.n.max(0) as usize {
+        for i in 0..p.n.get().max(0) as usize {
             let s_ptr = p.s.add(i);
             let s = &*s_ptr;
-            if s.part_gen == 0 || !sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) {
+            if s.part_gen == 0 || !sift_f2s_slot_dirty(p, s_ptr.cast()) {
                 continue;
             }
             let has_dv = s.d.dv_blk != INVALID_BLOCK_NUMBER;
@@ -371,7 +363,7 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 return false;
             }
             if has_dv {
-                let st = slot_dv_stamp(p_ptr, s_ptr);
+                let st = slot_dv_stamp(p, s_ptr);
                 stamps.push(DvSigStampFfi {
                     part_gen: s.part_gen,
                     dv_gen: s.d.dv_gen,
@@ -425,20 +417,20 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
             }
         }
         *dv_sig = sig;
-        (*p_ptr).live_all_settled = all_settled;
-        (*p_ptr).live_settled_after = if all_settled { settled_after } else { 0 };
+        p.live_all_settled.set(all_settled);
+        p.live_settled_after.set(if all_settled { settled_after } else { 0 });
         *ready = true;
         true
     }
 }
 pub(crate) unsafe fn live_key(
-    p_ptr: *const CScopeParts,
+    p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,
     unfiltered_excl: bool,
     distinct: bool,
 ) -> CSiftLiveCubeKey {
-    let p = unsafe { &*p_ptr };
+    let p = p_ptr;
     let sc = unsafe { &*p.sc };
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
@@ -449,7 +441,7 @@ pub(crate) unsafe fn live_key(
         has_relhash: true,
         pad0: [0; 3],
         meta_gen: p.pair_gen,
-        dv_sig: unsafe { (*p_ptr.cast_mut()).live_dv_sig },
+        dv_sig: p_ptr.live_dv_sig.get(),
         ord: sc.ord,
         excl_leaf: p.excl_leaf,
         unfiltered_excl,
@@ -462,7 +454,7 @@ pub(crate) unsafe fn live_key(
     }
 }
 pub(crate) unsafe fn sift_f2s_live_cube_lookup(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,
     unfiltered_excl: bool,
@@ -475,7 +467,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
             return false;
         }
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
-        let (mut is_empty, snap) = (false, (*p_ptr).snap);
+        let (mut is_empty, snap) = (false, p_ptr.snap);
         if !(sift_scope_live_cube_get(&raw const key, snap, sift_pg_vis_snap_xmin(snap), out.cast(), &mut is_empty)) {
             return false;
         }
@@ -484,7 +476,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
     }
 }
 pub(crate) unsafe fn sift_f2s_live_cube_store(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     scope_key: i64,
     month: i32,
     unfiltered_excl: bool,
@@ -498,9 +490,9 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
         sift_scope_live_cube_put(
             &key,
-            (*p_ptr).snap,
-            (*p_ptr).live_all_settled,
-            (*p_ptr).live_settled_after,
+            p_ptr.snap,
+            p_ptr.live_all_settled.get(),
+            p_ptr.live_settled_after.get(),
             cube.cast(),
         );
     }

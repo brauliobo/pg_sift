@@ -125,7 +125,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     status
 }
 unsafe fn members_cubes_scan_inner(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
@@ -133,7 +133,6 @@ unsafe fn members_cubes_scan_inner(
     out: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let (sc, store) = (&*p.sc, &*p.store.cast::<CF2Store>());
         let mem = sc.mem;
         let out_cx = sift_host_current_mcxt().cast::<u8>();
@@ -187,7 +186,7 @@ unsafe fn members_cubes_scan_inner(
         )?;
         if kp_ok {
             let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
-            for i in 0..p.n.max(0) as usize {
+            for i in 0..p.n.get().max(0) as usize {
                 let s_ptr = p.s.add(i);
                 let s = &*s_ptr;
                 if s.part_gen == 0
@@ -198,8 +197,8 @@ unsafe fn members_cubes_scan_inner(
                     continue;
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                let lf = sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf);
-                let part = slot_part_open(p_ptr, s_ptr);
+                let lf = sift_f2s_slot_phys(p, s_ptr, sc.member_leaf);
+                let part = slot_part_open(p, s_ptr);
                 if lf >= 0 {
                     let mut sp_buf = [0u64; 17];
                     let local_span = [[s.phys_first, s.phys_first + s.ng]];
@@ -233,13 +232,13 @@ unsafe fn members_cubes_scan_inner(
                             &mut skip_all,
                         )?;
                         if !skip_all {
-                            let gdir = if mem.is_null() { sift_f2s_slot_gdir(p_ptr, s_ptr) } else { ptr::null() };
+                            let gdir = if mem.is_null() { sift_f2s_slot_gdir(p, s_ptr) } else { ptr::null() };
                             for &seg in opt_slice(items, ns.max(0) as usize) {
                                 let lo = seg[0].max(s.phys_first);
                                 let hi = seg[1].min(s.phys_first + s.ng);
                                 for g in lo..hi {
                                     if !span.all {
-                                        let tz = sift_f2s_slot_zone(p_ptr, s_ptr, sc.time_leaf, g);
+                                        let tz = sift_f2s_slot_zone(p, s_ptr, sc.time_leaf, g);
                                         if (tz.flags & SIFT_ZONE_NONE) != 0
                                             || !sift_rs_f2b_span_meets_scaled(
                                                 span,
@@ -252,7 +251,7 @@ unsafe fn members_cubes_scan_inner(
                                         }
                                     }
                                     if mem.is_null() {
-                                        let mz = sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
+                                        let mz = sift_f2s_slot_zone(p, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let is_none = sift_pg_mc_zone_verdict(
                                             def,
@@ -275,11 +274,11 @@ unsafe fn members_cubes_scan_inner(
                                         }
                                     }
                                     let mut gn = ptr::null();
-                                    let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
+                                    let ngn = sift_f2s_granule_excl(p, s_ptr, g, &mut gn);
                                     let gcx = p.granule_cx()?;
                                     let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
-                                    sift_f2s_decode_cols(p_ptr, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, &mut r);
+                                    sift_f2s_decode_cols(p, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, &mut r);
                                     let mut sm = vec![0i64; (r.n as usize).max(1)];
                                     let mut rw = [0u16; SIFT_GRANULE_ROWS];
                                     let mut ow = [0u16; SIFT_GRANULE_ROWS];
@@ -297,7 +296,7 @@ unsafe fn members_cubes_scan_inner(
                                     let mut zeros = Vec::new();
                                     if nr > 0 {
                                         sift_f2s_decode_cols(
-                                            p_ptr,
+                                            p,
                                             s_ptr,
                                             g,
                                             rw.as_ptr(),
@@ -343,7 +342,7 @@ unsafe fn members_cubes_scan_inner(
     }
 }
 unsafe fn members_cubes_inner(
-    arg: *mut crate::scope::store::structs::CScopeParts,
+    arg: &crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
@@ -393,7 +392,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
 ) {
     unsafe {
         let rel = (*arg).rel;
-        crate::pg_result(rel, || members_cubes_inner(arg, members, n, span, out_ptr, has));
+        crate::pg_result(rel, || members_cubes_inner(&*arg, members, n, span, out_ptr, has));
     }
 }
 pub(crate) unsafe extern "C" fn sift_f2s_member_cube(

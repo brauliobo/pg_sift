@@ -231,7 +231,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 if p.is_null() {
                     return false;
                 }
-                sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, span, mask);
+                sift_f2s_read_mask(&*p, m, keys, nkeys, changed, nchanged, span, mask);
                 if heap != rel.cast() {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }
@@ -376,11 +376,11 @@ pub unsafe fn sift_f2_scope_probe_members(
                 if p.is_null() {
                     return;
                 }
-                (*p).pair_changed = changed;
-                (*p).npair_changed = nchanged;
+                (*p).pair_changed.set(changed);
+                (*p).npair_changed.set(nchanged);
                 (*p).fkeys = keys;
                 (*p).nfkeys = nkeys;
-                edits = sift_f2s_probe_edited(p);
+                edits = sift_f2s_probe_edited(&*p);
                 if heap != rel.cast() {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }

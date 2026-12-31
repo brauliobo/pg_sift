@@ -22,7 +22,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(super) unsafe fn leaf_direct_exact(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     s: *mut CScopeSlot,
     leaf: i32,
 ) -> Result<bool, sift_host::SiftError> {
@@ -38,12 +38,12 @@ pub(super) unsafe fn leaf_direct_exact(
     }
 }
 pub(super) unsafe fn slot_leaves_direct_exact(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sc = &*(*p).sc;
+        let sc = &*p.sc;
         if !leaf_direct_exact(p, s, sc.member_leaf)? {
             return Ok(false);
         }
@@ -71,7 +71,7 @@ pub(super) struct PreaggDimMaps {
     key_to_slot: Vec<i16>,
 }
 pub(super) unsafe fn load_dim_maps(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
     index: *mut HostRel,
@@ -80,7 +80,7 @@ pub(super) unsafe fn load_dim_maps(
     cand: &SiblingPreaggCand,
 ) -> Result<Option<PreaggDimMaps>, sift_host::SiftError> {
     unsafe {
-        let sc = &*(*p).sc;
+        let sc = &*p.sc;
         let mut dm = PreaggDimMaps { code: core::array::from_fn(|_| Vec::new()), key_to_slot: Vec::new() };
         let mut base_part = ptr::null_mut();
         let load_dict = |leaf: i32,
@@ -92,7 +92,7 @@ pub(super) unsafe fn load_dim_maps(
                 if base_part.is_null() {
                     sift_pg_over_slot_part(p, s, base_part)?;
                 }
-                sift_pg_part_dict_load((*p).rel, *base_part, leaf, &mut dict)?;
+                sift_pg_part_dict_load(p.rel, *base_part, leaf, &mut dict)?;
             }
             Ok(dict)
         };
@@ -229,7 +229,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
-        if p.sibling_preagg.is_null() || p.view != SIFT_F2S_VIEW_NEW || p.excl_leaf >= 0 || ngranules == 0 {
+        if p.sibling_preagg.is_null() || p.view.get() != SIFT_F2S_VIEW_NEW || p.excl_leaf >= 0 || ngranules == 0 {
             return false;
         }
         let sp = &*p.sibling_preagg.cast::<CSiblingPreagg>();
@@ -238,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
         }
         crate::pg_result_val(p.rel, || -> Result<bool, sift_host::SiftError> {
             let (mut s_raw, mut g0) = (ptr::null_mut(), 0u32);
-            sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0)?;
+            sift_pg_over_slot_of(&*p_ptr, base_gidx, &mut s_raw, &mut g0)?;
             if s_raw.is_null() {
                 return Ok(false);
             }
@@ -254,11 +254,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                 || s.d.ndead != 0
                 || s.d.dv_blk != INVALID_BLOCK_NUMBER
                 || s.d.col_delta_blk != INVALID_BLOCK_NUMBER
-                || sift_pg_w4_view_counts_cells(p_ptr, s_ptr)
+                || sift_pg_w4_view_counts_cells(&*p_ptr, s_ptr)
             {
                 return Ok(false);
             }
-            if !slot_leaves_direct_exact(p_ptr, s_ptr, sp)? {
+            if !slot_leaves_direct_exact(&*p_ptr, s_ptr, sp)? {
                 return Ok(false);
             }
             let whole_part = phys_lo == 0 && phys_hi == s.d.ngranules;
@@ -323,7 +323,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             return Ok(false);
                         }
                         let Some(dmaps) =
-                            load_dim_maps(p_ptr, s_ptr, sp, cand.stored.index, ppart, &pp.cube[ci], cand)?
+                            load_dim_maps(&*p_ptr, s_ptr, sp, cand.stored.index, ppart, &pp.cube[ci], cand)?
                         else {
                             return Ok(false);
                         };

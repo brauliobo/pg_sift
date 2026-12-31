@@ -46,7 +46,7 @@ impl DerefMut for OpenScope {
 impl ScopeHandle {
     pub(super) unsafe fn close_reader(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let pairs = self.entity.arg.as_ref().map_or(ptr::null_mut(), |p| p.pm);
+            let pairs = self.entity.arg.as_ref().map_or(ptr::null_mut(), |p| p.pm.get());
             let pairs = pairs.cast::<SiftScopePairMapC>();
             let freed = match pairs.as_ref() {
                 Some(map) if !map.probe.is_null() => sift_rs_f2a_spm_free(pairs),

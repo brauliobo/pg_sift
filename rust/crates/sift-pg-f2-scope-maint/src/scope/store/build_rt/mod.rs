@@ -349,17 +349,17 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), i);
             let s = (*p).s;
             for (idx, st) in stats.iter_mut().enumerate() {
-                st.inexact |= !sift_f2s_dim_leaf_exact_all(p, idx as i32);
+                st.inexact |= !sift_f2s_dim_leaf_exact_all(&*p, idx as i32);
             }
             let ng = (*s).ng;
             for g in 0..ng {
-                let rows = u32::from((*sift_f2s_slot_gdesc(p, s.cast(), g)).nrows);
+                let rows = u32::from((*sift_f2s_slot_gdesc(&*p, s.cast(), g)).nrows);
                 for (idx, st) in stats.iter_mut().enumerate() {
                     let l = idx as i32;
                     if !st.shape_needed {
                         continue;
                     }
-                    let z = sift_f2s_slot_zone(p, s.cast(), l, g);
+                    let z = sift_f2s_slot_zone(&*p, s.cast(), l, g);
                     let mut acc = CLeafShapeAcc {
                         nrows: st.shape.nrows,
                         nnull: st.shape.nnull,
@@ -410,7 +410,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
         for g in (0..total).step_by(step as usize) {
             let idx = sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g);
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx);
-            let src = sift_f2s_source(p);
+            let src = sift_f2s_source(&*p);
             let n = src_runs(src.arg.cast(), g, runs.as_mut_ptr());
             let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
             homes += u64::from(sift_rs_f2b_distinct_i64_count(&h[..n as usize]));
@@ -484,7 +484,7 @@ pub(crate) unsafe fn sift_f2s_input_buildable(
             if !ok {
                 break;
             }
-            ok = sift_f2s_parts_exact(sift_f2s_cursor_part((&raw mut scan).cast(), i));
+            ok = sift_f2s_parts_exact(&*sift_f2s_cursor_part((&raw mut scan).cast(), i));
         }
         sift_f2s_cursor_close((&raw mut scan).cast());
         pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(scan.cx, eb));
@@ -505,11 +505,10 @@ pub(crate) unsafe fn sift_f2s_buildable(
 ) -> bool {
     unsafe { sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, ptr::null_mut()) }
 }
-pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
+pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
     unsafe {
-        let p = &*p_ptr;
         Phase::PartsRows.visit();
-        let n = p.n.max(0) as usize;
+        let n = p.n.get().max(0) as usize;
         let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
         let raw = p.s;
         for (i, s) in opt_slice(raw, n).iter().enumerate() {
@@ -534,17 +533,17 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
             },
             |idx, g| {
                 let slot = raw.add(idx as usize);
-                let desc = &*sift_f2s_slot_gdesc(p_ptr, slot.cast(), g);
+                let desc = &*sift_f2s_slot_gdesc(p, slot.cast(), g);
                 u64::from(desc.nrows)
             },
         );
         extra + rows
     }
 }
-pub(crate) unsafe fn sift_f2s_granule_done(p_ptr: *mut CScopeParts, slot_ptr: *mut CScopeSlot, g: u32) {
+pub(crate) unsafe fn sift_f2s_granule_done(p: &CScopeParts, slot_ptr: *mut CScopeSlot, g: u32) {
     unsafe {
-        let (p, slot) = (&*p_ptr, &*slot_ptr);
-        let rows = u32::from((*sift_f2s_slot_gdesc(p_ptr, slot_ptr.cast(), g)).nrows);
+        let slot = &*slot_ptr;
+        let rows = u32::from((*sift_f2s_slot_gdesc(p, slot_ptr.cast(), g)).nrows);
         let report = (*p.sc).report_progress;
         let blocks = if report {
             let pages = u64::from(slot.d.nbytes).div_ceil(super::SIFT_PAGE_PAYLOAD as u64);

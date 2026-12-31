@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     let mut st = unsafe { sift_pg_scan_parts_new(s.rel, s.store, s.heap, s.cfg, s.snap, s.pm, 1, &mut part) };
     if st.is_ok() {
         s.part = part;
-        st = unsafe { sift_pg_scan_parts_add(part, &pt.d, pt.part_id, pt.base, pt.d.ngranules, &mut sl_ptr) };
+        st = unsafe { sift_pg_scan_parts_add(&*part, &pt.d, pt.part_id, pt.base, pt.d.ngranules, &mut sl_ptr) };
     }
     if st.is_ok() {
         let sl = unsafe { &mut *sl_ptr.cast::<CScopeSlot>() };
@@ -391,10 +391,9 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         if status.is_err() {
             break;
         }
-        let p = unsafe { &mut *p_ptr };
-        let s = unsafe { &mut *p.s };
+        let s = unsafe { &mut *(*p_ptr).s };
         let mut src = CScopeGranSource { raw: [0; 8] };
-        status = unsafe { sift_pg_scan_source(p_ptr, &mut src) };
+        status = unsafe { sift_pg_scan_source(&*p_ptr, &mut src) };
         if status.is_err() {
             break;
         }
@@ -408,11 +407,13 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             g - s.base,
             s.end
         ));
-        p.batch_mem = mem;
-        p.build = b;
-        p.sibling_preagg = sp;
-        p.dim_plan = dims;
-        p.excl_leaf = excl_leaf;
+        unsafe {
+            (*p_ptr).batch_mem = mem;
+            (*p_ptr).build = b;
+            (*p_ptr).sibling_preagg = sp;
+            (*p_ptr).dim_plan.set(dims);
+            (*p_ptr).excl_leaf = excl_leaf;
+        }
         let mut did_preagg = false;
         if !sp.is_null() && lim > g && !sift_pg_maint_step_lock_waiter() {
             status = unsafe { sift_pg_scan_build_try_preagg(b, &src, g, lim - g, &mut did_preagg) };
@@ -427,7 +428,8 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
                     scan.granule_visits += 1;
                 }
                 if unsafe { sift_pg_scan_build_reports(b, s.base + gi) } {
-                    status = unsafe { sift_pg_scan_granule_done(p_ptr, (s as *mut CScopeSlot as *mut u8).cast(), gi) };
+                    status =
+                        unsafe { sift_pg_scan_granule_done(&*p_ptr, (s as *mut CScopeSlot as *mut u8).cast(), gi) };
                     if status.is_err() {
                         break;
                     }
@@ -438,7 +440,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             }
             unsafe { crate::host::sift_mem_used(mem) };
             #[cfg(feature = "testing")]
-            if g == first && unsafe { (*p.sc).report_progress } {
+            if g == first && unsafe { (*(*p_ptr).sc).report_progress } {
                 status = unsafe { gate_scope_lookup() };
                 if status.is_err() {
                     break;
@@ -463,15 +465,16 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
                 scan.granule_visits += 1;
             }
             if unsafe { sift_pg_scan_build_reports(b, cur) } {
-                status =
-                    unsafe { sift_pg_scan_granule_done(p_ptr, (s as *mut CScopeSlot as *mut u8).cast(), cur - s.base) };
+                status = unsafe {
+                    sift_pg_scan_granule_done(&*p_ptr, (s as *mut CScopeSlot as *mut u8).cast(), cur - s.base)
+                };
                 if status.is_err() {
                     break;
                 }
             }
             unsafe { crate::host::sift_mem_used(mem) };
             #[cfg(feature = "testing")]
-            if cur == first && unsafe { (*p.sc).report_progress } {
+            if cur == first && unsafe { (*(*p_ptr).sc).report_progress } {
                 status = unsafe { gate_scope_lookup() };
                 if status.is_err() {
                     break;

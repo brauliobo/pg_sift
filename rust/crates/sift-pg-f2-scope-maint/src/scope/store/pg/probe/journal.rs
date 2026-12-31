@@ -216,13 +216,12 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     res
 }
 pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     obj: *const SiftScopePairMapC,
     out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let (prel, ix, att_a, att_b) =
@@ -304,8 +303,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             };
             init_skey(sk[msk_idx].as_mut_ptr().cast(), mp, ma)?;
             init_skey(sk[ksk_idx].as_mut_ptr().cast(), kp, ka)?;
-            let pair_changed_s = sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize);
-            for i in 0..p.npair_changed as usize {
+            let pair_changed_s = sift_pg_base::guard::opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize);
+            for i in 0..p.npair_changed.get() as usize {
                 sift_pg_base::pg::error::check_interrupts()?;
                 let m = pair_changed_s[i];
                 let md = set_skey_id(sk[msk_idx].as_mut_ptr().cast(), ma.typid, mm, m)?;
@@ -373,7 +372,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         let nw_ptr = if nw.is_empty() { &raw const dummy_mk } else { nw.as_ptr() };
         let u = nw.len() as u32;
         let ret = crate::scope::store::pg::pg_try_copy(|| {
-            *out = crate::f2::cube::api_io::sift_spm_patched(obj, p.pair_changed, p.npair_changed, nw_ptr, u)
+            *out =
+                crate::f2::cube::api_io::sift_spm_patched(obj, p.pair_changed.get(), p.npair_changed.get(), nw_ptr, u)
         });
         drop(nw);
         ret

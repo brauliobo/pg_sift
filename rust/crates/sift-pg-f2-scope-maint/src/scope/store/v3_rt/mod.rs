@@ -63,12 +63,6 @@ const _: () = {
     assert!(size_of::<CV3DiffPlan>() == 64);
     assert!(size_of::<CV3RunIndex>() == 48);
 };
-#[inline]
-pub(crate) unsafe fn sift_pg_mem_delete_release_of(
-    ptr: *mut crate::scope::store::structs::CScopeParts,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_mem_delete_release(crate::scope::store::delta::rt::sift_pg_mcxt_of(ptr)) }
-}
 pub(crate) use crate::f2::scope::common::sift_scope_pairs_multiset;
 pub(crate) use sift_scope_pairs_multiset as sift_pg_pairs_multiset;
 /* ---- Direct C-ABI trampoline moved from f2_scope_pg_v3.c ---- */
@@ -248,7 +242,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(p: *mut crate::scope::store::structs::CScopeParts) {
-    let _ = unsafe { sift_pg_mem_delete_release_of(p) };
+    let _ = unsafe { sift_pg_mem_delete_release((*p).cx) };
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     old_ptr: *const SiftScopeMetaC,
@@ -323,13 +317,12 @@ pub(super) unsafe fn read_v3_run_at(
     Ok(rn)
 }
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     gidx: u32,
     g: &mut u32,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &mut *p_ptr;
         let (m, mut sp, mut fnd) = (&*p.lazy_old, CScopePartitionV3::default(), false);
         for pi in 0..m.root_v3.npartitions {
             if fnd {
@@ -386,10 +379,10 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 if rn.part_gen == 0 || !sift_pg_gen_map_find((&raw const pdm).cast(), rn.part_gen, &mut pj) {
                     continue;
                 }
-                let idx = p.n;
+                let idx = p.n.get();
                 let (mut pos, mut sl_ptr) = (idx as usize, ptr::null_mut());
                 sift_pg_scan_parts_add(
-                    p_ptr,
+                    p,
                     pts.add(pj as usize),
                     sp.partition_id,
                     rn.local_base as u32,
@@ -413,6 +406,6 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         }
         sift_pg_base::guard::free_opt(pts);
         rs?;
-        sift_pg_over_slot_of(p_ptr, gidx, out, g)
+        sift_pg_over_slot_of(p, gidx, out, g)
     }
 }

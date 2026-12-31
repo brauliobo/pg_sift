@@ -363,8 +363,8 @@ pub(super) unsafe extern "C" fn member_head(arg: *mut c_void, gidx: u32, h: *mut
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let z = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+        let z = sift_f2s_slot_zone(&*p_ptr, s, sc.member_leaf, g);
         (*h).member = CScopeZone {
             min: z.lo_bits as i64,
             max: z.hi_bits as i64,
@@ -379,8 +379,8 @@ pub(super) unsafe extern "C" fn timed_head(arg: *mut c_void, gidx: u32, h: *mut 
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let z = sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g);
+        let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+        let z = sift_f2s_slot_zone(&*p_ptr, s, sc.time_leaf, g);
         (*h).time = CScopeZone {
             min: scale_time_i64(z.lo_bits as i64, sc.time_unit),
             max: scale_time_i64(z.hi_bits as i64, sc.time_unit),
@@ -392,7 +392,7 @@ pub(super) unsafe extern "C" fn timed_head(arg: *mut c_void, gidx: u32, h: *mut 
     }
 }
 pub(crate) unsafe fn sift_f2s_read_mask(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     m: *const SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_f2s_read_mask(
 ) {
     unsafe {
         let src = SiftScopeGranSourceC {
-            arg: p.cast(),
+            arg: ptr::from_ref(p).cast_mut().cast(),
             head: if (*span).all { (member_head as *const u8).cast() } else { (timed_head as *const u8).cast() },
             cube: ptr::null(),
             tail_ring: ptr::null(),

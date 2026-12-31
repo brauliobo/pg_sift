@@ -190,7 +190,7 @@ impl SlcLookupState {
     /// flags for the current granule. Returns `Ok(None)` if tags are not exact.
     pub(crate) unsafe fn read_granule_meta(
         &self,
-        p_ptr: *mut CScopeParts,
+        p_ptr: &CScopeParts,
         s_ptr: *mut u8,
         v: &CGranuleView,
         nr: usize,

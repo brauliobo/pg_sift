@@ -195,14 +195,14 @@ fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) ->
     need_ok && unsafe { sift_snap_vis_equal(&raw const c.vis, pk.snap) }
 }
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     cube: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
         let need_bytes =
             if cube.is_null() { size_of::<GoneEntry>() } else { crate::f2::cube::cube::sift_scube_bytes(cube.cast()) };
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
@@ -311,13 +311,13 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
     }
 }
 pub(crate) unsafe fn sift_f2s_gone_cache_has(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
 ) -> bool {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
         let gk = GoneKey::from_span(key, span);
         with_gone(|st| {
             let pool = &raw mut *st.pool;
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
         let gk = GoneKey::from_span(key, span);
         let hit_cube: Option<*mut c_void> = with_gone(|st| {
             let pool = &raw mut *st.pool;

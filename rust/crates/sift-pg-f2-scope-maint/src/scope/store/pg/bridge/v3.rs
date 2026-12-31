@@ -15,7 +15,7 @@ sift_pg_base::pg_plain_fns! {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_v3_probe_edited(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     let mut found = core::ptr::null_mut();
     unsafe {
@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_pg_v3_probe_edited(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     ch_out: &mut *mut i64,
     n_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {

@@ -40,7 +40,7 @@ pub(crate) struct BridgeRead(*const CScopeParts);
 impl BridgeRead {
     /// # Safety
     /// `p` was allocated in a memory context and lives while the value is used.
-    pub(crate) unsafe fn of(p: *const CScopeParts) -> Self {
+    pub(crate) unsafe fn of(p: &CScopeParts) -> Self {
         Self(p)
     }
     fn update<R>(self, f: impl FnOnce(&mut ReadHold) -> R) -> Result<R, SiftError> {

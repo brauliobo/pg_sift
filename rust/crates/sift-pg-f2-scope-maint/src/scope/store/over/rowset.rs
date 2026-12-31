@@ -377,16 +377,13 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
         }
     }
 }
-pub type SlabOwnsAnyFn =
-    unsafe fn(arg: *mut c_void, member: i64, owns_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     a: *mut CScopeRowSet,
     c: *const CSiftSlabCacheEntry,
     cidx: u32,
     matched: u32,
     span: CSiftScopeSpan,
-    owns_cb: Option<SlabOwnsAnyFn>,
-    owns_arg: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     has_time: bool,
     nrings: u32,
     ndims: u16,
@@ -404,7 +401,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
         let nm_sc = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
         let nm_c = usize::from(ce.columns.nmeas);
         let check_keys = !rs.only_keys.is_null();
-        let mut eb = SiftErrBuf::uninit_header();
         let raw_row_s = sift_pg_base::guard::opt_slice(ce.raw_row, ce.columns.nrows as usize);
         let tid_s = sift_pg_base::guard::opt_slice(ce.tid, ce.columns.nrows as usize);
         for i in 0..(ce.columns.nrows as usize) {
@@ -416,15 +412,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
                 }
             }
             let mem = *ce.columns.member.add(i);
-            if check_keys && let Some(cb) = owns_cb {
-                let mut owned = false;
-                let st = cb(owns_arg, mem, &mut owned, eb.as_mut_ptr());
-                if st != SiftStatus::Ok {
-                    return Err(err_from_uninit(st, &eb));
-                }
-                if !owned {
-                    continue;
-                }
+            if check_keys && !crate::scope::store::ent_rt::sift_f2s_owns_any(p, mem, p.fkeys, p.nfkeys) {
+                continue;
             }
             let k = rs.n as usize;
             *rs.member.add(k) = mem;

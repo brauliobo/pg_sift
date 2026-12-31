@@ -59,7 +59,7 @@ unsafe fn tags_exact_or_invalidate(
     }
 }
 unsafe fn mark_want_leaf(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     leaf: u16,
     want: &mut [bool],
@@ -154,7 +154,7 @@ unsafe fn slc_scan_grp(
     mlcb: *mut u8,
     gi: u8,
     g: &CSiftScopeListCubeGroup,
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     v: &CGranuleView,
     nr: usize,
@@ -172,7 +172,7 @@ unsafe fn slc_scan_grp(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pp = -1i32;
-        sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), i32::from(g.parent_leaf), false, &mut pp)?;
+        sift_pg_slot_phys_direct(p, s_ptr.cast(), i32::from(g.parent_leaf), false, &mut pp)?;
         let inval = |gi: u8| {
             sift_rs_slc_builder_invalidate(lcb, gi);
             if !mlcb.is_null() {
@@ -189,7 +189,7 @@ unsafe fn slc_scan_grp(
             [(&g.str_leaf[..usize::from(g.nstr)], &mut sp[..]), (&g.val_leaf[..usize::from(g.nval)], &mut vp[..])]
         {
             for (j, &leaf) in leaves.iter().enumerate() {
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), i32::from(leaf), false, &mut dst[j])?;
+                sift_pg_slot_phys_direct(p, s_ptr.cast(), i32::from(leaf), false, &mut dst[j])?;
                 if dst[j] < 0 {
                     inval(gi);
                     return Ok(());
@@ -247,7 +247,7 @@ unsafe fn slc_scan_grp(
                 inval(gi);
                 return Ok(());
             };
-            let Some(meta) = lk.read_granule_meta(p_ptr, s_ptr.cast(), v, nr, member_leaf, mem, mn)? else {
+            let Some(meta) = lk.read_granule_meta(p, s_ptr.cast(), v, nr, member_leaf, mem, mn)? else {
                 inval(gi);
                 return Ok(());
             };
@@ -255,7 +255,6 @@ unsafe fn slc_scan_grp(
         } else {
             None
         };
-        let p = &*p_ptr;
         let t_unit = (*p.sc).time_unit;
         let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
         let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
@@ -318,7 +317,7 @@ unsafe fn slc_scan_grp(
                     (&elem_strs, &elem_vals)
                 };
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(p.pm.cast(), mem[r], &mut it)?;
+            sift_rs_f2a_spm_owners(p.pm.get().cast(), mem[r], &mut it)?;
             let mut ord = 0u32;
             let mut owned = false;
             loop {
@@ -332,7 +331,7 @@ unsafe fn slc_scan_grp(
                     continue;
                 }
                 let mut sk = 0i64;
-                sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk)?;
+                sift_rs_f2a_spm_key_of(p.pm.get().cast(), ord, &mut sk)?;
                 if let Some(gd) = gdims {
                     gd.add_fact_with_dims(
                         &mut *lcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
@@ -471,19 +470,19 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 }
                 let mut p_ptr = ptr::null_mut();
                 sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr)?;
-                let p = &mut *p_ptr;
+                (*p_ptr).excl_leaf = excl_leaf;
+                let p = &*p_ptr;
                 let s_ptr = p.s.cast::<u8>();
                 let s = &mut *p.s;
                 let lim = end.min(s.base + s.ng);
                 let mut part_ptr = ptr::null_mut();
-                sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr)?;
+                sift_pg_over_slot_part(&*p_ptr, s_ptr.cast(), &mut part_ptr)?;
                 let (mut mp, mut tp, mut ep) = (-1i32, -1i32, -1i32);
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), cfg.member_leaf, false, &mut mp)?;
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), cfg.time_leaf, false, &mut tp)?;
+                sift_pg_slot_phys_direct(&*p_ptr, s_ptr.cast(), cfg.member_leaf, false, &mut mp)?;
+                sift_pg_slot_phys_direct(&*p_ptr, s_ptr.cast(), cfg.time_leaf, false, &mut tp)?;
                 if excl_leaf >= 0 {
-                    sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), excl_leaf, false, &mut ep)?;
+                    sift_pg_slot_phys_direct(&*p_ptr, s_ptr.cast(), excl_leaf, false, &mut ep)?;
                 }
-                p.excl_leaf = excl_leaf;
                 s.end = lim - s.base;
                 if mp >= 0 && tp >= 0 {
                     let ncols = usize::from((*part_ptr).hdr.ncols);
@@ -498,32 +497,32 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 want[ep as usize] = true;
                             }
                             if !p.predicate.is_null() {
-                                sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
+                                sift_f2b_hook_cfg_predicate_want(&*p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
                             }
                             for grp in groups.iter().take(usize::from(ng)) {
-                                mark_want_leaf(p_ptr, s_ptr.cast(), grp.parent_leaf, &mut want)?;
+                                mark_want_leaf(&*p_ptr, s_ptr.cast(), grp.parent_leaf, &mut want)?;
                                 for &lf in &grp.str_leaf[..usize::from(grp.nstr)] {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want)?;
+                                    mark_want_leaf(&*p_ptr, s_ptr.cast(), lf, &mut want)?;
                                 }
                                 for &lf in &grp.val_leaf[..usize::from(grp.nval)] {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want)?;
+                                    mark_want_leaf(&*p_ptr, s_ptr.cast(), lf, &mut want)?;
                                 }
                             }
                             if let Some(ref lk) = lookup {
                                 if lk.fk_leaf >= 0 && lk.fk_leaf != cfg.member_leaf {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.fk_leaf as u16, &mut want)?;
+                                    mark_want_leaf(&*p_ptr, s_ptr.cast(), lk.fk_leaf as u16, &mut want)?;
                                 }
                                 if lk.bypass_leaf >= 0 {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.bypass_leaf as u16, &mut want)?;
+                                    mark_want_leaf(&*p_ptr, s_ptr.cast(), lk.bypass_leaf as u16, &mut want)?;
                                 }
                             }
                             if let Some(ref dc) = dim_cfg {
                                 for d in &dc.descs {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), d.leaf as u16, &mut want)?;
+                                    mark_want_leaf(&*p_ptr, s_ptr.cast(), d.leaf as u16, &mut want)?;
                                 }
                             }
                             let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
-                            sift_pg_view_open_project(&mut gv, p_ptr, s_ptr.cast(), gi, want.as_mut_ptr(), mp, ep)?;
+                            sift_pg_view_open_project(&mut gv, &*p_ptr, s_ptr.cast(), gi, want.as_mut_ptr(), mp, ep)?;
                             let nr = usize::from(gv.gd.nrows);
                             if nr > 0 {
                                 let mut mem = vec![0i64; nr];
@@ -542,7 +541,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                     rows.excluded = ex_vec.as_mut_ptr();
                                 }
                                 sift_f2s_exclude_absorbed(
-                                    p_ptr,
+                                    &*p_ptr,
                                     s_ptr.cast(),
                                     gi,
                                     ptr::null(),
@@ -552,7 +551,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 let mut pass = true;
                                 if !p.predicate.is_null() {
                                     sift_f2b_hook_cfg_predicate_filter(
-                                        p_ptr,
+                                        &*p_ptr,
                                         s_ptr.cast(),
                                         (&raw const gv.v).cast(),
                                         ptr::null(),
@@ -562,7 +561,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 }
                                 if pass {
                                     let gdims = if let Some(ref dc) = dim_cfg {
-                                        let gd = GranuleDimValues::read_granule_dims(dc, p_ptr, p.s, &gv.v, nr)?;
+                                        let gd = GranuleDimValues::read_granule_dims(dc, &*p_ptr, p.s, &gv.v, nr)?;
                                         gd.apply_invalidations(
                                             &mut *lcb
                                                 .cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
@@ -584,7 +583,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                             mlcb,
                                             k_i as u8,
                                             grp,
-                                            p_ptr,
+                                            &*p_ptr,
                                             s_ptr.cast(),
                                             &gv.v,
                                             nr,
@@ -666,9 +665,9 @@ pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
             return false;
         }
         let p = &*p_ptr.cast::<CScopeParts>();
-        p.added.is_null()
+        p.added.get().is_null()
             && !p.any_dirty
-            && !p.has_replacements
+            && !p.has_replacements.get()
             && p.nkey_edits == 0
             && !(p.meta_dual_excl && !p.meta_excl_covered)
     }

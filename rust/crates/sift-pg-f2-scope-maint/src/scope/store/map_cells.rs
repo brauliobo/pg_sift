@@ -43,7 +43,7 @@ use super::query_rt::{
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /* ---- 1. map_dispatch.c ---- */
 pub unsafe fn sift_rs_f2b_map_strings(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
     }
 }
 pub unsafe fn sift_rs_f2b_map_part_code(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     key_leaf: i32,
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
 }
 /* ---- 2. cells.c ---- */
 pub unsafe fn sift_rs_f2b_granule_cells(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     rows: *const *const CSiftScopeNewest,

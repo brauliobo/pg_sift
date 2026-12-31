@@ -388,17 +388,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     pairs.cast(),
                     meta.hdr.nparts as i32,
                 );
-                let p = &mut *p_raw;
-                p.pair_gen = meta.hdr.meta_epoch;
+                (*p_raw).pair_gen = meta.hdr.meta_epoch;
                 sift_f2s_parts_meta(p_raw, (&raw const meta).cast());
-                p.fkeys = &(*root).scope_key;
-                p.nfkeys = 1;
+                (*p_raw).fkeys = &(*root).scope_key;
+                (*p_raw).nfkeys = 1;
                 let low = if cfg.shape.nmeas >= 64 { u64::MAX } else { (1u64 << cfg.shape.nmeas) - 1 };
                 let high = if cfg.shape.nmeas > 64 { (1u64 << (cfg.shape.nmeas - 64)) - 1 } else { 0 };
                 let mut need: SiftScopeNeedMaskC = sift_pg_base::zero::FromZeros::new_zeroed();
                 need.meas_mask.w = [low, high];
                 need.dim_mask = (1u32 << cfg.shape.ndims) - 1;
-                p.need = need;
+                (*p_raw).need = need;
                 if crate::pg_result_val(storage.base.cast(), || add_named_parts(p_raw, plan, &meta)).missing != 0
                     || !sift_f2s_overlay_open(p_raw, plan, &meta)
                 {
@@ -407,14 +406,14 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     *err_msg_out = c"scope storage test could not open the overlay".as_ptr();
                     return false;
                 }
-                let slots = p.s;
-                let slots_s = sift_pg_base::guard::opt_slice_mut(slots, p.n.max(0) as usize);
-                for i in 0..p.n.max(0) as usize {
+                let slots = (*p_raw).s;
+                let slots_s = sift_pg_base::guard::opt_slice_mut(slots, (*p_raw).n.get().max(0) as usize);
+                for i in 0..(*p_raw).n.get().max(0) as usize {
                     let slot = &mut slots_s[i];
                     slot.dirty = slot.part_gen != 0 && (slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen);
-                    p.any_dirty |= slot.dirty;
+                    (*p_raw).any_dirty |= slot.dirty;
                 }
-                let entity = sift_f2s_entity(p_raw);
+                let entity = sift_f2s_entity(&*p_raw);
                 let mut q = SiftScopeQueryNeedsC::default();
                 q.minmax = true;
                 q.month = SIFT_SCOPE_NO_MONTH;
@@ -528,7 +527,7 @@ unsafe fn meta_linear(
         let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?;
         let parts = chunk.cast::<CScopeParts>();
         (*parts).cx = cx;
-        let bridge = BridgeRead::of(parts);
+        let bridge = BridgeRead::of(&*parts);
         let mut entries: Vec<crate::shared::CSiftPartitionEntry> = new_zeroed_vec(n);
         let mut tails: Vec<crate::shared::CSiftPartTailView> = new_zeroed_vec(n);
         let mut slots: Vec<CScopeSlot> = new_zeroed_vec(n);
@@ -545,7 +544,7 @@ unsafe fn meta_linear(
         plan.partitions = entries.as_ptr();
         plan.tails = tails.as_ptr();
         (*parts).s = slots.as_mut_ptr();
-        (*parts).n = n as i32;
+        (*parts).n.set(n as i32);
         (*parts).cap = n as i32;
         (*parts).snap = snap;
         super::pg::pg_try_copy(|| {

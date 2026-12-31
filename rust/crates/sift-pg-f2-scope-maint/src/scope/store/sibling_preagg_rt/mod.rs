@@ -121,8 +121,8 @@ pub(super) fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFu
     unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
 }
 #[inline]
-pub(super) unsafe fn sift_pg_w4_view_counts_cells(p: *const CScopeParts, s: *const CScopeSlot) -> bool {
-    unsafe { super::absorb::sift_f2s_view_counts_cells(p.cast(), s.cast()) }
+pub(super) unsafe fn sift_pg_w4_view_counts_cells(p: &CScopeParts, s: *const CScopeSlot) -> bool {
+    unsafe { super::absorb::sift_f2s_view_counts_cells(p, s.cast()) }
 }
 pub(super) unsafe fn match_cube(
     cd: &CPreaggCubeFull,

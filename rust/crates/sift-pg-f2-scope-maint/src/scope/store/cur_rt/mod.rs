@@ -371,9 +371,8 @@ pub(super) unsafe fn pair_changes(
         why
     }
 }
-pub(crate) unsafe fn sift_f2s_all_pair_edits(p_ptr: *mut CScopeParts, out: &mut *mut i64, nout: &mut u32) -> bool {
+pub(crate) unsafe fn sift_f2s_all_pair_edits(p: &CScopeParts, out: &mut *mut i64, nout: &mut u32) -> bool {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let rel = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         let mut ch = CConnKeysFull::default();
@@ -564,12 +563,12 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
                 sift_pg_base::guard::free_opt(codes);
                 return set_fb(fb, c"coded_member_unmapped");
             }
-            p.pair_changed = codes;
-            p.npair_changed = ncodes;
+            p.pair_changed.set(codes);
+            p.npair_changed.set(ncodes);
         } else {
             ch.n = sift_f2s_sorted_members(opt_slice_mut(ch.keys, ch.n as usize), ch.n);
-            p.pair_changed = ch.keys;
-            p.npair_changed = ch.n;
+            p.pair_changed.set(ch.keys);
+            p.npair_changed.set(ch.n);
         }
         let edits = sift_f2s_probe_edited(&mut p);
         if edits.is_null() {

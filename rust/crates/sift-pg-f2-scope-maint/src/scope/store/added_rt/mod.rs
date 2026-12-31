@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     let mut hit = false;
     unsafe {
         sift_pg_over_live_cube_lookup(
-            mp,
+            &*mp,
             key,
             qq.month,
             qq.unfiltered_excl,
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             *ex = is_exact;
             if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0) {
                 let store_p = if hv { (&raw const *out).cast() } else { ptr::null() };
-                sift_pg_over_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
+                sift_pg_over_live_cube_store(&*mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
             }
         }
     }
@@ -548,7 +548,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
 }
 /* ---- 4. added_rows pure-Rust hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     f: *const u8,
     nk: &mut i32,
     kc0: &mut i32,
@@ -559,7 +559,6 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
     cmp: &mut bool,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let (mut nkey, mut col0) = (0i32, -1i32);
         sift_pg_f2_rel_key_info(f.cast(), &mut nkey, &mut col0);
@@ -573,7 +572,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     f: *const u8,
     tl: i32,
     hlo: bool,
@@ -584,12 +583,12 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rel = (*p_ptr).rel;
+        let rel = p_ptr.rel;
         sift_pg_f2_key_set_bounds(rel, f.cast(), tl, hlo, lo, hhi, hi, ks.cast(), ok)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
-    p_ptr: *mut c_void,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     mr_ptr: *const c_void,
     nm: &mut u32,
     mids: &mut *const i64,
@@ -597,8 +596,8 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
     unsafe {
         *nm = 0;
         *mids = ptr::null();
-        let p = &*p_ptr.cast::<CScopeParts>();
-        let mut need = p.nadd > 0 || { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
+        let p = p_ptr;
+        let mut need = p.nadd > 0 || { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr, mr_ptr) };
         if !need {
             let mr_n = core::ptr::read_unaligned(mr_ptr.cast::<u8>().add(8).cast::<i32>());
             for tv in sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize) {
@@ -613,7 +612,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
             sift_pg_over_pairs_get(p_ptr, &mut pm_out)?;
             pm_out.cast_const()
         } else {
-            p.pm.cast::<SiftScopePairMapC>().cast_const()
+            p.pm.get().cast::<SiftScopePairMapC>().cast_const()
         };
         if !pm.is_null() {
             let pmr = &*pm;
@@ -626,7 +625,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     f: *const u8,
     ml: i32,
     use_in: bool,
@@ -637,7 +636,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
     ks: *mut u8,
     any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel = unsafe { (*p_ptr).rel };
+    let rel = p_ptr.rel;
     if use_in {
         let mut cv = Vec::with_capacity(nvals as usize);
         for i in 0..nvals as usize {
@@ -665,12 +664,12 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
         *nke = p.nkey_edits;
         *st = size_of::<SiftScopeDirtyC>();
         *ep = p.key_edits.cast::<u8>();
-        if p.added.is_null() {
+        if p.added.get().is_null() {
             *ank = 0;
             *kv = ptr::null();
             *ko = ptr::null();
         } else {
-            let a = &*p.added;
+            let a = &*p.added.get();
             *ank = a.nkeys;
             *kv = a.key_val;
             *ko = a.key_off;
@@ -689,7 +688,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     row: &mut *const u32,
 ) {
     unsafe {
-        let (a, nrings) = (&*p.added, (*p.sc).nrings);
+        let (a, nrings) = (&*p.added.get(), (*p.sc).nrings);
         *nr = nrings;
         *v = ptr::null();
         *vn = ptr::null();
@@ -707,7 +706,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     cx: *mut HostMemCtx,
     out_cx: *mut HostMemCtx,
     grp: *const *const CSiftF2ScopeAdded,
@@ -719,11 +718,11 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (p, g0) = (&*p_ptr, &**grp);
+        let g0 = &**grp;
         if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let r1 = sift_pg_over_cached_slab_cells(
-                p_ptr,
+                p,
                 g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
                 grp,
                 cnt,
@@ -738,7 +737,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
             return r1.and(r2);
         }
         if (g0.src & SIFT_F2S_SRC_PART) == 0 {
-            let a = &*p.added;
+            let a = &*p.added.get();
             for &gq in sift_pg_base::guard::opt_slice(grp, cnt.max(0) as usize) {
                 let rb = *a.bufs.add((*gq).src as usize);
                 let off = (gq.offset_from(rows) as usize) * (nl as usize);
@@ -756,18 +755,8 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
         let slot_ptr = p.s.add(slot_idx);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let r1 = sift_rs_f2b_granule_cells(
-            p_ptr,
-            slot_ptr.cast(),
-            g0.g,
-            pk.as_ptr(),
-            cnt,
-            as_rows,
-            leaves,
-            nl,
-            cells,
-            out_cx,
-        );
+        let r1 =
+            sift_rs_f2b_granule_cells(p, slot_ptr.cast(), g0.g, pk.as_ptr(), cnt, as_rows, leaves, nl, cells, out_cx);
         drop(_mcxt);
         let r2 = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err));
         r1.and(r2)

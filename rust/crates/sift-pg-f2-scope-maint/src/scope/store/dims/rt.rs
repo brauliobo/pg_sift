@@ -50,10 +50,10 @@ const F2B_DIM_PART_GRANULES: u8 = 3;
 #[repr(C)]
 pub(crate) struct CDimReader {
     pub scan: *mut CScopeCursor,
-    pub resident: *mut CScopeParts,
+    pub resident: *const CScopeParts,
     pub scratch: *mut sift_abi::HostMemCtx,
     pub seen_cx: *mut sift_abi::HostMemCtx,
-    pub p: *mut CScopeParts,
+    pub p: *const CScopeParts,
     pub s: *mut CScopeSlot,
     pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub phys: i32,
@@ -123,9 +123,9 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             let mut p_ptr = ptr::null_mut();
             sift_pg_w4_cursor_part(r.scan, pidx, &mut p_ptr)?;
             let (s_ptr, mut part) = ((*p_ptr).s, ptr::null_mut());
-            sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
+            sift_pg_over_slot_part(&*p_ptr, s_ptr, &mut part)?;
             let mut phys = -1i32;
-            sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), leaf as i32, false, &mut phys)?;
+            sift_pg_slot_phys_direct(&*p_ptr, s_ptr.cast(), leaf as i32, false, &mut phys)?;
             if phys < 0 {
                 return Ok(());
             }
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             }
             let g = (*s_ptr).phys_first + if sample == 0 { 0 } else { (*s_ptr).ng - 1 };
             let (mut gd, mut rec) = (CSiftGranuleDesc::default(), ptr::null_mut());
-            sift_pg_w4_slot_granule_cols(p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec)?;
+            sift_pg_w4_slot_granule_cols(&*p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec)?;
             let mut gv: CGranuleView = FromZeros::new_zeroed();
             sift_pg_w4_granule_open_part((*p_ptr).rel, part, rec, gd.data_len, &gd, &mut gv)?;
             let nr = gd.nrows.max(1) as usize;
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
 pub(crate) unsafe fn sift_f2b_dim_nparts(r_ptr: *const CDimReader) -> u32 {
     unsafe {
         let r = &*r_ptr;
-        if !r.scan.is_null() { (*(*r.scan).input).nparts } else { (*r.resident).n as u32 }
+        if !r.scan.is_null() { (*(*r.scan).input).nparts } else { (*r.resident).n.get() as u32 }
     }
 }
 pub(crate) unsafe fn sift_f2b_dim_part(
@@ -172,7 +172,9 @@ pub(crate) unsafe fn sift_f2b_dim_part(
         *out = CDimPart { dict_bytes: ptr::null(), dict_off: ptr::null(), len: 0, state: F2B_DIM_PART_SKIP };
         let r = &mut *r_ptr;
         if !r.scan.is_null() {
-            sift_pg_w4_cursor_part(r.scan, i, &mut r.p)?;
+            let mut p = ptr::null_mut();
+            sift_pg_w4_cursor_part(r.scan, i, &mut p)?;
+            r.p = p;
             r.s = (*r.p).s;
         } else {
             r.p = r.resident;
@@ -181,12 +183,12 @@ pub(crate) unsafe fn sift_f2b_dim_part(
                 return Ok(());
             }
         }
-        sift_pg_over_slot_part(r.p, r.s, &mut r.part)?;
-        sift_pg_slot_phys_direct(r.p, r.s.cast(), leaf as i32, false, &mut r.phys)?;
+        sift_pg_over_slot_part(&*r.p, r.s, &mut r.part)?;
+        sift_pg_slot_phys_direct(&*r.p, r.s.cast(), leaf as i32, false, &mut r.phys)?;
         if is_child {
             let st = &*(*r.p).store.cast::<CF2Store>();
             let par = i32::from((*(*st.schema).cols.add(leaf as usize)).parent);
-            sift_pg_slot_phys_direct(r.p, r.s.cast(), par, false, &mut r.pphys)?;
+            sift_pg_slot_phys_direct(&*r.p, r.s.cast(), par, false, &mut r.pphys)?;
         } else {
             r.pphys = -1;
         }
@@ -234,7 +236,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
         let g = unsafe { (*r.s).phys_first + off };
         let mut gd = CSiftGranuleDesc::default();
         let mut rec = ptr::null_mut();
-        unsafe { sift_pg_w4_slot_granule_cols(r.p, r.s, g, want.as_ptr(), &mut gd, &mut rec)? };
+        unsafe { sift_pg_w4_slot_granule_cols(&*r.p, r.s, g, want.as_ptr(), &mut gd, &mut rec)? };
         let mut gv: CGranuleView = FromZeros::new_zeroed();
         unsafe {
             sift_pg_w4_granule_open_part((*r.p).rel, r.part, rec, gd.data_len, &gd, &mut gv)?;
@@ -305,18 +307,17 @@ pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
 fn key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
     (0..store.nkey.clamp(0, 8) as usize).any(|k| i32::from(store.key_cols[k]) == leaf)
 }
-pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
-        crate::pg_try_fn((*p_ptr).rel, || {
-            let p = &*p_ptr;
-            for i in 0..p.n.max(0) as usize {
+        crate::pg_try_fn(p.rel, || {
+            for i in 0..p.n.get().max(0) as usize {
                 let s = p.s.add(i);
                 let mut phys = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s.cast(), leaf, true, &mut phys)?;
+                sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut phys)?;
                 let mut ex = false;
                 if phys >= 0 {
-                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), phys, &mut ex)?;
+                    sift_pg_slot_leaf_exact(p, s.cast(), phys, &mut ex)?;
                 }
                 if phys < 0 || !ex {
                     res = false;
@@ -328,25 +329,24 @@ pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: 
     }
     res
 }
-pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i32) -> bool {
     unsafe {
-        let p = &*p_ptr;
-        let total: u32 = (0..p.n.max(0) as usize).map(|i| (*p.s.add(i)).ng).sum();
+        let total: u32 = (0..p.n.get().max(0) as usize).map(|i| (*p.s.add(i)).ng).sum();
         if total == 0 {
             return false;
         }
         let (mut nr, mut zf) = (Vec::with_capacity(total as usize), Vec::with_capacity(total as usize));
         crate::pg_try_fn(p.rel, || {
-            for i in 0..p.n.max(0) as usize {
+            for i in 0..p.n.get().max(0) as usize {
                 let s = p.s.add(i);
                 let mut gd_arr = ptr::null();
-                sift_pg_over_slot_gdir(p_ptr, s.cast(), &mut gd_arr)?;
+                sift_pg_over_slot_gdir(p, s.cast(), &mut gd_arr)?;
                 let pf = (*s).phys_first;
                 for off in 0..(*s).ng {
                     let g = pf + off;
                     nr.push((*gd_arr.add(g as usize)).nrows);
                     let mut flags = 0u32;
-                    sift_pg_w4_slot_zone_flags(p_ptr, s, leaf, g, &mut flags)?;
+                    sift_pg_w4_slot_zone_flags(p, s, leaf, g, &mut flags)?;
                     zf.push(flags);
                 }
             }
@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
         }
         let mut reader = CDimReader {
             scan: scan_ptr,
-            resident: ptr::null_mut(),
+            resident: ptr::null(),
             scratch: create_dim_scratch(),
             seen_cx: ptr::null_mut(),
             p: ptr::null_mut(),
@@ -504,11 +504,11 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
     }
 }
 pub(crate) unsafe fn sift_f2s_dims_append(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     spec_ptr: *mut CScopeBuildSpec,
     plan_ptr: *mut CSiftScopeDimPlan,
 ) -> bool {
-    let (p, spec) = unsafe { (&mut *p_ptr, &mut *spec_ptr) };
+    let (p, spec) = unsafe { (p_ptr, &mut *spec_ptr) };
     Phase::DimsAppend.visit();
     let mut leaves = [0u32; SIFT_SCOPE_DIMS_CAP];
     let mut nleaves = 0usize;
@@ -580,7 +580,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             plan.dict_len = dl;
             plan.ndict = vec.n;
             plan.lookup = seen;
-            p.dim_plan = plan_ptr.cast();
+            p.dim_plan.set(plan_ptr.cast());
             if plan.ndict > nold {
                 spec.append_dict = plan.dict_str.add(nold as usize).cast();
                 spec.append_dict_len = plan.dict_len.add(nold as usize);

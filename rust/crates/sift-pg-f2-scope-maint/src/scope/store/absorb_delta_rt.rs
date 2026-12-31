@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
     bm: &mut i32,
@@ -120,9 +120,8 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
     cells: &mut *const CSiftScopeAbsorbedCell,
 ) {
     unsafe {
-        let p = &*p_ptr.cast::<CScopeParts>();
         let sc = &*p.sc;
-        let ab = sift_f2b_hook_view_absorbed(&*p_ptr.cast::<CScopeParts>());
+        let ab = sift_f2b_hook_view_absorbed(p);
         let pg = (*s_ptr).part_gen;
         Phase::PatchCounted.visit();
         *bm = base_measures_of(sc);
@@ -130,7 +129,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     r_ptr: *mut SiftScopeRowsFullC,
     m: i32,
     att: &mut i16,
@@ -138,22 +137,17 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
     np: &mut *mut u8,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let (sc, r) = (&*p.sc, &*r_ptr);
         *att = sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize]);
         *mp = r.meas[m as usize] as *mut _;
         *np = r.meas_null[m as usize].cast_mut();
     }
 }
-pub(crate) unsafe fn granule_counted(
-    p_ptr: *mut CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    changed: GranuleDeltas<'_>,
-) -> bool {
+pub(crate) unsafe fn granule_counted(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot, changed: GranuleDeltas<'_>) -> bool {
     Phase::GranCounted.visit();
     let mut n = 0u32;
     let counted = unsafe {
-        let cells = sift_scope_absorbed_cells((*p_ptr).absorbed.cast(), (*s_ptr).part_gen, changed.id(), &mut n);
+        let cells = sift_scope_absorbed_cells(p_ptr.absorbed.cast(), (*s_ptr).part_gen, changed.id(), &mut n);
         opt_slice(cells, n as usize)
     };
     n > 0
@@ -197,20 +191,19 @@ unsafe fn counted_bloom(
     bloom
 }
 pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     a_ptr: *mut SiftScopeAbsorbedC,
     horizon_u64: u64,
     hits: &mut CSiftScopeRowHits,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         Phase::AbsorbDeltas.visit();
-        let p = &*p_ptr;
         let sc = &*p.sc;
         let a = &mut *a_ptr.cast::<SiftScopeAbsorbedC>();
         let cx = create_temp_mcxt(c"sift scope counted cells".as_ptr())?;
         let bm = base_measures_of(sc);
         let res: Result<(), sift_host::SiftError> = (|| {
-            for i in 0..p.n.max(0) as usize {
+            for i in 0..p.n.get().max(0) as usize {
                 let s_ptr = p.s.add(i);
                 let s = &*s_ptr;
                 if s.part_gen == 0 || s.pruned {
@@ -223,7 +216,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 let slot_res: Result<(), sift_host::SiftError> = (|| {
                     let mut dummy_phys = -1i32;
                     Phase::ReadPart.visit();
-                    sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), sc.member_leaf, false, &mut dummy_phys)?;
+                    sift_pg_slot_phys_direct(p, s_ptr.cast(), sc.member_leaf, false, &mut dummy_phys)?;
                     Phase::SlotEntry.visit();
                     let entries = opt_slice(p.mr.entries, p.mr.n.max(0) as usize);
                     let Some(entry) = entries.iter().find(|entry| entry.part_id == s.part_id) else {
@@ -234,7 +227,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                         );
                     };
                     let mut part_ptr = ptr::null_mut();
-                    sift_pg_over_slot_part(p_ptr, s_ptr, &mut part_ptr)?;
+                    sift_pg_over_slot_part(p, s_ptr, &mut part_ptr)?;
                     let ng = (*part_ptr).hdr.ngranules;
                     let deltas = settled_deltas(p.rel, entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
                     if let Some(deltas) = deltas {
@@ -306,7 +299,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     })?;
                     if nm > 0 {
                         sift_scope_absorbed_set_cells(a, s.part_gen, pcv.as_ptr(), pcv.len() as u64);
-                        let mv_res = sift_rs_f2b_moved(p_ptr, s_ptr.cast(), mv, nm, &mut *hits);
+                        let mv_res = sift_rs_f2b_moved(p, s_ptr.cast(), mv, nm, &mut *hits);
                         sift_host_free(mv);
                         mv_res?;
                     }

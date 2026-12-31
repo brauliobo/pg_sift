@@ -29,7 +29,7 @@ use crate::scope::store::delta::rt::{
 };
 /* ---- 1. added_keys.c ---- */
 pub unsafe fn sift_rs_f2b_added_keyset(
-    p: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     mr: *const c_void,
     f: *const c_void,
     ks: *mut c_void,
@@ -43,7 +43,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         let (mut time_unit, mut added_span) = (1i64, CSiftScopeSpan::default());
         let mut can_member_prune = false;
         sift_f2b_hook_added_keyset_info(
-            p.cast(),
+            p,
             f.cast(),
             &mut nkey,
             &mut key_col0,
@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
                 (sift_f2b_hook_added_keyset_time(
-                    p.cast(),
+                    p,
                     f.cast(),
                     time_leaf,
                     has_lo,
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let member_ids = {
                 let mut __ho_val = ptr::null();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output)).map(|()| __ho_val)
+                (sift_f2b_hook_added_keyset_member_pm(p, mr, &mut nmembers, output)).map(|()| __ho_val)
             }?;
             if member_ids.is_null() {
                 return Ok(());
@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                 let owns = {
                     let mut __ho_val = false;
                     let output = &mut __ho_val;
-                    (sift_f2b_hook_owns_any_fkeys(p.cast(), m, output)).map(|()| __ho_val)
+                    (sift_f2b_hook_owns_any_fkeys(p, m, output)).map(|()| __ho_val)
                 }?;
                 if !owns {
                     continue;
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let mut any = false;
             if own_n > 0 {
                 sift_f2b_hook_added_keyset_member_apply(
-                    p.cast(),
+                    p,
                     f.cast(),
                     member_leaf,
                     own_n <= SIFT_F2S_OWN_IN_MAX,
@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         let (nruns, runs) = {
             let mut __ho_val = (0u32, ptr::null_mut());
             let (nruns, runs) = &mut __ho_val;
-            (sift_f2b_hook_key_runs(p, a, key, nruns, runs)).map(|()| __ho_val)
+            (sift_f2b_hook_key_runs(&*p, a, key, nruns, runs)).map(|()| __ho_val)
         }?;
         let cap_n = n as usize;
         let mut heap: Vec<i64> = Vec::with_capacity(cap_n);
@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
         let mut res = Ok(());
         for group in order.chunk_by(|a, b| (**a).src == (**b).src && (**a).g == (**b).g) {
             if let Err(err) = sift_f2b_hook_added_cells_group(
-                p,
+                &*p,
                 cx,
                 out_cx,
                 group.as_ptr(),

@@ -62,7 +62,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             for s in 0..(*fz.h).nscopes {
                 let (fs, wb) = (&*fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize));
                 let p_raw = sift_f2s_parts_new(fz.index, store, fz.heap, &wb.cfg, fz.snap, (&raw mut wb.pm).cast(), 1);
-                let p = &mut *p_raw;
                 let part_align = sift_f2_scope_store::fuse_plan::fuse_part_align(
                     ngranules,
                     SIFT_SCOPE_PART_ALIGN_GRANS,
@@ -76,12 +75,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     if part_align { part_id } else { 0 },
                 );
                 sift_topk_order_add(wb.ring_order.as_mut_ptr().cast(), fz.bcx.cast(), local_base, range as u32);
-                let slot = sift_f2s_parts_add(p, d.cast(), part_id, local_base, ngranules);
+                let slot = sift_f2s_parts_add(&*p_raw, d.cast(), part_id, local_base, ngranules);
                 (*slot).part = part;
-                p.excl_leaf = fs.excl_leaf;
-                p.dim_plan = (&raw const wb.dim_plan).cast();
-                p.build = wb.b.cast();
-                let src = sift_f2s_source(p);
+                (*p_raw).excl_leaf = fs.excl_leaf;
+                (*p_raw).dim_plan.set((&raw const wb.dim_plan).cast());
+                (*p_raw).build = wb.b.cast();
+                let src = sift_f2s_source(&*p_raw);
                 for g in 0..ngranules {
                     sift_scope_build_on_granule(wb.b.cast(), (&raw const src).cast(), local_base + g);
                 }
@@ -162,7 +161,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
 fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (np, stride) = ((*fz.h).nparticipants, (*fz.h).max_participants);
-        let pn = p.n.max(0) as usize;
+        let pn = p.n.get().max(0) as usize;
         let mut mg = vec![0u64; pn.max(1)];
         let mut mn = vec![0u32; pn.max(1)];
         let mut seen = Vec::with_capacity(pn);
@@ -238,14 +237,14 @@ pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> b
     covered
 }
 pub(super) unsafe extern "C" fn part_direct_cb(arg: *mut c_void, leaf: i32) -> bool {
-    unsafe { sift_f2s_leaf_direct((*arg.cast::<PartShapes>()).p, leaf) }
+    unsafe { sift_f2s_leaf_direct(&*(*arg.cast::<PartShapes>()).p, leaf) }
 }
 pub(super) unsafe extern "C" fn part_shape_cb(arg: *mut c_void, leaf: i32, sh: *mut CScopeLeafShape) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let ps = &*arg.cast::<PartShapes>();
             let mut raw = [0u64; 4];
-            sift_f2s_leaf_shape(ps.p, leaf, &mut raw);
+            sift_f2s_leaf_shape(&*ps.p, leaf, &mut raw);
             *sh = CScopeLeafShape {
                 nrows: raw[0],
                 nnull: raw[1],
@@ -263,10 +262,10 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
     pm: &mut SiftScopePairMapC,
 ) -> bool {
     unsafe {
-        let (fz, p) = (&mut *fz_ptr, &mut *p_ptr);
+        let fz = &mut *fz_ptr;
         let fs = &*fuse_scope_ptr(fz.h, s);
         let fcl = fs.spec.flags & SIFT_SMETA_CLUSTERED;
-        if p.n == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
+        if (*p_ptr).n.get() == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
             return false;
         }
         let mut cfg = CScopeCfgFull::default();
@@ -284,7 +283,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
         let mut ps = PartShapes { p: p_ptr, store };
         let shapes = CF2sShapes { arg: (&raw mut ps).cast(), direct: Some(part_direct_cb), shape: Some(part_shape_cb) };
         let excl = sift_f2s_decide(&shapes, &mut cfg, &*store, fcl, &mut spec);
-        p.excl_leaf = i32::from(excl);
+        (*p_ptr).excl_leaf = i32::from(excl);
         if use_l1_meas_only(fz.index, &fs.spec.shape) {
             spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
         }
@@ -301,14 +300,14 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             fs_dset_filter_meas: fs.spec.dset_filter_meas,
             spec_extra_leaf: spec.extra_leaf,
             fs_extra_leaf: fs.spec.extra_leaf,
-            dims_hold: sift_f2s_dims_hold(p_ptr.cast(), (&raw const cfg).cast(), (&raw const fs.spec).cast()),
-            parts_rows: sift_f2s_parts_rows(p_ptr),
+            dims_hold: sift_f2s_dims_hold(&*p_ptr, (&raw const cfg).cast(), (&raw const fs.spec).cast()),
+            parts_rows: sift_f2s_parts_rows(&*p_ptr),
             fs_nrows: fs.spec.nrows,
         };
         if !fuse_spec_holds(&chk) {
             return false;
         }
-        parts_covered(fz, s, p)
+        parts_covered(fz, s, &*p_ptr)
     }
 }
 pub(super) fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
@@ -373,7 +372,7 @@ pub(super) unsafe fn manifest_parts(
         sift_f2s_fuse_cfg(fz.index, store, fs, &fs.maps, cfg);
         let n = sift_f2s_parts_in_manifest(mr);
         let p = sift_f2s_parts_new(fz.index, store.cast(), fz.heap, cfg, fz.snap, core::ptr::from_mut(pm).cast(), n);
-        sift_f2s_parts_of_manifest(p, mr, SIFT_SMETA_L2_ONLY);
+        sift_f2s_parts_of_manifest(&*p, mr, SIFT_SMETA_L2_ONLY);
         p
     }
 }
@@ -431,7 +430,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             if !refs.is_empty() {
                 crate::scope::store::types::gate_scope_next()?;
             }
-            let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.max(0) as usize);
+            let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.get().max(0) as usize);
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
             let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
             let slots = (*p).s;

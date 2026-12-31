@@ -479,7 +479,7 @@ pub(super) unsafe fn participate(
                     core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
                     (*s).part_gen
                 ));
-                sift_f2s_maps_count(p, s.cast(), Some(map_sink), out.cast());
+                sift_f2s_maps_count(&*p, s.cast(), Some(map_sink), out.cast());
                 drop(_prev_mcxt);
                 let _ = sift_pg_w6b_mem_used(mem);
             }

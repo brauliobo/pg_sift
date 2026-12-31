@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_absorb(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
     hits: *mut CSiftScopeRowHits,
@@ -183,12 +183,11 @@ pub(crate) unsafe fn sift_f2s_absorb(
 }
 pub(crate) unsafe fn sift_f2s_parts_meta(p: *mut crate::scope::store::structs::CScopeParts, meta: *const c_void) {
     unsafe {
-        let rel = super::parts_rel(p.cast());
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_parts_meta(p, meta.cast()));
+        crate::pg_try_fn((*p).rel, || sift_rs_f2b_parts_meta(p, meta.cast()));
     }
 }
 pub(crate) unsafe fn sift_f2s_exclude_absorbed(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     g: u32,
     at: *const u16,
@@ -196,7 +195,7 @@ pub(crate) unsafe fn sift_f2s_exclude_absorbed(
     r: *mut c_void,
 ) {
     unsafe {
-        let rel = super::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_result(rel.cast(), || sift_rs_f2b_exclude_absorbed(p, s, g, at, n, r));
     }
 }
@@ -233,7 +232,7 @@ pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_maps_decode(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,
@@ -241,7 +240,7 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
     r: *mut c_void,
 ) {
     unsafe {
-        let rel = super::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_result(rel.cast(), || sift_rs_f2b_maps_decode(p, s.cast(), v.cast(), at, map_mask, r.cast()));
     }
 }
@@ -276,12 +275,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_member_mask(
     keep: *mut bool,
 ) {
     unsafe {
-        let rel = super::parts_rel(arg.cast());
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_member_mask(arg, members, n, first, ng, keep));
+        crate::pg_try_fn((*arg).rel, || sift_rs_f2b_member_mask(&*arg, members, n, first, ng, keep));
     }
 }
 pub(crate) unsafe fn sift_f2s_span_rows(
-    p: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     r: *mut c_void,
@@ -290,7 +288,7 @@ pub(crate) unsafe fn sift_f2s_span_rows(
     dead: *mut *const u8,
 ) {
     unsafe {
-        let rel = super::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_result(rel.cast(), || sift_rs_f2b_span_rows(p, s, g, r, gone, ngone, dead));
     }
 }

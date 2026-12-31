@@ -26,26 +26,26 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     scap: i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (p, mr) = (&mut *p_ptr, &*mr_ptr);
-        p.lazy_v3 = true;
-        p.lazy_old = old;
-        p.lazy_extra_rows = lr;
-        p.mr = *mr;
-        p.lazy_loaded = md;
+        let mr = &*mr_ptr;
+        (*p_ptr).lazy_v3 = true;
+        (*p_ptr).lazy_old = old;
+        (*p_ptr).lazy_extra_rows = lr;
+        (*p_ptr).mr = *mr;
+        (*p_ptr).lazy_loaded = md;
         let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>();
         if so.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        p.slot_order = so;
-        let slot_order_s = sift_pg_base::guard::opt_slice_mut(p.slot_order, (p.n.max(0)) as usize);
-        for i in 0..p.n.max(0) {
+        (*p_ptr).slot_order = so;
+        let slot_order_s = sift_pg_base::guard::opt_slice_mut((*p_ptr).slot_order, ((*p_ptr).n.get().max(0)) as usize);
+        for i in 0..(*p_ptr).n.get().max(0) {
             slot_order_s[i as usize] = i;
         }
-        sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32)?;
+        sift_pg_gen_map_init(&mut (*p_ptr).part_id_map, (mr.n.max(1)) as u32)?;
         let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
         for k in 0..mr.n.max(0) as usize {
             let pid = entries_s[k].part_id;
-            sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32);
+            sift_pg_gen_map_put(&mut (*p_ptr).part_id_map, pid + 1, k as u32);
         }
         Ok(())
     }
@@ -196,7 +196,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             let rn = *v3i.runs.add(r as usize);
                             let mut sl_ptr = ptr::null_mut();
                             sift_pg_scan_parts_add(
-                                p_ptr,
+                                &*p_ptr,
                                 pd,
                                 e.part_id,
                                 rn.local_base as u32,
@@ -210,7 +210,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                         let mut pe = SiftScopePartMapEntryC::default();
                         sift_f2a_scope_part_at(old_ptr, at, &mut pe)?;
                         let mut sl_ptr = ptr::null_mut();
-                        sift_pg_scan_parts_add(p_ptr, pd, e.part_id, pe.base_granule_idx, ng, &mut sl_ptr)?;
+                        sift_pg_scan_parts_add(&*p_ptr, pd, e.part_id, pe.base_granule_idx, ng, &mut sl_ptr)?;
                     }
                 }
                 if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at) {
@@ -219,7 +219,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                         let ad = *df.added.add(i as usize);
                         let mut sl_ptr = ptr::null_mut();
                         sift_pg_scan_parts_add(
-                            p_ptr,
+                            &*p_ptr,
                             pd,
                             e.part_id,
                             abase[i as usize] as u32,
@@ -233,9 +233,9 @@ pub(super) unsafe fn refresh_parts_in_cx(
             }
             sift_pg_base::guard::free_opt(pts);
         }
-        let p = &mut *p_ptr;
-        if p.n > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n.max(0) as usize);
+        let p = &*p_ptr;
+        if p.n.get() > 1 {
+            let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n.get().max(0) as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
         }
         if zp > 0 {

@@ -119,12 +119,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     Ok(())
 }
 /* ---- Predicate Executor Orchestration ---- */
-unsafe fn pred_lf(
-    p: *mut CScopeParts,
-    s: *mut CScopeSlot,
-    lf: i32,
-    ph_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn pred_lf(p: &CScopeParts, s: *mut CScopeSlot, lf: i32, ph_out: &mut i32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut ph = -1i32;
         crate::scope::store::pg::pg_try_copy(|| {
@@ -142,7 +137,7 @@ unsafe fn pred_lf(
             );
         }
         if ph < 0 || (!map.is_null() && mode != 0) {
-            let name = (*(*(*((*p).store.cast::<CF2Store>())).schema).cols.add(lf as usize)).name;
+            let name = (*(*(*(p.store.cast::<CF2Store>())).schema).cols.add(lf as usize)).name;
             return sift_pg_base::guard::call_host(|err| {
                 access::sift_f2s_pg_error_pred_lf(c"column".as_ptr(), name.cast(), err)
             });
@@ -171,7 +166,7 @@ unsafe fn pred_null_match(p: &CScopeParts, nl: bool, tag: u8, ok_out: &mut bool)
     })
 }
 unsafe fn pred_match(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     vws: *const CColView,
     s: *mut CScopeSlot,
     v: *const CGranuleView,
@@ -180,13 +175,13 @@ unsafe fn pred_match(
     mt_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = &*(*p).predicate.cast::<ScopePredicate>();
+        let pr = &*p.predicate.cast::<ScopePredicate>();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_exec_clear_tuple(pr.slot.cast(), pr.ctx.cast(), &raw mut old_cx, err)
         })?;
-        let cols = (*(*(*p).store.cast::<CF2Store>()).schema).cols;
+        let cols = (*(*p.store.cast::<CF2Store>()).schema).cols;
         for att in sift_pg_base::pg::ast::list_iter_int(pr.atts.cast()) {
             let lf = *pr.leaves.add(att as usize);
             let mut ph = -1i32;
@@ -214,8 +209,8 @@ unsafe fn pred_match(
                     i64::from(lf),
                     i64::from(ph),
                     i64::from(row),
-                    (*p).rel,
-                    (*p).store,
+                    p.rel,
+                    p.store,
                     pr.slot.cast(),
                     v.cast(),
                     cv_ptr.cast(),
@@ -238,13 +233,9 @@ unsafe fn pred_match(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_pred_init(
-    p_in: *const CScopeParts,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_pg_pred_init(p: &CScopeParts, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        let p = &*p_in;
         let sc = &*p.sc;
         if sc.predicate.is_null() {
             return Ok(());
@@ -313,11 +304,10 @@ pub(crate) unsafe fn sift_pg_pred_init(
     }
 }
 pub(crate) unsafe fn sift_pg_pred_want(
-    p_in: *mut CScopeParts,
+    p: &CScopeParts,
     s_in: *mut CScopeSlot,
     want: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let p = p_in;
     let s = s_in;
     let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
     let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
@@ -333,13 +323,12 @@ pub(crate) unsafe fn sift_pg_pred_want(
     Ok(())
 }
 pub(crate) unsafe fn sift_pg_pred_slab(
-    p_in: *mut CScopeParts,
+    p: &CScopeParts,
     rb: *const c_void,
     row: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = p_in;
         let pr_ptr = (*p).predicate.cast::<ScopePredicate>();
         if pr_ptr.is_null() {
             *ok_out = true;
@@ -375,7 +364,7 @@ pub(crate) unsafe fn sift_pg_pred_slab(
     }
 }
 pub(crate) unsafe fn sift_pg_pred_filter(
-    p_in: *mut CScopeParts,
+    p: &CScopeParts,
     s_in: *mut CScopeSlot,
     v_in: *const CGranuleView,
     at: *const u16,
@@ -383,7 +372,6 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     any_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = p_in;
         let s = s_in;
         let v = v_in;
         let (r, pr, store) = (&mut *r_in, &*(*p).predicate.cast::<ScopePredicate>(), &*(*p).store.cast::<CF2Store>());

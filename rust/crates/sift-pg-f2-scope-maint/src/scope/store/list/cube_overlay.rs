@@ -38,7 +38,7 @@ pub struct ListCubeDeltaOverlay {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_fact_owned_keys(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     lcb: *mut u8,
     keys: &[i64],
     m: i64,
@@ -75,7 +75,7 @@ unsafe fn add_fact_from_key_map(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn extract_and_add_rowbuf(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     add_lcb: *mut u8,
     keys: &[i64],
     rb_ptr: *const CRowBuf,
@@ -242,12 +242,12 @@ pub unsafe fn list_cube_overlay(
         if ok && p.any_dirty {
             for &gidx in &base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+                let s_ptr = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
                 if s_ptr.is_null() {
                     continue;
                 }
                 let mut dirty = false;
-                if sift_f2b_hook_slot_dirty_run(p_ptr, s_ptr, &mut dirty).is_err() {
+                if sift_f2b_hook_slot_dirty_run(&*p_ptr, s_ptr, &mut dirty).is_err() {
                     ok = false;
                     break;
                 }
@@ -255,7 +255,7 @@ pub unsafe fn list_cube_overlay(
                     continue;
                 }
                 let mut ords_ptr = ptr::null();
-                let nd = sift_f2s_granule_gone(p_ptr, s_ptr, g, &mut ords_ptr);
+                let nd = sift_f2s_granule_gone(&*p_ptr, s_ptr, g, &mut ords_ptr);
                 if nd == 0 {
                     continue;
                 }
@@ -263,7 +263,7 @@ pub unsafe fn list_cube_overlay(
                 match ctx.scan_granule(s_ptr, g, Some(ords), false, None, |m, tb, es, ev| {
                     for &sk in keys {
                         let is_added = added_by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok());
-                        if !is_added && sift_f2s_owns(p_ptr, m, sk) {
+                        if !is_added && sift_f2s_owns(&*p_ptr, m, sk) {
                             sift_rs_slc_builder_add_fact(sub_lcb, 0, sk, m, tb, es, ev);
                             dirty_member_days.insert((sk, m, tb));
                         }
@@ -279,9 +279,9 @@ pub unsafe fn list_cube_overlay(
         }
 
         // Source 2: Added rows (L0 tail / cached slabs / unlinked parts / replacement rows)
-        if ok && !p.added.is_null() {
-            let a = &*p.added;
-            let af = &*p.added;
+        if ok && !p.added.get().is_null() {
+            let a = &*p.added.get();
+            let af = &*p.added.get();
             let n = a.n as usize;
             let mut by_gran: BTreeMap<(u32, u32), Vec<u16>> = BTreeMap::new();
             let mut by_cslab: BTreeMap<u32, Vec<(usize, i64, i32)>> = BTreeMap::new();
@@ -301,7 +301,7 @@ pub unsafe fn list_cube_overlay(
                     continue;
                 }
                 let m = member_s[i];
-                if !keys.iter().any(|&sk| sift_f2s_owns(p_ptr, m, sk)) {
+                if !keys.iter().any(|&sk| sift_f2s_owns(&*p_ptr, m, sk)) {
                     continue;
                 }
                 let src = src_s[i];
@@ -316,7 +316,7 @@ pub unsafe fn list_cube_overlay(
                     let rb_ptr = (*a.bufs.add(src as usize)).cast::<CRowBuf>();
                     let r = (row_s[i]) as usize;
                     if !extract_and_add_rowbuf(
-                        p_ptr,
+                        &*p_ptr,
                         add_lcb.cast(),
                         keys,
                         rb_ptr,
@@ -369,7 +369,7 @@ pub unsafe fn list_cube_overlay(
                                         let want_t = *af.tid.add(idx);
                                         (0..rb_n).position(|k| *rb_tid.add(k) == want_t).is_some_and(|pos| {
                                             extract_and_add_rowbuf(
-                                                p_ptr,
+                                                &*p_ptr,
                                                 add_lcb.cast(),
                                                 keys,
                                                 rb.cast(),
@@ -390,7 +390,7 @@ pub unsafe fn list_cube_overlay(
                                 .is_ok()
                                 && items.iter().all(|&(idx, m, tb)| {
                                     extract_and_add_rowbuf(
-                                        p_ptr,
+                                        &*p_ptr,
                                         add_lcb.cast(),
                                         keys,
                                         rb.cast(),
@@ -415,7 +415,7 @@ pub unsafe fn list_cube_overlay(
                 }
             }
             if ok {
-                let total_slots = (p.n + p.nadd).max(0) as u32;
+                let total_slots = (p.n.get() + p.nadd).max(0) as u32;
                 for ((slot_idx, g), mut ords) in by_gran {
                     if slot_idx >= total_slots {
                         ok = false;
@@ -425,7 +425,7 @@ pub unsafe fn list_cube_overlay(
                     ords.dedup();
                     let s_ptr = p.s.add(slot_idx as usize);
                     match ctx.scan_granule(s_ptr, g, Some(&ords), false, None, |m, tb, es, ev| {
-                        add_fact_owned_keys(p_ptr, add_lcb.cast(), keys, m, tb, es, ev);
+                        add_fact_owned_keys(&*p_ptr, add_lcb.cast(), keys, m, tb, es, ev);
                     }) {
                         Ok(true) => {}
                         _ => {
@@ -441,7 +441,7 @@ pub unsafe fn list_cube_overlay(
         if ok && !all_removed_members.is_empty() {
             for &gidx in &base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+                let s_ptr = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
                 if s_ptr.is_null() {
                     continue;
                 }
@@ -459,7 +459,7 @@ pub unsafe fn list_cube_overlay(
 
         // Source 3b: Pair edits — added members (live base rows only)
         if ok && !all_added_members.is_empty() {
-            for si in 0..p.n.max(0) as usize {
+            for si in 0..p.n.get().max(0) as usize {
                 let s_ptr = p.s.add(si);
                 let ng_slot = (*s_ptr).ng;
                 for g in 0..ng_slot {

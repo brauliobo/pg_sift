@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
 pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     rel: *mut HostRel,
     diff: *const CSiftF2PartDiff,
-    parts: *const crate::scope::store::structs::CScopeParts,
+    parts: &crate::scope::store::structs::CScopeParts,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

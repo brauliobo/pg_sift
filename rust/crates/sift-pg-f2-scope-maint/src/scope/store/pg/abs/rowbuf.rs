@@ -23,7 +23,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
-    p: *mut CScopeParts,
+    p: &CScopeParts,
     s: *mut CScopeSlot,
     gm: *const CSiftColDeltaGranMap,
     want: *const bool,
@@ -33,7 +33,6 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     gd: &CSiftGranuleDesc,
 ) -> Result<*mut CRowBuf, sift_host::SiftError> {
     unsafe {
-        let p = &*p;
         let mut v: CGranuleView = FromZeros::new_zeroed();
         sift_pg_w4_granule_open_part(p.rel, (*s).part, rec, (*gd).data_len, gd, &mut v)?;
         let mut rb_ptr = ptr::null_mut();

@@ -4,7 +4,7 @@ use super::super::ent_cb_rt::{ent_dead_count, ent_dead_rows};
 use super::super::ent_rt::sift_f2s_owns;
 use super::super::members_scan_rt::sift_f2s_members_cubes;
 use super::super::over::core::{CSiftF2sSink, sift_rs_f2b_rowset_sink};
-use super::super::over::dv::{SIFT_GONE_ABORT, sift_rs_f2b_gone_sink, sift_rs_f2b_prepare_gone};
+use super::super::over::dv::{SIFT_GONE_ABORT, prepare_gone, sift_rs_f2b_gone_sink};
 use super::super::over::rt::{sift_f2s_added_cube, sift_f2s_key_runs, sift_f2s_rowset_member_sink};
 use super::super::pg::pg_try_copy;
 use super::super::slot_abi::CScopeRowsFull;
@@ -24,13 +24,9 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::CScopeMemberArrays;
 impl ScopeHandle {
-    /// Reads fields of the parts; the borrow ends before anything fills their caches.
-    fn read<T>(&self, fields: impl FnOnce(&CScopeParts) -> T) -> T {
-        // SAFETY: the opener stored the parts, which live as long as the handle, and no `&mut` to them is alive here.
-        fields(unsafe { &*self.entity.arg })
-    }
-    pub fn parts(&self) -> *mut CScopeParts {
-        self.entity.arg
+    pub(crate) fn parts(&self) -> &CScopeParts {
+        // SAFETY: the opener stored the parts, which live as long as the handle and change only through cells.
+        unsafe { &*self.entity.arg }
     }
     pub fn meta(&self) -> &SiftScopeMetaC {
         &self.meta
@@ -40,7 +36,7 @@ impl ScopeHandle {
     }
     pub(crate) fn cfg(&self) -> &CScopeCfgFull {
         // SAFETY: the opener stored the configuration, which it no longer changes and which lives as long as the handle.
-        unsafe { &*self.read(|p| p.sc) }
+        unsafe { &*self.parts().sc }
     }
     pub fn rel(&self) -> *mut HostRel {
         self.rel
@@ -78,7 +74,7 @@ impl ScopeHandle {
         self.cfg().shape
     }
     pub fn need(&self) -> CSiftScopeNeedMask {
-        let need = self.read(|p| p.need);
+        let need = self.parts().need;
         CSiftScopeNeedMask {
             meas_mask: need.meas_mask.w,
             dim_mask: need.dim_mask,
@@ -91,16 +87,16 @@ impl ScopeHandle {
         }
     }
     pub fn any_dirty(&self) -> bool {
-        self.read(|p| p.any_dirty)
+        self.parts().any_dirty
     }
     pub fn need_summary_excl(&self) -> bool {
-        self.read(|p| p.need_summary_excl)
+        self.parts().need_summary_excl
     }
     pub fn has_added(&self) -> bool {
-        self.read(|p| !p.added.is_null())
+        !self.parts().added.get().is_null()
     }
     pub fn has_gone(&self) -> bool {
-        self.read(|p| !p.gone.is_null())
+        !self.parts().gone.get().is_null()
     }
     /// Whether the summary alone does not hold what the statement sees.
     pub fn is_delta(&self) -> bool {
@@ -108,14 +104,14 @@ impl ScopeHandle {
     }
     fn added(&self) -> Option<&CScopeRowSet> {
         // SAFETY: the rows added since the summary are read once and live as long as the handle.
-        unsafe { self.read(|p| p.added).as_ref() }
+        unsafe { self.parts().added.get().as_ref() }
     }
     pub fn added_rows(&self) -> Option<SiftScopeRowsC> {
         self.added().map(|added| *added.rows.as_rows())
     }
     /// The added runs that hold rows of `key`.
     pub fn added_runs(&self, key: i64) -> Result<Vec<u32>, SiftError> {
-        let added = self.read(|p| p.added);
+        let added = self.parts().added.get();
         if added.is_null() {
             return Ok(Vec::new());
         }
@@ -159,7 +155,7 @@ impl ScopeHandle {
         has.fill(false);
         let (out, has) = (out.as_mut_ptr().cast(), has.as_mut_ptr());
         // SAFETY: the parts are those of an open scope, and each array has `n` entries.
-        unsafe { pg_try_copy(|| sift_f2s_members_cubes(self.parts(), members.as_ptr(), n as u32, span, out, has)) }
+        unsafe { pg_try_copy(|| sift_f2s_members_cubes(self.entity.arg, members.as_ptr(), n as u32, span, out, has)) }
     }
     /// Reads the cube of the rows added to `key`; false when there are none.
     pub fn added_cube(&self, key: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<bool, SiftError> {
@@ -167,7 +163,7 @@ impl ScopeHandle {
             return Ok(false);
         }
         // SAFETY: the parts are those of an open scope with added rows.
-        unsafe { pg_try_copy(|| sift_f2s_added_cube(self.parts(), key, span, out)) }
+        unsafe { pg_try_copy(|| sift_f2s_added_cube(self.entity.arg, key, span, out)) }
     }
     pub fn part_dirty(&self, part_gen: u64) -> Result<bool, SiftError> {
         // SAFETY: the parts are those of an open scope.
@@ -182,23 +178,23 @@ impl ScopeHandle {
     pub fn dead_count(&self, gidx: u32) -> Result<u32, SiftError> {
         let mut nrows = 0;
         // SAFETY: the parts are those of an open scope.
-        unsafe { pg_try_copy(|| ent_dead_count(self.parts().cast(), gidx, &mut nrows)) }
+        unsafe { pg_try_copy(|| ent_dead_count(self.entity.arg.cast(), gidx, &mut nrows)) }
     }
     /// The rows of granule `gidx` deleted since the summary; they live as long as the handle.
     pub fn dead_rows(&self, gidx: u32) -> Result<SiftScopeRowsC, SiftError> {
         let mut rows = SiftScopeRowsFullC::default();
         let (out, mut map) = ((&raw mut rows).cast::<CScopeRowsFull>(), ptr::null());
         // SAFETY: the parts are those of an open scope, and both row types have the bytes of `SiftScopeRows`.
-        unsafe { pg_try_copy(|| ent_dead_rows(self.parts().cast(), gidx, out, &mut map)) }?;
+        unsafe { pg_try_copy(|| ent_dead_rows(self.entity.arg.cast(), gidx, out, &mut map)) }?;
         Ok(*rows.as_rows())
     }
     /// Adds the deleted rows of `member` to `out`.
     pub fn add_gone(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
-        self.add_member(self.read(|p| p.gone), member, span, out)
+        self.add_member(self.parts().gone.get(), member, span, out)
     }
     /// Adds the added rows of `member` to `out`.
     pub fn add_added(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
-        self.add_member(self.read(|p| p.added), member, span, out)
+        self.add_member(self.parts().added.get(), member, span, out)
     }
     fn add_member(
         &self,
@@ -219,7 +215,7 @@ impl ScopeHandle {
     }
     /// Feeds the added rows of `key` to `sink`.
     pub fn sink_added(&self, key: i64, span: CSiftScopeSpan, sink: &mut CSiftF2sSink) -> Result<(), SiftError> {
-        let added = self.read(|p| p.added);
+        let added = self.parts().added.get();
         if added.is_null() {
             return Ok(());
         }
@@ -237,9 +233,7 @@ impl ScopeHandle {
     }
     /// Reads the rows deleted in `span`; false when they are too many.
     pub fn prepare_gone(&self, span: CSiftScopeSpan) -> Result<bool, SiftError> {
-        let mut read = false;
-        sift_rs_f2b_prepare_gone(self.parts(), span, &mut read)?;
-        Ok(read)
+        prepare_gone(self.parts(), span)
     }
     /// The members of `key`, in palloc'd arrays.
     pub fn key_members(&self, key: i64) -> Result<CScopeMemberArrays, SiftError> {

@@ -121,14 +121,14 @@ pub(crate) unsafe fn sift_f2s_dims_from_p1(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_dims_hold(
-    p: *mut c_void,
+    p: &crate::scope::store::structs::CScopeParts,
     cfg: *const c_void,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_dims_hold(p.cast(), cfg.cast(), spec.cast(), &mut ret_val));
+        let rel = p.rel;
+        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_dims_hold(p, cfg.cast(), spec.cast(), &mut ret_val));
     }
     ret_val
 }
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_f2s_lineage_has_folded(
 pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
     rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
-    parts: *const crate::scope::store::structs::CScopeParts,
+    parts: &crate::scope::store::structs::CScopeParts,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
@@ -352,13 +352,13 @@ pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
     unsafe { crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel)) };
 }
 pub(crate) unsafe fn sift_f2s_lazy_slot_load(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     gidx: u32,
     g: &mut u32,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_f2b_hook_lazy_slot_load_run(p, gidx, g, &mut ret_val));
     }
     ret_val

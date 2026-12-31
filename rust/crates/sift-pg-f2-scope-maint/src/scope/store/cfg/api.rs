@@ -87,34 +87,38 @@ pub(crate) unsafe fn sift_f2s_predicate_col(
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_predicate_init(p: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_predicate_init(p: &crate::scope::store::structs::CScopeParts) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_init(p, &mut ret_val));
     }
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_predicate_want(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     want: *mut bool,
 ) {
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_want(p, s, want));
     }
 }
-pub(crate) unsafe fn sift_f2s_predicate_slab(p: *mut c_void, rb: *const c_void, row: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_predicate_slab(
+    p: &crate::scope::store::structs::CScopeParts,
+    rb: *const c_void,
+    row: i32,
+) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_slab(p, rb, row, &mut ret_val));
     }
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_predicate_filter(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,
@@ -122,7 +126,7 @@ pub(crate) unsafe fn sift_f2s_predicate_filter(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_filter(p, s, v, at, r, &mut ret_val));
     }
     ret_val
@@ -133,13 +137,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_maps_sort_put(arg: *mut c_void, m: *con
     }
 }
 pub(crate) unsafe fn sift_f2s_maps_count(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
     arg: *mut c_void,
 ) {
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_maps_count(p, s, sink, arg));
     }
 }
@@ -181,24 +185,24 @@ pub(crate) unsafe fn sift_f2s_maps_infer(scan: *mut sift_abi::HostIndexScan, cfg
     }
 }
 pub(crate) unsafe fn sift_f2s_maps_want(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     map_mask: CSiftMeasMask,
     want: *mut bool,
 ) {
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_maps_want(p, s, map_mask, want));
     }
 }
 pub(crate) unsafe fn sift_f2s_map_part_exact(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_map_part_exact(p, s, &*m, &mut ret_val));
     }
     ret_val
@@ -219,23 +223,20 @@ pub(crate) unsafe fn sift_f2s_granule_elems(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_maps_slot_complete(
-    p: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_maps_slot_complete(p, s, &mut ret_val));
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_maps_append(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    maps: *mut c_void,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_maps_append(p: &crate::scope::store::structs::CScopeParts, maps: *mut c_void) -> bool {
     let mut ret_val = false;
     unsafe {
-        let rel = crate::scope::store::parts_rel(p.cast());
+        let rel = p.rel;
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_maps_append(p, maps.cast(), &mut ret_val));
     }
     ret_val

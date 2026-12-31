@@ -200,11 +200,11 @@ unsafe fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePai
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     pm_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rdr = (*p_ptr).cx;
+        let rdr = p_ptr.cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rdr);
         let rs = object_pairs_in_rdr(p_ptr, rdr, pm_out);
         drop(_mcxt);
@@ -212,12 +212,11 @@ pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
     }
 }
 unsafe fn object_pairs_in_rdr(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     rdr: *mut HostMemCtx,
     pm_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &mut *p_ptr;
         let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let oid = sift_pg_rel_oid(ow);
@@ -252,37 +251,37 @@ unsafe fn object_pairs_in_rdr(
         });
         let mut pr = false;
         let pm: *mut SiftScopePairMapC = if let Some((cpm, cunk, cnunk)) = hit {
-            p.pm_object = cpm.cast();
-            p.pair_unknown = cunk;
-            p.npair_unknown = cnunk;
-            p.pair_changed = p.changed;
-            p.npair_changed = p.nchanged;
+            p.pm_object.set(cpm.cast());
+            p.pair_unknown.set(cunk);
+            p.npair_unknown.set(cnunk);
+            p.pair_changed.set(p.changed);
+            p.npair_changed.set(p.nchanged);
             if cnunk > 0 {
                 let ms = crate::f2::scope::store::common::host_palloc(((p.nchanged + cnunk) as usize) * 8, false)?
                     .cast::<i64>();
-                p.pair_changed = ms;
-                p.npair_changed = sift_rs_f2b_merge_unique_i64(
+                p.pair_changed.set(ms);
+                p.npair_changed.set(sift_rs_f2b_merge_unique_i64(
                     opt_slice(cunk, cnunk as usize),
                     opt_slice(p.changed, p.nchanged as usize),
                     ms,
-                );
+                ));
             }
-            if p.npair_changed == 0 {
+            if p.npair_changed.get() == 0 {
                 cpm
             } else if p.nfkeys == 0 || sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
                 let mut out_pm = ptr::null_mut();
-                sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm)?;
+                sift_pg_ed_one_hop_scan(p, cpm, &mut out_pm)?;
                 out_pm
             } else {
-                let mut lv = sift_pg_v3_probe_edited(p_ptr)?;
+                let mut lv = sift_pg_v3_probe_edited(p)?;
                 pr = !lv.is_null();
                 if !pr {
                     lv = read_pairs(p, &mut pr)?;
                 }
                 let mut nw: Vec<SiftScopeMemberKeyC> = Vec::new();
-                for &m in opt_slice(p.pair_changed, p.npair_changed as usize) {
+                for &m in opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize) {
                     let mut it = SiftScopeOwnersC::default();
                     sift_rs_f2a_spm_owners(lv, m, &mut it)?;
                     loop {
@@ -299,29 +298,29 @@ unsafe fn object_pairs_in_rdr(
                     }
                 }
                 let _ = sift_rs_f2a_spm_free(lv);
-                patch_with(cpm, p.pair_changed, p.npair_changed, &mut nw)?
+                patch_with(cpm, p.pair_changed.get(), p.npair_changed.get(), &mut nw)?
             }
         } else if p.nchanged == 0 && p.nfkeys == 0 && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len > 0 && {
             let mut ex_ok = false;
             sift_rs_f2a_pck2_exact(&(*p.meta).pair_ckpt_v2, &mut ex_ok)?;
             ex_ok
         } {
-            p.pair_changed = ptr::null();
-            p.npair_changed = 0;
-            p.pair_unknown = ptr::null();
-            p.npair_unknown = 0;
+            p.pair_changed.set(ptr::null());
+            p.npair_changed.set(0);
+            p.pair_unknown.set(ptr::null());
+            p.npair_unknown.set(0);
             let ov_pm = sift_pg_pck2_overlay_pm((&raw const (*p.meta).pair_ckpt_v2).cast(), (*p.meta).hdr.nkeys)?;
-            p.pm_object = ov_pm.cast();
+            p.pm_object.set(ov_pm.cast());
             ov_pm
         } else {
             let mut ex = false;
             let pm_live = read_pairs(p, &mut pr)?;
-            p.pair_changed = p.changed;
-            p.npair_changed = p.nchanged;
+            p.pair_changed.set(p.changed);
+            p.npair_changed.set(p.nchanged);
             let opm = obj_from_meta(p, pm_live, pr, p.changed, p.nchanged, &mut ex)?;
-            p.pm_object = opm.cast();
-            p.pair_unknown = if ex { ptr::null() } else { p.changed };
-            p.npair_unknown = if ex { 0 } else { p.nchanged };
+            p.pm_object.set(opm.cast());
+            p.pair_unknown.set(if ex { ptr::null() } else { p.changed });
+            p.npair_unknown.set(if ex { 0 } else { p.nchanged });
             let live_has_probe = !(*pm_live).probe.is_null();
             let skip_cache = (live_has_probe && (pr || p.nfkeys == 0))
                 || sift_f2s_mem_transient(sc.mem.cast())
@@ -337,7 +336,7 @@ unsafe fn object_pairs_in_rdr(
                 if !pr {
                     let mut got_all = false;
                     if !live_has_probe {
-                        got_all = sift_pg_v3_all_pair_edits(p_ptr, &mut ach, &mut nunk)?;
+                        got_all = sift_pg_v3_all_pair_edits(p, &mut ach, &mut nunk)?;
                     }
                     if got_all {
                         unk = ach;

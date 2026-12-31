@@ -25,7 +25,7 @@ use sift_abi::col::{
 };
 use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn phys_direct_triple(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p_ptr: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     a: i32,
     b: i32,
@@ -38,15 +38,14 @@ pub(crate) unsafe fn phys_direct_triple(
     Ok((pa, pb, pc))
 }
 pub(crate) unsafe fn map_phys_of(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m: &CSiftScopeMapMeasure,
 ) -> Result<Option<(i32, i32, i32)>, sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let st = &*p.store.cast::<CF2Store>();
         let par_leaf = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
-        let (pr, k, v) = phys_direct_triple(p_ptr, s_ptr, par_leaf, i32::from(m.key_leaf), i32::from(m.val_leaf))?;
+        let (pr, k, v) = phys_direct_triple(p, s_ptr, par_leaf, i32::from(m.key_leaf), i32::from(m.val_leaf))?;
         Ok(if pr >= 0 && k >= 0 && v >= 0 { Some((pr, k, v)) } else { None })
     }
 }
@@ -317,7 +316,7 @@ pub(crate) unsafe fn for_each_map_granule(
     }
 }
 pub(crate) unsafe fn scan_map_granules(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut c_void,
     part_ptr: *mut sift_pg_col::host::types::CSiftPart,
     pr: i32,
@@ -325,7 +324,7 @@ pub(crate) unsafe fn scan_map_granules(
     mut on_granule: impl FnMut(&[CSiftStrCell]) -> bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let rel = (*p_ptr).rel;
+        let rel = p_ptr.rel;
         for_each_map_granule(s_ptr.cast(), part_ptr, pr, k, c"sift map complete granule".as_ptr(), |g, want| {
             let (mut ne, mut ks) = (0u32, ptr::null_mut());
             sift_f2b_hook_mm_granule_elems(rel, part_ptr, g, want.as_ptr(), pr, k, &mut ne, &mut ks)?;

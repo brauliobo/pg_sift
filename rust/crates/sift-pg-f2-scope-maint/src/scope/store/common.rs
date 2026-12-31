@@ -141,10 +141,6 @@ pub(crate) fn scope_write_try_mark_reused(
         Ok(ok)
     }
 }
-#[inline]
-pub(crate) unsafe fn parts_rel(p: *const super::structs::CScopeParts) -> *mut c_void {
-    if p.is_null() { ptr::null_mut() } else { unsafe { (*p).rel.cast() } }
-}
 #[repr(C)]
 pub(crate) struct ScopeCursorRelPrefix {
     _input: *mut c_void,

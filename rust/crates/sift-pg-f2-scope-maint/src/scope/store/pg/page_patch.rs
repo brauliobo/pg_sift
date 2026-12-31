@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                         continue;
                     }
                     let mut sl = ptr::null_mut();
-                    crate::scope::store::pg::bridge::sift_pg_scan_parts_add(p_ptr, ds.add(k), rid, bs, ng, &mut sl)?;
+                    crate::scope::store::pg::bridge::sift_pg_scan_parts_add(&*p_ptr, ds.add(k), rid, bs, ng, &mut sl)?;
                     (*(sl.cast::<CScopeSlot>())).part = pt;
                     bs += ng;
                 }
@@ -385,8 +385,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             })?;
             if *held_out {
                 let p = &*p_ptr;
-                if p.n > 0 {
-                    let n = p.n as usize;
+                if p.n.get() > 0 {
+                    let n = p.n.get() as usize;
                     let slots = sift_pg_base::guard::opt_slice(p.s, n);
                     let mut entries: Vec<crate::f2::cube::abi::SiftScopePartMapEntryC> = Vec::with_capacity(n);
                     let mut pids: Vec<u64> = Vec::with_capacity(n);
