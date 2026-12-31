@@ -16,7 +16,7 @@ const CACHE_BYTES: usize = 8 << 20;
 /// `sift_facets(table, facet, query[, lim[, nulls]])`: the matches of a query for each value of a keyword table.
 #[derive(Clone, Debug)]
 pub(crate) struct FacetTable {
-    connection: Connection,
+    connection: Connection<'static>,
     tables: Tables,
     pages: Rc<RefCell<Option<KeptPages>>>,
 }
@@ -27,11 +27,11 @@ struct KeptPages {
     schema: String,
     table: String,
     content: [u64; 2],
-    store: PageStore<ChunkBlobs>,
+    store: PageStore<ChunkBlobs<'static>>,
 }
 
 impl FacetTable {
-    pub(crate) fn new(connection: Connection, tables: Tables) -> Self {
+    pub(crate) fn new(connection: Connection<'static>, tables: Tables) -> Self {
         Self { connection, tables, pages: Rc::default() }
     }
 
@@ -45,7 +45,7 @@ impl FacetTable {
     }
 
     fn count_in(
-        store: &PageStore<ChunkBlobs>,
+        store: &PageStore<ChunkBlobs<'_>>,
         call: &FacetCall,
         limit: Option<usize>,
         every: bool,
@@ -61,7 +61,7 @@ impl FacetTable {
 }
 
 impl KeptPages {
-    fn new(connection: Connection, call: &FacetCall) -> Result<Self, SiftError> {
+    fn new(connection: Connection<'static>, call: &FacetCall) -> Result<Self, SiftError> {
         let (schema, table) = (call.schema.clone(), call.table.clone());
         let store = PageStore::new(ChunkBlobs::new(connection, &schema, &table)?, call.chunk_bytes, CACHE_BYTES);
         store.set_blocks(call.blocks);

@@ -1,8 +1,7 @@
 //! Temporary: how the C half of the extension calls the merge. It goes when the directory of a table is Rust.
 
 use core::cell::UnsafeCell;
-use core::ffi::{CStr, c_char};
-use core::slice;
+use core::ffi::c_char;
 
 use sift_abi::engine::CSiftSegEntry;
 use sift_bm25::abi_consts::SIFT_SEG_POSITIONS;
@@ -10,7 +9,7 @@ use sift_bm25::seg_abi_consts::SIFT_SEGFMT_RANKBITS;
 use sift_bm25::write::SegmentSpec;
 use sift_host::SiftError;
 
-use super::{ChunkBlobs, Connection, api, text_at};
+use super::{ChunkBlobs, Connection, api, error_text, slice_at, text_at};
 use crate::merge::{Written, merge};
 use crate::store::{NewRows, PageStore};
 
@@ -27,8 +26,8 @@ struct Store {
 #[repr(C)]
 pub struct MergeCall<'c> {
     store: &'c Store,
-    routines: *const api::sqlite3_api_routines,
-    db: *mut api::sqlite3,
+    routines: &'c api::sqlite3_api_routines,
+    db: &'c api::sqlite3,
     schema: *const c_char,
     table: *const c_char,
     segments: *const CSiftSegEntry,
@@ -54,19 +53,17 @@ impl NewRows for &Store {
         if unsafe { sq_put_chunk(self, row, bytes.as_ptr(), bytes.len(), &mut error) } {
             return Ok(());
         }
-        let text = CStr::from_bytes_until_nul(&error).unwrap_or_default();
-        Err(SiftError::invalid(text.to_string_lossy()))
+        Err(SiftError::invalid(error_text(&error)))
     }
 }
 
 impl MergeCall<'_> {
     fn run(&self) -> Result<Option<Written>, SiftError> {
         // SAFETY: the promise of `MergeCall`; the names end with a zero.
-        let (connection, schema, table, segments) = unsafe {
-            let segments = slice::from_raw_parts(self.segments, self.segment_count);
-            (Connection::new(self.routines, self.db), text_at(self.schema), text_at(self.table), segments)
-        };
-        let connection = connection.ok_or_else(|| SiftError::invariant("sift: this SQLite lacks a function"))?;
+        let (schema, table, segments) =
+            unsafe { (text_at(self.schema), text_at(self.table), slice_at(self.segments, self.segment_count)) };
+        let connection = Connection::new(self.routines, self.db)
+            .ok_or_else(|| SiftError::invariant("sift: this SQLite lacks a function"))?;
         let row_bytes = self.chunk_bytes as usize;
         let store = PageStore::new(ChunkBlobs::new(connection, &schema, &table)?, row_bytes, MERGE_CACHE_BYTES);
         store.set_blocks(self.blocks);

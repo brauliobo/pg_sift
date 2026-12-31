@@ -1,9 +1,10 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr::{null, null_mut};
-use core::slice;
+use core::{cell, slice};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use super::{Connection, Functions, api};
+use super::{Connection, Functions, api, slice_at};
 
 /// A read-only table whose rows depend on arguments: `SELECT .. FROM name(argument, ..)`.
 pub trait TableFunction: Clone + 'static {
@@ -33,29 +34,26 @@ pub enum Cell<'r> {
 /// The arguments of a call. One that is not given is `None`, as is a text that is NULL.
 #[derive(Debug)]
 pub struct Arguments<'a> {
-    values: &'a [*mut api::sqlite3_value],
+    values: &'a [&'a api::sqlite3_value],
     given: u32,
     functions: &'static Functions,
 }
 
-impl Arguments<'_> {
-    fn value(&self, argument: usize) -> Option<*mut api::sqlite3_value> {
+impl<'a> Arguments<'a> {
+    fn value(&self, argument: usize) -> Option<&'a api::sqlite3_value> {
         self.values.get(argument).copied().filter(|_| self.given >> argument & 1 != 0)
     }
 
     pub fn integer(&self, argument: usize) -> Option<i64> {
-        // SAFETY: SQLite passes valid values for the call.
-        self.value(argument).map(|value| unsafe { (self.functions.value_int64)(value) })
+        self.value(argument).map(self.functions.value_int64)
     }
 
     pub fn text(&self, argument: usize) -> Option<&[u8]> {
         let value = self.value(argument)?;
-        // SAFETY: SQLite passes valid values for the call, and converts one only when it is read as another type.
-        unsafe {
-            let text = (self.functions.value_text)(value);
-            let len = usize::try_from((self.functions.value_bytes)(value)).ok()?;
-            (!text.is_null()).then(|| slice::from_raw_parts(text, len))
-        }
+        let text = (self.functions.value_text)(value);
+        let len = usize::try_from((self.functions.value_bytes)(value)).ok()?;
+        // SAFETY: the text has `len` bytes, and stays as it is while the value is read as text or number only.
+        (!text.is_null()).then(|| unsafe { slice_at(text, len) })
     }
 }
 
@@ -69,32 +67,32 @@ struct Table<F> {
 #[repr(C)]
 struct Cursor<F: TableFunction> {
     base: api::sqlite3_vtab_cursor,
+    functions: &'static Functions,
     rows: Option<F::Rows>,
     at: usize,
 }
 
 struct Registered<F> {
-    connection: Connection,
+    connection: Connection<'static>,
     function: F,
 }
 
 /// Makes the function known to a connection. The result code of SQLite is the error.
-pub fn register<F: TableFunction>(connection: Connection, function: F) -> Result<(), c_int> {
-    let data = Box::into_raw(Box::new(Registered { connection, function })).cast::<c_void>();
-    // SAFETY: SQLite calls `forget` with `data` once, when the connection closes or the registration fails.
-    let code = unsafe {
-        let create = connection.functions.create_module;
-        create(connection.db, F::NAME.as_ptr(), &raw const *Callbacks::<F>::MODULE, data, Some(Callbacks::<F>::forget))
-    };
+pub(crate) fn register<F: TableFunction>(connection: Connection<'static>, function: F) -> Result<(), c_int> {
+    let data = Box::into_raw(Box::new(Registered { connection, function })).cast();
+    let create = connection.functions.create_module;
+    let module = (&raw const *Callbacks::<F>::MODULE).cast();
+    // SAFETY: the types of the module are those of `data` and of what `connect` and `open` make. SQLite calls `forget` with `data` once,
+    // when the connection closes or the registration fails.
+    let code = unsafe { create(connection.db, F::NAME.as_ptr(), module, data, Some(Callbacks::<F>::forget)) };
     if code == api::OK { Ok(()) } else { Err(code) }
 }
 
 struct Callbacks<F>(F);
 
-// SAFETY of all callbacks: SQLite passes the objects that `connect` and `open` made, one call at a time for each connection.
 impl<F: TableFunction> Callbacks<F> {
-    const MODULE: &'static api::sqlite3_module = &api::sqlite3_module {
-        iVersion: 3,
+    const MODULE: &'static api::sqlite3_module<Table<F>, Cursor<F>, Registered<F>> = &api::sqlite3_module {
+        iVersion: 1,
         xCreate: null(),
         xConnect: Some(Self::connect),
         xBestIndex: Some(Self::best_index),
@@ -114,11 +112,6 @@ impl<F: TableFunction> Callbacks<F> {
         xRollback: null(),
         xFindFunction: null(),
         xRename: null(),
-        xSavepoint: null(),
-        xRelease: null(),
-        xRollbackTo: null(),
-        xShadowName: null(),
-        xIntegrity: null(),
     };
 
     unsafe extern "C" fn forget(data: *mut c_void) {
@@ -126,46 +119,38 @@ impl<F: TableFunction> Callbacks<F> {
         drop(unsafe { Box::from_raw(data.cast::<Registered<F>>()) });
     }
 
-    unsafe extern "C" fn connect(
-        db: *mut api::sqlite3,
-        data: *mut c_void,
+    extern "C" fn connect(
+        db: &api::sqlite3,
+        registered: &Registered<F>,
         _: c_int,
         _: *const *const c_char,
-        table: *mut *mut api::sqlite3_vtab,
+        table: &mut MaybeUninit<Box<Table<F>>>,
         _: *mut *mut c_char,
     ) -> c_int {
-        // SAFETY: `data` is the box of `register`, which lives until the connection closes; `table` is writable.
-        unsafe {
-            let Registered { connection, function } = &*data.cast::<Registered<F>>();
-            let code = (connection.functions.declare_vtab)(db, F::COLUMNS.as_ptr());
-            if code == api::OK {
-                let base = api::sqlite3_vtab { pModule: null(), nRef: 0, zErrMsg: null_mut() };
-                let opened = Box::new(Table { base, functions: connection.functions, function: function.clone() });
-                *table = Box::into_raw(opened).cast();
-            }
-            code
+        let functions = registered.connection.functions;
+        // SAFETY: the declaration ends with a zero.
+        let code = unsafe { (functions.declare_vtab)(db, F::COLUMNS.as_ptr()) };
+        if code == api::OK {
+            let (used, message) = (cell::Cell::new(0), cell::Cell::new(null_mut()));
+            let base = api::sqlite3_vtab { pModule: null(), nRef: used, zErrMsg: message };
+            table.write(Box::new(Table { base, functions, function: registered.function.clone() }));
         }
+        code
     }
 
-    unsafe extern "C" fn disconnect(table: *mut api::sqlite3_vtab) -> c_int {
-        // SAFETY: `table` is the box of `connect`, not used after this.
-        drop(unsafe { Box::from_raw(table.cast::<Table<F>>()) });
+    extern "C" fn disconnect(_: Box<Table<F>>) -> c_int {
         api::OK
     }
 
     /// Takes the arguments that are compared for equality. `idxNum` tells `filter` which ones it gets.
-    unsafe extern "C" fn best_index(_: *mut api::sqlite3_vtab, info: *mut api::sqlite3_index_info) -> c_int {
-        // SAFETY: SQLite passes a description that is ours for the call.
-        let info = unsafe { &mut *info };
+    extern "C" fn best_index(_: &Table<F>, info: &mut api::sqlite3_index_info) -> c_int {
         let count = usize::try_from(info.nConstraint).unwrap_or(0);
         if count == 0 {
             return api::CONSTRAINT;
         }
-        // SAFETY: both arrays have `nConstraint` elements and are apart from `info`.
-        let (constraints, usage) = unsafe {
-            let constraints = slice::from_raw_parts(info.aConstraint, count);
-            (constraints, slice::from_raw_parts_mut(info.aConstraintUsage, count))
-        };
+        // SAFETY: SQLite passes arrays of `nConstraint` elements, apart from `info` and from each other.
+        let (constraints, usage) =
+            unsafe { (slice_at(info.aConstraint, count), slice::from_raw_parts_mut(info.aConstraintUsage, count)) };
         let mut given = 0_u32;
         for (constraint, usage) in constraints.iter().zip(usage) {
             let argument = constraint.iColumn - F::FIRST_ARGUMENT;
@@ -183,33 +168,26 @@ impl<F: TableFunction> Callbacks<F> {
         api::OK
     }
 
-    unsafe extern "C" fn open(_: *mut api::sqlite3_vtab, cursor: *mut *mut api::sqlite3_vtab_cursor) -> c_int {
-        let opened = Box::new(Cursor::<F> { base: api::sqlite3_vtab_cursor { pVtab: null_mut() }, rows: None, at: 0 });
-        // SAFETY: `cursor` is writable.
-        unsafe { *cursor = Box::into_raw(opened).cast() };
+    extern "C" fn open(table: &Table<F>, cursor: &mut MaybeUninit<Box<Cursor<F>>>) -> c_int {
+        let base = api::sqlite3_vtab_cursor { pVtab: null_mut() };
+        cursor.write(Box::new(Cursor { base, functions: table.functions, rows: None, at: 0 }));
         api::OK
     }
 
-    unsafe extern "C" fn close(cursor: *mut api::sqlite3_vtab_cursor) -> c_int {
-        // SAFETY: `cursor` is the box of `open`, not used after this.
-        drop(unsafe { Box::from_raw(cursor.cast::<Cursor<F>>()) });
+    extern "C" fn close(_: Box<Cursor<F>>) -> c_int {
         api::OK
     }
 
     unsafe extern "C" fn filter(
-        cursor: *mut api::sqlite3_vtab_cursor,
+        cursor: &mut Cursor<F>,
         given: c_int,
         _: *const c_char,
         count: c_int,
-        values: *mut *mut api::sqlite3_value,
+        values: *const &api::sqlite3_value,
     ) -> c_int {
-        // SAFETY: `cursor` is the box of `open`, whose `pVtab` SQLite set to the box of `connect`; `values` has `count` elements.
-        let (cursor, table, values) = unsafe {
-            let cursor = &mut *cursor.cast::<Cursor<F>>();
-            let table = &mut *cursor.base.pVtab.cast::<Table<F>>();
-            let count = usize::try_from(count).unwrap_or(0);
-            (cursor, table, if count == 0 { &[][..] } else { slice::from_raw_parts(values, count) })
-        };
+        // SAFETY: SQLite set `pVtab` to the table of `connect`, which outlives its cursors, and passes `count` values.
+        let (table, values) =
+            unsafe { (&*cursor.base.pVtab.cast::<Table<F>>(), slice_at(values, usize::try_from(count).unwrap_or(0))) };
         (cursor.rows, cursor.at) = (None, 0);
         let arguments = Arguments { values, given: given as u32, functions: table.functions };
         let found = catch_unwind(AssertUnwindSafe(|| table.function.rows(&arguments)));
@@ -219,69 +197,52 @@ impl<F: TableFunction> Callbacks<F> {
                 api::OK
             }
             Err(message) => {
-                set_message(table.functions, &mut table.base.zErrMsg, &message);
+                table.set_message(&message);
                 api::ERROR
             }
         }
     }
 
-    unsafe extern "C" fn next(cursor: *mut api::sqlite3_vtab_cursor) -> c_int {
-        // SAFETY: see above.
-        unsafe { (*cursor.cast::<Cursor<F>>()).at += 1 };
+    extern "C" fn next(cursor: &mut Cursor<F>) -> c_int {
+        cursor.at += 1;
         api::OK
     }
 
-    unsafe extern "C" fn eof(cursor: *mut api::sqlite3_vtab_cursor) -> c_int {
-        // SAFETY: see above.
-        let cursor = unsafe { &*cursor.cast::<Cursor<F>>() };
+    extern "C" fn eof(cursor: &mut Cursor<F>) -> c_int {
         c_int::from(cursor.rows.as_ref().is_none_or(|rows| cursor.at >= rows.count()))
     }
 
-    unsafe extern "C" fn column(
-        cursor: *mut api::sqlite3_vtab_cursor,
-        context: *mut api::sqlite3_context,
-        column: c_int,
-    ) -> c_int {
-        // SAFETY: see above; the module data of the table names the functions, and SQLite frees the copy of the text.
-        unsafe {
-            let cursor = &*cursor.cast::<Cursor<F>>();
-            let functions = (*cursor.base.pVtab.cast::<Table<F>>()).functions;
-            let rows = cursor.rows.as_ref().filter(|rows| cursor.at < rows.count());
-            match rows.map_or(Cell::Null, |rows| rows.cell(cursor.at, column as usize)) {
-                Cell::Null => {}
-                Cell::Integer(value) => (functions.result_int64)(context, value),
-                Cell::Text(text) => {
-                    let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
-                    (functions.result_text)(context, copied(functions, text), len, Some(functions.free));
-                }
+    extern "C" fn column(cursor: &mut Cursor<F>, context: &api::sqlite3_context, column: c_int) -> c_int {
+        let rows = cursor.rows.as_ref().filter(|rows| cursor.at < rows.count());
+        match rows.map_or(Cell::Null, |rows| rows.cell(cursor.at, column as usize)) {
+            Cell::Null => {}
+            Cell::Integer(value) => (cursor.functions.result_int64)(context, value),
+            Cell::Text(text) => {
+                let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
+                // SAFETY: SQLite copies the `len` bytes before it returns.
+                unsafe { (cursor.functions.result_text)(context, text.as_ptr().cast(), len, api::TRANSIENT) };
             }
         }
         api::OK
     }
 
-    unsafe extern "C" fn rowid(cursor: *mut api::sqlite3_vtab_cursor, rowid: *mut i64) -> c_int {
-        // SAFETY: see above; `rowid` is writable.
-        unsafe { *rowid = (*cursor.cast::<Cursor<F>>()).at as i64 };
+    extern "C" fn rowid(cursor: &mut Cursor<F>, rowid: &mut i64) -> c_int {
+        *rowid = cursor.at as i64;
         api::OK
     }
 }
 
-/// A copy of a text, with a zero after it, that SQLite frees. Null when there is no memory.
-fn copied(functions: &Functions, text: &[u8]) -> *mut c_char {
-    // SAFETY: the allocation has room for the text and the zero.
-    unsafe {
-        let copy = (functions.malloc)(text.len() as u64 + 1).cast::<u8>();
-        if !copy.is_null() {
-            copy.copy_from_nonoverlapping(text.as_ptr(), text.len());
-            *copy.add(text.len()) = 0;
+impl<F> Table<F> {
+    /// Replaces the message, which is a copy that SQLite frees.
+    fn set_message(&self, message: &str) {
+        let copy = (self.functions.malloc)(message.len() as u64 + 1).cast::<u8>();
+        // SAFETY: the copy is null or has room for the message and a zero. The message before it is null or such a copy.
+        unsafe {
+            if !copy.is_null() {
+                copy.copy_from_nonoverlapping(message.as_ptr(), message.len());
+                *copy.add(message.len()) = 0;
+            }
+            (self.functions.free)(self.base.zErrMsg.replace(copy.cast()).cast());
         }
-        copy.cast()
     }
-}
-
-/// Replaces the message of a table.
-fn set_message(functions: &Functions, slot: &mut *mut c_char, message: &str) {
-    // SAFETY: the slot holds null or a copy that SQLite would free.
-    unsafe { (functions.free)((*slot).cast()) };
-    *slot = copied(functions, message.as_bytes());
 }

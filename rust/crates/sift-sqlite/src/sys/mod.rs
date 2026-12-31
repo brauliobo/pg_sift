@@ -7,7 +7,8 @@ pub(crate) mod engine;
 mod merge;
 mod table_function;
 
-use core::ffi::{CStr, c_char};
+use core::ffi::{CStr, c_char, c_int};
+use core::slice;
 use std::sync::OnceLock;
 
 pub(crate) use chunks::ChunkBlobs;
@@ -33,22 +34,17 @@ struct Functions {
     result_int64: api::result_int64,
 }
 
-/// A connection of the application. It outlives everything registered with it.
+/// A connection of the application.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Connection {
-    db: *mut api::sqlite3,
+pub(crate) struct Connection<'c> {
+    db: &'c api::sqlite3,
     functions: &'static Functions,
 }
 
-impl Connection {
+impl<'c> Connection<'c> {
     /// `None` when the SQLite that loads the extension lacks a function.
-    ///
-    /// # Safety
-    /// `routines` and `db` are what SQLite passed to the entry point of the extension.
-    pub(crate) unsafe fn new(routines: *const api::sqlite3_api_routines, db: *mut api::sqlite3) -> Option<Self> {
+    fn new(table: &api::sqlite3_api_routines, db: &'c api::sqlite3) -> Option<Self> {
         static FUNCTIONS: OnceLock<Functions> = OnceLock::new();
-        // SAFETY: SQLite passes a table that lives as long as the process.
-        let table = unsafe { routines.as_ref() }?;
         let functions = Functions {
             errmsg: table.errmsg?,
             malloc: table.malloc64?,
@@ -69,8 +65,13 @@ impl Connection {
         Some(Self { db, functions: FUNCTIONS.get_or_init(|| functions) })
     }
 
+    /// The error is a result code with the message that SQLite has for it now.
+    fn check(&self, code: c_int) -> Result<(), (c_int, String)> {
+        if code == api::OK { Ok(()) } else { Err((code, self.message())) }
+    }
+
     fn message(&self) -> String {
-        // SAFETY: the connection is open, and the text is copied before the next call.
+        // SAFETY: SQLite keeps the text until the next call, and it is copied before.
         unsafe { text_at((self.functions.errmsg)(self.db)) }
     }
 }
@@ -85,4 +86,21 @@ unsafe fn text_at(at: *const c_char) -> String {
     }
     // SAFETY: the promise of the caller.
     unsafe { CStr::from_ptr(at) }.to_string_lossy().into_owned()
+}
+
+/// The elements of a C array, none for null.
+///
+/// # Safety
+/// A pointer that is not null points to `len` elements, which do not change while the slice is used.
+unsafe fn slice_at<'a, T>(at: *const T, len: usize) -> &'a [T] {
+    if at.is_null() {
+        return &[];
+    }
+    // SAFETY: the promise of the caller.
+    unsafe { slice::from_raw_parts(at, len) }
+}
+
+/// The text that a C function left in its buffer for errors.
+fn error_text(error: &[u8; 1024]) -> String {
+    CStr::from_bytes_until_nul(error).unwrap_or_default().to_string_lossy().into_owned()
 }

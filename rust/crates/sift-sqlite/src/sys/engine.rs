@@ -1,13 +1,13 @@
 //! Temporary: what the C half of the extension still does for a call of `sift_facets`. It goes when the search is Rust.
 
+use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::{null, null_mut};
-use core::slice;
 use std::ffi::CString;
 
 use sift_abi::engine::CSiftSegEntry;
 
-use super::{Connection, api, text_at};
+use super::{Connection, api, error_text, slice_at, text_at};
 use crate::facet_table::FacetTable;
 use crate::facets::Matches;
 
@@ -26,24 +26,31 @@ struct FacetInput {
     content: [u64; 2],
     chunk_bytes: u32,
     blocks: u32,
-    error: [c_char; 1024],
+    error: [u8; 1024],
 }
 
 unsafe extern "C" {
     fn sq_facet_input(
-        tables: *mut c_void,
+        tables: &SqConn,
         table: *const c_char,
         facet: *const c_char,
         query: *const c_char,
         query_len: c_int,
-        input: *mut FacetInput,
+        input: &mut FacetInput,
     ) -> bool;
-    fn sq_facet_input_free(input: *mut FacetInput);
+    fn sq_facet_input_free(input: &mut FacetInput);
+}
+
+/// `SqConn` of `sqlite/vtab.h`.
+#[repr(C)]
+#[derive(Debug)]
+pub struct SqConn {
+    _opaque: UnsafeCell<[u8; 0]>,
 }
 
 /// The tables of a connection.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Tables(*mut c_void);
+pub(crate) struct Tables(&'static SqConn);
 
 /// The matches of a query, and where the segments of the facet table are.
 #[derive(Debug)]
@@ -72,13 +79,9 @@ impl Tables {
         let (text, len) = query.map_or((null(), 0), |query| (query.as_ptr().cast(), query.len()));
         let len = c_int::try_from(len).map_err(|_| "the query is too long")?;
         let mut input = FacetInput::EMPTY;
-        // SAFETY: the function catches its errors, fills `input` in either case, and what it points to lives until it is freed.
-        unsafe {
-            let found = sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &raw mut input);
-            let result = if found { Ok(input.copied()) } else { Err(text_at(input.error.as_ptr())) };
-            sq_facet_input_free(&raw mut input);
-            result
-        }
+        // SAFETY: the names end with a zero, the query has `len` bytes, and the function catches its errors.
+        let found = unsafe { sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &mut input) };
+        if found { Ok(input.copied()) } else { Err(error_text(&input.error)) }
     }
 }
 
@@ -99,43 +102,42 @@ impl FacetInput {
         error: [0; 1024],
     };
 
-    /// # Safety
-    /// The pointers are those that `sq_facet_input` set.
-    unsafe fn copied(&self) -> FacetCall {
+    fn copied(&self) -> FacetCall {
+        // SAFETY: the pointers are null, or `sq_facet_input` set them with their counts and they live until the input is dropped.
+        let (schema, table, segments, pages, rows) = unsafe {
+            let (pages, rows) = (slice_at(self.pages, self.page_count), slice_at(self.rows, self.page_count));
+            (text_at(self.schema), text_at(self.table), slice_at(self.segments, self.segment_count), pages, rows)
+        };
         let mut matches = Matches::default();
-        // SAFETY: see above; an empty list may be null.
-        unsafe {
-            for at in 0..self.page_count {
-                matches.add(*self.pages.add(at), *self.rows.add(at));
-            }
-            let segments =
-                if self.segment_count == 0 { &[] } else { slice::from_raw_parts(self.segments, self.segment_count) };
-            FacetCall {
-                schema: text_at(self.schema),
-                table: text_at(self.table),
-                segments: segments.to_vec(),
-                matches,
-                budget: self.budget,
-                content: self.content,
-                chunk_bytes: self.chunk_bytes as usize,
-                blocks: self.blocks,
-            }
+        pages.iter().zip(rows).for_each(|(&page, &row)| matches.add(page, row));
+        FacetCall {
+            schema,
+            table,
+            segments: segments.to_vec(),
+            matches,
+            budget: self.budget,
+            content: self.content,
+            chunk_bytes: self.chunk_bytes as usize,
+            blocks: self.blocks,
         }
     }
 }
 
-/// Registers `sift_facets`.
-///
-/// # Safety
-/// Called while the extension is loaded into `db`, with the functions SQLite passed and the tables of the connection.
+impl Drop for FacetInput {
+    fn drop(&mut self) {
+        // SAFETY: what `sq_facet_input` made is freed once.
+        unsafe { sq_facet_input_free(self) };
+    }
+}
+
+/// Registers `sift_facets` while SQLite loads the extension. What it is given lives until the connection is closed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sq_facets_init(
-    routines: *const api::sqlite3_api_routines,
-    db: *mut api::sqlite3,
-    tables: *mut c_void,
+pub extern "C" fn sq_facets_init(
+    routines: &api::sqlite3_api_routines,
+    db: &'static api::sqlite3,
+    tables: &'static SqConn,
 ) -> c_int {
-    // SAFETY: passed on.
-    let Some(connection) = (unsafe { Connection::new(routines, db) }) else { return api::ERROR };
+    let Some(connection) = Connection::new(routines, db) else { return api::ERROR };
     let registered = super::register(connection, FacetTable::new(connection, Tables(tables)));
     registered.err().unwrap_or(api::OK)
 }
