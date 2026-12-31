@@ -7,7 +7,7 @@ use SiftTest;
 use Test::More;
 
 my $node = sift_node('tbl_cancel_first_read');
-$node->append_conf('postgresql.conf', "shared_preload_libraries = 'pg_sift'\nautovacuum = off");
+$node->append_conf('postgresql.conf', "shared_preload_libraries = 'pg_sift'\nsift.test_create_format1 = off\nautovacuum = off");
 $node->start;
 install_sift($node);
 $node->safe_psql('postgres', $_) for "CREATE TABLE r (id int, k int, m int, v int) USING sift_table",
