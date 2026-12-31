@@ -54,7 +54,7 @@
 12	fn	detach_tracked_entry
 7	fn	dlist_push_tail
 22	fn	dsm_code_id
-5	fn	dsm_host_addin_lock
+3	fn	dsm_host_addin_lock
 5	fn	dsm_host_addin_unlock
 7	fn	dsm_host_raise_invariant
 6	fn	dyn_ctrl_get
@@ -253,7 +253,6 @@
 1	text	sift maintenance launche
 1	text	sift maintenance launche
 1	text	sift.async_maintenance is off
-1	text	sift: could not rewind a spool file
 1	text	sift: direction B takes chunks of hits
 1	text	sift: invalid stream alignment %
 1	text	sift: the header page of a segment would take % bytes, its p

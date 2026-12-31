@@ -225,7 +225,7 @@
 6	fn	list_pair
 5	fn	log
 5	fn	prereq
-6	fn	read_page
+4	fn	read_page
 11	fn	release_uncommitted_leased
 7	fn	sort_unstable_by
 4	fn	touch
@@ -272,8 +272,6 @@
 1	text	Use ShadowDisk, MemHost, or a WAL-capable Host implementatio
 1	text	XlogSlot % is out of bounds for XlogGuard
 1	text	XlogSlot belongs to a different XlogGuard transaction
-1	text	anceling statement due to user request
 1	text	injected read failure at block %
-1	text	parallel worker serial fallback
 1	text	scratch arena exhausted
 1	text	scratch arena full (requested % bytes, % remaining)

@@ -378,14 +378,14 @@ pub unsafe fn sift_standby_recycled(rel: *mut sift_abi::HostRel, blk: u32, stamp
     pg_call_res(rel, || standby_recycled_inner(rel, blk, stamp, snap_manifest_ver))
 }
 fn recycled_err(rel: *mut HostRel, blk: u32, ptype: u16, generation: u64, snap_manifest_ver: u64) -> SiftError {
-    SiftError::new(SiftErrorKind::HostSqlState {
-        sqlstate: make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-        msg: format!("sift index \"{}\": a page was recycled during the scan, retry", rel_name_str(rel)),
-        detail: format!(
-            "Block {blk}, expected page type {ptype} generation {generation}; manifest {snap_manifest_ver}."
-        ),
-        hint: "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.".to_owned(),
-    })
+    SiftError::host_sqlstate(
+        make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
+        format!("sift index \"{}\": a page was recycled during the scan, retry", rel_name_str(rel)),
+    )
+    .with_detail(format!(
+        "Block {blk}, expected page type {ptype} generation {generation}; manifest {snap_manifest_ver}."
+    ))
+    .with_hint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")
 }
 
 /// The pages of a Format 2 relation. A page that a standby recycled during a scan asks for a retry.

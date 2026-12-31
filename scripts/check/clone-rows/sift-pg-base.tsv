@@ -27,7 +27,6 @@
 3	fn	default
 2	fn	fmt
 7	fn	from_pg
-5	fn	into_caught
 3	fn	meta_u64
 8	fn	next
 8	fn	next
@@ -35,6 +34,7 @@
 5	fn	pg_try_eb_or
 6	fn	pg_try_out
 6	fn	wide
+2	fn	write_error
 5	struct	CAtomicSiftCpu
 9	struct	CCacheKind
 14	struct	CColView
@@ -53,10 +53,9 @@
 32	struct	CSiftAggXDim
 16	struct	CSiftAggXElem
 12	struct	CSiftAggXTest
-11	struct	CSiftCaught
 10	struct	CSiftCell
 9	struct	CSiftF2Bound
-6	struct	CSiftFfiFrame
+5	struct	CSiftFfiFrame
 5	struct	CSiftGpuDictQual
 7	struct	CSiftMaintInputs
 7	struct	CSiftPageMatch

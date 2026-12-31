@@ -364,11 +364,10 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 }
                 let out_len = out_r.len;
                 if out_len > u32::MAX as usize {
-                    return Err(SiftError::new(sift_host::SiftErrorKind::Limit {
-                        msg: format!("a group record of {out_len} bytes is over 4 GB"),
-                        detail: String::new(),
-                        hint: "Use shorter or fewer key and aggregate columns.".into(),
-                    }));
+                    return Err(SiftError::limit(
+                        format!("a group record of {out_len} bytes is over 4 GB"),
+                        "Use shorter or fewer key and aggregate columns.",
+                    ));
                 }
                 let len32 = out_len as u32;
                 let mut hdr = crate::common::ByteCursor::new(opt_slice_mut(out_r.buf, OWN_HDR));

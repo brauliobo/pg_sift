@@ -210,12 +210,7 @@ struct VexprExtReq {
     n: u16,
 }
 fn sqlstate_err(sqlstate: u32, msg: &str) -> SiftError {
-    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate,
-        msg: msg.into(),
-        detail: String::new(),
-        hint: String::new(),
-    })
+    SiftError::host_sqlstate(sqlstate, msg)
 }
 fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     match fail.kind {

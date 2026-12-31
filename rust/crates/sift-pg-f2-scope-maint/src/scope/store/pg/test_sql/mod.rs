@@ -157,12 +157,7 @@ sift_pg_base::pg_plain_fns! {
 }
 pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
     unsafe {
-        let err = sift_host::SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-            sqlstate: code as u32,
-            msg: sift_pg_base::cstr::cstr_lossy(msg).into_owned(),
-            detail: String::new(),
-            hint: String::new(),
-        });
+        let err = sift_host::SiftError::host_sqlstate(code as u32, sift_pg_base::cstr::cstr_lossy(msg).into_owned());
         crate::pg_try_fn(ptr::null_mut(), || Err(err));
         sift_pg_base::guard::diverge_abort("pg_try_fn")
     }

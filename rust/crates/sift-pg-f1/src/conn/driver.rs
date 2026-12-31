@@ -106,12 +106,11 @@ pub unsafe fn sift_rs_conn_leaves(
         let (fk, path) = unsafe { cpg::check_index(index, sp.fk)? };
         if fk == 0 {
             let fks = cstr(sp.fk);
-            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                sqlstate: SQLSTATE_UNDEFINED_COLUMN,
-                msg: format!("connect: \"{fks}\" is not a column of this index"),
-                detail: String::new(),
-                hint: "Name the column of the index that holds the key of the parent table.".into(),
-            }));
+            return Err(SiftError::host_sqlstate(
+                SQLSTATE_UNDEFINED_COLUMN,
+                format!("connect: \"{fks}\" is not a column of this index"),
+            )
+            .with_hint("Name the column of the index that holds the key of the parent table."));
         }
         unsafe {
             *found.add(ci) = n;

@@ -17,9 +17,10 @@ pub fn check_len<'a>(bytes: &'a [u8], min: usize, what: &str) -> Result<&'a [u8]
 #[inline]
 pub fn check_decode_len(bytes: &[u8], need: usize, msg: &str, with_detail: bool) -> Result<(), SiftError> {
     if bytes.len() < need {
-        return Err(SiftError::new(sift_host::SiftErrorKind::CorruptIndex {
-            msg: msg.to_owned(),
-            detail: if with_detail { format!("need {need} bytes, got {}", bytes.len()) } else { String::new() },
+        return Err(SiftError::corrupt_index(msg).with_detail(if with_detail {
+            format!("need {need} bytes, got {}", bytes.len())
+        } else {
+            String::new()
         }));
     }
     Ok(())

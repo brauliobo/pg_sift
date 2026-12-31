@@ -60,12 +60,10 @@ pub(crate) fn find_entry_idx(ch: &MfChange, part_id: u64, key_lo: &[u8; 40]) -> 
     if i < ch.ents.len() && ch.ents[i].part_id == part_id && ch.ents[i].key_lo == *key_lo {
         return Ok(i);
     }
-    Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate: make_sqlstate(b'P', b'0', b'0', b'0', b'2') as u32,
-        msg: format!("sift: partition {part_id} with that lower bound is not in the manifest"),
-        detail: String::new(),
-        hint: String::new(),
-    }))
+    Err(SiftError::host_sqlstate(
+        make_sqlstate(b'P', b'0', b'0', b'0', b'2') as u32,
+        format!("sift: partition {part_id} with that lower bound is not in the manifest"),
+    ))
 }
 /* ---- Retirement & release batch staging ---- */
 fn retire_init(ch: &mut MfChange) {

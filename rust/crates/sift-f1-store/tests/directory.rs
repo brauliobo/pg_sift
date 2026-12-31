@@ -30,15 +30,14 @@ impl ChainPages for MemPages {
         Ok(payload.len())
     }
     fn corrupt(&self, detail: String) -> SiftError {
-        SiftError::new(SiftErrorKind::CorruptIndex { msg: String::new(), detail })
+        SiftError::corrupt_index("").with_detail(detail)
     }
 }
 
 fn detail<T>(res: Result<T, SiftError>) -> String {
-    match res.err().expect("an error").into_kind() {
-        SiftErrorKind::CorruptIndex { detail, .. } => detail,
-        other => panic!("{other:?}"),
-    }
+    let error = res.err().expect("an error");
+    assert!(matches!(error.kind(), SiftErrorKind::CorruptIndex { .. }), "{error:?}");
+    error.detail().to_owned()
 }
 
 fn entry(generation: u64) -> Vec<u8> {

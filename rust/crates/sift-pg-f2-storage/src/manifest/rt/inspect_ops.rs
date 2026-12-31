@@ -259,12 +259,10 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             let out = &mut *res;
             let col = rel_info.am == SIFT_API_COL;
             if !col && rel_info.am != SIFT_API_TABLE {
-                return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                    sqlstate: make_sqlstate(b'4', b'2', b'8', b'0', b'9') as u32,
-                    msg: format!("\"{}\" is not a sift_col index or a sift_table", rel_name_str(rel)),
-                    detail: String::new(),
-                    hint: String::new(),
-                }));
+                return Err(SiftError::host_sqlstate(
+                    make_sqlstate(b'4', b'2', b'8', b'0', b'9') as u32,
+                    format!("\"{}\" is not a sift_col index or a sift_table", rel_name_str(rel)),
+                ));
             }
             if !sift_f2i_pg_maintain_acl_and_lock_try(rel, col)? {
                 let blks = i64::from(rel_nblocks(rel)?);

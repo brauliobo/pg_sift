@@ -362,6 +362,7 @@
 6	fn	pg_list_nth
 6	fn	pg_list_nth_int
 9	fn	pg_rs_call_result
+5	fn	pg_sqlstate_err
 10	fn	pin_exc
 4	fn	plan_manifest_matches_shm
 3	fn	plannable

@@ -59,12 +59,11 @@ pub(crate) unsafe fn trk_install(heap: *mut HostRel, index: *mut HostRel, concur
         let locked_out = host_out(false, |out, err| leaf::f2r_install_hear(heap, index.cast(), concurrent, out, err))?;
         if locked_out {
             let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
-            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3') as u32,
-                msg: format!("could not lock a table to make the track_changes triggers of index \"{name}\""),
-                detail: String::new(),
-                hint: "Run the statement again.".to_owned(),
-            }));
+            return Err(SiftError::host_sqlstate(
+                sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3') as u32,
+                format!("could not lock a table to make the track_changes triggers of index \"{name}\""),
+            )
+            .with_hint("Run the statement again."));
         }
         Ok(())
     }

@@ -40,30 +40,29 @@ pub use shadow::{BlockOwnerKind, BlockState, ShadowDisk};
 
 /// Typed Rust error variant payload matching `SiftStatus` and `scripts/check/errors.sh` policy.
 ///
-/// `Limit`, `Unsupported`, and `Prereq` carry an explicit `hint` (or `detail`)
-/// matching PostgreSQL SQLSTATE 54000 / 0A000 / 55000 requirements.
+/// The detail and the hint belong to the [`SiftError`], whatever its kind.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SiftErrorKind {
-    CorruptIndex { msg: String, detail: String },
-    CorruptData { msg: String, detail: String },
-    CorruptOtherData { msg: String, detail: String },
-    CorruptOtherIndex { msg: String, detail: String },
-    Limit { msg: String, detail: String, hint: String },
-    Unsupported { msg: String, detail: String, hint: String },
-    Prereq { msg: String, detail: String, hint: String },
+    CorruptIndex { msg: String },
+    CorruptData { msg: String },
+    CorruptOtherData { msg: String },
+    CorruptOtherIndex { msg: String },
+    Limit { msg: String },
+    Unsupported { msg: String },
+    Prereq { msg: String },
     InvalidParam { msg: String },
     Range { msg: String },
     Syntax { msg: String },
     Regex { msg: String },
     Encoding { msg: String },
     Serialization { msg: String },
-    Oom { msg: String, hint: String },
+    Oom { msg: String },
     Canceled,
     ArenaFull { requested: u32, remaining: u32 },
     SerialFallback,
     WorkMem { msg: String },
-    HostPropagate { msg: String, detail: String, hint: String },
-    HostSqlState { sqlstate: u32, msg: String, detail: String, hint: String },
+    HostPropagate { msg: String },
+    HostSqlState { sqlstate: u32, msg: String },
     Invariant { msg: String },
     Panic { msg: String },
 }
@@ -71,6 +70,8 @@ pub enum SiftErrorKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Inner {
     kind: SiftErrorKind,
+    detail: String,
+    hint: String,
     report: Option<Box<HostReport>>,
 }
 
@@ -103,6 +104,11 @@ impl fmt::Debug for SiftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut fields = f.debug_tuple("SiftError");
         fields.field(self.kind());
+        for text in [self.detail(), self.hint()] {
+            if !text.is_empty() {
+                fields.field(&text);
+            }
+        }
         if let Some(report) = self.report() {
             fields.field(report);
         }
@@ -122,12 +128,22 @@ impl SiftError {
     #[cold]
     #[inline(never)]
     pub fn new(kind: SiftErrorKind) -> Self {
-        Self(Box::new(Inner { kind, report: None }))
+        Self(Box::new(Inner { kind, detail: String::new(), hint: String::new(), report: None }))
     }
 
     #[inline]
     pub fn kind(&self) -> &SiftErrorKind {
         &self.0.kind
+    }
+
+    #[inline]
+    pub fn detail(&self) -> &str {
+        &self.0.detail
+    }
+
+    #[inline]
+    pub fn hint(&self) -> &str {
+        &self.0.hint
     }
 
     #[inline]
@@ -138,19 +154,19 @@ impl SiftError {
     #[cold]
     #[inline(never)]
     pub fn corrupt_index(msg: impl Into<String>) -> Self {
-        Self::new(SiftErrorKind::CorruptIndex { msg: msg.into(), detail: String::new() })
+        Self::new(SiftErrorKind::CorruptIndex { msg: msg.into() })
     }
 
     #[cold]
     #[inline(never)]
     pub fn corrupt_data(msg: impl Into<String>) -> Self {
-        Self::new(SiftErrorKind::CorruptData { msg: msg.into(), detail: String::new() })
+        Self::new(SiftErrorKind::CorruptData { msg: msg.into() })
     }
 
     #[cold]
     #[inline(never)]
     pub fn corrupt_other_data(msg: impl Into<String>) -> Self {
-        Self::new(SiftErrorKind::CorruptOtherData { msg: msg.into(), detail: String::new() })
+        Self::new(SiftErrorKind::CorruptOtherData { msg: msg.into() })
     }
 
     #[cold]
@@ -174,7 +190,7 @@ impl SiftError {
     #[cold]
     #[inline(never)]
     pub fn oom(msg: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self::new(SiftErrorKind::Oom { msg: msg.into(), hint: hint.into() })
+        Self::new(SiftErrorKind::Oom { msg: msg.into() }).with_hint(hint)
     }
 
     #[cold]
@@ -207,25 +223,36 @@ impl SiftError {
         Self::new(SiftErrorKind::Invariant { msg: msg.into() })
     }
 
-    /// Attaches a PostgreSQL `errdetail` string to error variants that carry one.
     #[cold]
     #[inline(never)]
-    pub fn with_detail(mut self, new_detail: impl Into<String>) -> Self {
-        let d = new_detail.into();
+    pub fn host_propagate(msg: impl Into<String>) -> Self {
+        Self::new(SiftErrorKind::HostPropagate { msg: msg.into() })
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub fn host_sqlstate(sqlstate: u32, msg: impl Into<String>) -> Self {
+        Self::new(SiftErrorKind::HostSqlState { sqlstate, msg: msg.into() })
+    }
+
+    /// Sets the PostgreSQL `errdetail` text.
+    #[cold]
+    #[inline(never)]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.0.detail = detail.into();
         if let Some(report) = &mut self.0.report {
-            report.set_detail(&d);
+            report.set_detail(&self.0.detail);
         }
-        match &mut self.0.kind {
-            SiftErrorKind::CorruptIndex { detail, .. }
-            | SiftErrorKind::CorruptData { detail, .. }
-            | SiftErrorKind::CorruptOtherData { detail, .. }
-            | SiftErrorKind::CorruptOtherIndex { detail, .. }
-            | SiftErrorKind::Limit { detail, .. }
-            | SiftErrorKind::Unsupported { detail, .. }
-            | SiftErrorKind::Prereq { detail, .. }
-            | SiftErrorKind::HostPropagate { detail, .. }
-            | SiftErrorKind::HostSqlState { detail, .. } => *detail = d,
-            _ => {}
+        self
+    }
+
+    /// Sets the PostgreSQL `errhint` text.
+    #[cold]
+    #[inline(never)]
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.0.hint = hint.into();
+        if let Some(report) = &mut self.0.report {
+            report.set_hint(&self.0.hint);
         }
         self
     }
@@ -235,7 +262,7 @@ impl SiftError {
     pub fn limit(msg: impl Into<String>, hint: impl Into<String>) -> Self {
         let hint = hint.into();
         debug_assert!(!hint.is_empty(), "54000 limit errors require a hint");
-        Self::new(SiftErrorKind::Limit { msg: msg.into(), detail: String::new(), hint })
+        Self::new(SiftErrorKind::Limit { msg: msg.into() }).with_hint(hint)
     }
 
     #[cold]
@@ -243,7 +270,7 @@ impl SiftError {
     pub fn limit_with_detail(msg: impl Into<String>, detail: impl Into<String>) -> Self {
         let detail = detail.into();
         debug_assert!(!detail.is_empty(), "54000 limit errors require a detail");
-        Self::new(SiftErrorKind::Limit { msg: msg.into(), detail, hint: String::new() })
+        Self::new(SiftErrorKind::Limit { msg: msg.into() }).with_detail(detail)
     }
 
     #[cold]
@@ -251,7 +278,7 @@ impl SiftError {
     pub fn unsupported(msg: impl Into<String>, hint: impl Into<String>) -> Self {
         let hint = hint.into();
         debug_assert!(!hint.is_empty(), "0A000 unsupported errors require a hint");
-        Self::new(SiftErrorKind::Unsupported { msg: msg.into(), detail: String::new(), hint })
+        Self::new(SiftErrorKind::Unsupported { msg: msg.into() }).with_hint(hint)
     }
 
     #[cold]
@@ -259,7 +286,7 @@ impl SiftError {
     pub fn prereq(msg: impl Into<String>, hint: impl Into<String>) -> Self {
         let hint = hint.into();
         debug_assert!(!hint.is_empty(), "55000 prereq errors require a hint");
-        Self::new(SiftErrorKind::Prereq { msg: msg.into(), detail: String::new(), hint })
+        Self::new(SiftErrorKind::Prereq { msg: msg.into() }).with_hint(hint)
     }
 }
 
@@ -315,38 +342,40 @@ impl SiftError {
         }
     }
 
-    /// Writes what fits in the text fields. `sift_pg_base::guard::write_error` also hands the report over.
-    pub fn write_text_to_buf(&self, eb: &mut SiftErrBuf) {
-        let st = self.status();
+    fn message(&self) -> &str {
         match self.kind() {
-            SiftErrorKind::CorruptIndex { msg, detail }
-            | SiftErrorKind::CorruptData { msg, detail }
-            | SiftErrorKind::CorruptOtherData { msg, detail }
-            | SiftErrorKind::CorruptOtherIndex { msg, detail } => eb.set(st, msg, detail, ""),
-            SiftErrorKind::Limit { msg, detail, hint }
-            | SiftErrorKind::Unsupported { msg, detail, hint }
-            | SiftErrorKind::Prereq { msg, detail, hint }
-            | SiftErrorKind::HostPropagate { msg, detail, hint } => eb.set(st, msg, detail, hint),
-            SiftErrorKind::HostSqlState { sqlstate, msg, detail, hint } => {
-                eb.set(st, msg, detail, hint);
-                eb.set_args(*sqlstate, 0);
-            }
-            SiftErrorKind::InvalidParam { msg }
+            SiftErrorKind::CorruptIndex { msg }
+            | SiftErrorKind::CorruptData { msg }
+            | SiftErrorKind::CorruptOtherData { msg }
+            | SiftErrorKind::CorruptOtherIndex { msg }
+            | SiftErrorKind::Limit { msg }
+            | SiftErrorKind::Unsupported { msg }
+            | SiftErrorKind::Prereq { msg }
+            | SiftErrorKind::InvalidParam { msg }
             | SiftErrorKind::Range { msg }
             | SiftErrorKind::Syntax { msg }
             | SiftErrorKind::Regex { msg }
             | SiftErrorKind::Encoding { msg }
             | SiftErrorKind::Serialization { msg }
+            | SiftErrorKind::Oom { msg }
             | SiftErrorKind::WorkMem { msg }
+            | SiftErrorKind::HostPropagate { msg }
+            | SiftErrorKind::HostSqlState { msg, .. }
             | SiftErrorKind::Invariant { msg }
-            | SiftErrorKind::Panic { msg } => eb.set(st, msg, "", ""),
-            SiftErrorKind::Oom { msg, hint } => eb.set(st, msg, "", hint),
-            SiftErrorKind::Canceled => eb.set(st, "canceling statement due to user request", "", ""),
-            SiftErrorKind::ArenaFull { requested, remaining } => {
-                eb.set(st, "scratch arena exhausted", "", "");
-                eb.set_args(*requested, *remaining);
-            }
-            SiftErrorKind::SerialFallback => eb.set(st, "parallel worker serial fallback", "", ""),
+            | SiftErrorKind::Panic { msg } => msg,
+            SiftErrorKind::Canceled => "canceling statement due to user request",
+            SiftErrorKind::ArenaFull { .. } => "scratch arena exhausted",
+            SiftErrorKind::SerialFallback => "parallel worker serial fallback",
+        }
+    }
+
+    /// Writes what fits in the text fields. `sift_pg_base::guard::write_error` also hands the report over.
+    pub fn write_text_to_buf(&self, eb: &mut SiftErrBuf) {
+        eb.set(self.status(), self.message(), self.detail(), self.hint());
+        match self.kind() {
+            SiftErrorKind::HostSqlState { sqlstate, .. } => eb.set_args(*sqlstate, 0),
+            SiftErrorKind::ArenaFull { requested, remaining } => eb.set_args(*requested, *remaining),
+            _ => {}
         }
     }
 
@@ -354,38 +383,38 @@ impl SiftError {
     #[cold]
     pub fn from_buf_text(status: SiftStatus, eb: &SiftErrBuf) -> Self {
         let msg = eb.msg_str().to_owned();
-        let detail = eb.detail_str().to_owned();
-        let hint = eb.hint_str().to_owned();
         Self::new(match status {
             SiftStatus::Ok => SiftErrorKind::Invariant { msg: "converted SiftStatus::Ok into SiftError".to_owned() },
-            SiftStatus::ErrCorruptIndex => SiftErrorKind::CorruptIndex { msg, detail },
-            SiftStatus::ErrCorruptData => SiftErrorKind::CorruptData { msg, detail },
-            SiftStatus::ErrCorruptOtherData => SiftErrorKind::CorruptOtherData { msg, detail },
-            SiftStatus::ErrCorruptOtherIndex => SiftErrorKind::CorruptOtherIndex { msg, detail },
-            SiftStatus::ErrLimit => SiftErrorKind::Limit { msg, detail, hint },
-            SiftStatus::ErrUnsupported => SiftErrorKind::Unsupported { msg, detail, hint },
-            SiftStatus::ErrPrereq => SiftErrorKind::Prereq { msg, detail, hint },
+            SiftStatus::ErrCorruptIndex => SiftErrorKind::CorruptIndex { msg },
+            SiftStatus::ErrCorruptData => SiftErrorKind::CorruptData { msg },
+            SiftStatus::ErrCorruptOtherData => SiftErrorKind::CorruptOtherData { msg },
+            SiftStatus::ErrCorruptOtherIndex => SiftErrorKind::CorruptOtherIndex { msg },
+            SiftStatus::ErrLimit => SiftErrorKind::Limit { msg },
+            SiftStatus::ErrUnsupported => SiftErrorKind::Unsupported { msg },
+            SiftStatus::ErrPrereq => SiftErrorKind::Prereq { msg },
             SiftStatus::ErrInvalidParam => SiftErrorKind::InvalidParam { msg },
             SiftStatus::ErrRange => SiftErrorKind::Range { msg },
             SiftStatus::ErrSyntax => SiftErrorKind::Syntax { msg },
             SiftStatus::ErrRegex => SiftErrorKind::Regex { msg },
             SiftStatus::ErrEncoding => SiftErrorKind::Encoding { msg },
             SiftStatus::ErrSerialization => SiftErrorKind::Serialization { msg },
-            SiftStatus::ErrOom => SiftErrorKind::Oom { msg, hint },
+            SiftStatus::ErrOom => SiftErrorKind::Oom { msg },
             SiftStatus::ErrCanceled => SiftErrorKind::Canceled,
             SiftStatus::ErrArenaFull => SiftErrorKind::ArenaFull { requested: eb.arg0, remaining: eb.arg1 },
             SiftStatus::ErrSerialFallback => SiftErrorKind::SerialFallback,
             SiftStatus::ErrWorkMem => SiftErrorKind::WorkMem { msg },
             SiftStatus::ErrHostPropagate => {
                 if eb.arg0 != 0 {
-                    SiftErrorKind::HostSqlState { sqlstate: eb.arg0, msg, detail, hint }
+                    SiftErrorKind::HostSqlState { sqlstate: eb.arg0, msg }
                 } else {
-                    SiftErrorKind::HostPropagate { msg, detail, hint }
+                    SiftErrorKind::HostPropagate { msg }
                 }
             }
             SiftStatus::ErrInvariant => SiftErrorKind::Invariant { msg },
             SiftStatus::ErrPanic => SiftErrorKind::Panic { msg },
         })
+        .with_detail(eb.detail_str())
+        .with_hint(eb.hint_str())
     }
 }
 
@@ -400,30 +429,10 @@ impl From<ArenaFull> for SiftError {
 impl fmt::Display for SiftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind() {
-            SiftErrorKind::CorruptIndex { msg, .. }
-            | SiftErrorKind::CorruptData { msg, .. }
-            | SiftErrorKind::CorruptOtherData { msg, .. }
-            | SiftErrorKind::CorruptOtherIndex { msg, .. }
-            | SiftErrorKind::Limit { msg, .. }
-            | SiftErrorKind::Unsupported { msg, .. }
-            | SiftErrorKind::Prereq { msg, .. }
-            | SiftErrorKind::InvalidParam { msg }
-            | SiftErrorKind::Range { msg }
-            | SiftErrorKind::Syntax { msg }
-            | SiftErrorKind::Regex { msg }
-            | SiftErrorKind::Encoding { msg }
-            | SiftErrorKind::Serialization { msg }
-            | SiftErrorKind::Oom { msg, .. }
-            | SiftErrorKind::WorkMem { msg }
-            | SiftErrorKind::HostPropagate { msg, .. }
-            | SiftErrorKind::HostSqlState { msg, .. }
-            | SiftErrorKind::Invariant { msg }
-            | SiftErrorKind::Panic { msg } => f.write_str(msg),
-            SiftErrorKind::Canceled => f.write_str("canceling statement due to user request"),
             SiftErrorKind::ArenaFull { requested, remaining } => {
                 write!(f, "scratch arena full (requested {requested} bytes, {remaining} remaining)")
             }
-            SiftErrorKind::SerialFallback => f.write_str("parallel worker serial fallback"),
+            _ => f.write_str(self.message()),
         }
     }
 }
@@ -628,11 +637,7 @@ impl Host for MemHost {
 
     fn read_page(&self, _rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
         if blkno == self.fail_blkno.load(Ordering::Acquire) {
-            return Err(SiftError::new(SiftErrorKind::HostPropagate {
-                msg: format!("injected read failure at block {blkno}"),
-                detail: String::new(),
-                hint: String::new(),
-            }));
+            return Err(SiftError::host_propagate(format!("injected read failure at block {blkno}")));
         }
         let guard = self.pages.lock().map_err(|_| SiftError::invariant("MemHost pages lock poisoned"))?;
         match guard.get(&blkno) {

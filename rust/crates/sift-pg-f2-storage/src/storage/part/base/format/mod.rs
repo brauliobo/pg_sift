@@ -342,9 +342,9 @@ pub(crate) fn part_admit_impl(
 }
 /// Names the index in an error about a newer format.
 fn name_index(rel: *mut HostRel, found: SiftError) -> SiftError {
-    let SiftErrorKind::Unsupported { msg, detail, hint } = found.kind() else { return found };
+    let SiftErrorKind::Unsupported { msg } = found.kind() else { return found };
     let msg = format!("sift index \"{}\": {msg}", relname_str(rel));
-    SiftErrorKind::Unsupported { msg, detail: detail.clone(), hint: hint.clone() }.into()
+    SiftError::new(SiftErrorKind::Unsupported { msg }).with_detail(found.detail()).with_hint(found.hint())
 }
 
 /// Keeps an open part in the current memory context, in the form the C code reads.

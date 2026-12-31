@@ -282,12 +282,7 @@ pub fn err_internal(msg: &str) -> SiftError {
     SiftError::invariant(msg.to_owned())
 }
 pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
-    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate: pg_sqlstate(code),
-        msg,
-        detail: detail.to_owned(),
-        hint: hint.to_owned(),
-    })
+    SiftError::host_sqlstate(pg_sqlstate(code), msg).with_detail(detail).with_hint(hint)
 }
 pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
     unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()

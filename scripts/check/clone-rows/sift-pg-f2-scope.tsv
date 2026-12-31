@@ -51,10 +51,10 @@
 2	fn	nkeys
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
-9	fn	pg_lookup_group_eq
+4	fn	pg_lookup_group_eq
 4	fn	pg_lookup_group_hash
 7	fn	pg_mcxt_create
-7	fn	pg_scope_ext_group_hash
+21	fn	pg_scope_emit_map_dim_bucket
 4	fn	plan_keymap
 36	fn	probe_1key_todo
 19	fn	probe_lookup_table

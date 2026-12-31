@@ -124,6 +124,7 @@
 8	fn	root_chunk_set
 5	fn	row_at
 2	fn	seek_upgrade
+4	fn	si_append
 14	fn	sift_cddir_chain_entries
 9	fn	sift_cddir_cov_page_items
 9	fn	sift_cddir_read_entries
@@ -133,7 +134,7 @@
 7	fn	sift_cgord_pos_decode
 8	fn	sift_col_delta_load_chain
 10	fn	sift_col_delta_scan_begin
-14	fn	sift_cpoint_build_tids
+15	fn	sift_cpoint_build_tids
 5	fn	sift_cset_pres_leaf_ok
 11	fn	sift_epq_ack_matches
 2	fn	sift_esc_drop_db

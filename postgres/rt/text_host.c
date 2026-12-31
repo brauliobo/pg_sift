@@ -140,7 +140,7 @@ SiftStatus r3_capture_err(SiftErrBuf *err) { return sift_pg_capture_error(err); 
 void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) {
 	if (err != NULL && err->report != NULL)
 		sift_pg_raise_status(NULL, st, err);
-	if (st == SIFT_STATUS_ERR_CORRUPT_INDEX || st == SIFT_STATUS_ERR_LIMIT || (st == SIFT_STATUS_ERR_INVALID_PARAM && err != NULL && err->hint[0] != '\0'))
+	if (st == SIFT_STATUS_ERR_CORRUPT_INDEX || st == SIFT_STATUS_ERR_LIMIT)
 		bm25_raise(st, err);
 	sift_pg_raise_status(NULL, st, err);
 }

@@ -39,12 +39,8 @@ fn serialization_err(msg: String, hint: &str) -> SiftError {
     if hint.is_empty() {
         SiftError::new(sift_host::SiftErrorKind::Serialization { msg })
     } else {
-        SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-            sqlstate: sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-            msg,
-            detail: String::new(),
-            hint: hint.to_owned(),
-        })
+        SiftError::host_sqlstate(sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32, msg)
+            .with_hint(hint)
     }
 }
 pub fn part_tail_page_check_inner(

@@ -15,12 +15,7 @@ pub fn err_param(msg: impl Into<String>) -> SiftError {
     SiftError::invalid(msg)
 }
 pub fn err_null(msg: impl Into<String>) -> SiftError {
-    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate: 2 | (2 << 6) | (4 << 24),
-        msg: msg.into(),
-        detail: String::new(),
-        hint: String::new(),
-    })
+    SiftError::host_sqlstate(2 | (2 << 6) | (4 << 24), msg)
 }
 pub fn err_unsupported(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
     SiftError::unsupported(msg, hint)

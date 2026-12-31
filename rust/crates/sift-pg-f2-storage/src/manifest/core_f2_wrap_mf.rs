@@ -178,12 +178,10 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
                     if rc == 0 {
                         Ok(())
                     } else {
-                        Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                            sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'8', b'0', b'3', b'0') as u32,
-                            msg: "could not rewind packed ownership run".to_owned(),
-                            detail: String::new(),
-                            hint: String::new(),
-                        }))
+                        Err(SiftError::host_sqlstate(
+                            sift_col_am::am_orch::make_sqlstate(b'5', b'8', b'0', b'3', b'0') as u32,
+                            "could not rewind packed ownership run",
+                        ))
                     }
                 } else {
                     sift_pg_base::pg::pg_try_call(|| match n0 {

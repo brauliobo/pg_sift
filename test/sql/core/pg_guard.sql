@@ -28,6 +28,13 @@ SELECT * FROM fields(11) WHERE value <> '';
 SELECT * FROM fields(13) WHERE value <> '';
 SELECT * FROM fields(20) WHERE value <> '';
 SELECT sift._test_guard(21);
+-- Every kind of error keeps its detail and its hint.
+SELECT status, max(value) FILTER (WHERE field = 'sqlstate') AS sqlstate, max(value) FILTER (WHERE field = 'detail') AS detail,
+       max(value) FILTER (WHERE field = 'hint') AS hint
+FROM unnest(ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 21]) status,
+     fields_of(format('SELECT sift._test_guard(38, arg => %s)', status))
+GROUP BY status ORDER BY status;
+SELECT sift._test_guard(38, arg => 15);
 -- A detail and a line of context added to a caught error, which keeps its other fields: directly, and through SiftError.
 SELECT * FROM fields(18) WHERE field IN ('detail', 'hint', 'context', 'table');
 SELECT sift._test_guard(18);

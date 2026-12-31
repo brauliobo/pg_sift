@@ -118,12 +118,11 @@ pub(super) unsafe fn slab_read_rs(
         let nr = (*rb).n;
         if limit >= 0 && nr != limit {
             sift_rowbuf_free(rb);
-            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                sqlstate: sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-                msg: format!("the micro-slab of partition {part_id} changed while the statement read it"),
-                detail: String::new(),
-                hint: "Run the statement again.".to_owned(),
-            }));
+            return Err(SiftError::host_sqlstate(
+                sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
+                format!("the micro-slab of partition {part_id} changed while the statement read it"),
+            )
+            .with_hint("Run the statement again."));
         }
         *rb_out = rb.cast();
         *nrows_out = nr;
@@ -173,12 +172,11 @@ pub(super) unsafe fn slab_build_part_rs(
         }
         if !part_out.is_null() {
             if part.is_null() {
-                return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                    sqlstate: sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-                    msg: format!("the micro-slab of partition {} is gone", part_id as u32),
-                    detail: String::new(),
-                    hint: "Run the statement again.".to_owned(),
-                }));
+                return Err(SiftError::host_sqlstate(
+                    sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
+                    format!("the micro-slab of partition {} is gone", part_id as u32),
+                )
+                .with_hint("Run the statement again."));
             }
             *part_out = part;
         }

@@ -212,6 +212,13 @@ fn raise_from_a_buffer(calls: Calls) -> Result<i64, SiftError> {
     fails_after_a_handled_error(|| Err(crate::guard::err_from_buf(status, &buf)))
 }
 
+/// The error of a status, read back from a buffer that has no report.
+fn from_text_fields(status: u32) -> SiftError {
+    let mut buf = sift_abi::SiftErrBuf::default();
+    buf.set(sift_abi::SiftStatus::from_u32(status), "a message", "a detail", "a hint");
+    crate::guard::err_from_buf(sift_abi::SiftStatus::from_u32(status), &buf)
+}
+
 /// The error of an entry that refuses its arguments, through a status.
 fn refused_entry() -> Result<i64, SiftError> {
     // SAFETY: the entry refuses the count, and the closure holds only plain values.
@@ -399,6 +406,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         31 => fails_after_a_handled_error(refused_entry)?,
         32 => raise_from_a_buffer(calls)?,
         33..=37 => damaged(case, calls)?,
+        38 => return Err(from_text_fields(calls.arg as u32).into()),
         29 => i64::from(guard_fails_after_a_raising_destructor()?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,

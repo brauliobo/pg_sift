@@ -215,8 +215,6 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 	const char *msg;
 	const char *detail;
 	const char *hint;
-	const char *eff_detail = NULL;
-	const char *eff_hint = NULL;
 	int			sqlstate;
 	Relation	rel = frame != NULL ? frame->rel : NULL;
 
@@ -232,8 +230,6 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 		case SIFT_STATUS_ERR_CORRUPT_INDEX:
 		case SIFT_STATUS_ERR_CORRUPT_OTHER_INDEX:
 			sqlstate = ERRCODE_INDEX_CORRUPTED;
-			eff_detail = detail;
-			eff_hint = hint;
 			if (st == SIFT_STATUS_ERR_CORRUPT_INDEX && rel != NULL && strncmp(msg, "sift index \"", 12) != 0)
 			{
 				const char *rname = rel->rd_rel != NULL ? NameStr(rel->rd_rel->relname) : "";
@@ -241,41 +237,32 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 				ereport(ERROR,
 						(errcode(sqlstate),
 						 errmsg("sift index \"%s\" is corrupted: %s", rname, msg),
-						 eff_detail ? errdetail("%s", eff_detail) : 0,
-						 eff_hint ? errhint("%s", eff_hint) : 0));
+						 detail ? errdetail("%s", detail) : 0,
+						 hint ? errhint("%s", hint) : 0));
 				pg_unreachable();
 			}
 			break;
 		case SIFT_STATUS_ERR_CORRUPT_DATA:
 		case SIFT_STATUS_ERR_CORRUPT_OTHER_DATA:
 			sqlstate = ERRCODE_DATA_CORRUPTED;
-			eff_detail = detail;
-			eff_hint = hint;
 			break;
 		case SIFT_STATUS_ERR_LIMIT:
 			sqlstate = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-			eff_detail = detail;
-			eff_hint = hint ? hint : "Raise work_mem or reduce request size.";
+			hint = hint ? hint : "Raise work_mem or reduce request size.";
 			break;
 		case SIFT_STATUS_ERR_UNSUPPORTED:
 			sqlstate = ERRCODE_FEATURE_NOT_SUPPORTED;
-			eff_detail = detail;
-			eff_hint = hint ? hint : "Use a supported option or format version.";
+			hint = hint ? hint : "Use a supported option or format version.";
 			break;
 		case SIFT_STATUS_ERR_PREREQ:
 			sqlstate = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
-			eff_detail = detail;
-			eff_hint = hint ? hint : "Ensure the object is initialized before this operation.";
+			hint = hint ? hint : "Ensure the object is initialized before this operation.";
 			break;
 		case SIFT_STATUS_ERR_INVALID_PARAM:
 			sqlstate = ERRCODE_INVALID_PARAMETER_VALUE;
-			eff_detail = detail;
-			eff_hint = hint;
 			break;
 		case SIFT_STATUS_ERR_RANGE:
 			sqlstate = ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
-			eff_detail = detail;
-			eff_hint = hint;
 			break;
 		case SIFT_STATUS_ERR_SYNTAX:
 			sqlstate = ERRCODE_SYNTAX_ERROR;
@@ -291,7 +278,6 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 			break;
 		case SIFT_STATUS_ERR_OOM:
 			sqlstate = ERRCODE_OUT_OF_MEMORY;
-			eff_hint = hint;
 			break;
 		case SIFT_STATUS_ERR_CANCELED:
 			sqlstate = ERRCODE_QUERY_CANCELED;
@@ -299,25 +285,21 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 		case SIFT_STATUS_ERR_ARENA_FULL:
 		case SIFT_STATUS_ERR_WORK_MEM:
 			sqlstate = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-			eff_hint = hint ? hint : "Raise work_mem.";
+			hint = hint ? hint : "Raise work_mem.";
 			break;
 		case SIFT_STATUS_ERR_HOST_PROPAGATE:
 			sqlstate = (err != NULL && err->arg0 != 0) ? (int) err->arg0 : ERRCODE_INTERNAL_ERROR;
-			eff_detail = detail;
-			eff_hint = hint;
 			break;
 		default:
 			sqlstate = ERRCODE_INTERNAL_ERROR;
-			eff_detail = detail;
-			eff_hint = hint;
 			break;
 	}
 
 	ereport(ERROR,
 			(errcode(sqlstate),
 			 errmsg("%s", msg),
-			 eff_detail ? errdetail("%s", eff_detail) : 0,
-			 eff_hint ? errhint("%s", eff_hint) : 0));
+			 detail ? errdetail("%s", detail) : 0,
+			 hint ? errhint("%s", hint) : 0));
 	pg_unreachable();
 }
 

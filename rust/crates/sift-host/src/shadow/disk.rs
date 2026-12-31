@@ -213,11 +213,7 @@ impl Host for ShadowDisk {
         // Always enforce on-disk UAF first so reads of Free/Unallocated blocks panic immediately.
         inner.check_readable(BlockNo::new(blkno));
         if blkno == self.fail_blkno.load(Ordering::Acquire) {
-            return Err(SiftError::new(crate::SiftErrorKind::HostPropagate {
-                msg: format!("injected read failure at block {blkno}"),
-                detail: String::new(),
-                hint: String::new(),
-            }));
+            return Err(SiftError::host_propagate(format!("injected read failure at block {blkno}")));
         }
         dst.copy_from_slice(&inner.pages[blkno as usize]);
         Ok(())

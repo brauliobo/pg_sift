@@ -71,7 +71,7 @@ pub(super) fn maint_seg_corrupt(part_gen: u64, bad_g: u32, outside_sec: bool) ->
     } else {
         format!("segment {part_gen}: Granule {bad_g} of the part does not start with its header.")
     };
-    SiftError::new(sift_host::SiftErrorKind::CorruptIndex { msg, detail: String::new() })
+    SiftError::corrupt_index(msg)
 }
 pub(super) unsafe fn maint_check_open(indexoid: u32, errctx_buf: *mut c_void) -> Result<*mut HostRel, SiftError> {
     host_out(core::ptr::null_mut(), |index_out, err| unsafe {

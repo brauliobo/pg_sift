@@ -135,13 +135,13 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
         return err;
     }
     let name = unsafe { CStr::from_ptr(rel_name) }.to_string_lossy();
-    match err.kind() {
-        sift_host::SiftErrorKind::InvalidParam { msg } => SiftError::invalid(format!("sift index \"{name}\": {msg}")),
-        sift_host::SiftErrorKind::Prereq { msg, detail, hint } => {
-            SiftError::prereq(format!("sift index \"{name}\": {msg}"), hint.as_str()).with_detail(detail.as_str())
-        }
-        _ => err,
-    }
+    let msg = format!("sift index \"{name}\": {err}");
+    let kind = match err.kind() {
+        sift_host::SiftErrorKind::InvalidParam { .. } => sift_host::SiftErrorKind::InvalidParam { msg },
+        sift_host::SiftErrorKind::Prereq { .. } => sift_host::SiftErrorKind::Prereq { msg },
+        _ => return err,
+    };
+    SiftError::new(kind).with_detail(err.detail()).with_hint(err.hint())
 }
 
 pub unsafe fn sift_rs_mf_split_entry(

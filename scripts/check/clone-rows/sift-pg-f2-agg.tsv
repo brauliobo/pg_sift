@@ -107,7 +107,6 @@
 13	fn	lookup_head
 10	fn	map_physical_cost
 22	fn	map_read_soa_gran_rs
-13	fn	map_set_corrupt
 22	fn	mark_vec_non_filter
 12	fn	match_range_span
 11	fn	mem_jb_payload_member

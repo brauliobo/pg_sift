@@ -18,7 +18,6 @@
 9	block	sift_rs_cseg_point_stream_open
 14	block	sift_rs_test_unit_cube_damage
 10	block	sift_rs_test_unit_run_damage
-9	block	sift_rs_test_unit_set_damage
 10	block	slot_own_rs
 9	block	vals_put_inner
 1	const	ACCESS_SHARE_I
@@ -253,7 +252,7 @@
 14	fn	sift_conn_probe_begin_on
 13	fn	sift_conn_take
 8	fn	sift_conn_vouches
-8	fn	sift_cpagg_check
+9	fn	sift_cpagg_check
 5	fn	sift_cpagg_rollup_syntax
 5	fn	sift_cpg_ch_leaf_name
 9	fn	sift_cpg_f1_agg_merge_cells

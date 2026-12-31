@@ -89,6 +89,37 @@ SELECT sift._test_guard(21);
 ERROR:  too many
 HINT:  Use fewer.
 CONTEXT:  while counting
+-- Every kind of error keeps its detail and its hint.
+SELECT status, max(value) FILTER (WHERE field = 'sqlstate') AS sqlstate, max(value) FILTER (WHERE field = 'detail') AS detail,
+       max(value) FILTER (WHERE field = 'hint') AS hint
+FROM unnest(ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 21]) status,
+     fields_of(format('SELECT sift._test_guard(38, arg => %s)', status))
+GROUP BY status ORDER BY status;
+ status | sqlstate |  detail  |  hint  
+--------+----------+----------+--------
+      1 | XX001    | a detail | a hint
+      2 | XX001    | a detail | a hint
+      3 | XX001    | a detail | a hint
+      4 | XX002    | a detail | a hint
+      5 | 54000    | a detail | a hint
+      6 | 0A000    | a detail | a hint
+      7 | 55000    | a detail | a hint
+      8 | 22023    | a detail | a hint
+      9 | 22003    | a detail | a hint
+     10 | 42601    | a detail | a hint
+     11 | 2201B    | a detail | a hint
+     12 | 22021    | a detail | a hint
+     13 | 40001    | a detail | a hint
+     14 | 53200    | a detail | a hint
+     16 | 54000    | a detail | a hint
+     18 | 54000    | a detail | a hint
+     21 | XX000    | a detail | a hint
+(17 rows)
+
+SELECT sift._test_guard(38, arg => 15);
+ERROR:  canceling statement due to user request
+DETAIL:  a detail
+HINT:  a hint
 -- A detail and a line of context added to a caught error, which keeps its other fields: directly, and through SiftError.
 SELECT * FROM fields(18) WHERE field IN ('detail', 'hint', 'context', 'table');
   field  |         value         

@@ -87,7 +87,7 @@
 6	fn	fmt
 20	fn	from_u32
 4	fn	has_tid
-5	fn	set
+6	fn	set
 6	fn	take
 6	fn	tid
 6	struct	Acc
@@ -104,8 +104,8 @@
 9	struct	CSiftTomb
 8	struct	HostBuf
 5	struct	SiftBound
-11	struct	SiftErrBuf
-11	struct	SiftErrBufUninit
+12	struct	SiftErrBuf
+12	struct	SiftErrBufUninit
 7	struct	SiftHostSliceCopy
 5	struct	SiftRsCpu
 7	struct	SiftTidBridgePage

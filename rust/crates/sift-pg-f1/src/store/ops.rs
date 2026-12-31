@@ -233,8 +233,8 @@ pub(crate) fn try_lock_dir_alone(index: *mut sift_abi::HostRel, mode: i32) -> Re
     }
 }
 fn promote_corrupt_index(index: *mut sift_abi::HostRel, err: SiftError) -> SiftError {
-    if let sift_host::SiftErrorKind::CorruptIndex { ref msg, ref detail } = *err {
-        let det = if detail.is_empty() { None } else { Some(detail.as_str()) };
+    if let sift_host::SiftErrorKind::CorruptIndex { msg } = err.kind() {
+        let det = Some(err.detail()).filter(|detail| !detail.is_empty());
         if let Err(e) = try_raise_damage_index(index, msg, det, None) {
             return e;
         }

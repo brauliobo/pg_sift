@@ -71,21 +71,16 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 let mut prep = SiftCoreBArgs { p0: fcinfo.cast(), b0: local, ..SiftCoreBArgs::default() };
                 stats_prepare(&mut prep)?;
                 if !local && !prep.b0 {
-                    return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                sqlstate: ERRCODE_INSUFFICIENT_PRIV,
-                msg: "permission denied to read the counters of the server".into(),
-                detail: "Only roles with the privileges of the \"pg_read_all_stats\" role may read what every session of the server did.".into(),
-                hint: "sift.stats(local => true) returns the counters of this session.".into(),
-            }));
+                    return Err(SiftError::host_sqlstate(ERRCODE_INSUFFICIENT_PRIV, "permission denied to read the counters of the server").with_detail("Only roles with the privileges of the \"pg_read_all_stats\" role may read what every session of the server did.").with_hint("sift.stats(local => true) returns the counters of this session."));
                 }
                 if !local && prep.p0.is_null() {
                     let why = sift_pg_base::guard::cstr_or_empty(prep.p1.cast::<c_char>());
-                    return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                        sqlstate: ERRCODE_INSUFFICIENT_RES,
-                        msg: "sift.stats: the counters of the server need shared memory".into(),
-                        detail: why.to_owned(),
-                        hint: "sift.stats(local => true) returns the counters of this session.".into(),
-                    }));
+                    return Err(SiftError::host_sqlstate(
+                        ERRCODE_INSUFFICIENT_RES,
+                        "sift.stats: the counters of the server need shared memory",
+                    )
+                    .with_detail(why)
+                    .with_hint("sift.stats(local => true) returns the counters of this session."));
                 }
                 let tbl = prep.p0;
                 let n_stats = prep.i0.max(0) as usize;
@@ -337,12 +332,11 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                         approx_transition_init(&mut finish)?;
                         if !finish.b0 {
                             let ty = sift_pg_base::guard::cstr_or_empty(finish.p2.cast::<c_char>());
-                            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                                sqlstate: ERRCODE_UNDEFINED_FUNC,
-                                msg: format!("could not identify an extended hash function for type {ty}"),
-                                detail: String::new(),
-                                hint: "sift.approx_count_distinct needs a type with a hash operator class.".into(),
-                            }));
+                            return Err(SiftError::host_sqlstate(
+                                ERRCODE_UNDEFINED_FUNC,
+                                format!("could not identify an extended hash function for type {ty}"),
+                            )
+                            .with_hint("sift.approx_count_distinct needs a type with a hash operator class."));
                         }
                         (k, finish.p1)
                     } else {

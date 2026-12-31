@@ -88,25 +88,19 @@ fn name_relation(error: SiftError, rel: &HostRel) -> SiftError {
 
 impl PgError {
     pub fn new(state: SqlState, message: impl Into<String>) -> Self {
-        SiftError::new(SiftErrorKind::HostSqlState {
-            sqlstate: state.0 as u32,
-            msg: message.into(),
-            detail: String::new(),
-            hint: String::new(),
-        })
-        .into()
+        SiftError::host_sqlstate(state.0 as u32, message).into()
     }
 
     /// Replaces the detail.
     #[cold]
     pub fn detail(self, detail: impl AsRef<str>) -> Self {
-        self.edit(|report| report.set_detail(detail.as_ref()))
+        Self(self.0.with_detail(detail.as_ref()))
     }
 
     /// Replaces the hint.
     #[cold]
     pub fn hint(self, hint: impl AsRef<str>) -> Self {
-        self.edit(|report| report.set_hint(hint.as_ref()))
+        Self(self.0.with_hint(hint.as_ref()))
     }
 
     /// Adds a line below the context that the error already has.

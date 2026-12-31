@@ -39,7 +39,7 @@ pub(crate) use crate::pg::externs::{
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::{SiftError, SiftErrorKind};
+use sift_host::SiftError;
 pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 macro_rules! host_fns {
     ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
@@ -52,12 +52,7 @@ macro_rules! host_fns {
 pub(super) use host_fns;
 #[inline]
 pub(crate) fn pg_err(sqlstate: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
-    SiftError::new(SiftErrorKind::HostSqlState {
-        sqlstate,
-        msg: msg.to_string(),
-        detail: detail.unwrap_or("").to_string(),
-        hint: hint.unwrap_or("").to_string(),
-    })
+    SiftError::host_sqlstate(sqlstate, msg).with_detail(detail.unwrap_or("")).with_hint(hint.unwrap_or(""))
 }
 #[inline]
 pub(crate) unsafe fn write_res(err: *mut SiftErrBuf, res: Result<(), SiftError>) -> SiftStatus {

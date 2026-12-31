@@ -17,12 +17,7 @@ fn error_roundtrips_through_err_buf() {
     assert_eq!(eb.arg1, 16);
     assert_eq!(SiftError::from_buf_text(SiftStatus::from_u32(eb.status), &eb), full);
 
-    let sql_err = SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate: 0x0500_0005,
-        msg: "temporary file size exceeds \"temp_file_limit\" (3072kB)".to_owned(),
-        detail: String::new(),
-        hint: String::new(),
-    });
+    let sql_err = SiftError::host_sqlstate(0x0500_0005, "temporary file size exceeds \"temp_file_limit\" (3072kB)");
     sql_err.write_text_to_buf(&mut eb);
     assert_eq!(eb.status, SiftStatus::ErrHostPropagate as u32);
     assert_eq!(eb.arg0, 0x0500_0005);

@@ -295,12 +295,11 @@ fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: 
     let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
         crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
-            Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
-                msg: "sift: packed ownership requires 8 KiB database pages".to_owned(),
-                detail: format!("This server uses {blcksz}-byte pages."),
-                hint: String::new(),
-            }))
+            Err(SiftError::host_sqlstate(
+                sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
+                "sift: packed ownership requires 8 KiB database pages",
+            )
+            .with_detail(format!("This server uses {blcksz}-byte pages.")))
         });
     }
     BuildPagesArg { am, compat_flags, schema_hash, state_flags, minor: c.minor, tail_backed: c.modern }

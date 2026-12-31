@@ -48,12 +48,14 @@ fn run_live_walk<'a>(l: &'a CSiftLive, units: &'a [CSiftLiveUnit]) -> Result<Liv
         let h_ok = header_ok(l, i, &page);
         let s_ok = special_ok(&page, l.seg_gen);
         if !h_ok && !s_ok {
-            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::CorruptIndex {
-                msg: format!("sift index \"{}\" segment {} is corrupted", rel_name(l.index), l.seg_gen),
-                detail: format!(
-                    "Liveness block {blk} has neither the header nor the special space of a liveness page."
-                ),
-            }));
+            return Err(sift_host::SiftError::corrupt_index(format!(
+                "sift index \"{}\" segment {} is corrupted",
+                rel_name(l.index),
+                l.seg_gen
+            ))
+            .with_detail(format!(
+                "Liveness block {blk} has neither the header nor the special space of a liveness page."
+            )));
         }
         if !h_ok || !s_ok {
             if w.audit.pages_damaged == 0 {
