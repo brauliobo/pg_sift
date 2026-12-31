@@ -83,7 +83,7 @@ fn spill_run_cap(run_cap: usize) -> usize {
             return ov as usize * 1024;
         }
     }
-    let env = unsafe { build_env_info() };
+    let env = build_env_info();
     run_cap.max(SIFT_MEM_MIN_MAINT_BYTES).min(env.max_alloc_size / 4 * 3)
 }
 pub(crate) struct PriceState {
@@ -117,7 +117,7 @@ pub(super) unsafe fn price_cb_impl(
         p.last = *t;
         let mut row = SiftColRowC::default();
         pg_make_row(p.cr, tid, values, isnull, &mut row, p.tmpcx)?;
-        pg_cbatch_add(p.batch, &row)?;
+        pg_cbatch_add(&mut *p.batch, &row)?;
         p.n += 1;
         mcxt_reset(p.tmpcx);
         Ok(())
@@ -129,13 +129,19 @@ pub(crate) unsafe fn colb_spill_price(
     info: *mut sift_abi::PgIndexInfo,
     total_rows: u64,
 ) -> Result<f64, SiftError> {
-    let nb = unsafe { pg_rel_nblocks(heap)? };
+    let nb = pg_rel_nblocks(unsafe { &*heap })?;
     let nsb = nb.div_ceil(SIFT_SB_PAGES);
     let take = nsb.min(16);
     let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col build price", false)? };
     let res = (|| -> Result<f64, SiftError> {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let cr = unsafe { col_rel_info(index, cx)? };
+        let cr = col_rel_info(
+            unsafe { &*index },
+            Some(unsafe {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(cx)
+            }),
+        )?;
         let tmpcx = unsafe { mcxt_create(cx, c"sift_col build price row", true)? };
         let share = unsafe { sift_rs_colb_budget(1) };
         let mut p = PriceState {
@@ -324,10 +330,14 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
 pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBatchC) -> Result<(), SiftError> {
     let s = b.spill.as_ref().ok_or_else(|| SiftError::invariant("colb_spill_batch without spill"))?;
     let mut mt = SiftMemTrackerC::default();
-    unsafe { pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx, sift_rs_colb_budget(1))? };
+    let (s_cx, budget) = unsafe {
+        use sift_pg_base::pg::McxtOps as _;
+        (sift_pg_base::pg::McxtRef::from_raw(s.cx), sift_rs_colb_budget(1))
+    };
+    pg_mem_init_sub(&mut mt, c"col_build_spool", s_cx, budget)?;
     unsafe { sift_rs_colb_spill_batch(&s.g, s.cx, s.plan.cast(), s.chunk, s.file, s.rows, batch) }?;
     if !s.plan.is_null() {
-        unsafe { pg_mem_assert_within(&mut mt)? };
+        pg_mem_assert_within(&mut mt)?;
     }
     Ok(())
 }
@@ -509,7 +519,7 @@ pub(crate) unsafe fn colb_spill_sample(
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
     unsafe {
-        let nb = pg_rel_nblocks(heap)?;
+        let nb = pg_rel_nblocks(&*heap)?;
         let nsb = nb.div_ceil(SIFT_SB_PAGES);
         let b_ptr: *mut ColBuild = b;
         let mut sm = SampleState {
@@ -597,8 +607,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     added: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cr =
-            if r_p.is_null() { col_rel_info(index, ptr::null_mut())? } else { col_rel_info(index, ptr::null_mut())? };
+        let cr = if r_p.is_null() { col_rel_info(&*index, None)? } else { col_rel_info(&*index, None)? };
         let sl = *cr.scope_leaf.add(s as usize);
         let path_s = sift_pg_base::guard::cstr_or_empty(((*cr.schema).cols()[sl as usize]).path);
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
@@ -620,7 +629,7 @@ pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), Si
     let res = (|| -> Result<(), SiftError> {
         let fname = unsafe { col_final_name_impl(&*index)? };
         let rcols = unsafe { opt_str(index, 8) };
-        let nblks = unsafe { pg_rel_nblocks(index)? };
+        let nblks = pg_rel_nblocks(unsafe { &*index })?;
         unsafe {
             sift_rs_colb_scope_say_rollup(index, fname, rcols, cur_mcxt(), segs, nsegs, f64::from(nblks) * 8192.0)
         }

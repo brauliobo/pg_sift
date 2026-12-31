@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
 /// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     // SAFETY: `index` is valid.
-    unsafe { sift_r3_bld_segs_bound(index, nsbs) }
+    sift_r3_bld_segs_bound(unsafe { &*index }, nsbs)
 }
 
 /// Pure-Rust level compaction picker for `run.c:compact()`.

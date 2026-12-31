@@ -135,7 +135,7 @@ unsafe fn participate(
             (rs.u32s_0, rs.u32s_1, rs.u64s_0 as usize, rs.i32s_3, rs.i32s_4, rs.b3);
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
-        let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
+        let wt = pg_wt_begin(&*index, SIFT_WRITE_SHARED)?;
         let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nlaunched + 1, !is_conc)?;
         let run_res = (|| -> Result<f64, SiftError> {
             colb_scan_watch(scan_p);
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let rii = pg::ii_broken_hot_chain(info, false, false);
         let is_conc = rii.0;
         let mut nworkers = rii.2.min(max_w);
-        let cr = col_rel_info(index, ptr::null_mut())?;
+        let cr = col_rel_info(&*index, None)?;
         #[cfg(feature = "testing")]
         let par_always = crate::build::SIFT_TEST_COL_PARALLEL_ALWAYS.load(Ordering::Relaxed);
         #[cfg(not(feature = "testing"))]
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         }
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc).try_run()?;
         let ldr = rent.p0;
-        let nblocks = pg_rel_nblocks(heap)?;
+        let nblocks = pg_rel_nblocks(&*heap)?;
         let nsbs = ((u64::from(nblocks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
         let segcap = sift_rs_colb_segs_bound(index, nsbs);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
@@ -435,10 +435,18 @@ pub(crate) unsafe fn bt_participate(
             (rs.u32s_2, rs.u64s_0 as usize, rs.i32s_3, rs.i32s_4, rs.u64s_1 as u32);
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
-        let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
+        let wt = pg_wt_begin(&*index, SIFT_WRITE_SHARED)?;
         let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nslots, false)?;
         let mut mt = SiftMemTrackerC::default();
-        pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(nslots))?;
+        pg_mem_init_sub(
+            &mut mt,
+            c"col_build",
+            {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(b.cxt)
+            },
+            pg_mem_budget(nslots),
+        )?;
         let run_res = (|| -> Result<f64, SiftError> {
             colb_scan_watch(scan_p);
             let mut reltuples = 0.0f64;
@@ -483,7 +491,7 @@ pub(crate) unsafe fn colb_btree_build_par(
             let re = (pg::datum_estimate_space(bd.key as u64, attbyval, attlen))?;
             kb += re.0 as usize;
         }
-        let nblks = pg_rel_nblocks(heap)?;
+        let nblks = pg_rel_nblocks(&*heap)?;
         let nsbs = ((u64::from(nblks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
         let segcap = sift_rs_colb_segs_bound(index, nsbs);
         let rii = pg::ii_broken_hot_chain(info, false, false);

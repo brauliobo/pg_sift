@@ -136,7 +136,11 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
             i: 0,
         });
         let inner = in_context(&*index, || {
-            pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
+            let walk_cx = {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(walkcx)
+            };
+            pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walk_cx, 32 * 1024)?;
             if !tags.is_null() || adds {
                 let page_tags =
                     tags.as_ref().filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
@@ -180,7 +184,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
         let idx = h.i;
         h.i += 1;
         if (idx & 1023) == 0 {
-            unsafe { pg_mem_assert_within(&mut h.mt)? };
+            pg_mem_assert_within(&mut h.mt)?;
         }
         *rec_out = ConnTombRecC { succ: r.succ, xid: r.xid, flags: r.flags, kind: r.kind as u8, _pad: 0 };
         *has_out = true;

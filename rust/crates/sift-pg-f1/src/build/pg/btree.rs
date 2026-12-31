@@ -122,7 +122,7 @@ fn prng_range(lo: u64, hi: u64) -> u64 {
 }
 unsafe fn seq_probe_us(rel: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let nb = pg_rel_nblocks(rel)?;
+        let nb = pg_rel_nblocks(&*rel)?;
         let n = (nb / 4).min(512) as usize;
         let first = if n > 0 { prng_range(0, u64::from(nb - n as u32)) as u32 } else { 0 };
         let blk: Vec<u32> = (0..n).map(|i| first + i as u32).collect();
@@ -150,7 +150,7 @@ unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
                 return Ok(BtCostsC { random_us: rv, seq_us: sv, measured: false, _pad: [0; 7] });
             }
         }
-        let nb = pg_rel_nblocks(heap)?;
+        let nb = pg_rel_nblocks(&*heap)?;
         let n = (nb / 4).min(512) as usize;
         let sq = seq_probe_us(heap)?;
         let mut blk = Vec::with_capacity(n);
@@ -182,16 +182,24 @@ pub(crate) unsafe fn colb_btree_best(
     unsafe {
         let pcx = mcxt_create(plan_cx, c"sift_col build choice", false)?;
         let mut mt = SiftMemTrackerC::default();
-        pg_mem_init_sub(&mut mt, c"col_btree_pick", pcx, pg_mem_budget(1))?;
+        pg_mem_init_sub(
+            &mut mt,
+            c"col_btree_pick",
+            {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(pcx)
+            },
+            pg_mem_budget(1),
+        )?;
         let res = (|| -> Result<Option<Box<BtPlan>>, SiftError> {
             let _pcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
-            let heap_blks = pg_rel_nblocks(heap)?;
+            let heap_blks = pg_rel_nblocks(&*heap)?;
             let env = build_env_info();
             let mut best: Option<Box<BtPlan>> = None;
             for &bt_oid in cands {
                 let bt = index_open(bt_oid, ACCESS_SHARE_LOCK)?;
                 let one = (|| -> Result<(), SiftError> {
-                    let bt_blks = pg_rel_nblocks(bt)?;
+                    let bt_blks = pg_rel_nblocks(&*bt)?;
                     if bt_blks <= (heap_blks / 8).max(4096) {
                         if !price.costed {
                             price.cost = colb_btree_costs(heap)?;
@@ -380,7 +388,7 @@ pub(crate) unsafe fn colb_btree_candidates(
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<Vec<u32>, SiftError> {
     unsafe {
-        let cr = col_rel_info(index, ptr::null_mut())?;
+        let cr = col_rel_info(&*index, None)?;
         let leaf = sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut);
         let rii = pg::ii_broken_hot_chain(info, false, false);
         if leaf < 0 || rii.1 {
@@ -588,7 +596,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         kstart = true;
                         ktail = t;
                         kval = kv;
-                        pg_cbatch_add(b.batch, &row)?;
+                        pg_cbatch_add(&mut *b.batch, &row)?;
                         mcxt_reset(b.tmpcxt);
 
                         let _ = pg::reset_expr_context(ec);

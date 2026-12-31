@@ -117,7 +117,13 @@ unsafe fn colb_old_open(
         rows: 0,
         blocks: 0,
     });
-    let cr = unsafe { col_rel_info(index, cur_mcxt())? };
+    let cr = col_rel_info(
+        unsafe { &*index },
+        Some(unsafe {
+            use sift_pg_base::pg::McxtOps as _;
+            sift_pg_base::pg::McxtRef::from_raw(cur_mcxt())
+        }),
+    )?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
     if o.why.is_null() {
@@ -139,7 +145,7 @@ unsafe fn colb_old_open(
                 let mut nbuf = 0;
                 let mut why = ptr::null();
                 let next_xid = xid_op(3)?;
-                let env = unsafe { build_env_info() };
+                let env = build_env_info();
                 let same_leaves_cb: unsafe fn(*const SiftColSchema, *const SiftColSchema, *mut c_void) -> bool =
                     rs_old_same_leaves;
                 let _ = env;
@@ -180,7 +186,7 @@ unsafe fn colb_old_open(
             chk_res?;
         }
     }
-    o.blocks = unsafe { pg_rel_nblocks(view.cast())? };
+    o.blocks = pg_rel_nblocks(unsafe { &*view.cast() })?;
     Ok(Some(o))
 }
 unsafe fn rs_old_same_leaves(a: *const SiftColSchema, b: *const SiftColSchema, vp: *mut c_void) -> bool {
@@ -235,8 +241,12 @@ unsafe fn colb_old_build(heap: *mut HostRel, index: *mut HostRel, o: &mut ColOld
         let res = (|| -> Result<*mut c_void, SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut mt = SiftMemTrackerC::default();
-            pg_mem_init_sub(&mut mt, c"col_from_index", cx, pg_mem_budget(1))?;
-            let cr = col_rel_info(index, cx)?;
+            let cx_r = {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(cx)
+            };
+            pg_mem_init_sub(&mut mt, c"col_from_index", cx_r, pg_mem_budget(1))?;
+            let cr = col_rel_info(&*index, Some(cx_r))?;
             #[cfg(feature = "testing")]
             if crate::build::SIFT_TEST_COL_FROM_INDEX_MUTANT.load(Ordering::Relaxed) == 1 {
                 o.buffers.clear();
@@ -253,7 +263,7 @@ unsafe fn colb_old_build(heap: *mut HostRel, index: *mut HostRel, o: &mut ColOld
             let mut nrel = 0;
             sift_rs_colb_init_meta(index, false)?;
             if n_bufs > 0 {
-                wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
+                wt = pg_wt_begin(&*index, SIFT_WRITE_SHARED)?;
                 sift_rs_colb_old_build_bufs(
                     &*index,
                     o.view.cast(),
@@ -323,15 +333,15 @@ pub(crate) unsafe fn begin_rebuild(
     let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
     let rsp = unsafe { pg::scan_scope_specs(index) }?;
     let par = rii.2 > 0 && rsp.is_null();
-    let env = unsafe { build_env_info() };
+    let env = build_env_info();
     let early = force_heap || env.journal_empty;
-    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
+    let cr = col_rel_info(unsafe { &*index }, None)?;
     let (mut hblks, mut rows, mut sp_leaves) = (0, 0, 0);
     let mut guard = None;
     if !early {
         let rest = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
         rows = rest.1.max(0.0) as u64;
-        hblks = unsafe { pg_rel_nblocks(heap)? };
+        hblks = pg_rel_nblocks(unsafe { &*heap })?;
         let lim = unsafe { f1_limit_get(c"eset_rows".as_ptr(), SIFT_ESET_ROWS as i64) } as u64;
         let mut ords = 0;
         sp_leaves = if rows > lim { unsafe { sift_colw_entry_leaves(cr.pagg, cr.ncols, &mut ords) } } else { 0 };
@@ -397,7 +407,7 @@ pub(crate) unsafe fn compute_reuse_plan(
         no_room: false,
         room_mb: 0.0,
     };
-    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
+    let cr = col_rel_info(unsafe { &*index }, None)?;
     if unsafe { sift_rs_colb_spill_leaf_of(cr.schema, cr.cut, cr.ncut, u64::from(hblks), rows, budget) } >= 0 {
         let mut nm = String::new();
         let mut price = BtPricing { old_us, heap_floor_us, ..BtPricing::default() };
@@ -469,7 +479,11 @@ pub(crate) unsafe fn finish_choose_mem(
     let mut mt = SiftMemTrackerC::default();
     drop(guard);
     unsafe {
-        pg_mem_init_sub(&mut mt, c"col_build_choose", plan_cx, pg_mem_budget(1))?;
+        let cx_r = {
+            use sift_pg_base::pg::McxtOps as _;
+            sift_pg_base::pg::McxtRef::from_raw(plan_cx)
+        };
+        pg_mem_init_sub(&mut mt, c"col_build_choose", cx_r, pg_mem_budget(1))?;
         pg_mem_assert_within(&mut mt)
     }
 }

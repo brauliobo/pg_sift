@@ -35,6 +35,7 @@ use sift_abi::handles::SiftColRel;
 pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::sys::pg::IndexBuildResult;
@@ -46,7 +47,7 @@ pub(crate) use sift_f1_store::build_pg_ops_records::{
     SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE,
     SIFT_TEST_PHASE_COL_TAIL,
 };
-pub(crate) unsafe fn build_env_info() -> BuildEnvInfo {
+pub(crate) fn build_env_info() -> BuildEnvInfo {
     let r = unsafe { pg::build_env_info() };
     let (maintenance_work_mem, nbuffers, min_parallel_table_scan_size, ..) = r;
     BuildEnvInfo {
@@ -76,8 +77,9 @@ pub(crate) struct ColRelInfo {
     pub track: bool,
     pub key_cut: bool,
 }
-pub(crate) unsafe fn col_rel_info(index: *mut HostRel, private_cx: *mut HostMemCtx) -> Result<ColRelInfo, SiftError> {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: private_cx, b0: !private_cx.is_null());
+pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> Result<ColRelInfo, SiftError> {
+    let cx_p = private_cx.map_or(ptr::null_mut(), |m| m.as_ptr());
+    let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx_p, b0: private_cx.is_some());
     unsafe { r.try_call()? };
     Ok(ColRelInfo {
         cr: r.p2,
@@ -107,8 +109,8 @@ pub(crate) unsafe fn pg_make_row(
     let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt);
     unsafe { r.try_call() }
 }
-pub(crate) unsafe fn pg_cbatch_add(batch: *mut SiftColBatchC, row: *const SiftColRowC) -> Result<(), SiftError> {
-    unsafe { pg::scan_cbatch_add(batch.cast(), row.cast()) }
+pub(crate) fn pg_cbatch_add(batch: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
+    unsafe { pg::scan_cbatch_add(ptr::from_mut(batch).cast(), ptr::from_ref(row).cast()) }
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     let mut r: bool = Default::default();
@@ -125,8 +127,8 @@ pub(crate) fn pg_progress_incr(param: i32, delta: i64) {
     let _ = unsafe { pg::progress_increment(param, delta) };
 }
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
-pub(crate) unsafe fn pg_wt_begin(index: *mut HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
-    let r = unsafe { pg::wt_begin(index.cast(), mode) }?;
+pub(crate) fn pg_wt_begin(index: &HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
+    let r = unsafe { pg::wt_begin(index.as_ptr().cast(), mode) }?;
     Ok(r.cast())
 }
 pub(crate) use pg::wt_finish as pg_wt_finish;
@@ -134,19 +136,19 @@ pub(crate) fn pg_mem_budget(parts: i32) -> usize {
     let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
     r as usize
 }
-pub(crate) unsafe fn pg_mem_init_sub(
-    mt: *mut SiftMemTrackerC,
+pub(crate) fn pg_mem_init_sub(
+    mt: &mut SiftMemTrackerC,
     name: &'static CStr,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     budget: usize,
 ) -> Result<(), SiftError> {
-    unsafe { pg::scan_mem_init_sub(mt.cast(), name.as_ptr().cast(), cx.cast(), budget as u64) }
+    unsafe { pg::scan_mem_init_sub(ptr::from_mut(mt).cast(), name.as_ptr().cast(), cx.as_ptr().cast(), budget as u64) }
 }
-pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<(), SiftError> {
-    unsafe { pg::scan_mem_assert_within(mt.cast()) }
+pub(crate) fn pg_mem_assert_within(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
+    unsafe { pg::scan_mem_assert_within(ptr::from_mut(mt).cast()) }
 }
-pub(crate) unsafe fn pg_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let r = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()? };
+pub(crate) fn pg_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
+    let r = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()? };
     Ok(r.u32s_1)
 }
 pub(crate) struct ColSpill {
@@ -265,38 +267,37 @@ impl ColBuild {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_bld_publish_dir(
-    index: *mut HostRel,
-    segs: *mut SiftSegEntry,
-    nsegs: c_int,
+pub(crate) fn sift_r3_bld_publish_dir(
+    index: &HostRel,
+    segs: &mut [SiftSegEntry],
     stamped: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let no_roots = crate::col::shred::abi::sift_test_no_roots;
         let roots_flag = if no_roots { 0 } else { SIFT_SEG_ROOTS };
-        for i in 0..nsegs as usize {
-            (*segs.add(i)).flags |= roots_flag;
+        for s in segs.iter_mut() {
+            s.flags |= roots_flag;
         }
         if stamped {
             let next = xid_op(3)?;
-            for i in 0..nsegs as usize {
-                pg::seg_set_xstamp(segs.add(i).cast(), next)?;
+            for s in segs.iter_mut() {
+                pg::seg_set_xstamp(ptr::from_mut(s).cast(), next)?;
             }
         }
-        pg::publish_segments(segs.cast(), nsegs, index.cast())
+        pg::publish_segments(segs.as_mut_ptr().cast(), segs.len() as c_int, index.as_ptr().cast())
     }
 }
-pub(crate) unsafe fn sift_r3_bld_init_meta(index: *mut HostRel, is_empty: bool) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_bld_init_meta(index: &HostRel, is_empty: bool) -> Result<(), SiftError> {
+    let wt = pg_wt_begin(index, if is_empty { SIFT_WRITE_INIT } else { SIFT_WRITE_BULK })?;
+    let cr = col_rel_info(index, None)?;
     unsafe {
-        let wt = pg_wt_begin(index, if is_empty { SIFT_WRITE_INIT } else { SIFT_WRITE_BULK })?;
-        let cr = col_rel_info(index, ptr::null_mut())?;
         let hash = (*cr.schema).hash;
         pg::store_init_meta_ex(wt.cast(), hash)?;
         pg_wt_finish(wt.cast())
     }
 }
-pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
-    let Ok(cr) = (unsafe { col_rel_info(index, ptr::null_mut()) }) else {
+pub(crate) fn sift_r3_bld_segs_bound(index: &HostRel, nsbs: u32) -> c_int {
+    let Ok(cr) = col_rel_info(index, None) else {
         return SIFT_DIR_WIDE_MAX_I32;
     };
     let base = if cr.key_cut { SIFT_COL_BUILD_RUNS } else { u64::from(nsbs) };

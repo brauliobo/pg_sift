@@ -115,11 +115,11 @@ impl F1IndexBuild {
             unsafe { sift_rs_scope_start(&*index, true) }?;
             unsafe { pg::push_latest() }?;
         }
-        if unsafe { pg_rel_nblocks(heap)? } == 0 {
+        if pg_rel_nblocks(unsafe { &*heap })? == 0 {
             let _ = unsafe { pg::ii_broken_hot_chain(info, true, false) };
         }
         let rii2 = unsafe { pg::ii_broken_hot_chain(info, false, false) };
-        let env = unsafe { build_env_info() };
+        let env = build_env_info();
         self.chosen = chosen;
         self.scoped = scoped;
         self.concurrent = is_conc;

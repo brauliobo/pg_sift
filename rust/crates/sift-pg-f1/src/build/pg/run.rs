@@ -280,7 +280,13 @@ unsafe fn colb_alloc(
     unsafe {
         let cxt = mcxt_create(cur_mcxt(), c"sift_col build", false)?;
         let parts = nslots * (1 + nscope);
-        let mut r = col_rel_info(index, cxt)?;
+        let mut r = col_rel_info(
+            &*index,
+            Some({
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(cxt)
+            }),
+        )?;
         let mut scope_leaf = -1;
         if scope >= 0 {
             let nc = sift_scope_cut(r.cr, scope, r.cut);
@@ -343,7 +349,7 @@ unsafe fn colb_alloc(
         let hm = rel_meta_info(heap);
         let est = hm.and_then(|m| {
             if m.is_heap_am {
-                let pages = pg_rel_nblocks(heap)?;
+                let pages = pg_rel_nblocks(&*heap)?;
                 let tuples = heap_tuples_est(heap, pages)?;
                 Ok((pages, tuples))
             } else {
@@ -429,7 +435,7 @@ pub(crate) unsafe fn colb_begin(
     scopes: bool,
 ) -> Result<Box<ColBuild>, SiftError> {
     unsafe {
-        let nscope = if scopes { col_rel_info(index, ptr::null_mut())?.nscope } else { 0 };
+        let nscope = if scopes { col_rel_info(&*index, None)?.nscope } else { 0 };
         let eff_budget = if nscope > 0 { budget / (1 + nscope as usize) } else { budget };
         let mut b = colb_alloc(index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope)?;
         let rf = pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share)?;
@@ -563,21 +569,29 @@ pub(crate) unsafe fn serial_build(
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let cr = col_rel_info(index, ptr::null_mut())?;
+        let cr = col_rel_info(&*index, None)?;
         let key_cut = cr.key_cut || cr.nscope > 0;
         if key_cut {
             sift_rs_colb_init_meta(index, false)?;
         }
         let rii = pg::ii_broken_hot_chain(info, false, false);
         let is_conc = rii.0;
-        let wt = pg_wt_begin(index, if key_cut { SIFT_WRITE_SHARED } else { SIFT_WRITE_BULK })?;
+        let wt = pg_wt_begin(&*index, if key_cut { SIFT_WRITE_SHARED } else { SIFT_WRITE_BULK })?;
         let mut b = colb_begin(index, wt, sift_rs_colb_budget(1), ptr::null_mut(), 0, false, 1, !is_conc)?;
         b.btree = if plan.is_null() { 0 } else { (*plan).btree };
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let acc = palloc_cur(rsz.u64s_4 as usize, true)?;
         let _rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc).try_run()?;
         let mut mt = SiftMemTrackerC::default();
-        pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))?;
+        pg_mem_init_sub(
+            &mut mt,
+            c"col_build",
+            {
+                use sift_pg_base::pg::McxtOps as _;
+                sift_pg_base::pg::McxtRef::from_raw(b.cxt)
+            },
+            pg_mem_budget(1),
+        )?;
         let env = build_env_info();
         let run_res = (|| -> Result<(f64, c_int), SiftError> {
             colb_scan_watch(acc.cast());
