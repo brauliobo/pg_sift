@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
+use std::collections::hash_map::{Entry, HashMap};
 
 struct TempMcxt(*mut sift_abi::HostMemCtx);
 impl Drop for TempMcxt {
@@ -115,6 +116,7 @@ pub(super) unsafe fn collect_granule_contrib(
         }
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         let rb = rows.as_rows();
+        let (mut answers, mut last) = (HashMap::new(), None);
         for r in 0..rb.n {
             let ri = r as usize;
             let excl = !rb.excluded.is_null() && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0;
@@ -122,12 +124,19 @@ pub(super) unsafe fn collect_granule_contrib(
                 continue;
             }
             if !pure {
-                let mut certain = true;
-                let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
-                if !old_member_owned(old, nd, d, pm, key, mem, &mut certain)? {
-                    if !certain {
-                        return Ok(false);
-                    }
+                let member = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
+                let owned = match last {
+                    Some((asked, owned)) if asked == member => owned,
+                    _ => match answers.entry(member) {
+                        Entry::Occupied(known) => *known.get(),
+                        Entry::Vacant(new) => match old_member_owned(old, nd, d, pm, key, member)? {
+                            Some(owned) => *new.insert(owned),
+                            None => return Ok(false),
+                        },
+                    },
+                };
+                last = Some((member, owned));
+                if !owned {
                     continue;
                 }
             }

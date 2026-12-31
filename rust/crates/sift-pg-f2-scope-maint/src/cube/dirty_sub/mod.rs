@@ -310,6 +310,7 @@ unsafe fn sub_month_table(
         Ok(true)
     }
 }
+/// Whether `key` had `member` when the summary was built; `None` when the summary cannot tell.
 unsafe fn old_member_owned(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -317,23 +318,18 @@ unsafe fn old_member_owned(
     pm: *const SiftScopePairMapC,
     key: i64,
     member: i64,
-    certain: &mut bool,
-) -> Result<bool, SiftError> {
+) -> Result<Option<bool>, SiftError> {
     unsafe {
-        *certain = true;
         let oldr = &*old;
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let keys = crate::f2::cube::dirty::load_member_keys_vec(old, member)?;
-            return Ok(keys.binary_search(&key).is_ok());
+            return Ok(Some(keys.binary_search(&key).is_ok()));
         }
         if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
             let mut homes = [0i64; 4];
             let mut nh = 0u32;
             let kind = sift_rs_f2a_scope_ent_route(old.cast(), member, homes.as_mut_ptr(), 4, &mut nh)?;
-            if kind != 0 && nh > 0 {
-                return Ok(homes[0] == key);
-            }
-            return Ok(false);
+            return Ok(Some(kind != 0 && nh > 0 && homes[0] == key));
         }
         if !d.is_null() {
             let dr = &*d;
@@ -344,27 +340,22 @@ unsafe fn old_member_owned(
             };
             if dmems.binary_search(&member).is_ok() {
                 if (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
-                    *certain = false;
-                    return Ok(false);
+                    return Ok(None);
                 }
                 let mut has = false;
                 sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has)?;
                 if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
-                    return Ok(has);
+                    return Ok(Some(has));
                 }
-                if !has {
-                    return Ok(false);
-                }
-                *certain = false;
-                return Ok(false);
+                return Ok(if has { None } else { Some(false) });
             }
         }
         if pm.is_null() {
-            return Ok(false);
+            return Ok(Some(false));
         }
         let mut owns = false;
         sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)?;
-        Ok(owns)
+        Ok(Some(owns))
     }
 }
 pub unsafe fn sift_rs_f2a_scope_fold_row(
