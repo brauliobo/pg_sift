@@ -13,9 +13,7 @@ use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
     SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
-use crate::plan::bridge::pg::{
-    bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec,
-};
+use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE};
@@ -118,12 +116,17 @@ pub fn add_join_path_impl(
         child_paths_r.as_ptr().cast::<sift_abi::PgNode>(),
     );
     unsafe {
-        let root = ap.root.cast::<sift_abi::PgNode>();
-        let rel = ap.rel;
-        let out_rel = ap.out;
-        let parse = read::planner_parse(root).cast::<sift_abi::PgNode>();
-        let tuples = f64::from_bits(nodes::relation_cost(rel.cast())[1]);
-        let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
+        let inputs = ap.inputs();
+        let (Some(planner), Some(base), Some(output)) = (inputs.planner, inputs.base, inputs.output) else {
+            return Ok(());
+        };
+        let root = planner.as_ptr().cast::<sift_abi::PgNode>();
+        let rel = base.as_ptr();
+        let out_rel = output.as_ptr();
+        let parse = super::node_ptr(planner.parse());
+        let tuples = base.tuples();
+        let has_element = inputs.element.is_some();
+        let input_rows = if ap.seed().is_some_and(|seed| seed.elem.semi) {
             pg_rows
         } else {
             crate::plan::unnest::plan_cost::unnest_rows_inner(ap, pg_rows)?
@@ -177,17 +180,16 @@ pub fn add_join_path_impl(
                 return Ok(());
             }
         }
+        let inputs = ap.inputs();
         let pg_path = if !ap.numeric_fallback.is_null() {
             ap.numeric_fallback.cast()
         } else if postgres {
-            let inp = if !ap.pg_input.is_null() { ap.pg_input } else { rel };
-            let tgt = crate::pg::node_ptr(nodes::relation_target(out_rel.cast())[0]);
             postgres_path_for(
-                PgRef::from_raw(root.cast()),
-                PgRef::from_raw(inp.cast()),
-                PgRef::from_raw(out_rel.cast()),
-                PgRef::from_raw(tgt.cast()),
-                PgRef::from_raw(having.cast()),
+                inputs.planner,
+                inputs.input.or(inputs.base),
+                inputs.output,
+                inputs.output.and_then(|o| o.reltarget()),
+                having_r,
                 groups,
                 false,
             )?
@@ -214,7 +216,7 @@ pub fn add_join_path_impl(
         };
         let gm = snapshot::plan_methods().group;
         let cp = make_path_impl(
-            PgRef::from_raw(out_rel.cast()),
+            inputs.output,
             PgRef::from_raw(gm.cast()),
             0.0,
             0.0,
@@ -251,16 +253,14 @@ pub fn add_join_path_impl(
         }
         extra_total = scale_preagg_extra_total(
             ap.spec.derived_preagg != 0,
-            !ap.elem_rel.is_null(),
+            has_element,
             extra_startup,
             extra_total,
             preagg_scale,
         );
         let cp1 = nodes::path_cost(cp.cast());
         let force = snapshot::planner_settings().flags & 2 != 0;
-        if !ap.elem_rel.is_null()
-            && !force
-            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(ap, f64::from_bits(cp1[1]))?
+        if has_element && !force && crate::plan::unnest::plan_cost::unnest_native_wins_impl(ap, f64::from_bits(cp1[1]))?
         {
             return Ok(());
         }
@@ -340,7 +340,7 @@ pub fn add_join_path_impl(
                 (&raw const ap.spec) as *mut sift_abi::PgNode,
                 ap.scan as *mut sift_abi::PgNode,
                 gm.cast(),
-                ap.scan_tlist.cast(),
+                ap.scan_targets().as_ptr().cast(),
                 having,
                 groups.to_bits(),
                 serial_total.to_bits(),
@@ -372,18 +372,13 @@ pub fn add_join_path_impl(
         set::parallelism(cp, old_pa | (u64::from(psafe) << 1), 0);
         ap.spec.date_range_raises = false;
         ap.spec.fuse_paths_flags = 0;
-        let p0 = nodes::planner(root.cast());
-        let p1 = nodes::planner_relations(root.cast());
-        let p4 = nodes::planner_global(root.cast());
-        let q0 = nodes::query(parse);
-        let q1 = nodes::grouping(parse);
-        let q3 = nodes::dependencies(parse);
-        if p0[1] == 0
-            && q1[3] == 0
-            && q3[0] == 0
-            && p4[2] == 0
-            && ((q0[0] >> 2) & 1) == 0
-            && bms_membership(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1])) == 1
+        if let Some(planner) = ap.inputs().planner
+            && planner.parent_root().is_none()
+            && planner
+                .parse()
+                .is_some_and(|q| q.set_operations().is_none() && q.cte_list().is_empty() && !q.has_sub_links())
+            && planner.glob().is_none_or(|g| g.subplans().is_empty())
+            && planner.all_baserels().iter().take(2).count() == 1
         {
             ap.spec.may_raise = false;
         } else {
@@ -392,7 +387,7 @@ pub fn add_join_path_impl(
             ap.spec.may_raise = !fuse_ok;
         }
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
-        set::custom_private(cp, list_make3(pk, ap.scan_tlist.cast(), having)?);
+        set::custom_private(cp, list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?);
         ap.spec.serial_because = ptr::null();
         ap.spec.lock_k = 0;
         ap.spec.derived_preagg = 0;
@@ -437,7 +432,7 @@ pub fn add_group_path_impl(
     having: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
     ap.out = output_rel.as_ptr().cast();
-    let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[0]);
+    let rows = ap.inputs().base.map_or(0.0, |r| r.rows());
     add_join_path_impl(ap, group_exprs, having, PgListRef::NIL, 0.0, 0.0, rows)
 }
 pub fn scan_paths_impl(

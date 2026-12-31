@@ -311,24 +311,20 @@ pub fn postgres_path_for(
 }
 
 pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let root = ap.root.cast::<c_void>();
-    let parse = read::planner_parse(root).cast::<c_void>();
-    let q2 = nodes::ordering(parse.cast());
-    let tf = f64::from_bits(nodes::planner_limits(root.cast())[1]);
-    if tf != 0.0
-        || q2[2] != 0
-        || q2[3] != 0
+    let inputs = ap.inputs();
+    let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else { return Ok(ptr::null_mut()) };
+    let root = planner.as_ptr().cast::<c_void>();
+    if planner.tuple_fraction() != 0.0
+        || planner.parse().is_some_and(|q| q.limit_count().is_some() || q.limit_offset().is_some())
         || invoke::bool_ptr(sift_cte_join_needs_deferred_fence as *mut sift_abi::PgNode, root.cast())? != 0
     {
         return Ok(ptr::null_mut());
     }
-    let native = crate::plan::host::pg::make_or_copy(26, ap.out.cast())?;
+    let native = crate::plan::host::pg::make_or_copy(26, output.as_ptr().cast())?;
     let mut pl = ptr::null_mut::<sift_abi::PgNode>();
-    for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast()) {
-        if let Some(pr) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(path.cast()) } {
-            if !join_has_custom_path(pr)? {
-                pl = lappend(pl.cast(), path as usize as u64)?.cast();
-            }
+    for path in output.pathlist().iter().flatten() {
+        if !join_has_custom_path(path)? {
+            pl = leaf::p_lappend(pl, path.as_ptr().cast())?;
         }
     }
     if pl.is_null() {

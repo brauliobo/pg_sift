@@ -9,13 +9,11 @@ use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::{safety, util};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_ARM_SINGLE,
-    SIFT_AGG_ARM_TOPN, SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class, agg_refused_at, zero_spec,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_ARM_SINGLE, SIFT_AGG_ARM_TOPN,
+    SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class, agg_refused_at, zero_spec,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
-use crate::plan::bridge::pg::{
-    expr_kids, lappend_oid, list_copy_head, list_first, list_len, list_nth, palloc, pg_equal, run_pg, tag_of,
-};
+use crate::plan::bridge::pg::{lappend_oid, list_copy_head, list_first, list_nth, pg_equal, run_pg, tag_of};
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE};
 use crate::plan::cte::cols_api;
@@ -55,23 +53,26 @@ use sift_vec::cte_plan::plan::{compile_keys_finish, should_fuse_plan_paths};
 fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
     unsafe {
         let ge_raw = group_exprs.as_ptr().cast::<sift_abi::PgNode>();
-        let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-        let q1 = nodes::grouping(parse);
-        let sets = q1[1] != 0;
+        let planner_info = ap.inputs().planner;
+        let query = planner_info.and_then(|r| r.parse());
+        let sets = query.is_some_and(|q| !q.grouping_sets().is_empty());
+        let grouped = query.is_some_and(|q| !q.group_clause().is_empty());
+        let root = super::node_ptr(planner_info);
         let glen = group_exprs.len() as i32;
         let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
-        ap.key_bit = palloc(glen.max(1) as usize * 4)?.cast();
+        let bits = planner.alloc_zeroed_slice::<i32>(group_exprs.len().max(1))?;
+        bits.fill(-1);
+        ap.key_bit = bits.as_mut_ptr();
         for (idx, out_r) in group_exprs.iter().flatten().enumerate() {
             let out_e = out_r.as_ptr().cast::<sift_abi::PgNode>();
-            *ap.key_bit.add(idx) = -1;
-            let is_nn_const = tag_of(out_e) == TAG_CONST && ((nodes::constant(out_e)[2] >> 32) & 1) == 0;
+            let is_nn_const = out_r.cast::<sys::Const>().is_some_and(|c| !c.constisnull());
             if (is_nn_const && !sets)
                 || affine_key(ap, out_e as usize as u64)?
                 || (!sets && invoke::date_shift_key(ptr::from_mut(ap).cast(), out_e, ge_raw)? != 0)
             {
                 continue;
             }
-            ap.jexpr_order = group_key_resno(ap.root.cast(), idx)?;
+            ap.jexpr_order = group_key_resno(root, idx)?;
             let (ph_ok, e, unm) = placeholder_key_impl(Some(ap), out_e)?;
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
@@ -94,16 +95,14 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             };
             *ap.key_bit.add(idx) = bit;
             if bit >= 0 {
-                if let Some(or) = PgRef::from_raw(out_e.cast()) {
-                    add_scan_var(ap, or)?;
-                }
+                add_scan_var(ap, out_r)?;
             }
         }
         let nconst = const_keys_number(ptr::from_mut(ap).cast(), glen);
         let (ok, cg) = compile_keys_finish(
             ap.spec.keys.count(),
             nconst,
-            q1[0] != 0,
+            grouped,
             sets,
             !group_exprs.is_empty(),
             SIFT_AGG_MAX_KEYS as i32,
@@ -112,68 +111,57 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, ptr::null_mut()));
         }
         ap.spec.constant_groups = cg;
-        let gsets_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgList>(crate::pg::u64_const::<PgList>(q1[1]).cast());
+        let gsets_iter = ap.inputs().planner.and_then(|r| r.parse()).map_or(PgListRef::NIL, |q| q.grouping_sets());
         let mut masks = Vec::with_capacity(gsets_iter.len());
         for set in gsets_iter {
             let mut mask = 0u32;
-            for r in sift_pg_base::pg::ast::list_iter_int(set.cast()) {
-                let k = key_index_of(ap, r as u32)?;
-                if k < 0 {
+            for r in set.and_then(|s| s.cells::<i32>()).into_iter().flatten() {
+                let Some(k) = key_index_of(ap, r as u32) else {
                     return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, ptr::null_mut()));
-                }
+                };
                 mask |= 1u32 << k;
             }
             masks.push(mask);
         }
-        ap.spec.sets = sift_pg_base::abi::counted::CountedArray::from_slice(
-            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&masks)?,
-        )?;
+        ap.spec.sets = sift_pg_base::abi::counted::CountedArray::from_slice(planner.alloc_slice(&masks)?)?;
         Ok(true)
     }
 }
 pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool, SiftError> {
     let Some(ix) = ix else { return Ok(false) };
-    let i0 = nodes::index(ix.as_ptr().cast());
-    let hyp = ((i0[1] >> 35) & 1) != 0;
-    let ix_oid = i0[0] as u32;
-    let relam = (i0[0] >> 32) as u32;
-    Ok(!hyp
-        && sift_store_ops_may_own(relam, false)
+    let ix_oid = ix.indexoid();
+    Ok(!ix.hypothetical()
+        && sift_store_ops_may_own(ix.relam(), false)
         && util::rel_owned_impl(ix_oid, false)?
         && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
 pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    Ok(safety::index_complete_impl(ix.as_ptr().cast())?
-        && index_owned_impl(unsafe { PgRef::from_raw(ix.as_ptr().cast()) })?)
+    Ok(safety::index_complete_impl(ix.as_ptr().cast())? && index_owned_impl(ix.cast())?)
 }
-fn reads_outside_scan_tlist(e_r: Option<PgRef<'_, sys::Node>>, ap: &CAggPlan) -> Result<bool, SiftError> {
-    let Some(e_r) = e_r else {
-        return Ok(false);
-    };
-    if scan_tlist_has(ap, e_r)? {
+fn reads_outside_scan_tlist(
+    e: Option<PgRef<'_, sys::Node>>,
+    targets: PgListRef<'_, sys::TargetEntry>,
+) -> Result<bool, SiftError> {
+    let Some(e) = e else { return Ok(false) };
+    if scan_tlist_has(targets, e)? {
         return Ok(false);
     }
-    let e: *mut sift_abi::PgNode = e_r.as_ptr().cast();
-    let t = tag_of(e);
-    unsafe {
-        if t == TAG_PHV {
-            let ph = crate::pg::node_ptr(nodes::placeholder(e)[0]);
-            return reads_outside_scan_tlist(PgRef::from_raw(ph.cast()), ap);
-        }
-        if t == TAG_VAR || t == TAG_AGGREF || t == TAG_GROUPING_FUNC {
+    if let Some(ph) = e.cast::<sys::PlaceHolderVar>() {
+        return reads_outside_scan_tlist(ph.phexpr(), targets);
+    }
+    if matches!(tag_of(e.as_ptr().cast()), TAG_VAR | TAG_AGGREF | TAG_GROUPING_FUNC) {
+        return Ok(true);
+    }
+    for child in super::children(e, false, None)? {
+        if reads_outside_scan_tlist(child, targets)? {
             return Ok(true);
-        }
-        for k in expr_kids(e, false)? {
-            if reads_outside_scan_tlist(PgRef::from_raw(k.cast()), ap)? {
-                return Ok(true);
-            }
         }
     }
     Ok(false)
 }
 pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
-    let target = crate::pg::node_ptr(nodes::relation_target(ap.out.cast())[0]);
-    let t_exprs = read::target_exprs(target).cast::<c_void>();
+    let Some(target) = ap.inputs().output.and_then(|r| r.reltarget()) else { return Ok(false) };
+    let exprs = target.exprs();
     let having_ok = match having {
         None => true,
         Some(h) if !ap.no_rewrite => {
@@ -183,7 +171,7 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
         Some(_) => true,
     };
     Ok(unsafe { sift_agg_const_keys_as_written(ptr::from_ref(ap).cast_mut().cast()) }.map(u64::from)? != 0
-        && pg_equal(sift_vn_rewrite_target_opts(target.cast(), !ap.no_rewrite)?, t_exprs.cast())?
+        && pg_equal(sift_vn_rewrite_target_opts(target.as_ptr().cast(), !ap.no_rewrite)?, exprs.as_ptr().cast())?
         && having_ok)
 }
 pub fn compile_head_impl(
@@ -192,9 +180,9 @@ pub fn compile_head_impl(
     group_exprs: PgListRef<'_, sys::Node>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-        let tlen = list_len(read::query_target_list(parse).cast());
-        let target = crate::pg::node_ptr(nodes::relation_target(ap.out.cast())[0]);
+        let inputs = ap.inputs();
+        let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
+        let target = super::node_ptr(inputs.output.and_then(|r| r.reltarget()));
         let exprs = crate::plan::expr::compile::vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
         let h_in = extra.map_or(ptr::null_mut(), |ex| nodes::group_having(ex.as_ptr().cast())[0]);
         let having = if h_in.is_null() {
@@ -231,12 +219,13 @@ pub fn compile_head_impl(
         if !ok_aggs {
             return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, ptr::null_mut()));
         }
+        let targets = ap.scan_targets();
         for e in PgListRef::<sys::Node>::from_raw(exprs.cast()).iter().flatten() {
-            if reads_outside_scan_tlist(Some(e), ap)? {
+            if reads_outside_scan_tlist(Some(e), targets)? {
                 return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, e.as_ptr().cast()));
             }
         }
-        if !having.is_null() && reads_outside_scan_tlist(PgRef::from_raw(having.cast()), ap)? {
+        if reads_outside_scan_tlist(PgRef::from_raw(having.cast()), targets)? {
             return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, having.cast()));
         }
         if !ap.spec.ext.is_null() && (*ap.spec.ext).jexpr_row && ap.jexpr_unordered {
@@ -283,7 +272,7 @@ pub fn compile_on_impl(
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_has_var(p: *const CAggPlan, e: *const c_void) -> bool {
     unsafe {
         match (p.as_ref(), PgRef::from_raw(e.cast())) {
-            (Some(ap), Some(er)) => run_pg(false, || scan_tlist_has(ap, er)),
+            (Some(ap), Some(er)) => run_pg(false, || scan_tlist_has(ap.scan_targets(), er)),
             _ => false,
         }
     }
