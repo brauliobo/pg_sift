@@ -162,19 +162,3 @@ pub unsafe fn release_syscache(tup: *mut HeapTupleData) {
         unsafe { externs::ReleaseSysCache(tup) };
     }
 }
-
-/// Returns `true` if a single-key syscache entry exists, releasing the tuple immediately.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn syscache_exists1(id: SysCacheId, key1: usize) -> bool {
-    // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
-    let tup = unsafe { externs::SearchSysCache1(id.as_raw(), key1) };
-    if tup.is_null() {
-        return false;
-    }
-    // SAFETY: `tup` is non-null and was just returned by `SearchSysCache1`.
-    unsafe { externs::ReleaseSysCache(tup) };
-    true
-}

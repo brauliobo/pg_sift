@@ -247,7 +247,6 @@ unsafe extern "C" {
     pub fn func_strict(funcid: u32) -> bool;
     pub fn get_rel_tablespace(relid: u32) -> u32;
     pub fn get_atttype(relid: u32, attnum: i16) -> u32;
-    pub(crate) fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
     pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
     pub(crate) fn SearchSysCache3(
         cache_id: c_int,

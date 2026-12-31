@@ -304,11 +304,7 @@ pg_try_res_fns! {
         sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fc.cast(), vals.cast(), nulls) as u64;
     pub(super) may_inspect_rel(oid: u32, check_exists: bool) -> bool => {
         crate::crt::host::sql_inspect::sift_may_inspect_rel(oid)
-            && (!check_exists
-                || sift_pg_base::pg::catalog::syscache_exists1(
-                    sift_pg_base::pg::SysCacheId::reloid(),
-                    usize::try_from(oid).unwrap_or(0),
-                ))
+            && (!check_exists || sift_pg_sys::pg::get_rel_relkind(oid) != 0)
     };
     pub(super) worker_register(subject: *const c_char, index: *mut HostRel, kind: i32, arg: u32) -> bool => {
         let subj = if !subject.is_null() { subject } else { crate::crt::host::worker_par::sift_worker_subject(index) };
