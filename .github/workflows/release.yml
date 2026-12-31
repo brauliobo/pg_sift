@@ -16,6 +16,7 @@ run-name: release ${{ inputs.tag || github.ref_name }}
 #   - the multi-architecture (linux/amd64, linux/arm64) container images ghcr.io/<owner>/pg_sift:pg<major> and :<X.Y.Z>-pg<major>, :<X.Y>-pg<major>, :<X>-pg<major>, and the image-volume
 #     image pg_sift-extension, for each PostgreSQL major of DOCKER_PGS (packaging/docker/): each architecture builds natively and is smoke-tested
 #     (CREATE EXTENSION in a running container) before the manifests are pushed. A tag or a dispatch pushes; a dry run only builds and tests.
+#   - the Homebrew formula (Formula/pg_sift.rb) on macOS arm64 without SIFT_RS_LIB, so Homebrew compiles Rust and C for every PostgreSQL major it depends on (17 and 18) and runs `brew test`.
 # The text of the release is docs/releases/<tag>.md: write it before tagging (a PostgreSQL part; scripts/release.sh VERSION --notes appends the Packages part and, for the
 # SQLite or the MariaDB tarball, the "## SQLite extension" or "## MariaDB extension" part; the publish job refuses a missing file or section).
 # workflow_dispatch rebuilds and republishes the assets of an existing tag with the recipes of the selected ref. The run name, `release <tag>`, tells publish-repos.yml
@@ -31,6 +32,7 @@ on:
   pull_request:
     paths:
       - packaging/**
+      - Formula/pg_sift.rb
       - scripts/package/run.sh
       - scripts/package/sqlite.sh
       - scripts/package/mariadb.sh
@@ -68,6 +70,7 @@ jobs:
       mariadb: ${{ steps.what.outputs.mariadb }}
       docker: ${{ steps.what.outputs.docker }}
       dockermatrix: ${{ steps.what.outputs.dockermatrix }}
+      macos: ${{ steps.what.outputs.macos }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -81,13 +84,14 @@ jobs:
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE=HEAD^1
             [ "$GITHUB_EVENT_NAME" = pull_request ] && BEFORE=HEAD^1
             files=$(git diff --name-only "$BEFORE" HEAD)
-            packages=false sqlite=false mariadb=false docker=false
+            packages=false sqlite=false mariadb=false docker=false macos=false
             grep -Eq '^(packaging/[^/]+|packaging/debian/.*|scripts/package\.sh|\.github/workflows/release\.yml)$' <<<"$files" && packages=true
             grep -Eq '^(sqlite/.*|packaging/sqlite/.*|scripts/package-sqlite\.sh|scripts/port-isa-check\.sh|\.github/workflows/release\.yml)$' <<<"$files" && sqlite=true
             grep -Eq '^(mariadb/.*|sqlite/host/.*|packaging/mariadb/.*|scripts/package-mariadb\.sh|scripts/port-isa-check\.sh|\.github/workflows/release\.yml)$' <<<"$files" && mariadb=true
             grep -Eq '^(packaging/docker/.*|scripts/docker-smoke\.sh|\.github/workflows/release\.yml)$' <<<"$files" && docker=true
+            grep -Eq '^(Formula/pg_sift\.rb|\.github/workflows/release\.yml)$' <<<"$files" && macos=true
           else
-            packages=true sqlite=false mariadb=false docker=true
+            packages=true sqlite=false mariadb=false docker=true macos=true
             git cat-file -e "$REF:sqlite/VERSION" 2>/dev/null && sqlite=true
             git cat-file -e "$REF:mariadb/VERSION" 2>/dev/null && mariadb=true
           fi
@@ -98,8 +102,9 @@ jobs:
             echo "mariadb=$mariadb"
             echo "docker=$docker"
             echo "dockermatrix=$(for pg in $DOCKER_PGS; do for arch in x86_64 aarch64; do echo "{\"pg\":\"$pg\",\"arch\":\"$arch\"}"; done; done | jq -sc '{include: .}')"
+            echo "macos=$macos"
           } >> "$GITHUB_OUTPUT"
-          echo "packages=$packages sqlite=$sqlite mariadb=$mariadb docker=$docker"
+          echo "packages=$packages sqlite=$sqlite mariadb=$mariadb docker=$docker macos=$macos"
         shell: bash {0}
 
   # every major, family and architecture in parallel: each builds its package and installs it in every image of its family
@@ -246,6 +251,41 @@ jobs:
               docker buildx imagetools create "${tags[@]}" "$image:pg$major-x86_64" "$image:pg$major-aarch64"
             done
           done
+
+  # Homebrew formula build and test without SIFT_RS_LIB so every PostgreSQL major (17 and 18) compiles its own Rust archive inside Homebrew's superenv
+  macos-formula:
+    name: macOS formula (PG 17 and 18)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_MAKE_JOBS: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          fetch-depth: 0
+
+      - name: Install Homebrew dependencies
+        run: brew install postgresql@17 postgresql@18 rust icu4c lz4 zstd
+
+      - name: Build and test Formula/pg_sift.rb on PostgreSQL 17 and 18
+        run: |
+          git branch -f macos-release HEAD
+          brew tap-new --no-git local/release
+          brew trust local/release
+          tap_formula="$(brew --repository local/release)/Formula/pg_sift.rb"
+          mkdir -p "$(dirname "$tap_formula")"
+          cp Formula/pg_sift.rb "$tap_formula"
+          brew style local/release/pg_sift
+          brew audit --strict --online local/release/pg_sift
+          sed -i '' "s|^  head .*|  head \"file://$PWD\", using: :git, branch: \"macos-release\"|" "$tap_formula"
+          nice brew install --HEAD local/release/pg_sift
+          brew test local/release/pg_sift
 
   publish:
     if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.packages.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.sqlite.result) && contains(fromJSON('["success","skipped"]'), needs.mariadb.result) }}
