@@ -42,21 +42,21 @@ use sift_table_f1::wbuf::write_buffer_capacity;
 pub(crate) struct F1TblRel {
     pub(crate) relid: Cell<u32>,
     pub(crate) relnumber: Cell<u32>,
-    pub(crate) cxt: Cell<*mut HostMemCtx>,
+    cxt: Cell<*mut HostMemCtx>,
     pub(crate) initialized: Cell<bool>,
     pub(crate) invalid: Cell<bool>,
-    pub(crate) dir: Cell<*mut SiftDirSnapshotC>,
+    dir: Cell<*mut SiftDirSnapshotC>,
     pub(crate) nwbuf: Cell<c_int>,
-    pub(crate) wbuf: Cell<*mut CSiftTblSeg>,
+    wbuf: Cell<*mut CSiftTblSeg>,
     pub(crate) wbuf_version: Cell<u32>,
     pub(crate) tomb: UnsafeCell<CSiftTombLog>,
-    pub(crate) hops: Cell<*mut c_void>,
+    hops: Cell<*mut c_void>,
     pub(crate) hops_gen: Cell<u64>,
     pub(crate) tgt_gen: Cell<u64>,
     pub(crate) tgt_blk: Cell<u32>,
     pub(crate) tgt_room: Cell<usize>,
-    pub(crate) layout: Cell<*mut CSiftTblLayout>,
-    pub(crate) gcache: Cell<*mut c_void>,
+    layout: Cell<*mut CSiftTblLayout>,
+    gcache: Cell<*mut c_void>,
     pub(crate) fresh: Cell<bool>,
     pub(crate) defrag_tombs: Cell<u64>,
     pub(crate) defrag_scans: Cell<u64>,
@@ -64,7 +64,7 @@ pub(crate) struct F1TblRel {
     pub(crate) defrag_at: Cell<i64>,
     pub(crate) defrag_vblock: Cell<u64>,
     pub(crate) settle_horizon: Cell<u32>,
-    pub(crate) opts: Cell<*const SiftTblOptsRs>,
+    opts: Cell<*const SiftTblOptsRs>,
 }
 const _: () = {
     assert!(offset_of!(F1TblRel, dir) == rel_off::DIR && offset_of!(F1TblRel, tomb) == rel_off::TOMB);
@@ -85,6 +85,27 @@ impl F1TblRel {
         unsafe { &*st.cast::<Self>() }
     }
     #[inline]
+    pub(crate) fn options(&self) -> &SiftTblOptsRs {
+        // SAFETY: new_state loads these once before publishing the state.
+        unsafe { &*self.opts.get() }
+    }
+    pub(crate) fn context(&self) -> &HostMemCtx {
+        // SAFETY: this context owns the state and all its cached layouts.
+        unsafe { &*self.cxt.get() }
+    }
+    pub(crate) fn has_wbuf_storage(&self) -> bool {
+        !self.wbuf.get().is_null()
+    }
+    pub(crate) fn cached_layout(&self, rel: &HostRel, from: &HostRel) -> Result<&CSiftTblLayout, SiftError> {
+        // SAFETY: the cached layout is initialized once in this state's context.
+        if let Some(layout) = unsafe { self.layout.get().as_ref() } {
+            return Ok(layout);
+        }
+        let paths = super::seg_layout::declared_paths_rs(from, 0, None)?;
+        let layout = super::seg_layout::layout_build_rs(rel, self.context(), paths.as_deref())?;
+        self.layout.set(ptr::from_ref(layout).cast_mut());
+        Ok(layout)
+    }
     pub(crate) fn as_host(&self) -> *mut HostTableState {
         ptr::from_ref(self).cast_mut().cast()
     }
@@ -93,27 +114,22 @@ impl F1TblRel {
         self.tomb.get()
     }
     #[inline]
-    pub(crate) fn dir_slot(&self) -> *mut *mut SiftDirSnapshotC {
+    fn dir_slot(&self) -> *mut *mut SiftDirSnapshotC {
         self.dir.as_ptr()
     }
     #[inline]
     pub(crate) fn reload_dir(&self, rel: &HostRel) {
         // SAFETY: `rel` is open; `self.dir_slot()` and `self.cxt` belong to this live table state.
-        unsafe { sift_dir_reload(rel.as_ptr(), self.dir_slot().cast(), self.cxt.get()) };
+        unsafe { sift_dir_reload(rel.as_ptr(), self.dir_slot().cast(), self.context().as_ptr()) };
     }
     #[inline]
-    fn dir_ref(&self) -> &SiftDirSnapshotC {
+    pub(super) fn dir_ref(&self) -> &SiftDirSnapshotC {
         // SAFETY: `self.dir` always points to a live `SiftDirSnapshotC` allocated in `self.cxt`.
         unsafe { &*self.dir.get() }
     }
     #[inline]
-    pub(crate) fn dir_segs(&self) -> &[CSiftSegEntry] {
-        let dir = self.dir.get();
-        // SAFETY: `dir` points to a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
-        unsafe {
-            let segs: *const CSiftSegEntry = dir.add(1).cast();
-            opt_slice(segs, (*dir).nsegs.max(0) as usize)
-        }
+    fn dir_segs(&self) -> &[CSiftSegEntry] {
+        super::seg_maint::segs_of(self.dir_ref())
     }
     #[inline]
     pub(crate) fn dir_nsegs(&self) -> c_int {
@@ -130,7 +146,7 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn dir_meta_flags(&self) -> u32 {
         // SAFETY: `self.dir` points to a live `SiftDirSnapshotC`; `meta.flags` sits at byte offset 20.
-        unsafe { rd_at(self.dir.get(), 20) }
+        unsafe { rd_at(self.dir_meta_ptr(), 20) }
     }
     #[inline]
     pub(crate) fn dir_meta_ptr(&self) -> *mut c_void {
@@ -139,7 +155,7 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn dir_meta_reads_ptr(&self) -> *mut c_void {
         // SAFETY: `dir_off::META_READS` (624) lies inside `SiftMetaPageData` (704 bytes).
-        unsafe { self.dir.get().cast::<u8>().add(dir_off::META_READS).cast() }
+        unsafe { self.dir_meta_ptr().cast::<u8>().add(dir_off::META_READS).cast() }
     }
     #[inline]
     pub(crate) fn clear_dir_nsegs(&self) {
@@ -164,8 +180,21 @@ impl F1TblRel {
         })
     }
     pub(crate) fn wbufs_copy(&self) -> Vec<CSiftTblSeg> {
+        self.wbufs().to_vec()
+    }
+    fn wbufs(&self) -> &[CSiftTblSeg] {
         // SAFETY: `self.wbuf` holds `self.nwbuf.max(0)` initialized `CSiftTblSeg` entries.
-        unsafe { opt_slice(self.wbuf.get(), self.nwbuf.get().max(0) as usize).to_vec() }
+        unsafe { opt_slice(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
+    }
+    pub(super) fn copy_wbufs_in(&self, cx: &HostMemCtx) -> Result<*mut CSiftTblSeg, SiftError> {
+        Self::allocate_wbufs(cx, self.wbufs())
+    }
+    fn allocate_wbufs(cx: &HostMemCtx, entries: &[CSiftTblSeg]) -> Result<*mut CSiftTblSeg, SiftError> {
+        let out =
+            pg_alloc_in(cx.as_ptr(), entries.len().max(1) * size_of::<CSiftTblSeg>(), false)?.cast::<CSiftTblSeg>();
+        // SAFETY: the new allocation has space for every initialized entry.
+        unsafe { sift_pg_base::guard::copy_opt(entries.as_ptr(), out, entries.len()) };
+        Ok(out)
     }
     /// # Safety
     /// No other code may hold a reference to this state's `wbuf` slice during the lifetime.
@@ -175,12 +204,7 @@ impl F1TblRel {
         unsafe { opt_slice_mut(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
     }
     pub(crate) fn replace_wbuf(&self, segs: &[CSiftTblSeg], ver: u32) -> Result<(), SiftError> {
-        let new_wbuf = pg_alloc_in(self.cxt.get(), segs.len().max(1) * core::mem::size_of::<CSiftTblSeg>(), true)?
-            .cast::<CSiftTblSeg>();
-        if !segs.is_empty() {
-            // SAFETY: `new_wbuf` was just allocated for `segs.len()` `CSiftTblSeg` entries.
-            unsafe { opt_slice_mut(new_wbuf, segs.len()) }.copy_from_slice(segs);
-        }
+        let new_wbuf = Self::allocate_wbufs(self.context(), segs)?;
         let old = self.wbuf.replace(new_wbuf);
         self.nwbuf.set(segs.len() as c_int);
         self.wbuf_version.set(ver);
@@ -192,11 +216,11 @@ impl F1TblRel {
     }
     #[inline]
     pub(crate) fn wbuf_vcap(&self) -> u32 {
-        write_buffer_capacity(f1_opt_int_rs(self.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT), SIFT_TBL_VBLOCKS_SB)
+        write_buffer_capacity(f1_opt_int_rs(self.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT), SIFT_TBL_VBLOCKS_SB)
     }
     #[inline]
     pub(crate) fn dir_backpressure(&self) -> bool {
-        let bp = f1_opt_int_rs(self.opts.get(), SIFT_TBL_OPT_BACKPRESSURE);
+        let bp = f1_opt_int_rs(self.options(), SIFT_TBL_OPT_BACKPRESSURE);
         if bp <= 0 {
             return false;
         }

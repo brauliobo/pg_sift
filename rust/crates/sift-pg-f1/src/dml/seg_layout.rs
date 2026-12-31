@@ -1,13 +1,11 @@
 use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_COL_FORMAT_CALENDAR;
 use crate::abi::consts::{RELATION_RELATION_ID, SIFT_FORMAT_MAJOR};
-use crate::abi::src::SiftDirSnapshotC;
 use crate::codec_policy::sift_cc_policy_for_columns;
 use crate::col::shred::pg::sift_shred_array_elem_ok;
 use crate::dml::c_prims::{mcxt_create_small_here, mcxt_delete, small_mcxt};
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
-use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
     CSiftTblLayout, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT,
     SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP, SIFT_TBL_OPT_KEY_TABLE,
@@ -106,11 +104,11 @@ pub(crate) fn declared_paths_rs(
     }
     Ok(std::ffi::CString::new(joined.join(", ")).ok())
 }
-pub(crate) fn layout_build_rs(
+pub(crate) fn layout_build_rs<'a>(
     rel: &HostRel,
-    cxt: &HostMemCtx,
+    cxt: &'a HostMemCtx,
     paths: Option<&CStr>,
-) -> Result<*mut CSiftTblLayout, SiftError> {
+) -> Result<&'a CSiftTblLayout, SiftError> {
     let rel_ptr = rel.as_ptr();
     let cxt_ptr = cxt.as_ptr();
     let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
@@ -222,8 +220,8 @@ pub(crate) fn layout_build_rs(
             shred: shred.cast(),
             first,
         };
+        Ok(&*l)
     }
-    Ok(l)
 }
 pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result<*mut c_void, SiftError> {
     let st = tbl_rel(rel)?;
@@ -245,7 +243,7 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result
         };
         names.push(nm);
     }
-    let spec = f1_opt_str_rs(st.opts.get(), SIFT_TBL_OPT_COMPRESSION);
+    let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_COMPRESSION);
     // SAFETY: `spec`, `names`, and `pol` are valid for `cols.len()` entries.
     let err =
         unsafe { sift_cc_policy_for_columns(spec, names.as_ptr(), cols.len() as i32, pol.cast(), ptr::null_mut()) };
@@ -263,7 +261,7 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result
 }
 pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;
-    let opts = st.opts.get();
+    let opts = st.options();
     // SAFETY: `schema` and `spec` are live references.
     let sv = unsafe {
         sift_cpagg_spec_default(schema, spec);
@@ -305,26 +303,10 @@ pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCP
     Ok(())
 }
 pub(crate) fn layout_of_rs<'a>(rel: &HostRel, st: &'a F1TblRel) -> Result<&'a CSiftTblLayout, SiftError> {
-    let cur = st.layout.get();
-    if !cur.is_null() {
-        // SAFETY: `st.layout` is allocated in `st.cxt` and lives as long as `st`.
-        return Ok(unsafe { &*cur });
-    }
-    let paths = declared_paths_rs(rel, 0, None)?;
-    // SAFETY: `st.cxt` is the live relcache memory context for `st`; `l` is allocated in `st.cxt`.
-    let l = layout_build_rs(rel, unsafe { &*st.cxt.get() }, paths.as_deref())?;
-    st.layout.set(l);
-    // SAFETY: `l` was just initialized in `st.cxt` and lives as long as `st`.
-    Ok(unsafe { &*l })
+    st.cached_layout(rel, rel)
 }
 pub(crate) fn layout_adopt_rs(rel: &HostRel, st: &F1TblRel, from: &HostRel) -> Result<(), SiftError> {
-    if st.layout.get().is_null() {
-        let paths = declared_paths_rs(from, 0, None)?;
-        // SAFETY: `st.cxt` is the live relcache memory context for `st`.
-        let l = layout_build_rs(rel, unsafe { &*st.cxt.get() }, paths.as_deref())?;
-        st.layout.set(l);
-    }
-    Ok(())
+    st.cached_layout(rel, from).map(|_| ())
 }
 pub(crate) fn layout_ready_rs(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     let _ = layout_of_rs(rel, st)?;
@@ -334,15 +316,6 @@ pub(crate) fn layout_check_rs(rel: &HostRel) -> Result<(), SiftError> {
     let cx = small_mcxt(c"sift_table layout check")?;
     let paths = declared_paths_rs(rel, 0, None)?;
     layout_build_rs(rel, cx.mcxt(), paths.as_deref()).map(|_| ())
-}
-pub(crate) fn schema_of_rs<'a>(
-    rel: &HostRel,
-    st: &'a F1TblRel,
-    dir: &SiftDirSnapshotC,
-    seg_idx: usize,
-) -> Result<&'a SiftColSchema, SiftError> {
-    let entry = &crate::dml::seg_maint::segs_of(dir)[seg_idx];
-    gscan_schema_of_rs(rel, st, entry)
 }
 pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: *mut HostRel, attno: i16, spec: *const c_char) {
     // SAFETY: caller passes an open relation and either null or a valid C string in `spec`.

@@ -13,9 +13,10 @@ use crate::dml::c_prims::{
 use crate::dml::core::{load_wbuf_rs, refresh};
 use crate::dml::core_gscan::sift_rs_f1_reader_pick_part;
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
+use crate::dml::gscan_exec::schema_of_rs;
 use crate::dml::leaf::{CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS};
 use crate::dml::reader_io::{rdr_vis_pg_cb, rdr_vis_sb_cb, unit_part_col};
-use crate::dml::seg_layout::{layout_of_rs, schema_of_rs};
+use crate::dml::seg_layout::layout_of_rs;
 use crate::dml::vac_exec::{auto_defrag_tick, scan_note};
 use crate::dml::versions::SegmentVersions;
 use crate::host::sift_col_def_typid;
@@ -257,7 +258,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     (d.cast(), wb)
                 } else {
                     st.tomb_sync_void(host, false);
-                    let d = crate::table::f2::pg::dir_copy(st.dir.get().cast())?.cast::<SiftDirSnapshotC>();
+                    let d = crate::table::f2::pg::dir_copy(st.dir_meta_ptr().cast())?.cast::<SiftDirSnapshotC>();
                     let mut wb = st.wbufs_copy();
                     let pages = f1_pages(heap);
                     for s in &mut wb {
@@ -357,7 +358,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let mut layouts = vec![None; nsegs.max(1)];
                 for (i, ds) in opt_slice(dir_segs, nsegs).iter().enumerate() {
                     if ds.kind == SIFT_SEG_IMMUTABLE {
-                        layouts[i] = Some(schema_of_rs(host, st, &*dir, i)?);
+                        layouts[i] = Some(schema_of_rs(host, st, ds)?);
                     }
                 }
                 let cur_sv = F1SchemaView::from_ref(&*cur);

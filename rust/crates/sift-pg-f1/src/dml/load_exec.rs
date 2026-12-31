@@ -123,7 +123,7 @@ fn load_groups_rs(rel: &HostRel, st: &F1TblRel) -> c_int {
     let can = (info & 1) != 0;
     let max_workers = ((info >> 1) & 0x7FFF) as c_int;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
-    let wbuf_kb = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+    let wbuf_kb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
     sift_rs_f1_load_groups(can, max_workers, maint_mem, wbuf_kb)
 }
 fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
@@ -137,7 +137,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
             let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
             if st.dir_nsegs() >= max_segs - 2 || st.dir_backpressure() {
                 let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
-                let steps = if f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
+                let steps = if f1_opt_int_rs(st.options(), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
                     SIFT_TBL_ROOM_STEPS
                 } else {
                     SIFT_TBL_SETTLE_STEPS
@@ -171,7 +171,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
         upd?;
         left = later;
         refresh(rel, st)?;
-        if f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_INLINE_PROMOTE) {
+        if f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_INLINE_PROMOTE) {
             let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
             let _ = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
         }
@@ -490,7 +490,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     if !refused {
         layout_of_rs(rel, st)?;
     }
-    let unit_kb = if !refused { f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT) } else { 0 };
+    let unit_kb = if !refused { f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT) } else { 0 };
     let lg = if !refused { load_groups_rs(rel, st) } else { 0 };
     sift_xact_touch();
     if reg {

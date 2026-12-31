@@ -357,7 +357,7 @@ pub(crate) fn scan_note(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
-    if !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_ASYNC_PROMOTE)
+    if !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_ASYNC_PROMOTE)
         || sift_rs_f1_maint_get_flag(1) != 0
         || st.dir_pressure()
     {
@@ -375,7 +375,7 @@ pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftErr
 pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     // SAFETY: `IsInParallelMode` is a read-only PostgreSQL backend query.
-    if !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_AUTO_DEFRAG) || unsafe { IsInParallelMode() } {
+    if !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG) || unsafe { IsInParallelMode() } {
         return Ok(());
     }
     let now = crate::table::f2::leaf_fast::timestamp()? as i64;
@@ -392,7 +392,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
     if !st.initialized.get() {
         return Ok(());
     }
-    let entries = crate::table::f2::pg::tomb_entries(rel_ptr, st.dir.get().cast())?;
+    let entries = crate::table::f2::pg::tomb_entries(rel_ptr, st.dir_meta_ptr().cast())?;
     // SAFETY: `rel` is open and `st.dir` holds a live metapage.
     let scans = unsafe { sift_scans_paid(rel_ptr, st.dir_meta_ptr().cast()) };
     let tomb_over = crate::tomb::tomb::sift_tomb_over(entries);
@@ -423,7 +423,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
         defrag_vblock: st.defrag_vblock.get(),
     };
     let dead_over = sift_rs_f1_vac_dead_over(next_vb, u64::from(SIFT_SB_PAGES), tombs, d_scans);
-    let free_pct = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
+    let free_pct = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
     let decision = eval_auto_defrag_tick(
         previous,
         F1AutoDefragTickInput {
@@ -477,14 +477,14 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
             // SAFETY: `rel` is open.
             let rel_ref = unsafe { &*rel };
             let st = tbl_rel(rel_ref)?;
-            let budget = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
+            let budget = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
             sift_rs_f1_maint_set_flag(4, if budget > 0 { (budget as u64) << 20 } else { u64::MAX });
             if !settle_only {
-                let coal = f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
+                let coal = f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
                 let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 101 | (i64::from(coal) << 8));
             }
             refresh(rel_ref, st)?;
-            let entries = crate::table::f2::pg::tomb_entries(rel, st.dir.get().cast())?;
+            let entries = crate::table::f2::pg::tomb_entries(rel, st.dir_meta_ptr().cast())?;
             // SAFETY: `rel` is open and `st.dir` holds a live metapage.
             let scans = unsafe { sift_scans_paid(rel, st.dir_meta_ptr().cast()) };
             let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
@@ -506,7 +506,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                             scans - scans.min(wscans),
                         ))
                 {
-                    if f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
+                    if f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
                         let nblks = crate::table::f2::pg::blocks(rel)?;
                         *r = CSiftTblMaintain { blocks_before: nblks, ..Default::default() };
                         sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);

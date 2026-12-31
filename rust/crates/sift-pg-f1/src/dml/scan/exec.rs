@@ -137,8 +137,8 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut HostRel) -> us
                 (par_xact_end_cb as *mut u8).cast(),
                 (par_subxact_end_cb as *mut u8).cast(),
             )?;
-            let dir_ptr = st.dir.get();
-            let dir = &*dir_ptr;
+            let dir = st.dir_ref();
+            let dir_ptr = ptr::from_ref(dir);
             let dir_len = dir_bytes_rs(dir);
             let dir_bytes = opt_slice(dir_ptr.cast::<u8>(), dir_len).to_vec();
             let wbufs = st.wbufs_mut();
@@ -218,7 +218,7 @@ fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
         let seg = pg_alloc_in(ptr::null_mut(), wbufs.len().max(1) * size_of::<CSiftTblScanSeg>(), false)?
             .cast::<CSiftTblScanSeg>();
         st.tomb_sync_void(host, false);
-        let dir = crate::table::f2::pg::dir_copy(st.dir.get().cast())?;
+        let dir = crate::table::f2::pg::dir_copy(st.dir_meta_ptr().cast())?;
         // SAFETY: `seg` was allocated for `wbufs.len()` entries.
         let seg_slice = unsafe { opt_slice_mut(seg, wbufs.len()) };
         let np = snap_segs_rs(host, wbufs, seg_slice, &mut s.map)?;
@@ -632,19 +632,15 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
                 } else {
                     f.cxt = mcxt_create_small(f.parent, c"sift_table fetch state")?;
                 }
-                let dir = st.dir.get();
+                let dir = st.dir_ref();
                 let nw = st.nwbuf.get();
-                let wb_src = st.wbuf.get();
-                let wb = pg_alloc_in(f.cxt, (nw.max(1) as usize) * size_of::<CSiftTblSeg>(), false)?;
-                if nw > 0 {
-                    sift_pg_base::guard::copy_opt(wb_src, wb.cast::<CSiftTblSeg>(), nw.max(0) as usize);
-                }
+                let wb = st.copy_wbufs_in(&*f.cxt)?;
                 f.ss = CSiftTblScanState {
                     st: f.st.cast(),
                     wbuf: wb.cast(),
                     nwbuf: nw,
                     _pad: 0,
-                    vers: SegmentVersions::build(&*rel, st, &*dir, &*f.cxt)?.cast(),
+                    vers: SegmentVersions::build(&*rel, st, dir, &*f.cxt)?.cast(),
                     snapshot: snap,
                 };
                 f.vend = if st.initialized.get() { st.dir_next_vb() as u32 } else { 0 };

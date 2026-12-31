@@ -93,7 +93,7 @@ impl<'r> F1Table<'r> {
         auto_defrag_tick(self.host(), self.st)
     }
     pub(crate) fn option(&self, option: usize) -> bool {
-        f1_opt_bool_rs(self.st.opts.get(), option)
+        f1_opt_bool_rs(self.st.options(), option)
     }
     pub(crate) fn add_tomb(&mut self, key: u64, stamp: TombStamp, succ: u64) -> Result<(), SiftError> {
         host::tomb_append(self.rel(), self.st.tomb_ptr().cast(), key, stamp.xid, stamp.cid, 0, succ, stamp.kind)

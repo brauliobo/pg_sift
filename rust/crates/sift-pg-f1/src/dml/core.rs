@@ -90,10 +90,6 @@ unsafe extern "C" fn link_tail_cb(_c: *mut c_void, n: *mut c_void, _h: *mut c_vo
     init_data_page_rs(unsafe { &mut *n.cast() }, 0, SIFT_TBL_PAGE_OVFDATA | SIFT_TBL_PAGE_TAIL);
 }
 #[inline]
-pub(crate) fn st_opts(st: &F1TblRel) -> *const crate::table::am::opts::SiftTblOptsRs {
-    st.opts.get()
-}
-#[inline]
 pub(crate) fn dir_pressure_rs(st: &F1TblRel) -> bool {
     st.dir_pressure()
 }
@@ -101,7 +97,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     let st = tbl_rel(rel)?;
     // SAFETY: `st.dir` points to a live directory snapshot.
-    if st.initialized.get() && !unsafe { sift_tomb_find_seg(st.dir.get().cast()) }.is_null() {
+    if st.initialized.get() && !unsafe { sift_tomb_find_seg(st.dir_meta_ptr().cast()) }.is_null() {
         return Ok(());
     }
     if (crate::table::f2::pg::blocks(rel_ptr)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
@@ -126,7 +122,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
     }
     refresh(rel, st)?;
     // SAFETY: `st.dir` is live after `refresh`.
-    if unsafe { sift_tomb_find_seg(st.dir.get().cast()) }.is_null() {
+    if unsafe { sift_tomb_find_seg(st.dir_meta_ptr().cast()) }.is_null() {
         #[cfg(feature = "testing")]
         // SAFETY: `sift_tbl_init_gate` is a plain `c_int` GUC.
         crate::table::f2::pg::test_gate(unsafe { sift_tbl_init_gate })?;
@@ -134,7 +130,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
         let res = (|| -> Result<(), SiftError> {
             st.reload_dir(rel);
             // SAFETY: `st.dir` is live after `reload_dir`.
-            if unsafe { sift_tomb_find_seg(st.dir.get().cast()) }.is_null() {
+            if unsafe { sift_tomb_find_seg(st.dir_meta_ptr().cast()) }.is_null() {
                 let mut tb = CSiftSegEntry::default();
                 crate::table::f2::pg::tomb_segment(rel_ptr, (&raw mut tb).cast(), 0, SIFT_SEG_WBUF_OPEN as i32)?;
                 update_dir(rel_ptr, 1, |dir| {
@@ -171,7 +167,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
         ));
     }
     // SAFETY: `rel` is open and `st.dir` is live.
-    unsafe { sift_cdict_retire(rel_ptr.cast(), st.dir.get().cast()) };
+    unsafe { sift_cdict_retire(rel_ptr.cast(), st.dir_meta_ptr().cast()) };
     st.initialized.set(true);
     let segs_sl = st.dir_segs_copy();
     let mut new_indices = Vec::new();
@@ -204,7 +200,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
 pub(crate) fn refresh(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     // SAFETY: `rel` is open.
     if st.initialized.get()
-        && !st.wbuf.get().is_null()
+        && st.has_wbuf_storage()
         && unsafe { sift_dir_version(rel.as_ptr()) } == st.wbuf_version.get()
     {
         return Ok(());
@@ -279,7 +275,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 active_unlock(rel)?;
                 waited = true;
                 let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
-                let steps = if f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
+                let steps = if f1_opt_int_rs(st.options(), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
                     SIFT_TBL_ROOM_STEPS
                 } else {
                     SIFT_TBL_SETTLE_STEPS
@@ -291,7 +287,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
                 // SAFETY: `rel` is open.
                 let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
-                let lkb = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+                let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as i32;
                 return Err(raise_pg_err(
                     TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -305,7 +301,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
             let step = (|| -> Result<(u32, u32, u64), SiftError> {
                 let vcap = st.wbuf_vcap();
                 #[cfg(feature = "testing")]
-                let lkb = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+                let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 old_seg = act.map(|(_, e)| e);
                 let next_vb = st.dir_next_vb();
                 #[cfg(feature = "testing")]
@@ -384,7 +380,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
         unsafe { sift_lane_flag_sealed_pages(rel_ptr, &raw const old) };
     }
     refresh(rel, st)?;
-    if old_seg.is_some() && f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {
+    if old_seg.is_some() && f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {
         let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
         let _ = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
     }

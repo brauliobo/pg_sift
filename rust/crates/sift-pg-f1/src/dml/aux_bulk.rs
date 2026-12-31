@@ -11,13 +11,14 @@ use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::gcache::{
     sift_rs_f1_pwb_finish_page, sift_rs_f1_pwb_merge, sift_rs_f1_pwb_needs_page, sift_rs_f1_pwb_retain,
 };
+use crate::dml::gscan_exec::schema_of_rs;
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblKeyState, CSiftTblMaintain, CSiftTblSeg, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN,
     SIFT_TBL_KEY_DECAY_PCT, SIFT_TBL_KEY_MAX, SIFT_TBL_OPT_KEY_ORDER, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
 };
 use crate::dml::mvcc::sift_rs_f1_tbl_key_ooo_pct;
 use crate::dml::seal::RowShredder;
-use crate::dml::seg_layout::{layout_of_rs, schema_of_rs, seg_is_unfrozen};
+use crate::dml::seg_layout::{layout_of_rs, seg_is_unfrozen};
 use crate::dml::segment::OpenSegment;
 use crate::dml::vac_exec::maintain_rs;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
@@ -52,7 +53,7 @@ pub(crate) fn pls_cache_drop(key: usize) {
         m.borrow_mut().remove(&key);
     });
 }
-use crate::dml::core::st_opts;
+
 /* ---- Verify ---- */
 pub(super) struct TblVerifyRs<'a> {
     rel: &'a sift_abi::HostRel,
@@ -231,7 +232,7 @@ pub(crate) fn key_order_rs(
     st: &F1TblRel,
     att_out: &mut [i16; SIFT_TBL_KEY_MAX],
 ) -> Result<usize, SiftError> {
-    let spec = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
+    let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_KEY_ORDER);
     if spec.is_null() {
         return Ok(0);
     }
@@ -260,11 +261,11 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
     refresh(rel, st)?;
     let l = layout_of_rs(rel, st)?;
     // SAFETY: `l` owns a live `SiftColSchema` and `leaf` array indexed by `att[0]`, and `st.dir` is live.
-    let (lhash, leaf_col, def, dir) = unsafe {
+    let (lhash, leaf_col, def) = unsafe {
         let schema = &*l.schema.cast::<SiftColSchema>();
         let leaf_col = *l.leaf.add(att[0] as usize);
         let def = F1SchemaView::from_ref(schema).cols()[leaf_col as usize];
-        (schema.hash, leaf_col, def, &*st.dir.get())
+        (schema.hash, leaf_col, def)
     };
     let dir_segs = st.dir_segs_copy();
     let cx = default_mcxt()?;
@@ -274,11 +275,11 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
     let mut segs: Vec<OpenSegment<'_>> = Vec::with_capacity(dir_segs.len());
     let mut pt = 0.0f64;
     let res: Result<(), SiftError> = (|| {
-        for (i, e) in dir_segs.iter().enumerate() {
+        for e in &dir_segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            if schema_of_rs(rel, st, dir, i)?.hash != lhash {
+            if schema_of_rs(rel, st, e)?.hash != lhash {
                 continue;
             }
             let mut s = OpenSegment::open(rel, e, Some(cx.mcxt()))?;
@@ -340,7 +341,7 @@ pub fn key_order_notice_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> R
 pub(crate) fn key_order_vacuum_rs(rel: &sift_abi::HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     unsafe {
-        let spec = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
+        let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_KEY_ORDER);
         if spec.is_null() || { *spec == 0 } {
             return Ok(());
         }
@@ -454,7 +455,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
                 let st = tbl_rel(&*rel)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let kd = key_order_rs(&*rel, st, &mut att)? > 0;
-                let ord = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
+                let ord = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_KEY_ORDER);
                 let mut ks = CSiftTblKeyState::default();
                 key_state_rs(&*rel, st, &mut ks)?;
                 let nblks = crate::table::f2::pg::blocks(rel)? as u64;
@@ -502,7 +503,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut sift_abi::HostCallInfo
                 if nblks > 0 {
                     crate::table::f2::pg::free_stats(rel, fs.as_mut_ptr().cast())?;
                 }
-                let dir: *const c_void = st.dir.get().cast();
+                let dir: *const c_void = st.dir_meta_ptr().cast();
                 let hw: u32 = rd_at(dir, dir_off::META_HIGH_WATER);
                 let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
                 let vals: [i64; 6] = [

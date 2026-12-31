@@ -433,7 +433,7 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     }
     let rel_ptr = rel.as_ptr();
     let st = tbl_rel(rel)?;
-    if !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_BULK_GROUPS) {
+    if !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_BULK_GROUPS) {
         return Ok(false);
     }
     ensure_init_rs(rel)?;

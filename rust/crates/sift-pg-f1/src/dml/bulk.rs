@@ -4,11 +4,12 @@ use crate::core::batch::SiftColRowC;
 use crate::dml::c_prims::{mcxt_create_default, small_mcxt};
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh, wbuf_page_rs};
 use crate::dml::core_orch::F1TblRel;
+use crate::dml::gscan_exec::schema_of_rs;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{BLCKSZ, CSiftTblSeg, SIFT_COL_FORMAT_KINDS, SIFT_DIR_POLICY_MAX, SIFT_SB_PAGES, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::seal::{RowShredder, RowSource, SealSpec, Sealer};
-use crate::dml::seg_layout::{layout_of_rs, schema_of_rs};
+use crate::dml::seg_layout::layout_of_rs;
 use crate::dml::segment::OpenSegment;
 use crate::dml::stor_direct::{cbatch_reset, cbatch_row, cseg_decode_unit, cseg_kinds_exact};
 use crate::host::sift_mem_budget_bytes;
@@ -92,9 +93,9 @@ impl<'r> BulkWriter<'r> {
     /// The segments of `old` store the columns the way the new table does.
     fn same_columns(&self, old: &HostRel, ost: &F1TblRel, segs: &[CSiftSegEntry]) -> Result<bool, SiftError> {
         // SAFETY: the states of both tables keep their directory and layout live.
-        let (dir, target) = unsafe { (&*ost.dir.get(), &*self.out.layout().schema.cast::<SiftColSchema>()) };
-        for (i, seg) in segs.iter().enumerate().filter(|(_, seg)| seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE) {
-            if schema_of_rs(old, ost, dir, i)?.hash != target.hash {
+        let target = unsafe { &*self.out.layout().schema.cast::<SiftColSchema>() };
+        for seg in segs.iter().filter(|seg| seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE) {
+            if schema_of_rs(old, ost, seg)?.hash != target.hash {
                 return Ok(false);
             }
             if target.kinds && u32::from(seg.format) < SIFT_COL_FORMAT_KINDS as u32 {

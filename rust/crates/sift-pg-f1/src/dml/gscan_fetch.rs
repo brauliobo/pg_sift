@@ -33,7 +33,8 @@ pub(crate) fn schema_of_rs<'a>(
     let sc = match gcache_schema_by_hash(st, hash) {
         Some(sc) => sc,
         None => {
-            let raw = crate::table::f2::pg::schema_create(st.cxt.get().cast(), seg_sc.cols.cast(), seg_sc.ncols)?;
+            let raw =
+                crate::table::f2::pg::schema_create(st.context().as_ptr().cast(), seg_sc.cols.cast(), seg_sc.ncols)?;
             // SAFETY: `schema_create` allocates a live `SiftColSchema` in `st.cxt`.
             unsafe { raw.cast::<SiftColSchema>().as_ref() }
                 .ok_or_else(|| SiftError::invariant("schema_create returned null"))?
@@ -58,9 +59,9 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
     fcache_evict_slot(st, pick)?;
     // SAFETY: `st.cxt` is the table's relcache memory context; `desc` and `st.dir` are live.
     let g = unsafe {
-        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cxt.get());
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.context().as_ptr());
         let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
-        gscan_begin_rs(rel, &*desc.cast(), st, &*st.dir.get(), None, sb)
+        gscan_begin_rs(rel, &*desc.cast(), st, st.dir_ref(), None, sb)
     }?;
     Ok(fcache_install(st, pick, g, sb, dir_ver, tx_xmin))
 }

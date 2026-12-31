@@ -305,7 +305,7 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     let rel_ptr = rel.as_ptr();
     let l = layout_of_rs(rel, st)?;
     refresh(rel, st)?;
-    let opts = st.opts.get();
+    let opts = st.options();
     let wbuf_kb = f1_opt_int_rs(opts, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
     let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
     let pressure = st.dir_pressure();
@@ -323,7 +323,7 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     };
     // SAFETY: `rel`, `pol`, `st.dir`, and `sel` are valid.
     let mut n = unsafe {
-        sift_merge_pick(rel_ptr, (&raw const pol).cast(), st.dir.get().cast(), false, sel.as_mut_ptr().cast())
+        sift_merge_pick(rel_ptr, (&raw const pol).cast(), st.dir_meta_ptr().cast(), false, sel.as_mut_ptr().cast())
     };
     if n == 0 {
         let (mut bd, mut bdocs) = (0u64, 1u64);

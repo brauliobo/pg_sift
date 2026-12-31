@@ -32,10 +32,10 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
     let rel_ptr = rel.as_ptr();
     let t_len = mtup.len() as u32;
     let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, st.wbuf_vcap());
-    if wide && !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_WIDE_ROWS) {
+    if wide && !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_WIDE_ROWS) {
         // SAFETY: `rel` is open.
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
-        let lkb = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+        let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("row of sift_table \"{rname}\" is too large: {t_len} bytes"),

@@ -696,24 +696,21 @@ pub fn f1_opts_load_rs(relid: u32, cxt: *mut HostMemCtx) -> Result<*mut SiftTblO
         Ok(opts)
     }
 }
-pub fn f1_opt_bool_rs(opts: *const SiftTblOptsRs, id: usize) -> bool {
-    let o = unsafe { &*opts };
+pub fn f1_opt_bool_rs(o: &SiftTblOptsRs, id: usize) -> bool {
     if (o.set & (1u32 << id)) != 0 {
         o.val[id] != 0
     } else {
         tbl_q(Q_OPT_F1_STR_GUC, ptr::null(), ptr::null(), id as i64) != 0
     }
 }
-pub fn f1_opt_int_rs(opts: *const SiftTblOptsRs, id: usize) -> c_int {
-    let o = unsafe { &*opts };
+pub fn f1_opt_int_rs(o: &SiftTblOptsRs, id: usize) -> c_int {
     if (o.set & (1u32 << id)) != 0 {
         o.val[id]
     } else {
         tbl_q(Q_OPT_F1_STR_GUC, ptr::null(), ptr::null(), (1 << 8) | (id as i64)) as i32
     }
 }
-pub fn f1_opt_str_rs(opts: *const SiftTblOptsRs, id: usize) -> *const c_char {
-    let o = unsafe { &*opts };
+pub fn f1_opt_str_rs(o: &SiftTblOptsRs, id: usize) -> *const c_char {
     if (o.set & (1u32 << id)) != 0 {
         o.text[id]
     } else {
