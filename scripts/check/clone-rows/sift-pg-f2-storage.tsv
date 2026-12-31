@@ -329,7 +329,7 @@
 8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
-10	fn	new
+20	fn	new
 11	fn	next_run
 7	fn	note_min
 9	fn	numeric
@@ -345,7 +345,7 @@
 8	fn	part_buf_reserve_cur
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
-14	fn	pd_append
+28	fn	pd_append
 7	fn	pdel_may_hit
 6	fn	pg_list_nth
 6	fn	pg_list_nth_int
@@ -622,7 +622,7 @@
 14	fn	sift_rs_granule_point_f8
 41	fn	sift_rs_lineage_build_from_inputs
 15	fn	sift_rs_lookup_raw_decode_api
-7	fn	sift_rs_mf_batch_put
+14	fn	sift_rs_mf_batch_put
 13	fn	sift_rs_part_decompress_prefix
 10	fn	sift_rs_plan_cache_replace_card
 17	fn	sift_rs_plan_cache_retire
@@ -967,7 +967,7 @@
 1	text	Block %: % (partition %).
 1	text	Block %: batch % of the slab is outside the page.
 1	text	Block %: cycle in the L0 slab chain of partition %.
-1	text	Block %: expected page type % of partition %, found type % o
+2	text	Block %: expected page type % of partition %, found type % o
 1	text	Block %: invalid key journal slot length.
 1	text	Block %: the deletion vector has the wrong magic or a tail o
 1	text	Block %: the key journal page is damaged.

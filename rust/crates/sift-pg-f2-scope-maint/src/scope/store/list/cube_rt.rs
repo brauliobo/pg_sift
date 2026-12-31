@@ -22,9 +22,7 @@ use crate::scope::store::list::cube_lookup::{SLC_GRP_LIST_LOOKUP, SlcLookupState
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
-use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
-};
+use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::scan_rt::{
     sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run, sift_f2b_hook_cursor_find_run,
     sift_f2b_hook_cursor_part_run,
@@ -378,10 +376,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     end: u32,
     ksid: u32,
     ksn: u32,
-    buf: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_stringinfo_init(buf.cast())?;
         if scan_ptr.is_null() || first >= end {
             return Ok(());
         }
@@ -637,27 +633,24 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             &mut mout_cap,
                         )?;
                     }
-                    if wrote || mwrote {
-                        let s1 = if wrote { opt_slice(out_ptr, out_len) } else { &[] };
-                        let s2 = if mwrote { opt_slice(mout_ptr, mout_len) } else { &[] };
-                        let mut combined = Vec::with_capacity(s1.len() + s2.len());
-                        combined.extend_from_slice(s1);
-                        combined.extend_from_slice(s2);
-                        sift_pg_stringinfo_init_set(buf.cast(), combined.as_ptr(), combined.len() as i32)?;
-                        let data_p = *(buf.cast::<*const c_char>());
-                        sift_pg_build_set_list_cube(
-                            b,
-                            if s1.is_empty() { ptr::null() } else { data_p },
-                            s1.len() as u64,
-                            if s2.is_empty() { ptr::null() } else { data_p.add(s1.len()) },
-                            s2.len() as u64,
-                        )?;
-                    }
                     Ok(())
                 });
-            drop(sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap));
-            drop(sift_pg_base::guard::reclaim_vec(mout_ptr, mout_len, mout_cap));
-            r
+            let lc_vec = sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap);
+            let mlc_vec = sift_pg_base::guard::reclaim_vec(mout_ptr, mout_len, mout_cap);
+            r?;
+            if (wrote || mwrote) && !b.is_null() {
+                let bufs = (if wrote { lc_vec } else { Vec::new() }, if mwrote { mlc_vec } else { Vec::new() });
+                let (owned, _) = sift_pg_base::pg::mcxt::pg_own_box((*b).mcxt, bufs)?;
+                let (lc_buf, mlc_buf) = &*owned;
+                sift_pg_build_set_list_cube(
+                    b,
+                    if lc_buf.is_empty() { ptr::null() } else { lc_buf.as_ptr().cast::<c_char>() },
+                    lc_buf.len() as u64,
+                    if mlc_buf.is_empty() { ptr::null() } else { mlc_buf.as_ptr().cast::<c_char>() },
+                    mlc_buf.len() as u64,
+                )?;
+            }
+            Ok(())
         });
         sift_rs_slc_builder_drop(lcb);
         if !mlcb.is_null() {

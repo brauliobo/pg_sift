@@ -253,12 +253,11 @@ pub(crate) unsafe fn sift_f2s_list_cube_attach(
     end: u32,
     key_shard_id: u32,
     key_shard_n: u32,
-    buf: *mut u8,
 ) {
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_result(rel.cast(), || {
-            sift_rs_f2b_list_cube_attach(scan, b, legacy_f2, excl_leaf, first, end, key_shard_id, key_shard_n, buf)
+            sift_rs_f2b_list_cube_attach(scan, b, legacy_f2, excl_leaf, first, end, key_shard_id, key_shard_n)
         });
     }
 }

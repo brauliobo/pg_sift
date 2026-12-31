@@ -141,9 +141,9 @@
 8	fn	sift_post_pos_record
 11	fn	sift_post_window_seek
 6	fn	sift_query_parse
-9	fn	sift_rs_analyze_doc
-12	fn	sift_rs_analyze_fold
-6	fn	sift_rs_bm25a_cscan_rescan
+18	fn	sift_rs_analyze_doc
+24	fn	sift_rs_analyze_fold
+12	fn	sift_rs_bm25a_cscan_rescan
 16	fn	sift_rs_bm25a_fb_exec
 12	fn	sift_rs_bm25a_fb_rescan
 19	fn	sift_rs_bm25a_field_query
@@ -255,11 +255,11 @@
 1	text	LIST tf stream overruns the blo
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Search fewer terms or split the query.
-1	text	Sections do not tile the stream.
+2	text	Sections do not tile the stream.
 1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
-1	text	The segment is not immutable.
+2	text	The segment is not immutable.
 1	text	Write the fields with their weights: \"title^3, body\".
 1	text	\"%\" is not a sift index
 1	text	a search ordered by keys and score

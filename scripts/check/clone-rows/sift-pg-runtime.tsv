@@ -261,4 +261,4 @@
 1	text	sift: could not rewind a spool file
 1	text	sift: direction B takes chunks of hits
 1	text	sift: invalid stream alignment %
-1	text	sift: the header page of a segment would take % bytes, its p
+2	text	sift: the header page of a segment would take % bytes, its p

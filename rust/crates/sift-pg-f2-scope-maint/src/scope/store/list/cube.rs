@@ -19,12 +19,11 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     end: u32,
     key_shard_id: u32,
     key_shard_n: u32,
-    buf: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     if legacy_f2 {
         return Ok(());
     }
-    unsafe { sift_f2b_hook_list_cube_attach_run(scan.cast(), b, excl_leaf, first, end, key_shard_id, key_shard_n, buf) }
+    unsafe { sift_f2b_hook_list_cube_attach_run(scan.cast(), b, excl_leaf, first, end, key_shard_id, key_shard_n) }
 }
 pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> bool {
     if sc.is_null() {

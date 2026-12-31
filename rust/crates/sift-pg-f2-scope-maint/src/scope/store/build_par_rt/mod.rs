@@ -529,7 +529,6 @@ pub(super) unsafe fn participate(
                 qend,
                 mem.cast(),
             );
-            let mut lc_buf: StringInfoDataC = FromZeros::new_zeroed();
             sift_f2s_list_cube_attach(
                 (&raw mut scan).cast(),
                 b,
@@ -539,7 +538,6 @@ pub(super) unsafe fn participate(
                 qend,
                 spec.key_shard_id,
                 spec.key_shard_n,
-                (&raw mut lc_buf).cast(),
             );
             #[cfg(feature = "testing")]
             let _ = sift_pg_w6b_atomic_u64_fetch_add(&mut (*sh).granule_visits, scan.granule_visits);
@@ -557,9 +555,6 @@ pub(super) unsafe fn participate(
             {
                 (*pcb).build = ptr::null_mut();
                 sift_scope_build_end(b, ptr::null_mut(), ptr::null_mut());
-            }
-            if !lc_buf.data.is_null() {
-                sift_host_free(lc_buf.data);
             }
             let _ = sift_pg_w6b_mem_used(mem);
             #[cfg(feature = "testing")]

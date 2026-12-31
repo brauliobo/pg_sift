@@ -198,7 +198,7 @@
 7	struct	TidHashHdr
 5	struct	TidHashSlotV2
 6	struct	TidHashSlotV3
-1	text	Block % has an invalid page layout.
+2	text	Block % has an invalid page layout.
 1	text	Install the pg_sift release that wrote the index.
 1	text	invalid list of column names: \"%\" follows a quoted name
 1	text	invalid list of column names: the quote that opens at \"%\"

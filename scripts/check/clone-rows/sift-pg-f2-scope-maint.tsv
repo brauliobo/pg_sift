@@ -612,8 +612,8 @@
 1	text	Pin a base explicitly with WITH (base = 'index_name').
 1	text	REINDEX INDEX % puts it back in service.
 1	text	Retry the scope build and check temporary storage.
-1	text	SLC range offset overflow
-1	text	SLC range out of bounds
+2	text	SLC range offset overflow
+2	text	SLC range out of bounds
 1	text	Scope extent read out of range.
 1	text	Scope hot header checksum mismatch.
 1	text	Scope opt sub-chunk lookup out of range.

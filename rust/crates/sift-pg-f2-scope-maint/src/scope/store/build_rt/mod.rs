@@ -34,7 +34,7 @@ pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::c::{sift_host_alloc, sift_host_free};
 pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
 pub(super) use crate::f2::cube::abi::{
-    SiftScopePairMapC, SiftScopeRingCandC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
+    SiftScopePairMapC, SiftScopeRingCandC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeWriteC,
 };
 pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
 pub(super) use crate::f2::cube::pairmap::sift_spm_cluster_auto;
@@ -580,7 +580,6 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_scope_build_abort(b);
         } else {
-            let mut lc_buf: StringInfoDataC = FromZeros::new_zeroed();
             sift_f2s_list_cube_attach(
                 core::ptr::from_mut(scan).cast(),
                 b,
@@ -590,15 +589,11 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
                 granules,
                 0,
                 0,
-                (&raw mut lc_buf).cast(),
             );
             if (*scan.cfg.cast::<CScopeCfgFull>()).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
             sift_scope_build_end(b, ptr::null_mut(), sift_pg_w6b_build_stats_ptr());
-            if !lc_buf.data.is_null() {
-                sift_host_free(lc_buf.data);
-            }
         }
         sift_pg_w6b_mem_end(&mut mem);
     }

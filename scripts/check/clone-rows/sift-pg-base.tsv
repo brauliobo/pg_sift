@@ -4,7 +4,7 @@
 1	const	JOIN_INNER
 1	const	RELOPT_JOINREL
 1	const	RELOPT_OTHER_MEMBER_REL
-1	const	RING_KB
+2	const	RING_KB
 1	const	SIFT_AGG_ELSE_BYTES
 1	const	SIFT_AGG_MAX_CASE
 1	const	SIFT_AGG_MAX_DCOLS
@@ -25,13 +25,13 @@
 1	const	SW_BATCH_PAGES
 5	enum	SiftTidProbe
 3	fn	default
-2	fn	fmt
-7	fn	from_pg
-5	fn	into_caught
+4	fn	fmt
+14	fn	from_pg
+10	fn	into_caught
 3	fn	meta_u64
 8	fn	next
 11	fn	opt_slice_mut
-5	fn	pg_try_eb_or
+10	fn	pg_try_eb_or
 6	fn	pg_try_out
 6	fn	wide
 5	struct	CAtomicSiftCpu
@@ -52,7 +52,7 @@
 32	struct	CSiftAggXDim
 16	struct	CSiftAggXElem
 12	struct	CSiftAggXTest
-11	struct	CSiftCaught
+22	struct	CSiftCaught
 10	struct	CSiftCell
 9	struct	CSiftF2Bound
 6	struct	CSiftFfiFrame

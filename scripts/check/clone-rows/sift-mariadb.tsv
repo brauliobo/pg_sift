@@ -1,9 +1,9 @@
-1	const	EVENT
-1	const	MIN_KEY_MAP
-1	const	TRIES
-5	fn	stats
-3	fn	take_matches
-11	struct	COptions
-11	struct	Options
-1	text	sift: an index name is 1 to 63 letters, digits or underscore
-1	text	sift: internal error, the statement was stopped
+2	const	EVENT
+2	const	MIN_KEY_MAP
+2	const	TRIES
+10	fn	stats
+6	fn	take_matches
+22	struct	COptions
+22	struct	Options
+2	text	sift: an index name is 1 to 63 letters, digits or underscore
+2	text	sift: internal error, the statement was stopped

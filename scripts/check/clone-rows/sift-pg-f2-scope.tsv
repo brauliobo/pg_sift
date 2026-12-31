@@ -42,7 +42,7 @@
 3	fn	hash1_coll
 7	fn	hash_cell_key
 3	fn	index_store_pointer
-46	fn	list_cube_dim_run
+92	fn	list_cube_dim_run
 5	fn	list_first_int
 3	fn	make_expression_context
 3	fn	make_tuple_slot

@@ -1,8 +1,8 @@
-12	block	arm0_period_att_idx
+24	block	arm0_period_att_idx
 11	block	bounded_real_expr
 13	block	check_layout_and_key_codes
 9	block	check_unsafe_union_scan
-17	block	compile_arm_body
+34	block	compile_arm_body
 35	block	compile_inner_spec
 12	block	extract_left_key
 8	block	has_extern_param
@@ -15,7 +15,7 @@
 11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
-1	const	BOOL_IS_NOT_TRUE
+2	const	BOOL_IS_NOT_TRUE
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
 1	const	BT_GE_STRATEGY
@@ -39,15 +39,15 @@
 1	const	FIRST_LOW_INVALID_ATTNO
 1	const	FRAMEOPTION_ROWS
 1	const	F_CARDINALITY
-1	const	F_COUNT_ANY
-1	const	F_COUNT_STAR
+2	const	F_COUNT_ANY
+2	const	F_COUNT_STAR
 1	const	F_FLOAT48MUL
 1	const	F_FLOAT4MUL
 1	const	F_FLOAT84MUL
 1	const	F_FLOAT8DIV
 1	const	F_FLOAT8MI
 1	const	F_FLOAT8PL
-1	const	F_GENERATE_SERIES_TIMESTAMP
+2	const	F_GENERATE_SERIES_TIMESTAMP
 1	const	F_GEN_SERIES_I4_2
 1	const	F_GEN_SERIES_I8_2
 1	const	F_GEN_SERIES_I8_3
@@ -117,7 +117,7 @@
 1	const	SIFT_SLDIM_ARR_FLAGS
 1	const	SIFT_SLDIM_KEY_EXISTS
 1	const	SIFT_VEXPR_MAX_IN_ELEMS
-1	const	SIFT_VN_MAX_FACTORS
+2	const	SIFT_VN_MAX_FACTORS
 1	const	SSJ_FULL
 1	const	SSJ_INNER
 1	const	SSJ_LEFT
@@ -174,7 +174,7 @@
 6	fn	bq_clause_stage_impl
 3	fn	btree_strategy_function
 13	fn	build_group_subquery
-5	fn	build_sum_coalesce0
+10	fn	build_sum_coalesce0
 24	fn	build_unnest_projection
 9	fn	builtin_raises
 7	fn	cached_legs
@@ -210,7 +210,7 @@
 6	fn	conn_keys_has
 3	fn	conn_stamp_to_c
 5	fn	const_day_int_val
-4	fn	const_info
+8	fn	const_info
 10	fn	const_text_eq
 5	fn	constant
 18	fn	construct_array
@@ -234,7 +234,7 @@
 18	fn	default
 2	fn	default_operator_strategy
 7	fn	deparse_pushed_quals
-7	fn	derive
+14	fn	derive
 27	fn	derive_pack_rs
 3	fn	derive_src_read
 3	fn	deserialize_state
@@ -255,8 +255,8 @@
 5	fn	end_scan
 5	fn	equivalence_class
 15	fn	eval
-4	fn	eval_to_const
-7	fn	evaluate
+8	fn	eval_to_const
+10	fn	evaluate
 10	fn	exec_ap_scope_exec_0_24
 9	fn	exec_ap_scope_exec_1_24
 5	fn	exec_qual
@@ -352,7 +352,7 @@
 14	fn	lateral_memo_put_dim_impl
 8	fn	lateral_raising_ok_rs
 2	fn	lazy_loc_eq
-4	fn	lc_where_str_mask
+8	fn	lc_where_str_mask
 5	fn	leaf_holds
 5	fn	lens
 13	fn	lift_outer_cols_impl
@@ -383,7 +383,7 @@
 7	fn	next_set_state
 3	fn	null_test
 2	fn	nulltest_arg_fields
-4	fn	nulltest_info
+5	fn	nulltest_info
 2	fn	numeric_const_fits
 15	fn	numeric_datum
 3	fn	numeric_int
@@ -405,7 +405,7 @@
 4	fn	parallel_bind
 6	fn	parallel_end
 10	fn	parallel_launch
-4	fn	param_info
+8	fn	param_info
 5	fn	param_or_const_value
 3	fn	parse_date
 11	fn	parse_pred_kind
@@ -436,7 +436,7 @@
 4	fn	plannedstmt_plantree_fields
 5	fn	plannerinfo_init_plans_fields
 8	fn	planstate_ps_exprcontext_fields
-10	fn	probe_once_begin_rs
+20	fn	probe_once_begin_rs
 5	fn	probe_spec_raises
 7	fn	publish_legs
 4	fn	pull_varnos
@@ -605,7 +605,7 @@
 3	fn	special_join
 12	fn	special_varnos
 8	fn	split_machine_clause
-12	fn	srf_select_shape_ok
+24	fn	srf_select_shape_ok
 11	fn	ssj_to_ir
 7	fn	star_dim
 1	fn	star_dim_lim

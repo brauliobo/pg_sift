@@ -3,7 +3,7 @@
 13	block	ensure_aos_meas_flat
 10	block	filter_vals_dense_branching
 11	block	flush_fact_accs
-9	block	get_sub_vec_sparse
+18	block	get_sub_vec_sparse
 10	block	pack_bins_stream
 12	block	unpack_cell
 1	const	BATCH_CD
@@ -150,7 +150,7 @@
 11	fn	is_int_dist_mode
 4	fn	lead_bloom_bits
 6	fn	neumaier_accum
-7	fn	read_at
+9	fn	read_at
 9	fn	read_mixed_eq_mask_into
 6	fn	rebuild_slots
 11	fn	resolve_stream
