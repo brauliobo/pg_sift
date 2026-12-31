@@ -53,6 +53,7 @@ pub mod wbuf_codec;
 pub mod wbuf_open_table;
 pub mod wbuf_pack;
 pub mod wbuf_read;
+pub mod write;
 
 /// Superblock shift (`1 << 8 = 256` heap pages per superblock).
 pub const SIFT_SB_SHIFT: u32 = 8;
