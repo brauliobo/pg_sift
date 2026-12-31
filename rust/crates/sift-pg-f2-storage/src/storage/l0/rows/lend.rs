@@ -18,7 +18,7 @@ use crate::f2::storage::abi::granule_gp::{SIFT_CHINT_AUTO, SIFT_CHINT_LIST};
 use crate::f2::storage::abi::structs::CColView;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows, SIFT_CHINT_ASTEXT};
 
-/// The addresses and lengths of texts, as the part writer takes them.
+/// The addresses and lengths of texts, as the part writer takes them. A text that is not there has a null address.
 #[derive(Debug)]
 pub(super) struct TextArrays {
     pub at: BudgetVec<*const c_char>,
@@ -26,13 +26,13 @@ pub(super) struct TextArrays {
 }
 
 impl TextArrays {
-    pub fn collect<'a>(rows: &Rows, count: usize, texts: impl Iterator<Item = &'a [u8]>) -> Result<Self, Full> {
+    pub fn collect<'a>(rows: &Rows, count: usize, texts: impl Iterator<Item = Option<&'a [u8]>>) -> Result<Self, Full> {
         let mut to = Self { at: BudgetVec::new(rows.budget())?, len: BudgetVec::new(rows.budget())? };
         to.at.reserve_exact(count)?;
         to.len.reserve_exact(count)?;
         texts.into_iter().try_for_each(|text| {
-            to.at.push(text.as_ptr().cast())?;
-            to.len.push(text.len() as u32)
+            to.at.push(text.map_or(ptr::null(), |text| text.as_ptr().cast()))?;
+            to.len.push(text.map_or(0, |text| text.len() as u32))
         })?;
         Ok(to)
     }
@@ -107,7 +107,7 @@ impl<R> LentRows<'_, R> {
 pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<'_, R>, SiftError> {
     let from = owner.borrow();
     let layout = from.layout();
-    let mut texts = Vec::new();
+    let mut held = Vec::new();
     let mut cols = Vec::with_capacity(layout.ncols());
     for (col, &kind) in layout.kinds().iter().enumerate() {
         let column = from.column(col);
@@ -117,16 +117,18 @@ pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<
             Values::Int(values) => to.i = values.as_ptr(),
             Values::Float(values) => to.f = values.as_ptr(),
             Values::Text(spans) => {
-                let arrays = TextArrays::collect(from, spans.len(), spans.iter().map(|&span| from.bytes(span)))?;
+                let texts = spans.iter().zip(column.nulls()).map(|(&span, &null)| (!null).then(|| from.bytes(span)));
+                let arrays = TextArrays::collect(from, spans.len(), texts)?;
                 (to.s, to.slen) = (arrays.at.as_ptr(), arrays.len.as_ptr());
-                texts.push(arrays);
+                held.push(arrays);
             }
         }
         if !column.payloads().is_empty() {
-            let payloads = column.payloads().iter().map(|&span| from.bytes(span));
+            let payloads =
+                column.payloads().iter().map(|&span| Some(from.bytes(span)).filter(|bytes| !bytes.is_empty()));
             let arrays = TextArrays::collect(from, column.len(), payloads)?;
             (to._res0, to._res1) = (arrays.at.as_ptr().cast(), arrays.len.as_ptr().cast());
-            texts.push(arrays);
+            held.push(arrays);
         }
         if let Some(at) = layout.groups().iter().position(|group| group.col == col) {
             (to.hint, to.eoff) = (SIFT_CHINT_LIST, from.starts(at).as_ptr());
@@ -160,7 +162,7 @@ pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<
         defaults_stamp: spec.defaults_stamp,
         ..CRows::new_zeroed()
     };
-    Ok(LentRows { cols, rows, _texts: texts, _from: owner, spec: PhantomData })
+    Ok(LentRows { cols, rows, _texts: held, _from: owner, spec: PhantomData })
 }
 
 /// Makes the empty buffer `to`, which was made for `spec`, show `rows` without copying them. The rows stay until its

@@ -38,7 +38,7 @@ impl PartEncoder<'_> {
             let ints: Vec<i64> = cells().map(|cell| cell.int().unwrap_or(0)).collect();
             let float = |cell: Cell<'_>| if let Some(Value::Float(value)) = cell.value { value } else { 0.0 };
             let floats: Vec<f64> = cells().map(float).collect();
-            let texts = cells().map(|cell| if let Some(Value::Text(text)) = cell.value { text } else { &[] });
+            let texts = cells().map(|cell| if let Some(Value::Text(text)) = cell.value { Some(text) } else { None });
             let texts = TextArrays::collect(rows, picks.len(), texts)?;
             let mut column = describe(self.0, col, kind_code(rows.layout().kinds()[col]));
             (column.i, column.f, column.isnull) = (ints.as_ptr(), floats.as_ptr(), nulls.as_ptr());
