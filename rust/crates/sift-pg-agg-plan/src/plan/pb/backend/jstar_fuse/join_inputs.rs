@@ -124,7 +124,7 @@ pub(crate) fn join_passes(
         *rs = ptr::null_mut();
         return Ok(ptr::null_mut());
     }
-    let dc = crate::plan::host::invoke::ptr_ptr(sift_agg_unnest_path_doc as *mut sift_abi::PgNode, c)?;
+    let dc = unnest_path_doc_impl(c)?.cast_mut().cast();
     let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
@@ -181,7 +181,7 @@ pub(crate) fn residuals(
     if pt0.is_null() {
         return Ok(None);
     }
-    let pt = crate::plan::unnest::path::unnest_path_members_inner(c, (&raw mut rs).cast())?;
+    let pt = unnest_path_members_inner(c.cast(), &mut rs)?;
     let op0 = list_node(pt.cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);

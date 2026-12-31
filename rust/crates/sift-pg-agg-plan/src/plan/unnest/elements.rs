@@ -468,17 +468,15 @@ unsafe extern "C" fn elem_reads_mut_cb(
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
+pub(crate) unsafe fn elem_reads_as_vars_impl(
     p: *mut CAggPlan,
     e: *mut sift_pg_sys::pg::Expr,
-) -> *mut sift_pg_sys::pg::Expr {
-    pg_call_ret(e, || {
-        // SAFETY: caller provides a live `CAggPlan`.
-        let p = unsafe { &mut *p };
-        if p.elem_rel.is_null() {
-            return Ok(e);
-        }
-        let mut ctx = ElemReadsCtx { p, in_short: 0 };
-        elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
-    })
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
+    // SAFETY: caller provides a live `CAggPlan`.
+    let p = unsafe { &mut *p };
+    if p.elem_rel.is_null() {
+        return Ok(e);
+    }
+    let mut ctx = ElemReadsCtx { p, in_short: 0 };
+    elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
 }

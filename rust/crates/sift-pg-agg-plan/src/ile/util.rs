@@ -144,26 +144,26 @@ pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool 
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_ordered_impl(relid, is_table) })
 }
-pub unsafe extern "C" fn sift_agg_input_holds(inp: *const SiftAggInputC, att: c_int, cls: u32) -> bool {
-    unsafe {
-        ile_pg_entry!(false, {
-            let i = &*inp;
-            let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
-            if ops.is_null() {
-                return Ok(false);
-            }
-            let satt = sift_rs_store_attno(i.part_att, i.nkeys, att);
-            native::store_stats_bool(
-                0,
-                ops,
-                u64::from(i.indexoid),
-                u64::from(i.is_table),
-                satt as i64 as u64,
-                u64::from(cls),
-                0,
-            )
-        })
+pub(crate) unsafe fn input_holds_impl(inp: *const SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
+    // SAFETY: caller provides a live `SiftAggInputC`.
+    let i = unsafe { &*inp };
+    let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+    if ops.is_null() {
+        return Ok(false);
     }
+    let satt = unsafe { sift_rs_store_attno(i.part_att, i.nkeys, att) };
+    native::store_stats_bool(
+        0,
+        ops,
+        u64::from(i.indexoid),
+        u64::from(i.is_table),
+        satt as i64 as u64,
+        u64::from(cls),
+        0,
+    )
+}
+pub unsafe extern "C" fn sift_agg_input_holds(inp: *const SiftAggInputC, att: c_int, cls: u32) -> bool {
+    ile_pg_entry!(false, { unsafe { input_holds_impl(inp, att, cls) } })
 }
 pub(crate) fn rel_sorted_by_impl(relid: u32, is_table: bool, atts: *const c_int, n: c_int) -> Result<bool, SiftError> {
     let ord = store_order_ops(relid, is_table)?;
@@ -210,9 +210,6 @@ pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
         return Ok(0.0);
     }
     native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
-}
-pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
-    ile_pg_entry!(0.0, { rel_row_frac_impl(relid) })
 }
 pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
     let ops = store_ops_for_oid(indexoid, false)?;

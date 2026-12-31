@@ -194,7 +194,7 @@ pub(crate) fn elem_reads(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_elem_reads_as_vars as *mut sift_abi::PgNode, node, other)?)
+    Ok(unsafe { elem_reads_as_vars_impl(node.cast(), other.cast())? }.cast())
 }
 pub(crate) fn tests_split(
     node: *mut sift_abi::PgNode,

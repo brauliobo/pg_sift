@@ -14,7 +14,6 @@ use crate::ile::pg::{
     list_concat, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, saop_or_binary,
     u64_ptr,
 };
-use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -637,70 +636,64 @@ fn push_key_to_leaves(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_dim_keys_filter(
+pub(crate) unsafe fn dim_keys_filter_impl(
     root: *mut sift_abi::HostPlannerInfo,
     fact_oid: u32,
     x: *const CSiftAggExt,
     custom_plans: *mut PgList,
-) {
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides live `root`, `x`, and `custom_plans`.
     unsafe {
-        ile_pg_entry!((), {
-            let mut toid = if fact_oid != 0 { leaf::index_relation(fact_oid)? as u32 } else { 0 };
-            if toid == 0 {
-                toid = fact_oid;
+        let mut toid = if fact_oid != 0 { leaf::index_relation(fact_oid)? as u32 } else { 0 };
+        if toid == 0 {
+            toid = fact_oid;
+        }
+        let mut fact: *const sift_abi::PgNode = ptr::null();
+        if toid != 0 {
+            let root = planner::live::<sys::PlannerInfo, _>(root)?;
+            let stored = |rti: &u32| {
+                root.rel(*rti).is_some_and(|rel| {
+                    rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL && rel.rtekind() == sys::RTEKind::RTE_RELATION
+                }) && root.rte(*rti).is_some_and(|entry| entry.relid() == toid)
+            };
+            let found = (1..root.simple_rel_array_size().max(1) as u32).find(stored).and_then(|rti| root.rel(rti));
+            fact = found.map_or(ptr::null(), |rel| rel.as_ptr().cast());
+        }
+        if fact.is_null() {
+            return Ok(());
+        }
+        let ex = &*x;
+        let nd = ex.ndims.clamp(0, 16) as usize;
+        for (d, plan) in
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast()).take(nd).enumerate()
+        {
+            let xd = &ex.dim[d];
+            if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
+                continue;
             }
-            let mut fact: *const sift_abi::PgNode = ptr::null();
-            if toid != 0 {
-                let root = planner::live::<sys::PlannerInfo, _>(root)?;
-                let stored = |rti: &u32| {
-                    root.rel(*rti).is_some_and(|rel| {
-                        rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL
-                            && rel.rtekind() == sys::RTEKind::RTE_RELATION
-                    }) && root.rte(*rti).is_some_and(|entry| entry.relid() == toid)
-                };
-                let found = (1..root.simple_rel_array_size().max(1) as u32).find(stored).and_then(|rti| root.rel(rti));
-                fact = found.map_or(ptr::null(), |rel| rel.as_ptr().cast());
-            }
-            if fact.is_null() {
-                return Ok(());
-            }
-            let ex = &*x;
-            let nd = ex.ndims.clamp(0, 16) as usize;
-            for (d, plan) in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast()).take(nd).enumerate()
-            {
-                let xd = &ex.dim[d];
-                if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
+            for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
+                if xd.fsrc[k] != SAGG_SRC_ATTR
+                    || xd.kx[k] != 0
+                    || (xd.null_safe & (1u32 << k)) != 0
+                    || xd.fatt[k] <= 0
+                    || fact_oid == 0
+                {
                     continue;
                 }
-                for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
-                    if xd.fsrc[k] != SAGG_SRC_ATTR
-                        || xd.kx[k] != 0
-                        || (xd.null_safe & (1u32 << k)) != 0
-                        || xd.fatt[k] <= 0
-                        || fact_oid == 0
-                    {
-                        continue;
-                    }
-                    let mut fatt = xd.fatt[k] as i16;
-                    if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
-                        let idx = native::close_ptr(
-                            2,
-                            u64::from(fact_oid),
-                            sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64,
-                        )?;
-                        let im = native::relation_raw(15, idx, 0)?;
-                        let natts = im[2] as i32;
-                        fatt =
-                            if xd.fatt[k] <= natts { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) } else { 0 };
-                        leaf::close_index(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
-                    }
-                    if fatt > 0 {
-                        let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
-                    }
+                let mut fatt = xd.fatt[k] as i16;
+                if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
+                    let idx =
+                        native::close_ptr(2, u64::from(fact_oid), sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
+                    let im = native::relation_raw(15, idx, 0)?;
+                    let natts = im[2] as i32;
+                    fatt = if xd.fatt[k] <= natts { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) } else { 0 };
+                    leaf::close_index(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
+                }
+                if fatt > 0 {
+                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }

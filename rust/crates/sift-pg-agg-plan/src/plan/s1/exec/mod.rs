@@ -15,8 +15,8 @@ use crate::hooks::{
     agg_osa_takes, sift_approx_fold_vec_row, sift_approx_vec_ok, sift_mem_release_os, sift_mem_trim_os,
     sift_store_ops_for_oid,
 };
-use crate::ile::keys_src::sift_agg_source_enter;
-use crate::ile::util::sift_agg_rel_open;
+use crate::ile::keys_src::source_enter_impl;
+use crate::ile::util::rel_open_impl;
 use crate::plan::bridge::shells::{
     sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
 };
@@ -28,8 +28,8 @@ use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
 use crate::plan::join::lookup_found::sift_agg_found_flat_map;
 use crate::plan::order::osa::{
-    agg_mode_finish, agg_mode_new, agg_osa_hold, agg_osa_put, agg_osa_release, agg_osa_take, mode_free_res,
-    mode_take_count_res,
+    agg_mode_finish, agg_mode_new, agg_osa_put, agg_osa_take, mode_free_res, mode_take_count_res, osa_hold_impl,
+    osa_release_impl,
 };
 use crate::plan::pb::exports::join::{
     sift_star_lazy_match_const_col, sift_star_lazy_match_index_keys_at, sift_star_lazy_resolve_ios_var,
@@ -123,7 +123,7 @@ pub fn next_set_state(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Res
     Ok((out[0], out[1]))
 }
 pub fn osa_hold(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(agg_osa_hold as *mut PgNode, a0, a1)?;
+    unsafe { osa_hold_impl(a0.cast(), a1.cast())? };
     fd_set(a1, FD_AGGGENAGG_NSID, 0);
     Ok(())
 }
@@ -210,7 +210,7 @@ pub fn deserialize_state(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(u
 }
 pub fn osa_release(a0: *mut PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
-    invoke::void_ptr(agg_osa_release as *mut PgNode, a0)?;
+    unsafe { osa_release_impl(a0.cast())? };
     pack!(ap, p = [field_pointer(a0, FD_AGGGENAGG_CX)], i = [5]);
     op_e(operations::star_exec, 1, ap)?;
     Ok(())

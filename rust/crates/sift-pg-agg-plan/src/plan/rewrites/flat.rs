@@ -7,7 +7,6 @@
 
 use crate::ile::{keys_src, safety};
 use crate::plan::cte::{leaf, tree};
-use crate::plan::host::invoke;
 use crate::plan::host::rewrite::{catalog, throwing};
 use core::ffi::c_void;
 use core::ptr;
@@ -45,7 +44,7 @@ use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
-use crate::plan::order::latest::{sift_agg_grouped_topk, sift_agg_topk_limit};
+use crate::plan::order::latest::{grouped_topk_impl, topk_limit_impl};
 
 pub use crate::plan::bridge::ir::{PlIrHost, cstr_str, pg_ptr, ptr_u};
 
@@ -190,9 +189,8 @@ fn group_by_ties(
     let mut names = ptr::null_mut::<sift_abi::PgNode>();
     let mut on = ptr::null_mut::<sift_abi::PgNode>();
     let mut junk = ptr::null_mut::<sift_abi::PgNode>();
-    let mut unique = false;
-    let k =
-        invoke::int_ptr_ptr(sift_agg_topk_limit as *mut sift_abi::PgNode, g, (&raw mut unique).cast())? as i64 as i32;
+    let (k, unique_opt) = topk_limit_impl(g)?;
+    let unique = unique_opt.unwrap_or(false);
     if k > 0 {
         let mut out_tl = ptr::null_mut::<sift_abi::PgNode>();
         for &te in leaf::p_list_slice(read::query_target_list(g).cast()) {
@@ -249,11 +247,7 @@ fn group_by_ties(
         }
         set::target_list(g, tl.cast());
     }
-    let sub = if k > 0 {
-        invoke::ptr_ptr_i32_bool(sift_agg_grouped_topk as *mut sift_abi::PgNode, g, k as i64 as u64, u64::from(unique))?
-    } else {
-        g
-    };
+    let sub = if k > 0 { grouped_topk_impl(g, k, unique)? } else { g };
     set::rte_kind(rte, 2);
     set::subquery(rte, sub);
     set::rte_flags(rte, 0, 1);
@@ -737,8 +731,7 @@ impl FlatRewriteHost for PlIrHost {
         Ok(throwing::vars_at_level((n.raw).cast(), 1)? != 0)
     }
     fn topk_limit(&mut self, s: PgPtr) -> Result<i32, SiftError> {
-        Ok(invoke::int_ptr_ptr(sift_agg_topk_limit as *mut sift_abi::PgNode, s.raw.cast(), ptr::null_mut())? as i64
-            as i32)
+        Ok(topk_limit_impl(s.raw.cast())?.0)
     }
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         Ok(keys_src::rel_scannable_impl(relid)?)

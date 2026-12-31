@@ -2,7 +2,6 @@ use crate::plan::abi::unnest::{
     JBV_BINARY, JBV_NUMERIC, JBV_STRING, SAGG_E_ELEMS_INT, SAGG_E_ELEMS_TEXT, SAGG_E_PATH, SIFT_AGG_XPARTS,
     UN_JPI_ANY_ARRAY, UN_JPI_KEY, UN_JPI_ROOT, WJB_ELEM, WJB_END_OBJECT, WJB_KEY, WJB_VALUE,
 };
-use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{
     DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
     F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, SAGG_E_UNNEST,
@@ -268,8 +267,8 @@ fn object_pattern(
     let ji = jr.execute()?;
     if (ji.u32s[0] & 2) != 0 { Ok(Some((ji.arg0, doc.cast(), opno))) } else { Ok(None) }
 }
-pub unsafe extern "C" fn sift_agg_unnest_path_doc(clause: *const sift_abi::PgNode) -> *const sift_pg_sys::pg::Expr {
-    pg_call_ret(ptr::null(), || Ok(object_pattern(clause.cast())?.map_or(ptr::null(), |(_, doc, _)| doc.cast())))
+pub(crate) fn unnest_path_doc_impl(clause: *const sift_abi::PgNode) -> Result<*const sift_pg_sys::pg::Expr, SiftError> {
+    Ok(object_pattern(clause.cast())?.map_or(ptr::null(), |(_, doc, _)| doc.cast()))
 }
 fn member_contains(
     doc: *const sift_abi::PgNode,

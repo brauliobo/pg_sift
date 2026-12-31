@@ -44,9 +44,9 @@ use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::placeholder::sift_agg_cte_drop_restated;
 use crate::plan::tail::rows_out::{placeholder_above_join, placeholder_values_impl};
-use crate::plan::unnest::elements::sift_agg_elem_reads_as_vars;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
-use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
+use crate::plan::unnest::elements::elem_reads_as_vars_impl;
+use crate::plan::unnest::exists::plan::unnest_test_vatt_impl;
+use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use safety::{agg_query_dropped_may_raise, agg_query_has_outer_refs};
@@ -328,7 +328,7 @@ pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Resul
     a.kind = match a.kind {
         1 => u64::from(
             put_column(columns::column(plan_mut(p.cast()), e.cast())?, co.cast())
-                || unsafe { pg_try_call(|| u64::from(sift_agg_unnest_column(p.cast(), e.cast(), co.cast()))) }? != 0,
+                || put_column(unsafe { unnest_column_inner(plan_mut(p.cast()), e.cast())? }, co.cast()),
         ),
         3 => u64::from(put_column(
             columns::joined_column(plan_mut(p.cast()), e.cast(), a.numeric_paths != 0)?,
@@ -350,8 +350,8 @@ pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Resul
                 })
             }?) as usize as u64
         }
-        10 => unsafe { pg_try_call(|| u64::from(sift_agg_unnest_column(p.cast(), e.cast(), co.cast()))) }?,
-        12 => crate::plan::host::invoke::int_ptr_ptr(sift_agg_unnest_test_vatt as *mut PgNode, p.cast(), e.cast())?,
+        10 => u64::from(put_column(unsafe { unnest_column_inner(plan_mut(p.cast()), e.cast())? }, co.cast())),
+        12 => (unsafe { unnest_test_vatt_impl(plan_mut(p.cast()), e.cast())? }) as i64 as u64,
         _ => return Ok(false),
     };
     Ok(true)

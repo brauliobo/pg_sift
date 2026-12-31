@@ -5,7 +5,7 @@ use crate::hooks::{
     sift_agg_par_shareable, sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan,
     sift_agg_part_prune_start_share, sift_col_rel,
 };
-use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
+use crate::ile::keys_src::{source_enter_impl, table_spec_cost_impl};
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
 use crate::plan::host::client::{fd_ptr, field_pointer};
@@ -169,16 +169,8 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
             let vq = fd_ptr(ss, FD_SIFTAGGSPEC_VQUAL);
             (bo, bs) = crate::plan::pb::price_bytes::scan_price_rs(rt.cast(), rel.cast(), ix.cast(), 0, vq)?;
         } else {
-            invoke::void_ptr_ptr_u32_ptr_f64_ptr_ptr(
-                sift_agg_table_spec_cost as *mut sift_abi::PgNode,
-                rt,
-                rel,
-                relid,
-                ss,
-                g(0),
-                (&raw mut bo).cast(),
-                (&raw mut bs).cast(),
-            )?;
+            (bo, bs) =
+                unsafe { table_spec_cost_impl(rt.cast(), rel.cast(), relid as u32, ss.cast(), f64::from_bits(g(0)))? };
         }
         let mut nd = 0.0f64;
         let agg_c = if g(2) != 0 {
@@ -358,6 +350,5 @@ pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn source_enter(a: *mut sift_abi::PgNode, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut sift_abi::PgNode, a, u64::from(g0 != 0), g1)?;
-    Ok(())
+    source_enter_impl(a.cast(), g0 != 0, g1.cast())
 }

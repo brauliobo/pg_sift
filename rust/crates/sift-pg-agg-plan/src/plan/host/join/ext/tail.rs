@@ -230,7 +230,7 @@ pub fn exec_reset(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub fn source_enter(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| sift_agg_source_enter(a.cast(), (b) != 0, crate::pg::node_ptr(value0).cast())) }?;
+    crate::ile::keys_src::source_enter_impl(a.cast(), b != 0, crate::pg::node_ptr(value0).cast())?;
     Ok(0)
 }
 pub fn asof_close(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -269,11 +269,11 @@ pub fn source(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode, c: u64, inp: &
     let out = [0u64; 4];
     match c {
         0 => {
-            unsafe {
-                pg_try_call(|| {
-                    sift_agg_source_enter(a.cast(), ((b) as usize as u64) != 0, crate::pg::node_ptr(g(0)).cast())
-                })
-            }?;
+            crate::ile::keys_src::source_enter_impl(
+                a.cast(),
+                (b as usize as u64) != 0,
+                crate::pg::node_ptr(g(0)).cast(),
+            )?;
         }
         1 => {
             unsafe { pg_try_call(|| sift_agg_input_init_table(a.cast(), b.cast())) }?;

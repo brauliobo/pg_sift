@@ -6,7 +6,7 @@ use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat, pg_list_copy,
-    pg_list_len, rs_out,
+    pg_list_len,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -596,21 +596,15 @@ impl LatestHost for RsLatestHost {
         Ok(native_ast::sortref(sgc as *const _) as u32)
     }
 }
-pub unsafe extern "C" fn sift_agg_window_cut(q: *mut c_void) -> bool {
-    rs_out(|| run_window_cut(&mut RsLatestHost, u64_p(q)))
+pub(crate) fn window_cut_impl(q: *mut PgNode) -> Result<bool, SiftError> {
+    run_window_cut(&mut RsLatestHost, u64_p(q))
 }
-pub unsafe extern "C" fn sift_agg_first_value_distinct(q: *mut c_void) -> bool {
-    rs_out(|| run_first_value_distinct(&mut RsLatestHost, u64_p(q)))
+pub(crate) fn first_value_distinct_impl(q: *mut PgNode) -> Result<bool, SiftError> {
+    run_first_value_distinct(&mut RsLatestHost, u64_p(q))
 }
-pub unsafe extern "C" fn sift_agg_topk_limit(s: *mut c_void, unique: *mut bool) -> i32 {
-    rs_out(|| {
-        let (k, u) = run_topk_limit(&mut RsLatestHost, u64_p(s))?;
-        if let (Some(uv), Some(out)) = (u, unsafe { unique.as_mut() }) {
-            *out = uv;
-        }
-        Ok(k)
-    })
+pub(crate) fn topk_limit_impl(s: *mut PgNode) -> Result<(i32, Option<bool>), SiftError> {
+    run_topk_limit(&mut RsLatestHost, u64_p(s))
 }
-pub unsafe extern "C" fn sift_agg_grouped_topk(sub: *mut c_void, k: i32, unique: bool) -> *mut c_void {
-    (rs_out(|| Ok(crate::pg::node_ptr(run_grouped_topk(&mut RsLatestHost, u64_p(sub), k, unique)?)))).cast()
+pub(crate) fn grouped_topk_impl(sub: *mut PgNode, k: i32, unique: bool) -> Result<*mut PgNode, SiftError> {
+    Ok(crate::pg::node_ptr(run_grouped_topk(&mut RsLatestHost, u64_p(sub), k, unique)?))
 }

@@ -4,10 +4,10 @@ use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target
 use crate::hooks::projection_scan_offered;
 use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
 use crate::ile::jsonb::strip_safe_json_casts;
-use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
+use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
 use crate::ile::safety::agg_planned_expr_may_raise;
 use crate::ile::safety::agg_planned_qual_may_raise;
-use crate::ile::util::sift_agg_rel_row_frac;
+use crate::ile::util::rel_row_frac_impl;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn,
     RELOPT_BASEREL, RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
@@ -336,7 +336,7 @@ fn rows_table_scan(p: *mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Resu
         rows: f64::from_bits(r3[0]),
         pages: r2[3] as f64,
         f_prune: crate::plan::pb::price::clause_prune_rs(root.cast(), crate::pg::node_ptr(r0[3]).cast(), lead as i16)?,
-        row_frac: f64::from_bits(invoke::f64_u32(sift_agg_rel_row_frac as *mut sift_abi::PgNode, u64::from(ap.relid))?),
+        row_frac: rel_row_frac_impl(ap.relid)?,
         groups: f64::from(k),
         f_join: 0.0,
         ncols_read: spec_ncols_read_rs(&raw const ap.spec)?,
@@ -522,15 +522,7 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
                 let ix = crate::pg::node_ptr(nodes::relation_source(s as *mut sift_abi::PgNode)[2]);
                 set::rel_target(scan_rel, rows_scan_target(rel.cast(), ix, spec)?);
             }
-            let _ = invoke::void_ptr_ptr_ptr_i16_ptr_ptr(
-                sift_agg_source_scan_price as *mut sift_abi::PgNode,
-                root.cast(),
-                scan_rel,
-                s as *mut sift_abi::PgNode,
-                0,
-                open.cast(),
-                total.cast(),
-            )?;
+            (*open, *total) = source_price(root, scan_rel, &*s.cast(), 0, false)?;
             Ok(())
         });
     }

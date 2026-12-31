@@ -26,8 +26,8 @@ use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
 use crate::plan::rewrites::plan::sift_agg_scan_paths;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
-use crate::plan::unnest::path::sift_agg_unnest_path_doc;
+use crate::plan::unnest::exists::plan::unnest_test_qual_impl;
+use crate::plan::unnest::path::{unnest_path_doc_impl, unnest_path_members_inner};
 use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
@@ -52,11 +52,10 @@ pub fn member_flags(
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = crate::plan::unnest::path::unnest_path_members_inner(c, rs.cast())?;
+    let ms = unnest_path_members_inner(c.cast(), rs)?;
     let mut fl = ptr::null_mut();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
-        let q =
-            unsafe { pg_try_call(|| (sift_agg_unnest_test_qual(p.cast(), i_item.cast())).cast::<sift_abi::PgNode>()) }?;
+        let q = unsafe { unnest_test_qual_impl(&*p.cast(), i_item.cast())? }.cast::<sift_abi::PgNode>();
         if q.is_null() {
             return Ok(ptr::null_mut());
         }

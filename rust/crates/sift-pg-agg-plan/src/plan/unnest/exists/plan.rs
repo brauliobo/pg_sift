@@ -391,31 +391,6 @@ pub unsafe fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> R
     }))
 }
 
-pub unsafe extern "C" fn sift_agg_unnest_test_info(
-    p: *const CAggPlan,
-    at: c_int,
-    by_dim: bool,
-    elem_rel: *mut *mut sift_abi::HostRelOptInfo,
-    elem_map: *mut *const c_int,
-    stream: *mut c_int,
-    td: *mut *const c_void,
-    tq: *mut *mut *mut sift_abi::PgList,
-) -> bool {
-    pg_call_ret(false, || unsafe {
-        let Some(info) = unnest_test_info_inner(&*p, at, by_dim)? else {
-            return Ok(false);
-        };
-        crate::guard::write_opt(elem_rel, info.elem_rel);
-        crate::guard::write_opt(elem_map, info.elem_map);
-        crate::guard::write_opt(stream, info.stream);
-        crate::guard::write_opt(td, info.td.cast());
-        if let Some(slot) = tq.as_mut() {
-            *slot = info.qual_slot(&*(*p).xseed)?.cast();
-        }
-        Ok(true)
-    })
-}
-
 pub unsafe fn unnest_tests_beside_inner(
     p: &mut CAggPlan,
     own: &CSiftAggElemRte,
@@ -485,47 +460,43 @@ unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int
     Ok(-1)
 }
 
-pub unsafe extern "C" fn sift_agg_unnest_test_qual(
-    p: *const CAggPlan,
+pub(crate) unsafe fn unnest_test_qual_impl(
+    p: &CAggPlan,
     conjunct: *const sift_abi::PgNode,
-) -> *mut sift_pg_sys::pg::Expr {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        let p = &*p;
-        let mut negated = false;
-        let node = test_node(p.root, conjunct, p.is_table, &mut negated)?;
-        let k = if !node.is_null() { test_flag(p, node.cast())? } else { -1 };
-        if k < 0 {
-            return Ok(ptr::null_mut());
-        }
-        let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
-        make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
-            .map(|p| p.cast())
-    })
-}
-pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const CAggPlan, e: *const sift_pg_sys::pg::Expr) -> c_int {
-    pg_call_ret(0, || unsafe {
-        let p = &*p;
-        let mut negated = false;
-        let node = test_node(p.root, e.cast(), p.is_table, &mut negated)?;
-        let k = if !node.is_null() && !negated && node == e.cast() { test_flag(p, node.cast())? } else { -1 };
-        Ok(if k < 0 { 0 } else { SIFT_AGG_XFLAG_VATT + k })
-    })
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
+    let mut negated = false;
+    let node = test_node(p.root, conjunct, p.is_table, &mut negated)?;
+    // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
+    let k = if !node.is_null() { unsafe { test_flag(p, node.cast())? } } else { -1 };
+    if k < 0 {
+        return Ok(ptr::null_mut());
+    }
+    let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
+    make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
+        .map(|p| p.cast())
 }
 
-pub unsafe extern "C" fn sift_agg_unnest_split_flag(
-    p: *const CAggPlan,
+pub(crate) unsafe fn unnest_test_vatt_impl(p: &CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<c_int, SiftError> {
+    let mut negated = false;
+    let node = test_node(p.root, e.cast(), p.is_table, &mut negated)?;
+    // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
+    let k = if !node.is_null() && !negated && node == e.cast() { unsafe { test_flag(p, node.cast())? } } else { -1 };
+    Ok(if k < 0 { 0 } else { SIFT_AGG_XFLAG_VATT + k })
+}
+
+pub(crate) unsafe fn unnest_split_flag_impl(
+    p: &CAggPlan,
     sp: *const sift_pg_sys::pg::SubPlan,
     value: *const sift_pg_sys::pg::Const,
-) -> c_int {
-    pg_call_ret(-1, || unsafe {
-        for b in tests_slice(&*p)? {
-            let c = b.cand;
-            if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())? {
-                return Ok(b.index);
-            }
+) -> Result<c_int, SiftError> {
+    // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
+    for b in unsafe { tests_slice(p)? } {
+        let c = b.cand;
+        if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())? {
+            return Ok(b.index);
         }
-        Ok(-1)
-    })
+    }
+    Ok(-1)
 }
 
 pub unsafe fn unnest_test_ri_inner(p: &CAggPlan, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {

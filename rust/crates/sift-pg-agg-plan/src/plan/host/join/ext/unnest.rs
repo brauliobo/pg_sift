@@ -30,21 +30,30 @@ pub fn series_seed(
     Ok(unsafe { sift_agg_series_seed((a).cast(), (b).cast(), (value0).cast(), value1 != 0) }.map(u64::from)?)
 }
 pub fn unnest_seed_test_dims(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_agg_unnest_seed_test_dims as *mut sift_abi::PgNode, a, b)?)
+    Ok(u64::from(unsafe { crate::plan::unnest::test_dim_plan::unnest_seed_test_dims_impl(&mut *a.cast(), b.cast())? }))
 }
 pub fn unnest_column(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(sift_agg_unnest_column as *mut sift_abi::PgNode, a, b, value0)?)
+    match unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(&mut *a.cast(), b)? } {
+        Some(col) => {
+            unsafe { *value0.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggCol>() = col };
+            Ok(1)
+        }
+        None => Ok(0),
+    }
 }
 pub fn unnest_split_flag(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr_ptr_ptr(sift_agg_unnest_split_flag as *mut sift_abi::PgNode, a, b, value0)?)
+    Ok(
+        unsafe { crate::plan::unnest::exists::plan::unnest_split_flag_impl(&*a.cast(), b.cast(), value0.cast())? }
+            as i64 as u64,
+    )
 }
 pub fn unnest_tests_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_unnest_tests_exact_safe((a).cast_const().cast()) }.map(u64::from)?)
@@ -55,7 +64,15 @@ pub fn unnest_test_elem_col(
     value0: *mut sift_abi::PgNode,
     value1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_int_ptr_ptr(sift_agg_unnest_test_elem_col as *mut sift_abi::PgNode, a, b, value0, value1)?)
+    match unsafe {
+        crate::plan::unnest::test_dim_plan::unnest_test_elem_col_impl(&mut *a.cast(), b as i32, value0.cast())?
+    } {
+        Some(col) => {
+            unsafe { *value1.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggCol>() = col };
+            Ok(1)
+        }
+        None => Ok(0),
+    }
 }
 pub fn unnest_test_info(
     a: *mut sift_abi::PgNode,
@@ -64,17 +81,15 @@ pub fn unnest_test_info(
     value1: *mut sift_abi::PgNode,
     value2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_int_bool_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_unnest_test_info as *mut sift_abi::PgNode,
-        a,
-        b,
-        1,
-        value0,
-        value1,
-        value2,
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?)
+    unsafe {
+        let Some(info) = crate::plan::unnest::exists::plan::unnest_test_info_inner(&*a.cast(), b as i32, true)? else {
+            return Ok(0);
+        };
+        crate::guard::write_opt(value0.cast(), info.elem_rel);
+        crate::guard::write_opt(value1.cast(), info.elem_map);
+        crate::guard::write_opt(value2.cast(), info.stream);
+        Ok(1)
+    }
 }
 pub fn test_dim_keys_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_test_dim_keys_exact_safe((a).cast_const().cast()) }.map(u64::from)?)
@@ -120,7 +135,7 @@ pub fn plan_json_vars(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Res
     )?))
 }
 pub fn each_value_read(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_agg_each_value_read as *mut sift_abi::PgNode, a, b)?)
+    Ok(u64::from(unsafe { crate::plan::unnest::jsonb_seed::each_value_read_impl(&mut *a.cast(), b.cast())? }))
 }
 pub fn star_column(
     p: *mut sift_abi::PgNode,

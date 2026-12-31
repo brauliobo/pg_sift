@@ -3,7 +3,6 @@ use crate::plan::abi::unnest::{
     PARAM_EXTERN, PARAM_SUBLINK, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, RTE_FUNCTION, RTE_SUBQUERY,
     SIFT_AGG_UNIQUE_KEYS,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::exists::lookup::{
     fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, lookup_var_of, make_array_saop, op_strict,
@@ -389,19 +388,17 @@ fn rewrite_query(q: *mut sift_abi::PgNode, changed: &mut bool) -> Result<(), Sif
     rewrite_walk(qn.ptrs[3].cast(), changed)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_exists_lookup_rewrite(q: *mut sift_abi::PgNode) -> bool {
-    pg_call_ret(false, || {
-        if q.is_null() {
-            return Ok(false);
-        }
-        let qn = node_inspect(q.cast())?;
-        if qn.i32s[0] != CMD_SELECT || (qn.u32s[0] & (16 | 4096)) != 0 {
-            return Ok(false);
-        }
-        let mut changed = false;
-        rewrite_query(q, &mut changed)?;
-        Ok(changed)
-    })
+pub(crate) fn exists_lookup_rewrite_impl(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    if q.is_null() {
+        return Ok(false);
+    }
+    let qn = node_inspect(q.cast())?;
+    if qn.i32s[0] != CMD_SELECT || (qn.u32s[0] & (16 | 4096)) != 0 {
+        return Ok(false);
+    }
+    let mut changed = false;
+    rewrite_query(q, &mut changed)?;
+    Ok(changed)
 }
 pub fn exists_has_subplan_param_inner(
     n: *const sift_abi::PgNode,
@@ -543,23 +540,25 @@ pub fn exists_inits_cost_inner(
     }
     Ok(cost)
 }
-pub unsafe extern "C" fn sift_agg_exists_adopt_inits(root: *mut sift_abi::HostPlannerInfo, ext: *mut CSiftAggExt) {
-    pg_call(|| {
-        if ext.is_null() {
-            return Ok(());
+pub(crate) unsafe fn exists_adopt_inits_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    ext: *mut CSiftAggExt,
+) -> Result<(), SiftError> {
+    if ext.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller provides live `root` and `ext`.
+    unsafe {
+        if !(*ext).test_inits.is_null() {
+            let cur_inits = crate::pg::u64_ptr::<u8>(crate::plan::unnest::host::planner_info(root.cast())?.u64s[1]);
+            let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
+            let mut sr = requests::PlannerRelation::default();
+            sr.arg0 = root.cast();
+            sr.i32s[0] = 3;
+            sr.arg1 = merged;
+            sr.execute()?;
+            (*ext).test_inits = ptr::null_mut();
         }
-        unsafe {
-            if !(*ext).test_inits.is_null() {
-                let cur_inits = crate::pg::u64_ptr::<u8>(crate::plan::unnest::host::planner_info(root.cast())?.u64s[1]);
-                let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
-                let mut sr = requests::PlannerRelation::default();
-                sr.arg0 = root.cast();
-                sr.i32s[0] = 3;
-                sr.arg1 = merged;
-                sr.execute()?;
-                (*ext).test_inits = ptr::null_mut();
-            }
-            Ok(())
-        }
-    });
+        Ok(())
+    }
 }

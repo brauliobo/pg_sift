@@ -100,11 +100,10 @@ pub use crate::plan::tail::lateral_arms::{sift_agg_is_lateral_arm_case, sift_agg
 pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
 pub use crate::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim;
 pub use crate::plan::unnest::exists::plan::{
-    sift_agg_unnest_exists_seed, sift_agg_unnest_split_flag, sift_agg_unnest_test_info, sift_agg_unnest_test_ri,
+    sift_agg_unnest_exists_seed, sift_agg_unnest_test_ri,
 };
-pub use crate::plan::unnest::jsonb_seed::{sift_agg_each_value_read, sift_agg_unnest_column};
+pub use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
-pub use crate::plan::unnest::test_dim_plan::{sift_agg_unnest_seed_test_dims, sift_agg_unnest_test_elem_col};
 
 pub fn tupdesc_attr(td: *mut PgNode, idx: u64) -> Result<[u64; 4], SiftError> {
     let tuple_attr = inspect::tuple_attr(td, idx as i64);
@@ -545,9 +544,7 @@ pub fn input_add_value(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError>
     Ok(unsafe { pg_try_call(|| (sift_agg_input_add_value(a.cast(), b.cast())) as i64 as u64) }?)
 }
 pub fn rel_open(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (sift_agg_rel_open(a.cast(), b.cast(), ptr::null_mut(), true)).cast::<sift_abi::PgNode>())
-    }?)
+    Ok(crate::ile::util::rel_open_impl(a.cast(), unsafe { &*b.cast() }, ptr::null(), true)?.cast())
 }
 pub fn group_new(a: *mut PgNode, b: *mut PgNode, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe { pg_try_call(|| (sift_agg_group_new(a.cast(), b.cast(), value1.cast())).cast::<sift_abi::PgNode>()) }?)

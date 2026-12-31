@@ -129,7 +129,7 @@ use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
 use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
-use crate::plan::unnest::plan::sift_agg_unnest_match_type;
+use crate::plan::unnest::plan::unnest_match_type_impl;
 use sift_pg_agg_abi::externs::{
     InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, get_attname, get_func_namespace,
     sift_rs_own, tuplestore_putvalues,
@@ -563,11 +563,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             if !ok && bk == 0 {
                 let mc = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_MEMBER_COL) as i64;
                 let relation_attr = inspect::relation_attr(irel, mc);
-                if crate::plan::host::invoke::bool_u32(
-                    sift_agg_unnest_match_type as *mut sift_abi::PgNode,
-                    relation_attr.ty,
-                )? != 0
-                {
+                if unnest_match_type_impl(relation_attr.ty as u32)? {
                     unsafe {
                         sift_pg_base::guard::opt_slice_mut(f.cast::<u8>(), struct_size(SZ_AGGPLAN) as usize).fill(0)
                     };

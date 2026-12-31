@@ -295,60 +295,56 @@ fn text_query_given(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub unsafe extern "C" fn sift_agg_text_match(
-    rel: *mut c_void,
-    ri: *mut c_void,
-    branches: *mut *mut PgList,
-) -> *mut c_void {
+pub(crate) unsafe fn text_match_impl(
+    rel: *mut sift_abi::PgNode,
+    ri: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut PgList), SiftError> {
+    // SAFETY: caller provides live `rel` (`RelOptInfo`) and `ri` (`RestrictInfo`).
     unsafe {
-        ile_pg_entry!(ptr::null_mut(), {
-            *branches = ptr::null_mut();
-            let rw = native::rel_paths_raw(rel as *mut _)?;
-            let ixs = u64_ptr::<c_void>(rw[0]);
-            let mut has_text_idx = false;
+        let rw = native::rel_paths_raw(rel)?;
+        let ixs = u64_ptr::<c_void>(rw[0]);
+        let mut has_text_idx = false;
+        for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
+            if text_index_ok(ix)? {
+                has_text_idx = true;
+                break;
+            }
+        }
+        if !has_text_idx {
+            return Ok((ptr::null_mut(), ptr::null_mut()));
+        }
+        let clause = u64_ptr::<c_void>(native::restriction_raw(ri)?[0]);
+        let is_or =
+            node_tag(clause.cast_const().cast()) == TAG_BOOLEXPR && native_ast::bool_kind(clause.cast()) == OR_EXPR;
+        let clauses = if is_or {
+            u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(clause.cast()))
+        } else {
+            list_append(ptr::null_mut(), clause.cast())?.cast()
+        };
+        let mut text: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut out_br: *mut PgList = ptr::null_mut();
+        for branch in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) {
+            let mut found: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut q: *mut sift_abi::PgNode = ptr::null_mut();
             for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
-                if text_index_ok(ix)? {
-                    has_text_idx = true;
+                let ixw = native::index_info_raw(ix as *mut _)?;
+                if text_index_ok(ix)?
+                    && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX)
+                    && let Some(query) = match_clause(branch as *mut _, ix as *mut _)?
+                    && text_query_given(query)?
+                {
+                    found = ix;
+                    q = query;
                     break;
                 }
             }
-            if !has_text_idx {
-                return Ok(ptr::null_mut());
+            if found.is_null() || (!text.is_null() && found != text) {
+                return Ok((ptr::null_mut(), ptr::null_mut()));
             }
-            let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let is_or =
-                node_tag(clause.cast_const().cast()) == TAG_BOOLEXPR && native_ast::bool_kind(clause.cast()) == OR_EXPR;
-            let clauses = if is_or {
-                u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(clause.cast()))
-            } else {
-                list_append(ptr::null_mut(), clause.cast())?.cast()
-            };
-            let mut text: *mut sift_abi::PgNode = ptr::null_mut();
-            let mut out_br: *mut PgList = ptr::null_mut();
-            for branch in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) {
-                let mut found: *mut sift_abi::PgNode = ptr::null_mut();
-                let mut q: *mut sift_abi::PgNode = ptr::null_mut();
-                for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
-                    let ixw = native::index_info_raw(ix as *mut _)?;
-                    if text_index_ok(ix)? && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX) {
-                        if let Some(query) = match_clause(branch as *mut _, ix as *mut _)?
-                            && text_query_given(query)?
-                        {
-                            found = ix;
-                            q = query;
-                            break;
-                        }
-                    }
-                }
-                if found.is_null() || (!text.is_null() && found != text) {
-                    return Ok(ptr::null_mut());
-                }
-                text = found;
-                out_br = list_append(out_br, q)?;
-            }
-            *branches = out_br;
-            Ok(text.cast())
-        })
+            text = found;
+            out_br = list_append(out_br, q)?;
+        }
+        Ok((text, out_br))
     }
 }
 fn text_clause_impl(rel: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNode) -> Result<bool, SiftError> {

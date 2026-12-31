@@ -8,7 +8,6 @@ use crate::plan::abi::unnest::{
     CSiftAggKey, JOIN_SEMI, PARAM_EXTERN, RELOPT_JOINREL, RTE_CTE, RTE_RELATION, SAGG_SRC_ATTR, SAGG_SRC_DIM,
     SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, col_is_flag, vatt_is_held, vatt_is_json,
 };
-use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
@@ -388,33 +387,24 @@ unsafe extern "C" fn res_mutator_cb(
 ) -> *mut c_void {
     unsafe { cb_finish(|| run_res_mutator(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
-pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
-    p: *const CAggPlan,
+pub(crate) unsafe fn unnest_test_elem_col_impl(
+    p: &mut CAggPlan,
     dim: c_int,
     v: *const sift_pg_sys::pg::Var,
-    out: *mut CSiftAggCol,
-) -> bool {
-    pg_call_ret(false, || unsafe {
-        let p = &mut *p.cast_mut();
-        let own = p.elem_rel;
-        let own_map = p.elem_map;
-        let own_stream = p.elem_stream;
-        let Some(info) = unnest_test_info_inner(p, dim, true)? else {
-            return Ok(false);
-        };
-        p.elem_rel = info.elem_rel;
-        p.elem_map = info.elem_map;
-        p.elem_stream = info.stream;
-        let res = unnest_column_inner(p, v.cast());
-        p.elem_rel = own;
-        p.elem_map = own_map;
-        p.elem_stream = own_stream;
-        let Some(col) = res? else {
-            return Ok(false);
-        };
-        *out = col;
-        Ok(true)
-    })
+) -> Result<Option<CSiftAggCol>, SiftError> {
+    let (own, own_map, own_stream) = (p.elem_rel, p.elem_map, p.elem_stream);
+    // SAFETY: `p` holds live planner state.
+    let Some(info) = (unsafe { unnest_test_info_inner(p, dim, true)? }) else {
+        return Ok(None);
+    };
+    p.elem_rel = info.elem_rel;
+    p.elem_map = info.elem_map;
+    p.elem_stream = info.stream;
+    let res = unsafe { unnest_column_inner(p, v.cast()) };
+    p.elem_rel = own;
+    p.elem_map = own_map;
+    p.elem_stream = own_stream;
+    res
 }
 unsafe fn test_dim_keys_ok(p: &CAggPlan, td: &CSiftAggExistsTestDim) -> Result<bool, SiftError> {
     unsafe {
@@ -508,13 +498,11 @@ unsafe fn compile_test_clauses(
         list_make2(expr.cast(), ccols).map(|p| p.cast())
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut CAggPlan, sh: *const c_void) -> bool {
-    pg_call_ret(false, || unsafe {
-        let p = &mut *p;
-        let own = p.elem_rel;
-        let own_map = p.elem_map;
-        let own_stream = p.elem_stream;
-        let res = (|| -> Result<bool, SiftError> {
+pub(crate) unsafe fn unnest_seed_test_dims_impl(p: &mut CAggPlan, sh: *const c_void) -> Result<bool, SiftError> {
+    let (own, own_map, own_stream) = (p.elem_rel, p.elem_map, p.elem_stream);
+    // SAFETY: `p` holds live planner state and `sh` is optional `CSiftAggJoinShape`.
+    let res = unsafe {
+        (|| -> Result<bool, SiftError> {
             let mut seeded = 0;
             let mut ok = true;
             let ntests = crate::plan::unnest::exists::plan::tests_len(p)?;
@@ -579,10 +567,10 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut CAggPlan, sh: *c
                 }
             }
             Ok(ok && seeded == list_len(p.test_dims.cast())?)
-        })();
-        p.elem_rel = own;
-        p.elem_map = own_map;
-        p.elem_stream = own_stream;
-        res
-    })
+        })()
+    };
+    p.elem_rel = own;
+    p.elem_map = own_map;
+    p.elem_stream = own_stream;
+    res
 }

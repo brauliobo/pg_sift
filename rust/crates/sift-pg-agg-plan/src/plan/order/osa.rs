@@ -276,32 +276,36 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value
     }
 }
 
-pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: *mut sift_abi::handles::AggGenAgg) {
+pub(crate) unsafe fn osa_hold_impl(
+    agen: *mut sift_abi::handles::AggGen,
+    ga: *mut sift_abi::handles::AggGenAgg,
+) -> Result<(), SiftError> {
     // SAFETY: caller provides live `agen` and `ga` handles.
     unsafe {
-        rs_void(|| {
-            let info = ga_mode_info(ga.cast())?;
-            let nsid = info.oid5;
-            if nsid == 0 {
-                return Ok(());
+        let info = ga_mode_info(ga.cast())?;
+        let nsid = info.oid5;
+        if nsid == 0 {
+            return Ok(());
+        }
+        let ginfo = ca::gen_info(true, 0, agen.cast(), ptr::null_mut(), 0)?;
+        let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
+        let cx_ref = McxtRef::from_raw(cx);
+        cx_ref.switch(|| -> Result<(), SiftError> {
+            let pairs = SpillFile::for_query()?;
+            let rs = ShipState(osa_ship_new_inner(nsid).cast());
+            let tc = ca::type_info(info.oid2, ptr::null_mut(), ptr::null_mut())?;
+            let h = cx_ref.own(RsOsaHeld { cx, pairs, typlen: tc.index0 as i16, typbyval: tc.flag2, rs })?.as_opaque();
+            crate::plan::node::snapshot::hold_pairs(ga.cast(), h.cast())?;
+            if !info.arg1.is_null() {
+                mode_spill_res(ga.cast())?;
             }
-            let ginfo = ca::gen_info(true, 0, agen.cast(), ptr::null_mut(), 0)?;
-            let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
-            let cx_ref = McxtRef::from_raw(cx);
-            cx_ref.switch(|| -> Result<(), SiftError> {
-                let pairs = SpillFile::for_query()?;
-                let rs = ShipState(osa_ship_new_inner(nsid).cast());
-                let tc = ca::type_info(info.oid2, ptr::null_mut(), ptr::null_mut())?;
-                let h =
-                    cx_ref.own(RsOsaHeld { cx, pairs, typlen: tc.index0 as i16, typbyval: tc.flag2, rs })?.as_opaque();
-                crate::plan::node::snapshot::hold_pairs(ga.cast(), h.cast())?;
-                if !info.arg1.is_null() {
-                    mode_spill_res(ga.cast())?;
-                }
-                ca::each_acc(ga.cast(), h.cast())
-            })
-        });
+            ca::each_acc(ga.cast(), h.cast())
+        })
     }
+}
+
+pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: *mut sift_abi::handles::AggGenAgg) {
+    rs_void(|| unsafe { osa_hold_impl(agen, ga) });
 }
 
 pub unsafe fn agg_osa_put(
@@ -391,23 +395,25 @@ pub unsafe fn agg_osa_take(
     }
 }
 
-pub unsafe extern "C" fn agg_osa_release(ga: *mut sift_abi::handles::AggGenAgg) {
-    // SAFETY: `ga` holds an optional `PgOwned<RsOsaHeld>` from `agg_osa_hold`.
+pub(crate) unsafe fn osa_release_impl(ga: *mut sift_abi::handles::AggGenAgg) -> Result<(), SiftError> {
+    // SAFETY: `ga` holds an optional `PgOwned<RsOsaHeld>` from `osa_hold_impl`.
     unsafe {
-        rs_void(|| {
-            let info = ga_mode_info(ga.cast())?;
-            if info.arg2.is_null() {
-                return Ok(());
-            }
-            if let Ok(owned) = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())
-                && let Some(h) = owned.take()
-            {
-                let cx = h.cx;
-                drop(h);
-                sift_r3_mcxt_delete(cx);
-            }
-            ca::gen_info(false, 3, ga.cast(), ptr::null_mut(), 0)?;
-            Ok(())
-        });
+        let info = ga_mode_info(ga.cast())?;
+        if info.arg2.is_null() {
+            return Ok(());
+        }
+        if let Ok(owned) = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())
+            && let Some(h) = owned.take()
+        {
+            let cx = h.cx;
+            drop(h);
+            sift_r3_mcxt_delete(cx);
+        }
+        ca::gen_info(false, 3, ga.cast(), ptr::null_mut(), 0)?;
+        Ok(())
     }
+}
+
+pub unsafe extern "C" fn agg_osa_release(ga: *mut sift_abi::handles::AggGenAgg) {
+    rs_void(|| unsafe { osa_release_impl(ga) });
 }

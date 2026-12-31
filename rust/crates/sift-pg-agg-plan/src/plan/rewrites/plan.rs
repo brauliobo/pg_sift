@@ -2,7 +2,7 @@
 use crate::guard;
 use crate::hooks::sift_scope_journal_managed;
 use crate::hooks::sift_store_ops_may_own;
-use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
+use crate::ile::dim_keys::{dim_keys_filter_impl, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::jsonb::sift_agg_fact_numeric_paths;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
@@ -39,7 +39,7 @@ use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::payload::group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
-use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
+use crate::plan::unnest::exists::inits::exists_adopt_inits_impl;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
@@ -322,11 +322,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             if !sp.ext.is_null() {
                 let ndims = (*sp.ext).ndims;
                 let dims = list_copy_head(crate::pg::node_ptr(b2[0]), ndims)?;
-                let _ = invoke::void_ptr_ptr(
-                    sift_agg_exists_adopt_inits as *mut sift_abi::PgNode,
-                    ru.cast(),
-                    sp.ext.cast(),
-                )?;
+                exists_adopt_inits_impl(ru.cast(), sp.ext.cast())?;
                 let _ = sift_agg_dim_keys_plan((ru).cast(), (dims).cast_const().cast())?;
                 let _ = sift_agg_ext_resolve((sp.ext).cast(), (custom_plans).cast_const().cast())?;
                 let _ = sift_agg_lateral_adopt(
@@ -334,13 +330,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     (dims).cast_const().cast(),
                     (custom_plans).cast_const().cast(),
                 )?;
-                let _ = invoke::void_ptr_u32_ptr_ptr(
-                    sift_agg_dim_keys_filter as *mut sift_abi::PgNode,
-                    ru.cast(),
-                    u64::from(sp.relid),
-                    sp.ext.cast(),
-                    custom_plans.cast(),
-                )?;
+                dim_keys_filter_impl(ru.cast(), sp.relid, sp.ext.cast(), custom_plans.cast())?;
                 cpriv = crate::ile::host_spec::spec_pack_impl(spec)?.cast();
             }
             let scan_tlist = list_nth(crate::pg::node_ptr(b2[2]), 1)?.cast::<c_void>();

@@ -11,11 +11,10 @@ pub use crate::plan::host::pg::{
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, operations, pg};
 use crate::plan::node::datum::{datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res};
-use crate::plan::order::bsort::sift_bsort_end;
-use crate::plan::order::bsort_cursor::{
-    sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw,
-    sift_bsort_put_raw, sift_bsort_put_slot, sift_bsort_skip,
+use crate::plan::order::bsort::{
+    bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl, sift_bsort_end,
 };
+use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl, bsort_skip_impl};
 use crate::plan::pb::exports::join::sift_agg_step_open;
 use crate::plan::s1::op_e;
 use core::ffi::c_int;
@@ -123,15 +122,10 @@ pub fn bind_input_column(
     Ok(op_e(operations::star_exec, 1, args)?.state.cast())
 }
 pub fn sort_next_raw(sort: *mut sift_abi::PgNode) -> Result<(u64, *mut sift_abi::PgNode), SiftError> {
-    let mut raw: *const u8 = ptr::null();
-    let mut len: u32 = 0;
-    let found = invoke::bool_ptr_ptr_ptr(
-        sift_bsort_next_raw as *mut sift_abi::PgNode,
-        sort,
-        (&raw mut raw).cast(),
-        (&raw mut len).cast(),
-    )?;
-    Ok((found, raw as *mut sift_abi::PgNode))
+    match unsafe { bsort_next_raw_impl(sort.cast())? } {
+        Some((raw, _len)) => Ok((1, raw as *mut sift_abi::PgNode)),
+        None => Ok((0, ptr::null_mut())),
+    }
 }
 pub fn current_context() -> *mut sift_abi::PgNode {
     snapshot::planner_settings().current_context.cast()
@@ -237,16 +231,7 @@ pub fn begin_raw_sort(
     compare: *mut sift_abi::PgNode,
     arg: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr_u64_i64_bool_bool_ptr_ptr(
-        sift_bsort_begin_raw as *mut sift_abi::PgNode,
-        context,
-        row_bytes,
-        (-1i64) as u64,
-        0,
-        1,
-        compare,
-        arg,
-    )
+    crate::plan::node::direct::bsort_begin_raw(context, row_bytes, compare, arg)
 }
 pub fn begin_tuple_sort(
     context: *mut sift_abi::PgNode,
@@ -257,19 +242,21 @@ pub fn begin_tuple_sort(
     collations: *mut sift_abi::PgNode,
     nulls_first: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr_ptr_int_ptr_ptr_ptr_ptr_u64_i64_bool(
-        sift_bsort_begin_tuple as *mut sift_abi::PgNode,
-        context,
-        desc,
-        (keys & 0xFFFF) as u64,
-        atts,
-        operators,
-        collations,
-        nulls_first,
-        (keys >> 16) as u64,
-        (-1i64) as u64,
-        0,
-    )
+    unsafe {
+        Ok(bsort_begin_tuple_impl(
+            context.cast(),
+            desc.cast(),
+            (keys & 0xFFFF) as i32,
+            atts.cast(),
+            operators.cast(),
+            collations.cast(),
+            nulls_first.cast(),
+            (keys >> 16) as u64,
+            -1,
+            false,
+        )?
+        .cast())
+    }
 }
 pub fn sort_put_raw(
     sort: *mut sift_abi::PgNode,
@@ -277,26 +264,23 @@ pub fn sort_put_raw(
     data: *mut sift_abi::PgNode,
     bytes: u64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_u64_ptr_u32(sift_bsort_put_raw as *mut sift_abi::PgNode, sort, key, data, bytes)?;
-    Ok(())
+    unsafe { bsort_put_raw_impl(sort.cast(), key, data.cast(), bytes as u32) }
 }
 pub fn sort_finish(sort: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_bsort_finish as *mut sift_abi::PgNode, sort)?;
-    Ok(())
+    unsafe { bsort_finish_impl(sort.cast()) }
 }
 pub fn sort_skip(sort: *mut sift_abi::PgNode, rows: i64) -> Result<(), SiftError> {
-    invoke::bool_ptr_u64(sift_bsort_skip as *mut sift_abi::PgNode, sort, rows as u64)?;
+    let _ = unsafe { bsort_skip_impl(sort.cast(), rows)? };
     Ok(())
 }
 pub fn sort_put_slot(sort: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(sift_bsort_put_slot as *mut sift_abi::PgNode, sort, slot)?;
-    Ok(())
+    unsafe { bsort_put_slot_impl(sort.cast(), slot.cast()) }
 }
 pub fn sort_get_slot(sort: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_bool_ptr(sift_bsort_get_slot as *mut sift_abi::PgNode, sort, 1, slot)
+    Ok(u64::from(unsafe { bsort_get_slot_impl(sort.cast(), true, slot.cast())? }))
 }
 pub fn sort_end(sort: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_bsort_end as *mut sift_abi::PgNode, sort)?;
+    unsafe { sift_bsort_end(sort.cast()) };
     Ok(())
 }
 pub fn emit_group(

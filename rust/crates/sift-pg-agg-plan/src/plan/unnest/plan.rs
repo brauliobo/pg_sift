@@ -321,8 +321,8 @@ unsafe fn vquals_native(p: &CAggPlan) -> Result<bool, SiftError> {
         Ok(ok)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_match_type(typid: u32) -> bool {
-    pg_call_ret(false, || Ok(sift_rs_un_match_type(typid, get_base_type(typid)?)))
+pub(crate) fn unnest_match_type_impl(typid: u32) -> Result<bool, SiftError> {
+    Ok(sift_rs_un_match_type(typid, get_base_type(typid)?))
 }
 pub unsafe fn unnest_matches_native_inner(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
@@ -371,12 +371,12 @@ pub unsafe fn unnest_ready_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
             && unnest_matches_native_inner(p)?)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
-    p: *const CAggPlan,
+pub(crate) unsafe fn unnest_filter_as_case_impl(
+    p: &CAggPlan,
     a: *mut sift_abi::PgNode,
-) -> *mut sift_pg_sys::pg::Aggref {
-    pg_call_ret(a.cast(), || unsafe {
-        let p = &mut *p.cast_mut();
+) -> Result<*mut sift_pg_sys::pg::Aggref, SiftError> {
+    // SAFETY: `p.xseed` (if non-null) and `a` are live PG planner handles.
+    unsafe {
         if p.elem_rel.is_null() || (!p.xseed.is_null() && (*p.xseed).elem.r#fn >= SAGG_E_EACH) {
             return Ok(a.cast());
         }
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
         sr.arg2 = case_expr;
         sr.execute(36)?;
         Ok(plain.cast())
-    })
+    }
 }
 fn table_datum(c: &CSiftAggCol) -> bool {
     sift_rs_un_col_pred(0, c, col_class(c), false)

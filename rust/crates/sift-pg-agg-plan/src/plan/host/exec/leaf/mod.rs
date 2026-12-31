@@ -29,7 +29,8 @@ use crate::plan::host::externs::{
     CreateStandaloneExprContext, ExecInitQual, ScanKeyInit, index_getnext_slot, index_rescan,
 };
 use crate::plan::node::datum::sift_agg_result_put;
-use crate::plan::order::bsort_cursor::{sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_next_raw};
+use crate::plan::order::bsort::bsort_begin_tuple_impl;
+use crate::plan::order::bsort_cursor::bsort_next_raw_impl;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
@@ -244,16 +245,16 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                         }? != 0,
                     )
                 }
-                12 => {
-                    let mut raw: *const u8 = ptr::null();
-                    let mut len: u32 = 0;
-                    a.action = unsafe {
-                        pg_try_call(|| {
-                            u64::from(sift_bsort_next_raw(p0.cast(), (&raw mut raw).cast(), (&raw mut len).cast()))
-                        })
-                    }?;
-                    a.state = raw.cast_mut();
-                }
+                12 => match unsafe { bsort_next_raw_impl(p0.cast())? } {
+                    Some((raw, _len)) => {
+                        a.action = 1;
+                        a.state = raw.cast_mut().cast();
+                    }
+                    None => {
+                        a.action = 0;
+                        a.state = ptr::null_mut();
+                    }
+                },
                 13 => {
                     invoke::void_ptr_u32_u64_i64(a.state.cast(), p1.cast(), a.value, a.flags, a.index as u64)?;
                 }
@@ -270,37 +271,25 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                     }?;
                 }
                 16 => {
-                    a.state = (unsafe {
-                        pg_try_call(|| {
-                            (sift_bsort_begin_tuple(
-                                p0.cast(),
-                                p1.cast(),
-                                ((a.index & 0xFFFF) as u64) as i32,
-                                p2.cast(),
-                                p3.cast(),
-                                a.slot.cast(),
-                                a.plan.cast(),
-                                (a.index >> 16) as u64,
-                                ((-1i64) as u64) as i64,
-                                false,
-                            ))
-                            .cast::<sift_abi::PgNode>()
-                        })
-                    }?)
+                    a.state = unsafe {
+                        bsort_begin_tuple_impl(
+                            p0.cast(),
+                            p1.cast(),
+                            (a.index & 0xFFFF) as i32,
+                            p2.cast(),
+                            p3.cast(),
+                            a.slot.cast(),
+                            a.plan.cast(),
+                            (a.index >> 16) as u64,
+                            -1,
+                            false,
+                        )?
+                    }
                     .cast()
                 }
                 _ => {
-                    a.state = (crate::plan::host::invoke::ptr_ptr_u64_i64_bool_bool_ptr_ptr(
-                        sift_bsort_begin_raw as *mut sift_abi::PgNode,
-                        p0.cast(),
-                        a.value,
-                        (-1i64) as u64,
-                        0,
-                        1,
-                        p1.cast(),
-                        p2.cast(),
-                    )?)
-                    .cast()
+                    a.state =
+                        crate::plan::node::direct::bsort_begin_raw(p0.cast(), a.value, p1.cast(), p2.cast())?.cast()
                 }
             }
             Ok(true)

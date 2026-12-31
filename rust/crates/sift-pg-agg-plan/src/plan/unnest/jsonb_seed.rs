@@ -337,22 +337,20 @@ pub unsafe fn each_value_inner(p: &CAggPlan, n: *const sift_abi::PgNode) -> Resu
             && is_value_var(p, n.cast(), JSONBOID)?)
     }
 }
-pub unsafe extern "C" fn sift_agg_each_value_read(p: *const CAggPlan, e: *const sift_abi::PgNode) -> bool {
-    pg_call_ret(false, || unsafe {
-        let p = &mut *p.cast_mut();
-        if p.elem_rel.is_null() || p.xseed.is_null() {
-            return Ok(false);
-        }
-        let el = ext_stream(&*p.xseed, p.elem_stream);
-        if el.r#fn < SAGG_E_EACH || el.vread == SAGG_V_NONE {
-            return Ok(false);
-        }
-        let en = node_inspect(e.cast())?;
-        if en.tag == TAG_VAR && en.i32s[1] != 2 {
-            return Ok(false);
-        }
-        Ok(value_read(p, el, e)? == el.vread && expr_type(e.cast())? == el.col_type[1])
-    })
+pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    if p.elem_rel.is_null() || p.xseed.is_null() {
+        return Ok(false);
+    }
+    // SAFETY: `p.xseed` is live and non-null.
+    let el = ext_stream(unsafe { &*p.xseed }, p.elem_stream);
+    if el.r#fn < SAGG_E_EACH || el.vread == SAGG_V_NONE {
+        return Ok(false);
+    }
+    let en = node_inspect(e.cast())?;
+    if en.tag == TAG_VAR && en.i32s[1] != 2 {
+        return Ok(false);
+    }
+    Ok(value_read(p, el, e)? == el.vread && expr_type(e.cast())? == el.col_type[1])
 }
 pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
     unsafe {

@@ -22,7 +22,7 @@ pub struct ApLit {
     b: bool,
 }
 use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_new};
-use crate::ile::util::sift_agg_input_holds;
+use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
 use sift_pg_base::pg::pg_try_call;
@@ -66,7 +66,7 @@ pub fn store_ops_for_oid(a0: *mut PgNode, a1: u64, a2: u64, i1: i64) -> Result<u
                 Ok(out[0])
             };
         }
-        invoke::bool_ptr_int_int(sift_agg_input_holds as *mut PgNode, a0, i1 as u64, a2)
+        Ok(u64::from(unsafe { input_holds_impl(a0.cast(), i1 as i32, a2 as u32)? }))
     };
     out[0] = value?;
     Ok(out[0])

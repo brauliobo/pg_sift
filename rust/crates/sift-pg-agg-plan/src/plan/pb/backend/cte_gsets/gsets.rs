@@ -348,15 +348,10 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
     let txt = fd_ptr(p, FD_AGGPLAN_TEXT);
     let tqs = fd_ptr(p, FD_AGGPLAN_TEXT_QUERIES);
     let tql = fd_ptr(p, FD_AGGPLAN_TEXT_QUALS);
-    let mut br = ptr::null_mut::<sift_abi::PgList>();
-    let ix = if fd_get(rl, FD_RELOPTINFO_RELOPTKIND) == 0 {
-        unsafe {
-            pg_try_call(|| {
-                (sift_agg_text_match(rl.cast(), restriction.cast(), (&raw mut br).cast())).cast::<sift_abi::PgNode>()
-            })
-        }?
+    let (ix, br) = if fd_get(rl, FD_RELOPTINFO_RELOPTKIND) == 0 {
+        unsafe { text_match_impl(rl.cast(), restriction.cast())? }
     } else {
-        ptr::null_mut()
+        (ptr::null_mut(), ptr::null_mut())
     };
     if ix.is_null() || (!txt.is_null() && ix != txt) || list_length(tqs.cast()).max(1) * list_length(br) > limit as u64
     {

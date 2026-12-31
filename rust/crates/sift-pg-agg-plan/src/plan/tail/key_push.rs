@@ -26,7 +26,7 @@ use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::plan::upsert_fcol_rs;
 use crate::plan::tail::rows_out::placeholder_values_impl;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
+use crate::plan::unnest::exists::plan::unnest_test_qual_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
@@ -232,13 +232,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
         match d {
             2 => out[0] = (filter_qual(p, crate::pg::node_ptr(a))?) as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
-            4 => {
-                out[0] = (invoke::ptr_ptr_ptr(
-                    sift_agg_unnest_test_qual as *mut sift_abi::PgNode,
-                    p.cast(),
-                    crate::pg::node_ptr(a),
-                )?) as usize as u64
-            }
+            4 => out[0] = (unsafe { unnest_test_qual_impl(&*p, crate::pg::node_ptr(a))? }) as usize as u64,
             5 => {
                 let rel = plan_rel_impl(unsafe { &*p })?;
                 let mut rest = ptr::null_mut::<sift_abi::PgNode>();

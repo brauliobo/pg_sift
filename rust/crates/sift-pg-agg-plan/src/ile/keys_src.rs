@@ -155,7 +155,7 @@ fn tbl_scan_price(
     };
     Ok((open, scan_cost(&ci).total))
 }
-pub(super) fn source_price(
+pub(crate) fn source_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::PgNode,
     sr: &CSiftAggRelSource,
@@ -219,6 +219,47 @@ fn table_qual_cost_impl(
     }
     Ok(per)
 }
+pub(crate) unsafe fn table_spec_cost_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::PgNode,
+    relid: u32,
+    spec: *const CSiftAggSpec,
+    groups: f64,
+) -> Result<(f64, f64), SiftError> {
+    // SAFETY: caller provides live `root`, `rel`, and `spec`.
+    unsafe {
+        let sp = &*spec;
+        let lead = table_lead_impl(relid)?;
+        let rw = native::rel_info_raw(rel as *mut _)?;
+        let r2 = native::rel_facts_raw(rel)?;
+        let g = pg_globals()?;
+        let mut ci = CSiftAggCostIn {
+            open: open_cost_rs(root, rel.cast(), spec.cast(), relid, true)?,
+            qual_row: table_qual_cost_impl(root, relid, sp.vqual.cast())?,
+            tuples: f64::from_bits(rw[4]),
+            rows: f64::from_bits(rw[5]),
+            pages: f64::from(rw[1] as u32),
+            f_prune: prune_fraction(root, &rw, lead)?,
+            row_frac: rel_row_frac_impl(relid)?,
+            groups,
+            f_join: 0.0,
+            ncols_read: spec_ncols_read_rs(spec)?,
+            natts: r2[0] as i32,
+        };
+        let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
+        let mut jrs = 1.0f64;
+        if !sp.ext.is_null() && (*sp.ext).ndims > 0 {
+            jrs = range_join_prune_rs(root, rel.cast(), ptr::null(), spec, ptr::null(), granules)?;
+            ci.qual_row += export_in_lists_cost(ptr::null_mut(), crate::pg::node_ptr(rw[6]))?;
+        }
+        let off_sel = if sp.key_runs > 0.0 { off_key_sel_rs(root, rel.cast(), lead, jrs)? } else { 1.0 };
+        (ci.f_prune, ci.rows) = sift_rs_table_spec_prune_adjust(
+            ci.tuples, granules, jrs, sp.key_runs as i32, sp.key_share, off_sel, (ci.f_prune, ci.rows),
+        );
+        let cost = scan_cost(&ci);
+        Ok((cost.startup, cost.total))
+    }
+}
 pub unsafe extern "C" fn sift_agg_table_spec_cost(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::PgNode,
@@ -228,49 +269,11 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
     startup: *mut f64,
     total: *mut f64,
 ) {
-    unsafe {
-        ile_pg_entry!((), {
-            let sp = &*spec;
-            let lead = table_lead_impl(relid)?;
-            let rw = native::rel_info_raw(rel as *mut _)?;
-            let r2 = native::rel_facts_raw(rel)?;
-            let g = pg_globals()?;
-            let mut ci = CSiftAggCostIn {
-                open: open_cost_rs(root, rel.cast(), spec.cast(), relid, true)?,
-                qual_row: table_qual_cost_impl(root, relid, sp.vqual.cast())?,
-                tuples: f64::from_bits(rw[4]),
-                rows: f64::from_bits(rw[5]),
-                pages: f64::from(rw[1] as u32),
-                f_prune: prune_fraction(root, &rw, lead)?,
-                row_frac: rel_row_frac_impl(relid)?,
-                groups,
-                f_join: 0.0,
-                ncols_read: spec_ncols_read_rs(spec)?,
-                natts: r2[0] as i32,
-            };
-            let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
-            let mut jrs = 1.0f64;
-            if !sp.ext.is_null() {
-                if (*sp.ext).ndims > 0 {
-                    jrs = range_join_prune_rs(root, rel.cast(), ptr::null(), spec, ptr::null(), granules)?;
-                    ci.qual_row += export_in_lists_cost(ptr::null_mut(), crate::pg::node_ptr(rw[6]))?;
-                }
-            }
-            let off_sel = if sp.key_runs > 0.0 { off_key_sel_rs(root, rel.cast(), lead, jrs)? } else { 1.0 };
-            (ci.f_prune, ci.rows) = sift_rs_table_spec_prune_adjust(
-                ci.tuples,
-                granules,
-                jrs,
-                sp.key_runs as i32,
-                sp.key_share,
-                off_sel,
-                (ci.f_prune, ci.rows),
-            );
-            let cost = scan_cost(&ci);
-            (*startup, *total) = (cost.startup, cost.total);
-            Ok(())
-        })
-    }
+    ile_pg_entry!((), {
+        // SAFETY: C caller provides live inputs and writable `startup`/`total`.
+        unsafe { (*startup, *total) = table_spec_cost_impl(root, rel, relid, spec, groups)? };
+        Ok(())
+    })
 }
 pub unsafe fn sift_agg_rel_sources_alloc(
     root: *mut sift_abi::HostPlannerInfo,
@@ -379,52 +382,57 @@ pub unsafe extern "C" fn sift_agg_source_close(rel: *mut sift_abi::HostRel, is_t
         Ok(())
     })
 }
+pub(crate) fn source_enter_impl(
+    source: *mut sift_abi::HostRel,
+    is_table: bool,
+    snap: *mut sift_abi::HostSnap,
+) -> Result<(), SiftError> {
+    let source: *mut sift_abi::PgNode = source.cast();
+    native::visibility(
+        4,
+        if is_table { 3 } else { 4 },
+        source,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        0,
+        0,
+        ptr::null_mut(),
+    )?;
+    if !native::visibility_bool(
+        4,
+        5,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        0,
+        0,
+        ptr::null_mut(),
+    )? {
+        return Ok(());
+    }
+    let heap = if is_table {
+        source
+    } else {
+        let indrelid = native::relation_raw(14, source, 0)?[3];
+        native::close_ptr(0, indrelid, NO_LOCK as u64)?
+    };
+    leaf::predicate_lock(heap, snap)?;
+    if !is_table {
+        leaf::close_table(heap, NO_LOCK as u64)?;
+    }
+    Ok(())
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_enter(
     source: *mut sift_abi::HostRel,
     is_table: bool,
     snap: *mut sift_abi::HostSnap,
 ) {
-    let source: *mut sift_abi::PgNode = source.cast();
-    ile_pg_entry!((), {
-        native::visibility(
-            4,
-            if is_table { 3 } else { 4 },
-            source,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            ptr::null_mut(),
-        )?;
-        if !native::visibility_bool(
-            4,
-            5,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            ptr::null_mut(),
-        )? {
-            return Ok(());
-        }
-        let heap = if is_table {
-            source
-        } else {
-            let indrelid = native::relation_raw(14, source, 0)?[3];
-            native::close_ptr(0, indrelid, NO_LOCK as u64)?
-        };
-        leaf::predicate_lock(heap, snap)?;
-        if !is_table {
-            leaf::close_table(heap, NO_LOCK as u64)?;
-        }
-        Ok(())
-    })
+    ile_pg_entry!((), { source_enter_impl(source, is_table, snap) })
 }
 pub unsafe extern "C" fn sift_agg_plan_scan_quals(
     ps: *const sift_abi::PgNode,

@@ -551,6 +551,80 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
     }
 }
 
+pub(crate) unsafe fn bsort_begin_raw_impl(
+    parent: *mut sift_abi::HostMemCtx,
+    budget: u64,
+    bound: i64,
+    random_access: bool,
+    parallel_safe: bool,
+    cmp: Option<SiftBsRawCmp>,
+    cmp_arg: *mut c_void,
+) -> Result<*mut CSiftBlockSort, SiftError> {
+    // SAFETY: caller provides live `parent` and valid `cmp`/`cmp_arg`.
+    let mut bs = unsafe { alloc_common(parent.cast(), budget, bound, random_access, parallel_safe)? };
+    bs.raw_cmp = cmp;
+    bs.raw_arg = cmp_arg;
+    own_block_sort(bs)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bsort_begin_tuple_impl(
+    parent: *mut sift_abi::HostMemCtx,
+    desc: *mut sift_abi::PgTupleDesc,
+    nkeys: c_int,
+    attnos: *const i16,
+    sortops: *const u32,
+    collations: *const u32,
+    nulls_first: *const bool,
+    budget: u64,
+    bound: i64,
+    random_access: bool,
+) -> Result<*mut CSiftBlockSort, SiftError> {
+    // SAFETY: caller provides live `parent`, `desc`, and key arrays of length `nkeys`.
+    unsafe {
+        let mut bs = alloc_common(parent.cast(), budget, bound, random_access, false)?;
+        bs.is_tuple = true;
+        if let Err(e) = host_result!(sift_bsort_tuple_init(
+            bs.cx,
+            desc,
+            nkeys,
+            attnos,
+            sortops,
+            collations,
+            nulls_first,
+            &raw mut bs.tuple_ctx,
+            &mut bs.first_key,
+        )) {
+            let cx = bs.cx;
+            drop(bs);
+            sift_apc_bsort_ctx_delete(cx);
+            return Err(e);
+        }
+        own_block_sort(bs)
+    }
+}
+
+pub(crate) unsafe fn bsort_put_raw_impl(
+    s: *mut CSiftBlockSort,
+    k0: u64,
+    data: *const u8,
+    len: u32,
+) -> Result<(), SiftError> {
+    let masked = len & BSORT_LEN_MASK;
+    // SAFETY: caller provides live `s` and `data` valid for `masked` bytes.
+    unsafe { bsort_mut(s)?.append_row(k0, masked, opt_slice(data, masked as usize)) }
+}
+
+pub(crate) unsafe fn bsort_put_slot_impl(s: *mut CSiftBlockSort, slot: *mut HostSlot) -> Result<(), SiftError> {
+    // SAFETY: caller provides live `s` and valid `slot`.
+    unsafe { bsort_mut(s)?.put_slot(slot) }
+}
+
+pub(crate) unsafe fn bsort_finish_impl(s: *mut CSiftBlockSort) -> Result<(), SiftError> {
+    // SAFETY: caller provides live `s`.
+    unsafe { bsort_mut(s) }?.finish()
+}
+
 pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     if s.is_null() {
         return;

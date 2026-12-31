@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
-use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
+use crate::ile::periodic_text::{sift_agg_text_clause, text_match_impl};
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
@@ -720,18 +720,11 @@ pub fn ql_ext_dispatch(
                 let ord = crate::plan::unnest::plan::quals_in_order_inner(root.cast(), bri.cast())?;
                 let (mut tx, mut rs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
                 for ri in unsafe { list_iter_ptr::<PgNode>(ord.cast()) } {
-                    let mut br = 0u64;
                     let ri_u = crate::plan::join::pg::u64_p(ri);
                     let pc = (nodes::restriction(ri_u)[1] & 1) != 0;
                     if !pc
                         && reloptkind == u64::from(RELOPT_BASEREL)
-                        && !invoke::ptr_ptr_ptr_ptr(
-                            sift_agg_text_match as *mut PgNode,
-                            rel.cast(),
-                            ri,
-                            (&raw mut br).cast(),
-                        )?
-                        .is_null()
+                        && !unsafe { text_match_impl(rel.cast(), ri)? }.0.is_null()
                     {
                         tx = lappend(tx.cast(), ri_u)?.cast();
                     } else {

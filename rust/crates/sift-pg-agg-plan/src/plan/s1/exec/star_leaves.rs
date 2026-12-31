@@ -82,8 +82,8 @@ pub fn table_open(
         };
         let r = opened;
         let snap = fd_ptr(a2, FD_ESTATE_ES_SNAPSHOT);
-        invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut sift_abi::PgNode, r, u64::from(a1 != 0), snap)?;
-        out[1] = (invoke::ptr_ptr_ptr_ptr_bool(sift_agg_rel_open as *mut sift_abi::PgNode, a2, a3, a4, 0)?).cast();
+        source_enter_impl(r.cast(), a1 != 0, snap.cast())?;
+        out[1] = rel_open_impl(a2.cast(), unsafe { &*a3.cast() }, a4.cast(), false)?.cast();
         r.cast()
     };
     Ok((out[0].cast(), out[1].cast()))

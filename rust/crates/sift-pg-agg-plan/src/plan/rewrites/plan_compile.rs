@@ -55,7 +55,7 @@ use crate::plan::rewrites::offset_sums::{
 };
 use crate::plan::tail::key_push::compile_filter_impl;
 use crate::plan::tail::rows_out::placeholder_values_impl;
-use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
+use crate::plan::unnest::plan::unnest_filter_as_case_impl;
 use sift_pg_base::pg::pg_try_call;
 
 pub fn plan_rel_impl(ap: &CAggPlan) -> Result<CSiftAggRel, SiftError> {
@@ -304,8 +304,7 @@ fn distinct_case_as_filter(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
 
 pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let snap = CSiftAggCompileSnap::take(ap);
-    let fc =
-        invoke::ptr_ptr_ptr(sift_agg_unnest_filter_as_case as *mut sift_abi::PgNode, ptr::from_mut(ap).cast(), agg)?;
+    let fc = unsafe { unnest_filter_as_case_impl(ap, agg)? }.cast();
     let a = distinct_case_as_filter(fc)?;
     let a0 = nodes::aggregate(a);
     let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();

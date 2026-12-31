@@ -266,6 +266,25 @@ pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
     }
 }
 
+pub(crate) unsafe fn bsort_next_raw_impl(s: *mut CSiftBlockSort) -> Result<Option<(*const u8, u32)>, SiftError> {
+    // SAFETY: caller provides live `s`.
+    Ok(unsafe { bsort_mut(s) }?.next_raw()?.map(|row| (row.as_ptr(), row.len() as u32)))
+}
+
+pub(crate) unsafe fn bsort_get_slot_impl(
+    s: *mut CSiftBlockSort,
+    forward: bool,
+    slot: *mut HostSlot,
+) -> Result<bool, SiftError> {
+    // SAFETY: caller provides live `s` and valid `slot`.
+    unsafe { bsort_mut(s)?.get_slot(forward, slot) }
+}
+
+pub(crate) unsafe fn bsort_skip_impl(s: *mut CSiftBlockSort, n: i64) -> Result<bool, SiftError> {
+    // SAFETY: caller provides live `s`.
+    unsafe { bsort_mut(s) }?.skip(n)
+}
+
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut sift_abi::HostMemCtx,
     budget: u64,
