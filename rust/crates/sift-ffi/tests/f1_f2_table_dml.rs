@@ -18,8 +18,8 @@ use sift_f1_store::dirchain::ChainRef;
 use sift_f1_store::tomb::SiftTombKind;
 use sift_pg_f1::dml::store_ks::sift_rs_f1_dirchain_parts;
 use sift_pg_f1::dml::tomb_dv::{
-    CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
-    sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
+    CSiftDvDesc, CSiftDvRec, CSiftTomb, DeletionSlots, sift_dv_count, sift_dv_decode, sift_dv_or_bits,
+    sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_vac_order_chunks};
 use sift_table_am::vm_plan::vm_words_mark;
@@ -100,20 +100,8 @@ fn deletion_records_that_cannot_be_written_are_an_error() {
         let (mut out, mut nout, mut cap) = (ptr::null_mut(), 0u32, 0u32);
         MEMORY_IS_FULL.set(memory_is_full);
         // SAFETY: `out` is empty and grows through the allocator stub.
-        let written = unsafe {
-            sift_dv_encode(SiftDvEncodeArgs {
-                out: &mut out,
-                nout: &mut nout,
-                cap: &mut cap,
-                cxt: None,
-                generation: 1,
-                part: 0,
-                xid: 1001,
-                cid: 0,
-                rows: &rows,
-                n: rows.len() as u32,
-            })
-        };
+        let slots = unsafe { DeletionSlots::borrow(&mut out, &mut nout, &mut cap, None) };
+        let written = slots.encode(1, 0, 1001, 0, &rows);
         MEMORY_IS_FULL.set(false);
         assert!(written.is_err());
         assert!(out.is_null());
@@ -122,31 +110,45 @@ fn deletion_records_that_cannot_be_written_are_an_error() {
 }
 
 #[test]
+fn failed_growth_keeps_previously_encoded_deletions() {
+    let (mut out, mut nout, mut cap) = (ptr::null_mut(), 0, 0);
+    let rows = [3, 7, 15];
+    // SAFETY: only this test owns the initially empty buffer and its allocator stub.
+    unsafe {
+        let append = |out: &mut *mut CSiftTomb, nout: &mut u32, cap: &mut u32| {
+            DeletionSlots::borrow(out, nout, cap, None).encode(42, 7, 1001, 3, &rows)
+        };
+        let added = append(&mut out, &mut nout, &mut cap).unwrap();
+        while cap - nout >= added {
+            append(&mut out, &mut nout, &mut cap).unwrap();
+        }
+        let before = (out, nout, cap);
+        MEMORY_IS_FULL.set(true);
+        let result = append(&mut out, &mut nout, &mut cap);
+        MEMORY_IS_FULL.set(false);
+        assert!(result.is_err());
+        assert_eq!((out, nout, cap), before);
+        assert_eq!(sift_dv_slots_of(out, nout), added);
+        append(&mut out, &mut nout, &mut cap).unwrap();
+        assert_eq!(nout, before.1 + added);
+        assert_eq!(sift_dv_slots_of(out, nout), added);
+        sift_host_free(out.cast());
+    }
+}
+
+#[test]
 fn f1_tomb_dvec_roundtrip_and_bounds() {
     let rows = [3u32, 7, 15, 64, 200, 1024];
     // SAFETY: `rows` is a valid slice.
-    let expected_slots = sift_dv_count(&rows, rows.len() as u32);
+    let expected_slots = sift_dv_count(&rows);
     assert!(expected_slots >= 3);
 
     let mut out: *mut CSiftTomb = ptr::null_mut();
     let mut nout = 0u32;
     let mut cap = 0u32;
-    // SAFETY: `sift_dv_encode` uses `sift_host_alloc` (stubbed by `sift-ffi` test harness / std malloc).
-    let added = unsafe {
-        sift_dv_encode(SiftDvEncodeArgs {
-            out: &mut out,
-            nout: &mut nout,
-            cap: &mut cap,
-            cxt: None,
-            generation: 42,
-            part: 7,
-            xid: 1001,
-            cid: 3,
-            rows: &rows,
-            n: rows.len() as u32,
-        })
-    }
-    .unwrap();
+    // SAFETY: the host allocator stub grows an initially empty output.
+    let slots = unsafe { DeletionSlots::borrow(&mut out, &mut nout, &mut cap, None) };
+    let added = slots.encode(42, 7, 1001, 3, &rows).unwrap();
     assert_eq!(added, expected_slots);
     assert_eq!(nout, expected_slots);
     assert!(!out.is_null());

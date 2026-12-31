@@ -67,7 +67,7 @@ unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nro
                 return;
             }
             let row_slice = opt_slice(rows, nrows as usize);
-            let dv_slots = crate::dml::tomb_dv::sift_dv_count(row_slice, nrows);
+            let dv_slots = crate::dml::tomb_dv::sift_dv_count(row_slice);
             if dv_slots >= nrows {
                 return;
             }

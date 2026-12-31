@@ -10,7 +10,7 @@ use crate::col::track::hear::{
 };
 use crate::col::track::swap::{sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index};
 use crate::common::host_out;
-use crate::dml::tomb_dv::{SiftDvEncodeArgs, sift_dv_encode};
+use crate::dml::tomb_dv::DeletionSlots;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
@@ -360,19 +360,9 @@ pub(super) unsafe fn dv_encode_into(
     rows: &[u32],
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_dv_encode(SiftDvEncodeArgs {
-            out: &mut *ptr::from_mut(slots_ptr).cast(),
-            nout: nslots,
-            cap: capslots,
-            cxt: Some(mcxt),
-            generation: seg_gen,
-            part: unit,
-            xid,
-            cid,
-            rows,
-            n: rows.len() as u32,
-        })
-        .map(|_| ())
+        DeletionSlots::borrow(&mut *ptr::from_mut(slots_ptr).cast(), nslots, capslots, Some(mcxt))
+            .encode(seg_gen, unit, xid, cid, rows)
+            .map(|_| ())
     }
 }
 

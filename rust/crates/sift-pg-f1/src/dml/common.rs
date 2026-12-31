@@ -29,9 +29,10 @@ pub(crate) fn active_unlock(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 #[inline]
-pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn host_alloc_in(context: Option<&HostMemCtx>, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
-    // SAFETY: caller upholds `sift_host_alloc` contract for `cx`.
+    let cx = context.map_or(core::ptr::null_mut(), HostMemCtx::as_ptr);
+    // SAFETY: the context is borrowed or defaults to the current one.
     unsafe { sift_host_alloc(cx, core::ptr::null_mut(), req, 8, zero, &mut eb) }
 }
