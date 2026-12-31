@@ -83,8 +83,8 @@ pub struct ExTestDimPost {
     pub vars: Vec<ExProbeVarIr>,
 }
 
-/// Main-dim uniqueness payload returned by `main_dims_meta`.
-pub type ExMainDimsMeta = (bool, Vec<(ExMainDimIr, Vec<ExDateRangeIr>)>);
+/// The main dimensions of a semi join, each with its constant date ranges.
+pub type ExMainDims = Vec<(ExMainDimIr, Vec<ExDateRangeIr>)>;
 
 /// Safe host trait bridging PG subplan/join primitives to `sift-ht::exists_driver`.
 pub trait ExistsPlanHost {
@@ -112,8 +112,6 @@ pub trait ExistsPlanHost {
     ) -> Result<u8, SiftError>;
     fn test_dim_post_data(&mut self) -> Result<ExTestDimPost, SiftError>;
     fn refuse(&mut self, code: u8) -> Result<(), SiftError>;
-    fn main_dims_meta(&mut self) -> Result<ExMainDimsMeta, SiftError>;
-    fn split_precheck_and_run(&mut self) -> Result<bool, SiftError>;
 }
 
 /// Runs `extend_shape` (`is_td=false`) or `extend_test_dim` (`is_td=true`) in safe Rust.
@@ -246,17 +244,14 @@ pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, 
     Ok(true)
 }
 
-/// Runs `sift_agg_exists_main_unique` including `disjoint_values_ranges` in safe Rust.
-pub fn ex_run_main_unique<H: ExistsPlanHost>(h: &mut H) -> Result<bool, SiftError> {
-    let (semi, raw_dims) = h.main_dims_meta()?;
-    let dims: Vec<ExMainDimIr> = raw_dims
+/// Whether the main dimensions of a semi join keep at most one row per fact row.
+pub fn main_dims_unique(dims: ExMainDims) -> bool {
+    let dims: Vec<ExMainDimIr> = dims
         .into_iter()
         .map(|(mut d, ranges)| {
-            if !ranges.is_empty() {
-                d.range_disjoint = ex_disjoint_date_ranges(&ranges);
-            }
+            d.range_disjoint |= !ranges.is_empty() && ex_disjoint_date_ranges(&ranges);
             d
         })
         .collect();
-    Ok(ex_main_unique(semi, &dims))
+    ex_main_unique(true, &dims)
 }

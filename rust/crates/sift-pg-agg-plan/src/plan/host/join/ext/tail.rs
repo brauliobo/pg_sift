@@ -86,7 +86,7 @@ pub fn exists_collect_filter_dims(
     value0: *mut sift_abi::PgNode,
     value1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    crate::ile::exists_split::exists_collect_filter_dims_impl(a.cast(), b, value0, value1.cast())?;
+    crate::ile::exists_split::exists_collect_filter_dims_impl(a.cast(), b, value0, unsafe { &mut *value1.cast() })?;
     Ok(0)
 }
 pub fn dim_keys_join(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

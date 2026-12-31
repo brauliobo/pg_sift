@@ -503,7 +503,6 @@ pub fn lateral_memo_plan_keyed_impl(
     Ok(true)
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
-pub use super::exists_rel::exists_plain_rel_dim_impl;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};
 fn outer_join_tree(out_from: *mut PgList, out_quals: *mut PgList) -> Result<*mut sift_abi::PgNode, SiftError> {
     let oq_node = if out_quals.is_null() {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-impl IleLatHost {
+impl IleLatHost<'_> {
     pub(super) fn pack_side(
         &self,
         inner: *mut sift_abi::PgNode,
@@ -53,6 +53,6 @@ impl IleLatHost {
         ))
     }
     pub(super) fn used_dim(&self, probed: bool) -> &CSiftAggLateralDim {
-        unsafe { &*(if probed { self.kld } else { self.ld }) }
+        &self.dims[usize::from(probed)]
     }
 }

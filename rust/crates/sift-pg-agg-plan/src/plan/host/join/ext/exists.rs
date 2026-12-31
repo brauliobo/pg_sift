@@ -24,7 +24,7 @@ pub fn guarded_qual(
     }?))
 }
 pub fn exists_main_unique(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::exists_split::exists_main_unique_impl(a.cast(), b.cast())?))
+    Ok(u64::from(crate::ile::exists_split::exists_main_unique_impl(a.cast(), unsafe { &*b.cast() })?))
 }
 pub fn exists_in_stmt(
     a: *mut sift_abi::PgNode,
@@ -41,21 +41,21 @@ pub fn exists_join_clause(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_exists_join_clause(a.cast(), b.cast(), value0.cast()))) }?)
+    Ok(u64::from(unsafe { sift_agg_exists_join_clause(a.cast(), &*b.cast(), value0) }?))
 }
 pub fn exists_test_subplan(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::ile::exists_split::exists_test_subplan_impl(a.cast(), b.cast(), value0)?.cast_mut())
+    Ok(crate::ile::exists_split::exists_test_subplan_impl(a.cast(), unsafe { &*b.cast() }, value0)?.cast_mut())
 }
 pub fn exists_join(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe { sift_agg_exists_join(a.cast(), b.cast(), value0.cast()) }.map(u64::from)?)
+    Ok(u64::from(unsafe { sift_agg_exists_join(a.cast(), &mut *b.cast(), value0) }?))
 }
 pub fn exists_test_dim(
     a: *mut sift_abi::PgNode,
@@ -64,7 +64,7 @@ pub fn exists_test_dim(
 ) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::exists_split::run_test_dim(
         a.cast(),
-        b.cast(),
+        unsafe { &mut *b.cast() },
         value0,
         ptr::null(),
         crate::ile::exists_split::SAGG_TEST_ROW_FILTER,
@@ -78,7 +78,7 @@ pub fn exists_exists_split(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_exists_split(a.cast(), b.cast(), value0.cast()))) }?)
+    Ok(u64::from(unsafe { sift_agg_exists_split(a.cast(), &mut *b.cast(), value0) }?))
 }
 pub fn exists_test_dim_of(
     a: *mut sift_abi::PgNode,

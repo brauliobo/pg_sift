@@ -1,5 +1,5 @@
+use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
 use super::keys_src::{CSiftAggKey, unique_index_on};
-use super::lat_memo::exists_plain_rel_dim_impl;
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
@@ -25,7 +25,7 @@ use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE, EX_REFUSE_MAX_DIMS,
-    EX_REFUSE_SUBQUERY_RAISE, EX_REFUSE_WHERE_SHAPE, ExClauseMeta, ExExtendMeta, ExMainDimsMeta, ExPtr, ExRelClauses,
+    EX_REFUSE_SUBQUERY_RAISE, EX_REFUSE_WHERE_SHAPE, ExClauseMeta, ExExtendMeta, ExMainDims, ExPtr, ExRelClauses,
     ExSubMeta, ExTestDimPost, ExistsPlanHost,
 };
 use sift_ht::exists_plan::{
@@ -100,10 +100,10 @@ pub fn subst_subplan(
     })
 }
 #[derive(Debug)]
-pub struct IleExHost {
+pub struct IleExHost<'a> {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub sub: *mut sift_abi::PgNode,
-    pub sh: *mut CSiftAggJoinShape,
+    pub sh: &'a mut CSiftAggJoinShape,
     pub ri: *mut sift_abi::PgNode,
     pub sp: *const sift_abi::PgNode,
     pub mode: u32,
@@ -112,17 +112,14 @@ pub struct IleExHost {
     pub outer_resid_len: i32,
     pub ok: bool,
 }
-impl IleExHost {
-    fn shape(&self) -> &CSiftAggJoinShape {
-        unsafe { &*self.sh }
-    }
+impl IleExHost<'_> {
     fn nmain(&self) -> usize {
-        let s = self.shape();
+        let s = &*self.sh;
         let n = if s.semi || !s.test_dims.is_null() { s.nmain } else { s.nd };
         n.clamp(0, 16) as usize
     }
     fn closing_right_idx(&self) -> Option<usize> {
-        let s = self.shape();
+        let s = &*self.sh;
         let nm = self.nmain();
         for i in (0..nm).rev() {
             let d = &s.dim[i];
@@ -168,9 +165,9 @@ impl IleExHost {
         Ok(c)
     }
 }
-impl ExistsPlanHost for IleExHost {
+impl ExistsPlanHost for IleExHost<'_> {
     fn extend_meta(&mut self, is_td: bool) -> Result<ExExtendMeta, SiftError> {
-        let s = *self.shape();
+        let s = *self.sh;
         let nm = self.nmain();
         let cd_idx = self.closing_right_idx();
         let any_other_preserves =
@@ -323,7 +320,7 @@ impl ExistsPlanHost for IleExHost {
             if !native::upper_bool(25, sub_rte, self.sp.cast_mut(), (&raw mut rte).cast::<c_void>(), 0, 0, 0, 0)? {
                 return Ok(false);
             }
-            let fact = self.shape().fact;
+            let fact = self.sh.fact;
             if !native::upper_bool(26, self.root, fact, rte.array.cast_mut(), 0, 0, 0, 0)? {
                 return Ok(false);
             }
@@ -374,7 +371,7 @@ impl ExistsPlanHost for IleExHost {
         unsafe {
             let arr = u64_ptr::<*mut sift_abi::PgNode>(fields::planner((self.sub).cast())[6]);
             let el = *arr.add(elem_id as usize);
-            let eout = if is_td { (*self.td).elem_rel } else { self.shape().elem };
+            let eout = if is_td { (*self.td).elem_rel } else { self.sh.elem };
             let eout_relids = native::join_path_raw(0, eout, 0, 0, 0, 0, 0, 0, 0)?[7];
             let br = u64_ptr::<c_void>(native::rel_info_raw(el as *mut _)?[6]);
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) {
@@ -389,7 +386,7 @@ impl ExistsPlanHost for IleExHost {
                 } else if is_td {
                     (*self.td).resid = list_append((*self.td).resid, c)?;
                 } else {
-                    (*self.sh).resid = list_append((*self.sh).resid, c)?;
+                    self.sh.resid = list_append(self.sh.resid, c)?;
                 }
             }
             Ok(true)
@@ -435,7 +432,7 @@ impl ExistsPlanHost for IleExHost {
         if is_td {
             unsafe { (*self.td).resid = list_append((*self.td).resid, c)? };
         } else {
-            unsafe { (*self.sh).resid = list_append((*self.sh).resid, c)? };
+            self.sh.resid = list_append(self.sh.resid, c)?;
         }
         Ok(true)
     }
@@ -511,7 +508,7 @@ impl ExistsPlanHost for IleExHost {
             let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
             if !native::upper_bool(
                 11,
-                self.sh.cast::<c_void>(),
+                ptr::from_mut(self.sh).cast::<c_void>(),
                 sing,
                 if is_left { u64::from(SAGG_J_LEFT_EQUI) } else { u64::from(SAGG_J_INNER_EQUI) },
                 0,
@@ -525,7 +522,7 @@ impl ExistsPlanHost for IleExHost {
             if rinfos_may_raise_impl(br.cast())? {
                 return Ok(2);
             }
-            let at = self.shape().nd - 1;
+            let at = self.sh.nd - 1;
             if is_plain {
                 let mut on_c: *mut PgList = ptr::null_mut();
                 for p in on_ris {
@@ -539,13 +536,19 @@ impl ExistsPlanHost for IleExHost {
                 for p in base_ris {
                     base_c = list_append(base_c, u64_ptr(p.0))?;
                 }
-                let rout = if is_td { &raw mut (*self.td).resid } else { &raw mut (*self.sh).resid };
-                if !exists_plain_rel_dim_impl(
-                    self.root, self.sub, rel, relid, on_c, base_c, rout, self.sh, at, is_left, ndims,
-                )? {
-                    return Ok(255);
-                }
-                return Ok(0);
+                return Ok(
+                    match exists_plain_rel_dim_impl(
+                        self.root, self.sub, rel, relid, on_c, base_c, self.sh, at, is_left, ndims,
+                    )? {
+                        PlainRelDim::Refused => 255,
+                        PlainRelDim::Joined => 0,
+                        PlainRelDim::Anti(test) => {
+                            let resid = if is_td { &mut (*self.td).resid } else { &mut self.sh.resid };
+                            *resid = list_append(*resid, test)?;
+                            0
+                        }
+                    },
+                );
             }
             let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((rel).cast())[2]);
             if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
@@ -566,7 +569,7 @@ impl ExistsPlanHost for IleExHost {
             )? {
                 return Ok(4);
             }
-            let jd = &(*self.sh).dim[at as usize];
+            let jd = &self.sh.dim[at as usize];
             let jd_sr = u64_ptr::<sift_abi::PgNode>(fields::relation((jd.rel).cast())[2]);
             if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
                 return Ok(5);
@@ -578,7 +581,7 @@ impl ExistsPlanHost for IleExHost {
         }
     }
     fn test_dim_post_data(&mut self) -> Result<ExTestDimPost, SiftError> {
-        let s = *self.shape();
+        let s = *self.sh;
         let td = unsafe { &*self.td };
         let fact_id = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
         let elem_id = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
@@ -624,7 +627,7 @@ impl ExistsPlanHost for IleExHost {
                 let nv = viter.len() as u32;
                 for v in viter {
                     let vv = pg_fields::var_info(v.cast());
-                    let role = leaf::join_role(self.sh.cast(), v)? as i64 as i32;
+                    let role = leaf::join_role(ptr::from_mut(self.sh).cast(), v)? as i64 as i32;
                     vars.push(ExProbeVarIr {
                         varno: (vv & 0xffff) as u32,
                         varattno: ((vv >> 16) & 0xffff) as i16,
@@ -676,102 +679,98 @@ impl ExistsPlanHost for IleExHost {
         leaf::report(kind, cat, msg as *mut sift_abi::PgNode)?;
         Ok(())
     }
-    fn main_dims_meta(&mut self) -> Result<ExMainDimsMeta, SiftError> {
-        let s = *self.shape();
-        if !s.semi {
-            return Ok((false, Vec::new()));
-        }
-        let nd = s.nmain.clamp(0, 16) as usize;
-        let mut out = Vec::with_capacity(nd);
-        for d in 0..nd {
-            let jd = &s.dim[d];
-            let mode = jd.mode as i32;
-            let sing = bitmap(jd.rels).membership() == BMS_SINGLETON;
-            let rti = if sing { leaf::singleton_member((jd.rels).cast())? as u32 } else { 0 };
-            let rte = if sing { native::rte_ptr(self.root as *mut _, u64::from(rti))? } else { ptr::null_mut() };
-            let rw = if sing { fields::rte((rte).cast()) } else { [0; 8] };
-            let mut ranges = Vec::new();
-            if mode == EX_J_RANGE_SMALL && jd.nkeys == 1 && sing && rw[0] == RTE_VALUES && !jd.key[0].is_null() {
-                let kvv = pg_fields::var_info((jd.key[0]) as *const _);
-                let katt = ((kvv >> 16) & 0xffff) as i16;
-                let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
-                if katt >= 1 && kty == DATERANGEOID {
-                    let vlists = u64_ptr::<c_void>(rw[5]);
-                    let vrows = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) };
-                    let nr = vrows.len();
-                    let col = i32::from(katt) - 1;
-                    let mut all_ok = (1..=64).contains(&nr);
-                    for row in vrows {
-                        if !all_ok {
-                            break;
-                        }
-                        if col >= list_len(row) {
-                            all_ok = false;
-                            break;
-                        }
-                        let c = list_nth(row, col);
-                        if node_tag(c) != TAG_CONST {
-                            all_ok = false;
-                            break;
-                        }
-                        let kv = pg_fields::const_info(c.cast());
-                        all_ok = (kv >> 32) == 0 && kv as u32 == DATERANGEOID;
+}
+pub(crate) fn main_dims_meta(
+    root: *mut sift_abi::HostPlannerInfo,
+    s: &CSiftAggJoinShape,
+) -> Result<ExMainDims, SiftError> {
+    let nd = s.nmain.clamp(0, 16) as usize;
+    let mut out = Vec::with_capacity(nd);
+    for d in 0..nd {
+        let jd = &s.dim[d];
+        let mode = jd.mode as i32;
+        let sing = bitmap(jd.rels).membership() == BMS_SINGLETON;
+        let rti = if sing { leaf::singleton_member((jd.rels).cast())? as u32 } else { 0 };
+        let rte = if sing { native::rte_ptr(root as *mut _, u64::from(rti))? } else { ptr::null_mut() };
+        let rw = if sing { fields::rte((rte).cast()) } else { [0; 8] };
+        let mut ranges = Vec::new();
+        if mode == EX_J_RANGE_SMALL && jd.nkeys == 1 && sing && rw[0] == RTE_VALUES && !jd.key[0].is_null() {
+            let kvv = pg_fields::var_info((jd.key[0]) as *const _);
+            let katt = ((kvv >> 16) & 0xffff) as i16;
+            let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
+            if katt >= 1 && kty == DATERANGEOID {
+                let vlists = u64_ptr::<c_void>(rw[5]);
+                let vrows = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) };
+                let nr = vrows.len();
+                let col = i32::from(katt) - 1;
+                let mut all_ok = (1..=64).contains(&nr);
+                for row in vrows {
+                    if !all_ok {
+                        break;
                     }
-                    if all_ok {
-                        for row in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) } {
-                            let c = list_nth(row, col);
-                            let dw = native::literal_raw(c as *mut _, 6, 1082)?;
-                            let fl = dw[1];
-                            let empty = (fl & 1) != 0;
-                            let lo_inf = (fl & 2) != 0;
-                            let hi_inf = (fl & 8) != 0;
-                            ranges.push(ExDateRangeIr {
-                                empty,
-                                lo_inf,
-                                lo_inc: (fl & 4) != 0,
-                                hi_inf,
-                                hi_inc: (fl & 16) != 0,
-                                lo: if empty || lo_inf { 0 } else { dw[2] as i32 },
-                                hi: if empty || hi_inf { 0 } else { dw[3] as i32 },
-                            });
-                        }
+                    if col >= list_len(row) {
+                        all_ok = false;
+                        break;
                     }
+                    let c = list_nth(row, col);
+                    if node_tag(c) != TAG_CONST {
+                        all_ok = false;
+                        break;
+                    }
+                    let kv = pg_fields::const_info(c.cast());
+                    all_ok = (kv >> 32) == 0 && kv as u32 == DATERANGEOID;
                 }
-            }
-            let (mut ku, mut ru) = (false, false);
-            if mode == EX_J_INNER_EQUI || mode == EX_J_LEFT_EQUI {
-                ku = jd.key_relid != 0 && native::upper_bool(13, self.root, ptr::from_ref(jd), 0, 0, 0, 0, 0)?;
-                if !ku && sing && rw[0] == u64::from(RTE_RELATION) {
-                    let nk = jd.nkeys.clamp(0, 8) as usize;
-                    let mut ks = Vec::with_capacity(nk);
-                    for k in 0..nk {
-                        ks.push(CSiftAggKey {
-                            expr: if !jd.kexpr[k].is_null() { jd.kexpr[k].cast() } else { jd.key[k].cast() },
-                            opno: jd.kopno[k],
-                            collid: jd.kcoll[k],
-                            null_safe: jd.null_safe[k],
+                if all_ok {
+                    for row in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) } {
+                        let c = list_nth(row, col);
+                        let dw = native::literal_raw(c as *mut _, 6, 1082)?;
+                        let fl = dw[1];
+                        let empty = (fl & 1) != 0;
+                        let lo_inf = (fl & 2) != 0;
+                        let hi_inf = (fl & 8) != 0;
+                        ranges.push(ExDateRangeIr {
+                            empty,
+                            lo_inf,
+                            lo_inc: (fl & 4) != 0,
+                            hi_inf,
+                            hi_inc: (fl & 16) != 0,
+                            lo: if empty || lo_inf { 0 } else { dw[2] as i32 },
+                            hi: if empty || hi_inf { 0 } else { dw[3] as i32 },
                         });
                     }
-                    ru = unique_index_on(rw[1] as u32, rti, nk, 0, &ks, ptr::null(), 32)?;
                 }
             }
-            out.push((
-                ExMainDimIr {
-                    mode,
-                    nkeys: jd.nkeys,
-                    lateral: jd.lateral,
-                    ranked: jd.ranked,
-                    singleton: sing,
-                    range_disjoint: false,
-                    key_relid_unique: ku,
-                    rel_unique: ru,
-                },
-                ranges,
-            ));
         }
-        Ok((true, out))
+        let (mut ku, mut ru) = (false, false);
+        if mode == EX_J_INNER_EQUI || mode == EX_J_LEFT_EQUI {
+            ku = jd.key_relid != 0 && native::upper_bool(13, root, ptr::from_ref(jd), 0, 0, 0, 0, 0)?;
+            if !ku && sing && rw[0] == u64::from(RTE_RELATION) {
+                let nk = jd.nkeys.clamp(0, 8) as usize;
+                let mut ks = Vec::with_capacity(nk);
+                for k in 0..nk {
+                    ks.push(CSiftAggKey {
+                        expr: if !jd.kexpr[k].is_null() { jd.kexpr[k].cast() } else { jd.key[k].cast() },
+                        opno: jd.kopno[k],
+                        collid: jd.kcoll[k],
+                        null_safe: jd.null_safe[k],
+                    });
+                }
+                ru = unique_index_on(rw[1] as u32, rti, nk, 0, &ks, ptr::null(), 32)?;
+            }
+        }
+        out.push((
+            ExMainDimIr {
+                mode,
+                nkeys: jd.nkeys,
+                lateral: jd.lateral,
+                ranked: jd.ranked,
+                singleton: sing,
+                range_disjoint: false,
+                key_relid_unique: ku,
+                rel_unique: ru,
+            },
+            ranges,
+        ));
     }
-    fn split_precheck_and_run(&mut self) -> Result<bool, SiftError> {
-        Ok(false)
-    }
+    Ok(out)
 }

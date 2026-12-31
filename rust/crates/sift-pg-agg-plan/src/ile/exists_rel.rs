@@ -97,7 +97,7 @@ fn rel_key_side(
     Ok(Some((mv.cast_const(), side.cast_const())))
 }
 fn clause_has_later_dim(
-    sh: *const CSiftAggJoinShape,
+    sh: &CSiftAggJoinShape,
     clause: *const sift_abi::PgNode,
     relid: u32,
     at: i32,
@@ -107,14 +107,14 @@ fn clause_has_later_dim(
     let mut roles = Vec::with_capacity(viter.len());
     for v in viter {
         let vno = (pg_fields::var_info(v.cast()) & 0xffff) as u32;
-        let r = if vno == relid { at } else { leaf::join_role(sh as *mut sift_abi::PgNode, v)? as i64 as i32 };
+        let r = if vno == relid { at } else { leaf::join_role(ptr::from_ref(sh).cast_mut().cast(), v)? as i64 as i32 };
         roles.push(r);
     }
     Ok(exists_rel_has_later_dim(&roles, at))
 }
 fn add_rel_equi_keys(
     root: *mut sift_abi::HostPlannerInfo,
-    sh: *mut CSiftAggJoinShape,
+    sh: &mut CSiftAggJoinShape,
     at: i32,
     relid: u32,
     sub_relid: u32,
@@ -122,7 +122,7 @@ fn add_rel_equi_keys(
     base_clauses: &mut *mut PgList,
     is_left: bool,
 ) -> Result<bool, SiftError> {
-    let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
+    let dim = at as usize;
     for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((on_clauses).cast()) } {
         let cl = u64_ptr::<c_void>(native::restriction_raw(c as *mut _)?[0]);
         let is_op = node_tag(cl.cast_const().cast()) == TAG_OPEXPR;
@@ -194,13 +194,13 @@ fn add_rel_equi_keys(
                 let is_a = act == EXISTS_REL_ACT_EQUI_A;
                 let eff_op = if is_a { opno } else { native_ast::commutator(u32::from(opno))? as u32 };
                 let probe = if is_a { b } else { a };
-                let role = leaf::expression_role(sh.cast(), probe)? as i64 as i32;
+                let role = leaf::expression_role(ptr::from_ref(sh).cast(), probe)? as i64 as i32;
                 let p_var = node_tag(probe) == TAG_VAR;
                 let p_ok = p_var || native::upper_bool(24, root, probe, 0, 0, 0, 0, 0)?;
                 if exists_rel_probe_ok(eff_op, role, at, p_var, p_ok)
                     && native::upper_bool(
                         12,
-                        jd_ptr.cast::<c_void>(),
+                        ptr::from_mut(&mut sh.dim[dim]).cast::<c_void>(),
                         probe,
                         kvar.cast_mut(),
                         kexpr.cast_mut(),
@@ -221,17 +221,23 @@ fn add_rel_equi_keys(
                     return Ok(false);
                 }
                 if mor == EXISTS_REL_ACT_ADD_ON {
-                    unsafe { (*jd_ptr).on = list_append((*jd_ptr).on, c)? };
+                    sh.dim[dim].on = list_append(sh.dim[dim].on, c)?;
                 }
             }
             EXISTS_REL_ACT_ADD_ON => {
-                unsafe { (*jd_ptr).on = list_append((*jd_ptr).on, c)? };
+                sh.dim[dim].on = list_append(sh.dim[dim].on, c)?;
             }
             EXISTS_REL_ACT_SKIP_LATER_DIM => {}
             _ => return Ok(false),
         }
     }
-    Ok(unsafe { (*jd_ptr).nkeys } > 0)
+    Ok(sh.dim[dim].nkeys > 0)
+}
+#[derive(Debug)]
+pub enum PlainRelDim {
+    Refused,
+    Joined,
+    Anti(*mut sift_abi::PgNode),
 }
 pub fn exists_plain_rel_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -240,12 +246,11 @@ pub fn exists_plain_rel_dim_impl(
     relid: u32,
     on_clauses: *mut PgList,
     mut base_clauses: *mut PgList,
-    resid_out: *mut *mut PgList,
-    sh: *mut CSiftAggJoinShape,
+    sh: &mut CSiftAggJoinShape,
     at: c_int,
     is_left: bool,
     ndims: c_int,
-) -> Result<bool, SiftError> {
+) -> Result<PlainRelDim, SiftError> {
     let r_id = native::rel_info_raw(rel as *mut _)?[0] as u32;
     let rte = native::rte_ptr(sub_home as *mut _, u64::from(r_id))?;
     let rw = fields::rte((rte).cast());
@@ -256,13 +261,13 @@ pub fn exists_plain_rel_dim_impl(
         || native_ast::volatile(base_clauses.cast())? != 0
         || !add_rel_equi_keys(root, sh, at, relid, r_id, on_clauses, &mut base_clauses, is_left)?
     {
-        return Ok(false);
+        return Ok(PlainRelDim::Refused);
     }
     let mut qlist: *mut PgList = ptr::null_mut();
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((base_clauses).cast()) } {
         let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
         let Some(q) = remap_single_var(cl.cast(), r_id)? else {
-            return Ok(false);
+            return Ok(PlainRelDim::Refused);
         };
         qlist = list_append(qlist, q)?;
     }
@@ -309,29 +314,29 @@ pub fn exists_plain_rel_dim_impl(
     let sub = native::join_path_ptr(9, root, dq, alias, 0, 0, 0, 0, 0)?;
     if sub.is_null() {
         leaf::report(0, 2, c"plain relation lookup child has no plan".as_ptr() as *mut sift_abi::PgNode)?;
-        return Ok(false);
+        return Ok(PlainRelDim::Refused);
     }
     if planned_query_may_raise_impl(sub.cast())? {
         leaf::report(1, 1, c"plain relation lookup subquery may raise".as_ptr() as *mut sift_abi::PgNode)?;
-        return Ok(false);
+        return Ok(PlainRelDim::Refused);
     }
     let fw = native::upper_raw(4, sub, 1, 0, 0, 0, 0, 0)?;
     let subpath = u64_ptr::<c_void>(fw[2]);
     if subpath.is_null() {
         leaf::report(0, 2, c"plain relation lookup child has no path".as_ptr() as *mut sift_abi::PgNode)?;
-        return Ok(false);
+        return Ok(PlainRelDim::Refused);
     }
     let target = native::upper_ptr(5, 0, 0, 0, 0, 0, 0, 0)?;
     let rt_exprs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[1]);
     for n in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rt_exprs).cast()) } {
         if node_tag(n) != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
-            return Ok(false);
+            return Ok(PlainRelDim::Refused);
         }
         let col = copy_object(n)?;
         remap_var(col, Some(u64::from(relid)), None, None);
         leaf::add_new_column(target, col)?;
     }
-    let jd = unsafe { &mut (*sh).dim[at as usize] };
+    let jd = &mut sh.dim[at as usize];
     for k in 0..(jd.nkeys.max(0) as usize) {
         if jd.kexpr[k].is_null() {
             leaf::add_new_column(target, copy_object(jd.key[k].cast())?)?;
@@ -356,7 +361,7 @@ pub fn exists_plain_rel_dim_impl(
         }
     }
     let jil = u64_ptr::<c_void>(native::make_raw(11, sub_home, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[3]);
-    let mut is_anti = false;
+    let (mut is_anti, mut joined) = (false, PlainRelDim::Joined);
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jil).cast()) } {
         let sjw = leaf::node_parts(9, item)?;
         if sjw[0] == JOIN_ANTI
@@ -390,12 +395,12 @@ pub fn exists_plain_rel_dim_impl(
             anti_var = copy_object(jd.key[0].cast())?;
         }
         if anti_var.is_null() {
-            return Ok(false);
+            return Ok(PlainRelDim::Refused);
         }
         leaf::add_new_column(target, copy_object(anti_var)?)?;
         let nt = native::make_ptr(8, 1, anti_var, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
         let ri = native::change_ptr(root, 8, nt, 0)?;
-        unsafe { *resid_out = list_append(*resid_out, ri)? };
+        joined = PlainRelDim::Anti(ri);
     }
     let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, sub)?;
     let spw = native::join_path_raw(2, subpath, 0, 0, 0, 0, 0, 0, 0)?;
@@ -408,7 +413,7 @@ pub fn exists_plain_rel_dim_impl(
     jd.lateral = false;
     if !native::upper_bool(20, root, dim, ndims as u64, 0, 0, 0, 0)? {
         leaf::report(0, 0, c"plain relation lookup dimension exceeds memory budget".as_ptr() as *mut sift_abi::PgNode)?;
-        return Ok(false);
+        return Ok(PlainRelDim::Refused);
     }
-    Ok(true)
+    Ok(joined)
 }

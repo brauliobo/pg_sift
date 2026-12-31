@@ -3,8 +3,8 @@
 
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
-    EX_REFUSE_MAX_DIMS, ExClauseMeta, ExExtendMeta, ExMainDimsMeta, ExPtr, ExRelClauses, ExSubMeta, ExTestDimPost,
-    ExistsPlanHost, ex_run_extend, ex_run_main_unique,
+    EX_REFUSE_MAX_DIMS, ExClauseMeta, ExExtendMeta, ExPtr, ExRelClauses, ExSubMeta, ExTestDimPost, ExistsPlanHost,
+    ex_run_extend, main_dims_unique,
 };
 use sift_ht::exists_plan::{
     EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_J_RIGHT_EQUI, EX_JQ_KEEP, EX_JQ_REJECT, EX_JQ_SKIP,
@@ -158,15 +158,9 @@ fn test_exists_plan_and_driver() {
             self.refused.push(code);
             Ok(())
         }
-        fn main_dims_meta(&mut self) -> Result<ExMainDimsMeta, SiftError> {
-            Ok((true, Vec::new()))
-        }
-        fn split_precheck_and_run(&mut self) -> Result<bool, SiftError> {
-            Ok(false)
-        }
     }
     let mut mh = MockExHost { refused: Vec::new() };
     assert!(!ex_run_extend(&mut mh, true).unwrap());
     assert_eq!(mh.refused, vec![EX_REFUSE_MAX_DIMS]);
-    assert!(ex_run_main_unique(&mut mh).unwrap());
+    assert!(main_dims_unique(Vec::new()));
 }

@@ -222,9 +222,9 @@ pub fn lateral_join_dim(
     value1: *mut PgNode,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    let sh = value1.cast::<crate::plan::abi::join::CSiftAggJoinShape>();
-    // SAFETY: `sh` is a live `CSiftAggJoinShape` from the caller.
-    let nd = unsafe { (*sh).nd };
+    // SAFETY: `value1` is a live `CSiftAggJoinShape` from the caller.
+    let sh = unsafe { &mut *value1.cast::<crate::plan::abi::join::CSiftAggJoinShape>() };
+    let nd = sh.nd;
     Ok(u64::from(crate::ile::lat_plan::lateral_join_dim_impl(
         a.cast(),
         a,
