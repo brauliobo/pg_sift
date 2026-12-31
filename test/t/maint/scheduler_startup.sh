@@ -30,17 +30,22 @@ retried() { [[ $(sql startup "SELECT completed = 2 AND pending = 0 FROM sift._te
 check "a dynamic worker drains the delayed request without another enqueue" wait_for retried 30
 
 # Start a fresh queue under a different code identity, while PostgreSQL loads the normal binary for each worker.
+# A queue that no session uses is freed when a process of another build attaches a table, so one session stays.
 log="$(dir startup)/postgres.log"
-out=$(sql startup "SET sift.async_maintenance = on" \
-	"CREATE FUNCTION pg_temp.build(text) RETURNS void AS 'pg_sift', 'sift_test_maint_build' LANGUAGE C STRICT" \
-	"SELECT pg_temp.build('alternate')" "SELECT sift._test_maint_enqueue('events_idx', 1)") || bail "cannot start the mismatched worker"
+sess_open startup alternate
+sess_say alternate "SET sift.async_maintenance = on;
+CREATE FUNCTION pg_temp.build(text) RETURNS void AS 'pg_sift', 'sift_test_maint_build' LANGUAGE C STRICT;
+SELECT pg_temp.build('alternate'); SELECT sift._test_maint_enqueue('events_idx', 1);"
+sess_wait alternate '^queued$' || bail "cannot start the mismatched worker"
 check "the mismatched code identity is reported" wait_for 'grep -q "differs from scheduler build alternate" "$log"' 30
+sql startup "SELECT sift._test_dsm_attach('probe', 1024)" >/dev/null || bail "cannot attach a table with the normal build"
 check "a later enqueue clears the rejected reservation and reports the queue unavailable" test "$(sql startup \
 	"SET sift.async_maintenance = on" \
 	"CREATE FUNCTION pg_temp.build(text) RETURNS void AS 'pg_sift', 'sift_test_maint_build' LANGUAGE C STRICT" \
 	"SELECT pg_temp.build('alternate')" "SELECT sift._test_maint_enqueue('events_idx', 1)" \
 	"SELECT spawned, pending FROM sift._test_maint_stats()" "SELECT queue FROM sift._test_maint_workers()" | tail -3)" = $'unavailable\n1|1\n0'
 check "only one mismatched worker was logged" test "$(grep -c 'differs from scheduler build alternate' "$log")" = 1
+sess_close alternate
 
 node_init exhausted 2 "shared_preload_libraries = ''"
 node_start exhausted || bail "exhaustion node failed to start"
