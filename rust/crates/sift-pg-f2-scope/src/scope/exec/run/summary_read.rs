@@ -315,13 +315,14 @@ pub unsafe fn list_cube_run(
 }
 
 unsafe fn read_key(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
 ) -> Result<(), SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         st.keys_read += 1;
@@ -403,7 +404,8 @@ pub unsafe fn read_summary(
                 true
             } else {
                 let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32| add_row(st_ptr, c, k, mo);
-                read_member(
+                let mut fb = None;
+                let ok = read_member(
                     sc,
                     sp,
                     st.time_grain,
@@ -414,9 +416,13 @@ pub unsafe fn read_summary(
                     if sp.member_rollup { Some(&mut has_rollup) } else { None },
                     &mut st.keys_read,
                     &mut st.inexact,
-                    &mut st.fallback,
+                    &mut fb,
                     &mut cb,
-                )?
+                )?;
+                if let Some(msg) = fb {
+                    st.fallback = msg.as_ptr();
+                }
+                ok
             };
             if ok && sp.member_rollup {
                 st.member_is_null = true;
@@ -440,17 +446,17 @@ pub unsafe fn read_summary(
             let kv_sl = crate::guard::opt_slice(st.kr_vals, keys.len());
             let kn_sl = crate::guard::opt_slice(st.kr_nulls, keys.len());
             let groups = scope_group_kr(sp, keys, kv_sl, kn_sl)?;
-            let read_grp_months = |keys: &[i64], ok: &mut bool| -> Result<(), SiftError> {
-                for &k in keys {
-                    if !*ok {
-                        break;
+            let read_grp_months =
+                |st_ref: &mut sift_abi::PgCustomScanState, keys: &[i64], ok: &mut bool| -> Result<(), SiftError> {
+                    for &k in keys {
+                        if !*ok {
+                            break;
+                        }
+                        let r = scope_l2_find(meta, k)?;
+                        *ok = read_months(st_ref, sc, r.as_ref(), k, &q, w)?;
                     }
-                    let mut rbuf = SiftScopeL2RootC::default();
-                    let r = scope_l2_find(meta, k, &mut rbuf)?;
-                    *ok = read_months(st_ptr, sc, r, k, &q, w)?;
-                }
-                Ok(())
-            };
+                    Ok(())
+                };
             let mut ok = true;
             for grp in groups {
                 if !ok || st.inexact {
@@ -461,12 +467,12 @@ pub unsafe fn read_summary(
                 st.cur_kr_nulls = grp.nulls;
                 st.dim_ext.cur_kr_nulls = grp.nulls;
                 if !sp.by_month {
-                    ok = read_merged(st_ptr, sc, Some(&grp.keys), &q, w)?;
+                    ok = read_merged(&mut *st_ptr, sc, Some(&grp.keys), &q, w)?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
-                    let run_res = read_grp_months(&grp.keys, &mut ok);
+                    let run_res = read_grp_months(&mut *st_ptr, &grp.keys, &mut ok);
                     st.kr_mt = ptr::null_mut();
                     let emit_res = run_res.and_then(|()| {
                         if ok && !st.inexact {
@@ -487,9 +493,9 @@ pub unsafe fn read_summary(
                     emit_res?;
                 } else {
                     let saved = st.merge;
-                    let mut merge = ScopeMerge::new(st.spec.cast())?;
+                    let mut merge = ScopeMerge::new(st.spec.as_ref())?;
                     st.merge = &mut merge;
-                    let read = read_grp_months(&grp.keys, &mut ok);
+                    let read = read_grp_months(&mut *st_ptr, &grp.keys, &mut ok);
                     st.merge = saved;
                     read?;
                     if ok && !st.inexact {
@@ -503,10 +509,10 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            return read_merged(st_ptr, sc, None, &q, w);
+            return read_merged(&mut *st_ptr, sc, None, &q, w);
         }
         if keys_listed && !sp.by_key {
-            return read_merged(st_ptr, sc, Some(keys), &q, w);
+            return read_merged(&mut *st_ptr, sc, Some(keys), &q, w);
         }
         if keys_bound {
             if keys.is_empty() {
@@ -517,8 +523,7 @@ pub unsafe fn read_summary(
             }
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
-                let mut rbuf = SiftScopeL2RootC::default();
-                let root = scope_l2_find(meta, k, &mut rbuf)?;
+                let root = scope_l2_find(meta, k)?;
                 if !st.kr_vals.is_null() {
                     let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
                     st.cur_kr_vals = kv;
@@ -527,9 +532,9 @@ pub unsafe fn read_summary(
                     st.dim_ext.cur_kr_nulls = kn;
                 }
                 if sp.by_month {
-                    ok = ok && read_months(st_ptr, sc, root, k, &q, w)?;
+                    ok = ok && read_months(&mut *st_ptr, sc, root.as_ref(), k, &q, w)?;
                 } else {
-                    read_key(st_ptr, sc, root, k, &q, w)?;
+                    read_key(&mut *st_ptr, sc, root.as_ref(), k, &q, w)?;
                 }
             }
             return Ok(ok && !st.inexact);
@@ -537,11 +542,11 @@ pub unsafe fn read_summary(
         let (mut every, mut ok) = (AllKeys::new(sc), true);
         let mut root = SiftScopeL2RootC::default();
         while let Some((key, has_root)) = every.next(&mut root)? {
-            let root = if has_root { &raw const root } else { ptr::null() };
+            let root_ref = has_root.then_some(&root);
             if sp.by_month {
-                ok &= read_months(st_ptr, sc, root, key, &q, w)?;
+                ok &= read_months(&mut *st_ptr, sc, root_ref, key, &q, w)?;
             } else {
-                read_key(st_ptr, sc, root, key, &q, w)?;
+                read_key(&mut *st_ptr, sc, root_ref, key, &q, w)?;
             }
         }
         Ok(ok && !st.inexact)

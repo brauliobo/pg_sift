@@ -1,15 +1,15 @@
 //! Joins the rows that several sources of one scope give for the same key and month.
 
 use crate::f2::scope::common::{
-    Datum, SCOPE_FCLAUSE_DIST_NOTNULL, ScopeSpecInfo, SpecView, pg_scope_phase_visit_merge_sort, read_spec_info,
+    Datum, SCOPE_FCLAUSE_DIST_NOTNULL, ScopeSpecInfo, SpecView, pg_scope_phase_visit_merge_sort,
 };
-use crate::scope::exec::run::cube::{OwnedCube, scube_dset_ids};
+use crate::scope::exec::run::cube::OwnedCube;
+use crate::scope::exec::run::read::pg_scope_dset_ids;
 use crate::scope::leaf::merge_host::MergeHost;
-use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
+use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::cmp::Ordering;
 use core::mem::size_of;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
-use sift_abi::handles::SiftAggSpec;
 use sift_abi::pg::INT8OID;
 use sift_f2_agg::scope::merge_lookup::{ScopeAggPlanItem, plan_scope_merge_shape};
 use sift_f2_cube::shape::{SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
@@ -99,19 +99,14 @@ pub struct ScopeMerge {
     shape: SiftScopeShapeC,
 }
 
-unsafe fn dset_of(cube: &SiftScopeCubeAccC, d: usize) -> DsetIds {
+fn dset_of(cube: &SiftScopeCubeAccC, d: usize) -> DsetIds {
     if d >= usize::from(cube.shape.ndsets) {
         return None;
     }
-    // SAFETY: the caller passes an initialized cube; its sets are null or hold as many values as they count.
-    unsafe {
-        if cube.dset[d].as_ref().is_some_and(|set| set.overflow) {
-            return None;
-        }
-        let mut n = 0;
-        let ids = scube_dset_ids(cube, d as u32, &mut n);
-        Some(opt_slice(ids, n as usize).to_vec())
+    if unsafe { cube.dset[d].as_ref() }.is_some_and(|set| set.overflow) {
+        return None;
     }
+    Some(pg_scope_dset_ids(cube, d as u32).to_vec())
 }
 pub(super) fn read_scope_agg_items(sv: &SpecView<'_>) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
     let info = sv.spec_info(None);
@@ -124,12 +119,8 @@ pub(super) fn read_scope_agg_items(sv: &SpecView<'_>) -> (ScopeSpecInfo, Vec<Sco
 }
 
 impl ScopeMerge {
-    /// # Safety
-    /// `spec` is null or the aggregate specification of a scope.
-    pub(crate) unsafe fn new(spec: *const SiftAggSpec) -> Result<Self, SiftError> {
-        // SAFETY: the caller's promise about `spec` is passed on.
-        let (info, aggs) =
-            unsafe { SpecView::from_opaque(spec) }.as_ref().map(read_scope_agg_items).unwrap_or_default();
+    pub(crate) fn new(spec: Option<&CScopeSpec>) -> Result<Self, SiftError> {
+        let (info, aggs) = spec.map(SpecView::new).as_ref().map(read_scope_agg_items).unwrap_or_default();
         let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
         let plan = plan_scope_merge_shape(info.by_member, info.map_each, &info.map_slots[..nmap], &aggs);
         let key_type = if info.by_member { Some(INT8OID) } else { info.by_key.then_some(info.key_type) };
@@ -146,46 +137,41 @@ impl ScopeMerge {
         self.dset1_meas
     }
 
-    unsafe fn dsets_of(&self, cube: &SiftScopeCubeAccC, dset_filter_meas: i32) -> [DsetIds; MERGE_DSETS] {
+    fn dsets_of(&self, cube: &SiftScopeCubeAccC, dset_filter_meas: i32) -> [DsetIds; MERGE_DSETS] {
         let none = || Some(Vec::new());
-        // SAFETY: the caller passes an initialized cube, whose measures are null or as many as its shape says.
-        unsafe {
-            let first = if self.shape.ndsets > 0 { dset_of(cube, 0) } else { none() };
-            if self.shape.ndsets < 2 {
-                return [first, none()];
-            }
-            let of_measure = usize::try_from(self.dset1_meas).ok();
-            let second = if of_measure.is_some() && cube.shape.ndsets >= 2 && dset_filter_meas == self.dset1_meas {
-                dset_of(cube, 1)
-            } else {
-                let leaf = of_measure.and_then(|m| opt_slice(cube.leaf, usize::from(cube.shape.nmeas)).get(m));
-                let covers = leaf.is_some_and(|l| l.zflags & SIFT_SLA_SKIP == 0 && l.nnull == 0);
-                if covers { first.clone() } else { None }
-            };
-            [first, second]
+        let first = if self.shape.ndsets > 0 { dset_of(cube, 0) } else { none() };
+        if self.shape.ndsets < 2 {
+            return [first, none()];
         }
+        let of_measure = usize::try_from(self.dset1_meas).ok();
+        let second = if of_measure.is_some() && cube.shape.ndsets >= 2 && dset_filter_meas == self.dset1_meas {
+            dset_of(cube, 1)
+        } else {
+            let leaf = of_measure.and_then(|m| crate::f2::scope::exec::map_each::cube_leaf_at(cube, m));
+            let covers = leaf.is_some_and(|l| l.zflags & SIFT_SLA_SKIP == 0 && l.nnull == 0);
+            if covers { first.clone() } else { None }
+        };
+        [first, second]
     }
 
-    unsafe fn leaves_from(&mut self, cube: &SiftScopeCubeAccC, spec: *const SiftAggSpec) -> Vec<SiftScopeLeafAggC> {
+    fn leaves_from(&mut self, cube: &SiftScopeCubeAccC, spec: &CScopeSpec) -> Vec<SiftScopeLeafAggC> {
         let mut leaf = vec![SiftScopeLeafAggC::default(); usize::from(self.shape.nmeas)];
-        let mut info = ScopeSpecInfo::default();
-        // SAFETY: the caller passes the specification that the cube was read for, and the cube has the measures it names.
-        unsafe {
-            read_spec_info(spec.cast(), None, &mut info);
-            let nmap = if info.map_each { (info.nmap_active.max(0) as usize).min(info.map_slots.len()) } else { 0 };
-            let aggs = SpecView::from_opaque(spec).map(|sv| sv.agg_descs()).unwrap_or_default();
-            let plain = aggs.into_iter().filter(|ad| {
-                let counts_rows = ad.kind == SAGG_COUNT_STAR
-                    || (ad.kind == SAGG_COUNT_DISTINCT && ad.fclause != SCOPE_FCLAUSE_DIST_NOTNULL);
-                !ad.is_map && !counts_rows
-            });
-            let measures = plain.filter_map(|ad| usize::try_from(ad.attno).ok());
-            for att in measures.chain(info.map_slots[..nmap].iter().map(|&slot| usize::from(slot))) {
-                if let Some(out) = leaf.get_mut(att).filter(|_| !cube.leaf.is_null()) {
-                    *out = *cube.leaf.add(att);
-                    if out.zflags & SIFT_SLA_FLOAT != 0 {
-                        self.shape.float_meas.w[att / 64] |= 1u64 << (att & 63);
-                    }
+        let sv = SpecView::new(spec);
+        let info = sv.spec_info(None);
+        let nmap = if info.map_each { (info.nmap_active.max(0) as usize).min(info.map_slots.len()) } else { 0 };
+        let plain = sv.agg_descs().into_iter().filter(|ad| {
+            let counts_rows = ad.kind == SAGG_COUNT_STAR
+                || (ad.kind == SAGG_COUNT_DISTINCT && ad.fclause != SCOPE_FCLAUSE_DIST_NOTNULL);
+            !ad.is_map && !counts_rows
+        });
+        let measures = plain.filter_map(|ad| usize::try_from(ad.attno).ok());
+        for att in measures.chain(info.map_slots[..nmap].iter().map(|&slot| usize::from(slot))) {
+            if let (Some(out), Some(src)) =
+                (leaf.get_mut(att), crate::f2::scope::exec::map_each::cube_leaf_at(cube, att))
+            {
+                *out = *src;
+                if out.zflags & SIFT_SLA_FLOAT != 0 {
+                    self.shape.float_meas.w[att / 64] |= 1u64 << (att & 63);
                 }
             }
         }
@@ -200,7 +186,7 @@ impl ScopeMerge {
         &mut self,
         key: Datum,
         month: i32,
-        spec: *const SiftAggSpec,
+        spec: &CScopeSpec,
         dset_filter_meas: i32,
         cube: &SiftScopeCubeAccC,
     ) -> Result<(), SiftError> {

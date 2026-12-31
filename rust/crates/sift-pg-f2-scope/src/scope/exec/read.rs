@@ -49,19 +49,20 @@ impl<'a> AllKeys<'a> {
 /// Adds the rows of `key`, one cube for each period; false when the summary cannot answer.
 ///
 /// # Safety
-/// `st_ptr` is the running scan over `sc`, and `root` is null or the root of `key`.
+/// `st_ref` is the running scan over `sc`, and `root` is `None` or the root of `key`.
 pub(crate) unsafe fn read_months(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     // SAFETY: the caller's promises are passed on.
     unsafe {
         let mut inexact = false;
-        let done = w.empty || read_periods(st_ptr, sc, root, key, q, w, &mut inexact)?;
+        let done = w.empty || read_periods(st_ref, sc, root, key, q, w, &mut inexact)?;
         let st = state_tail(st_ptr);
         st.inexact |= inexact;
         Ok(done && !st.inexact)
@@ -69,14 +70,15 @@ pub(crate) unsafe fn read_months(
 }
 
 unsafe fn read_periods(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     inexact: &mut bool,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     // SAFETY: the caller's promises are passed on; each reader fills an empty cube.
     unsafe {
         let st = state_tail(st_ptr);
@@ -123,17 +125,18 @@ unsafe fn read_periods(
 /// Adds the joined cube of `keys`, or of all keys; false when the summary cannot answer.
 ///
 /// # Safety
-/// `st_ptr` is the running scan over `sc`.
+/// `st_ref` is the running scan over `sc`.
 pub(crate) unsafe fn read_merged(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     sc: &ScopeHandle,
     keys: Option<&[i64]>,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     // SAFETY: the caller's promise is passed on, and each root belongs to its key.
     unsafe {
-        let flat = flat_need(ptr::from_ref(q).cast());
+        let flat = flat_need(q);
         let (mut keys_read, mut merged_keys, mut inexact) = (0, 0, false);
         let mut all: Option<OwnedCube> = None;
         let mut named = keys.map(<[i64]>::iter);
@@ -150,8 +153,8 @@ pub(crate) unsafe fn read_merged(
             };
             let Some((key, has_root)) = next else { break };
             keys_read += 1;
-            let root = if has_root { &raw const root } else { ptr::null() };
-            let Some(mut cube) = read_cube(sc, root, key, *q, w, &mut inexact)? else { continue };
+            let root_ref = has_root.then_some(&root);
+            let Some(mut cube) = read_cube(sc, root_ref, key, *q, w, &mut inexact)? else { continue };
             merged_keys += i64::from(cube.row_count > 0);
             if flat {
                 scube_flatten_leaves(cube.raw_mut());

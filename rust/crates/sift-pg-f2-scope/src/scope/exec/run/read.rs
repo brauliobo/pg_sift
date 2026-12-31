@@ -1,18 +1,17 @@
-use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::f2::scope::common::{Datum, ScopeAggAccC, SpecView};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::scope::exec::run::exec::{emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
 use crate::scope::exec::run::pg::{const_lists_equal, scube_dset_ids};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
-    let msv = (sp).map_slot_vals;
+    let msv = sp.map_slot_vals;
     unsafe { const_lists_equal(msv.cast(), i, j) }
 }
 
@@ -26,35 +25,27 @@ pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
     }
 }
 
-pub(crate) unsafe fn pg_scope_dset_ids(
-    cube: *const SiftScopeCubeAccC,
-    d: u32,
-    nent: &mut u32,
-    ids: &mut *const i64,
-) -> Result<(), SiftError> {
+pub(crate) fn pg_scope_dset_ids(cube: &SiftScopeCubeAccC, d: u32) -> &[i64] {
     let mut n = 0u32;
     let p = unsafe { scube_dset_ids(cube, d, &mut n) };
-    *nent = n;
-    *ids = p;
-    Ok(())
+    unsafe { crate::guard::opt_slice(p, n as usize) }
 }
 
-pub(crate) unsafe fn pg_scope_em_day_presence(
+pub(crate) fn pg_scope_em_day_presence(
     sc: &ScopeHandle,
     id: i64,
     d_lo: i32,
     d_hi: i32,
     excl_zero: bool,
     need: SiftMeasMaskC,
-    grps: *const SiftMeasMaskC,
-    ngrps: i32,
-    pres: *mut SiftMeasMaskC,
-    skip: *mut SiftMeasMaskC,
-    unk: *mut bool,
-    hit: *mut bool,
+    grps: &[SiftMeasMaskC],
+    pres: &mut SiftMeasMaskC,
+    skip: &mut SiftMeasMaskC,
+    unk: &mut bool,
+    hit: &mut bool,
 ) -> Result<(), SiftError> {
+    let mut any_row = false;
     unsafe {
-        let mut any_row = false;
         crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence(
             ptr::from_ref(sc.meta()).cast(),
             id,
@@ -63,8 +54,8 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
             true,
             excl_zero,
             *&raw const need,
-            grps,
-            ngrps,
+            grps.as_ptr(),
+            grps.len() as i32,
             &mut any_row,
             pres,
             skip,
@@ -74,18 +65,17 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
     }
 }
 
-pub(crate) unsafe fn pg_scope_em_month_presence(
+pub(crate) fn pg_scope_em_month_presence(
     sc: &ScopeHandle,
     id: i64,
     mo_lo: i32,
     mo_hi: i32,
     excl_zero: bool,
     need: SiftMeasMaskC,
-    grps: *const SiftMeasMaskC,
-    ngrps: i32,
-    pres: *mut SiftMeasMaskC,
-    skip: *mut SiftMeasMaskC,
-    hit: *mut bool,
+    grps: &[SiftMeasMaskC],
+    pres: &mut SiftMeasMaskC,
+    skip: &mut SiftMeasMaskC,
+    hit: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
@@ -96,8 +86,8 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
             true,
             excl_zero,
             *&raw const need,
-            grps,
-            ngrps,
+            grps.as_ptr(),
+            grps.len() as i32,
             pres,
             skip,
             hit,
@@ -105,25 +95,14 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
     }
 }
 
-pub(crate) unsafe fn emit_empty_map(
-    sp: *const CScopeSpec,
-    key: Datum,
-    emit_fn: *const c_void,
-    arg: *mut PgCustomScanState,
-) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees `sp` is valid when non-null.
-    if unsafe { crate::scope::exec::views::SpecView::from_ptr(sp) }.is_some_and(|v| v.is_scalar()) {
-        unsafe { pg_scope_emit_zero_map(&*sp, key, emit_fn, arg) }
-    } else {
-        Ok(())
-    }
+pub(crate) unsafe fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCustomScanState) -> Result<(), SiftError> {
+    if SpecView::new(sp).is_scalar() { unsafe { pg_scope_emit_zero_map(sp, key, arg) } } else { Ok(()) }
 }
 
 pub(crate) unsafe fn pg_scope_emit_zero_map(
     sp: &CScopeSpec,
     key: Datum,
-    _emit_fn: *const c_void,
-    arg: *mut PgCustomScanState,
+    arg: &mut PgCustomScanState,
 ) -> Result<(), SiftError> {
     unsafe { emit_zero_row(arg, sp, key, true) }
 }
@@ -131,7 +110,7 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
 pub(crate) unsafe fn pg_scope_emit_map_each_group(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
-    w: *const ScopeMonthWindowC,
+    w: Option<&ScopeMonthWindowC>,
     grain: u32,
     d1m: i32,
     key: Datum,
@@ -143,22 +122,24 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     use_attno: i32,
     nslots_in_g: i32,
     grp_dist_g: u64,
-    kr_vals: *const Datum,
-    kr_nulls: *const bool,
+    kr_vals: &[Datum],
+    kr_nulls: &[bool],
     merged_keys: i64,
     member_key_datum: Datum,
-    _emit_fn: *const c_void,
-    arg: *mut PgCustomScanState,
+    arg: &mut PgCustomScanState,
     inexact: &mut bool,
     emitted_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut inex = *inexact;
-        let res = emit_map_each_group(
+    let w_p = w.map_or(ptr::null(), ptr::from_ref);
+    let kv_p = if kr_vals.is_empty() { ptr::null() } else { kr_vals.as_ptr() };
+    let kn_p = if kr_nulls.is_empty() { ptr::null() } else { kr_nulls.as_ptr() };
+    let mut inex = *inexact;
+    let res = unsafe {
+        emit_map_each_group(
             arg,
             sc,
             sp,
-            w,
+            w_p,
             grain,
             d1m,
             key,
@@ -170,27 +151,25 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
             use_attno,
             nslots_in_g,
             grp_dist_g,
-            kr_vals,
-            kr_nulls,
+            kv_p,
+            kn_p,
             merged_keys,
             member_key_datum,
             &mut inex,
-        );
-        *inexact |= inex;
-        *emitted_out = res?;
-        Ok(())
-    }
+        )
+    };
+    *inexact |= inex;
+    *emitted_out = res?;
+    Ok(())
 }
 
-pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(sp_p: *const CScopeSpec, fdims: *mut i32, gdims: *mut i32) {
-    unsafe {
-        let sp = &*sp_p;
-        for f in 0..(sp.ndim_filters.max(0) as usize) {
-            *fdims.add(f) = (*sp.dim_filters.add(f)).dim;
-        }
-        for i in 0..(sp.ngroup_dims.max(0) as usize) {
-            *gdims.add(i) = (*sp.dim_groups.add(i)).dim;
-        }
+pub(crate) fn pg_scope_dim_filter_and_group_dims(sp: &CScopeSpec, fdims: &mut [i32], gdims: &mut [i32]) {
+    let sv = SpecView::new(sp);
+    for (dst, flt) in fdims.iter_mut().zip(sv.dim_filters()) {
+        *dst = flt.dim;
+    }
+    for (dst, grp) in gdims.iter_mut().zip(sv.dim_groups()) {
+        *dst = grp.dim;
     }
 }
 
@@ -202,16 +181,10 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     bucket: i32,
     grain: u32,
     grp_rep: i32,
-    ov: *const Datum,
-    on: *const bool,
-    aggs: *const ScopeAggAccC,
-    _emit_fn: *const c_void,
-    arg: *mut PgCustomScanState,
+    ov: &[Datum],
+    on: &[bool],
+    aggs: &[ScopeAggAccC],
+    arg: &mut PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
-        let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
-        let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        emit_map_dim_bucket(arg, sp, ext, shape, key, bucket, grain, grp_rep, ov_sl, on_sl, aggs_sl)
-    }
+    unsafe { emit_map_dim_bucket(arg, sp, ext, shape, key, bucket, grain, grp_rep, ov, on, aggs) }
 }

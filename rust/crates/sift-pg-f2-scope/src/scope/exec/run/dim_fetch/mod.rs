@@ -269,7 +269,7 @@ pub unsafe fn dim_prepare_common(
         for (fe, flt) in dx_filters.iter_mut().zip(opt_slice(sp.dim_filters, ndf)) {
             if flt.op == SDFLT_EQ_STR {
                 let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
-                let code = scope_dict_find(sc.meta(), s_p, s_len)?;
+                let code = scope_dict_find(sc.meta(), opt_slice(s_p.cast::<u8>(), s_len as usize))?;
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
             }
@@ -307,7 +307,7 @@ pub unsafe fn dim_prepare_common(
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let code = scope_dict_find(sc.meta(), s_p, s_len)?;
+                    let code = scope_dict_find(sc.meta(), opt_slice(s_p.cast::<u8>(), s_len as usize))?;
                     fc_code[j] = if code >= 0 { code } else { -1 };
                     fc_miss[j] = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
@@ -581,7 +581,7 @@ pub unsafe fn scope_col_check(
         }
         if a.kind == SAGG_COUNT_DISTINCT {
             *is_dist = true;
-            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out);
+            return dist_check(sc, sp, w.as_ref(), grain, month, a, c, dset1_meas, dval_out);
         }
         if a.kind != SAGG_COUNT_STAR {
             let att = a.arg.attno as usize;
@@ -627,7 +627,7 @@ pub fn window_month_cube(
 /// `root` is null or the root of `key`.
 pub(crate) unsafe fn read_cube(
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
@@ -658,8 +658,8 @@ pub(crate) unsafe fn read_cube(
         let mut months = None;
         if open_ended && sc.changed().is_empty() {
             let own = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
-            let root = root.as_ref().unwrap_or(&own);
-            months = Some(crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), root, sc.entity())?);
+            let root = root.unwrap_or(&own);
+            months = Some(crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), root, sc.entity().as_ref())?);
         } else if open_ended {
             let all = whole(&CSiftScopeQueryNeeds {
                 month: SIFT_SCOPE_NO_MONTH,
@@ -681,7 +681,7 @@ pub(crate) unsafe fn read_cube(
             }
         }
         let months = months.unwrap_or_else(|| (first..=last).collect());
-        let flat = flat_need((&raw const q).cast());
+        let flat = flat_need(&q);
         let mut sum: Option<OwnedCube> = None;
         for month in months.into_iter().filter(|m| (first..=last).contains(m)) {
             let mut cube = OwnedCube::default();

@@ -87,7 +87,7 @@ impl Drop for AccGuard {
 
 pub unsafe fn key_months(
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: Option<&ScopeMonthWindowC>,
@@ -95,19 +95,13 @@ pub unsafe fn key_months(
 ) -> Result<Vec<i32>, SiftError> {
     unsafe {
         let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
-        let r_ptr = if root.is_null() { &zero } else { root };
-        let mut all = scope_months_live_vec(sc.meta(), r_ptr, sc.entity())?;
+        let r_ref = root.unwrap_or(&zero);
+        let ent = sc.entity().as_ref();
+        let mut all = scope_months_live_vec(sc.meta(), r_ref, ent)?;
         if sc.changed().is_empty() {
             return Ok(all);
         }
-        let mut ed = scope_overlay_classify_checked(
-            sc.meta(),
-            root,
-            key,
-            sc.entity(),
-            sc.changed().as_ptr(),
-            sc.changed().len() as u32,
-        )?;
+        let mut ed = scope_overlay_classify_checked(sc.meta(), root, key, ent, sc.changed())?;
         let em_len = sc.meta().entity_month.len();
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
@@ -189,7 +183,7 @@ pub unsafe fn read_non_month_grain<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     grain: u32,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
@@ -209,7 +203,7 @@ where
 }
 
 unsafe fn read_year_stored_into(
-    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    meta: &crate::f2::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     bk: i32,
     need_m: SiftScopeNeedMaskC,
@@ -238,7 +232,7 @@ unsafe fn read_year_stored_into(
 unsafe fn read_month_rollup<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     mut q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
@@ -304,7 +298,7 @@ where
                     acc.take(&mut ac, !q.distinct)?;
                 }
             } else {
-                let flat = flat_need((&raw const q).cast());
+                let flat = flat_need(&q);
                 for &mo in bucket_months {
                     if w.ranged && (mo < w.first || mo > w.last) {
                         continue;

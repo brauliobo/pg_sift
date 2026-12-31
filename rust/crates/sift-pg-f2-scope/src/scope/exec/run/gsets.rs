@@ -217,7 +217,8 @@ pub(crate) unsafe fn read_bin_band_distinct(
             }
             Ok(())
         };
-        unsafe {
+        let mut fb = None;
+        let ok = unsafe {
             read_member(
                 sc,
                 sp,
@@ -229,10 +230,14 @@ pub(crate) unsafe fn read_bin_band_distinct(
                 None,
                 &mut st.keys_read,
                 &mut st.inexact,
-                &mut st.fallback,
+                &mut fb,
                 &mut cb,
             )?
+        };
+        if let Some(msg) = fb {
+            st.fallback = msg.as_ptr();
         }
+        ok
     };
     if inexact_local {
         st.inexact = true;

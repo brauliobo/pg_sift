@@ -8,7 +8,7 @@ use crate::scope::exec::run::pg::{
 use crate::scope::exec::run::time_member::read_member;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
@@ -305,7 +305,7 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
     filter_members: Option<&[i64]>,
     keys_read: &mut u64,
     inexact: &mut bool,
-    fallback: &mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
     cb: &mut impl FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
     unsafe {

@@ -8,7 +8,6 @@ use crate::scope::exec::run::abi::to_f2b_span;
 use crate::scope::exec::run::pg::{scope_entity_months_vec, scube_copy, scube_free, scube_merge};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
-use core::ffi::c_char;
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_host::SiftError;
@@ -16,7 +15,7 @@ use sift_pg_base::zero::FromZeros;
 
 pub(super) unsafe fn read_member_partial<F>(
     sc: &ScopeHandle,
-    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    meta: &crate::f2::cube::abi::SiftScopeMetaC,
     sp: &CScopeSpec,
     incl_excl: bool,
     need: SiftScopeNeedMaskC,
@@ -25,7 +24,7 @@ pub(super) unsafe fn read_member_partial<F>(
     rollup_out: &mut Option<&mut SiftScopeCubeAccC>,
     has_rollup: &mut Option<&mut bool>,
     inexact: &mut bool,
-    fallback: *mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
     add_row: &mut F,
 ) -> Result<(), SiftError>
 where
@@ -36,14 +35,13 @@ where
         let mut edge_cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
         let mut edge_has = [false; SIFT_SCOPE_MEMBERS_BATCH];
         if sp.by_month {
-            let meta_ref = &*meta;
             if dp.has_whole {
                 for &eid in members {
                     if *inexact {
                         break;
                     }
                     check_interrupts_rs()?;
-                    for mo in scope_entity_months_vec(meta_ref, eid, incl_excl)? {
+                    for mo in scope_entity_months_vec(meta, eid, incl_excl)? {
                         if *inexact {
                             break;
                         }
@@ -54,7 +52,7 @@ where
                             break;
                         }
                         let mut acc = OwnedCube::default();
-                        let got = reader.read_cube(sc, eid, mo, mo, incl_excl, None, &raw mut acc.0, inexact)?;
+                        let got = reader.read_cube(sc, eid, mo, mo, incl_excl, None, &mut acc.0, inexact)?;
                         if *inexact {
                             break;
                         }
@@ -131,7 +129,7 @@ where
                         dp.whole_hi,
                         incl_excl,
                         None,
-                        &raw mut accs[i].0,
+                        &mut accs[i].0,
                         inexact,
                     )?;
                     if *inexact {

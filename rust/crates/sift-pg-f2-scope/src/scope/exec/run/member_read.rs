@@ -14,7 +14,6 @@ use crate::scope::exec::run::pg::{
 };
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::DATEOID;
 use sift_abi::sorted::sort_dedup;
@@ -103,7 +102,7 @@ unsafe fn fold_member_row(
     em_sh: SiftScopeShapeC,
     rows: &SiftScopeRowsC,
     i: usize,
-    cut: *const [f64; 2],
+    cut: Option<&[f64; 2]>,
     all_dst: &mut SiftScopeCubeAccC,
     months_dst: Option<&mut SiftScopeMonthTableC>,
     null_time_flag: Option<&mut bool>,
@@ -146,14 +145,14 @@ unsafe fn fold_member_row(
 }
 
 unsafe fn load_member_cube_with_delta(
-    reader: &mut EmCubeReader,
+    reader: &mut EmCubeReader<'_>,
     sc: &ScopeHandle,
     eid: i64,
     months: (i32, i32),
     incl_excl: bool,
     em_sh: SiftScopeShapeC,
     qn: &CSiftScopeQueryNeeds,
-    deltas: (*const SiftScopeCubeAccC, *const SiftScopeCubeAccC),
+    deltas: (Option<&SiftScopeCubeAccC>, Option<&SiftScopeCubeAccC>),
     acc: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
@@ -167,7 +166,7 @@ unsafe fn load_member_cube_with_delta(
         if !has {
             scube_init(acc, em_sh)?;
         }
-        if !gone_c.is_null() && (*gone_c).row_count > 0 {
+        if let Some(gone_c) = gone_c.filter(|g| g.row_count > 0) {
             let tok = if has {
                 match scube_take_out(acc, gone_c, qn) {
                     Ok(t) => t,
@@ -185,7 +184,7 @@ unsafe fn load_member_cube_with_delta(
                 return Ok(());
             }
         }
-        if !added_c.is_null() && (*added_c).row_count > 0 {
+        if let Some(added_c) = added_c.filter(|a| a.row_count > 0) {
             if let Err(e) = scube_merge(acc, added_c) {
                 scube_free(acc);
                 return Err(e);
@@ -195,18 +194,14 @@ unsafe fn load_member_cube_with_delta(
     }
 }
 
-pub(super) unsafe fn check_month_utc_safe(
+pub(super) fn check_month_utc_safe(
     sp: &CScopeSpec,
     mo: i32,
-    fallback: *mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
     inexact: &mut bool,
 ) -> Result<bool, SiftError> {
     if sp.time_type == DATEOID && sp.month_utc && !unsafe { date_utc_bucket_safe(GRAIN_MONTH, mo) }? {
-        if !fallback.is_null() {
-            unsafe {
-                *fallback = c"the months of the summary are those of UTC, not of the session time zone".as_ptr();
-            }
-        }
+        *fallback = Some(c"the months of the summary are those of UTC, not of the session time zone");
         *inexact = true;
         return Ok(false);
     }
@@ -214,11 +209,11 @@ pub(super) unsafe fn check_month_utc_safe(
 }
 
 #[inline]
-fn smonth_find_at(tables: &[SiftScopeMonthTableC], mi: usize, mo: i32) -> *const SiftScopeCubeAccC {
+fn smonth_find_at(tables: &[SiftScopeMonthTableC], mi: usize, mo: i32) -> Option<&SiftScopeCubeAccC> {
     if tables.is_empty() {
-        ptr::null()
+        None
     } else {
-        unsafe { crate::f2::cube::cube::sift_smonth_find(&raw const tables[mi], mo) }
+        unsafe { crate::f2::cube::cube::sift_smonth_find(&raw const tables[mi], mo).as_ref() }
     }
 }
 
@@ -233,7 +228,7 @@ pub unsafe fn read_member<F>(
     mut has_rollup: Option<&mut bool>,
     keys_read: &mut u64,
     inexact: &mut bool,
-    fallback: *mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
     add_row: &mut F,
 ) -> Result<bool, SiftError>
 where
@@ -290,14 +285,14 @@ where
             rollup: ps.rollup,
             ..SiftScopeShapeC::default()
         };
-        let mut rbuf = SiftScopeL2RootC::default();
-        let r = scope_l2_find(meta, key, &mut rbuf)?;
+        let r_opt = scope_l2_find(meta, key)?;
+        let r_ref = r_opt.as_ref();
         let mut delta = MemberDeltaBuf::default();
         let runs = sc.added_runs(key)?;
         let incl_excl = sp.excl_col == 0;
         let mut members: Vec<i64> = Vec::new();
         let mut used_live_members = false;
-        if !r.is_null() {
+        if let Some(r) = r_ref {
             let bq = CSiftScopeQueryNeeds {
                 month: SIFT_SCOPE_NO_MONTH,
                 distinct: true,
@@ -332,8 +327,7 @@ where
         let mut added_members: Vec<i64> = Vec::new();
         let changed = sc.changed();
         if !changed.is_empty() && (!used_live_members || sc.any_dirty()) {
-            let mut ed =
-                scope_overlay_classify_checked(sc.meta(), r, key, sc.entity(), changed.as_ptr(), changed.len() as u32)?;
+            let mut ed = scope_overlay_classify_checked(sc.meta(), r_ref, key, sc.entity().as_ref(), changed)?;
             if !ed.exact {
                 crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
                 *inexact = true;
@@ -361,7 +355,7 @@ where
             return Ok(true);
         }
         let nm = members.len();
-        if sc.any_dirty() && (!r.is_null() || !added_members.is_empty()) {
+        if sc.any_dirty() && (r_ref.is_some() || !added_members.is_empty()) {
             let mut dirty_gidxs: Vec<u32> = Vec::new();
             let parts = sc.part_map();
             if !added_members.is_empty() && !parts.is_empty() {
@@ -372,12 +366,12 @@ where
                         }
                     }
                 }
-            } else if !r.is_null() {
+            } else if let Some(r) = r_ref {
                 let mut nrefs = 0u32;
-                crate::f2::cube::object::sift_rs_f2a_scope_key_refs(sc.meta(), &*r, ptr::null_mut(), &mut nrefs)?;
+                crate::f2::cube::object::sift_rs_f2a_scope_key_refs(sc.meta(), r, ptr::null_mut(), &mut nrefs)?;
                 let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1) as usize];
                 if nrefs > 0 {
-                    crate::f2::cube::object::sift_rs_f2a_scope_key_refs(sc.meta(), &*r, refs.as_mut_ptr(), &mut nrefs)?;
+                    crate::f2::cube::object::sift_rs_f2a_scope_key_refs(sc.meta(), r, refs.as_mut_ptr(), &mut nrefs)?;
                 }
                 for rf in &refs[..(nrefs as usize)] {
                     let (mut part_gen, mut pid, mut found_g) = (0u64, 0u32, false);
@@ -425,7 +419,7 @@ where
                             em_sh,
                             &drows,
                             i,
-                            slot_cut,
+                            slot_cut.as_ref(),
                             &mut delta.gone_all[mi],
                             if sp.by_month { Some(&mut delta.gone_months[mi]) } else { None },
                             None,
@@ -454,7 +448,7 @@ where
                         em_sh,
                         &ar,
                         i,
-                        sc.bin_cut().as_ptr(),
+                        sc.bin_cut().first(),
                         &mut delta.added_all[mi],
                         if sp.by_month { Some(&mut delta.added_months[mi]) } else { None },
                         if sp.by_month { Some(&mut delta.added_null_time[mi]) } else { None },
@@ -515,8 +509,8 @@ where
                     };
                     let mo_hi = if w.ranged { if w.hi_max { i32::MAX } else { w.last } } else { SIFT_SCOPE_NO_MONTH };
                     let mut acc = OwnedCube::default();
-                    let gc = if delta.gone_all.is_empty() { ptr::null() } else { &raw const delta.gone_all[mi] };
-                    let ac = if delta.added_all.is_empty() { ptr::null() } else { &raw const delta.added_all[mi] };
+                    let gc = delta.gone_all.get(mi);
+                    let ac = delta.added_all.get(mi);
                     load_cube(eid, (mo_lo, mo_hi), (gc, ac), &mut acc.0, inexact)?;
                     if *inexact {
                         break;
@@ -576,7 +570,7 @@ where
                         let has_all = load_cube(
                             eid,
                             (SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH),
-                            (ptr::null(), ptr::null()),
+                            (None, None),
                             &mut all_c.0,
                             inexact,
                         );
@@ -619,16 +613,16 @@ unsafe fn apply_ent_live_delta(
     sc: &ScopeHandle,
     id: i64,
     span: ScopeSpanC,
-    ec: *mut SiftScopeCubeAccC,
+    ec: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         if sc.has_gone() {
             let mut gone = OwnedCube::default();
-            scube_init(&mut gone.0, (*ec).shape)?;
+            scube_init(&mut gone.0, ec.shape)?;
             sc.add_gone(id, to_f2b_span(span), &mut gone.0)?;
             if gone.0.row_count > 0 {
-                if (*ec).row_count < gone.0.row_count {
+                if ec.row_count < gone.0.row_count {
                     *inexact = true;
                     return Ok(());
                 }
@@ -643,7 +637,7 @@ unsafe fn apply_ent_live_delta(
                 )?;
                 if (mask_out & crate::f2::cube::abi::SIFT_SUB_DSETS) != 0
                     || loss.dsets != 0
-                    || scube_dims_overflowed(&*ec)
+                    || scube_dims_overflowed(ec)
                 {
                     *inexact = true;
                     return Ok(());
@@ -651,7 +645,7 @@ unsafe fn apply_ent_live_delta(
             }
         }
         if sc.has_added() {
-            sc.add_added(id, to_f2b_span(span), &mut *ec)?;
+            sc.add_added(id, to_f2b_span(span), ec)?;
         }
         Ok(())
     }
@@ -668,7 +662,7 @@ const ALL_SCOPE_NEED: SiftScopeNeedMaskC = SiftScopeNeedMaskC {
 };
 
 pub(crate) unsafe fn read_ent_cube_with_reader(
-    reader: &mut EmCubeReader,
+    reader: &mut EmCubeReader<'_>,
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     id: i64,
@@ -676,7 +670,7 @@ pub(crate) unsafe fn read_ent_cube_with_reader(
     mo_hi: i32,
     span: ScopeSpanC,
     cube: &SiftScopeCubeAccC,
-    ec: *mut SiftScopeCubeAccC,
+    ec: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {

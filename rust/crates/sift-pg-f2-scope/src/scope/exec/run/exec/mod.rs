@@ -767,7 +767,7 @@ pub unsafe fn add_row(
                     &mut st.inexact,
                 )
             } else if let Some(merge) = st.merge.as_mut() {
-                merge.add(datum, month, st.spec.cast(), sc.dset_filter_meas(), c)
+                merge.add(datum, month, sp, sc.dset_filter_meas(), c)
             } else {
                 emit_row(st_ptr, datum, month, c)
             }

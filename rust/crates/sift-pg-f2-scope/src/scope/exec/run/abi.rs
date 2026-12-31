@@ -196,11 +196,7 @@ pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc: Option<&ScopeHandle>, 
     *out = unsafe { SpecView::from_ptr(sp_p) }.map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));
 }
 #[inline]
-pub unsafe fn flat_need(q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
-    // SAFETY: Caller guarantees `q_p` is valid when non-null.
-    let Some(q) = (unsafe { q_p.as_ref() }) else {
-        return false;
-    };
+pub fn flat_need(q: &crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
 pub unsafe fn scope_input_layout(

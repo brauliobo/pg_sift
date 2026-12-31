@@ -157,13 +157,7 @@ pub fn sift_f2_scope_dim_setup<'a>(
     let (sd, nk, _, ds) = sift_f2_scope_select_dim(cube, info.use_rollup, info.dim_mask)?;
     let mut fdims = vec![0i32; info.ndim_filters.max(0) as usize];
     let mut gdims = vec![0i32; info.ngroup_dims.max(0) as usize];
-    unsafe {
-        pg_scope_dim_filter_and_group_dims(
-            ptr::from_ref(sp).cast(),
-            crate::nullable_mut(&mut fdims),
-            crate::nullable_mut(&mut gdims),
-        );
-    }
+    pg_scope_dim_filter_and_group_dims(sp, &mut fdims, &mut gdims);
     if !check_dim_slots_present(&ds, &fdims, &gdims, &agg_fclauses, ext.is_some()) {
         return None;
     }
@@ -239,9 +233,7 @@ fn read_exact_dset_count(
         *inexact = true;
         return Ok(None);
     }
-    let (mut n, mut ids) = (0u32, ptr::null());
-    unsafe { pg_scope_dset_ids(c, slot, &mut n, &mut ids) }?;
-    Ok(Some(u64::from(n)))
+    Ok(Some(pg_scope_dset_ids(c, slot).len() as u64))
 }
 fn dset_exact_available(c: &SiftScopeCubeAccC, slot: u32) -> bool {
     c.shape.ndsets > slot as u8 && cube_dset_at(c, slot as usize).is_none_or(|d| !d.overflow)
@@ -269,9 +261,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
             if d.n > max_members {
                 return Ok(None);
             }
-            let (mut nent, mut ids) = (0u32, ptr::null());
-            unsafe { pg_scope_dset_ids(c, 0, &mut nent, &mut ids) }?;
-            return Ok(Some(DistMemberIds::Borrowed(unsafe { crate::guard::opt_slice(ids, nent as usize) })));
+            return Ok(Some(DistMemberIds::Borrowed(pg_scope_dset_ids(c, 0))));
         }
     }
     let Some(arg) = arg else {
@@ -386,15 +376,12 @@ pub(crate) fn run_em_presence_dist(
         ngrps,
         grp_dist,
         inexact,
-        |id, present, skip, unknown, hit| unsafe {
-            let masks = grp_masks.as_ptr();
-            let count = ngrps as i32;
+        |id, present, skip, unknown, hit| {
+            let masks = &grp_masks[..ngrps];
             if mrange.is_some() {
-                pg_scope_em_month_presence(sc, id, lo, hi, excl_zero, need_mask, masks, count, present, skip, hit)
+                pg_scope_em_month_presence(sc, id, lo, hi, excl_zero, need_mask, masks, present, skip, hit)
             } else {
-                pg_scope_em_day_presence(
-                    sc, id, lo, hi, excl_zero, need_mask, masks, count, present, skip, unknown, hit,
-                )
+                pg_scope_em_day_presence(sc, id, lo, hi, excl_zero, need_mask, masks, present, skip, unknown, hit)
             }
         },
     )
@@ -427,23 +414,20 @@ pub(crate) fn to_cube_need(
 }
 /// Reusable entity-month reader: opens the section header once, tracks a sorted
 /// entity cursor, and decodes only `need`.
-pub(crate) struct EmCubeReader {
-    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+pub(crate) struct EmCubeReader<'a> {
+    meta: &'a crate::f2::cube::abi::SiftScopeMetaC,
     hdr: Option<crate::f2::cube::abi::SiftScopeEntityMonthHeaderC>,
     need: crate::f2::cube::abi::SiftScopeNeedMaskC,
     last_eid: i64,
     last_at: u32,
     has_cursor: bool,
 }
-impl EmCubeReader {
-    pub(crate) unsafe fn open(
-        meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+impl<'a> EmCubeReader<'a> {
+    pub(crate) fn open(
+        meta: &'a crate::f2::cube::abi::SiftScopeMetaC,
         need: crate::f2::cube::abi::SiftScopeNeedMaskC,
     ) -> Result<Self, sift_host::SiftError> {
-        let hdr = match unsafe { meta.as_ref() } {
-            Some(meta) => crate::f2::cube::ent_month_read::em_header(meta)?,
-            None => None,
-        };
+        let hdr = crate::f2::cube::ent_month_read::em_header(meta)?;
         Ok(Self { meta, hdr, need, last_eid: 0, last_at: 0, has_cursor: false })
     }
     pub(crate) unsafe fn read_cube(
@@ -454,7 +438,7 @@ impl EmCubeReader {
         mo_hi: i32,
         incl_excl: bool,
         span: Option<sift_f2_agg::scope::exec_ext::ScopeSpanC>,
-        out: *mut SiftScopeCubeAccC,
+        out: &mut SiftScopeCubeAccC,
         inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
         let Some(hdr) = self.hdr else {
@@ -462,7 +446,12 @@ impl EmCubeReader {
             return Ok(false);
         };
         unsafe {
+<<<<<<< HEAD
             let em_sec = (*self.meta).entity_month.get();
+=======
+            let em_sec = &self.meta.entity_month;
+            let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
+>>>>>>> a26a7d24db8 (scope: exec: type cube, root, meta, and read helpers (pass 2, batch 1))
             let (mut at, mut positioned) = (self.last_at, false);
             if self.has_cursor && eid > self.last_eid && at < hdr.nentries {
                 for _ in 0..8 {
@@ -555,11 +544,9 @@ impl EmCubeReader {
                 if !has[0] {
                     return Ok(false);
                 }
-                if !self.meta.is_null() {
-                    if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(self.meta, &mut cube) {
-                        crate::scope::exec::run::pg::scube_free(&mut cube);
-                        return Err(err);
-                    }
+                if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(self.meta, &mut cube) {
+                    crate::scope::exec::run::pg::scube_free(&mut cube);
+                    return Err(err);
                 }
                 *out = cube;
                 return Ok(true);
@@ -574,12 +561,10 @@ impl EmCubeReader {
         }
     }
 }
-pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader, sift_host::SiftError> {
-    unsafe {
-        let mut need = to_cube_need(sc.need());
-        (need.distinct, need.dset_mask, need.dim_bins) = (false, 0, false);
-        EmCubeReader::open(sc.meta(), need)
-    }
+pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader<'_>, sift_host::SiftError> {
+    let mut need = to_cube_need(sc.need());
+    (need.distinct, need.dset_mask, need.dim_bins) = (false, 0, false);
+    EmCubeReader::open(sc.meta(), need)
 }
 fn compute_map_each_dist(
     sc: Option<&ScopeHandle>,
@@ -745,7 +730,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     kr_nulls: *const bool,
     merged_keys: i64,
     member_key_datum: Datum,
-    emit_fn: *const c_void,
+    _emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -753,8 +738,9 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
         let c = &*cube;
+        let sp_ref = &*sp.cast::<CScopeSpec>();
         if info.nmap_active == 0 || c.row_count == 0 {
-            return emit_empty_map(sp.cast(), key, emit_fn, arg);
+            return emit_empty_map(sp_ref, key, &mut *arg);
         }
         let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
         for &slot in &info.map_slots[..nmap] {
@@ -843,11 +829,14 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             } else {
                 cube
             };
+            let nkr = sp_ref.nkey_rel_groups.max(0) as usize;
+            let kr_vals_sl = crate::guard::opt_slice(kr_vals, nkr);
+            let kr_nulls_sl = crate::guard::opt_slice(kr_nulls, nkr);
             let mut grp_emitted = false;
             pg_scope_emit_map_each_group(
                 sc,
-                &*sp.cast::<CScopeSpec>(),
-                w,
+                sp_ref,
+                w.as_ref(),
                 grain,
                 d1m,
                 key,
@@ -859,12 +848,11 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 use_attno,
                 nslots_in_g,
                 grp_dist[g],
-                kr_vals,
-                kr_nulls,
+                kr_vals_sl,
+                kr_nulls_sl,
                 merged_keys,
                 member_key_datum,
-                emit_fn,
-                arg,
+                &mut *arg,
                 inexact,
                 &mut grp_emitted,
             )?;
@@ -874,7 +862,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             emitted |= grp_emitted;
         }
         if !emitted && spec_v.is_some_and(|v| v.is_scalar()) {
-            return pg_scope_emit_zero_map(&*sp.cast::<CScopeSpec>(), key, emit_fn, arg);
+            return pg_scope_emit_zero_map(sp_ref, key, &mut *arg);
         }
         Ok(())
     }

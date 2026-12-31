@@ -47,7 +47,7 @@ impl Drop for SinkGuard {
 }
 
 unsafe fn read_days_cubes_pair(
-    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    meta: &crate::f2::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     is_v3_pl: bool,
     lo: i32,
@@ -108,7 +108,7 @@ unsafe fn read_days_cubes_pair(
 pub(super) unsafe fn read_days_or_weeks<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     mut q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
@@ -286,18 +286,18 @@ where
                                 .cast::<SiftScopeCubeAccC>();
                             if !gc.is_null() {
                                 let take_res = if have {
-                                    scube_flatten_leaves(gc);
-                                    scube_take_out(&mut acc, gc, &q)
+                                    scube_flatten_leaves(&mut *gc);
+                                    scube_take_out(&mut acc, &*gc, &q)
                                 } else {
                                     Ok(ok)
                                 };
-                                scube_free(gc);
+                                scube_free(&mut *gc);
                                 pg_pfree(gc);
                                 match take_res {
                                     Ok(tok) => ok = tok,
                                     Err(e) => {
                                         if !ac.is_null() {
-                                            scube_free(ac);
+                                            scube_free(&mut *ac);
                                             pg_pfree(ac);
                                         }
                                         return Err(e);
@@ -392,7 +392,7 @@ where
 pub unsafe fn dist_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
-    w: *const ScopeMonthWindowC,
+    w: Option<&ScopeMonthWindowC>,
     grain: u32,
     month: i32,
     a: &CSiftAggCall,
@@ -476,7 +476,7 @@ pub unsafe fn dist_check(
         {
             return Ok(false);
         }
-        let Some(dp) = dist_window_split(sp.by_month, w.as_ref(), grain, month) else {
+        let Some(dp) = dist_window_split(sp.by_month, w, grain, month) else {
             return Ok(false);
         };
         if dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len() == 0) {

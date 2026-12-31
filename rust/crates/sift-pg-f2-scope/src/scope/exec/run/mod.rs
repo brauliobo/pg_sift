@@ -278,7 +278,7 @@ unsafe fn read_one_source(
                         let (pk, pm) = (*st.pkey.add(i), *st.pmonth.add(i));
                         emit_res = add_row(st_ptr, pc, pk, pm);
                     }
-                    scube_free(st.pcubes.add(i));
+                    scube_free(&mut *st.pcubes.add(i));
                 }
                 emit_res?;
                 ok_ovf && !st.inexact
@@ -331,7 +331,8 @@ unsafe fn read_open_sources(
     unsafe {
         let st = state_tail(st_ptr);
         let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
-        let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(spec)?) };
+        let mut merge =
+            if opened.len() == 1 { None } else { Some(ScopeMerge::new(spec.cast::<CScopeSpec>().as_ref())?) };
         st.merge = merge.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
         st.w_cur = w;
         let mut read = Ok(true);

@@ -354,7 +354,7 @@ pub(super) fn for_each_ent_month_cube(
                             prep.dp.whole_hi,
                             sp_ref.excl_col == 0,
                             None,
-                            &raw mut accs.0[i],
+                            &mut accs.0[i],
                             inexact,
                         )
                     } {
@@ -660,7 +660,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     key: Datum,
     bucket: i32,
     grain: u32,
-    emit_fn: *const c_void,
+    _emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     inexact: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -673,7 +673,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         let dx_ref = dx.cast::<u8>().as_ref();
         let c = &*cube;
         if info.nmap_active == 0 || c.row_count == 0 {
-            return emit_empty_map(sp.cast(), key, emit_fn, arg);
+            return emit_empty_map(sp_ref, key, &mut *arg);
         }
         let Some((sd, nk, dim_slot, has_dist)) = setup_dim_view(sp_ref, ext_ref, c) else {
             *inexact = true;
@@ -831,7 +831,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             return Ok(());
         }
         if buckets.is_empty() {
-            return emit_empty_map(sp.cast(), key, emit_fn, arg);
+            return emit_empty_map(sp_ref, key, &mut *arg);
         }
         for b in &buckets {
             if !b.has_rows {
@@ -845,11 +845,10 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 bucket,
                 grain,
                 grp_rep[b.grp_idx as usize],
-                b.out_vals.as_ptr(),
-                b.out_nulls.as_ptr(),
-                b.aggs.as_ptr(),
-                emit_fn,
-                arg,
+                &b.out_vals,
+                &b.out_nulls,
+                &b.aggs,
+                &mut *arg,
             )?;
         }
         Ok(())

@@ -3,7 +3,7 @@ use super::abi::{
     SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT, to_f2b_span,
 };
 pub use super::topk_fetch::topk_run;
-use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC};
+use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC};
 use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::delta::serve::{added_rank, key_cube};
@@ -13,7 +13,7 @@ use crate::host::agg_class_of_oid;
 use crate::scope::exec::run::core::{PfreeGuard, meta_topk_in_reach_impl};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, scope_excl_cube_checked, scope_l2_find, scope_months_live_vec,
-    scope_root_ordinal_checked, scube_free,
+    scope_overlay_classify_checked, scope_root_ordinal_checked, scube_free,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -97,7 +97,7 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
     Some(sift_abi::datum::from_int(to_type, v))
 }
 
-unsafe fn excl_time_never_null(sc: &ScopeHandle, root: *const SiftScopeL2RootC) -> Result<bool, SiftError> {
+unsafe fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Result<bool, SiftError> {
     unsafe {
         let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
         if key_ord == u32::MAX {
@@ -155,12 +155,12 @@ unsafe fn excl_time_never_null(sc: &ScopeHandle, root: *const SiftScopeL2RootC) 
 
 pub unsafe fn known_timed(
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     excl: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(root_ref) = root.as_ref() else {
+        let Some(root_ref) = root else {
             return Ok(false);
         };
         if !sc.changed().is_empty() {
@@ -183,12 +183,12 @@ pub unsafe fn known_timed(
 
 unsafe fn time_never_null(
     sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     key: i64,
     stored: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(root_ref) = root.as_ref() else {
+        let Some(root_ref) = root else {
             return Ok(false);
         };
         if stored && !sc.changed().is_empty() {
@@ -226,7 +226,7 @@ unsafe fn time_never_null(
             scube_free(&mut c);
             rc
         };
-        let months = scope_months_live_vec(sc.meta(), root, sc.entity())?;
+        let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity().as_ref())?;
         let mut in_months = 0u64;
         for mo in months {
             if in_months >= all {
@@ -238,7 +238,7 @@ unsafe fn time_never_null(
                 let mut h = false;
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                     sc.meta(),
-                    root,
+                    root_ref,
                     q.month,
                     SiftScopeNeedMaskC::default(),
                     &raw mut c,
@@ -269,8 +269,8 @@ unsafe fn topn_collect_key(
 ) -> Result<Option<Vec<TopRowC>>, SiftError> {
     unsafe {
         let meta = sc.meta();
-        let mut rbuf = SiftScopeL2RootC::default();
-        let root = scope_l2_find(meta, key, &mut rbuf)?;
+        let root_opt = scope_l2_find(meta, key)?;
+        let root = root_opt.as_ref();
         let edited = !sc.changed().is_empty();
         let want = if edited { sp.limit * 2 } else { sp.limit } as u32;
         let lo = if w.ranged { w.lo } else { i64::MIN };
@@ -290,8 +290,8 @@ unsafe fn topn_collect_key(
             *why = c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked".as_ptr();
             return Ok(None);
         }
-        if !root.is_null() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
-            if !meta_topk_in_reach_impl(sc.meta(), &key, 1, hi, want as i32)? {
+        if root.is_some() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
+            if !meta_topk_in_reach_impl(sc.meta(), &[key], hi, want as i32)? {
                 *why = c"the rows of the key above the window are more than a read of its ring takes".as_ptr();
                 return Ok(None);
             }
@@ -299,7 +299,7 @@ unsafe fn topn_collect_key(
         let mut rows: Vec<SiftScopeNewestC> = Vec::new();
         let mut complete = true;
         let mut tie_at_cut = false;
-        if !root.is_null() {
+        if let Some(root_ref) = root {
             let mut req = want.max(1);
             loop {
                 rows.resize(req as usize, SiftScopeNewestC::default());
@@ -308,7 +308,7 @@ unsafe fn topn_collect_key(
                 let tac_ptr = if sp.tie_col > 0 { &raw mut tie_at_cut } else { ptr::null_mut() };
                 crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
                     sc.meta(),
-                    &*root,
+                    root_ref,
                     ring as u32,
                     req,
                     false,
@@ -349,7 +349,7 @@ unsafe fn topn_collect_key(
             let mut nties = 0u32;
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
                 sc.meta(),
-                root,
+                root.map_or(ptr::null(), ptr::from_ref),
                 ring as u32,
                 cut_time,
                 sc.entity(),
@@ -485,17 +485,7 @@ unsafe fn topn_collect_key(
         }
         if edited {
             let cut = if (have as i32) == sp.limit { c_rows[have - 1].time } else { i64::MIN };
-            let mut ed = SiftScopeEditC::default();
-            crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-                sc.meta(),
-                root,
-                key,
-                sc.entity(),
-                sc.changed().as_ptr(),
-                ptr::null(),
-                sc.changed().len() as u32,
-                &mut ed,
-            )?;
+            let mut ed = scope_overlay_classify_checked(sc.meta(), root, key, sc.entity().as_ref(), sc.changed())?;
             let (gained, ng) = if ed.exact { (ed.added, ed.nadded as usize) } else { (ed.own, ed.nown as usize) };
             let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];

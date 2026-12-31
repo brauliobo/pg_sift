@@ -508,7 +508,6 @@ pub fn sift_rs_scope_lookup_read_member(
     if nkeys > 0 {
         let mut cb_inex = *inexact;
         let mut cb_fb: Option<&'static core::ffi::CStr> = *fallback;
-        let mut raw_fb = fallback.map_or(ptr::null(), core::ffi::CStr::as_ptr);
         let mut cb = |cube: &SiftScopeCubeAccC, eid: i64, bucket: i32| {
             let bucket_bad = info.by_month && !pg_scope_bucket_ok(sp_ref, grain, bucket);
             if bucket_bad {
@@ -528,15 +527,13 @@ pub fn sift_rs_scope_lookup_read_member(
                 filter_members.as_deref(),
                 keys_read,
                 inexact,
-                &mut raw_fb,
+                fallback,
                 &mut cb,
             )?
         };
         *inexact |= cb_inex;
         if let Some(msg) = cb_fb {
             *fallback = Some(msg);
-        } else if !raw_fb.is_null() {
-            *fallback = Some(unsafe { core::ffi::CStr::from_ptr(raw_fb) });
         }
         if !read_ok {
             return Ok(false);
