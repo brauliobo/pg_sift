@@ -3,12 +3,13 @@ use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::svec_typed::SvecPtr;
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I64};
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
-use crate::group::cmp::CSiftCompact;
+use crate::group::compact::CompactGroups;
 use crate::group::gid_fold::{
     CCompactFoldFallback, fold_groups, gid_compact_sel, gid_compute_minmax, gid_sum_i128, selected_float, sum_groups,
 };
 use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
+use core::cell::Cell;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::float::f8_takes;
@@ -17,20 +18,23 @@ use sift_agg_vexpr::group::agg_nan_op_index;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_vec::{SEL_SLACK, VEC_LEN};
+fn state_of<const N: usize>(words: &[Cell<u64>], at: usize) -> &[Cell<u64>; N] {
+    &words[at..at + N].as_chunks::<N>().0[0]
+}
 pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
-    c: &CSiftCompact,
+    c: &mut CompactGroups,
     g: &CSiftAggGroup,
-    cslots: &[*mut u64],
+    slots: &[usize],
     argvec: *const *mut CSiftVec,
     gid_buf: &mut [u32; VEC_LEN],
-    uniq_buf: &mut [*mut u64; VEC_LEN],
+    uniq_buf: &mut [usize; VEC_LEN],
     fb_s: &mut [CCompactFoldFallback],
 ) -> Result<usize, SiftError> {
     unsafe {
         let spec = &*g.spec;
-        let n = cslots.len() as u16;
+        let n = slots.len() as u16;
         let (naggs, aggs) = (spec.calls.len(), &*spec.calls);
-        let words_s = opt_slice(c.word, naggs);
+        let words = Cell::from_mut(c.table.words_mut()).as_slice_of_cells();
         let argvecs = opt_slice(argvec, naggs);
         let gsel = g.sel.as_ptr();
         let gsel_s = &g.sel[..usize::from(n)];
@@ -45,12 +49,12 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
         let mut imn_buf = [0i64; VEC_LEN];
         let mut imx_buf = [0i64; VEC_LEN];
         let mut n_fb = 0usize;
-        let ng = map_slots(cslots, gsel_s, gid_buf, uniq_buf, &mut all_cnt_buf, <*mut _>::addr);
+        let ng = map_slots(slots, gsel_s, gid_buf, uniq_buf, &mut all_cnt_buf, |slot| slot);
         let gid_by_row = gid_buf.as_ptr();
         let (uniq, all_cnt) = (&uniq_buf[..ng], &all_cnt_buf[..ng]);
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for j in 0..naggs {
-            let wo = words_s[j] as i32;
+            let wo = c.state_at[j] as i32;
             if wo < 0 {
                 continue;
             }
@@ -78,15 +82,20 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                 continue;
             }
             if v.ty() == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
-                let acc = |bg: usize| uniq[bg].add(wo_u).cast::<Acc>();
+                let state = |bg: usize| state_of::<4>(words, uniq[bg] + wo_u);
+                let change = |bg: usize, change: &mut dyn FnMut(&mut Acc)| {
+                    let mut acc = Acc::from_words(state(bg).each_ref().map(Cell::get));
+                    change(&mut acc);
+                    state(bg).iter().zip(acc.words()).for_each(|(cell, word)| cell.set(word));
+                };
                 let try_ok = !exact_float
                     && try_fast_f64_sum(
                         gid_buf,
                         crate::guard::opt_slice(sel_use, usize::from(nv)),
                         cnt_use,
                         |r| selected_float(v, r),
-                        |bg| (*acc(bg)).fsum_has_nan(),
-                        |bg, sum, bin, zero, n| (*acc(bg)).fsum_add_bin(sum, bin, zero, n),
+                        |bg| Acc::from_words(state(bg).each_ref().map(Cell::get)).fsum_has_nan(),
+                        |bg, sum, bin, zero, n| change(bg, &mut |acc| acc.fsum_add_bin(sum, bin, zero, n)),
                     )?;
                 if !try_ok {
                     if !exact_float {
@@ -95,9 +104,11 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                         for &r16 in sel_slice {
                             let r = usize::from(r16);
                             let bg = gid_buf[r] as usize;
-                            let acc = &mut *uniq[bg].add(wo_u).cast::<Acc>();
-                            acc.add_f64(selected_float(v, r)?, nan);
-                            acc.n += 1;
+                            let value = selected_float(v, r)?;
+                            change(bg, &mut |acc| {
+                                acc.add_f64(value, nan);
+                                acc.n += 1;
+                            });
                         }
                     } else if n_fb < fb_s.len() {
                         fb_s[n_fb] =
@@ -110,8 +121,8 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
             if kind == SAGG_COUNT {
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     {
-                        let st = uniq[bg].add(wo_u);
-                        *st = (*st).wrapping_add(c_bg as u64);
+                        let count = &words[uniq[bg] + wo_u];
+                        count.set(count.get().wrapping_add(c_bg as u64));
                     }
                 }
             } else if kind == SAGG_SUM || kind == SAGG_AVG {
@@ -121,10 +132,11 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 3]>();
+                                let state = state_of::<3>(words, uniq[bg] + wo_u);
+                                let st = state.each_ref().map(Cell::get);
                                 let mut acc = Acc::from_words([st[0].wrapping_add(c_bg as u64), st[1], st[2], 0]);
                                 acc.add_int(sum128[bg].into());
-                                *st = [acc.n as u64, acc.v0, acc.v1 as u64];
+                                state.iter().zip(acc.words()).for_each(|(cell, word)| cell.set(word));
                             }
                         }
                     }
@@ -140,9 +152,9 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 2]>();
-                                st[0] = st[0].wrapping_add(c_bg as u64);
-                                st[1] = st[1].wrapping_add(sum64[bg] as u64);
+                                let [rows, sum] = state_of(words, uniq[bg] + wo_u);
+                                rows.set(rows.get().wrapping_add(c_bg as u64));
+                                sum.set(sum.get().wrapping_add(sum64[bg] as u64));
                             }
                         }
                     }
@@ -166,21 +178,21 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     if c_bg > 0 {
                         {
-                            let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 2]>();
+                            let [rows, best] = state_of(words, uniq[bg] + wo_u);
                             if is_f64 {
                                 let cand = if is_min { fmn_buf[bg] } else { fmx_buf[bg] };
-                                let cur = f64::from_bits(st[1]);
-                                if st[0] == 0 || f8_takes(cand, cur, is_min) {
-                                    st[1] = cand.to_bits();
+                                let cur = f64::from_bits(best.get());
+                                if rows.get() == 0 || f8_takes(cand, cur, is_min) {
+                                    best.set(cand.to_bits());
                                 }
                             } else {
                                 let cand = if is_min { imn_buf[bg] } else { imx_buf[bg] };
-                                let cur = st[1] as i64;
-                                if st[0] == 0 || if is_min { cand < cur } else { cand > cur } {
-                                    st[1] = cand as u64;
+                                let cur = best.get() as i64;
+                                if rows.get() == 0 || if is_min { cand < cur } else { cand > cur } {
+                                    best.set(cand as u64);
                                 }
                             }
-                            st[0] = st[0].wrapping_add(c_bg as u64);
+                            rows.set(rows.get().wrapping_add(c_bg as u64));
                         }
                     }
                 }

@@ -5,10 +5,10 @@ use core::ffi::CStr;
 use core::ptr;
 
 use sift_agg_exec::numavg_exact_pg;
+use sift_pg_agg_exec::abi::vec::CSiftPackSpec;
 use sift_pg_agg_exec::abi::vec::{CSiftI128, CSiftInterval16};
 use sift_pg_agg_exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
 use sift_pg_agg_exec::gpu::dict::{CSiftVkTopk, dict_code_in, sift_gpu_units_rank};
-use sift_pg_agg_exec::group::cmp::CSiftPackSpec;
 use sift_pg_agg_exec::group::ext::sift_agg_ext_kind;
 use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan};
 use sift_pg_agg_exec::par::distinct_emit::sift_par_distinct_bits_or;

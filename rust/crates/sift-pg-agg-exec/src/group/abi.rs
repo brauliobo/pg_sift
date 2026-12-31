@@ -4,12 +4,15 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::agg_col_class;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SIFT_AGG_MAX_DERIVE};
 use crate::filter::pivot::CSiftFilterMasks;
+use crate::group::compact::CompactGroups;
 use crate::group::fast::{CSiftInlineKey16, CSiftWideBatch};
 use crate::group::lock::{CSiftLockSet, CSiftPackSpec};
 use crate::shared::exec::CSiftAggBudget;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_abi::handles::SiftCompact;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_FUSED_MAX_ARMS: usize = 64;
@@ -101,13 +104,35 @@ pub struct CAggSet {
     pub dstate: CAggDistState,
     pub it: *mut c_void,
     pub out: *const CSiftSaltedHT,
-    pub cmp: *mut crate::group::cmp::CSiftCompact,
+    cmp: *mut SiftCompact,
     pub cmp_off: bool,
     pub lock: CSiftLockSet,
     pub frozen: bool,
     pub last_ng: u16,
     pub last_n: u16,
     pub gid_skip: u8,
+}
+impl CAggSet {
+    pub const fn is_compact(&self) -> bool {
+        !self.cmp.is_null()
+    }
+    /// The compact table that the set has until something comes that it cannot hold.
+    pub fn compact(&self) -> Option<&CompactGroups> {
+        // SAFETY: `own_compact` was promised a table that this set owns.
+        unsafe { self.cmp.cast::<CompactGroups>().as_ref() }
+    }
+    pub fn compact_mut(&mut self) -> Option<&mut CompactGroups> {
+        // SAFETY: as in `compact`.
+        unsafe { self.cmp.cast::<CompactGroups>().as_mut() }
+    }
+    /// # Safety
+    /// `groups` is NULL or a table that nothing else refers to; it lives until [`take_compact`](Self::take_compact).
+    pub(super) const unsafe fn own_compact(&mut self, groups: *mut CompactGroups) {
+        self.cmp = groups.cast();
+    }
+    pub(super) const fn take_compact(&mut self) -> *mut CompactGroups {
+        core::mem::replace(&mut self.cmp, ptr::null_mut()).cast()
+    }
 }
 /// C-ABI mirror of `AggDistBatch` (`src/agg/gen/gen.h`).
 #[repr(C)]

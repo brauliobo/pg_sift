@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_group_bulk_needs_flush(g_raw: *const CSiftAggGroup) -> boo
         } else {
             u64::from(set0.ht.count())
         };
-        let cmp_cnt = if set0.cmp.is_null() { 0 } else { (*set0.cmp).count };
+        let cmp_cnt = set0.compact().map_or(0, |c| c.table.len());
         cnt != 0 || cmp_cnt != 0 || g.spilled
     }
 }

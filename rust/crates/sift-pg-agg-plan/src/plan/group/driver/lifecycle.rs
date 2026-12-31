@@ -172,7 +172,7 @@ pub(crate) unsafe fn tables_next_inner(
                 let st = &mut *set_ptr;
                 opt_slice_mut(isnull, nkeys).fill(true);
                 opt_slice_mut(values, nkeys).fill(0);
-                let acc_ptr: *const Acc = if !st.cmp.is_null() {
+                let acc_ptr: *const Acc = if st.is_compact() {
                     let mut acc = ptr::null();
                     call_host(|eb| sift_rs_group_compact_next(grp, set_ptr.cast(), values, isnull, &raw mut acc, eb))?;
                     acc.cast::<Acc>()

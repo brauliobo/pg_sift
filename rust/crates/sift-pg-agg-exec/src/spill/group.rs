@@ -520,7 +520,7 @@ pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(
 }
 pub(crate) unsafe fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if g.sets().iter().any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0)) {
+        if g.sets().iter().any(|set| set.is_compact() || (set.nk > 0 && set.ht.count() > 0)) {
             return Ok(());
         }
         reset_state(g, AGG_RESET_SPILL)

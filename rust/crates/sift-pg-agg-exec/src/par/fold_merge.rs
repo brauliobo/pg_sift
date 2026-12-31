@@ -131,7 +131,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 } else {
                     let dk = !(*g_ptr).gkeys.is_null();
                     let fixed = !dk && !(*set_ptr).wide && !has_tail && sink.room.is_some();
-                    let has_cmp = !(*set_ptr).cmp.is_null();
+                    let has_cmp = (*set_ptr).is_compact();
                     group_compact_flush(&mut *g_ptr, set_ptr)?;
                     for slot in (*set_ptr).ht.groups() {
                         let (slot_hash, slot_key) = (slot.hash64, slot.key);

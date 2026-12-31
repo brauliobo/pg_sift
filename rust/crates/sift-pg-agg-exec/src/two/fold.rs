@@ -251,7 +251,7 @@ pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
                 if set.plain_row && const_groups {
                     return false;
                 }
-            } else if set.ht.count() != 0 || !set.cmp.is_null() || !set.tlht.is_null() || !set.spill.is_null() {
+            } else if set.ht.count() != 0 || set.is_compact() || !set.tlht.is_null() || !set.spill.is_null() {
                 return false;
             }
             if !set.dstate.dist.is_null()

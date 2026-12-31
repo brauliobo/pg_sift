@@ -61,7 +61,7 @@ fn promote_fexact(w: &mut GroupFold, slot_idx: usize, slots: usize) -> bool {
         if !w.dict.slots[slot_idx].fexact.is_null() {
             return true;
         }
-        let a = &mut *w.local.arena;
+        let a = &mut *w.state;
         let ptr = a.alloc(slots * 32, 8, true).cast::<Acc>();
         if ptr.is_null() {
             return false;
@@ -164,7 +164,7 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: 
         if !acc.active {
             continue;
         }
-        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local, sp, &mut w.pa, true, r)) };
+        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local.layout, sp, &mut w.pa, true, r)) };
         if !ok {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
@@ -194,7 +194,7 @@ pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBat
                 }
             }
             if found_slot.is_none() && n_act < DICT_SLOTS {
-                let a = &mut *w.local.arena;
+                let a = &mut *w.state;
                 let need = slots * (if dh.has_fsum { 24 } else { 8 });
                 let free = a.cap.saturating_sub(a.used);
                 if need <= free / 3 {
@@ -373,7 +373,7 @@ unsafe fn spill_dict_batch_from(
                     Acc::of_f64_sum(*dh.fvals.add(r), 1)
                 };
                 let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fsum);
-                if !pgk_put(&w.local, &g.sp, &mut w.raw, false, &row) {
+                if !pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) {
                     return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
                 }
             }
@@ -387,7 +387,7 @@ pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Resul
         let mut any_dict = false;
         let mut can_fast = g.sp.topk == 0;
         for wt in &*folds {
-            if wt.dict.mixed || wt.local.count > 0 {
+            if wt.dict.mixed || wt.local.len() > 0 {
                 can_fast = false;
             }
             for p in 0..SIFT_RADIX_PARTS {

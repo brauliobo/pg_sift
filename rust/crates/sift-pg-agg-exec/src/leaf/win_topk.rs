@@ -571,13 +571,13 @@ pub unsafe fn sift_r3_topk_cand_keys(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     slot: *const CSiftAggSlot64,
-    cslot: *const u64,
+    cslot: Option<usize>,
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !cslot.is_null() {
+        if let Some(cslot) = cslot {
             group_compact_key_datums_rs(&*g, set, cslot, values, isnull, want)
         } else {
             group_key_datums_rs(&*g, set, &(*set).ht, &*slot, values, isnull, want)

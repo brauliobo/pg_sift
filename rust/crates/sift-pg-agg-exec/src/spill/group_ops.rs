@@ -66,7 +66,7 @@ unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
             && set.nk > 0
             && !set.wide
             && set.ht.lock_at() == 0
-            && set.cmp.is_null()
+            && !set.is_compact()
             && !g.own_recs
             && g.ndist() == 0
             && g.r#gen.is_null()

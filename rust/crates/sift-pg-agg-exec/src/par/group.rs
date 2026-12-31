@@ -1,7 +1,9 @@
 use crate::abi::agg::CSiftParArenas;
 use crate::consts::SIFT_PAR_GROUP_LOW;
 pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
-use crate::group::cmp::{ArenaText, CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put};
+use crate::group::cmp::{ArenaText, CSiftArena};
+use crate::group::compact_table::{CompactLayout, CompactTable};
+use crate::group::table_mem::TableMem;
 use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
 use crate::par::group_key::{
@@ -17,11 +19,11 @@ use sift_agg_exec::par::kept_rows::KeptRows;
 use sift_ht::hash::hash1;
 pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
 use sift_pg_base::per_worker::PerWorker;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 pub const TAB_FIRST: u64 = 256;
 const TAB_PART_MAX: u64 = 16_384;
 const WORDS_CHUNK: usize = 32;
-pub const FOLD_CHUNK: usize = 16;
 pub use sift_pg_core::sys::runtime::arena::{SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED};
 type GroupFillFn =
     unsafe extern "C" fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParGroupBatch, *mut CSiftErr) -> bool;
@@ -50,7 +52,9 @@ pub struct CSiftParGroupHooks {
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupFold {
-    pub local: CSiftCompact,
+    pub local: CompactTable,
+    /// The arena of the thread for all that lives as long as the run.
+    pub state: *mut CSiftArena,
     pub radix: bool,
     pub raw: RadixOut,
     pub pa: RadixOut,
@@ -75,7 +79,7 @@ pub struct CSiftParGroup {
     pub sp: CSiftParGroupSpec,
     pub hooks: CSiftParGroupHooks,
     pub ar: *mut CSiftParArenas,
-    pub proto: CSiftCompact,
+    pub layout: CompactLayout,
     pub radix: AtomicBool,
     pub dict_fast: AtomicBool,
     pub done: [DoneFlag; SIFT_RADIX_PARTS],
@@ -90,10 +94,6 @@ pub const fn is_str_key(sp: &CSiftParGroupSpec, j: usize) -> bool {
 #[inline]
 pub const fn minmax_mask(sp: &CSiftParGroupSpec) -> u64 {
     sp.min_i64 | sp.max_i64 | sp.min_f64 | sp.max_f64
-}
-#[inline]
-unsafe fn cmp_count(c: &CSiftCompact, s: *const u64) -> u64 {
-    (unsafe { *s.add(c.cw as usize) }) >> (c.cshift as u32)
 }
 #[inline]
 pub fn words_hash(k: &[u64], nk: usize, cnt_hi: bool) -> u64 {
@@ -115,41 +115,22 @@ pub fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
     unsafe { sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
     false
 }
-pub unsafe fn table_each(
-    sp: &CSiftParGroupSpec,
-    c: &CSiftCompact,
-    mut f: impl FnMut(&CSiftParGroupRow) -> bool,
-) -> bool {
-    unsafe {
-        let mut r: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
-        for i in 0..(c.cap as usize) {
-            let s = c.tab.add(i * (c.sw as usize));
-            if cmp_count(c, s) == 0 {
-                continue;
-            }
-            pgk_slot_row(c, sp, s, &mut r);
-            if !f(&r) {
-                return false;
-            }
-        }
-        if c.strm && cmp_count(c, c.null_group.as_ptr()) != 0 {
-            pgk_slot_row(c, sp, c.null_group.as_ptr(), &mut r);
-            return f(&r);
-        }
-        true
-    }
+pub fn table_each(sp: &CSiftParGroupSpec, c: &CompactTable, mut f: impl FnMut(&CSiftParGroupRow) -> bool) -> bool {
+    let mut r = CSiftParGroupRow::new_zeroed();
+    c.groups().all(|slot| {
+        pgk_slot_row(c, sp, slot, &mut r);
+        f(&r)
+    })
 }
-unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CSiftCompact, out: &mut RadixOut) -> bool {
-    out.all_or_nothing(|out| unsafe { table_each(sp, tab, |r| pgk_put(tab, sp, out, true, r)) })
+unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CompactTable, out: &mut RadixOut) -> bool {
+    out.all_or_nothing(|out| table_each(sp, tab, |r| unsafe { pgk_put(&tab.layout, sp, out, true, r) }))
 }
 unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
     unsafe {
         if !table_to_radix(&g.sp, &w.local, &mut w.pa) {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
-        sift_pg_base::guard::opt_slice_mut(w.local.tab, (w.local.cap as usize) * (w.local.sw.max(0) as usize)).fill(0);
-        w.local.null_group.fill(0);
-        w.local.count = 0;
+        w.local.clear();
         w.radix = true;
         g.radix.store(true, Ordering::Relaxed);
         true
@@ -159,24 +140,24 @@ unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
     unsafe {
         let mut strbytes = 0usize;
         let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
-        if !w.radix && w.local.count > SIFT_PAR_GROUP_LOW as u64 && !spill_local(g, w, err) {
+        if !w.radix && w.local.len() > SIFT_PAR_GROUP_LOW as usize && !spill_local(g, w, err) {
             return false;
         }
         if w.radix {
             return w.raw.has_room(bytes)
                 || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
-        if !{ cmp_reserve(&mut w.local, u64::from(b.n), u64::MAX) } {
+        if !{ w.local.reserve(b.n.into(), u64::MAX) } {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
-        if w.local.strm {
-            return sstr_put(&mut w.local, ptr::null(), strbytes as u32)
+        if w.local.layout.strm {
+            return w.local.reserve_bytes(strbytes)
                 || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         if g.sp.strs == 0 {
             return true;
         }
-        (cmp_intern_reserve(&mut w.local, b.n * g.sp.strs.count_ones(), strbytes))
+        (w.local.reserve_texts((b.n * g.sp.strs.count_ones()) as usize, strbytes))
             || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
     }
 }
@@ -185,7 +166,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -
         let nk = g.sp.nk as usize;
         let nsum = g.sp.nsum as usize;
         let words = (pgk_word_rec_size(&g.sp, false) / 8) as usize;
-        let cnt_hi = w.local.cnt_hi;
+        let cnt_hi = w.local.layout.cnt_hi;
         let n_rows = b.n as usize;
         for base in (0..n_rows).step_by(WORDS_CHUNK) {
             let m = WORDS_CHUNK.min(n_rows - base);
@@ -234,9 +215,9 @@ fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> b
                 r.sum[m] = *b.arg[m].add(i);
             }
             let ok = if w.radix {
-                pgk_put(&w.local, sp, &mut w.raw, false, &r)
+                pgk_put(&w.local.layout, sp, &mut w.raw, false, &r)
             } else {
-                pgk_add(&mut w.local, &*sp, &r, ptr::null())
+                pgk_add(&mut w.local, sp, &r, None)
             };
             if !ok {
                 return false;
@@ -291,7 +272,7 @@ pub unsafe extern "C" fn group_phase1(
         ok
     }
 }
-pub unsafe fn deliver_table(g: &CSiftParGroup, tab: &CSiftCompact, out: &mut GroupResult) -> bool {
+pub unsafe fn deliver_table(g: &CSiftParGroup, tab: &CompactTable, out: &mut GroupResult) -> bool {
     unsafe {
         if g.sp.topk == 0 {
             return table_to_radix(&g.sp, tab, &mut out.fin);
@@ -299,11 +280,13 @@ pub unsafe fn deliver_table(g: &CSiftParGroup, tab: &CSiftCompact, out: &mut Gro
         table_each(&g.sp, tab, |r| out.best.offer(&GroupRow::new(&g.sp, r), &g.sp))
     }
 }
-pub unsafe fn tab_open(g: &CSiftParGroup, tab: &mut CSiftCompact, work: *mut CSiftArena, groups: u64) -> bool {
-    *tab = g.proto;
-    tab.arena = work;
+/// A table in the arena `work`, for about `groups` groups. `None`: the arena is full.
+///
+/// # Safety
+/// The arena is not reset while the table is used, and only this thread uses it.
+pub unsafe fn tab_open(layout: CompactLayout, work: *mut CSiftArena, groups: u64) -> Option<CompactTable> {
     let cap = (groups.min(TAB_PART_MAX) * 2).max(TAB_FIRST).next_power_of_two();
-    unsafe { cmp_init(tab, cap) }
+    CompactTable::new(unsafe { TableMem::arena(work) }, layout, cap as usize)
 }
 pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
     unsafe {
@@ -335,11 +318,11 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             let work = &mut *work;
             let mark = work.used;
             let folds = g.folds.sealed();
-            let groups = folds.iter().map(|w| w.local.count).max().unwrap_or(0);
-            let mut m: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
-            let ok = tab_open(g, &mut m, work, groups)
-                && folds.iter().all(|w| table_each(&g.sp, &w.local, |r| pgk_add(&mut m, &g.sp, r, ptr::null())))
-                && deliver_table(g, &m, &mut *g.results.own(crate::abi::agg::CSiftParArenas::LEADER));
+            let groups = folds.iter().map(|w| w.local.len()).max().unwrap_or(0);
+            let ok = tab_open(g.layout, work, groups as u64).is_some_and(|mut m| {
+                folds.iter().all(|w| table_each(&g.sp, &w.local, |r| pgk_add(&mut m, &g.sp, r, None)))
+                    && deliver_table(g, &m, &mut *g.results.own(crate::abi::agg::CSiftParArenas::LEADER))
+            });
 
             work.used = mark;
             ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")

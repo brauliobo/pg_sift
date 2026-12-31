@@ -1,4 +1,4 @@
-use crate::group::cmp::CSiftCompact;
+use crate::group::compact_table::CompactLayout;
 use crate::par::group_key::*;
 use crate::par::radix_out::{RadixOut, radix_part};
 use crate::par::tseries::CSiftParGroupBatch;
@@ -80,7 +80,7 @@ unsafe fn put_mixed(
     })
 }
 pub unsafe fn pgk_put(
-    t: &CSiftCompact,
+    layout: &CompactLayout,
     spec: &CSiftParGroupSpec,
     o: &mut RadixOut,
     partial: bool,
@@ -89,7 +89,7 @@ pub unsafe fn pgk_put(
     unsafe {
         let mut h32 = [0u32; 32];
         let h = if spec.strs == 0 {
-            cmp_key_hash_local(t, row.key.as_ptr())
+            layout.key_hash(&row.key[..spec.nk.into()])
         } else {
             let mut acc = 0u64;
             for (j, hslot) in h32.iter_mut().enumerate().take(spec.nk as usize) {

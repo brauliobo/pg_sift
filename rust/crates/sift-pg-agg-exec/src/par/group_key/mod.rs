@@ -1,16 +1,15 @@
 use sift_abi::agg::{SAGG_AVG, SAGG_SUM, SIFT_STR_NULL};
 use sift_abi::pg::FLOAT8OID;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 mod record;
 use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
 use crate::c::sift_host_limit_get;
 use crate::consts::{
     SIFT_PAR_GROUP_KEY_WORDS, SIFT_PAR_GROUP_MAX_KEYS, SIFT_PAR_GROUP_MAX_SUM, SIFT_PAR_GROUP_TOPK_MAX,
 };
-use crate::group::cmp::{CSiftCompact, cmp_intern_h, cmp_layout, cmp_reserve};
-use core::ffi::c_int;
+use crate::group::compact_table::{CompactLayout, CompactTable};
 use core::mem::{offset_of, size_of};
-use core::ptr;
 pub use record::*;
 use sift_abi::acc::Acc;
 use sift_abi::float::NanRule;
@@ -78,27 +77,16 @@ fn cmp_str_hash(p: &[u8]) -> u64 {
     let bytes = p;
     hash1(hash_lenpfx(bytes))
 }
-use crate::group::cmp::cmp_key_hash as cmp_key_hash_local;
-use crate::group::compact::{cmp_count, cmp_find};
-use crate::group::str_keys::sstr_upsert;
 pub fn float_sum_nan_rule(is_avg: bool) -> NanRule {
     crate::host::nan_rule(agg_nan_op_index(if is_avg { SAGG_AVG } else { SAGG_SUM }, FLOAT8OID))
 }
-pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_bound: u64) -> bool {
-    unsafe {
-        let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
-        let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
-        sift_pg_base::guard::opt_slice_mut(proto.cast::<u8>(), size_of::<CSiftCompact>()).fill(0);
-        let proto = &mut *proto;
-        proto.kw = c_int::from(s.nk);
-        proto.strk = if alone { 0 } else { -1 };
-        proto.nsum = c_int::from(s.nsum);
-        cmp_layout(
-            &mut *proto,
-            key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX,
-            1 + (SIFT_PAR_GROUP_KEY_WORDS as i32) + SIFT_PAR_GROUP_MAX_SUM,
-        )
-    }
+/// The slots of the threads' tables, `None` when a group takes more words than a slot has.
+pub fn pgk_layout(s: &CSiftParGroupSpec, rows_bound: u64) -> Option<CompactLayout> {
+    let few_rows = rows_bound < ROWS_HALF_SLOT_MAX;
+    let text_alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && few_rows;
+    let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
+    let max_words = 1 + SIFT_PAR_GROUP_KEY_WORDS + SIFT_PAR_GROUP_MAX_SUM as usize;
+    CompactLayout::new(s.nk.into(), s.nsum.into(), text_alone, key1_u32 && few_rows, max_words)
 }
 pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
     unsafe {
@@ -120,89 +108,66 @@ pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
             && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
     }
 }
-pub unsafe fn pgk_slot_row(c: &CSiftCompact, sp: &CSiftParGroupSpec, s: *const u64, r: *mut CSiftParGroupRow) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(r.cast::<u8>(), size_of::<CSiftParGroupRow>()).fill(0);
-        let (t, spec, row) = (c, sp, &mut *r);
-        if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
-            row.str_vals[0].len = SIFT_STR_NULL;
-        } else if t.strm {
-            {
-                let off = (*s >> 32) as usize;
-                let len = *s.add(1) as u32;
-                row.str_vals[0] = CSiftStrRef { p: t.intern.arena.add(off).cast::<u8>(), len };
-            }
-        } else {
-            for (j, &w) in opt_slice(s, spec.nk as usize).iter().enumerate() {
-                if !is_str(spec, j) {
-                    row.key[j] = if j + 1 == spec.nk as usize { w & t.last_mask } else { w };
-                } else if (w as u32) == CMP_NO_ID {
-                    row.str_vals[j].len = SIFT_STR_NULL;
-                } else {
-                    {
-                        let is = *t.intern.str_arr.add(w as u32 as usize);
-                        row.str_vals[j] =
-                            CSiftStrRef { p: t.intern.arena.add(is.off as usize).cast::<u8>(), len: is.len };
-                    }
-                }
-            }
-        }
-        row.count = cmp_count(t, s);
-        let sum0 = t.sum0 as usize;
-        let nsum = spec.nsum as usize;
-        row.sum[..nsum].copy_from_slice(opt_slice(s.add(sum0), nsum));
-    }
-}
-pub unsafe fn pgk_add(c: *mut CSiftCompact, sp: &CSiftParGroupSpec, r: &CSiftParGroupRow, h32: *const u32) -> bool {
-    unsafe {
-        let (t, spec, row) = (&mut *c, sp, r);
-        let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
-            t.null_group.as_mut_ptr()
-        } else {
-            if !cmp_reserve(&mut *t, 1, u64::MAX) {
-                return false;
-            }
-            if t.strm {
-                let h = if !h32.is_null() {
-                    *h32
-                } else {
-                    cmp_h32(cmp_str_hash(opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize)))
-                };
-                sstr_upsert(t, h, opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize))
+/// The group in the slot `at`. Its texts point into the table.
+pub fn pgk_slot_row(c: &CompactTable, spec: &CSiftParGroupSpec, at: usize, row: &mut CSiftParGroupRow) {
+    *row = CSiftParGroupRow::new_zeroed();
+    let (layout, slot, nk) = (&c.layout, c.slot(at), usize::from(spec.nk));
+    if layout.strm {
+        row.str_vals[0] = CSiftStrRef::of((at != c.null_group()).then(|| c.own_text(at)));
+    } else {
+        for (j, &word) in slot[..nk].iter().enumerate() {
+            if is_str(spec, j) {
+                let id = word as u32;
+                row.str_vals[j] = CSiftStrRef::of((id != CMP_NO_ID).then(|| c.text(id)));
             } else {
-                let mut w = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
-                for (j, slot_w) in w.iter_mut().enumerate().take(spec.nk as usize) {
-                    if !is_str(spec, j) {
-                        *slot_w = row.key[j];
-                    } else if row.str_vals[j].len == SIFT_STR_NULL {
-                        *slot_w = u64::from(CMP_NO_ID);
-                    } else {
-                        let h = if !h32.is_null() {
-                            u64::from(*h32.add(j))
-                        } else {
-                            u64::from(cmp_h32(cmp_str_hash(opt_slice(row.str_vals[j].p, row.str_vals[j].len as usize))))
-                        };
-                        let id = cmp_intern_h(t, h, row.str_vals[j].p.cast(), row.str_vals[j].len);
-                        if id == CMP_NO_ID {
-                            return false;
-                        }
-                        *slot_w = u64::from(id);
-                    }
-                }
-                let kh = cmp_key_hash_local(t, w.as_ptr());
-                cmp_find(t, kh, w.as_ptr())
+                row.key[j] = if j + 1 == nk { word & layout.last_mask } else { word };
             }
-        };
-        if slot.is_null() {
-            return false;
         }
-        let (cw, cshift, sum0) = (t.cw as usize, t.cshift as u32, t.sum0 as usize);
-        let count = &mut *slot.add(cw);
-        *count = count.wrapping_add(row.count << cshift);
-        let sums = crate::guard::opt_slice_mut(slot.add(sum0), spec.nsum as usize);
-        combine_sums(spec, sums, &row.sum);
-        true
     }
+    row.count = layout.count(slot);
+    let nsum = usize::from(spec.nsum);
+    row.sum[..nsum].copy_from_slice(&slot[layout.sum0..][..nsum]);
+}
+/// Adds a group to its slot. `h32` has the hashes of its texts when they are known. `false`: the memory is used up.
+///
+/// # Safety
+/// The texts of `row` point to their bytes.
+pub unsafe fn pgk_add(
+    t: &mut CompactTable,
+    spec: &CSiftParGroupSpec,
+    row: &CSiftParGroupRow,
+    h32: Option<&[u32; SIFT_PAR_GROUP_MAX_KEYS]>,
+) -> bool {
+    let text = |j: usize| {
+        let text = row.str_vals[j];
+        (text.len != SIFT_STR_NULL).then(|| unsafe { opt_slice(text.p, text.len as usize) })
+    };
+    let hash = |j: usize, text: &[u8]| h32.map_or_else(|| cmp_h32(cmp_str_hash(text)), |h32| h32[j]);
+    let slot = match text(0) {
+        None if t.layout.strm => Some(t.null_group()),
+        _ if !t.reserve(1, u64::MAX) => None,
+        Some(text) if t.layout.strm => t.find_text(hash(0, text), text),
+        _ => {
+            let mut key = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
+            let nk = usize::from(spec.nk);
+            for (j, word) in key.iter_mut().enumerate().take(nk) {
+                *word = if !is_str(spec, j) {
+                    row.key[j]
+                } else if let Some(text) = text(j) {
+                    let Some(id) = t.intern(hash(j, text).into(), text) else { return false };
+                    id.into()
+                } else {
+                    CMP_NO_ID.into()
+                };
+            }
+            Some(t.find(t.layout.key_hash(&key[..nk]), &key[..nk]))
+        }
+    };
+    let Some(slot) = slot else { return false };
+    t.add_rows(slot, row.count);
+    let sum0 = t.layout.sum0;
+    combine_sums(spec, &mut t.slot_mut(slot)[sum0..][..spec.nsum.into()], &row.sum);
+    true
 }
 pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[u64]) {
     if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {

@@ -329,6 +329,7 @@ opaque_handle!(
     SiftParBarrier,
     SiftParCfg,
     SiftParCoord,
+    SiftCompact,
     SiftParDistinct,
     SiftParGroup,
     SiftParGroupBatch,

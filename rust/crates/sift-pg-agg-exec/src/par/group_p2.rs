@@ -1,8 +1,10 @@
 use crate::abi::agg::CSiftParArenas;
-use crate::group::cmp::{ArenaText, CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
+use crate::group::cmp::{ArenaText, CSiftArena};
+use crate::group::compact_table::CompactTable;
+use crate::group::table_mem::TableMem;
 use crate::par::derive::CSiftStrRef;
 use crate::par::group::{
-    CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupFold, GroupResult, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
+    CSiftParGroup, CSiftParGroupHooks, GroupFold, GroupResult, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
     SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS, TAB_FIRST, deliver_table, fail_mem,
     group_phase1, group_prepare, group_seal, is_str_key, minmax_mask, tab_open, table_each, words_hash,
 };
@@ -22,46 +24,33 @@ use sift_agg_exec::par::kept_rows::{KeptRows, Row, Shape, merge};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
-unsafe fn fold_chunk(sp: &CSiftParGroupSpec, c: &mut CSiftCompact, partial: bool, chunk: &[u64]) -> bool {
-    unsafe {
-        if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
-            let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
-            let rw = pgk_word_rec_size(sp, partial) as usize / 8;
-            let nrec = chunk.len() / rw;
-            if !cmp_reserve(c, nrec as u64, u64::MAX) {
-                return false;
-            }
-            let (cnt_hi, sum0, cw) = (c.cnt_hi, c.sum0 as usize, c.cw as usize);
-            let (cshift, p_off) = (c.cshift as u32, usize::from(partial));
-            for base in (0..nrec).step_by(FOLD_CHUNK) {
-                let m = FOLD_CHUNK.min(nrec - base);
-                let mut h = [0u64; FOLD_CHUNK];
-                for (i, hi) in h.iter_mut().enumerate().take(m) {
-                    *hi = words_hash(&chunk[(base + i) * rw..][..nk], nk, cnt_hi);
-                }
-                for (i, &hi) in h.iter().enumerate().take(m) {
-                    let record = &chunk[(base + i) * rw..][..nk + p_off + nsum];
-                    let s = crate::group::compact::cmp_find(c, hi, record.as_ptr());
-                    let add_cnt = if partial { record[nk] } else { 1 };
-                    let count = &mut *s.add(cw);
-                    *count = count.wrapping_add(add_cnt << cshift);
-                    let sums = crate::guard::opt_slice_mut(s.add(sum0), nsum);
-                    super::group_key::combine_sums(sp, sums, &record[nk + p_off..]);
-                }
-            }
-            return true;
+fn fold_chunk(sp: &CSiftParGroupSpec, c: &mut CompactTable, partial: bool, chunk: &[u64]) -> bool {
+    if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
+        let (nk, nsum) = (usize::from(sp.nk), usize::from(sp.nsum));
+        let records = chunk.chunks_exact(pgk_word_rec_size(sp, partial) as usize / 8);
+        if !c.reserve(records.len() as u64, u64::MAX) {
+            return false;
         }
-        let mut rem = chunk;
-        while !rem.is_empty() {
-            let mut r = CSiftParGroupRow::new_zeroed();
-            let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-            rem = &rem[pgk_parse(sp, partial, rem, &mut r, &mut h32)..];
-            if !pgk_add(c, sp, &r, h32.as_ptr()) {
-                return false;
-            }
+        let (cnt_hi, sum0) = (c.layout.cnt_hi, c.layout.sum0);
+        for record in records {
+            let slot = c.find(words_hash(&record[..nk], nk, cnt_hi), &record[..nk]);
+            c.add_rows(slot, if partial { record[nk] } else { 1 });
+            let sums = &mut c.slot_mut(slot)[sum0..][..nsum];
+            super::group_key::combine_sums(sp, sums, &record[nk + usize::from(partial)..][..nsum]);
         }
-        true
+        return true;
     }
+    let mut rem = chunk;
+    while !rem.is_empty() {
+        let mut r = CSiftParGroupRow::new_zeroed();
+        let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
+        rem = &rem[pgk_parse(sp, partial, rem, &mut r, &mut h32)..];
+        // SAFETY: the texts of a parsed row point into its record.
+        if !unsafe { pgk_add(c, sp, &r, Some(&h32)) } {
+            return false;
+        }
+    }
+    true
 }
 unsafe extern "C" fn group_phase2(
     vg: *mut c_void,
@@ -73,16 +62,15 @@ unsafe extern "C" fn group_phase2(
     sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let g = &*vg.cast::<CSiftParGroup>();
-            let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
             let folds = g.folds.sealed();
             let bound = folds.iter().map(|w| w.raw.records(part as usize) + w.pa.records(part as usize)).sum();
-            let ok = tab_open(g, &mut tab, work, bound)
-                && folds.iter().all(|w| {
+            let ok = tab_open(g.layout, work, bound).is_some_and(|mut tab| {
+                folds.iter().all(|w| {
                     [(&w.raw, false), (&w.pa, true)].into_iter().all(|(from, partial)| {
                         from.chunks(part as usize).all(|chunk| fold_chunk(&g.sp, &mut tab, partial, chunk))
                     })
-                })
-                && deliver_table(g, &tab, &mut *g.results.own(t as usize));
+                }) && deliver_table(g, &tab, &mut *g.results.own(t as usize))
+            });
             publish();
             if !ok {
                 return fail_mem(err, c"parallel aggregation: the arena of a partition is full");
@@ -156,7 +144,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
             }
             for (v, w) in folds.iter().enumerate() {
                 drain_worker_dict(&g.hooks, w, v as c_int);
-                if !w.local.tab.is_null() {
+                if w.local.cap() > 0 {
                     table_each(&g.sp, &w.local, |r| {
                         if let Some(emit) = g.hooks.emit {
                             emit(g.hooks.arg, v as c_int, r);
@@ -283,7 +271,7 @@ pub unsafe extern "C" fn sift_par_group_create(
         g.ar = ar;
         g.folds = folds;
         g.results = results;
-        if !pgk_layout(&mut g.proto, &*spec, rows_bound) {
+        let Some(layout) = pgk_layout(sp, rows_bound) else {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_UNSUPPORTED,
@@ -292,7 +280,8 @@ pub unsafe extern "C" fn sift_par_group_create(
                 c"parallel aggregation: no compact slot layout".as_ptr(),
             );
             return ptr::null_mut();
-        }
+        };
+        g.layout = layout;
         g.radix.store(high_card, Ordering::Relaxed);
         for df in &g.done {
             df.v.store(false, Ordering::Relaxed);
@@ -320,17 +309,18 @@ pub unsafe extern "C" fn sift_par_group_create(
                 );
                 return ptr::null_mut();
             }
-            wt.local = g.proto;
-            wt.local.arena = state;
+            wt.local.layout = layout;
+            wt.state = state;
             wt.radix = high_card;
             wt.raw.init(state);
             wt.pa.init(state);
             rt.fin.init(state);
             if !high_card {
-                if !cmp_init(&mut wt.local, TAB_FIRST) {
+                let Some(table) = CompactTable::new(TableMem::arena(state), layout, TAB_FIRST as usize) else {
                     fail_mem(err, c"parallel aggregation: an arena is too small for its first table");
                     return ptr::null_mut();
-                }
+                };
+                wt.local = table;
             }
         }
         g_ptr.cast()

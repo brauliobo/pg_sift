@@ -1,10 +1,10 @@
 use crate::abi::agg::CSiftKeyDict;
+use crate::abi::vec::CSiftPackSpec;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW, allocate, resize,
 };
 use crate::c::sift_host_free;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
-use crate::group::cmp::CSiftPackSpec;
 use crate::hash::table::{
     InsertKey, copy_key, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd, upsert_lenpfx_lazy,
 };

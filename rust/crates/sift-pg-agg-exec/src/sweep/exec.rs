@@ -9,7 +9,7 @@ use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreParOps};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::compact_emit::{compact_upsert, group_compact_acc, sift_rs_compact_next_slot};
+use crate::group::compact_emit::{compact_states, compact_upsert};
 use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
 use crate::host::{
@@ -109,21 +109,16 @@ unsafe fn rec_absorb_table(
 }
 unsafe fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result<(), SiftError> {
     unsafe {
-        let (g, c) = (into_r.owner, &*from_r.cmp);
+        let (g, Some(c)) = (into_r.owner, from_r.compact()) else { return Ok(()) };
         let naggs = (&*(*g).spec).calls.len();
-        let acc = mcxt_alloc(mcxt_cur(), naggs.max(1) * size_of::<Acc>())?.cast::<Acc>();
-        let mut at = 0u64;
-        loop {
-            let slot = sift_rs_compact_next_slot(c, &raw mut at);
-            if slot.is_null() {
-                break;
-            }
+        let aggs = &(&*(*g).spec).calls[..naggs];
+        let mut acc = vec![Acc::default(); naggs];
+        for slot in c.table.groups() {
             let out_s = compact_upsert(g, into_r, c, slot)?;
             let dst = into_r.ht.state_ptr(out_s).cast::<Acc>();
-            group_compact_acc(from_r.owner.cast(), from_r, slot, acc);
-            merge_accumulators(g, dst, acc)?;
+            compact_states(c, aggs, slot, &mut acc);
+            merge_accumulators(g, dst, acc.as_ptr())?;
         }
-        pfree(acc.cast());
     }
     Ok(())
 }
@@ -139,7 +134,7 @@ unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGr
                 (*is_ptr).plain_row |= (*fs_ptr).plain_row;
             } else {
                 crate::group::cells::native_group_table_only(into, is_ptr)?;
-                if !(*fs_ptr).cmp.is_null() {
+                if (*fs_ptr).is_compact() {
                     compact_absorb_local(&mut *is_ptr, &*fs_ptr)?;
                 } else if !(*fs_ptr).tlht.is_null() {
                     let tl = &*(*fs_ptr).tlht.cast::<CSiftTwoLevelHT>();

@@ -5,7 +5,7 @@ use crate::c::sift_host_free;
 use crate::common::{acc_count, sift_r3_mcxt_reset};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::compact_emit::{group_compact_acc, group_compact_count, sift_rs_compact_next_slot};
+use crate::group::compact_emit::compact_states;
 use crate::group::topk::{
     CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish, sift_rs_gtopk_new,
     sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants, sift_rs_gtopk_wants_compare, wants_candidate,
@@ -50,7 +50,7 @@ struct Cand<'a> {
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     slot: *const CSiftAggSlot64,
-    cslot: *const u64,
+    cslot: Option<usize>,
     acc: *const Acc,
     values: &'a mut [u64],
     isnull: &'a mut [bool],
@@ -161,7 +161,7 @@ impl GroupOffer {
         &mut self,
         r: &mut CSiftAggTopKRun,
         slot: *const CSiftAggSlot64,
-        cslot: *const u64,
+        cslot: Option<usize>,
         acc: *const Acc,
     ) -> Result<(), SiftError> {
         unsafe {
@@ -206,25 +206,19 @@ impl GroupOffer {
 
     unsafe fn compact(&mut self, r: &mut CSiftAggTopKRun, acc: *mut Acc) -> Result<(), SiftError> {
         unsafe {
-            let set = (*self.g).set_ptr(0);
-            let mut at = 0;
-            loop {
-                let slot = sift_rs_compact_next_slot(&*(*set).cmp, &mut at);
-                if slot.is_null() {
-                    return Ok(());
-                }
+            let Some(c) = (*(*self.g).set_ptr(0)).compact() else { return Ok(()) };
+            let calls = &*(*(*self.g).spec).calls;
+            for slot in c.table.groups() {
                 check_interrupts()?;
-                if self.bar.set
-                    && r.rows_bound
-                    && count_loses_n(r, &self.bar, group_compact_count(set.cast(), slot) as i64)
-                {
+                if self.bar.set && r.rows_bound && count_loses_n(r, &self.bar, c.table.count_at(slot) as i64) {
                     r.refused += 1;
                     continue;
                 }
-                group_compact_acc(self.g.cast(), set.cast(), slot, acc);
-                self.group(r, ptr::null(), slot, acc)?;
+                compact_states(c, calls, slot, sift_pg_base::guard::opt_slice_mut(acc, calls.len()));
+                self.group(r, ptr::null(), Some(slot), acc)?;
             }
         }
+        Ok(())
     }
 
     unsafe fn run(&mut self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
@@ -240,7 +234,7 @@ impl GroupOffer {
                     self.whole(r)?;
                     sift_r3_topk_tmp_release(r.tmp, &mut r.tmp_uses);
                 }
-            } else if !set.cmp.is_null() {
+            } else if set.is_compact() {
                 let n = (&*(*self.g).spec).calls.len().max(1);
                 let acc = allocate((*self.g).cx, n * size_of::<Acc>(), 8, false)?.cast();
                 let result = self.compact(r, acc);
@@ -258,7 +252,7 @@ impl GroupOffer {
                         n += 1;
                     }
                     for slot in run.into_iter().flatten() {
-                        self.group(r, slot, ptr::null(), (*ht).state_ptr(slot).cast())?;
+                        self.group(r, slot, None, (*ht).state_ptr(slot).cast())?;
                     }
                 }
             }

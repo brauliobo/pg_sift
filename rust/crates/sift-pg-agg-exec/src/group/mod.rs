@@ -13,6 +13,8 @@ pub mod compact;
 #[cfg(feature = "host-pg")]
 pub mod compact_emit;
 #[cfg(feature = "host-pg")]
+pub mod compact_table;
+#[cfg(feature = "host-pg")]
 pub mod cube_approx;
 #[cfg(feature = "host-pg")]
 pub mod dist;
@@ -53,5 +55,7 @@ pub mod spec_pack;
 pub mod str_keys;
 #[cfg(feature = "host-pg")]
 pub mod summary;
+#[cfg(feature = "host-pg")]
+pub mod table_mem;
 #[cfg(feature = "host-pg")]
 pub mod topk;
