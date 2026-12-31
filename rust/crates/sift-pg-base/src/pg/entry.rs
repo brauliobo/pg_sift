@@ -201,25 +201,38 @@ pub unsafe fn run<T, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, 
 /// As [`run`]; `call(state)` must be valid to call once.
 #[inline(never)]
 pub(super) unsafe fn run_raw(relation: *mut HostRel, state: *mut (), call: unsafe fn(*mut ()) -> Result<(), PgError>) {
-    let mut frame = CSiftFfiFrame::default();
-    // SAFETY: the frame is popped before the error leaves, and `raise` consumes the last Rust value.
+    let mut frame = core::mem::MaybeUninit::uninit();
+    // SAFETY: the push fills the frame, which is popped before an error leaves.
     unsafe {
-        sift_ffi_frame_push(&raw mut frame, relation);
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| call(state)));
-        sift_ffi_frame_pop(&raw mut frame);
-        let result = outcome.map_or_else(|panic| Err(panic_error(panic)), fail_with_kept_panic);
-        if let Err(error) = result {
-            kept::discard();
-            error.raise(&raw mut frame);
+        sift_ffi_frame_push(frame.as_mut_ptr(), relation);
+        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| call(state))) {
+            Ok(result) => result,
+            Err(payload) => Err(panic_error(payload)),
+        };
+        sift_ffi_frame_pop(frame.as_mut_ptr());
+        if result.is_err() || kept::any() {
+            settle(result, frame.as_mut_ptr());
         }
     }
 }
 
+/// # Safety
+/// As [`run`], with the popped frame of the entry.
 #[cold]
-fn panic_error(panic: Box<dyn core::any::Any + Send>) -> PgError {
+#[inline(never)]
+unsafe fn settle(result: Result<(), PgError>, frame: *mut CSiftFfiFrame) {
+    if let Err(error) = fail_with_kept_panic(result) {
+        kept::discard();
+        // SAFETY: the caller upholds the same contract, and `raise` consumes the last Rust value.
+        unsafe { error.raise(frame) }
+    }
+}
+
+#[cold]
+fn panic_error(payload: Box<dyn core::any::Any + Send>) -> PgError {
     let mut buf = sift_abi::SiftErrBuf::zero();
     // SAFETY: the buffer is local and writable.
-    let status = unsafe { crate::guard::report_panic(&raw mut buf, panic) };
+    let status = unsafe { crate::guard::report_panic(&raw mut buf, payload) };
     sift_host::SiftError::from_err_buf(status, &buf).into()
 }
 

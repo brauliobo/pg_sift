@@ -48,7 +48,7 @@ fn log(text: &str) {
 /// Takes the kept panic of this thread.
 #[inline]
 pub fn take() -> Option<String> {
-    if KEEPERS.load(Ordering::Relaxed) == 0 {
+    if !any() {
         return None;
     }
     take_kept().map(|kept| kept.text)
@@ -66,7 +66,7 @@ fn take_kept() -> Option<KeptPanic> {
 
 /// Forgets the kept panic of this thread once its transaction ended, and logs it when no guard failed with it.
 pub fn discard() {
-    if KEEPERS.load(Ordering::Relaxed) != 0
+    if any()
         && let Some(kept) = take_kept()
         && !kept.reported
     {
@@ -74,10 +74,16 @@ pub fn discard() {
     }
 }
 
+/// Whether any thread keeps a panic: the one test that a guard makes when nothing went wrong.
+#[inline]
+pub(crate) fn any() -> bool {
+    KEEPERS.load(Ordering::Relaxed) != 0
+}
+
 /// Returns `st`, or [`SiftStatus::ErrPanic`] while this thread keeps a panic. A PostgreSQL error or a cancel stays.
 #[inline]
 pub fn settle(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    if KEEPERS.load(Ordering::Relaxed) == 0 {
+    if !any() {
         return st;
     }
     settle_kept(st, err)

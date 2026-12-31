@@ -31,7 +31,9 @@ pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
 #[inline]
 pub unsafe fn pg_try_eb<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> sift_abi::SiftStatus {
     // SAFETY: as `pg_try_call`, with the caller's `err`.
-    unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f).0 }
+    unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f, |st| st) }
+        .err()
+        .unwrap_or(sift_abi::SiftStatus::Ok)
 }
 
 /// Executes `f` inside `PG_TRY()` / `PG_CATCH()`, returning `(SiftStatus, T)` with `default` on error.
@@ -41,8 +43,10 @@ pub unsafe fn pg_try_eb<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> sift_abi::Si
 #[inline]
 pub unsafe fn pg_try_eb_or<T, F: FnOnce() -> T>(err: *mut SiftErrBuf, default: T, f: F) -> (sift_abi::SiftStatus, T) {
     // SAFETY: as `pg_try_eb`.
-    let (st, out) = unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f) };
-    (st, out.unwrap_or(default))
+    match unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f, |st| st) } {
+        Ok(out) => (sift_abi::SiftStatus::Ok, out),
+        Err(st) => (st, default),
+    }
 }
 
 /// Switches `CurrentMemoryContext` to `cx` (when non-null), runs `f` inside `PG_TRY()`,

@@ -6,7 +6,7 @@ use core::{
     ptr,
     sync::atomic::{AtomicI64, Ordering},
 };
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use std::time::Instant;
 
@@ -377,31 +377,58 @@ fn divide_by_zero() -> i64 {
     unsafe { OidFunctionCall4Coll(154, 0, 1, 0, 0, 0) as i64 }
 }
 
-/// Nanoseconds for one call: 0 direct, 1 entry, 2 entry of today, 3 guard, 4 guarded call of today; and 5 for
-/// one caught error.
+type Direct = fn(i64) -> i64;
+
+/// One call: 0 direct, 1 entry, 2 entry of code that returns [`SiftError`], 3 guard, 4 guard that returns [`SiftError`],
+/// 5 guard that catches an error, 6 guard with an error buffer, 7 host call with a leased buffer, 8 callback.
+fn one_call(kind: i32, value: i64) -> Result<i64, SiftError> {
+    let direct: Direct = black_box(|value| value ^ 1);
+    let entry: unsafe extern "C-unwind" fn(i64) -> i64 = black_box(row_entry);
+    let mut err = SiftErrBuf::zero();
+    // SAFETY: the entry takes a plain value, and no closure fails or holds a value that needs Drop.
+    Ok(unsafe {
+        match kind {
+            0 => direct(value),
+            1 => entry(value),
+            2 => pg_result_out(ptr::null_mut(), value, |out| {
+                *out = direct(*out);
+                Ok(())
+            }),
+            3 => guard(|| direct(value))?,
+            4 => super::pg_try_call(|| direct(value))?,
+            5 => i64::from(failed(guard(divide_by_zero))),
+            6 => super::pg_try_eb_or(&raw mut err, 0, || direct(value)).1,
+            7 => crate::guard::host_out(value, |out, _| {
+                *out = direct(*out);
+                SiftStatus::Ok
+            })?,
+            _ => {
+                let mut out = value;
+                crate::guard::run_ffi(&raw mut err, || {
+                    out = direct(out);
+                    Ok(())
+                });
+                out
+            }
+        }
+    })
+}
+
+/// Nanoseconds for one call of `kind`.
 #[pg_entry(sql)]
 pub fn sift_test_guard_cost(call: SqlCall<'_>) -> Result<f64, SiftError> {
     let kind = call.arg::<i32>(0).unwrap_or_default();
     let rounds = call.arg::<i32>(1).unwrap_or(1).max(1);
-    let direct: fn(i64) -> i64 = black_box(|value| value ^ 1);
-    let entry: unsafe extern "C-unwind" fn(i64) -> i64 = black_box(row_entry);
-    let mut value = 0;
     let start = Instant::now();
-    for _ in 0..rounds {
-        // SAFETY: the entry takes a plain value, and no closure fails or holds a value that needs Drop.
-        value = black_box(unsafe {
-            match kind {
-                0 => direct(value),
-                1 => entry(value),
-                2 => pg_result_out(ptr::null_mut(), value, |out| {
-                    *out = direct(*out);
-                    Ok(())
-                }),
-                3 => guard(|| direct(value))?,
-                5 => i64::from(failed(guard(divide_by_zero))),
-                _ => super::pg_try_call(|| direct(value))?,
-            }
-        });
-    }
+    (0..rounds).try_fold(0, |value, _| one_call(kind, black_box(value)))?;
     Ok(start.elapsed().as_nanos() as f64 / f64::from(rounds))
+}
+
+/// Instructions that a guard of `kind` adds to a direct call, or NULL where the test cannot step through them.
+#[pg_entry(sql)]
+pub fn sift_test_guard_instructions(call: SqlCall<'_>) -> Result<Option<i64>, SiftError> {
+    let kind = call.arg::<i32>(0).unwrap_or_default();
+    Ok(super::step::instructions(|| one_call(kind, 1))
+        .zip(super::step::instructions(|| one_call(0, 1)))
+        .map(|(a, b)| a - b))
 }

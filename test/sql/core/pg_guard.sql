@@ -129,7 +129,14 @@ SELECT sift._test_guard(1);
 SELECT sift._test_guard(7, :self, 1);
 RESET debug_parallel_query;
 
-SELECT count(*) AS costs FROM generate_series(0, 5) kind WHERE sift._test_guard_cost(kind, 1000) >= 0;
+SELECT count(*) AS costs FROM generate_series(0, 8) kind WHERE sift._test_guard_cost(kind, 1000) >= 0;
+
+-- Instructions that each guard adds when nothing fails. A row is a guard that got slower: find what it does more.
+SELECT guard, instructions, most
+FROM (VALUES (1, 'entry', 160), (2, 'pg_result_out', 145), (3, 'guard', 270), (4, 'pg_try_call', 250),
+             (6, 'pg_try_eb_or', 170), (7, 'call_host', 125), (8, 'run_ffi', 30)) limits(kind, guard, most),
+     sift._test_guard_instructions(kind) instructions
+WHERE instructions > most;
 
 DROP TABLE guarded;
 DROP FUNCTION cancel_self(int4), fields(int4), fields_of(text);

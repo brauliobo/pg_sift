@@ -30,25 +30,21 @@ unsafe extern "C" {
     pub fn rs_disarm_drop_handle(handle: *mut c_void);
 }
 #[inline]
-pub(crate) unsafe fn host_try_val<T, F: FnOnce() -> T>(err: *mut SiftErrBuf, f: F) -> (SiftStatus, Option<T>) {
-    unsafe { sift_pg_base::guard::try_in_frame(pg_try, err, f) }
-}
-#[inline]
 pub unsafe fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
     unsafe { sift_pg_base::guard::try_result(pg_try, f) }
 }
 #[inline]
 pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    unsafe { host_try_val(err, f).0 }
+    unsafe { host_try_out(&mut (), err, f) }
 }
 #[inline]
 pub(crate) unsafe fn host_try_out<T>(out: *mut T, err: *mut SiftErrBuf, f: impl FnOnce() -> T) -> SiftStatus {
-    unsafe {
-        let (st, val) = host_try_val(err, f);
-        if let Some(v) = val {
-            *out = v;
+    match unsafe { sift_pg_base::guard::try_in_frame(pg_try, err, f, |st| st) } {
+        Ok(value) => {
+            unsafe { *out = value };
+            SiftStatus::Ok
         }
-        st
+        Err(st) => st,
     }
 }
 macro_rules! bm25_dual_try {

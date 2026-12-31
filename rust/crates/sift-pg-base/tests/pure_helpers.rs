@@ -37,6 +37,19 @@ unsafe extern "C" fn enter_without_call(
     SiftStatus::Ok
 }
 
+unsafe extern "C" fn enter_failing_in_drop(
+    tramp: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: as `enter_failing`.
+    unsafe {
+        tramp(arg);
+        (*err).set_args(8, 3);
+    }
+    SiftStatus::ErrArenaFull
+}
+
 #[test]
 fn a_try_frame_runs_its_closure_once_and_returns_the_value() {
     let mut calls = 0;
@@ -83,6 +96,23 @@ fn a_host_error_is_kept_apart_from_a_panic() {
     for result in [plain, panicking] {
         assert_eq!(result.err().as_ref().map(sift_host::SiftError::kind), Some(expected.kind()));
     }
+}
+
+struct FailsInDrop;
+
+impl Drop for FailsInDrop {
+    fn drop(&mut self) {
+        // SAFETY: as above.
+        assert!(unsafe { guard::try_result(enter_failing_in_drop, || ()) }.is_err());
+    }
+}
+
+#[test]
+fn an_error_is_read_before_the_value_of_the_frame_is_dropped() {
+    let expected = sift_host::SiftError::arena_full(7, 2);
+    // SAFETY: as above.
+    let result = unsafe { guard::try_result(enter_failing, || FailsInDrop) };
+    assert_eq!(result.err().as_ref().map(sift_host::SiftError::kind), Some(expected.kind()));
 }
 
 #[test]

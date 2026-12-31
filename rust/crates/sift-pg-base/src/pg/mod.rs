@@ -42,6 +42,8 @@ pub mod selftest;
 pub mod server;
 #[cfg(feature = "host-pg")]
 pub mod sql_call;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+mod step;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
 #[cfg(feature = "host-pg")]
