@@ -28,6 +28,7 @@
 #include "core/ffi.h"
 #include "core/span.h"
 #include "postgres/ffi.h"
+#include "postgres/guard.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 
@@ -200,6 +201,25 @@ sift_pg_capture_error(SiftErrBuf *err)
 
 	if (sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL)
 		sift_ffi_top->saved_err = &rs_saved_edata;
+	return st;
+}
+
+SiftStatus
+sift_caught_to_status(const SiftCaught *caught, SiftErrBuf *err)
+{
+	SiftStatus const st = sift_rs_sqlstate_to_status(caught->sqlerrcode);
+
+	sift_rs_errbuf_set(err, st, caught->message, caught->detail, caught->hint);
+	if (err != NULL && st == SIFT_STATUS_ERR_HOST_PROPAGATE)
+		err->arg0 = (uint32_t) caught->sqlerrcode;
+	if (caught->data != NULL && sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL)
+	{
+		if (caught->cx != NULL)
+			MemoryContextSetParent(caught->cx, sift_ffi_top->caller_cx);
+		sift_ffi_top->saved_err = caught->data;
+	}
+	else if (caught->cx != NULL)
+		MemoryContextDelete(caught->cx);
 	return st;
 }
 
