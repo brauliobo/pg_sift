@@ -109,13 +109,12 @@ fn dir_segment_get() -> Result<*mut DsmDir, SiftError> {
         return Ok(cached);
     }
     let mut why_buf = [0u8; 256];
-    let (out_dir, shortage) = unsafe { sift_dsm_host_dir_segment(why_buf.as_mut_ptr() as *mut c_char, why_buf.len())? };
-    if shortage || out_dir.is_null() {
+    let Some(out_dir) = sift_dsm_host_dir_segment(&mut why_buf)? else {
         DSM_LOCAL.with(|c| {
             c.borrow_mut().set_why(cbuf_bytes(&why_buf), Some(cbuf_bytes(HINT_SHORTAGE)));
         });
         return Ok(ptr::null_mut());
-    }
+    };
     DSM_LOCAL.with(|c| c.borrow_mut().dir = out_dir);
     Ok(out_dir)
 }
@@ -143,35 +142,33 @@ fn dir_get() -> Result<*mut DsmDir, SiftError> {
     Ok(ptr::null_mut())
 }
 fn dir_reap_locked(dir: &mut DsmDir, name: &[u8], build: &[u8], size: u64) -> Result<(), SiftError> {
-    unsafe {
-        for i in 0..DSM_DIR_ENTRIES {
-            let handle = dir.ent[i].handle;
-            let users = dir.ent[i].users.load(Ordering::Relaxed);
-            if handle == DSM_HANDLE_INVALID || (users & !DSM_DIR_WARM_BITS) != 0 {
-                continue;
-            }
-            let stale_build = cbuf_bytes(&dir.ent[i].build) != build;
-            if users != 0 {
-                if stale_build {
-                    let mut target_build = [0u8; SIFT_DSM_CODE_ID_BYTES];
-                    target_build.copy_from_slice(&dir.ent[i].build);
-                    let tb = cbuf_bytes(&target_build);
-                    let mut indices = [0usize; DSM_DIR_ENTRIES];
-                    if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
-                        && n > 0
-                    {
-                        sift_dsm_host_reap_warm(dir, &indices[..n])?;
-                    }
-                }
-                continue;
-            }
-            if dir.is_plain_reapable(i, name, build, size) {
-                sift_dsm_host_unpin_segment(handle);
-                dir.ent[i].handle = DSM_HANDLE_INVALID;
-            }
+    for i in 0..DSM_DIR_ENTRIES {
+        let handle = dir.ent[i].handle;
+        let users = dir.ent[i].users.load(Ordering::Relaxed);
+        if handle == DSM_HANDLE_INVALID || (users & !DSM_DIR_WARM_BITS) != 0 {
+            continue;
         }
-        Ok(())
+        let stale_build = cbuf_bytes(&dir.ent[i].build) != build;
+        if users != 0 {
+            if stale_build {
+                let mut target_build = [0u8; SIFT_DSM_CODE_ID_BYTES];
+                target_build.copy_from_slice(&dir.ent[i].build);
+                let tb = cbuf_bytes(&target_build);
+                let mut indices = [0usize; DSM_DIR_ENTRIES];
+                if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
+                    && n > 0
+                {
+                    sift_dsm_host_reap_warm(dir, &indices[..n])?;
+                }
+            }
+            continue;
+        }
+        if dir.is_plain_reapable(i, name, build, size) {
+            sift_dsm_host_unpin_segment(handle);
+            dir.ent[i].handle = DSM_HANDLE_INVALID;
+        }
     }
+    Ok(())
 }
 pub(crate) fn dsm_try_impl(
     name: *const c_char,
@@ -232,20 +229,12 @@ pub(crate) fn dsm_try_impl(
                 dir.ent[idx].handle = DSM_HANDLE_INVALID;
             }
             let mut why_buf = [0u8; 256];
-            let (seg, shortage) = sift_dsm_host_create_entry(
-                &mut dir.ent[idx],
-                name,
-                size,
-                init,
-                why_buf.as_mut_ptr() as *mut c_char,
-                why_buf.len(),
-            )?;
-            if shortage || seg.is_null() {
+            let Some(seg) = sift_dsm_host_create_entry(&mut dir.ent[idx], name, size, init, &mut why_buf)? else {
                 DSM_LOCAL.with(|c| {
                     c.borrow_mut().set_why(cbuf_bytes(&why_buf), Some(cbuf_bytes(HINT_SHORTAGE)));
                 });
                 return Ok(ptr::null_mut());
-            }
+            };
             let ent = &mut dir.ent[idx];
             if retention != 0 {
                 ent.users.fetch_or(retention, Ordering::AcqRel);
@@ -460,7 +449,12 @@ pub unsafe fn sift_rs_dsm_attach(
             let p = dsm_try_impl(name, size, init, false, 0)?;
             if p.is_null() {
                 *failed = true;
-                sift_dsm_host_log_shortage(name, what, guc, sift_dsm_why(), sift_rs_dsm_why_hint());
+                let (why, hint) = DSM_LOCAL.with(|c| {
+                    let s = c.borrow();
+                    (s.why, s.has_hint.then_some(s.why_hint))
+                });
+                let hint = hint.as_ref().map(|hint| cbuf_bytes(hint));
+                sift_dsm_host_log_shortage(name, what, guc, cbuf_bytes(&why), hint);
             }
             return Ok(p);
         }
@@ -470,23 +464,11 @@ pub unsafe fn sift_rs_dsm_attach(
         }
         let mut msg_buf = [0u8; 256];
         let mut hint_buf = [0u8; 256];
-        let (p, sub_failed) = sift_dsm_host_run_attach_subxact(
-            name,
-            size,
-            init,
-            what,
-            test_fail,
-            false,
-            msg_buf.as_mut_ptr() as *mut c_char,
-            msg_buf.len(),
-            hint_buf.as_mut_ptr() as *mut c_char,
-            hint_buf.len(),
-        )?;
-        if sub_failed {
-            let hint_ptr = if hint_buf[0] != 0 { hint_buf.as_ptr() as *const c_char } else { ptr::null() };
+        let p = sift_dsm_host_run_attach_subxact(name, size, init, what, test_fail, &mut msg_buf, &mut hint_buf)?;
+        if p.is_null() {
             *failed = true;
-            sift_dsm_host_log_shortage(name, what, guc, msg_buf.as_ptr() as *const c_char, hint_ptr);
-            return Ok(ptr::null_mut());
+            let hint = Some(cbuf_bytes(&hint_buf)).filter(|hint| !hint.is_empty());
+            sift_dsm_host_log_shortage(name, what, guc, cbuf_bytes(&msg_buf), hint);
         }
         Ok(p)
     })();

@@ -1,4 +1,3 @@
-use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use crate::crt::entry::{
     ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_OUT_OF_MEM, PG_ERROR,
     PG_LOG, core_ereport, core_limits, sift_vis_page_cache,
@@ -11,23 +10,26 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::handles::DsmSegment;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg::{IndexFetchTableData, ReleaseBuffer, dsm_unpin_segment};
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt, DsmDynBytes,
+    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes,
+    cbuf_copy,
 };
+use std::ffi::CString;
 
 #[repr(C)]
 #[cfg(feature = "testing")]
 struct CSiftDsmDeferred {
-    name: [c_char; 48],
+    name: [u8; 48],
     n: i64,
 }
 
 sift_pg_base::pg_backend_local! {
-    static DIR_MADE: Cell<(bool, *mut AtomicU32)> = const { Cell::new((false, ptr::null_mut())) };
+    static DIR_MADE: Cell<Option<Option<&'static AtomicU32>>> = const { Cell::new(None) };
 }
 use crate::crt::host::shm::sift_shm_host_dsa_detach;
 use crate::pg::externs::{IsInParallelMode, IsTransactionState, read_stream_end, sift_library_build};
@@ -95,137 +97,112 @@ pub(crate) unsafe fn vis_host_stream_end(stream: *mut sift_abi::HostReadStream) 
     unsafe { read_stream_end(stream.cast()) };
 }
 /* ---- DSM registry host helpers (replaces src/host_pg/shm_dsmreg_pg.c) ---- */
-fn copy_c_msg(dst: *mut c_char, cap: usize, src: &[u8]) {
-    if dst.is_null() || cap == 0 {
-        return;
-    }
-    let n = src.len().min(cap - 1);
-    unsafe {
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(src.as_ptr(), dst.cast::<u8>(), n);
+fn shmem_try_locked(name: &'static CStr, size: usize, found: &mut bool) -> Result<*mut c_void, SiftError> {
+    let mut r = EntrySharedStruct { p0: crate::ffi_ptr(name.as_ptr()), u64s_0: size as u64, ..Default::default() };
+    match unsafe { r.try_call() } {
+        Ok(()) => {
+            *found = r.b2;
+            Ok(r.p2)
         }
-        *dst.add(n) = 0;
+        Err(error) if error.sqlstate().0 == ERRCODE_OUT_OF_MEM => {
+            *found = false;
+            Ok(ptr::null_mut())
+        }
+        Err(error) => Err(error),
     }
 }
-fn shmem_try_locked(name: &'static CStr, size: usize, found: &mut bool) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut r = EntrySharedStruct::default();
-    let mut eb = SiftErrBuf::default();
-    r.p0 = crate::ffi_ptr(name.as_ptr());
-    r.u64s_0 = size as u64;
-    let st = unsafe { r.call(&mut eb) };
-    if st == SiftStatus::Ok {
-        *found = r.b2;
-        return Ok(r.p2);
-    }
-    let error = sift_pg_base::guard::err_from_buf(st, &eb);
-    if error.sqlstate().0 == ERRCODE_OUT_OF_MEM {
-        *found = false;
-        return Ok(ptr::null_mut());
-    }
-    Err(error)
+fn with_addin_lock<R>(body: impl FnOnce() -> R) -> R {
+    dsm_host_addin_lock(true);
+    let out = body();
+    dsm_host_addin_unlock();
+    out
 }
-unsafe fn create_seg_raw(
+/// The resource owner of a segment that is being made. A segment that could not be made goes with it.
+struct SegmentOwner(EntryOwnerState);
+impl SegmentOwner {
+    fn begin() -> Result<Self, SiftError> {
+        let mut owner = EntryOwnerState::default();
+        unsafe { owner.try_call() }?;
+        Ok(Self(owner))
+    }
+    fn end(mut self, failed: bool) {
+        (self.0.i32s_0, self.0.b0) = (1, failed);
+        let _ = unsafe { self.0.call(&mut SiftErrBuf::default()) };
+    }
+}
+/// A new segment, or None with the reason in `why` when there is no room for it.
+///
+/// # Safety
+/// `name` is null or a string.
+unsafe fn create_segment(
     name: *const c_char,
     size: usize,
-    why_out: *mut c_char,
-    why_cap: usize,
-    shortage_out: &mut bool,
-) -> Result<*mut DsmSegment, sift_host::SiftError> {
-    *shortage_out = false;
-    let mut own = EntryOwnerState::default();
-    own.i32s_0 = 0;
-    unsafe { own.try_call()? };
+    why: &mut [u8],
+) -> Result<Option<*mut DsmSegment>, SiftError> {
+    let owner = SegmentOwner::begin()?;
     #[cfg(feature = "testing")]
     if unsafe { crate::csys::shm_dsmreg::sift_rs_dsm_test_fails(name) } {
-        let mut rel = own;
-        rel.i32s_0 = 1;
-        rel.b0 = true;
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { rel.call(&mut eb2) };
+        owner.end(true);
         let msg = format!(
             "could not resize shared memory segment \"/PostgreSQL.0\" to {size} bytes: No space left on device (test)"
         );
-        copy_c_msg(why_out, why_cap, msg.as_bytes());
-        *shortage_out = true;
-        return Ok(ptr::null_mut());
+        cbuf_copy(why, msg.as_bytes());
+        return Ok(None);
     }
     let _ = name;
-    let mut cr = EntrySegmentOpen::default();
-    cr.i32s_0 = 1;
-    cr.u64s_0 = size as u64;
+    let mut made = EntrySegmentOpen { i32s_0: 1, u64s_0: size as u64, ..Default::default() };
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { cr.call(&mut eb) };
-    if st == SiftStatus::Ok {
-        let mut rel = own;
-        rel.i32s_0 = 1;
-        rel.b0 = false;
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { rel.call(&mut eb2) };
-        return Ok(cr.p4);
+    let status = unsafe { made.call(&mut eb) };
+    owner.end(status != SiftStatus::Ok);
+    if status == SiftStatus::Ok {
+        return Ok(Some(made.p4));
     }
-    let error = sift_pg_base::guard::err_from_buf(st, &eb);
+    let error = sift_pg_base::guard::err_from_buf(status, &eb);
     let sqlcode = error.sqlstate().0;
-    let mut rel = own;
-    rel.i32s_0 = 1;
-    rel.b0 = true;
-    let mut eb2 = SiftErrBuf::default();
-    let _ = unsafe { rel.call(&mut eb2) };
     if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlcode == ERRCODE_DISK_FULL_CODE {
-        let mlen = (eb.msg_len as usize).min(eb.msg.len());
-        copy_c_msg(why_out, why_cap, &eb.msg[..mlen]);
-        *shortage_out = true;
-        return Ok(ptr::null_mut());
+        cbuf_copy(why, &eb.msg[..(eb.msg_len as usize).min(eb.msg.len())]);
+        return Ok(None);
     }
     Err(error)
 }
-pub(crate) unsafe fn dsm_host_dir_segment(
-    why_out: *mut c_char,
-    why_cap: usize,
-) -> Result<(*mut DsmDir, bool), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let mut shortage = false;
-        let made = DIR_MADE.with(|c| {
-            let (tried, ptr_m) = c.get();
-            if tried {
-                return Ok(ptr_m);
-            }
-            dsm_host_addin_lock(true);
-            let mut found = false;
-            let res = shmem_try_locked(c"pg_sift_dsm_dir_made", 4, &mut found);
-            if let Ok(p) = res {
-                if !p.is_null() && !found {
-                    (&*p.cast::<AtomicU32>()).store(0, Ordering::Relaxed);
-                }
-                c.set((true, p.cast()));
-            } else {
-                c.set((true, ptr::null_mut()));
-            }
-            dsm_host_addin_unlock();
-            res.map(|p| p.cast::<AtomicU32>())
-        })?;
-        if made.is_null() || (&*made).load(Ordering::Relaxed) == 0 {
-            let seg = create_seg_raw(
-                c"pg_sift_dsm_dir".as_ptr(),
-                core::mem::size_of::<DsmDir>(),
-                why_out,
-                why_cap,
-                &mut shortage,
-            )?;
-            if seg.is_null() {
-                return Ok((ptr::null_mut(), shortage));
-            }
-            dsm_detach(seg);
-        }
-        let mut r = EntryNamedSegment::default();
-        r.p0 = crate::ffi_ptr(c"pg_sift_dsm_dir".as_ptr());
-        r.u64s_0 = core::mem::size_of::<DsmDir>() as u64;
-        r.try_call()?;
-        if !made.is_null() {
-            (&*made).store(1, Ordering::Relaxed);
-        }
-        Ok((r.p2.cast(), shortage))
+/// The flag in the main shared memory that says whether the directory exists, or None when it has no room.
+fn directory_made() -> Result<Option<&'static AtomicU32>, SiftError> {
+    if let Some(made) = DIR_MADE.get() {
+        return Ok(made);
     }
+    let made = with_addin_lock(|| {
+        let mut found = false;
+        let made = shmem_try_locked(c"pg_sift_dsm_dir_made", 4, &mut found)?;
+        // SAFETY: the main shared memory stays mapped for the life of the backend.
+        let made = unsafe { made.cast::<AtomicU32>().as_ref() };
+        if let (false, Some(made)) = (found, made) {
+            made.store(0, Ordering::Relaxed);
+        }
+        Ok(made)
+    });
+    DIR_MADE.set(Some(made.as_ref().ok().copied().flatten()));
+    made
+}
+/// The directory of the shared tables, or None with the reason in `why` when there is no room for it.
+pub(crate) fn dsm_host_dir_segment(why: &mut [u8]) -> Result<Option<*mut DsmDir>, SiftError> {
+    let name = c"pg_sift_dsm_dir";
+    let made = directory_made()?;
+    if made.is_none_or(|made| made.load(Ordering::Relaxed) == 0) {
+        let Some(seg) = (unsafe { create_segment(name.as_ptr(), size_of::<DsmDir>(), why) })? else {
+            return Ok(None);
+        };
+        unsafe { dsm_detach(seg) };
+    }
+    let mut named = EntryNamedSegment {
+        p0: crate::ffi_ptr(name.as_ptr()),
+        u64s_0: size_of::<DsmDir>() as u64,
+        ..Default::default()
+    };
+    unsafe { named.try_call() }?;
+    if let Some(made) = made {
+        made.store(1, Ordering::Relaxed);
+    }
+    Ok((!named.p2.is_null()).then_some(named.p2.cast()))
 }
 pub unsafe fn dsm_host_code_id() -> *const c_char {
     #[cfg(feature = "testing")]
@@ -239,18 +216,15 @@ pub unsafe fn dsm_host_code_id() -> *const c_char {
 pub(crate) fn dsm_host_shared_tables_limit() -> usize {
     (unsafe { core_limits()[3] }).max(0) as usize
 }
+fn init_lock_step(step: i32, exclusive: bool) {
+    let mut r = EntryInitLock { i32s_0: step, b0: exclusive, ..Default::default() };
+    let _ = unsafe { r.call(&mut SiftErrBuf::default()) };
+}
 pub(crate) fn dsm_host_addin_lock(exclusive: bool) {
-    let mut r = EntryInitLock::default();
-    let mut eb = SiftErrBuf::default();
-    r.i32s_0 = 0;
-    r.b0 = exclusive;
-    let _ = unsafe { r.call(&mut eb) };
+    init_lock_step(0, exclusive);
 }
 pub(crate) fn dsm_host_addin_unlock() {
-    let mut r = EntryInitLock::default();
-    let mut eb = SiftErrBuf::default();
-    r.i32s_0 = 1;
-    let _ = unsafe { r.call(&mut eb) };
+    init_lock_step(1, false);
 }
 pub(crate) fn dsm_host_find_mapping(handle: u32) -> *mut DsmSegment {
     unsafe { dsm_find_mapping(handle) }
@@ -267,114 +241,88 @@ pub(crate) unsafe fn dsm_host_detach(seg: *mut DsmSegment) {
 pub(crate) fn dsm_host_unpin_segment(handle: u32) {
     unsafe { dsm_unpin_segment(handle) };
 }
-pub(crate) unsafe fn dsm_host_map_entry(e: &mut DsmDirEnt) -> Result<*mut DsmSegment, sift_host::SiftError> {
+pub(crate) fn dsm_host_map_entry(e: &mut DsmDirEnt) -> Result<*mut DsmSegment, SiftError> {
     let handle = e.handle;
-    let existing = unsafe { dsm_find_mapping(handle) };
+    let existing = dsm_host_find_mapping(handle);
     if !existing.is_null() {
         return Ok(existing);
     }
-    let mut r = EntrySegmentOpen::default();
-    r.b0 = true;
-    r.i32s_0 = 0;
-    r.u32s_0 = handle;
-    r.p0 = crate::ffi_ptr(e.name.as_ptr());
-    if let Err(err) = unsafe { r.try_call() } {
-        let partial = unsafe { dsm_find_mapping(handle) };
+    let mut open =
+        EntrySegmentOpen { b0: true, u32s_0: handle, p0: crate::ffi_ptr(e.name.as_ptr()), ..Default::default() };
+    let mut pin = EntrySegmentPin { b0: true, users: &raw mut e.users, ..Default::default() };
+    let mapped = unsafe { open.try_call() }.and_then(|()| {
+        pin.p4 = open.p4;
+        unsafe { pin.try_call() }
+    });
+    mapped.inspect_err(|_| {
+        let partial = dsm_host_find_mapping(handle);
         if !partial.is_null() {
             unsafe { dsm_detach(partial) };
         }
-        return Err(err);
-    }
-    let mut pin = EntrySegmentPin { b0: true, p4: r.p4.cast(), users: &raw mut e.users, ..Default::default() };
-    if let Err(err) = unsafe { pin.try_call() } {
-        let partial = unsafe { dsm_find_mapping(handle) };
-        if !partial.is_null() {
-            unsafe { dsm_detach(partial) };
-        }
-        return Err(err);
-    }
+    })?;
     Ok(pin.p4)
 }
-
+/// A segment for `e` that `init` has set up, or None with the reason in `why` when there is no room for it.
+///
+/// # Safety
+/// `name` is null or a string, and `init` sets up a table of `size` bytes.
 pub(crate) unsafe fn dsm_host_create_entry(
     e: &mut DsmDirEnt,
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
-    why_out: *mut c_char,
-    why_cap: usize,
-) -> Result<(*mut DsmSegment, bool), sift_host::SiftError> {
-    let mut shortage = false;
-    let seg = unsafe { create_seg_raw(name, size, why_out, why_cap, &mut shortage)? };
-    if seg.is_null() {
-        return Ok((ptr::null_mut(), shortage));
-    }
+    why: &mut [u8],
+) -> Result<Option<*mut DsmSegment>, SiftError> {
+    let Some(seg) = (unsafe { create_segment(name, size, why) })? else { return Ok(None) };
     let mut setup = EntrySegmentPin { b0: true, init: Some(init), p4: seg, ..Default::default() };
     let mut pin = EntrySegmentPin { b0: true, b1: true, users: &raw mut e.users, p4: seg, ..Default::default() };
     // SAFETY: the segment is mapped; a table that could not be set up is not pinned and goes with its mapping.
-    if let Err(err) = unsafe { setup.try_call().and_then(|()| pin.try_call()) } {
-        unsafe { dsm_detach(seg) };
-        return Err(err);
-    }
-    Ok((seg, shortage))
+    unsafe { setup.try_call().and_then(|()| pin.try_call()).inspect_err(|_| dsm_detach(seg)) }?;
+    Ok(Some(seg))
 }
-pub(crate) unsafe fn dsm_host_reap_warm(d: &mut DsmDir, indices: &[usize]) -> Result<(), sift_host::SiftError> {
+pub(crate) fn dsm_host_reap_warm(d: &mut DsmDir, indices: &[usize]) -> Result<(), SiftError> {
     let mut areas = [ptr::null_mut::<sift_abi::PgDsaArea>(); DSM_DIR_ENTRIES];
-    let mut res: Result<(), sift_host::SiftError> = Ok(());
-    for (i, &idx) in indices.iter().enumerate() {
-        let e = &mut d.ent[idx];
-        if e.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA {
-            let mut r = EntryAreaAttach::default();
-            r.u32s_0 = e.handle;
-            match unsafe { r.try_call() } {
-                Ok(()) => areas[i] = r.p0,
-                Err(err) => {
-                    res = Err(err);
-                    break;
-                }
-            }
-        }
+    let reaped = reap_entries(d, indices, &mut areas);
+    for area in areas.into_iter().filter(|area| !area.is_null()) {
+        unsafe { sift_shm_host_dsa_detach(area) };
     }
-    if res.is_ok() {
-        for (i, &idx) in indices.iter().enumerate() {
-            let e = &mut d.ent[idx];
-            if !areas[i].is_null() {
-                let mut r = EntryAreaUnpin::default();
-                r.p0 = areas[i];
-                if let Err(err) = unsafe { r.try_call() } {
-                    res = Err(err);
-                    break;
-                }
-            }
-            unsafe { dsm_unpin_segment(e.handle) };
-            e.handle = DSM_HANDLE_INVALID;
-            e.users.store(0, Ordering::Relaxed);
-        }
-    }
-    for &area in &areas[..indices.len()] {
-        if !area.is_null() {
-            unsafe { sift_shm_host_dsa_detach(area) };
-        }
-    }
-    let _ = PG_CACHE_LINE_SIZE;
-    res
+    reaped
 }
-pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
-    dsm_host_addin_lock(true);
-    let mut found = false;
-    let sz = core::mem::size_of::<DsmDynBytes>() * DSM_DYN_MAX;
-    let ptr_res = shmem_try_locked(c"pg_sift_dsm_dyn_bytes", sz, &mut found);
-    let dyn_p = match ptr_res {
-        Ok(p) if !p.is_null() => {
-            if !found {
-                unsafe { sift_pg_base::zero::zero_slice(p.cast::<u8>(), sz) };
-            }
-            p.cast::<DsmDynBytes>()
+fn reap_entries(
+    d: &mut DsmDir,
+    indices: &[usize],
+    areas: &mut [*mut sift_abi::PgDsaArea; DSM_DIR_ENTRIES],
+) -> Result<(), SiftError> {
+    for (area, &idx) in areas.iter_mut().zip(indices) {
+        let e = &d.ent[idx];
+        if e.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA {
+            let mut attach = EntryAreaAttach { u32s_0: e.handle, ..Default::default() };
+            unsafe { attach.try_call() }?;
+            *area = attach.p0;
         }
-        _ => ptr::null_mut(),
-    };
-    dsm_host_addin_unlock();
-    dyn_p
+    }
+    for (&area, &idx) in areas.iter().zip(indices) {
+        let e = &mut d.ent[idx];
+        if !area.is_null() {
+            unsafe { EntryAreaUnpin { p0: area, ..Default::default() }.try_call() }?;
+        }
+        dsm_host_unpin_segment(e.handle);
+        e.handle = DSM_HANDLE_INVALID;
+        e.users.store(0, Ordering::Relaxed);
+    }
+    Ok(())
+}
+/// The sizes of the dynamic tables in the main shared memory, null when it has no room.
+pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
+    let size = size_of::<DsmDynBytes>() * DSM_DYN_MAX;
+    with_addin_lock(|| {
+        let mut found = false;
+        let table = shmem_try_locked(c"pg_sift_dsm_dyn_bytes", size, &mut found).unwrap_or(ptr::null_mut());
+        if !table.is_null() && !found {
+            unsafe { sift_pg_base::zero::zero_slice(table.cast::<u8>(), size) };
+        }
+        table.cast()
+    })
 }
 pub(crate) fn dsm_host_in_tx_non_parallel() -> bool {
     unsafe { IsTransactionState() && !IsInParallelMode() }
@@ -388,9 +336,8 @@ pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
         let nm = sift_pg_base::cstr::cstr_bytes(name);
         let base = (&raw mut sift_dsm_deferred).cast::<CSiftDsmDeferred>();
         for slot in sift_pg_base::guard::opt_slice_mut(base, 8) {
-            let existing = CStr::from_ptr(slot.name.as_ptr()).to_bytes();
-            if slot.n == 0 || existing == nm {
-                copy_c_msg(slot.name.as_mut_ptr(), slot.name.len(), nm);
+            if slot.n == 0 || cbuf_bytes(&slot.name) == nm {
+                cbuf_copy(&mut slot.name, nm);
                 slot.n += 1;
                 return;
             }
@@ -401,37 +348,38 @@ pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
         let _ = name;
     }
 }
+/// Logs once for each table and reason that a table is not shared.
+///
+/// # Safety
+/// `name` and `what` are strings; `guc` is one too, or null.
 pub(crate) unsafe fn dsm_host_log_shortage(
     name: *const c_char,
     what: *const c_char,
     guc: *const c_char,
-    msg: *const c_char,
-    hint: *const c_char,
+    msg: &[u8],
+    hint: Option<&[u8]>,
 ) {
-    let mut reason: [c_char; 200] = [0; 200];
-    copy_c_msg(reason.as_mut_ptr(), reason.len(), unsafe { sift_pg_base::cstr::cstr_bytes(msg) });
-    if !unsafe { sift_shm_first(name, reason.as_ptr()) } {
-        return;
-    }
-    let w = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
-    let rs = unsafe { CStr::from_ptr(reason.as_ptr()) }.to_string_lossy();
-    let m = std::ffi::CString::new(format!("sift: {w} are not shared with other backends: {rs}")).unwrap_or_default();
-    let h = if !hint.is_null() {
-        std::ffi::CString::new(unsafe { CStr::from_ptr(hint) }.to_bytes()).unwrap_or_default()
-    } else if !guc.is_null() {
-        let g = unsafe { CStr::from_ptr(guc) }.to_string_lossy();
-        std::ffi::CString::new(format!(
-            "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm), or set {g} to 0."
-        ))
-        .unwrap_or_default()
-    } else {
-        std::ffi::CString::new(
-            "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
-        )
-        .unwrap_or_default()
+    const ROOM: &str = "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm)";
+    let mut reason = [0u8; 200];
+    cbuf_copy(&mut reason, msg);
+    let what = unsafe {
+        if !sift_shm_first(name, reason.as_ptr().cast()) {
+            return;
+        }
+        sift_pg_base::cstr::cstr_lossy(what)
     };
+    let reason = String::from_utf8_lossy(cbuf_bytes(&reason));
+    let hint = if let Some(hint) = hint {
+        CString::new(hint)
+    } else if guc.is_null() {
+        CString::new(format!("{ROOM}."))
+    } else {
+        CString::new(format!("{ROOM}, or set {} to 0.", unsafe { sift_pg_base::cstr::cstr_lossy(guc) }))
+    }
+    .unwrap_or_default();
+    let msg = CString::new(format!("sift: {what} are not shared with other backends: {reason}")).unwrap_or_default();
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { crate::crt::entry::core_ereport_err(PG_LOG, 0, &m, Some(&h), None, &mut eb) };
+    let _ = unsafe { crate::crt::entry::core_ereport_err(PG_LOG, 0, &msg, Some(&hint), None, &mut eb) };
 }
 struct AttachContext {
     name: *const c_char,
@@ -445,7 +393,7 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     let r = unsafe { &mut *arg.cast::<AttachContext>() };
     if r.test_fail {
         let what = unsafe { sift_pg_base::cstr::cstr_lossy(r.what) };
-        let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails")).unwrap_or_default();
+        let m = CString::new(format!("sift: test: the table of {what} fails")).unwrap_or_default();
         unsafe { core_ereport(PG_ERROR, ACT_INSUFFICIENT_RESOURCES, &m, None, None) };
     }
     let p = unsafe { crate::csys::dsmreg_entry::sift_dsm_try(r.name, r.size, r.init) };
@@ -453,45 +401,38 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     if p.is_null() {
         let why = unsafe { sift_pg_base::cstr::cstr_lossy(crate::csys::shm_dsmreg::sift_dsm_why()) };
         let hp = crate::csys::shm_dsmreg::sift_rs_dsm_why_hint();
-        let m = std::ffi::CString::new(format!("sift: {why}")).unwrap_or_default();
+        let m = CString::new(format!("sift: {why}")).unwrap_or_default();
         let h = if !hp.is_null() { Some(unsafe { CStr::from_ptr(hp) }) } else { None };
         unsafe { core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &m, h, None) };
     }
 }
 
+/// Attaches a table in a subtransaction. Null when that failed, with its error in `msg` and `hint`.
+///
+/// # Safety
+/// `name` and `what` are strings, and `init` sets up a table of `size` bytes.
 pub(crate) unsafe fn dsm_host_run_attach_subxact(
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
     what: *const c_char,
     test_fail: bool,
-    _first_size: bool,
-    msg_out: *mut c_char,
-    msg_cap: usize,
-    hint_out: *mut c_char,
-    hint_cap: usize,
-) -> Result<(*mut c_void, bool), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if msg_cap > 0 {
-            *msg_out = 0;
-        }
-        if hint_cap > 0 {
-            *hint_out = 0;
-        }
-
-        let mut ctx = AttachContext { name, size, init, what, test_fail, result: ptr::null_mut() };
-        let mut r = EntrySubtransaction::default();
-        r.p3 = msg_out.cast();
-        r.p4 = hint_out.cast();
-        r.p6 = crate::ffi_ptr(dsm_attach_subxact_cb as *const ());
-        r.p7 = (&raw mut ctx).cast();
-        r.u64s_1 = msg_cap as u64;
-        r.u64s_2 = hint_cap as u64;
-        r.try_call()?;
-        let ptr = if r.b2 { ptr::null_mut() } else { ctx.result };
-        Ok((ptr, r.b2))
-    }
+    msg: &mut [u8],
+    hint: &mut [u8],
+) -> Result<*mut c_void, SiftError> {
+    (msg[0], hint[0]) = (0, 0);
+    let mut ctx = AttachContext { name, size, init, what, test_fail, result: ptr::null_mut() };
+    let mut attach = EntrySubtransaction {
+        p3: msg.as_mut_ptr().cast(),
+        p4: hint.as_mut_ptr().cast(),
+        p6: crate::ffi_ptr(dsm_attach_subxact_cb as *const ()),
+        p7: (&raw mut ctx).cast(),
+        u64s_1: msg.len() as u64,
+        u64s_2: hint.len() as u64,
+        ..Default::default()
+    };
+    unsafe { attach.try_call() }?;
+    Ok(if attach.b2 { ptr::null_mut() } else { ctx.result })
 }
 pub(crate) fn dsm_host_is_bgworker() -> bool {
     unsafe { sift_pg_sys::pg::MyBackendType == sift_pg_sys::pg::BackendType::B_BG_WORKER }
@@ -506,14 +447,10 @@ pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
         ptr::null()
     }
 }
-pub(crate) unsafe fn dsm_host_raise_invariant(
-    msg: *const c_char,
-    name: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = EntryInitLock::default();
-    r.i32s_0 = 2;
-    r.p0 = crate::ffi_ptr(msg);
-    r.p1 = crate::ffi_ptr(name);
+/// # Safety
+/// `msg` and `name` are strings.
+pub(crate) unsafe fn dsm_host_raise_invariant(msg: *const c_char, name: *const c_char) -> Result<(), SiftError> {
+    let mut r = EntryInitLock { i32s_0: 2, p0: crate::ffi_ptr(msg), p1: crate::ffi_ptr(name), ..Default::default() };
     unsafe { r.try_call() }
 }
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
@@ -521,44 +458,35 @@ pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {
     unsafe { dsm_host_code_id() }
 }
 pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
-    let mut r = EntryInitLock::default();
-    r.i32s_0 = 3;
-    r.p0 = crate::ffi_ptr(name);
+    let mut r = EntryInitLock { i32s_0: 3, p0: crate::ffi_ptr(name), ..Default::default() };
     unsafe { pg_global::call(|err| r.call(err)) };
     r.i32s_1
 }
 pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
-    let mut r = EntryInitLock::default();
-    r.i32s_0 = 4;
-    r.i32s_1 = tranche;
-    r.p0 = crate::ffi_ptr(name);
+    let mut r = EntryInitLock { i32s_0: 4, i32s_1: tranche, p0: crate::ffi_ptr(name), ..Default::default() };
     unsafe { pg_global::call(|err| r.call(err)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
-    let nbytes = unsafe { sift_pg_base::cstr::cstr_bytes(name) };
-    let key = format!("sift_tranche:{}", String::from_utf8_lossy(nbytes));
+    let key = format!("sift_tranche:{}", unsafe { sift_pg_base::cstr::cstr_lossy(name) });
     if key.len() + 1 > 48 {
-        let mut r = EntryInitLock::default();
-        r.i32s_0 = 2;
-        r.p0 = c"sift: shared tranche name is too long".as_ptr().cast_mut().cast();
-        r.p1 = crate::ffi_ptr(name);
-        unsafe { pg_global::call(|err| r.call(err)) };
+        let msg = c"sift: shared tranche name is too long";
+        unsafe { pg_global::result(|| dsm_host_raise_invariant(msg.as_ptr(), name)) };
     }
-    let key_c = std::ffi::CString::new(key).unwrap_or_default();
-    unsafe {
-        dsm_host_addin_lock(true);
-        let mut r = EntrySharedStruct::default();
-        r.p0 = crate::ffi_ptr(key_c.as_ptr());
-        r.u64s_0 = core::mem::size_of::<c_int>() as u64;
-        pg_global::call(|err| r.call(err));
-        let slot = r.p2.cast::<c_int>();
-        if !r.b2 {
+    let key = CString::new(key).unwrap_or_default();
+    let tranche = with_addin_lock(|| unsafe {
+        let mut shared = EntrySharedStruct {
+            p0: crate::ffi_ptr(key.as_ptr()),
+            u64s_0: size_of::<c_int>() as u64,
+            ..Default::default()
+        };
+        pg_global::call(|err| shared.call(err));
+        let slot = &mut *shared.p2.cast::<c_int>();
+        if !shared.b2 {
             *slot = core_tranche_new(name);
         }
-        let tr = *slot;
-        dsm_host_addin_unlock();
-        core_tranche_register(tr, name);
-        tr
-    }
+        *slot
+    });
+    unsafe { core_tranche_register(tranche, name) };
+    tranche
 }
