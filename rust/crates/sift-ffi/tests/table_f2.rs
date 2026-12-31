@@ -15,28 +15,21 @@ use sift_pg_table::am::col_opts::{
     CSiftKeyOrderItem, sift_col_paths_auto, sift_rs_col_key_cut_strip, sift_rs_col_paths_strip,
     sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse, sift_skip_index_syntax,
 };
-use sift_pg_table::am::utility::{
-    sift_rs_util_defer_add, sift_rs_util_defer_begin, sift_rs_util_defer_count, sift_rs_util_defer_end,
-    sift_rs_util_reindex_begin, sift_rs_util_reindex_count, sift_rs_util_reindex_end, sift_rs_util_reindex_remove,
-    sift_rs_util_reindex_snapshot, sift_rs_util_reindex_track, sift_rs_util_val_find, sift_rs_util_val_forget,
-    sift_rs_util_val_remember,
-};
+use sift_pg_table::am::utility::{sift_rs_util_val_find, sift_rs_util_val_forget, sift_rs_util_val_remember};
 use sift_pg_table::am::vac::sift_rs_tbl_f2_fetch_cost;
-use sift_pg_table::am::vac::sift_rs_tbl_vacuum_tid_limit;
 use sift_pg_table::am::vm_clear_orphan::{
     COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_clear_batch_hit, sift_rs_vm_clear_batch_invalidate,
-    sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_merge_ranges, sift_rs_vm_orphan_add_val,
-    sift_rs_vm_orphan_clear_val, sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val, sift_rs_vm_record_locked,
+    sift_rs_vm_clear_batch_mark, sift_rs_vm_merge_ranges, sift_rs_vm_orphan_add_val, sift_rs_vm_orphan_clear_val,
+    sift_rs_vm_orphan_read_val,
 };
 use sift_pg_table::am::vm_recycle::{
     CSiftVblkRelPool, CSiftVblkResv, CSiftVblkRun, CSiftVmClearRange, SIFT_VBLK_MAX_RESV, SIFT_VBLK_RUNS_PER_REL,
-    sift_rs_vm_recycle_compute_gaps, sift_rs_vm_recycle_hash64, sift_rs_vm_recycle_pool_confirm,
-    sift_rs_vm_recycle_pool_pop, sift_rs_vm_recycle_pool_push_batch, sift_rs_vm_recycle_resv_floor_snap,
-    sift_rs_vm_resv_clear, sift_rs_vm_resv_set, sift_rs_vm_resv_take_exit,
+    sift_rs_vm_recycle_pool_confirm, sift_rs_vm_recycle_pool_pop, sift_rs_vm_recycle_pool_push_batch,
+    sift_rs_vm_recycle_resv_floor_snap,
 };
 use sift_pg_table::am::wal::{
-    sift_rs_tbl_wal_action, sift_rs_tbl_wal_check_size, sift_rs_tbl_wal_desc, sift_rs_tbl_wal_identify,
-    sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
+    sift_rs_tbl_wal_action, sift_rs_tbl_wal_desc, sift_rs_tbl_wal_identify, sift_rs_tbl_wal_info_byte,
+    sift_rs_tbl_wal_validate,
 };
 use sift_pg_table::cd::dir_cov::{
     sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty, sift_cddir_cov_sort_merge,
@@ -64,7 +57,7 @@ use sift_pg_table::lock::mxid::{
 use sift_pg_table::lock::spec::{
     SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, row_lock_peek, sift_rowlock_range_bounds, sift_spec_probe,
 };
-use sift_pg_table::lock::spill::{sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps};
+use sift_pg_table::lock::spill::{sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs};
 use sift_pg_table::lock::touched::{
     sift_rs_touched_add_by, sift_touched_at, sift_touched_count, sift_touched_forget, sift_touched_promote,
     sift_touched_remove, sift_touched_reset, sift_touched_staged_count, sift_touched_sub_close, sift_touched_sub_first,
@@ -195,16 +188,7 @@ fn lock_spec_touched_spill_and_mxid() {
         sift_touched_reset();
     }
 
-    // Spill caps & MXID/2PC
-    let mut pcap = 0u32;
-    let mut rcap = 0u32;
-    // SAFETY: output pointers are valid.
-    {
-        sift_rs_esc_eff_caps(32768, 2, 16384, -1, &mut pcap, &mut rcap);
-        assert_eq!((pcap, rcap), (524_288, 524_288));
-        sift_rs_esc_eff_caps(32768, 3, 16384, -1, &mut pcap, &mut rcap);
-        assert_eq!((pcap, rcap), (32768, 32768));
-    }
+    // Spill & MXID/2PC
     assert!(sift_rowlock_spill_can_write());
     assert!(!sift_rowlock_spill_has_runs());
     assert_eq!(sift_rs_lock_2pc_mode(0), 1);
@@ -430,7 +414,6 @@ fn vm_vac_col_am_wal_and_utility() {
     let gaps = [CSiftVmClearRange { lo: 10, hi: 15 }, CSiftVmClearRange { lo: 2, hi: 5 }];
     // SAFETY: valid pointers.
     unsafe {
-        assert_ne!(sift_rs_vm_recycle_hash64(&loc), 0);
         sift_rs_vm_recycle_pool_push_batch(&mut pool, 0, opt_slice(gaps.as_ptr(), 2), 2);
         assert_eq!(pool.nruns, 2);
         let mut out_blk = 0u32;
@@ -443,28 +426,6 @@ fn vm_vac_col_am_wal_and_utility() {
         assert_eq!(floor, 2);
         sift_rs_vm_recycle_pool_confirm(&mut pool, tok);
         assert_eq!(pool.nresv, 0);
-
-        sift_rs_vm_resv_set(&loc, 99);
-        let mut out_loc = RelFileLocator::default();
-        let mut out_tok = 0u64;
-        assert!(sift_rs_vm_resv_take_exit(&mut out_loc, &mut out_tok));
-        assert_eq!(out_tok, 99);
-        sift_rs_vm_resv_clear(&loc, 99);
-
-        let occ = [CSiftVmClearRange { lo: 3, hi: 5 }];
-        let mut total_gaps = 0i32;
-        fn gap_cb(ctx: *mut c_void, _g: *mut CSiftVmClearRange, n: c_int) {
-            // SAFETY: `ctx` points to `total_gaps`.
-            unsafe { *ctx.cast::<i32>() += n };
-        }
-        sift_rs_vm_recycle_compute_gaps(
-            10,
-            opt_slice(occ.as_ptr(), 1),
-            ptr::null(),
-            (&mut total_gaps as *mut i32).cast::<c_void>(),
-            gap_cb,
-        );
-        assert_eq!(total_gaps, 2);
     }
 
     // VM clear, orphan, counts, vacuum, cost
@@ -473,17 +434,11 @@ fn vm_vac_col_am_wal_and_utility() {
     unsafe {
         assert_eq!(sift_rs_vm_merge_ranges(opt_slice_mut(ranges.as_mut_ptr(), 2), 2), 1);
         assert_eq!(ranges[0], CSiftVmClearRange { lo: 1, hi: 8 });
-        assert!(sift_rs_vm_record_locked(&loc, 3));
-        assert!(!sift_rs_vm_record_locked(&loc, 3));
         assert!(!sift_rs_vm_clear_batch_hit(&loc, 10, 33));
         sift_rs_vm_clear_batch_mark(33);
         assert!(sift_rs_vm_clear_batch_hit(&loc, 10, 33));
         sift_rs_vm_clear_batch_invalidate();
         assert!(!sift_rs_vm_clear_batch_hit(&loc, 10, 33));
-        fn notify_noop(_loc: *const RelFileLocator, _stripe: u32) {}
-        sift_rs_vm_clear_release(true, notify_noop);
-
-        assert_ne!(sift_rs_vm_orphan_hash(10, 77), 0);
         let cnt = COrphanCount { orphans: AtomicU32::new(0), swept: AtomicU32::new(0), made: 42 };
         sift_rs_vm_orphan_add_val(&cnt);
         let mut seen = CSiftVmOrphanSeen::default();
@@ -491,7 +446,6 @@ fn vm_vac_col_am_wal_and_utility() {
         assert_eq!((seen.orphans, seen.swept, seen.made), (1, false, 42));
         assert!(sift_rs_vm_orphan_clear_val(&cnt, &seen));
     }
-    assert_eq!(sift_rs_tbl_vacuum_tid_limit(false, false, 0, 1000, 1), u64::MAX);
     assert!(sift_rs_tbl_f2_fetch_cost(true, 100.0, 4, false) == 0.0);
     assert!(sift_rs_tbl_f2_fetch_cost(false, 100.0, 4, true) > 0.0);
 
@@ -546,31 +500,9 @@ fn vm_vac_col_am_wal_and_utility() {
     // SAFETY: valid buffers.
     unsafe {
         assert_eq!(CStr::from_ptr(sift_rs_tbl_wal_identify(0x10)), c"UPDATE");
-        assert_eq!(sift_rs_tbl_wal_check_size(c"t".as_ptr(), 100, 50, &mut eb), SiftStatus::Ok);
     }
 
     // Utility state machines
-    assert!(sift_rs_util_reindex_begin());
-    sift_rs_util_reindex_track(123, true);
-    assert_eq!(sift_rs_util_reindex_count(), 1);
-    let mut oids = [0u32; 4];
-    // SAFETY: valid buffer.
-    unsafe {
-        assert_eq!(sift_rs_util_reindex_snapshot(oids.as_mut_ptr(), 4), 1);
-    }
-    assert_eq!(oids[0], 123);
-    sift_rs_util_reindex_remove(123);
-    sift_rs_util_reindex_end();
-
-    assert!(sift_rs_util_defer_begin());
-    assert!(sift_rs_util_defer_add(456));
-    assert_eq!(sift_rs_util_defer_count(), 1);
-    // SAFETY: valid buffer.
-    unsafe {
-        assert_eq!(sift_rs_util_defer_end(oids.as_mut_ptr(), 4), 1);
-    }
-    assert_eq!(oids[0], 456);
-
     let fake_h = 0x1000usize as *mut c_void;
     let fake_p = 0x2000usize as *mut c_void;
     // SAFETY: valid locator pointers.

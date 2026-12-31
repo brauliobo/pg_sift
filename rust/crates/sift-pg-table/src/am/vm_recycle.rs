@@ -21,9 +21,6 @@ use crate::leaf::vm::{
     vmr_rel_loc_temp,
 };
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
-pub unsafe fn sift_rs_vm_recycle_hash64(loc: *const RelFileLocator) -> u64 {
-    unsafe { loc.as_ref() }.map_or(0, |&l| vm_recycle_hash64(l))
-}
 pub unsafe fn sift_rs_vm_recycle_pool_pop(
     p: *mut CSiftVblkRelPool,
     want: u64,
@@ -61,26 +58,6 @@ pub unsafe fn sift_rs_vm_recycle_pool_push_batch(
 pub unsafe fn sift_rs_vm_recycle_resv_floor_snap(snap: *const CSiftVblkRelPool, floor: *mut u64) {
     if let (Some(pool), Some(f)) = unsafe { (snap.as_ref(), floor.as_mut()) } {
         *f = pool.clamp_resv_floor(*f);
-    }
-}
-pub unsafe fn sift_rs_vm_recycle_compute_gaps(
-    limit: u64,
-    occ: &[CSiftVmClearRange],
-
-    snap: *const CSiftVblkRelPool,
-    flush_ctx: *mut c_void,
-    flush_cb: unsafe fn(ctx: *mut c_void, gaps: *mut CSiftVmClearRange, ngaps: c_int),
-) {
-    unsafe {
-        let (occ_slice, snap_ref) = (occ, snap.as_ref());
-        vm_recycle_compute_gaps(limit, occ_slice, snap_ref, |batch| {
-            flush_cb(flush_ctx, batch.as_mut_ptr(), batch.len() as i32);
-        });
-    }
-}
-pub unsafe fn sift_rs_vm_resv_set(loc: *const RelFileLocator, token: u64) {
-    if let Some(&l) = unsafe { loc.as_ref() } {
-        ACTIVE_RESV.with(|cell| cell.borrow_mut().set(l, token));
     }
 }
 pub unsafe fn sift_rs_vm_resv_clear(loc: *const RelFileLocator, token: u64) {

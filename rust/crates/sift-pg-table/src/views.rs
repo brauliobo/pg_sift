@@ -130,19 +130,6 @@ impl<'a> ColDeltaPartView<'a> {
             Some(unsafe { Self::from_ref(&*pm) })
         }
     }
-
-    /// Returns `true` if `granule_id` is marked dirty in the bitmap.
-    #[inline]
-    pub fn is_granule_dirty(&self, granule_id: u32) -> bool {
-        let g = granule_id as usize;
-        self.granule_dirty_bits.get(g / 64).is_some_and(|&w| ((w >> (g & 63)) & 1) != 0)
-    }
-
-    /// Returns `true` if any bit in `attnum_mask` intersects `dirty_attnum_bloom`.
-    #[inline]
-    pub fn has_dirty_attnum(&self, attnum_mask: u64) -> bool {
-        (self.dirty_attnum_bloom & attnum_mask) != 0
-    }
 }
 
 /// Borrowed view over a [`CSiftPart`] partition descriptor.
@@ -263,36 +250,6 @@ impl<'a> TableScanView<'a> {
         } else {
             // SAFETY: caller guarantees `gb` is valid for `'a`.
             Some(unsafe { Self::from_ref(&*gb) })
-        }
-    }
-
-    /// Returns the decoded `i64` column slice for physical column `phys`, if allocated.
-    ///
-    /// # Safety
-    /// If `self.col_i[phys]` is non-null, it must be valid for `self.nrows` elements for `'a`.
-    #[inline]
-    pub unsafe fn col_i64(&self, phys: usize) -> Option<&'a [i64]> {
-        let p = *self.col_i.get(phys)?;
-        if p.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `p` is valid for `self.nrows`.
-            Some(unsafe { opt_slice(p, self.nrows) })
-        }
-    }
-
-    /// Returns the decoded `f64` column slice for physical column `phys`, if allocated.
-    ///
-    /// # Safety
-    /// If `self.col_f[phys]` is non-null, it must be valid for `self.nrows` elements for `'a`.
-    #[inline]
-    pub unsafe fn col_f64(&self, phys: usize) -> Option<&'a [f64]> {
-        let p = *self.col_f.get(phys)?;
-        if p.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `p` is valid for `self.nrows`.
-            Some(unsafe { opt_slice(p, self.nrows) })
         }
     }
 

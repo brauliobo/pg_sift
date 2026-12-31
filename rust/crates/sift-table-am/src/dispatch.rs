@@ -24,11 +24,6 @@ impl TableFormatMajor {
         self as u16
     }
 
-    #[inline]
-    pub const fn is_v2_or_newer(self) -> bool {
-        self.as_u16() >= Self::F2.as_u16()
-    }
-
     /// Resolves a numeric format major or raises `ERRCODE_FEATURE_NOT_SUPPORTED`
     /// (`sift_tbl_ops_of_major` in `src/table/am.c`).
     pub fn from_u16(major: u16) -> Result<Self, SiftError> {

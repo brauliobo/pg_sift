@@ -7,15 +7,6 @@ use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
-pub fn sift_rs_tbl_vacuum_tid_limit(
-    step_active: bool,
-    step_spent: bool,
-    used_bytes: u64,
-    cap: u64,
-    nindexes: c_int,
-) -> u64 {
-    tbl_vacuum_tid_limit(step_active, step_spent, used_bytes, cap, nindexes)
-}
 pub fn sift_rs_tbl_f2_fetch_cost(
     is_index_only: bool,
     nrows: f64,

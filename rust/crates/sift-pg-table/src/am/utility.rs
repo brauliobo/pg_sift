@@ -71,20 +71,6 @@ pub fn sift_rs_util_reindex_track(oid: u32, concurrent: bool) {
         }
     });
 }
-pub fn sift_rs_util_reindex_count() -> c_int {
-    UTIL.with(|cell| cell.borrow().reindex_oids.len() as i32)
-}
-pub unsafe fn sift_rs_util_reindex_snapshot(dst: *mut u32, cap: c_int) -> c_int {
-    if dst.is_null() || cap <= 0 {
-        return 0;
-    }
-    UTIL.with(|cell| {
-        let st = cell.borrow();
-        let n = st.reindex_oids.len().min(cap as usize);
-        unsafe { sift_pg_base::guard::copy_opt(st.reindex_oids.as_ptr(), dst, n) };
-        n as i32
-    })
-}
 pub fn sift_rs_util_reindex_remove(oid: u32) {
     UTIL.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -99,21 +85,6 @@ pub fn sift_rs_util_defer_begin() -> bool {
 }
 pub fn sift_rs_util_defer_add(oid: u32) -> bool {
     UTIL.with(|cell| cell.borrow_mut().deferred.defer(HostRelId(oid)))
-}
-pub fn sift_rs_util_defer_count() -> c_int {
-    UTIL.with(|cell| cell.borrow().deferred.len() as i32)
-}
-pub unsafe fn sift_rs_util_defer_end(dst: *mut u32, cap: c_int) -> c_int {
-    UTIL.with(|cell| {
-        let items = cell.borrow_mut().deferred.finish();
-        let n = items.len().min(cap.max(0) as usize);
-        if n > 0 && !dst.is_null() {
-            for (i, id) in items.iter().take(n).enumerate() {
-                unsafe { *dst.add(i) = id.0 };
-            }
-        }
-        n as i32
-    })
 }
 pub fn defer_derived_drain() -> Vec<u32> {
     UTIL.with(|cell| cell.borrow_mut().deferred.finish().into_iter().map(|id| id.0).collect())

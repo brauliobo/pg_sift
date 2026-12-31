@@ -1,16 +1,14 @@
 use crate::common::CSiftTouched;
-use crate::host_helpers::host_limit;
 use crate::leaf::{
     lock_spill_append, lock_spill_close, lock_spill_create_write, lock_spill_read, lock_spill_reset_host,
     lock_spill_rewind,
 };
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
-use sift_table_f2::lock::SIFT_ROWLOCK_ESCALATE_AT;
 use sift_table_f2::lock::spill::{self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec};
 
 impl From<CSiftTouched> for TouchedSpillRec {
@@ -42,19 +40,6 @@ fn spill_close_file(file: *mut sift_abi::HostBufFile) {
     lock_spill_close(file);
 }
 
-pub fn sift_rs_esc_eff_caps(
-    base_rel_cap: u32,
-    mode: c_int,
-    backend_cache_kb: c_int,
-    temp_file_limit: c_int,
-    part_cap: &mut u32,
-    rel_cap: &mut u32,
-) {
-    let lim = host_limit(c"rowlock_escalate_at", SIFT_ROWLOCK_ESCALATE_AT as i64) as u32;
-    let (pc, rc) = spill::esc_eff_caps(lim, base_rel_cap, mode, backend_cache_kb, temp_file_limit);
-    *part_cap = pc;
-    *rel_cap = rc;
-}
 pub fn sift_rowlock_spill_can_write() -> bool {
     SPILL.with(|cell| cell.borrow().runs.len() < SIFT_SPILL_MAX_RUNS)
 }

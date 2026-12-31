@@ -28,21 +28,6 @@ pub struct SiftCGOrdGrpC {
 }
 sift_pg_base::from_zeros!(SiftCGOrdGrpC);
 
-pub fn encode_pos_chunk_vec(out: &mut Vec<u8>, d: &mut SiftCGOrdDirC, pv: &[i64]) {
-    let enc = encode_pos_chunk(out, pv);
-    d.klen = enc.klen;
-    d.alen = enc.alen;
-    d.pad = enc.pad;
-}
-
-pub fn encode_seek_chunk_vec(out: &mut Vec<u8>, d: &mut SiftCGOrdDirC, kv: &[i64], av: &[i64]) -> bool {
-    let (enc, ok) = encode_seek_chunk(out, kv, av);
-    d.klen = enc.klen;
-    d.alen = enc.alen;
-    d.pad = enc.pad;
-    ok
-}
-
 pub fn encode_grp_pack_vec(out: &mut Vec<u8>, gs: &[SiftCGOrdGrpC], nvals: u32) -> u32 {
     let mut spans = Vec::with_capacity(gs.len());
     for g in gs {

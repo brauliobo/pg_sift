@@ -44,12 +44,6 @@ pub fn sift_rs_vm_merge_ranges(ranges: &mut [CSiftVmClearRange], n: c_int) -> c_
     let slice = ranges;
     vm_merge_ranges(slice) as i32
 }
-pub unsafe fn sift_rs_vm_record_locked(locator: *const RelFileLocator, stripe: u32) -> bool {
-    let Some(&loc) = (unsafe { locator.as_ref() }) else {
-        return false;
-    };
-    VM_CLEAR.with(|cell| cell.borrow_mut().record_locked(loc, stripe))
-}
 pub fn sift_rs_vm_clear_batch_invalidate() {
     VM_CLEAR.with(|cell| cell.borrow_mut().invalidate_batch());
 }
@@ -61,22 +55,6 @@ pub unsafe fn sift_rs_vm_clear_batch_hit(locator: *const RelFileLocator, xid: u6
 }
 pub fn sift_rs_vm_clear_batch_mark(vblock: u32) {
     VM_CLEAR.with(|cell| cell.borrow_mut().batch_mark(vblock));
-}
-pub unsafe fn sift_rs_vm_clear_release(is_top_level: bool, notify: unsafe fn(loc: *const RelFileLocator, stripe: u32)) {
-    let snapshot = VM_CLEAR.with(|cell| cell.borrow_mut().take_release_snapshot(is_top_level));
-    for (loc, mut mask) in snapshot {
-        let mut s = 0u32;
-        while mask != 0 {
-            if (mask & 1) != 0 {
-                unsafe { notify(&loc, s) };
-            }
-            s += 1;
-            mask >>= 1;
-        }
-    }
-}
-pub fn sift_rs_vm_orphan_hash(db: u32, rel: u32) -> u64 {
-    vm_orphan_hash(db, rel)
 }
 pub unsafe fn sift_rs_vm_orphan_read_val(c: *const COrphanCount, seen: *mut CSiftVmOrphanSeen) {
     if let (Some(cnt), Some(out)) = unsafe { (c.as_ref(), seen.as_mut()) } {

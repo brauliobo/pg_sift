@@ -1,12 +1,11 @@
 use crate::am::leaf::identity_tuple_rs;
 use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
-use crate::host_helpers::cstr_bytes;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::wal::{WalRecord, WalText};
 use sift_pg_sys::pg::{HeapTupleData, MinimalTupleData};
@@ -73,20 +72,6 @@ fn check_size_impl(name: &str, newlen: u64, oldlen: u64) -> Result<(), SiftError
             )));
     }
     Ok(())
-}
-pub unsafe fn sift_rs_tbl_wal_check_size(
-    relname: *const c_char,
-    newlen: u64,
-    oldlen: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let name = core::str::from_utf8(cstr_bytes(relname)).unwrap_or("");
-            check_size_impl(name, newlen, oldlen)
-        };
-        crate::guard::run_ffi(err, _f)
-    }
 }
 fn decoded_impl(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let chk = crate::f2::pg::publication(rel)?;
