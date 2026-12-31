@@ -39,7 +39,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_vis_nblocks;
 unsafe extern "C" {
     pub fn pull_paramids(expr: *mut c_void) -> *mut c_void;
-    pub fn sift_agg_proj_sort_derived_oid(cs: *const c_void) -> u32;
 }
 pub fn card_col_stats(
     vw: *mut sift_abi::PgNode,
@@ -115,7 +114,7 @@ pub struct DerivedSourcesResult {
 }
 pub fn derived_sources(scan: *mut sift_abi::PgNode) -> Result<DerivedSourcesResult, SiftError> {
     let cs = scan;
-    let po = unsafe { pg_try_call(|| u64::from(sift_agg_proj_sort_derived_oid(cs.cast()))) }?;
+    let po = u64::from(crate::hooks::projection_of_scan(unsafe { &*cs.cast() })?);
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
     let flags = inspect::scan_flags(cs);

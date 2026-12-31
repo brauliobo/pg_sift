@@ -99,7 +99,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f1_idx_layout ((SiftSrcLayout * (*)(Relation index)) sift_vtbl_f1_leaf[9])
 #define sift_f1_idx_scope_stats ((bool (*)(Relation index, SiftSrcStats *st)) sift_vtbl_f1_leaf[2])
 #define sift_f1_idx_stats ((void (*)(Relation index, SiftSrcStats *st)) sift_vtbl_f1_leaf[10])
-#define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[18])
+#define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[17])
 #define sift_f2_check_keys ((char * (*)(Relation index)) sift_vtbl_f2_storage_host_pg[94])
 #define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[104])
 #define sift_f2_hot_cut ((int64 (*)(const SiftF2Rel *f)) sift_vtbl_f2_storage_host_pg[110])

@@ -23,7 +23,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_slot_create(r: *mut expr::F2AsSlotCreate);
     pub(crate) fn sift_f2as_slot_drop(r: *mut expr::F2AsSlotDrop);
     pub(crate) fn sift_f2as_slot_action(r: *mut expr::F2AsSlotAction);
-    pub(crate) fn sift_f2as_slot_copy(r: *mut expr::F2AsSlotCopy);
     pub(crate) fn sift_f2as_slot_attr(r: *mut expr::F2AsSlotAttr);
     pub(crate) fn sift_f2as_tuple_form(r: *mut expr::F2AsTupleForm);
     pub(crate) fn sift_f2as_tuple_free(r: *mut expr::F2AsTupleFree);
@@ -37,7 +36,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_ioss_take(r: *mut expr::F2AsIossTake);
     pub(crate) fn sift_f2as_snapshot(r: *mut expr::F2AsSnapshot);
     pub(crate) fn sift_f2as_interrupts();
-    pub(crate) fn sift_f2as_visibility(r: *mut expr::F2AsVisibility);
     pub(crate) fn sift_f2as_stat_add(r: *mut expr::F2AsStatAdd);
     pub(crate) fn sift_f2as_scan_stat(r: *mut expr::F2AsScanStat);
     pub(crate) fn sift_f2as_scan_gate();
@@ -83,7 +81,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_detoast(r: *mut expr::F2AsDetoast);
     pub(crate) fn sift_f2as_copy_datum(r: *mut expr::F2AsCopyDatum);
     pub(crate) fn sift_f2as_fetch_attr(r: *mut expr::F2AsFetchAttr);
-    pub(crate) fn sift_f2as_scalar_datum(r: *mut expr::F2AsScalarDatum);
     pub(crate) fn sift_f2as_array_info(r: *mut expr::F2AsArrayInfo);
     pub(crate) fn sift_f2as_array_make(r: *mut expr::F2AsArrayMake);
     pub(crate) fn sift_f2as_key_value(r: *mut expr::F2AsKeyValue);
@@ -169,7 +166,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_filter_action(r: *mut expr::F2AsFilterAction);
     pub(crate) fn sift_f2as_invoke(r: *mut expr::F2AsInvoke);
     pub(crate) fn sift_f2as_recheck(r: *mut expr::F2AsRecheck);
-    pub(crate) fn sift_f2as_vet(r: *mut expr::F2AsVet);
     pub(crate) fn sift_f2as_consume(r: *mut expr::F2AsConsume);
     pub(crate) fn sift_f2as_sink(r: *mut expr::F2AsSink);
     pub(crate) fn sift_f2as_compare(r: *mut expr::F2AsCompare);

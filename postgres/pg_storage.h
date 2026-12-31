@@ -735,15 +735,6 @@ typedef struct F2AsRecheck
 	void * context;
 	uint64 tid;
 } F2AsRecheck;
-typedef struct F2AsVet
-{
-	bool accepted;
-	void * callback;
-	void * context;
-	void * row;
-	uint64 tid;
-	bool recheck;
-} F2AsVet;
 typedef struct F2AsConsume
 {
 	void * callback;

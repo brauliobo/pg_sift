@@ -377,11 +377,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_proj_am_explain(
-    idx: *mut HostRel,
-    es: *mut sift_abi::PgExplainState,
-    mut used: c_int,
-) {
+pub unsafe fn sift_agg_proj_am_explain(idx: *mut HostRel, es: *mut sift_abi::PgExplainState, mut used: c_int) {
     unsafe {
         pg_global::call(|eb| {
             if used < 0 {

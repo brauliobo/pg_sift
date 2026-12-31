@@ -1,9 +1,9 @@
 use crate::common::{call_eb, result_to_status};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered, sift_f2as_pg_store_pf_granule_wanted,
-    sift_f2as_pg_store_pf_remote_emit, sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
-    sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
+    sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info, sift_f2as_pg_zone_bind_quals_tramp,
+    sift_f2as_pg_zone_compile_quals_tramp,
 };
 use crate::scan::unit_zones::sift_agg_scan_zones;
 use core::ffi::{c_int, c_void};
@@ -357,10 +357,4 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(p: *mut c_void, err: &mut S
             sift_f2as_pg_store_pf_remote_op(p, 0, true, err);
         }
     }
-}
-pub unsafe fn sift_agg_proj_sort_offered(rel: *const sift_abi::HostRel) -> bool {
-    if rel.is_null() {
-        return false;
-    }
-    unsafe { sift_f2as_pg_proj_sort_offered(rel) }
 }

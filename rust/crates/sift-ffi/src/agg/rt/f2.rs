@@ -18,9 +18,8 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
         }
         sift_arr_query_add
     },
-    sift_agg_proj_sort_offered: |a0| unsafe {
-        crate::f2::agg::source::store_ops_prefetch::sift_agg_proj_sort_offered(a0.cast())
-    },
+    projection_scan_offered: crate::f2::agg::proj::node::offered,
+    projection_of_scan: crate::f2::agg::proj::node::projection_of,
     sift_agg_preagg_granule_cells: crate::f2::agg::stats::card_mstats::sift_agg_preagg_granule_cells,
     sift_agg_preagg_has_elem_distinct: crate::f2::agg::two::preagg::sift_agg_preagg_has_elem_distinct,
     sift_derived_plan_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_plan_base_oid,

@@ -10,20 +10,19 @@ use super::abi::{
 };
 use crate::common::{call_eb, host_alloc_in};
 pub(crate) use crate::leaf::ops::{
-    copy_predicate, copy_relname, pg_string_value, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used,
-    pp_agg_pgexpr_vars, pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close,
-    pp_delta_open, pp_derived_base_close, pp_derived_base_of, pp_derived_bind, pp_derived_bound,
-    pp_derived_cursor_open, pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir,
-    pp_derived_note_unusable, pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_expr_array_values,
-    pp_expr_btree_strategy, pp_expr_commutator, pp_expr_element_type, pp_expr_pred_key_value,
-    pp_expr_predicate_implied_by, pp_expr_replace_rhs_placeholder, pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred,
-    pp_f2_deletes_heard, pp_f2_pin_dv_granule, pp_f2_pin_hold, pp_f2_store_open, pp_f2_store_open_owner,
-    pp_get_rel_name, pp_index_advice, pp_index_close, pp_index_open, pp_lookup_relid, pp_plan_cache_get,
-    pp_preagg_cd_granule_digest, pp_preagg_cd_prior_granule, pp_preagg_cd_read, pp_preagg_cond_open,
-    pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2, pp_preagg_family_meta_read,
-    pp_preagg_gran_read, pp_preagg_index_granularity, pp_preagg_index_prepare, pp_preagg_packed_dv,
-    pp_preagg_part_open_section, pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin, pp_pred_ctx_eval,
-    pp_rel_attno, pp_rel_index_list, pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam,
+    copy_predicate, copy_relname, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used, pp_agg_pgexpr_vars,
+    pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close, pp_delta_open,
+    pp_derived_base_close, pp_derived_base_of, pp_derived_bind, pp_derived_bound, pp_derived_cursor_open,
+    pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_note_unusable,
+    pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_expr_array_values, pp_expr_btree_strategy, pp_expr_commutator,
+    pp_expr_element_type, pp_expr_pred_key_value, pp_expr_predicate_implied_by, pp_expr_replace_rhs_placeholder,
+    pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred, pp_f2_deletes_heard, pp_f2_pin_dv_granule, pp_f2_pin_hold,
+    pp_f2_store_open, pp_f2_store_open_owner, pp_get_rel_name, pp_index_advice, pp_index_close, pp_index_open,
+    pp_lookup_relid, pp_plan_cache_get, pp_preagg_cd_granule_digest, pp_preagg_cd_prior_granule, pp_preagg_cd_read,
+    pp_preagg_cond_open, pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2,
+    pp_preagg_family_meta_read, pp_preagg_gran_read, pp_preagg_index_granularity, pp_preagg_index_prepare,
+    pp_preagg_packed_dv, pp_preagg_part_open_section, pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin,
+    pp_pred_ctx_eval, pp_rel_attno, pp_rel_index_list, pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam,
     pp_serializable_conflict_out_needed, pp_stage_flush, pp_stat_add, pp_table_close, pp_table_open,
     pp_try_index_open_nowait, sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow,
     sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_info,
@@ -38,7 +37,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::leaf;
-pub(crate) use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int};
+pub(crate) use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_len, pg_list_nth};
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
 #[repr(C)]

@@ -310,7 +310,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f1_src_tid_pages ((const SiftFilter * (*)(SiftF1Src *s)) sift_vtbl_f1_engine[7])
 #define sift_f1_tbl_owns ((bool (*)(Oid relid)) sift_vtbl_f1_store[10])
 #define sift_f1_verify_run ((void (*)(SiftCheck *ck, Relation index, bool heapallindexed, const SiftF1VerifyOps *ops, void *ctx, SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p, MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx)) sift_vtbl_f1_store[29])
-#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[27])
+#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[26])
 #define sift_f2_cell_of_datum ((void (*)(const SiftF2Store *store, Form_pg_attribute att, Datum d, MemoryContext row_cx, bool spill, SiftCell *c)) sift_vtbl_f2_storage_host_pg[91])
 #define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[104])
 #define sift_f2_gbuf_hold_ref ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[105])

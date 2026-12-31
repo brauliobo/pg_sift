@@ -217,7 +217,6 @@ sift_pg_base::pg_extern! {
     fn sift_hybrid_init();
     fn sift_agg_cte_init();
     fn sift_agg_order_init();
-    fn sift_agg_proj_sort_plan_init();
     fn sift_f2_ord_plan_init();
     fn sift_agg_define_gucs();
     fn sift_f2_agg_format_init();
@@ -681,7 +680,7 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_hybrid_init();
         sift_agg_cte_init();
         sift_agg_order_init();
-        sift_agg_proj_sort_plan_init();
+        sift_pg_base::pg::entry::run(ptr::null_mut(), host.install_projection_scan);
         sift_f2_ord_plan_init();
         sift_agg_define_gucs();
         sift_f2_agg_format_init();

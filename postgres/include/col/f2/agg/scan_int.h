@@ -135,15 +135,15 @@ struct SiftAggScan
 	uint64		grans0;			/* stats->grans when scan began, to count scanned units without preagg */
 };
 typedef struct SiftAggScan AggScan;
-#define sift_f2_agg_batch_prove_filters ((void (*)(AggScan *s, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[17])
+#define sift_f2_agg_batch_prove_filters ((void (*)(AggScan *s, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[16])
 extern void sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, struct SiftAggStarRun *star);
-#define sift_f2_agg_part_dict_offer ((bool (*)(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)) sift_vtbl_f2_agg_host[21])
-#define sift_f2_agg_sink ((void (*)(void *arg, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[22])
-#define sift_f2_agg_zone_tests ((const SiftColPrune *(*)(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats)) sift_vtbl_f2_agg_host[26])
+#define sift_f2_agg_part_dict_offer ((bool (*)(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)) sift_vtbl_f2_agg_host[20])
+#define sift_f2_agg_sink ((void (*)(void *arg, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[21])
+#define sift_f2_agg_zone_tests ((const SiftColPrune *(*)(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats)) sift_vtbl_f2_agg_host[25])
 extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern void sift_f2_agg_refuse_nans(const AggScan *s);
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
-#define sift_f2_table_datum ((bool (*)(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)) sift_vtbl_f2_agg_host[45])
+#define sift_f2_table_datum ((bool (*)(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)) sift_vtbl_f2_agg_host[44])
 #include "agg/ext.h"
 #include "agg/star/ffi.h"
 #include "agg/vec.h"
@@ -565,7 +565,7 @@ extern void two_preagg_batch_flush(void *arg);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
 typedef struct SiftDerivedListBindCtx SiftDerivedListBindCtx;
 extern SiftDerivedListPart *sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o, Relation source, const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record);
-#define sift_derived_list_gran_ok ((bool (*)(const SiftDerivedListPart *derived, const SiftPreaggPredBind *pbind, const SiftF2GranOffer *o)) sift_vtbl_f2_agg_host[16])
+#define sift_derived_list_gran_ok ((bool (*)(const SiftDerivedListPart *derived, const SiftPreaggPredBind *pbind, const SiftF2GranOffer *o)) sift_vtbl_f2_agg_host[15])
 extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record);
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_close_stored(TwoPreaggCtx *ctx);

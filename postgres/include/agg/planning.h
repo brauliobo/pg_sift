@@ -683,7 +683,6 @@ extern bool sift_is_agg_scan(const CustomScan *cs);
 extern bool sift_is_agg_family_scan(const CustomScan *cs);
 extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
 extern bool sift_is_scope_scan(const CustomScan *cs);
-extern Oid	sift_agg_proj_sort_derived_oid(const CustomScan *scan);
 extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
 #define SIFT_AGG_ARM_TWO_LEVEL	"two_level"

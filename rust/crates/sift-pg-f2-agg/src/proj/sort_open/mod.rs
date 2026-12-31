@@ -1,13 +1,15 @@
-pub(crate) mod exec_node;
-pub(crate) mod plan;
+pub mod plan;
 pub(crate) mod plan_compile;
+pub(crate) mod spec;
 use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use crate::proj::merge::CSiftProjStream;
+use crate::proj::heap::HeapRows;
+use crate::proj::merge::{HEAD_BYTES, Merge, Order, Source};
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
-    CPartStream, RestSink, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
-    SPW_COL_DELTA, SiftAggSortScan, init_stream, sift_r3_rs_sort_rest_row, sort_part_next_rs, stream_close,
+    PartStream, RestSink, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    SPW_COL_DELTA, ScanSources, SortScan, take_rest_row,
 };
+use crate::proj::top_rows::TopRows;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -19,6 +21,7 @@ use sift_pg_agg_exec::f2_proj::{
     SPS_BASE,
 };
 use sift_pg_base::c::sift_host_check_interrupts;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::error::pg_try;
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
@@ -28,10 +31,6 @@ const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
 #[inline]
 pub(crate) unsafe fn alloc_host_array<T>(cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) -> *mut T {
     unsafe { host_alloc_in(cx, n * size_of::<T>(), align, zero) }.cast::<T>()
-}
-#[inline]
-fn alloc_row_buf(store_ncols: c_int) -> *mut CSiftCell {
-    unsafe { alloc_host_array(ptr::null_mut(), store_ncols.max(1) as usize, 8, false) }
 }
 #[inline]
 unsafe fn next_proj_gen(l: &mut *const CSiftProjLink, links_end: *const CSiftProjLink, src_gen: u64) -> Option<u64> {
@@ -50,22 +49,23 @@ unsafe fn next_proj_gen(l: &mut *const CSiftProjLink, links_end: *const CSiftPro
     }
 }
 unsafe fn scan_rest_into_topk(
-    s: &mut SiftAggSortScan,
+    s: &mut SortScan,
+    heap: &mut HeapRows,
     skip: *const u64,
     nskip: c_int,
     leaves: &[c_int],
     nleaves: c_int,
 ) -> Result<bool, SiftError> {
-    let mut sink = RestSink { scan: s, err: None };
+    let mut sink = RestSink { scan: s, heap, err: None };
     let rest_ok = unsafe {
         sift_r3_pg_sort_scan_rest(
-            sink.scan.h,
+            sink.scan.h.cast(),
             sink.scan.cv.plan.cast(),
             skip,
             nskip,
             leaves.as_ptr(),
             nleaves,
-            sift_r3_rs_sort_rest_row,
+            take_rest_row,
             (&raw mut sink).cast::<c_void>(),
         )?
     };
@@ -75,7 +75,8 @@ unsafe fn scan_rest_into_topk(
     }
 }
 unsafe fn drain_parts_topk(
-    s: &mut SiftAggSortScan,
+    s: &mut SortScan,
+    heap: &mut HeapRows,
     q: &CSiftAggProjQuery,
     preds: &[*const CSiftProjPred],
     nproj: u64,
@@ -83,7 +84,7 @@ unsafe fn drain_parts_topk(
 ) -> Result<bool, SiftError> {
     unsafe {
         if q.limit == 0 {
-            s.nparts = nproj as i32;
+            s.stats.nparts = nproj as i32;
             return Ok(true);
         }
         let time_slot = if q.norder > 0 {
@@ -131,7 +132,7 @@ unsafe fn drain_parts_topk(
             return Ok(false);
         }
         let body = (|| -> Result<bool, SiftError> {
-            let row_buf = alloc_row_buf(s.hv.store_ncols);
+            let row_buf: *mut CSiftCell = alloc_host_array(ptr::null_mut(), s.hv.store_ncols.max(1) as usize, 8, false);
             if row_buf.is_null() {
                 return Ok(false);
             }
@@ -156,11 +157,10 @@ unsafe fn drain_parts_topk(
                 if nlinks == 0 {
                     continue;
                 }
-                s.nparts += nlinks;
+                s.stats.nparts += nlinks;
                 if time_slot >= 0 && part_has_time(base_desc, time_slot) {
-                    let worst = sift_proj_topk_worst(s.rest);
-                    if !worst.is_null() {
-                        let wc = &*worst.add(q.order[0].leaf as usize);
+                    if let Some(worst) = s.rest.as_ref().and_then(TopRows::worst) {
+                        let wc = &worst.cells()[q.order[0].leaf as usize];
                         if !wc.isnull && (!q.order[0].nulls_first || q.order[0].notnull) {
                             let w = wc.i;
                             let skip = if q.order[0].desc {
@@ -182,54 +182,20 @@ unsafe fn drain_parts_topk(
                     while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
                         let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen)?;
                         for &pr in preds {
-                            let mut ps = CPartStream {
-                                dead: ptr::null_mut(),
-                                guard: ptr::null_mut(),
-                                vet_all: false,
-                                cur: ptr::null_mut(),
-                                pps: ptr::null(),
-                                first: ptr::null(),
-                                preds: ptr::null(),
-                                npreds: 0,
-                                ncols: 0,
-                                row: ptr::null_mut(),
-                                vet: None,
-                                vet_arg: ptr::null_mut(),
-                                heap_vis: false,
-                                stale: false,
-                                skipped: 0,
-                                read: 0,
-                            };
-                            init_stream(
-                                s,
-                                &mut ps,
-                                read,
-                                dead,
-                                guard,
-                                pr,
-                                row_buf,
-                                srv.why == SPW_COL_DELTA,
-                                first_kind,
-                            )?;
-                            let loop_res = (|| -> Result<bool, SiftError> {
-                                while let Some((tid, row)) = sort_part_next_rs(&mut ps)? {
-                                    if !sift_proj_topk_accepts(s.rest, tid, row) {
-                                        break;
-                                    }
-                                    if !sift_proj_topk_add(s.rest, tid, row, ps.stale)? {
-                                        return Ok(false);
-                                    }
+                            let stale = srv.why == SPW_COL_DELTA;
+                            let mut ps = s.open_stream(read, dead, guard, pr, row_buf, stale, first_kind)?;
+                            while let Some(row) = ps.next(heap)? {
+                                let Some(rest) = s.rest.as_mut().filter(|rest| rest.accepts(&row)) else {
+                                    break;
+                                };
+                                if !rest.add(row, ps.stale)? {
+                                    ps.close()?;
+                                    return Ok(false);
                                 }
-                                Ok(true)
-                            })();
-                            let close_res = stream_close(&mut ps);
-                            if !loop_res? {
-                                close_res?;
-                                return Ok(false);
                             }
-                            close_res?;
-                            s.granules_skipped += ps.skipped;
-                            s.granules_read += ps.read;
+                            ps.close()?;
+                            s.stats.granules_skipped += ps.skipped;
+                            s.stats.granules_read += ps.read;
                         }
                     }
                     Ok(true)
@@ -249,7 +215,8 @@ unsafe fn drain_parts_topk(
     }
 }
 unsafe fn open_part_streams(
-    s: &mut SiftAggSortScan,
+    s: &mut SortScan,
+    heap: &mut HeapRows,
     i: i32,
     streams: &[*const CSiftProjPred],
     first_kind: u32,
@@ -263,24 +230,19 @@ unsafe fn open_part_streams(
         let mut l = l0;
         while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
             let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen)?;
-            s.nparts += 1;
+            s.stats.nparts += 1;
             for &pr in streams {
                 sift_r3_pg_phase_open_stream();
-                let idx = s.nstreams as usize;
-                let row = alloc_row_buf(s.hv.store_ncols);
+                let row: *mut CSiftCell = alloc_host_array(ptr::null_mut(), s.hv.store_ncols.max(1) as usize, 8, false);
                 if row.is_null() {
                     return Ok(false);
                 }
-                let p_ptr = s.streams.add(idx);
-                init_stream(s, &mut *p_ptr, read, dead, guard, pr, row, srv.why == SPW_COL_DELTA, first_kind)?;
-                s.nstreams += 1;
-                sift_proj_merge_add(
-                    s.merge,
-                    CSiftProjStream { next: Some(sift_r3_pg_sort_part_next_cb), arg: p_ptr.cast::<c_void>() },
-                );
+                let stream = s.open_stream(read, dead, guard, pr, row, srv.why == SPW_COL_DELTA, first_kind)?;
+                s.streams.push(stream);
+                s.add_source(Source::Part(s.streams.len() - 1), heap)?;
                 let delta = sift_r3_pg_mcxt_child_delta(&mut s.last_child);
                 s.child_bytes += delta;
-                let cur_bytes = sift_r3_pg_mcxt_alloc_bytes(false);
+                let cur_bytes = s.held_bytes(false);
                 let limit_bytes = sift_r3_pg_mem_work_half();
                 if s.child_bytes + cur_bytes > limit_bytes {
                     return Ok(false);
@@ -290,7 +252,40 @@ unsafe fn open_part_streams(
         Ok(true)
     }
 }
-pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery) -> Result<bool, SiftError> {
+impl SortScan {
+    /// The memory that the scan holds, with that of its cursors when `children` is set.
+    fn held_bytes(&self, children: bool) -> usize {
+        // SAFETY: the memory of the scan is current while it opens.
+        let held = unsafe { sift_r3_pg_mcxt_alloc_bytes(children) };
+        held + self.streams.capacity() * (size_of::<PartStream>() + HEAD_BYTES)
+    }
+
+    fn add_source(&mut self, source: Source, heap: &mut HeapRows) -> Result<(), SiftError> {
+        let Some(merge) = &mut self.merge else {
+            return Err(SiftError::invariant("a projection scan has no merge"));
+        };
+        merge.add(source, &mut ScanSources { streams: &mut self.streams, rest: self.rest.as_mut(), heap })
+    }
+
+    /// Adds the kept rows. All of them must be there.
+    fn add_kept(&mut self, heap: &mut HeapRows) -> Result<(), SiftError> {
+        if let Some(rest) = &mut self.rest {
+            rest.sort();
+            self.add_source(Source::Kept, heap)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) unsafe fn open_streams(
+        &mut self,
+        q: &CSiftAggProjQuery,
+        heap: &mut HeapRows,
+    ) -> Result<bool, SiftError> {
+        // SAFETY: the caller prepared the scan.
+        unsafe { open_streams(self, q, heap) }
+    }
+}
+unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) -> Result<bool, SiftError> {
     unsafe {
         sift_r3_pg_phase_open_streams();
         let spec = &*s.sv.spec;
@@ -306,11 +301,9 @@ pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery
         let held = sift_r3_pg_mcxt_alloc_bytes(true);
         let mut budget = limit_bytes.saturating_sub(held);
         let per_stream = SIFT_MEM_INIT_BLOCK
-            + size_of::<CPartStream>()
+            + size_of::<PartStream>()
             + (s.hv.store_ncols.max(0) as usize) * size_of::<CSiftCell>()
-            + size_of::<CSiftProjStream>()
-            + size_of::<u64>()
-            + size_of::<*const CSiftCell>();
+            + HEAD_BYTES;
         if budget == 0 && q.limit < 0 {
             return Ok(false);
         }
@@ -352,7 +345,7 @@ pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery
             copies = (s.hv.npreds.max(0) as u64).saturating_mul(nvals.max(0) as u64);
         }
         let slots = nproj.max(1).saturating_mul(nvals.max(0) as u64);
-        let max_streams = (PG_MAX_ALLOC_SIZE / size_of::<CPartStream>()) as u64;
+        let max_streams = (PG_MAX_ALLOC_SIZE / size_of::<PartStream>()) as u64;
         let max_pred_copies = (PG_MAX_ALLOC_SIZE / size_of::<CSiftProjPred>()) as u64;
         let copies_bytes = copies.saturating_mul(size_of::<CSiftProjPred>() as u64);
         let slots_bytes = slots.saturating_mul(per_stream as u64);
@@ -394,59 +387,57 @@ pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery
             return Ok(false);
         }
         s.backward = use_s.backward;
-        s.order = *spec;
+        let mut order = *spec;
         if use_s.backward {
-            for k in 0..s.order.nkeys.max(0) as usize {
-                s.order.key[k].desc = !s.order.key[k].desc;
-                s.order.key[k].nulls_first = !s.order.key[k].nulls_first;
+            for key in &mut order.key[..spec.nkeys.max(0) as usize] {
+                (key.desc, key.nulls_first) = (!key.desc, !key.nulls_first);
             }
         }
-        s.first = s.order.key[0];
+        s.first = order.key[0];
         if use_s.in_merge {
-            s.order = sift_agg_in_seek_order(q);
+            order = sift_agg_in_seek_order(q);
         }
+        let order = &*McxtRef::from_raw(s.memory).alloc(order)?;
         s.want = host_alloc_in(ptr::null_mut(), nlay.max(1) as usize, 1, true).cast::<bool>();
         if s.want.is_null() {
             return Ok(false);
         }
         sift_r3_pg_sort_pps_fill_want(s.pps, &leaves[..nleaves.max(0) as usize], s.want);
-        s.rest = sift_proj_topk_new(&s.order, s.cv.cols, s.hv.store_ncols, q.limit)?;
-        s.nbase = s.cv.nbase - nskip;
+        let order = Order::new(order, s.cv.cols);
+        s.rest = Some(TopRows::new(order, q.limit)?);
+        s.stats.nbase = s.cv.nbase - nskip;
         if drain_topk {
-            s.merge = sift_proj_merge_new(&s.order, s.cv.cols, q.limit, 1);
-            if !scan_rest_into_topk(s, skip, nskip, &leaves, nleaves)? {
+            s.merge = Some(Merge::new(order, q.limit, 1));
+            if !scan_rest_into_topk(s, heap, skip, nskip, &leaves, nleaves)? {
                 return Ok(false);
             }
-            if !drain_parts_topk(s, q, &preds_vec, nproj, first_kind)? {
+            if !drain_parts_topk(s, heap, q, &preds_vec, nproj, first_kind)? {
                 return Ok(false);
             }
             pg_try(|eb| sift_host_pg_mcxt_delete(s.seek_cx, eb))?;
             s.seek_cx = ptr::null_mut();
-            sift_proj_merge_add(s.merge, sift_proj_topk_stream(s.rest));
+            s.add_kept(heap)?;
             return Ok(true);
         }
-        s.streams = alloc_host_array(ptr::null_mut(), slots.max(1) as usize, 8, true);
-        if s.streams.is_null() {
-            return Ok(false);
-        }
-        s.merge = sift_proj_merge_new(&s.order, s.cv.cols, q.limit, (slots + 1) as i32);
+        s.streams.reserve_exact(slots as usize);
+        s.merge = Some(Merge::new(order, q.limit, slots as usize + 1));
         for i in 0..s.cv.nbase.max(0) as usize {
             if (*s.sv.serve.add(i)).serve != SPS_BASE {
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
-                if !open_part_streams(s, i as i32, &preds_vec, first_kind)? {
+                if !open_part_streams(s, heap, i as i32, &preds_vec, first_kind)? {
                     return Ok(false);
                 }
             }
         }
-        if sift_r3_pg_mcxt_alloc_bytes(true) > sift_r3_pg_mem_work_half() {
+        if s.held_bytes(true) > sift_r3_pg_mem_work_half() {
             return Ok(false);
         }
         pg_try(|eb| sift_host_pg_mcxt_delete(s.seek_cx, eb))?;
         s.seek_cx = ptr::null_mut();
-        if !scan_rest_into_topk(s, skip, nskip, &leaves, nleaves)? {
+        if !scan_rest_into_topk(s, heap, skip, nskip, &leaves, nleaves)? {
             return Ok(false);
         }
-        sift_proj_merge_add(s.merge, sift_proj_topk_stream(s.rest));
+        s.add_kept(heap)?;
         Ok(true)
     }
 }

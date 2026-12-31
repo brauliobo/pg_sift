@@ -55,12 +55,6 @@ pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
     };
 }
 
-pub(crate) unsafe fn pg_string_value(node: *mut sift_abi::PgNode) -> *const c_char {
-    let mut value = node;
-    unsafe { leaf::primitives::str_val((&raw mut value).cast(), ptr::null_mut()) };
-    value.cast()
-}
-
 pub(crate) unsafe fn copy_relname(name: *const c_char) -> Result<*mut c_char, SiftError> {
     let mut copy = name.cast_mut();
     pg_try(|eb| unsafe { leaf::primitives::pstrdup(&mut copy, eb) })?;

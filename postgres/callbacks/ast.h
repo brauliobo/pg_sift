@@ -77,7 +77,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_derived_note_unusable ((void (*)(Relation index, const SiftDerivedBase *base, const SiftDerivedLinkHeader *header, const char *arm)) sift_vtbl_f2_scope_preagg_derived_maint_api[1])
 #define sift_derived_quarantine_guard ((bool (*)(Relation index, SiftSubxactFn fn, void *arg, MemoryContext run_cx, const char *what)) sift_vtbl_f2_scope_preagg[7])
 #define sift_derived_scalar_datum ((Datum (*)(const SiftF2Store *store, Form_pg_attribute att, int leaf, SiftCell cell, MemoryContext cx)) sift_vtbl_f2_scope_host_pg[20])
-#define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[18])
+#define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[17])
 #define sift_f2_entry_meets_time ((bool (*)(const SiftPartitionEntry *e, const SiftF2TimeWin *w)) sift_vtbl_f2_storage_host_pg[101])
 #define sift_f2_first_reaching ((int (*)(const struct SiftPlanSnapshot *plan, const uint8 *lo)) sift_vtbl_f2_storage_host_pg[103])
 #define sift_f2_key_plan ((void (*)(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftF2KeySet *keys, SiftKeyPlan *plan)) sift_vtbl_f2_storage_host_pg[117])

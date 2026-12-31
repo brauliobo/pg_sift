@@ -575,7 +575,7 @@ rs_safe fn sift_agg_materialize_inner(
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
+rs_safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_unnest_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte_ptr: *mut sift_abi::handles::RangeTblEntry);
 }

@@ -47,20 +47,20 @@ static inline void sift_batch_iter_init(SiftBatchIter *it, const SiftBatchSel *b
 	it->word = 0;
 	it->bits = (bs->has_sel || bs->all_active) ? 0 : bs->mask[0];
 }
-#define sift_rs_agg_unnest_two_level ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, const SiftTwoCellsPlan *, const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const struct SiftScopeRouter *, SiftAggScanStats *, struct SiftAggStarRun *, bool *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[61])
-#define sift_rs_agg_unnest_two_level_multi ((SiftStatus (*)(SiftTwoSharedArm *, int, Relation, Relation, ScanKey, int, Snapshot, const struct SiftScopeRouter *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[62])
-#define sift_rs_cohort_worth_stored ((SiftStatus (*)(const SiftAggSpec *const *, int, double, double, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[63])
-#define sift_rs_agg_spec_range_days ((SiftStatus (*)(PlannerInfo *, RelOptInfo *, Relation, Relation, const SiftAggSpec *, double *, double *, double *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[60])
-#define sift_rs_derived_list_bind_part ((SiftStatus (*)(SiftDerivedListBindCtx *, const SiftF2GranOffer *, Relation, const SiftPart *, const SiftPreaggStored *, const SiftDerivedRecord *, SiftDerivedListPart **, SiftErrBuf *)) sift_vtbl_f2_agg_host[64])
-#define sift_rs_derived_list_granule_current ((SiftStatus (*)(SiftDerivedListBindCtx *, SiftDerivedListPart *, const SiftF2GranOffer *, const SiftDerivedRecord *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[65])
-#define sift_rs_two_preagg_try_granule ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[79])
-#define sift_rs_two_preagg_batch_flush ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[75])
-#define sift_rs_two_preagg_open_stored ((SiftStatus (*)(TwoPreaggCtx *, SiftErrBuf *)) sift_vtbl_f2_agg_host[77])
-#define sift_rs_two_preagg_close_stored ((SiftStatus (*)(TwoPreaggCtx *, SiftErrBuf *)) sift_vtbl_f2_agg_host[76])
-#define sift_rs_two_preagg_spine_init ((SiftStatus (*)(TwoPreaggCtx *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[78])
-#define sift_rs_two_shared_try_whole_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[82])
-#define sift_rs_two_shared_try_gran_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[81])
-#define sift_rs_two_shared_flush_all_cb ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[80])
+#define sift_rs_agg_unnest_two_level ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, const SiftTwoCellsPlan *, const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const struct SiftScopeRouter *, SiftAggScanStats *, struct SiftAggStarRun *, bool *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[59])
+#define sift_rs_agg_unnest_two_level_multi ((SiftStatus (*)(SiftTwoSharedArm *, int, Relation, Relation, ScanKey, int, Snapshot, const struct SiftScopeRouter *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[60])
+#define sift_rs_cohort_worth_stored ((SiftStatus (*)(const SiftAggSpec *const *, int, double, double, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[61])
+#define sift_rs_agg_spec_range_days ((SiftStatus (*)(PlannerInfo *, RelOptInfo *, Relation, Relation, const SiftAggSpec *, double *, double *, double *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[58])
+#define sift_rs_derived_list_bind_part ((SiftStatus (*)(SiftDerivedListBindCtx *, const SiftF2GranOffer *, Relation, const SiftPart *, const SiftPreaggStored *, const SiftDerivedRecord *, SiftDerivedListPart **, SiftErrBuf *)) sift_vtbl_f2_agg_host[62])
+#define sift_rs_derived_list_granule_current ((SiftStatus (*)(SiftDerivedListBindCtx *, SiftDerivedListPart *, const SiftF2GranOffer *, const SiftDerivedRecord *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[63])
+#define sift_rs_two_preagg_try_granule ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[70])
+#define sift_rs_two_preagg_batch_flush ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[66])
+#define sift_rs_two_preagg_open_stored ((SiftStatus (*)(TwoPreaggCtx *, SiftErrBuf *)) sift_vtbl_f2_agg_host[68])
+#define sift_rs_two_preagg_close_stored ((SiftStatus (*)(TwoPreaggCtx *, SiftErrBuf *)) sift_vtbl_f2_agg_host[67])
+#define sift_rs_two_preagg_spine_init ((SiftStatus (*)(TwoPreaggCtx *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[69])
+#define sift_rs_two_shared_try_whole_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[73])
+#define sift_rs_two_shared_try_gran_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[72])
+#define sift_rs_two_shared_flush_all_cb ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[71])
 #define sift_rs_agg_unnest_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int32, Snapshot, const struct SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[131])
 #define sift_rs_unnest_open_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, SiftAggRows *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[165])
 #define sift_rs_unnest_batch ((SiftStatus (*)(UnRun *, const SiftF2ExtBatch *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[159])
@@ -289,13 +289,6 @@ SiftStatus sift_pg_f2exec_pg_capture_error(void *p_0, void **p_1, void *p_2, uin
 			SIFT_PG_END_TRY_QUIET();
 			return vst;
 }
-SiftStatus sift_f2agg_projection_qual(CustomScanState *node, TupleTableSlot *vet, bool *kept, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		TupleTableSlot *slot = node->ss.ss_ScanTupleSlot;
-		ExprContext *ctx = node->ss.ps.ps_ExprContext;
-		ctx->ecxt_scantuple = slot->tts_ops == vet->tts_ops ? vet : ExecCopySlot(slot, vet);
-		*kept = ExecQual(node->ss.ps.qual, ctx);
-		ResetExprContext(ctx);
-	); }
 SiftStatus sift_f2agg_unnest_qual(UnRun *run, uint64 tid, bool *found, bool *kept, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*found = sift_agg_vet_fetch(&run->vet, tid);
 		if (run->econtext) {

@@ -1,9 +1,8 @@
 #![cfg(feature = "host-pg")]
 pub use super::topn_cost::rows_add_impl;
 use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target};
-use crate::hooks::{
-    sift_agg_proj_sort_offered, sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops,
-};
+use crate::hooks::projection_scan_offered;
+use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
@@ -496,7 +495,7 @@ pub fn add_rows_paths_impl(
     let rel =
         catalog::base_rel(root, bms_singleton_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1]))? as u64)?
             .cast::<sift_abi::HostRelOptInfo>();
-    if unsafe { sift_agg_proj_sort_offered(rel.cast_const().cast()) } {
+    if unsafe { rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref() }.is_some_and(projection_scan_offered) {
         return Ok(());
     }
     if partitioned_rel_ok_impl(root, rel.cast())? {

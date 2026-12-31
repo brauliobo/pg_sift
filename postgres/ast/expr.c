@@ -138,19 +138,11 @@ typedef struct F2AsDpredCtx
 	int32		typmod;
 } F2AsDpredCtx;
 
-#define sift_r3_rs_sort_part_next ((SiftStatus (*)(void *arg, uint64 *tid, const SiftCell **row, bool *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[54])
 extern void sift_r3_rs_cb_dispatch(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
-#define sift_f2_agg_text_view ((SiftStrView (*)(const ColView *cv, int r, bool copy)) sift_vtbl_f2_agg_host[24])
+#define sift_f2_agg_text_view ((SiftStrView (*)(const ColView *cv, int r, bool copy)) sift_vtbl_f2_agg_host[23])
 extern bool sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull);
 extern bool sift_text_bytes_equal(Oid collid);
 
-static bool
-f2as_sort_part_next_cb(void *a, uint64 *t, const SiftCell **row)
-{
-	bool		r = false;
-	SIFT_RS_CALL(NULL, sift_r3_rs_sort_part_next(a, t, row, &r, &_sift_eb));
-	return r;
-}
 static void f2as_rest_sink_cb(void *a, const SiftF2Batch *b) { sift_r3_rs_cb_dispatch(0, a, (void *) (uintptr_t) b, NULL, NULL, 0); }
 static void f2as_proj_pick_cb(void *a) { sift_r3_rs_cb_dispatch(7, a, NULL, NULL, NULL, 0); }
 static void f2as_proj_src_cb(void *a) { sift_r3_rs_cb_dispatch(8, a, NULL, NULL, NULL, 0); }
@@ -206,7 +198,6 @@ F2AS_CALL(sift_f2as_slot_action, F2AsSlotAction, (r->action == 0   ? ExecClearTu
 								  : r->action == 2 ? (void) ExecStoreMinimalTuple(r->source, r->slot, false)
 								  : r->action == 3 ? (void) ExecCopySlot(r->slot, r->source)
 												   : slot_getallattrs(r->slot));)
-F2AS_CALL(sift_f2as_slot_copy, F2AsSlotCopy, r->tuple = ExecCopySlotMinimalTuple(r->slot);)
 F2AS_CALL(sift_f2as_slot_attr, F2AsSlotAttr, r->datum = (uint64) slot_getattr(r->slot, (AttrNumber) r->attribute, &r->is_null);)
 F2AS_CALL(sift_f2as_tuple_form, F2AsTupleForm, r->tuple = r->is_index ? (void *) index_form_tuple(r->descriptor, r->values, r->nulls) : (void *) heap_form_tuple(r->descriptor, r->values, r->nulls);)
 F2AS_CALL(sift_f2as_tuple_free, F2AsTupleFree, heap_freetuple(r->tuple);)
@@ -257,7 +248,6 @@ F2AS_CALL(sift_f2as_snapshot, F2AsSnapshot,
 	r->conflict = r->active && r->relation && r->serializable && CheckForSerializableConflictOutNeeded(r->relation, r->snapshot);
 )
 SiftStatus sift_f2as_interrupts(SiftErrBuf *err) { SIFT_LEAF_TRY(CHECK_FOR_INTERRUPTS()); }
-F2AS_CALL(sift_f2as_visibility, F2AsVisibility, r->status = visibilitymap_get_status(r->relation, r->block, r->buffer);)
 F2AS_READ(sift_f2as_stat_add, F2AsStatAdd, sift_stat_add((SiftStat) r->statistic, r->amount);)
 F2AS_READ(sift_f2as_scan_stat, F2AsScanStat,
 	if (r->statistic == 0)
@@ -283,11 +273,9 @@ F2AS_READ(sift_f2as_costs, F2AsCosts,
 	r->budget = (uint64) sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM);
 	r->max_scale = sift_limit(int_digits, SIFT_COL_MAX_SCALE);
 	r->max_keys = sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX);
-	r->next_part = (void *) f2as_sort_part_next_cb;
 	r->rest_sink = (void *) f2as_rest_sink_cb;
 	r->pick_projection = (void *) f2as_proj_pick_cb;
 	r->projection_source = (void *) f2as_proj_src_cb;
-	r->path_methods = (void *) &sift_agg_proj_sort_path_methods;
 )
 F2AS_READ(sift_f2as_index_cost, F2AsIndexCost, r->cpu_index_tuple = cpu_index_tuple_cost;)
 
@@ -356,7 +344,6 @@ F2AS_CALL(sift_f2as_detoast, F2AsDetoast,
 )
 F2AS_CALL(sift_f2as_copy_datum, F2AsCopyDatum, r->copy = (uint64) datumCopy((Datum) r->datum, r->by_value, (int16) r->length);)
 F2AS_READ(sift_f2as_fetch_attr, F2AsFetchAttr, r->datum = (uint64) fetch_att(r->tuple, true, r->attribute);)
-F2AS_CALL(sift_f2as_scalar_datum, F2AsScalarDatum, r->datum = (uint64) sift_derived_scalar_datum(r->values, r->nulls, r->index, *(const SiftCell *) r->descriptor, r->context);)
 F2AS_CALL(sift_f2as_array_info, F2AsArrayInfo,
 	ArrayType  *a = DatumGetArrayTypeP((Datum) r->datum);
 	r->element_type = ARR_ELEMTYPE(a);
@@ -623,7 +610,6 @@ F2AS_CALL(sift_f2as_invariant, F2AsInvariant, SIFT_INVARIANT(false, "%s", (const
 F2AS_CALL(sift_f2as_filter_action, F2AsFilterAction, r->accepted = ((bool (*) (void *, const void *)) r->callback)(r->context, r->filter);)
 F2AS_CALL(sift_f2as_invoke, F2AsInvoke, ((void (*) (void *)) r->callback)(r->context);)
 F2AS_CALL(sift_f2as_recheck, F2AsRecheck, r->accepted = ((SiftAggRecheck) r->callback)(r->context, r->tid);)
-F2AS_CALL(sift_f2as_vet, F2AsVet, r->accepted = ((SiftAggSortVetFn) r->callback)(r->context, r->row, r->tid, r->recheck);)
 F2AS_CALL(sift_f2as_consume, F2AsConsume, ((void (*) (void *, const void *)) r->callback)(r->context, r->row);)
 F2AS_CALL(sift_f2as_sink, F2AsSink, r->accepted = ((SiftF2PartSink) r->callback)(r->context, r->part, r->last, r->result);)
 F2AS_CALL(sift_f2as_compare, F2AsCompare, r->matched = ((bool (*) (void *, const void *, const void *)) r->callback)(r->context, r->left, r->right);)

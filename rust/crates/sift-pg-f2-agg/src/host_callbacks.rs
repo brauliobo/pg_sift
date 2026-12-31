@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<85> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<76> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
@@ -11,7 +11,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<85> = sift_pg_base::FnTa
     crate::preagg::core::sift_agg_preagg_set_group as *const (),
     crate::preagg::core::sift_agg_preagg_set_star as *const (),
     crate::preagg::core::granule::sift_agg_preagg_try_granule as *const (),
-    crate::proj::am::sift_agg_proj_am_explain as *const (),
     crate::source::check_aux_api::sift_aux_check as *const (),
     crate::source::check_aux_api::sift_aux_check_absent as *const (),
     crate::source::check_aux_api::sift_aux_checked as *const (),
@@ -54,7 +53,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<85> = sift_pg_base::FnTa
     crate::source::scan_arms::sift_r3_rs_arms_mask as *const (),
     crate::source::scan_arms::sift_r3_rs_arms_sink as *const (),
     crate::scan::ord_cursor::sift_r3_rs_ord_sink as *const (),
-    crate::proj::sort_exec::sift_r3_rs_sort_part_next as *const (),
     crate::scan::fill::scan::morsel::sift_rs_agg_scan_begin as *const (),
     crate::scan::fill::scan::morsel::sift_rs_agg_scan_end as *const (),
     crate::scan::fill::scan::morsel::sift_rs_agg_scan_morsel as *const (),
@@ -68,13 +66,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<85> = sift_pg_base::FnTa
     crate::two::fill::derived::sift_rs_derived_list_granule_current as *const (),
     crate::map::dim::jexpr::sift_rs_map_dim_open_rcol_expr as *const (),
     crate::map::cover::sift_rs_map_preagg_try_granule as *const (),
-    crate::proj::merge::sift_rs_proj_merge_advance as *const (),
-    crate::proj::merge::sift_rs_proj_merge_push as *const (),
-    crate::proj::merge::sift_rs_proj_merge_step as *const (),
-    crate::proj::merge::sift_rs_proj_merge_take as *const (),
-    crate::proj::sort_open::exec_node::sift_rs_projsort_next as *const (),
-    crate::proj::sort_open::plan::sift_rs_projsort_pathlist as *const (),
-    crate::proj::sort_open::plan::sift_rs_projsort_shape_ok as *const (),
     crate::two::fold::par_batch::sift_rs_two_preagg_batch_flush as *const (),
     crate::two::fill::derived::sift_rs_two_preagg_close_stored as *const (),
     crate::two::fill::derived::sift_rs_two_preagg_open_stored as *const (),

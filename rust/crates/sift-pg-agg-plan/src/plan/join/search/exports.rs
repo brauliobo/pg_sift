@@ -341,7 +341,7 @@ pub extern "C" fn sift_agg_rels_have_index(
 ) -> bool {
     pg_call_ret(false, || sift_col_api::agg_join::rels::rels_have_index(&HOST, u64_pm(root), u64_pm(relids)))
 }
-pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
+pub fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
     pg_call_ret(false, || {
         let ep = pg_cost_gucs()?.planner_epoch;
         let r = root.cast::<c_void>();

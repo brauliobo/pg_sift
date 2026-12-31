@@ -7,7 +7,6 @@ use crate::proj::ctx_key::sift_r3_rs_proj_plan_rest_rows;
 use crate::proj::host_store::{
     sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals, sift_r3_rs_f2_store_par_stream,
 };
-use crate::proj::sort_exec::sift_r3_rs_sort_part_next;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
 use crate::source::plan_injective::{
     sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin, sift_r3_rs_agg_scan_morsel_set_cdview,
@@ -20,7 +19,6 @@ use sift_abi::HostMemCtx;
 use sift_abi::handles::{SiftAggElemEval, SiftAggPipe, SiftAggSpec, SiftCardStatsView, SiftStoreQuals, SiftUnEmit};
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
-use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 pub unsafe extern "C" fn sift_agg_price_preagg(
@@ -186,17 +184,6 @@ pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(h: CSiftAggProjHost, name: *co
     let mut r = 0.0f64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_proj_plan_rest_rows((&raw const h).cast(), name, all, &mut r, eb));
-    }
-    r
-}
-pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
-    arg: *mut c_void,
-    tid: *mut u64,
-    row: *mut *const CSiftCell,
-) -> bool {
-    let mut r = false;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_sort_part_next(arg, tid, row, &mut r, eb));
     }
     r
 }

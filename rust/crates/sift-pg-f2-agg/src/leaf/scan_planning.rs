@@ -1,7 +1,7 @@
 use crate::leaf::pg_context::{sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux};
 use crate::leaf::pg_req::{
-    cbs_ext, cbs_main, expr, f2_rel_close, f2_rel_open, scan, sift_f2as_answered, sift_f2as_lookup,
-    sift_f2as_node_info, sift_f2as_prune, sift_f2as_rel_info, sift_f2as_scan_span, sift_f2as_scan_stat, sift_f2as_unit,
+    cbs_ext, cbs_main, expr, f2_rel_close, f2_rel_open, scan, sift_f2as_answered, sift_f2as_lookup, sift_f2as_prune,
+    sift_f2as_scan_span, sift_f2as_scan_stat, sift_f2as_unit,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -551,23 +551,5 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
             }
         }
         st.cast()
-    }
-}
-pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const sift_abi::HostRel) -> bool {
-    unsafe {
-        let mut rr = expr::F2AsRelInfo { ..Default::default() };
-        let mut eb = SiftErrBuf::zero();
-        rr.relation = rel.cast_mut();
-        let _ = sift_f2as_rel_info(&mut rr, &mut eb);
-        let paths = rr.paths;
-        let target = cbs_ext().path_methods;
-        for p in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(paths.cast()) {
-            let mut nr = expr::F2AsNodeInfo { node: p.cast(), ..Default::default() };
-            let _ = sift_f2as_node_info(&mut nr, &mut eb);
-            if nr.kind == 11 && nr.arguments == target {
-                return true;
-            }
-        }
-        false
     }
 }

@@ -82,10 +82,10 @@ typedef struct SiftAuxSchema
 	uint8		sort_flags[SIFT_KEY_ORDER_MAX];
 	const SiftPartColIdentity *ids;
 } SiftAuxSchema;
-#define sift_aux_schema ((const char *(*)(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s)) sift_vtbl_f2_agg_host[15])
-#define sift_aux_check ((const char *(*)(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len)) sift_vtbl_f2_agg_host[12])
-#define sift_aux_check_absent ((const char *(*)(const SiftAuxPart *p, uint16 tag)) sift_vtbl_f2_agg_host[13])
-#define sift_aux_checked ((bool (*)(uint16 tag)) sift_vtbl_f2_agg_host[14])
+#define sift_aux_schema ((const char *(*)(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s)) sift_vtbl_f2_agg_host[14])
+#define sift_aux_check ((const char *(*)(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len)) sift_vtbl_f2_agg_host[11])
+#define sift_aux_check_absent ((const char *(*)(const SiftAuxPart *p, uint16 tag)) sift_vtbl_f2_agg_host[12])
+#define sift_aux_checked ((bool (*)(uint16 tag)) sift_vtbl_f2_agg_host[13])
 typedef struct SiftProbeEntry
 {
 	uint64		tid;			/* (blk << 16) | offnum */
@@ -474,10 +474,10 @@ typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
 #include "col/col.h"
 #include "miscadmin.h"
 typedef struct SiftIinSet SiftIinSet;
-#define sift_f2_iin_set_new ((SiftIinSet *(*)(const SiftColPred *p)) sift_vtbl_f2_agg_host[33])
-#define sift_f2_iin_set_free ((void (*)(SiftIinSet *set)) sift_vtbl_f2_agg_host[32])
-#define sift_f2_iin_test ((SiftLikeVerdict (*)(const SiftIinSet *set, const char *s, uint32 len)) sift_vtbl_f2_agg_host[34])
-#define sift_f2_iin_dict ((uint32 (*)(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe)) sift_vtbl_f2_agg_host[31])
+#define sift_f2_iin_set_new ((SiftIinSet *(*)(const SiftColPred *p)) sift_vtbl_f2_agg_host[32])
+#define sift_f2_iin_set_free ((void (*)(SiftIinSet *set)) sift_vtbl_f2_agg_host[31])
+#define sift_f2_iin_test ((SiftLikeVerdict (*)(const SiftIinSet *set, const char *s, uint32 len)) sift_vtbl_f2_agg_host[33])
+#define sift_f2_iin_dict ((uint32 (*)(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe)) sift_vtbl_f2_agg_host[30])
 typedef enum Verdict
 {
 	V_NO,
@@ -499,11 +499,11 @@ typedef struct SiftPredSet
 	struct SiftIinSet *iin;
 	SiftLikeNeedle needle;		/* compiled once for CONTAINS / NOTCONTAINS / ICONTAINS */
 } SiftPredSet;
-#define sift_f2_pred_i64_set ((const int64 *(*)(SiftPredSet *ps, const SiftColPred *p, uint32 *n)) sift_vtbl_f2_agg_host[37])
-#define sift_f2_in_i64 ((bool (*)(SiftPredSet *ps, const SiftColPred *p, int64 v)) sift_vtbl_f2_agg_host[35])
-#define sift_f2_pred_sets_alloc ((SiftPredSet *(*)(MemoryContext cx, int n, Size budget)) sift_vtbl_f2_agg_host[38])
-#define sift_f2_pred_sets_new ((SiftPredSet *(*)(MemoryContext cx, int n)) sift_vtbl_f2_agg_host[39])
-#define sift_f2_net_lane_preds ((int (*)(const SiftColDef *defs, SiftColPred *preds, int n)) sift_vtbl_f2_agg_host[36])
+#define sift_f2_pred_i64_set ((const int64 *(*)(SiftPredSet *ps, const SiftColPred *p, uint32 *n)) sift_vtbl_f2_agg_host[36])
+#define sift_f2_in_i64 ((bool (*)(SiftPredSet *ps, const SiftColPred *p, int64 v)) sift_vtbl_f2_agg_host[34])
+#define sift_f2_pred_sets_alloc ((SiftPredSet *(*)(MemoryContext cx, int n, Size budget)) sift_vtbl_f2_agg_host[37])
+#define sift_f2_pred_sets_new ((SiftPredSet *(*)(MemoryContext cx, int n)) sift_vtbl_f2_agg_host[38])
+#define sift_f2_net_lane_preds ((int (*)(const SiftColDef *defs, SiftColPred *preds, int n)) sift_vtbl_f2_agg_host[35])
 typedef struct SiftScanCostIn
 {
 	double		seq_page_cost;

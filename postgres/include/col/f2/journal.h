@@ -348,7 +348,7 @@ typedef struct SiftPreaggCovReq
 } SiftPreaggCovReq;
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
 extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req);
-#define sift_preagg_stored_implied_preds ((Bitmapset *(*)(const SiftPreaggStored *stored, Relation base, const SiftColSchema *schema, const SiftColPred *pred, int npred)) sift_vtbl_f2_agg_host[49])
+#define sift_preagg_stored_implied_preds ((Bitmapset *(*)(const SiftPreaggStored *stored, Relation base, const SiftColSchema *schema, const SiftColPred *pred, int npred)) sift_vtbl_f2_agg_host[48])
 extern void sift_preagg_stored_close(SiftPreaggStored *stored);
 static inline bool
 sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc)
@@ -398,10 +398,10 @@ sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDeriv
 }
 struct SiftKeyDict;
 struct SiftPreaggReads;
-#define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[47])
+#define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[46])
 struct SiftScopeRouter;
 typedef bool (*SiftPreaggPartFoldFn) (void *arg, const SiftF2GranOffer *o);
-#define sift_preagg_cover_parts ((const SiftPlanSnapshot *(*)(Relation heap, Relation base, Snapshot snap, const struct SiftScopeRouter *router, List *stored, const uint64 **skip_out, int *nskip_out, SiftPreaggPartFoldFn fold_fn, void *arg)) sift_vtbl_f2_agg_host[46])
+#define sift_preagg_cover_parts ((const SiftPlanSnapshot *(*)(Relation heap, Relation base, Snapshot snap, const struct SiftScopeRouter *router, List *stored, const uint64 **skip_out, int *nskip_out, SiftPreaggPartFoldFn fold_fn, void *arg)) sift_vtbl_f2_agg_host[45])
 extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 struct SiftPredSet;

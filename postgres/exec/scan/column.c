@@ -56,10 +56,10 @@ extern const struct {
 #define sift_f2_agg_vet_slice (sift_fn_tbl_23_scan.sift_f2_agg_vet_slice)
 #define sift_f2_agg_batch_visible (sift_fn_tbl_23_scan.sift_f2_agg_batch_visible)
 #define sift_f2_agg_fold_slice (sift_fn_tbl_23_scan.sift_f2_agg_fold_slice)
-#define sift_r3_rs_ord_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[53])
-#define sift_r3_rs_arms_mask ((SiftStatus (*)(void *ctx, int arm, const uint64 *live, uint64 *out, uint16 *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[51])
-#define sift_r3_rs_arms_consume ((SiftStatus (*)(void *ctx, int arm, const uint64 *mask, uint16 na, SiftErrBuf *err)) sift_vtbl_f2_agg_host[50])
-#define sift_r3_rs_arms_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[52])
+#define sift_r3_rs_ord_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[52])
+#define sift_r3_rs_arms_mask ((SiftStatus (*)(void *ctx, int arm, const uint64 *live, uint64 *out, uint16 *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[50])
+#define sift_r3_rs_arms_consume ((SiftStatus (*)(void *ctx, int arm, const uint64 *mask, uint16 na, SiftErrBuf *err)) sift_vtbl_f2_agg_host[49])
+#define sift_r3_rs_arms_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[51])
 extern void sift_r3_rs_cb_dispatch(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
 extern const SiftStoreOps sift_f2_store_ops;
 void sift_f2_agg_format_init(void) {

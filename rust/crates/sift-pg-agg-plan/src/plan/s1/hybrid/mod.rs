@@ -69,7 +69,7 @@ pub fn plan_shape(
     out[1] = (invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, a0, a1)?) as usize as u64;
     let relid = fd_get(a1, FD_RELOPTINFO_RELID);
     let il = fd_get(a1, FD_RELOPTINFO_INDEXLIST);
-    let touches = invoke::bool_ptr(sift_query_touches_sift as *mut sift_abi::PgNode, a0)?;
+    let touches = u64::from(planner::pg_try(|| sift_query_touches_sift(a0.cast()))?);
     out[2] = relid | (touches << 32);
     out[3] = il;
     let is_part = invoke::bool_ptr(is_partition as *mut sift_abi::PgNode, a1)?;

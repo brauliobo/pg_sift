@@ -16,6 +16,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
+use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
@@ -161,26 +162,39 @@ pub(crate) unsafe fn sift_f2e_pg_pin_zones(
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
-pub(crate) fn sift_f2e_pg_topk_mem_new() -> Result<*mut c_void, SiftError> {
-    let mut a = leaf::primitives::MemInit38::default();
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_end(mem: *mut u8) {
-    let _a = unsafe { leaf::primitives::MemEnd39::new(mem.cast()).query() };
-}
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_would_exceed(mem: *mut u8, extra: usize) -> bool {
-    let a = unsafe { leaf::primitives::MemWouldExceed::new(mem.cast(), extra as u64).query() };
-    a.flag0
-}
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_alloc(mem: *mut u8, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut a = leaf::primitives::MemAlloc::new(mem.cast(), bytes as u64);
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_pressure(mem: *mut u8, exact: bool) -> u32 {
-    let a = unsafe { leaf::primitives::MemPressure::new(4, mem.cast(), exact).query() };
-    a.oid0
+/// Memory for rows that a scan keeps, counted against `work_mem`.
+#[derive(Debug)]
+pub(crate) struct RowMemory(*mut c_void);
+
+impl RowMemory {
+    pub(crate) fn new() -> Result<Self, SiftError> {
+        let mut a = leaf::primitives::MemInit38::default();
+        pg_try(|eb| unsafe { a.call(eb) })?;
+        Ok(Self(a.arg0.cast()))
+    }
+
+    pub(crate) fn would_exceed(&self, extra: usize) -> bool {
+        // SAFETY: `new` made the memory, and it lives until `end`.
+        unsafe { leaf::primitives::MemWouldExceed::new(self.0.cast(), extra as u64).query().flag0 }
+    }
+
+    pub(crate) fn alloc(&self, bytes: usize) -> Result<*mut c_void, SiftError> {
+        let mut a = leaf::primitives::MemAlloc::new(self.0.cast(), bytes as u64);
+        // SAFETY: as in `would_exceed`.
+        pg_try(|eb| unsafe { a.call(eb) })?;
+        Ok(a.arg0.cast())
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        // SAFETY: as in `would_exceed`.
+        unsafe { leaf::primitives::MemPressure::new(4, self.0.cast(), true).query().oid0 == SIFT_MEM_HARD as u32 }
+    }
+
+    /// Frees the memory with all rows in it.
+    pub(crate) fn end(self) {
+        // SAFETY: as in `would_exceed`.
+        let _ = unsafe { leaf::primitives::MemEnd39::new(self.0.cast()).query() };
+    }
 }
 #[repr(C)]
 pub(crate) struct CSiftCardStatsViewPrefix {

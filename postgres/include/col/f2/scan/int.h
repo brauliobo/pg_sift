@@ -183,11 +183,11 @@ extern const SiftLfOps sift_f2_granule_filter_ops;
 extern void load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids);
 extern uint32 sift_f2_filter_chunks(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const PartPreds *pp, const bool *exceptions, bool *decided, uint64 *active);
 extern SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r, SiftErrBuf *err);
-#define sift_f2_scan_append_ext ((int (*)(F2Scan *s, int kept)) sift_vtbl_f2_agg_host[40])
+#define sift_f2_scan_append_ext ((int (*)(F2Scan *s, int kept)) sift_vtbl_f2_agg_host[39])
 extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok, SiftCfiltPred *cf);
 extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win);
 #define sift_f2_slab_wanted ((bool (*)(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv)) sift_vtbl_f2_storage_host_pg[146])
-#define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[41])
+#define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[40])
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 #define sift_f2_scan_plan_get ((const struct SiftPlanSnapshot * (*)(Relation rel, const F2Scan *s)) sift_vtbl_f2_storage_host_pg[142])

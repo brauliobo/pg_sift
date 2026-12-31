@@ -37,11 +37,6 @@ typedef struct F2AsSlotAction
 	void * slot;
 	void * source;
 } F2AsSlotAction;
-typedef struct F2AsSlotCopy
-{
-	void * tuple;
-	void * slot;
-} F2AsSlotCopy;
 typedef struct F2AsSlotAttr
 {
 	uint64 datum;
@@ -138,13 +133,6 @@ typedef struct F2AsSnapshot
 	bool conflict;
 	void * relation;
 } F2AsSnapshot;
-typedef struct F2AsVisibility
-{
-	uint32 status;
-	void * relation;
-	uint32 block;
-	void * buffer;
-} F2AsVisibility;
 typedef struct F2AsStatAdd
 {
 	int32 statistic;
@@ -165,11 +153,9 @@ typedef struct F2AsCosts
 	uint64 budget;
 	int32 max_scale;
 	int32 max_keys;
-	void * next_part;
 	void * rest_sink;
 	void * pick_projection;
 	void * projection_source;
-	void * path_methods;
 } F2AsCosts;
 typedef struct F2AsIndexCost
 {
@@ -462,15 +448,6 @@ typedef struct F2AsFetchAttr
 	void * tuple;
 	int32 attribute;
 } F2AsFetchAttr;
-typedef struct F2AsScalarDatum
-{
-	uint64 datum;
-	void * values;
-	void * nulls;
-	int32 index;
-	void * descriptor;
-	void * context;
-} F2AsScalarDatum;
 typedef struct F2AsArrayInfo
 {
 	uint64 datum;

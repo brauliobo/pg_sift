@@ -80,6 +80,7 @@ static RUNTIME_HOST: sys::RuntimeHost = sys::RuntimeHost {
     abi_version: sift_rs_abi_version,
     init: sift_rs_init,
     install_exec: crate::agg::exec_bind::sift_rs_agg_exec_install,
+    install_projection_scan: crate::f2::agg::proj::sort_open::plan::install,
 };
 
 #[cfg(feature = "host-pg")]

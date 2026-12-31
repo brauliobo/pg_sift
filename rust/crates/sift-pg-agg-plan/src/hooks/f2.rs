@@ -3,7 +3,8 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_agg_price_preagg(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, base: u32, spec: *mut sift_abi::handles::SiftAggSpec, scan: *const sift_abi::handles::SiftAggScan, groups: f64, input_rows: f64, path: *mut core::ffi::c_void, scale_out: *mut f64) -> f64;
     [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const sift_pg_agg_abi::agg::CSiftAggSpec, d: *const sift_pg_agg_abi::core_expr_str::CSiftAggDerive, out: *mut sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem);
     [unsafe extern "C" ] unsafe fn sift_arr_query_add(q: *mut core::ffi::c_void, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool;
-    [unsafe ] unsafe fn sift_agg_proj_sort_offered(rel: *const sift_abi::HostRelOptInfo) -> bool;
+    [] safe fn projection_scan_offered(rel: &sift_pg_sys::pg::RelOptInfo) -> bool;
+    [] safe fn projection_of_scan(plan: &sift_pg_sys::pg::CustomScan) -> Result<sift_pg_sys::pg::Oid, sift_host::SiftError>;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_granule_cells(view: *const core::ffi::c_void, ix: *const sift_abi::HostIndexOptInfo, spec: *const sift_abi::handles::SiftAggSpec, g_rows: f64) -> f64;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
     [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;

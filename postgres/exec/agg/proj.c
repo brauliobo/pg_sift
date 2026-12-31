@@ -3,7 +3,6 @@
 #include "postgres.h"
 #include "table/f2/ffi.h"
 #include "postgres/pg_storage.h"
-extern void sift_add_path(RelOptInfo *rel, Path *path);
 #include "access/attmap.h"
 #include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
@@ -53,10 +52,6 @@ typedef struct F2sVarFind {
 	SiftScopeDerivedInput inputs[32];
 	bool		bad;
 } F2sVarFind;
-typedef struct ProjSortState {
-	CustomScanState css;
-	uint64		body[32];
-} ProjSortState;
 typedef struct CExprMutCtx {
 	int			mode, param;
 	Index		rti;
@@ -80,64 +75,15 @@ extern TupleTableSlot *sift_rs_scope_exec(CustomScanState *);
 extern void sift_rs_scope_end(CustomScanState *);
 extern void sift_rs_scope_rescan(CustomScanState *);
 extern void sift_rs_scope_explain(CustomScanState *, List *, ExplainState *);
-#define sift_rs_projsort_shape_ok ((bool (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *)) sift_vtbl_f2_agg_host[74])
-#define sift_rs_projsort_pathlist ((void (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *, bool)) sift_vtbl_f2_agg_host[73])
-extern void sift_rs_projsort_begin(CustomScanState *, EState *, int);
-#define sift_rs_projsort_next ((TupleTableSlot *(*)(ScanState *)) sift_vtbl_f2_agg_host[72])
-extern void sift_rs_projsort_end(CustomScanState *);
-extern void sift_rs_projsort_rescan(CustomScanState *);
-extern void sift_rs_projsort_explain(CustomScanState *, List *, ExplainState *);
-#define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[83])
+#define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[74])
 #define sift_rs_unnest_morsel_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, struct SiftAggStarRun *, void **, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[160])
 #define sift_rs_unnest_morsel_plan ((SiftStatus (*)(void *, const struct SiftScopeRouter *, Size, SiftPlanEmit, void *, SiftParPlan *, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[162])
 #define sift_rs_unnest_morsel_start ((SiftStatus (*)(void *, bool (*) (void *, uint64), void *, const uint64 *, uint32, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[164])
 #define sift_rs_unnest_morsel_run ((SiftStatus (*)(void *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[163])
 #define sift_rs_unnest_morsel_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[161])
-#define sift_agg_proj_am_explain ((void (*)(Relation, ExplainState *, int)) sift_vtbl_f2_agg_host[11])
-extern bool sift_agg_vet_fetch_tid(IndexFetchTableData *, Snapshot, TupleTableSlot *, uint64);
-extern void sift_agg_source_enter(Relation, bool, Snapshot);
-#define sift_query_touches_sift ((bool (*)(PlannerInfo *)) sift_vtbl_agg_plan_host_pg[417])
 #define F2C_PROJ_MAX_COLS 32
 #define F2C_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
-static set_rel_pathlist_hook_type prev_pathlist_hook;
-extern const CustomScanMethods sift_agg_proj_sort_plan_methods;
-extern const CustomPathMethods sift_agg_proj_sort_path_methods;
-static Plan * ps_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans pg_attribute_unused()) {
-	CustomScan *cs = makeNode(CustomScan);
-	List	   *ints = linitial(best->custom_private);
-	Oid			ixoid = (Oid) list_nth_int(ints, 1), doid = (Oid) llast_int(ints);
-	cs->scan.plan.targetlist = tlist, cs->scan.plan.qual = extract_actual_clauses(clauses, false),
-	cs->scan.scanrelid = rel->relid, cs->flags = best->flags, cs->custom_private = best->custom_private,
-	cs->methods = &sift_agg_proj_sort_plan_methods;
-	OidIsValid(ixoid) ? (void) (root->glob->relationOids = lappend_oid(root->glob->relationOids, ixoid)) : (void) 0;
-	OidIsValid(doid) ? (void) (root->glob->relationOids = lappend_oid(root->glob->relationOids, doid)) : (void) 0;
-	return &cs->scan.plan;
-}
-Oid sift_agg_proj_sort_derived_oid(const CustomScan *s) { return s->methods == &sift_agg_proj_sort_plan_methods ? (Oid) llast_int(linitial(s->custom_private)) : InvalidOid; }
-static void sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
-{
-	bool		has_proj = false;
-	const Oid	am = sift_catalog()->proj_am;
-	prev_pathlist_hook ? prev_pathlist_hook(root, rel, rti, rte) : (void) 0;
-	foreach_node(IndexOptInfo, ix, OidIsValid(am) ? rel->indexlist : NIL)
-		has_proj |= (ix->relam == am && !ix->hypothetical);
-	((has_proj || sift_rs_projsort_shape_ok(root, rel, rte)) && sift_query_touches_sift(root)) ? sift_rs_projsort_pathlist(root, rel, rte, has_proj) : (void) 0;
-}
 static bool leaf_c_recheck(ScanState *s pg_attribute_unused(), TupleTableSlot *t pg_attribute_unused()) { return true; }
-static TupleTableSlot *ps_exec_cb(CustomScanState *n) { return ExecScan(&n->ss, sift_rs_projsort_next, leaf_c_recheck); }
-static const CustomExecMethods sort_exec_methods = {.CustomName = "Sift Projection Scan",
-													.BeginCustomScan = sift_rs_projsort_begin,
-													.ExecCustomScan = ps_exec_cb,
-													.EndCustomScan = sift_rs_projsort_end,
-													.ReScanCustomScan = sift_rs_projsort_rescan,
-													.ExplainCustomScan = sift_rs_projsort_explain};
-SIFT_CSCAN_CREATE_STATE(sort_create_state, ProjSortState, sort_exec_methods, list_nth_int(linitial(cscan->custom_private), 4) ? &TTSOpsVirtual : list_nth_int(linitial(cscan->custom_private), 0) ? sift_f2_slot_ops() : &TTSOpsBufferHeapTuple)
-const CustomPathMethods sift_agg_proj_sort_path_methods = {"Sift Projection Scan", ps_plan_path, NULL};
-const CustomScanMethods sift_agg_proj_sort_plan_methods = {"Sift Projection Scan", sort_create_state};
-void sift_agg_proj_sort_plan_init(void) {
-	RegisterCustomScanMethods(&sift_agg_proj_sort_plan_methods);
-	prev_pathlist_hook = set_rel_pathlist_hook, set_rel_pathlist_hook = sort_pathlist;
-}
 static const CustomExecMethods scope_exec_methods = {.CustomName = "Sift Scope Summary",
 													 .BeginCustomScan = sift_rs_scope_begin,
 													 .ExecCustomScan = sift_rs_scope_exec,
@@ -373,19 +319,6 @@ SiftStatus sift_pg_f2exec_pathkey_sortop(void **p_0, void **p_1, void **p_2, uin
 			});
 		}
 	); }
-SiftStatus sift_pg_f2exec_make_node(void *p_0, void *p_1, void *p_2, double f_0, double f_1, double f_2, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(CustomPath *cp = makeNode(CustomPath);
-				  cp->path.pathtype = T_CustomScan, cp->path.parent = (RelOptInfo *) p_1,
-				  cp->path.pathtarget = ((RelOptInfo *) p_1)->reltarget,
-				  cp->path.pathkeys = ((PlannerInfo *) p_0)->query_pathkeys, cp->path.rows = f_0,
-				  cp->path.startup_cost = f_1, cp->path.total_cost = f_2,
-				  cp->methods = &sift_agg_proj_sort_path_methods, cp->custom_private = (List *) p_2,
-				  sift_add_path((RelOptInfo *) p_1, &cp->path);
-	); }
-SiftStatus sift_pg_f2exec_scan_key_entry_initialize(void *p_0, uint64 u_0, uint32 w_1, uint32 w_2, uint32 w_3, int32 s_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(ScanKeyEntryInitialize((ScanKey) p_0, s_0, (AttrNumber) s_1, (StrategyNumber) s_2, (Oid) w_1,
-										 (Oid) w_2, (RegProcedure) w_3, (Datum) u_0));
-}
 SiftStatus sift_pg_f2exec_min(void *p_0, void *p_1, void *p_2, double *f_0, double *f_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*f_0) = Min(index_pages_fetched((*f_0),
 												   (BlockNumber) Min((double) ((RelOptInfo *) p_1)->pages, Max(((PlannerInfo *) p_0)->total_table_pages + (double) ((IndexOptInfo *) p_2)->pages, 1.0)),
 												   (double) ((IndexOptInfo *) p_2)->pages, (PlannerInfo *) p_0),
@@ -427,39 +360,6 @@ SiftStatus sift_pg_f2exec_planner_rt_fetch(void **p_0, void **p_1, void **p_2, v
 							 (void) 0;
 						 })));
 }
-SiftStatus sift_pg_f2exec_custom_private(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((CustomScan *) ((CustomScanState *) (*p_0))->ss.ps.plan)->custom_private;
-		void *result_p1 = ((CustomScanState *) (*p_0))->ss.ss_ScanTupleSlot;
-		void *result_p2 = ((CustomScanState *) (*p_0))->ss.ps.state->es_snapshot;
-		void *result_p3 = ((CustomScanState *) (*p_0))->ss.ss_currentRelation;
-		void *result_p4 = ((CustomScanState *) (*p_0))->ss.ps.ps_ExprContext;
-		void *result_p5 = ((CustomScanState *) (*p_0))->ss.ps.ps_ExprContext
-							  ? ((CustomScanState *) (*p_0))->ss.ps.ps_ExprContext->ecxt_per_tuple_memory
-							  : NULL;
-		void *result_p6 = ((CustomScanState *) (*p_0))->ss.ps.state->es_query_cxt;
-		void *result_p7 = ((CustomScanState *) (*p_0))->ss.ps.qual;
-		void *result_p8 = &((ProjSortState *) (*p_0))->body;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*p_5) = result_p5;
-		(*p_6) = result_p6;
-		(*p_7) = result_p7;
-		(*p_8) = result_p8;
-		(void) 0;
-	})));
-}
-SiftStatus sift_pg_f2exec_table_beginscan(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_table_beginscan((Relation) (*p_0), (Snapshot) p_1, 0, NULL))); }
-SiftStatus sift_pg_f2exec_table_scan_getnextslot(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = table_scan_getnextslot((TableScanDesc) p_0, ForwardScanDirection, (TupleTableSlot *) p_1))); }
-SiftStatus sift_pg_f2exec_table_endscan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(table_endscan((TableScanDesc) p_0)); }
-SiftStatus sift_pg_f2exec_table_index_fetch_begin(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_table_index_fetch_begin((Relation) (*p_0)))); }
-SiftStatus sift_pg_f2exec_table_index_fetch_end(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(table_index_fetch_end((IndexFetchTableData *) p_0)); }
-SiftStatus sift_pg_f2exec_agg_vet_fetch_tid(void *p_0, void *p_1, void *p_2, uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_vet_fetch_tid((IndexFetchTableData *) p_0, (Snapshot) p_1,
-														  (TupleTableSlot *) p_2, u_0)));
-}
-SiftStatus sift_pg_f2exec_agg_source_enter(void *p_0, void *p_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_source_enter((Relation) p_0, b_0, (Snapshot) p_1)); }
 SiftStatus sift_pg_f2exec_cscan_rescan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cscan_rescan((CustomScanState *) p_0)); }
 SiftStatus sift_pg_f2exec_tuplesort_begin_heap(void **p_0, void *p_1, void *p_2, void *p_3, void *p_4, int32 s_1, int32 s_2, SiftErrBuf *err)
 {
@@ -467,7 +367,6 @@ SiftStatus sift_pg_f2exec_tuplesort_begin_heap(void **p_0, void *p_1, void *p_2,
 														(Oid *) p_3, (bool *) p_4, s_2 > 0 ? s_2 : work_mem, NULL,
 														TUPLESORT_ALLOWBOUNDED)));
 }
-SiftStatus sift_pg_f2exec_tuplesort_set_bound(void *p_0, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplesort_set_bound((Tuplesortstate *) p_0, i_0)); }
 SiftStatus sift_pg_f2exec_make_single_tuple_table_slot(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? MakeSingleTupleTableSlot((TupleDesc) (*p_0), &TTSOpsMinimalTuple)
 									   : MakeSingleTupleTableSlot((TupleDesc) (*p_0), &TTSOpsVirtual)));
 }
@@ -479,7 +378,6 @@ SiftStatus sift_pg_f2exec_reset_expr_context(void *p_0, SiftErrBuf *err) { SIFT_
 SiftStatus sift_pg_f2exec_ecxt_scantuple(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((ExprContext *) p_0)->ecxt_scantuple = (TupleTableSlot *) p_1)); }
 SiftStatus sift_pg_f2exec_exec_store_virtual_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreVirtualTuple((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_exec_store_all_null_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreAllNullTuple((TupleTableSlot *) (*p_0)))); }
-SiftStatus sift_pg_f2exec_agg_proj_am_explain(void *p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_proj_am_explain((Relation) p_0, (ExplainState *) p_1, s_1)); }
 SiftStatus sift_pg_f2exec_analyze(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((ExplainState *) p_0)->analyze)); }
 SiftStatus sift_pg_f2exec_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(({
@@ -695,32 +593,6 @@ SiftStatus sift_pg_f2exec_leaf_c_expr_mut(void **p_0, void **p_1, void *p_2, voi
 		CExprMutCtx c = {.mode = s_0, .param = -1, .ok = true, .ax = (const SiftAggExt *) (*p_1), .bx = (const SiftAggExt *) p_2, .sc_cb = (bool (*) (void *, const SiftAggCol *, const SiftAggCol *)) p_3, .arg = p_4};
 		(*p_0) = leaf_c_expr_mut((Node *) (*p_0), &c), (*p_1) = c.plans, (*b_0) = c.ok, (*b_1) = c.unsup;
 	); }
-typedef struct SiftProjMerge SiftProjMerge;
-typedef struct SiftProjStream {
-	bool		(*next) (void *arg, uint64 *tid, const SiftCell **row);
-	void	   *arg;
-} SiftProjStream;
-#define sift_rs_proj_merge_push ((void (*)(SiftProjMerge *, SiftProjStream, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[69])
-#define sift_rs_proj_merge_step ((int (*)(SiftProjMerge *, SiftProjStream *)) sift_vtbl_f2_agg_host[70])
-#define sift_rs_proj_merge_advance ((void (*)(SiftProjMerge *, bool, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[68])
-#define sift_rs_proj_merge_take ((bool (*)(SiftProjMerge *, uint64 *, const SiftCell **)) sift_vtbl_f2_agg_host[71])
-void sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s) {
-	uint64		tid = 0;
-	const SiftCell *row = NULL;
-	s.next(s.arg, &tid, &row) ? sift_rs_proj_merge_push(m, s, tid, row) : (void) 0;
-}
-bool sift_proj_merge_next(SiftProjMerge *m, uint64 *tid, const SiftCell **row)
-{
-	SiftProjStream src = {0};
-	int			act;
-	while ((act = sift_rs_proj_merge_step(m, &src)) > 1) {
-		uint64		ntid = 0;
-		const SiftCell *nrow = NULL;
-		bool		has_next = src.next(src.arg, &ntid, &nrow);
-		sift_rs_proj_merge_advance(m, has_next, ntid, nrow);
-	}
-	return act == 1 && sift_rs_proj_merge_take(m, tid, row);
-}
 void sift_cd_pg_stage_fields(SiftTxnStage *stage, bool set_cache, void *cache, void **cd, const void **host, uint64 *part_id) {
 	if (set_cache)
 		stage->cd_cache = cache;

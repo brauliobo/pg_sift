@@ -207,7 +207,7 @@ extern double sift_agg_cold_share(double pages);
 struct SiftPreaggIndexSpec;
 #define sift_agg_range_join_periods ((bool (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, AttrNumber *att_out, double (*cb)(double lo, double hi, void *ctx), void *ctx, double *window_days_out, double *cb_sum_out)) sift_vtbl_agg_plan_host_pg[195])
 extern bool sift_agg_spec_range_days(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, const SiftAggSpec *spec, double *full_days, double *window_days, double *span_days);
-#define sift_preagg_plan_is_month_only ((bool (*)(const struct SiftPreaggIndexSpec *definition)) sift_vtbl_f2_agg_host[48])
+#define sift_preagg_plan_is_month_only ((bool (*)(const struct SiftPreaggIndexSpec *definition)) sift_vtbl_f2_agg_host[47])
 #define sift_agg_derived_preagg_catalog_def ((const struct SiftPreaggIndexSpec *(*)(Relation heap, Relation index, Relation base)) sift_vtbl_f2_agg_host[1])
 typedef struct SiftAggCostIn
 {

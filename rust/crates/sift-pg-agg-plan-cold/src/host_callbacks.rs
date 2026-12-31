@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<418> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<417> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -418,5 +418,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<418> = sift_pg_base
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info as *const (),
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_test_try_fact_calls as *const (),
-    sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift as *const (),
 ]);
