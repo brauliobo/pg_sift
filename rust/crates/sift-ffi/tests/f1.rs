@@ -314,3 +314,11 @@ fn stored_cubes_with_numbers_that_do_not_fit_are_refused() {
         assert_eq!(accepts(&leaf, &key, &sum), expected, "{leaf:x?} {key:x?} {sum:x?}");
     }
 }
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn a_cache_of_groups_that_holds_none_has_no_age() {
+    use sift_pg_col::scope::journal::{sift_rs_sj_groups_evict_one, sift_rs_sj_groups_oldest};
+    assert_eq!(sift_rs_sj_groups_oldest(), u64::MAX);
+    assert!(!sift_rs_sj_groups_evict_one());
+}

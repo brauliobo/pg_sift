@@ -86,6 +86,19 @@ SELECT stored(replace(q, '$K', '1')) AS outcome FROM forms WHERE n = 2;
 DISCARD ALL;
 SELECT name, coalesce(bytes_used, 0) AS bytes FROM sift.cache_stats('backend') WHERE name IN ('scope_hot', 'scope_reader', 'scope_pairs', 'scope_tid_memo', 'scope_exclusions') ORDER BY name;
 
+-- C-05. A smaller budget holds from the next statement on. The reads take the pairs and the headers first, so those are the oldest and go first: with none of them left the others follow
+\connect
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+SELECT count(*) AS same FROM forms, (VALUES (1), (9)) v(k) WHERE stored(replace(q, '$K', k::text)) LIKE 'same %';
+SELECT sum(bytes_used) > 64 * 1024 AS holds_more FROM sift.cache_stats('backend');
+SET sift.backend_cache_kb = 64;
+SELECT count(*) AS found FROM sf WHERE entity_id = 1;
+SELECT count(*) AS found FROM sf WHERE entity_id = 2;
+SELECT sum(bytes_used) <= 64 * 1024 AS within_budget FROM sift.cache_stats('backend');
+RESET sift.backend_cache_kb;
+
 DROP TABLE forms, sf, sg;
 DROP FUNCTION stored(text), answer(text);
 DROP EXTENSION pg_sift_test;

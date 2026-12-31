@@ -18,8 +18,8 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::route::sift_rs_f2a_scope_member_keys;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::host::{
-    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_fill,
-    sift_pin_cache_pin, sift_pin_cache_victim,
+    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one,
+    sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_pin,
 };
 use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
@@ -59,20 +59,10 @@ sift_pg_base::pg_backend_local! {
         const { core::cell::RefCell::new(None) };
 }
 pub(crate) unsafe extern "C" fn pairs_oldest_cb(ctx: *mut c_void) -> u64 {
-    unsafe {
-        let v = sift_pin_cache_victim(ctx.cast());
-        if v.is_null() { 0 } else { (*v).used }
-    }
+    unsafe { sift_pin_cache_oldest(ctx) }
 }
 pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
-    unsafe {
-        let v = sift_pin_cache_victim(ctx.cast());
-        if v.is_null() {
-            return false;
-        }
-        sift_pin_cache_drop(ctx.cast(), v);
-        true
-    }
+    unsafe { sift_pin_cache_evict_one(ctx) }
 }
 unsafe extern "C" fn pairs_evict_all_cb(ctx: *mut c_void) {
     unsafe { sift_pin_cache_drop_all(ctx) };

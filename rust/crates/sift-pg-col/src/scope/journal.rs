@@ -257,7 +257,7 @@ pub(super) fn journals_open(
 }
 /* ---- Groups memo cache callbacks ---- */
 pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
-    SJ.with(|s| s.borrow().g_memo.iter().filter(|m| !m.groups.is_empty()).map(|m| m.used).min().unwrap_or(0))
+    SJ.with(|s| s.borrow().g_memo.iter().filter(|m| !m.groups.is_empty()).map(|m| m.used).min().unwrap_or(u64::MAX))
 }
 pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
     SJ.with(|s| {
