@@ -517,7 +517,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut CAggPlan, sh: *c
         let res = (|| -> Result<bool, SiftError> {
             let mut seeded = 0;
             let mut ok = true;
-            let ntests = list_len(p.tests.cast())?;
+            let ntests = crate::plan::unnest::exists::plan::tests_len(p)?;
             for k in 0..ntests {
                 if !ok {
                     break;

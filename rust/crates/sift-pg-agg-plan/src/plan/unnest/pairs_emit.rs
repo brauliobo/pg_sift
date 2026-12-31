@@ -1,7 +1,8 @@
+use super::late_elem_mask;
 use crate::hooks::{
-    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs, sift_gather_width,
-    sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched, sift_rs_un_gather_pair_tail,
-    sift_rs_un_gather_pair_vecs, sift_rs_un_late_elem_mask, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop,
+    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs, SiftRsUnPairBufPushArgs,
+    sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched,
+    sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop,
     sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel,
     sift_un_emit_derive_ins, sift_vec_gather,
 };
@@ -339,7 +340,7 @@ unsafe fn emit_late_pair_inner(
         let mut g = CSiftAggPipeGate::zero();
         g.joined_off = off.as_ptr();
         g.derive_on = on.as_ptr();
-        sift_rs_un_late_pair_derive_on(&di, sift_rs_un_late_elem_mask(&x.elem), outer.derive_on, on.as_mut_ptr());
+        sift_rs_un_late_pair_derive_on(&di, late_elem_mask(&x.elem), outer.derive_on, on.as_mut_ptr());
         for (j, jx) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast()).enumerate() {
             let vars = pull_var_clause(jx.cast(), PVC_RECURSE_PLACEHOLDERS)?;
             off[j] = false;

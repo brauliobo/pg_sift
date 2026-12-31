@@ -1,5 +1,6 @@
+use super::elem_is_late;
 use crate::hooks::{
-    sift_agg_elem_late, sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
+    sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
     sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises, sift_rs_un_members_cast_type_ok,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
@@ -386,10 +387,9 @@ pub unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) 
     pg_call_ret(false, || unsafe { elem_null_cast_raises_inner(&*e, c) })
 }
 pub unsafe fn col_late(p: &CAggPlan, slot: c_int) -> Result<bool, SiftError> {
-    unsafe {
-        let el = ext_stream(&*p.xseed, p.elem_stream);
-        Ok(sift_agg_elem_late(el, slot))
-    }
+    // SAFETY: caller provides a `CAggPlan` with an initialized `xseed`.
+    let el = ext_stream(unsafe { &*p.xseed }, p.elem_stream);
+    Ok(elem_is_late(el, slot))
 }
 pub unsafe fn elem_var(
     p: &mut CAggPlan,
@@ -417,42 +417,40 @@ pub unsafe fn elem_var(
     )
     .map(|p| p.cast())
 }
-#[repr(C)]
-struct ElemReadsCtx {
-    p: *mut c_void,
+struct ElemReadsCtx<'a> {
+    p: &'a mut CAggPlan,
     in_short: c_int,
 }
-fn elem_reads_mut_node(n: *mut sift_abi::PgNode, ctx: *mut ElemReadsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
-            return Ok(n.cast());
-        }
-        let c = &mut *ctx;
-        let p = &mut *c.p.cast::<CAggPlan>();
-        let skip = c.in_short > 0 && !p.in_filter_case && agg_node_may_raise(n.cast())?;
-        if !skip
-            && let Some(col) = unnest_column_inner(p, n)?
-            && col.src == SAGG_SRC_ELEM
-        {
-            let relid = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0] as u32;
-            return make_var(
-                relid,
-                SIFT_AGG_ELEM_VATT + col.slot,
-                expr_type(n.cast())?,
-                expr_typmod(n.cast())?,
-                expr_collation(n.cast())?,
-                0,
-            );
-        }
-        let mut mr = requests::Mutate::default();
-        mr.i32s[0] = 2;
-        mr.arg0 = n.cast();
-        mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
-        mr.arg2 = ctx.cast();
-        mr.arg3 = p.root;
-        mr.arg4 = (&raw mut (*ctx).in_short).cast();
-        Ok(mr.execute()?.arg0)
+fn elem_reads_mut_node(n: *mut sift_abi::PgNode, c: &mut ElemReadsCtx<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
+        return Ok(n.cast());
     }
+    let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(n.cast())?;
+    // SAFETY: `c.p` is a live `CAggPlan` during unnest planning.
+    if !skip
+        && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }
+        && col.src == SAGG_SRC_ELEM
+    {
+        let relid = crate::plan::unnest::host::rel_paths(c.p.elem_rel.cast())?.i32s[0] as u32;
+        return make_var(
+            relid,
+            SIFT_AGG_ELEM_VATT + col.slot,
+            expr_type(n.cast())?,
+            expr_typmod(n.cast())?,
+            expr_collation(n.cast())?,
+            0,
+        );
+    }
+    let root = c.p.root;
+    let in_short = &raw mut c.in_short;
+    let mut mr = requests::Mutate::default();
+    mr.i32s[0] = 2;
+    mr.arg0 = n.cast();
+    mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
+    mr.arg2 = ptr::from_mut(c).cast();
+    mr.arg3 = root;
+    mr.arg4 = in_short.cast();
+    Ok(mr.execute()?.arg0)
 }
 unsafe extern "C" fn elem_reads_mut_cb(
     n: *mut sift_abi::PgNode,
@@ -460,20 +458,27 @@ unsafe extern "C" fn elem_reads_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { cb_finish(|| elem_reads_mut_node(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
+    // SAFETY: `elem_reads_mut_node` passes `&mut ElemReadsCtx` as `ctx` for the mutation walk.
+    unsafe {
+        cb_finish(
+            || elem_reads_mut_node(n.cast(), &mut *ctx.cast::<ElemReadsCtx<'_>>()).map(|p| p.cast()),
+            n.cast(),
+            st,
+            err,
+        )
+    }
 }
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut CAggPlan,
     e: *mut sift_pg_sys::pg::Expr,
 ) -> *mut sift_pg_sys::pg::Expr {
     pg_call_ret(e, || {
-        if unsafe {
-            let p = &mut *p;
-            p.elem_rel.is_null()
-        } {
+        // SAFETY: caller provides a live `CAggPlan`.
+        let p = unsafe { &mut *p };
+        if p.elem_rel.is_null() {
             return Ok(e);
         }
-        let mut ctx = ElemReadsCtx { p: p.cast(), in_short: 0 };
+        let mut ctx = ElemReadsCtx { p, in_short: 0 };
         elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
     })
 }
