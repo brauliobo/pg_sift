@@ -692,7 +692,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
 ) -> Result<bool, SiftError> {
     unsafe {
         let stride = env.base.setup.aggs.len().max(1);
-        let mut to_text = |s: &[u8]| cstring_to_text(s.as_ptr().cast(), s.len() as i32);
+        let mut to_text = |s: &[u8]| cstring_to_text(s);
         let mut map_dim_val = |mapper: &mut DimValMapper<'_>, raw_val: i64| -> Result<usize, SiftError> {
             mapper.map_raw(
                 raw_val,
@@ -817,7 +817,7 @@ pub(super) unsafe fn emit_dim_tables(
     ctx: &LcDimEmitCtx<'_>,
     seen_buckets: &mut Vec<i32>,
 ) -> Result<(), SiftError> {
-    let mut to_text = |s: &[u8]| unsafe { cstring_to_text(s.as_ptr().cast(), s.len() as i32) };
+    let mut to_text = |s: &[u8]| unsafe { cstring_to_text(s) };
     for (eval_id, tab) in tables.iter().enumerate() {
         if tab.keys.is_empty() {
             continue;

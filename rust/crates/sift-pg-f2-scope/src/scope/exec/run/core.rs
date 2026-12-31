@@ -80,8 +80,7 @@ unsafe fn prepare_set(
     set: &mut SiftScopeDimSetC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ps_p = ps.map_or(ptr::null_mut(), ptr::from_mut);
-        let (arr, isnull, _) = init_and_eval_expr(ps_p, ptr::from_mut(expr), ptr::from_mut(ec).cast())?;
+        let (arr, isnull, _) = init_and_eval_expr(ps, expr, Some(ec))?;
         set.has_null = isnull;
         if isnull {
             return Ok(());

@@ -272,7 +272,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         return Ok(None);
     }
     let arg_p = ptr::from_mut(arg);
-    let (st, cm) = unsafe { (state_tail(arg_p), css_meta(arg_p)) };
+    let (st, cm) = unsafe { (state_tail(arg_p), css_meta(arg)) };
     if st.key.is_null() {
         return Ok(None);
     }

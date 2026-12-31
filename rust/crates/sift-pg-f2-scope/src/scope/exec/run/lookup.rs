@@ -72,7 +72,7 @@ impl LookupHost {
         let css_p = ptr::from_mut(css);
         // SAFETY: the caller's promise about both is passed on.
         unsafe {
-            let cm = css_meta(css_p);
+            let cm = css_meta(css);
             let layout = crate::scope::exec::run::abi::scope_input_layout(spec, cm.nps, cm.nexprs);
             let (text_eq, text_hash, _, _, text_ok) = type_ops(TEXTOID)?;
             Ok(Self {
@@ -104,7 +104,7 @@ impl LookupHost {
             let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.spec().map_meas.cast()).take(n);
             let text = |entry: *mut c_void| {
                 let s = list_str(&*entry.cast::<sift_abi::PgList>(), 2);
-                cstring_to_text(s.as_ptr().cast(), s.len() as i32)
+                cstring_to_text(s)
             };
             entries.map(text).collect()
         }
@@ -115,7 +115,7 @@ impl LookupHost {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
             let lk = &*self.spec().lookups.add(k);
-            let plan = list_nth(css_meta(self.css).ps_list.cast(), self.first_plan + k as i32)
+            let plan = list_nth(css_meta(&*self.css).ps_list.cast(), self.first_plan + k as i32)
                 .cast::<sift_pg_sys::pg::PlanState>();
             let nout = lk.nout.max(0) as usize;
             let mut source = LookupSource { plan, out_len: vec![0; nout], out_byval: vec![false; nout] };
@@ -214,10 +214,14 @@ impl LookupHost {
         self.next_expr += 1;
         // SAFETY: the plan has one expression for each group and call, in this order.
         unsafe {
-            let cm = css_meta(self.css);
+            let cm = css_meta(&*self.css);
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let expr = list_nth(cm.expr_list.cast(), at);
-            let (value, isnull, _) = init_and_eval_expr(cm.ps.cast(), expr.cast(), cm.ec)?;
+            let (value, isnull, _) = init_and_eval_expr(
+                cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
+                &*expr.cast(),
+                cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
+            )?;
             let g = &self.groups[s];
             Ok((if isnull { 0 } else { datum_copy(value, g.typbyval, g.typlen)?.0 }, isnull))
         }

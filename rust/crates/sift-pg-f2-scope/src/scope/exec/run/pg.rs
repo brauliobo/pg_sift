@@ -143,8 +143,8 @@ pub struct CssMeta {
 }
 
 #[inline]
-pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
-    let meta = unsafe { leaf::custom_scan::Spec::new(css.cast()).query() };
+pub unsafe fn css_meta(css: &PgCustomScanState) -> CssMeta {
+    let meta = unsafe { leaf::custom_scan::Spec::new(ptr::from_ref(css).cast_mut().cast()).query() };
     let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg4: ec, arg5: snap, arg6: ps, .. } =
         meta;
     CssMeta {
@@ -239,7 +239,9 @@ pub unsafe fn eval_expr(es: &mut ExprState, ec: &mut PgExprContext) -> Result<(D
     unsafe { eval_in_plan(es, Some(ec), None) }
 }
 
-pub unsafe fn init_expr(ps: *mut PlanState, expr: *mut sift_abi::PgNode) -> Result<(*mut c_void, u32), SiftError> {
+pub unsafe fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> Result<(*mut c_void, u32), SiftError> {
+    let expr = ptr::from_ref(expr).cast_mut();
+    let ps = ps.map_or(ptr::null_mut(), ptr::from_mut);
     let typ = call_host_init(leaf::primitives::ExprType::new(3, expr.cast()), |r, err| unsafe { r.call(err) })?;
     let state =
         call_host_init(leaf::custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()), |r, err| unsafe { r.call(err) })?;
@@ -247,12 +249,14 @@ pub unsafe fn init_expr(ps: *mut PlanState, expr: *mut sift_abi::PgNode) -> Resu
 }
 
 pub unsafe fn init_and_eval_expr(
-    ps: *mut PlanState,
-    expr: *mut sift_abi::PgNode,
-    ec: *mut c_void,
+    mut ps: Option<&mut PlanState>,
+    expr: &sift_abi::PgNode,
+    ec: Option<&mut PgExprContext>,
 ) -> Result<(Datum, bool, u32), SiftError> {
-    let (es, oid) = unsafe { init_expr(ps, expr) }?;
-    let (value, null) = unsafe { eval_in_plan(&mut *es.cast(), ec.cast::<PgExprContext>().as_mut(), ps.as_mut()) }?;
+    let (es, oid) = unsafe { init_expr(ps.as_deref_mut(), expr) }?;
+    let state =
+        unsafe { es.cast::<ExprState>().as_mut() }.ok_or_else(|| SiftError::invariant("missing expression state"))?;
+    let (value, null) = unsafe { eval_in_plan(state, ec, ps) }?;
     Ok((value, null, oid))
 }
 
@@ -290,8 +294,10 @@ pub unsafe fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usiz
 }
 
 #[inline]
-pub unsafe fn cstring_to_text(s: *const c_char, len: i32) -> Result<Datum, SiftError> {
-    call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s, out, err) })
+pub unsafe fn cstring_to_text(s: &[u8]) -> Result<Datum, SiftError> {
+    call_host_init(0usize, |out, err| unsafe {
+        f2s_pg_datum_op(7, 0.0, 0, 0, s.len() as i32, 0, 0, s.as_ptr().cast(), out, err)
+    })
 }
 
 #[inline]

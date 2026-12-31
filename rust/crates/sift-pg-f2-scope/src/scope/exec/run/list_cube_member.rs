@@ -43,7 +43,7 @@ unsafe fn collect_member_groups(
     let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
-        let cm = css_meta(st_ptr);
+        let cm = css_meta(st_ref);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
         let ps = if layout.ps_member_rel >= 0 {
             list_nth(cm.ps_list.cast(), layout.ps_member_rel).cast::<sift_pg_sys::pg::PlanState>()

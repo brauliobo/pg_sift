@@ -120,7 +120,7 @@ pub(super) unsafe fn lc_emit_group(
                         n[i] = true;
                     } else {
                         let s = dict[sid as usize];
-                        v[i] = cstring_to_text(s.as_ptr().cast(), s.len() as i32)?;
+                        v[i] = cstring_to_text(s)?;
                     }
                 } else if let Ok(ci) = usize::try_from(c)
                     && let Some(a) = aggs_sl.get(ci)

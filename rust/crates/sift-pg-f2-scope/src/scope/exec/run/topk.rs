@@ -73,7 +73,7 @@ pub unsafe fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result
                 }
             }
             SAGG_C_BOOL => Ok(usize::from(c.i != 0)),
-            _ => cstring_to_text(c.s, c.len as i32),
+            _ => cstring_to_text(crate::guard::opt_slice(c.s.cast(), c.len as usize)),
         }
     }
 }

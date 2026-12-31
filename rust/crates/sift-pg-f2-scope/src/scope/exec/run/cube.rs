@@ -212,7 +212,7 @@ pub unsafe fn scope_excl_cube_checked(
 pub unsafe fn scope_dict_text(meta: &SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
     unsafe {
         let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta, code)?;
-        text.map(|s| cstring_to_text(s.as_ptr().cast(), s.len() as i32)).transpose()
+        text.map(|s| cstring_to_text(s)).transpose()
     }
 }
 

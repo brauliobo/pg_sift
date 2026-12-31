@@ -221,7 +221,7 @@ pub unsafe fn dim_prepare_common(
 ) -> Result<i32, SiftError> {
     let css_p = ptr::from_mut(css);
     unsafe {
-        let cm = css_meta(css_p);
+        let cm = css_meta(css);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
         let ndj = sp.ndim_joins.max(0) as usize;
         let ndf = sp.ndim_filters.max(0) as usize;
@@ -289,7 +289,11 @@ pub unsafe fn dim_prepare_common(
                 }
                 let ne = list_nth(cm.expr_list.cast(), expr_at);
                 expr_at += 1;
-                let (val, isnull, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
+                let (val, isnull, _) = init_and_eval_expr(
+                    cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
+                    &*ne.cast(),
+                    cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
+                )?;
                 g.null_isnull = isnull;
                 g.null_val = if isnull { 0 } else { datum_copy(val, g.typbyval, g.typlen)?.0 };
             }
@@ -329,7 +333,11 @@ pub unsafe fn dim_prepare_common(
                     if !nulls.is_null() {
                         let ne = list_nth(cm.expr_list.cast(), flt_at);
                         flt_at += 1;
-                        let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
+                        let (fd, fn_null, _) = init_and_eval_expr(
+                            cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
+                            &*ne.cast(),
+                            cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
+                        )?;
                         let sl_u = sl as usize;
                         opt_slice_mut(nulls, sl_u + 1)[sl_u] = !fn_null && fd != 0;
                     }

@@ -142,7 +142,7 @@ unsafe fn open_nth_source(
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
             }
-            let cm = css_meta(st_ptr);
+            let cm = css_meta(st_ref);
             let layout = abi::scope_input_layout(spec, cm.nps, -1);
             let rel_ps =
                 if layout.ps_key_rel >= 0 { list_nth(cm.ps_list.cast(), layout.ps_key_rel) } else { ptr::null_mut() };
@@ -492,7 +492,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                 st.row_cx = pg_mcxt_create(st.rcx.as_ref(), c"sift agg scope row")?.into_raw();
             }
             st.started = true;
-            let cm = css_meta(st_ptr);
+            let cm = css_meta(st_ref);
             let np = nperiods.max(1) as usize;
             let mut wins = vec![ScopeMonthWindowC::default(); np];
             for (p, win) in wins.iter_mut().enumerate() {

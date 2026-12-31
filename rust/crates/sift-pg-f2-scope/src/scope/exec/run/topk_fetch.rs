@@ -10,7 +10,6 @@ use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::{HostRel, PgExprContext, PgList};
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -276,7 +275,7 @@ pub unsafe fn topk_run(
             let quals_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(td.quals.cast());
             let mut qstates = Vec::with_capacity(quals_it.len());
             for qe in quals_it {
-                qstates.push(init_expr(ptr::null_mut(), qe.cast())?.0.cast::<ExprState>());
+                qstates.push(init_expr(None, &*qe.cast())?.0.cast::<ExprState>());
             }
             let mut outs: Vec<(usize, *mut ExprState, i16, bool)> = Vec::new();
             for (j, kc) in scan_keys.iter().enumerate() {
@@ -289,7 +288,7 @@ pub unsafe fn topk_run(
                     continue;
                 }
                 let expr = list_nth(pair.cast(), 1);
-                let (es, _) = init_expr(ptr::null_mut(), expr.cast())?;
+                let (es, _) = init_expr(None, &*expr.cast())?;
                 let (_, _, l, bv, _) = type_ops(kc.typid)?;
                 outs.push((j, es.cast::<ExprState>(), l, bv));
             }
