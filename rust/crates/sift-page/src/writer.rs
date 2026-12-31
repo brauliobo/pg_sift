@@ -110,13 +110,18 @@ impl<K: PageSink> StreamWriter<K> {
     }
 
     /// Writes the last page and returns the blocks that were reserved but not used.
-    pub fn finish(mut self) -> Result<Vec<Extent>, SiftError> {
+    pub fn finish(self) -> Result<Vec<Extent>, SiftError> {
+        self.finish_into_sink().map(|(extents, _)| extents)
+    }
+
+    /// Like `finish`. The sink comes back for the pages that follow the stream.
+    pub fn finish_into_sink(mut self) -> Result<(Vec<Extent>, K), SiftError> {
         self.end_page()?;
         self.sink.flush()?;
         if !self.free.is_empty() {
             self.sink.give_back(Extent { start: self.free.start, nblocks: self.free.len() as u32 })?;
         }
-        Ok(self.extents)
+        Ok((self.extents, self.sink))
     }
 
     fn end_page(&mut self) -> Result<(), SiftError> {
