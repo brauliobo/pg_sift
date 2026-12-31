@@ -1,12 +1,13 @@
-use crate::c::{sift_host_buffile_close, sift_host_free};
+use crate::c::sift_host_free;
 use crate::group::abi::CSiftAggGroup;
 use crate::spill::group::sift_rs_group_reset_state;
-use crate::spill::rows::{rows_unlock, stage_flush};
+use crate::spill::rows::{file_of, rows_unlock, stage_flush};
 use crate::spill::rows_abi::*;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::SpillFile;
 unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
     unsafe {
         let header = *p;
@@ -211,21 +212,41 @@ unsafe fn batch_add(
         Ok(())
     }
 }
+/// The next record of `f` in `into`, or `None` at the end.
+fn read_rec(f: &SpillFile, into: &mut SiftHugeBytes) -> Result<Option<u32>, sift_host::SiftError> {
+    let mut head = [0u8; 4];
+    if !f.read_unless_end(&mut head)? {
+        return Ok(None);
+    }
+    let len = u32::from_ne_bytes(head);
+    into.len = 0;
+    if into.cap < len as usize {
+        // SAFETY: the buffer has `cap` bytes afterwards. All of them are zero, as only this function fills it.
+        unsafe {
+            sift_r3_sp_hbytes_room_zero(ptr::from_mut(into).cast(), len as usize)?;
+            sift_pg_base::zero::zero_slice(into.buf, into.cap);
+        }
+    }
+    // SAFETY: the buffer has at least `len` bytes, and each was set when it grew.
+    let bytes = unsafe { opt_slice_mut(into.buf, len as usize) };
+    bytes[..4].copy_from_slice(&head);
+    f.read(&mut bytes[4..])?;
+    into.len = len as usize;
+    Ok(Some(len))
+}
 unsafe fn rewind_and_walk_recs(
     rs: &mut AggRows,
-    f: *mut c_void,
+    f: &SpillFile,
     mut on_rec: impl FnMut(&mut AggRows, *mut u8, u32) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::leaf::direct::buffile_seek(f.cast(), 0, 0, 0)?;
-        while let Some(len) = sift_r3_rw_buffile_read_rec(f.cast(), (&raw mut rs.in_buf).cast())? {
-            let buf = rs.in_buf.buf;
-            on_rec(rs, buf, len)?;
-        }
+    f.rewind()?;
+    while let Some(len) = read_rec(f, &mut rs.in_buf)? {
+        let buf = rs.in_buf.buf;
+        on_rec(rs, buf, len)?;
     }
     Ok(())
 }
-unsafe fn file_replay(g: *mut CSiftAggGroup, rs: &mut AggRows, f: *mut c_void) -> Result<(), sift_host::SiftError> {
+unsafe fn file_replay(g: *mut CSiftAggGroup, rs: &mut AggRows, f: &SpillFile) -> Result<(), sift_host::SiftError> {
     unsafe {
         rewind_and_walk_recs(rs, f, |rs, buf, len| {
             batch_add(g, rs, buf, len)?;
@@ -236,7 +257,7 @@ unsafe fn file_replay(g: *mut CSiftAggGroup, rs: &mut AggRows, f: *mut c_void) -
         Ok(())
     }
 }
-unsafe fn row_sort_begin(g: &mut CSiftAggGroup, rs: &mut AggRows, f: *mut c_void) -> Result<(), sift_host::SiftError> {
+unsafe fn row_sort_begin(g: &mut CSiftAggGroup, rs: &mut AggRows, f: &SpillFile) -> Result<(), sift_host::SiftError> {
     unsafe {
         let work_kb = (g.budget / 1024).max(64) as i32;
         rs.sort = sift_r3_rw_sort_begin(rs.cx, work_kb)?.cast();
@@ -315,25 +336,29 @@ unsafe fn pending_push(rs: &mut AggRows, file: RowFile) -> Result<(), sift_host:
             rs.cap = new_cap;
             rs.pending = np.cast();
         }
-        *rs.pending.add(rs.npending as usize) = file;
+        rs.pending.add(rs.npending as usize).write(file);
         rs.npending += 1;
         Ok(())
     }
+}
+unsafe fn pending_pop(rs: &mut AggRows) -> RowFile {
+    rs.npending -= 1;
+    // SAFETY: the caller has seen that a file is pending. It moves out of the list, which is now shorter.
+    unsafe { rs.pending.add(rs.npending as usize).read() }
 }
 unsafe fn out_seal(rs: &mut AggRows) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nparts = rs.nparts as usize;
         let input_rows = if rs.input_rows == 0 { rs.out[..nparts].iter().map(|o| o.rows).sum() } else { rs.input_rows };
         for p in (0..nparts).rev() {
-            if !rs.out[p].file.is_null() {
-                let mut file = rs.out[p];
+            if rs.out[p].file.is_some() {
                 stage_flush(rs, p)?;
+                let mut file = core::mem::take(&mut rs.out[p]);
                 sift_host_free(rs.stage[p]);
                 rs.stage[p] = ptr::null_mut();
                 file.level = rs.level + 1;
                 file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
                 pending_push(rs, file)?;
-                rs.out[p] = RowFile::default();
             }
         }
         Ok(())
@@ -349,10 +374,8 @@ pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void) -> Result<(), sift_host::
         let rs = &mut *rs_ptr;
         out_seal(rs)?;
         while rs.npending > 0 {
-            rs.npending -= 1;
-            let f = (*rs.pending.add(rs.npending as usize)).file;
-            file_replay(g, rs, f.cast())?;
-            sift_host_buffile_close(f.cast());
+            let next = pending_pop(rs);
+            file_replay(g, rs, file_of(&next)?)?;
         }
         Ok(())
     }
@@ -377,16 +400,14 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_hos
             sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32)?;
             rows_unlock(g);
             if rs.sort.is_null() {
-                rs.npending -= 1;
-                let next = *rs.pending.add(rs.npending as usize);
+                let next = pending_pop(rs);
                 rs.level = next.level;
                 rs.input_rows = next.rows;
                 if next.sort {
-                    row_sort_begin(&mut *g, rs, next.file.cast())?;
+                    row_sort_begin(&mut *g, rs, file_of(&next)?)?;
                 } else {
-                    file_replay(g, rs, next.file.cast())?;
+                    file_replay(g, rs, file_of(&next)?)?;
                 }
-                sift_host_buffile_close(next.file.cast());
             }
             if !rs.sort.is_null() {
                 row_sort_replay(g, rs)?;
@@ -399,7 +420,7 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_hos
     }
 }
 fn rows_deferred(rs: &AggRows) -> bool {
-    rs.out[..rs.nparts as usize].iter().any(|o| !o.file.is_null()) || rs.npending > 0 || !rs.sort.is_null()
+    rs.out[..rs.nparts as usize].iter().any(|o| o.file.is_some()) || rs.npending > 0 || !rs.sort.is_null()
 }
 pub unsafe fn sift_rs_group_rows_hold(
     g: *mut c_void,
@@ -440,13 +461,9 @@ pub unsafe fn sift_rs_group_rows_free(g: *mut c_void) -> Result<(), sift_host::S
         let Some(rs) = g.rows.cast::<AggRows>().as_mut() else {
             return Ok(());
         };
-        for o in &rs.out[..rs.nparts as usize] {
-            if !o.file.is_null() {
-                sift_host_buffile_close(o.file.cast());
-            }
-        }
-        for p in opt_slice(rs.pending, rs.npending.max(0) as usize) {
-            sift_host_buffile_close(p.file.cast());
+        rs.out.fill_with(RowFile::default);
+        while rs.npending > 0 {
+            drop(pending_pop(rs));
         }
         if !rs.sort.is_null() {
             sift_r3_rw_sort_end(rs.sort.cast())?;

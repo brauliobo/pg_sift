@@ -28,6 +28,7 @@ pub mod node_pipe;
 pub mod node_stream;
 #[cfg(feature = "host-pg")]
 pub mod order_bsort;
+#[cfg(feature = "host-pg")]
 pub mod order_tournament;
 #[cfg(feature = "host-pg")]
 pub mod par_compute;

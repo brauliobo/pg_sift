@@ -44,5 +44,20 @@ SELECT failure($$SELECT g, count(DISTINCT a) FROM sp GROUP BY g$$) AS spill_over
  53400: temporary file size exceeds temp_file_limit (NkB) / partition N of N of the spill files of an aggregate scan; more work_mem spills less
 (1 row)
 
+-- A transaction that goes on after such an error keeps neither the files nor their memory.
+BEGIN;
+SELECT count(*) AS failed FROM generate_series(10, 12) i WHERE failure('SELECT g, count(DISTINCT a) FROM sp GROUP BY g LIMIT ' || i) LIKE '53400: %';
+ failed 
+--------
+      3
+(1 row)
+
+SELECT count(*) AS kept FROM pg_backend_memory_contexts WHERE name = 'sift spill file';
+ kept 
+------
+    0
+(1 row)
+
+COMMIT;
 DROP TABLE sp;
 DROP FUNCTION failure(text), answer(text, bool);

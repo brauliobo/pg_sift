@@ -1,10 +1,11 @@
 use crate::c::sift_host_free;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::pg::VARHDRSZ;
-use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::win::carry::{pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash};
 use sift_ht::hash::hash_bytes;
+use sift_pg_base::pg::SpillFile;
 /// C-ABI mirror of `SiftWinDict` (`src/agg/win/dict.h`, size 72).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -145,7 +146,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
 pub unsafe fn sift_rs_win_dict_spill(
     d: &CSiftWinDict,
     cx: *mut HostMemCtx,
-    var_spill: *mut HostBufFile,
+    var_spill: &SpillFile,
     var_off: &mut i64,
 ) -> Result<*mut CSiftWinVarLoc, sift_host::SiftError> {
     unsafe {
@@ -158,7 +159,7 @@ pub unsafe fn sift_rs_win_dict_spill(
         for c in 0..n {
             let t = vals[c];
             let (_, sz) = varlena_meta(t);
-            crate::leaf::direct::buffile_write(var_spill, t, sz)?;
+            var_spill.write(crate::guard::opt_slice(t, sz))?;
             locs[c] = CSiftWinVarLoc { off, len: sz as u32 };
             off += sz as i64;
         }

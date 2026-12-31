@@ -165,16 +165,6 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
 pub unsafe fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
-pub unsafe fn sift_rs_fused_spill_drop_mem(p: *mut RsFusedSpill) {
-    if let Some(mut fs) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
-        if !fs.spill.is_null() {
-            unsafe { crate::spill::set::sift_rs_spill_drop_mem(fs.spill.cast()) };
-            fs.spill = ptr::null_mut();
-        }
-        fs.exec_budget = ptr::null_mut();
-        drop(fs);
-    }
-}
 pub(crate) unsafe fn fused_spill_put(
     p: *mut RsFusedSpill,
     gkey_ptr: *const u8,

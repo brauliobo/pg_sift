@@ -1,4 +1,3 @@
-use crate::c::sift_host_buffile_close;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::spill::group_ops::{group_states_spill, sift_rs_group_spill_all};
 use crate::spill::rows_abi::*;
@@ -7,6 +6,7 @@ use core::ptr;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::SpillFile;
 unsafe fn rows_of(g: *mut CSiftAggGroup) -> Result<*mut AggRows, sift_host::SiftError> {
     unsafe {
         let existing: *mut AggRows = (*g).rows.cast();
@@ -110,39 +110,32 @@ unsafe fn put_slot(b: *mut SiftHugeBytes, v: *const SiftVec, r: u16) -> Result<(
 fn part_of(hash: u64, level: u32, nparts: u32) -> usize {
     ((fmix64(hash.wrapping_add((level as u64).wrapping_mul(SIFT_FIB64))) >> 32) as u32 & (nparts - 1)) as usize
 }
+pub(super) fn file_of(rows: &RowFile) -> Result<&SpillFile, sift_host::SiftError> {
+    rows.file.as_ref().ok_or_else(|| sift_host::SiftError::invariant("a partition of spilled rows has no file"))
+}
 pub unsafe fn stage_flush(rs: &mut AggRows, part: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         let used = rs.used[part];
         if used == 0 {
             return Ok(());
         }
-        crate::leaf::direct::buffile_write(rs.out[part].file.cast(), rs.stage[part], used as usize)?;
+        file_of(&rs.out[part])?.write(opt_slice(rs.stage[part], used as usize))?;
         rs.used[part] = 0;
         Ok(())
     }
 }
 unsafe fn row_write(rs: &mut AggRows, part: usize, rec: *const u8, len: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if rs.out[part].file.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rs.cx.cast());
-            let res = crate::leaf::direct::buffile_create_temp(false).and_then(|f| {
-                crate::common::pg_alloc_bytes(rs.cx.cast(), rs.stage_bytes as usize, 0, false)
-                    .map(|stg| (f, stg))
-                    .map_err(|e| {
-                        sift_host_buffile_close(f);
-                        e
-                    })
-            });
-            drop(_old_mcxt);
-            let (f, stg) = res?;
-            rs.out[part].file = f.cast();
-            rs.stage[part] = stg;
+        if rs.out[part].file.is_none() {
+            let file = SpillFile::for_query()?;
+            rs.stage[part] = crate::common::pg_alloc_bytes(rs.cx.cast(), rs.stage_bytes as usize, 0, false)?;
+            rs.out[part].file = Some(file);
         }
         if rs.used[part] as u64 + len as u64 > rs.stage_bytes as u64 {
             stage_flush(rs, part)?;
         }
         if len > rs.stage_bytes {
-            crate::leaf::direct::buffile_write(rs.out[part].file.cast(), rec, len as usize)?;
+            file_of(&rs.out[part])?.write(opt_slice(rec, len as usize))?;
         } else {
             sift_pg_base::guard::copy_opt(rec, rs.stage[part].add(rs.used[part] as usize), len as usize);
             rs.used[part] += len;

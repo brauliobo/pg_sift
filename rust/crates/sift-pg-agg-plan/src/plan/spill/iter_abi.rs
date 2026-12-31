@@ -1,4 +1,4 @@
-use crate::c::{sift_host_buffile_close, sift_host_free};
+use crate::c::sift_host_free;
 use crate::hooks::sift_ht_destroy;
 use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
 use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
@@ -68,7 +68,7 @@ pub unsafe fn gspill_iter_next_inner(it: *mut RsGroupSpillIter) -> Result<*const
             let p = (iter.stack[at].next as usize..nparts)
                 .find(|&idx| {
                     let s = &*set_ptr;
-                    if s.per_part { !s.files[idx].is_null() } else { s.tail_fn[idx] >= 0 }
+                    if s.per_part { s.files[idx].is_some() } else { s.tail[idx].is_some() }
                 })
                 .unwrap_or(nparts);
             if p == nparts {
@@ -79,9 +79,7 @@ pub unsafe fn gspill_iter_next_inner(it: *mut RsGroupSpillIter) -> Result<*const
                     }
                 } else if iter.consume {
                     let sp = &mut *iter.sp;
-                    if !sp.top.file.is_null() {
-                        sift_host_buffile_close(sp.top.file);
-                        sp.top.file = ptr::null_mut();
+                    if sp.top.file.take().is_some() {
                         sp.open_files = sp.open_files.saturating_sub(1);
                     }
                 }
@@ -92,13 +90,11 @@ pub unsafe fn gspill_iter_next_inner(it: *mut RsGroupSpillIter) -> Result<*const
             iter.live = iter.iter_load(set_ptr, p)?;
             if iter.consume || depth > 0 {
                 let s = &mut *set_ptr;
-                if per_part && !s.files[p].is_null() {
-                    sift_host_buffile_close(s.files[p]);
-                    s.files[p] = ptr::null_mut();
+                if per_part && s.files[p].take().is_some() {
                     let spill = &mut *iter.sp;
                     spill.open_files = spill.open_files.saturating_sub(1);
                 } else if !per_part {
-                    s.tail_fn[p] = -1;
+                    s.tail[p] = None;
                 }
             }
             if iter.live {

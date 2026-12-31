@@ -1,5 +1,5 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, SVEC_F64};
-use crate::c::{sift_host_buffile_close, sift_host_free};
+use crate::c::sift_host_free;
 use crate::common::pg_alloc_bytes;
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
@@ -8,10 +8,9 @@ use crate::win::stream_abi::{
     sift_r3_win_call_emit, sift_r3_win_frame_finish, sift_r3_win_frame_next, sift_win_avg_integer,
     sift_win_frame_draining, sift_win_frame_reset, win_f8_add,
 };
-use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_host::SiftError;
-use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::{SpillFile, check_interrupts};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 #[inline]
@@ -91,11 +90,14 @@ pub unsafe fn emit_row(w: &mut CSiftWindowExec, row: *const u8) -> Result<(), Si
     }
     Ok(())
 }
+fn spill_file(w: &CSiftWindowExec) -> Result<&SpillFile, SiftError> {
+    w.spill.as_ref().ok_or_else(|| SiftError::invariant("spilled window rows have no file"))
+}
 unsafe fn spill_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         let upto = w.n_recv - u64::from(w.max_lead);
-        if w.spill.is_null() {
-            w.spill = crate::leaf::direct::buffile_create_temp(false)?;
+        if w.spill.is_none() {
+            w.spill = Some(SpillFile::for_query()?);
             if w.replay.is_null() {
                 w.replay = pg_alloc_bytes(w.cxt, w.row_size, 16, true)?;
             }
@@ -103,7 +105,7 @@ unsafe fn spill_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         for i in w.pend_first..upto {
             let r = slot_of(w, i);
             resolve_lead(w, r, i);
-            crate::leaf::direct::buffile_write(w.spill, r, w.row_size)?;
+            spill_file(w)?.write(sift_pg_base::guard::opt_slice(r, w.row_size))?;
             if (i & 1023) == 0 {
                 check_interrupts()?;
             }
@@ -231,7 +233,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         let nfuncs = w.spec.n_funcs as usize;
         while w.n_spilled > 0 && wants_row(w) {
             check_interrupts()?;
-            crate::leaf::direct::buffile_read_exact(w.spill, w.replay, w.row_size)?;
+            spill_file(w)?.read(sift_pg_base::guard::opt_slice_mut(w.replay, w.row_size))?;
             for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
                 if is_range_func(fn_spec) {
                     set_res(w, w.replay, f, *w.range_val.add(f), *w.range_nulls.add(f));
@@ -241,8 +243,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
             emit_row(w, w.replay)?;
         }
         if w.n_spilled == 0 {
-            sift_host_buffile_close(w.spill);
-            w.spill = ptr::null_mut();
+            w.spill = None;
             w.spill_rewound = false;
         }
         Ok(())
@@ -267,8 +268,8 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
             }
         }
         w.group_first = w.n_recv;
-        if !w.spill.is_null() {
-            crate::leaf::direct::buffile_seek(w.spill, 0, 0, 0)?;
+        if let Some(file) = &w.spill {
+            file.rewind()?;
             w.spill_rewound = true;
             return replay_spill(w);
         }

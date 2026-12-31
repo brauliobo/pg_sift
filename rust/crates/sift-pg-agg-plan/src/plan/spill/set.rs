@@ -1,15 +1,14 @@
-use crate::c::sift_host_buffile_close;
 use core::ffi::c_void;
-use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx};
+use sift_abi::HostMemCtx;
+use sift_abi::bytes::Record;
 use sift_host::SiftError;
 use sift_ht::spill_plan::{
     SPILL_DEPTH_MAX, SPILL_FILE_BYTES, SPILL_PARTS_MAX, spill_part_of, spill_rec_hash, spill_rec_len,
     spill_root_partitions, spill_stage_cap_bytes,
 };
 use sift_pg_agg_abi::vector::{CSiftRadixShape, CSiftRecBuf, CSiftSaltedHT};
-use sift_pg_base::pg::{pg_try_call, server};
+use sift_pg_base::pg::{SpillFile, SpillPos};
 pub const SIFT_SPILL_PARTS: usize = SPILL_PARTS_MAX;
 pub const SIFT_SPILL_MAX_DEPTH: usize = SPILL_DEPTH_MAX;
 pub use sift_abi::pg::BLCKSZ;
@@ -20,16 +19,11 @@ pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
 pub use crate::plan::spill::ht::{
     bsort_begin_raw as sift_r3_bsort_begin_raw, bsort_finish as sift_r3_bsort_finish,
     bsort_next_raw as sift_r3_bsort_next_raw, bsort_put_raw as sift_r3_bsort_put_raw,
-    buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof, buffile_seek_block as sift_r3_buffile_seek_block,
-    buffile_tell as sift_r3_buffile_tell, rec_distinct_count as sift_r3_rec_distinct_count,
-    rec_flush_ht as sift_r3_rec_flush_ht, rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
+    rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
+    rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
     rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
     shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
 };
-#[inline]
-pub(super) fn bf_write(f: *mut HostBufFile, ptr: *const u8, len: usize) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| server::BufFileWrite(f, ptr, len)) }
-}
 #[inline]
 const fn spill_partitions(budget: u64) -> u32 {
     spill_root_partitions(budget)
@@ -39,12 +33,27 @@ const fn spill_stage_cap(budget: u64, nparts: u32) -> u32 {
     spill_stage_cap_bytes(budget, nparts)
 }
 use self::spill_part_of as part_of;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+/// A piece of a partition: where it starts and its length. The place of the piece before it is written in front of it.
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SpillChunk {
-    pub fn_: i32,
+    pub part: i32,
     pub len: u32,
-    pub off: i64,
+    pub at: i64,
+}
+sift_abi::record!(SpillChunk { part: i32, len: u32, at: i64 });
+impl SpillChunk {
+    pub const NONE: Self = Self { part: -1, len: 0, at: 0 };
+}
+/// The file at `slot`. Makes it at the first call.
+fn file_at<'a>(slot: &'a mut Option<SpillFile>, open_files: &mut u32) -> Result<&'a SpillFile, SiftError> {
+    Ok(match slot {
+        Some(file) => file,
+        none => {
+            let file = SpillFile::for_query()?;
+            *open_files += 1;
+            none.insert(file)
+        }
+    })
 }
 #[derive(Debug)]
 pub struct SpillSet {
@@ -53,11 +62,10 @@ pub struct SpillSet {
     pub stage_cap: usize,
     pub parent_records: u64,
     pub per_part: bool,
-    pub file: *mut HostBufFile,
-    pub files: Vec<*mut HostBufFile>,
+    pub file: Option<SpillFile>,
+    pub files: Vec<Option<SpillFile>>,
     pub records: [u64; SIFT_SPILL_PARTS],
-    pub tail_fn: [i32; SIFT_SPILL_PARTS],
-    pub tail_off: [i64; SIFT_SPILL_PARTS],
+    pub tail: [Option<SpillPos>; SIFT_SPILL_PARTS],
     pub stage: Vec<Vec<u8>>,
     pub sealed: bool,
 }
@@ -70,11 +78,10 @@ impl SpillSet {
             stage_cap: stage_cap as usize,
             parent_records: 0,
             per_part,
-            file: ptr::null_mut(),
-            files: if per_part { vec![ptr::null_mut(); nparts as usize] } else { Vec::new() },
+            file: None,
+            files: core::iter::repeat_with(|| None).take(if per_part { nparts as usize } else { 0 }).collect(),
             records: [0u64; SIFT_SPILL_PARTS],
-            tail_fn: [-1i32; SIFT_SPILL_PARTS],
-            tail_off: [0i64; SIFT_SPILL_PARTS],
+            tail: [None; SIFT_SPILL_PARTS],
             stage: if per_part { Vec::new() } else { (0..nparts as usize).map(|_| Vec::new()).collect() },
             sealed: false,
         }
@@ -89,18 +96,13 @@ impl SpillSet {
         if data.is_empty() {
             return Ok(());
         }
-        if self.file.is_null() {
-            self.file = bf_create_temp()?;
-            *open_files += 1;
-        }
-        let (mut fn_, mut off) = (0i32, 0i64);
-        unsafe { sift_r3_buffile_tell(self.file, &mut fn_, &mut off) };
-        let prev = SpillChunk { fn_: self.tail_fn[p], len: data.len() as u32, off: self.tail_off[p] };
-        bf_write(self.file, (&raw const prev).cast::<u8>(), size_of::<SpillChunk>())?;
-        bf_write(self.file, data.as_ptr(), data.len())?;
-        self.tail_fn[p] = fn_;
-        self.tail_off[p] = off;
-        *bytes += size_of::<SpillChunk>() as u64 + data.len() as u64;
+        let file = file_at(&mut self.file, open_files)?;
+        let at = file.position()?;
+        let before = self.tail[p].map_or(SpillChunk::NONE, |tail| SpillChunk { part: tail.part, len: 0, at: tail.at });
+        file.write_all(&[SpillChunk { len: data.len() as u32, ..before }])?;
+        file.write(data)?;
+        self.tail[p] = Some(at);
+        *bytes += (SpillChunk::LEN + data.len()) as u64;
         Ok(())
     }
     pub fn stage_flush(&mut self, p: usize, open_files: &mut u32, bytes: &mut u64) -> Result<(), SiftError> {
@@ -116,11 +118,7 @@ impl SpillSet {
     pub fn put_part(&mut self, p: usize, rec: &[u8], open_files: &mut u32, bytes: &mut u64) -> Result<(), SiftError> {
         self.records[p] += 1;
         if self.per_part {
-            if self.files[p].is_null() {
-                self.files[p] = bf_create_temp()?;
-                *open_files += 1;
-            }
-            bf_write(self.files[p], rec.as_ptr(), rec.len())?;
+            file_at(&mut self.files[p], open_files)?.write(rec)?;
             *bytes += rec.len() as u64;
             return Ok(());
         }
@@ -157,22 +155,9 @@ impl SpillSet {
         Ok(())
     }
     pub fn close_files(&mut self, open_files: &mut u32) {
-        if self.per_part {
-            for f in &mut self.files {
-                if !f.is_null() {
-                    unsafe { sift_host_buffile_close(*f) };
-                    *f = ptr::null_mut();
-                    *open_files = open_files.saturating_sub(1);
-                }
-            }
-            self.files.clear();
-        }
+        let closed = self.files.drain(..).chain([self.file.take()]).flatten().count();
+        *open_files = open_files.saturating_sub(closed as u32);
         self.stage.clear();
-        if !self.file.is_null() {
-            unsafe { sift_host_buffile_close(self.file) };
-            self.file = ptr::null_mut();
-            *open_files = open_files.saturating_sub(1);
-        }
     }
 }
 #[derive(Debug)]
@@ -320,9 +305,6 @@ pub unsafe fn gspill_flush_inner(sp: *mut RsGroupSpill) -> Result<(), SiftError>
 }
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
-}
-pub(super) fn bf_create_temp() -> Result<*mut HostBufFile, SiftError> {
-    unsafe { pg_try_call(|| server::BufFileCreateTemp(false)) }
 }
 pub fn rec_hash(rec: &[u8]) -> u64 {
     spill_rec_hash(rec)

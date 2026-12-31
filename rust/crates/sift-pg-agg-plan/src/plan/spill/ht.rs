@@ -13,8 +13,8 @@ use crate::plan::spill::set::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::handles::SiftGroupSpillIter;
-use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_ht::distinct::genkey::GenKeyTable;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
@@ -156,23 +156,6 @@ pub(crate) fn genkey_free_res(k_ptr: *mut RsGenKey) {
     }
     pg_free(finfos.cast());
     pg_free(k_ptr.cast());
-}
-pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
-    if let Ok((fno, off)) = ca::tell(f.cast()) {
-        *fn_out = fno;
-        *off_out = off;
-    }
-}
-pub unsafe fn buffile_read_maybe_eof(
-    f: *mut HostBufFile,
-    dst: *mut u8,
-    len: usize,
-    eof_ok: bool,
-) -> Result<usize, SiftError> {
-    Ok(ca::read_file(eof_ok, f.cast(), dst.cast(), len as u64)? as usize)
-}
-pub unsafe fn buffile_seek_block(f: *mut HostBufFile, blknum: i64) -> Result<(), SiftError> {
-    ca::seek(blknum, f.cast())
 }
 pub unsafe fn rec_flush_ht(
     ht: *const CSiftSaltedHT,

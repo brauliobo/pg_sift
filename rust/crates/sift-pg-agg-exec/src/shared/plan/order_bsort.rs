@@ -1,6 +1,5 @@
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::HostBufFile;
+use sift_pg_base::pg::SpillFile;
 pub type SiftBsRawCmp = unsafe extern "C" fn(
     a: *const u8,
     alen: u32,
@@ -11,17 +10,11 @@ pub type SiftBsRawCmp = unsafe extern "C" fn(
     arg: *mut c_void,
 ) -> c_int;
 pub use sift_agg_exec::shared_plan_order_bsort_abi_types::{BsEntry, BsFirstKey, BsRandPos, BsRun, CSiftBsStats};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct BsTape {
-    pub data: *mut HostBufFile,
-    pub headers: *mut HostBufFile,
+    pub data: SpillFile,
+    pub headers: SpillFile,
     pub nruns: u64,
-}
-impl Default for BsTape {
-    fn default() -> Self {
-        Self { data: ptr::null_mut(), headers: ptr::null_mut(), nruns: 0 }
-    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,7 +29,6 @@ pub struct BsMergeRun {
     pub cur_row: *mut u8,
     pub cur_cap: u32,
 }
-#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBlockSort {
     pub cx: *mut sift_abi::HostMemCtx,
@@ -57,7 +49,11 @@ pub struct CSiftBlockSort {
     pub arena: *mut u8,
     pub arena_used: u64,
     pub arena_cap: u64,
-    pub tape: BsTape,
+    pub tape: Option<BsTape>,
+    /// The sorted runs that were spilled. They stay counted when the file for random access replaces the tape.
+    pub nruns: u64,
+    /// Their buffers are not in `cx`.
+    pub open_files: u64,
     pub output: BsRun,
     pub row_bytes: u32,
     pub spilled_bytes: u64,
@@ -69,7 +65,7 @@ pub struct CSiftBlockSort {
     pub heap_pop_pending: bool,
     pub heap_top_run: u32,
     pub emitted: u64,
-    pub rand_file: *mut HostBufFile,
+    pub rand_file: Option<SpillFile>,
     pub rpos: BsRandPos,
     pub rmark: BsRandPos,
     pub out_buf: *mut u8,

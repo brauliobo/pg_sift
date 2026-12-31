@@ -78,6 +78,12 @@ impl HostReport {
         let above = self.context.take().map(|above| [above.as_bytes(), b"\n"].concat()).unwrap_or_default();
         self.context = text([&above, line.as_bytes()].concat());
     }
+
+    /// Adds a line above the context that the error already has, for a place inside those that it names.
+    pub fn add_inner_context(&mut self, line: &str) {
+        let below = self.context.take().map(|below| [b"\n", below.as_bytes()].concat()).unwrap_or_default();
+        self.context = text([line.as_bytes(), &below].concat());
+    }
 }
 
 impl SiftError {

@@ -85,24 +85,10 @@ pub fn sort_support(cx: Ptr, collid: u32, sortop: u32) -> Result<Ptr, SiftError>
     }
     Ok(out)
 }
-pub fn tell(f: Ptr) -> Result<(i32, i64), SiftError> {
-    let (mut off, mut fno) = (0i64, 0i32);
-    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_tell(&raw mut off, f.cast(), &raw mut fno) })?;
-    Ok((fno, off))
-}
 pub fn compare(order: Ptr, a: u64, b: u64) -> Result<i32, SiftError> {
     let mut cmp = 0i32;
     unsafe { sift_pg_base::host_result!(sift_ca_compare(order.cast(), &raw mut cmp, a, b))? };
     Ok(cmp)
-}
-pub fn read_file(eof_ok: bool, f: Ptr, dst: Ptr, mut len: u64) -> Result<u64, SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_read(eof_ok, f.cast(), dst, &raw mut len))?;
-    }
-    Ok(len)
-}
-pub fn seek(blknum: i64, f: Ptr) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_ca_seek(blknum, f.cast())) }
 }
 pub fn indexes(heap: Ptr) -> Result<Ptr, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationGetIndexList(heap.cast()).cast()) }

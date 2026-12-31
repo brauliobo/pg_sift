@@ -1,7 +1,5 @@
 use crate::abi::vec::{CSiftI128, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
-use crate::c::sift_host_buffile_close;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::set::{read_slice, rewind_file, temp_file, write_slice};
 use crate::win::datebin::{
     CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal,
     SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_RANK, SWX_ROW_NUMBER, SWX_SUM,
@@ -9,27 +7,25 @@ use crate::win::datebin::{
 };
 use crate::win::tseries::{sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final};
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::HostBufFile;
 use sift_abi::float::f8_takes;
 use sift_host::SiftError;
+use sift_pg_base::pg::SpillFile;
 #[cold]
 fn range_error(message: &str) -> SiftError {
     crate::abi::pg_leaves::ereport_err(3, message, None, None)
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct WinxCell {
     v: [u64; 2],
     null: bool,
     nan: bool,
-    _pad: [u8; 6],
 }
+sift_abi::record!(WinxCell { v: [u64; 2], null: bool, nan: bool });
 impl WinxCell {
     #[inline]
     fn from_i128(x: i128) -> Self {
         let u = x as u128;
-        Self { v: [u as u64, (u >> 64) as u64], null: false, nan: false, _pad: [0; 6] }
+        Self { v: [u as u64, (u >> 64) as u64], null: false, nan: false }
     }
     #[inline]
     fn as_i128(self) -> i128 {
@@ -134,7 +130,7 @@ pub struct RsWinx {
     pub npend: usize,
     pub pnext: usize,
     pub spill_rewound: bool,
-    pub pspill: *mut HostBufFile,
+    pub pspill: Option<SpillFile>,
     pub nspilled: u64,
     pub lcap: usize,
     pub lhead: usize,
@@ -148,14 +144,6 @@ pub struct RsWinx {
     pub emit_tag: u64,
     pub emit_buf: Vec<CSiftWinxVal>,
     pub need_int_check: bool,
-}
-impl Drop for RsWinx {
-    fn drop(&mut self) {
-        if !self.pspill.is_null() {
-            unsafe { sift_host_buffile_close(self.pspill) };
-            self.pspill = ptr::null_mut();
-        }
-    }
 }
 impl RsWinx {
     #[inline]
@@ -503,16 +491,12 @@ impl RsWinx {
         Ok(())
     }
     fn spill_row(&mut self, tag: u64, row_number: u64) -> Result<(), SiftError> {
-        if self.pspill.is_null() {
-            self.pspill = temp_file()?;
-        }
-        let head = [tag, row_number];
-        unsafe {
-            write_slice(self.pspill, &head)?;
-            if self.ncells > 0 {
-                write_slice(self.pspill, &self.cells[..self.ncells])?;
-            }
-        }
+        let file = match &mut self.pspill {
+            Some(file) => file,
+            none => none.insert(SpillFile::for_query()?),
+        };
+        file.write_all(&[tag, row_number])?;
+        file.write_all(&self.cells[..self.ncells])?;
         self.nspilled += 1;
         if self.nspilled.is_multiple_of(1024) {
             self.need_int_check = true;
@@ -531,28 +515,21 @@ impl RsWinx {
             let num = self.pnum[i];
             self.emit_row(tag, num, false, Some(i))?;
         }
-        if self.nspilled > 0 && self.st.rows < until && !self.spill_rewound {
-            unsafe { rewind_file(self.pspill)? };
-            self.spill_rewound = true;
-        }
         while self.nspilled > 0 && self.st.rows < until {
-            let mut head = [0u64; 2];
-            unsafe {
-                read_slice(self.pspill, &mut head)?;
-                if self.ncells > 0 {
-                    read_slice(self.pspill, &mut self.cells[..self.ncells])?;
-                }
+            let file = self.pspill.as_ref().ok_or_else(|| SiftError::invariant("spilled window rows have no file"))?;
+            if !self.spill_rewound {
+                file.rewind()?;
+                self.spill_rewound = true;
             }
+            let head: [u64; 2] = file.read_one()?;
+            file.read_all(&mut self.cells[..self.ncells])?;
             self.nspilled -= 1;
             self.emit_row(head[0], head[1], true, None)?;
         }
         if self.st.rows == until {
             return Ok(false);
         }
-        if !self.pspill.is_null() {
-            unsafe { sift_host_buffile_close(self.pspill) };
-            self.pspill = ptr::null_mut();
-        }
+        self.pspill = None;
         self.spill_rewound = false;
         self.pnext = 0;
         self.npend = 0;

@@ -1,5 +1,5 @@
 use crate::abi::vec::SVEC_F64;
-use crate::c::{sift_host_buffile_close, sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::pg_alloc_bytes;
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -508,9 +508,7 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
         if !w.fb.is_null() {
             sift_win_frame_free(w.fb.cast());
         }
-        if !w.spill.is_null() {
-            sift_host_buffile_close(w.spill);
-        }
+        w.spill = None;
         for p in [
             w.frame_row.cast::<u8>(),
             w.replay.cast(),

@@ -620,16 +620,6 @@ SiftStatus sift_apc_bsort_par_run(int nt, void (*worker)(int, void *), void (*st
 		}
 		PG_END_TRY();
 	); }
-void sift_ord_buffile_tell(BufFile *file, int *fileno, int64 *offset) {
-	off_t pos;
-	BufFileTell(file, fileno, &pos);
-	*offset = pos;
-}
-SiftStatus sift_ord_buffile_create(MemoryContext cx, BufFile **out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MemoryContext old = MemoryContextSwitchTo(cx);
-		*out = BufFileCreateTemp(false);
-		MemoryContextSwitchTo(old);
-	); }
 void sift_ord_phase_visit(uint32 which)
 {
 	static const uint64 ph_ids[] = {

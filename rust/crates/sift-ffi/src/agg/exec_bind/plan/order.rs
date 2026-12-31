@@ -50,17 +50,27 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     sift_bsort_skip: crate::agg::plan::order::bsort_cursor::sift_bsort_skip,
     #[cfg(feature = "host-pg")]
     sift_rs_bsort_next_raw: crate::agg::plan::order::bsort_cursor::sift_rs_bsort_next_raw,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_create: crate::agg::plan::order::tournament_abi::sift_rs_tourn_create,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_drop: crate::agg::plan::order::tournament_abi::sift_rs_tourn_drop,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_expand_end: crate::agg::plan::order::tournament_abi::sift_rs_tourn_expand_end,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_finish: crate::agg::plan::order::tournament_abi::sift_rs_tourn_finish,
-    #[cfg(feature = "testing")]
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_tourn_merge: crate::agg::plan::order::tournament_abi::sift_rs_tourn_merge,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_next: crate::agg::plan::order::tournament_abi::sift_rs_tourn_next,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_offer: crate::agg::plan::order::tournament_abi::sift_rs_tourn_offer,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_page_frontier: crate::agg::plan::order::tournament_abi::sift_rs_tourn_page_frontier,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_pop_step: crate::agg::plan::order::tournament_abi::sift_rs_tourn_pop_step,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_progress: crate::agg::plan::order::tournament_abi::sift_rs_tourn_progress,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_push: |t, kind, part_slot, local_g, part_idx, k0, k1, shared_theta, accepted_out, tokens_out| unsafe {
         crate::agg::plan::order::tournament_abi::sift_rs_tourn_push(
             crate::agg::plan::order::tournament_abi::SiftRsTournPushArgs {
@@ -77,8 +87,12 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
             },
         )
     },
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_rewind: crate::agg::plan::order::tournament_abi::sift_rs_tourn_rewind,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_stats: crate::agg::plan::order::tournament_abi::sift_rs_tourn_stats,
+    #[cfg(feature = "host-pg")]
     sift_rs_tourn_theta: crate::agg::plan::order::tournament_abi::sift_rs_tourn_theta,
+    #[cfg(feature = "host-pg")]
     sift_tourn_fits: crate::agg::plan::order::tournament_abi::sift_tourn_fits,
 };

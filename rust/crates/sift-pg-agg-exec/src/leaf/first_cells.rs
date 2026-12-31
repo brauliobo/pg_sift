@@ -12,7 +12,8 @@ use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::{SpillFile, SpillPos};
 pub unsafe fn sift_r3_first_init_pg(
     cx: *mut HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
@@ -443,8 +444,7 @@ pub unsafe fn sift_r3_win_dict_intern(
     }
 }
 pub unsafe fn sift_r3_win_var_write(
-    cxt: *mut HostMemCtx,
-    var_spill: *mut *mut HostBufFile,
+    var_spill: &mut Option<SpillFile>,
     var_off: &mut i64,
     is_str: bool,
     typbyval: bool,
@@ -452,69 +452,55 @@ pub unsafe fn sift_r3_win_var_write(
     d: u64,
     seek: bool,
 ) -> Result<CSiftWinVarLoc, sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let sp = var_spill.cast::<*mut sift_abi::HostBufFile>();
-            if (*sp).is_null() {
-                let old = crate::pg::externs::CurrentMemoryContext;
-                crate::pg::externs::CurrentMemoryContext = cxt;
-                *sp = crate::shared::externs::BufFileCreateTemp(false);
-                crate::pg::externs::CurrentMemoryContext = old;
-            }
-            let (buf, sz) = if is_str {
-                let p = core::ptr::with_exposed_provenance_mut(d as usize);
-                let sz = crate::abi::pg_sys::datumGetSize(d, false, -1);
-                (p, sz)
-            } else {
-                let (tl, bv) = (i32::from(typlen), typbyval);
-                let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
-                let b = crate::abi::pg_sys::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, est);
-                let mut at = b.cast::<core::ffi::c_char>();
-                crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
-                let real_sz = (at as usize) - (b as usize);
-                (b, real_sz)
-            };
-            if seek {
-                crate::abi::pg_sys::BufFileSeek(*sp, 0, *var_off, 0);
-            }
-            crate::abi::pg_sys::BufFileWrite(*sp, buf, sz);
-            if !is_str {
-                crate::pg::externs::pfree(buf);
-            }
-            let off = *var_off;
-            *var_off += sz as i64;
-            CSiftWinVarLoc { off, len: sz as u32 }
-        })
+    let file = match var_spill {
+        Some(file) => file,
+        none => none.insert(SpillFile::for_query()?),
+    };
+    let (buf, len) = super::direct::try_pg(|| unsafe {
+        if is_str {
+            let p: *mut u8 = core::ptr::with_exposed_provenance_mut(d as usize);
+            (p, crate::abi::pg_sys::datumGetSize(d, false, -1))
+        } else {
+            let (tl, bv) = (i32::from(typlen), typbyval);
+            let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
+            let b = crate::abi::pg_sys::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, est);
+            let mut at = b.cast::<core::ffi::c_char>();
+            crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
+            (b, at.cast::<u8>().offset_from_unsigned(b))
+        }
+    })?;
+    if seek {
+        file.seek(SpillPos::after(*var_off as u64))?;
     }
+    file.write(unsafe { crate::guard::opt_slice(buf, len) })?;
+    if !is_str {
+        super::direct::try_pg(|| unsafe { crate::pg::externs::pfree(buf) })?;
+    }
+    let off = *var_off;
+    *var_off += len as i64;
+    Ok(CSiftWinVarLoc { off, len: len as u32 })
 }
 pub unsafe fn sift_r3_win_var_read(
-    var_spill: *mut HostBufFile,
-    loc: *const CSiftWinVarLoc,
+    var_spill: Option<&SpillFile>,
+    loc: &CSiftWinVarLoc,
     is_str: bool,
     tmp_cx: *mut HostMemCtx,
 ) -> Result<u64, sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let loc = &*loc;
-            let rc = crate::abi::pg_sys::BufFileSeek(var_spill, 0, loc.off, 0);
-            if rc != 0 {
-                let _ = crate::abi::pg_leaves::invariant_check(false, "window: could not seek frame varlena spill");
-            }
-            crate::pg::externs::CurrentMemoryContext = tmp_cx;
-            let buf =
-                crate::abi::pg_sys::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, loc.len as usize);
-            crate::abi::pg_sys::BufFileReadExact(var_spill, buf, loc.len as usize);
-            if is_str {
-                buf as usize as u64
-            } else {
-                let mut p = buf.cast::<core::ffi::c_char>();
-                let mut nl = false;
-                let res = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut nl);
-                crate::pg::externs::pfree(buf);
-                res
-            }
-        })
+    let file = var_spill.ok_or_else(|| sift_host::SiftError::invariant("spilled frame values have no file"))?;
+    let buf = unsafe { crate::common::pg_alloc_bytes(tmp_cx, loc.len as usize, 0, true) }?;
+    file.seek(SpillPos::after(loc.off as u64))?;
+    file.read(unsafe { crate::guard::opt_slice_mut(buf, loc.len as usize) })?;
+    if is_str {
+        return Ok(buf as usize as u64);
     }
+    super::direct::try_pg(|| unsafe {
+        crate::pg::externs::CurrentMemoryContext = tmp_cx;
+        let mut p = buf.cast::<core::ffi::c_char>();
+        let mut is_null = false;
+        let value = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut is_null);
+        crate::pg::externs::pfree(buf);
+        value
+    })
 }
 pub unsafe fn sift_r3_cstring_to_text_in(
     cx: *mut HostMemCtx,

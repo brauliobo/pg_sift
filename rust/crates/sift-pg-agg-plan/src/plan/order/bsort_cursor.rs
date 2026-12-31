@@ -1,38 +1,38 @@
 use super::bsort::{
-    BSORT_PHASE_READ_RANDOM_ROW, BsRandHdr, BsRandPos, CSiftBlockSort, sift_apc_bsort_buffile_tell,
-    sift_apc_bsort_clear_slot, sift_apc_bsort_phase_visit, sift_apc_bsort_store_slot,
+    BSORT_PHASE_READ_RANDOM_ROW, BsRandHdr, BsRandPos, CSiftBlockSort, sift_apc_bsort_clear_slot,
+    sift_apc_bsort_phase_visit, sift_apc_bsort_store_slot,
 };
-use super::bsort_merge::{bsort_heap_free_runs, heap_init_runs, heap_next_row, read_pod, row_buffer, tape_rewind};
-use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
-use crate::plan::consts::SEEK_SET;
+use super::bsort_merge::{bsort_heap_free_runs, heap_init_runs, heap_next_row, row_buffer, tape_rewind};
+use crate::c::sift_host_check_interrupts;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
+use sift_abi::bytes::Record;
 use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{SpillFile, SpillPos};
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::BSORT_LEN_MASK;
+fn random_file(s: &CSiftBlockSort) -> Result<&SpillFile, SiftError> {
+    s.rand_file.as_ref().ok_or_else(|| SiftError::invariant("a sort with random access has no file"))
+}
 unsafe fn read_random_row(s: &mut CSiftBlockSort) -> Result<(*const u8, u32), SiftError> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_READ_RANDOM_ROW);
         let (lfn, loff) = (s.rpos.last_fileno, s.rpos.last_offset);
-        host_result!(sift_host_buffile_seek(s.rand_file, lfn, loff, SEEK_SET))?;
-        let mut hdr = BsRandHdr::default();
-        read_pod(s.rand_file, &mut hdr)?;
+        random_file(s)?.seek(SpillPos { part: lfn, at: loff })?;
+        let hdr: BsRandHdr = random_file(s)?.read_one()?;
         s.rpos.prev_fileno = hdr.prev_fileno;
         s.rpos.prev_offset = hdr.prev_offset;
         let (mut out_cap, old_buf) = (s.out_cap, s.out_buf);
         let out_buf = row_buffer(s, old_buf, &mut out_cap, hdr.len)?;
         s.out_buf = out_buf;
         s.out_cap = out_cap;
-        if hdr.len > 0 {
-            host_result!(sift_host_buffile_read_exact(s.rand_file, out_buf, hdr.len as usize,))?;
-        }
-        s.stats.read += (size_of::<BsRandHdr>() as u64) + u64::from(hdr.len);
-        sift_apc_bsort_buffile_tell(s.rand_file, &mut s.rpos.next_fileno, &mut s.rpos.next_offset);
+        random_file(s)?.read(sift_pg_base::guard::opt_slice_mut(out_buf, hdr.len as usize))?;
+        s.stats.read += BsRandHdr::LEN as u64 + u64::from(hdr.len);
+        let next = random_file(s)?.position()?;
+        (s.rpos.next_fileno, s.rpos.next_offset) = (next.part, next.at);
         Ok((out_buf as *const u8, hdr.len))
     }
 }
@@ -41,7 +41,7 @@ unsafe fn next_row_dir(s: &mut CSiftBlockSort, forward: bool) -> Result<Option<(
         if s.bound == 0 || s.total_rows == 0 {
             return Ok(None);
         }
-        if s.tape.nruns == 0 {
+        if s.nruns == 0 {
             if forward {
                 if s.rpos.idx >= s.nrows {
                     s.rpos.eof = true;
@@ -65,7 +65,7 @@ unsafe fn next_row_dir(s: &mut CSiftBlockSort, forward: bool) -> Result<Option<(
             let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)[(s.rpos.idx - 1) as usize];
             return Ok(Some((s.arena.add(e.off as usize) as *const u8, e.len_flags & BSORT_LEN_MASK)));
         }
-        if !s.rand_file.is_null() {
+        if s.rand_file.is_some() {
             if forward {
                 if s.rpos.idx >= s.total_rows {
                     s.rpos.eof = true;
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_bsort_skip(
             return SiftStatus::Ok;
         }
         let sr = &mut *s;
-        if sr.tape.nruns == 0 {
+        if sr.nruns == 0 {
             if sr.rpos.idx.saturating_add(n as u64) > sr.nrows {
                 sr.rpos.idx = sr.nrows;
                 sr.rpos.eof = true;
@@ -204,14 +204,14 @@ pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: &mut SiftErrBuf)
         let sr = &mut *s;
         sr.emitted = 0;
         sr.rpos = BsRandPos::default();
-        if sr.tape.nruns == 0 || !sr.rand_file.is_null() {
+        if sr.nruns == 0 || sr.rand_file.is_some() {
             return SiftStatus::Ok;
         }
         bsort_heap_free_runs(sr);
-        if let Err(e) = tape_rewind(&sr.tape) {
+        if let Err(e) = tape_rewind(sr) {
             return write_error(err, &e);
         }
-        match heap_init_runs(sr, sr.tape.nruns as u32) {
+        match heap_init_runs(sr, sr.nruns as u32) {
             Ok(()) => SiftStatus::Ok,
             Err(e) => write_error(err, &e),
         }

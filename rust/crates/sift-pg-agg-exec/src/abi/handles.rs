@@ -3,7 +3,6 @@ use crate::abi::pg_leaves::pg_realloc;
 use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pwt_pg_entry,
 };
-use crate::abi::pg_sys::proc_exit_inprogress;
 use crate::abi::vec::CSiftBatchSel;
 use crate::par::group::CSiftRadixOut;
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
@@ -12,10 +11,10 @@ use crate::par::wordsink::{
     sift_rs_par_words_drop, sift_rs_par_words_halted, sift_rs_par_words_new, sift_rs_par_words_out,
     sift_rs_par_words_refused, sift_rs_par_words_reset, sift_rs_par_words_sink,
 };
-use crate::pg::externs::{InterruptPending, IsTransactionState, MemoryContextReset, pfree, sift_rs_owned_drop};
+use crate::pg::externs::{InterruptPending, MemoryContextReset, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::set::{
-    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_mem, sift_rs_spill_drop_part, sift_rs_spill_nparts_of,
+    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_nparts_of,
     sift_rs_spill_part_bytes, sift_rs_spill_part_records, sift_rs_spill_total_bytes, spill_rewind,
 };
 use crate::win::carry::{
@@ -24,7 +23,7 @@ use crate::win::carry::{
 };
 use crate::win::datebin::{CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal};
 use crate::win::winx::RsWinx;
-use crate::win::winx_exports::{Step, sift_rs_winx_drop, sift_rs_winx_drop_mem, step};
+use crate::win::winx_exports::{Step, sift_rs_winx_drop, step};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -55,13 +54,7 @@ pub struct CSiftSpillSet {
     pub rs: *mut crate::spill::set::RsSpillSet,
 }
 unsafe extern "C" fn spill_drop_cb(p: *mut c_void) {
-    unsafe {
-        if IsTransactionState() && !proc_exit_inprogress {
-            sift_rs_spill_drop(p.cast());
-        } else {
-            sift_rs_spill_drop_mem(p.cast());
-        }
-    }
+    unsafe { sift_rs_spill_drop(p.cast()) }
 }
 pub unsafe extern "C" fn sift_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut CSiftSpillSet {
     unsafe {
@@ -148,13 +141,7 @@ pub struct CSiftWinx {
     emit_arg: *mut c_void,
 }
 unsafe extern "C" fn winx_drop_cb(p: *mut c_void) {
-    unsafe {
-        if IsTransactionState() && !proc_exit_inprogress {
-            sift_rs_winx_drop(p.cast());
-        } else {
-            sift_rs_winx_drop_mem(p.cast());
-        }
-    }
+    unsafe { sift_rs_winx_drop(p.cast()) }
 }
 pub unsafe fn sift_winx_create(
     cx: *mut HostMemCtx,

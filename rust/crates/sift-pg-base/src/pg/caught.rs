@@ -113,6 +113,12 @@ impl PgError {
         self.edit(|report| report.add_context(context.as_ref()))
     }
 
+    /// Adds a line above the context that the error already has, for a place inside those that it names.
+    #[cold]
+    pub fn inner_context(self, context: impl AsRef<str>) -> Self {
+        self.edit(|report| report.add_inner_context(context.as_ref()))
+    }
+
     /// Completes the report here, with what the error contexts of PostgreSQL add now. A caught error has them already.
     #[cold]
     pub fn in_current_context(self) -> Self {

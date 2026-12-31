@@ -485,25 +485,9 @@ SiftStatus sift_ca_sort_support(void *arg0, void **arg1, uint32 oid1, uint32 oid
 		PrepareSortSupportFromOrderingOp(oid2, ss);
 		(*arg1) = ss;
 	); }
-SiftStatus sift_ca_tell(int64 *num0, BufFile *arg0, int32 *index0) {
-	int fn = 0;
-	off_t off = 0;
-	BufFileTell((BufFile *)arg0, &fn, &off);
-	((*index0) = fn, (*num0) = (int64)off);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_compare(void *arg0, int32 *index0, uint64 value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void)((*index0) =
 				   ApplySortComparator((Datum)value0, false, (Datum)value1, false, (SortSupport)arg0));
-	); }
-SiftStatus sift_ca_read(bool flag0, BufFile *arg0, void *arg1, uint64 *value0, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY((void)((*value0) = BufFileReadMaybeEOF((BufFile *)arg0, arg1, (size_t)(*value0), flag0)));
-}
-SiftStatus sift_ca_seek(int64 num0, BufFile *arg0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (BufFileSeekBlock((BufFile *)arg0, num0) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
-							errhint("Check the free space of the temporary tablespace.")));
 	); }
 SiftStatus sift_ca_desc_equal(bool *flag0, void *arg0, void *arg1, SiftErrBuf *err) { SIFT_LEAF_TRY((void)((*flag0) = equalTupleDescs((TupleDesc)arg0, (TupleDesc)arg1))); }
 SiftStatus sift_ca_generation(uint64 *value0) {

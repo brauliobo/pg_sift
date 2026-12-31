@@ -2,68 +2,42 @@ use super::bsort::{
     BSORT_PHASE_FINISH_RUN, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM, BSORT_PHASE_MERGE_GROUP,
     BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_ROW_BUFFER, BSORT_PHASE_SPILL_CURRENT_RUN, BSORT_PHASE_WRITE_RUN_RECORD,
     BsMergeRun, BsRandHdr, BsRandPos, BsRun, BsTape, CSiftBlockSort, bsort_alloc_in_cx, bsort_compare_rows, bsort_fits,
-    bsort_memory, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell, sift_apc_bsort_pfree,
-    sift_apc_bsort_phase_visit,
+    bsort_memory, sift_apc_bsort_pfree, sift_apc_bsort_phase_visit,
 };
 use super::bsort_sort::bsort_sort_in_memory;
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write,
-};
-use crate::plan::consts::SEEK_SET;
-use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bytes::Record;
 use sift_abi::heap::{try_heapify, try_sift_down};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
-use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::{SpillFile, SpillPos, check_interrupts};
 use sift_planner::sort_layout::{
     BSORT_INIT_ARENA, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK, bsort_merge_plan, bsort_should_prune_bound, maxalign,
 };
-unsafe fn tape_create(cx: *mut sift_abi::HostMemCtx) -> Result<BsTape, SiftError> {
-    unsafe {
-        let (mut data, mut headers) = (ptr::null_mut(), ptr::null_mut());
-        host_result!(sift_apc_bsort_buffile_create(cx, &mut data))?;
-        if let Err(e) = host_result!(sift_apc_bsort_buffile_create(cx, &mut headers)) {
-            sift_host_buffile_close(data);
-            return Err(e);
-        }
-        Ok(BsTape { data, headers, nruns: 0 })
-    }
+fn tape_create(s: &mut CSiftBlockSort) -> Result<BsTape, SiftError> {
+    let tape = BsTape { data: SpillFile::for_query()?, headers: SpillFile::for_query()?, nruns: 0 };
+    s.open_files += 2;
+    Ok(tape)
 }
-pub unsafe fn bsort_tape_close(tape: &mut BsTape) {
-    unsafe {
-        if !tape.data.is_null() {
-            sift_host_buffile_close(tape.data);
-        }
-        if !tape.headers.is_null() {
-            sift_host_buffile_close(tape.headers);
-        }
-        tape.data = ptr::null_mut();
-        tape.headers = ptr::null_mut();
-    }
+fn tape_of(s: &CSiftBlockSort) -> Result<&BsTape, SiftError> {
+    s.tape.as_ref().ok_or_else(|| SiftError::invariant("an external sort has no files"))
 }
-pub unsafe fn tape_rewind(tape: &BsTape) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_buffile_seek(tape.headers, 0, 0, SEEK_SET)) }
+pub fn tape_rewind(s: &CSiftBlockSort) -> Result<(), SiftError> {
+    tape_of(s)?.headers.rewind()
 }
-fn start_run(s: &mut CSiftBlockSort, tape: &BsTape) {
-    s.output = BsRun::default();
-    unsafe { sift_apc_bsort_buffile_tell(tape.data, &mut s.output.fileno, &mut s.output.offset) };
-}
-pub unsafe fn read_pod<T>(file: *mut sift_abi::HostBufFile, out: &mut T) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_buffile_read_exact(file, ptr::from_mut(out).cast::<u8>(), size_of::<T>(),)) }
-}
-unsafe fn write_pod<T>(file: *mut sift_abi::HostBufFile, val: &T) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_buffile_write(file, ptr::from_ref(val).cast::<u8>(), size_of::<T>(),)) }
+fn start_run(s: &mut CSiftBlockSort, tape: &BsTape) -> Result<(), SiftError> {
+    let at = tape.data.position()?;
+    s.output = BsRun { fileno: at.part, offset: at.at, ..BsRun::default() };
+    Ok(())
 }
 unsafe fn finish_run(s: &mut CSiftBlockSort, tape: &mut BsTape) -> Result<(), SiftError> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_FINISH_RUN);
         let run = s.output;
-        write_pod(tape.headers, &run)?;
+        tape.headers.write_all(&[run])?;
         tape.nruns += 1;
-        s.stats.written += (size_of::<BsRun>() as u64) + run.bytes;
+        s.stats.written += BsRun::LEN as u64 + run.bytes;
         s.spilled_bytes += run.bytes;
         Ok(())
     }
@@ -80,8 +54,7 @@ unsafe fn write_run_record(
         sift_apc_bsort_phase_visit(BSORT_PHASE_WRITE_RUN_RECORD);
         let len = len_flags & BSORT_LEN_MASK;
         if !is_tuple && k0 == 0 && (len_flags & BSORT_K0_NULL_FLAG) == 0 && len < 128 {
-            let tag = len as u8;
-            host_result!(sift_host_buffile_write(tape.data, &tag, 1))?;
+            tape.data.write(&[len as u8])?;
             run.bytes += 1 + u64::from(len);
         } else {
             let mut hdr = [0u8; 13];
@@ -94,11 +67,11 @@ unsafe fn write_run_record(
             hlen += 4;
             hdr[hlen..hlen + 8].copy_from_slice(&k0.to_ne_bytes());
             hlen += 8;
-            host_result!(sift_host_buffile_write(tape.data, hdr.as_ptr(), hlen))?;
+            tape.data.write(&hdr[..hlen])?;
             run.bytes += (hlen as u64) + u64::from(len);
         }
         if len > 0 {
-            host_result!(sift_host_buffile_write(tape.data, data, len as usize))?;
+            tape.data.write(opt_slice(data, len as usize))?;
         }
         run.nrows += 1;
         Ok(())
@@ -109,18 +82,19 @@ pub unsafe fn bsort_spill_current_run(s: &mut CSiftBlockSort) -> Result<(), Sift
         sift_apc_bsort_phase_visit(BSORT_PHASE_SPILL_CURRENT_RUN);
         bsort_sort_in_memory(s)?;
         let emit_n = if s.bound > 0 { s.nrows.min(s.bound as u64) } else { s.nrows };
-        if s.tape.data.is_null() {
-            s.tape = tape_create(s.cx)?;
-        }
-        let mut tape = s.tape;
-        start_run(s, &tape);
+        let mut tape = match s.tape.take() {
+            Some(tape) => tape,
+            None => tape_create(s)?,
+        };
+        start_run(s, &tape)?;
         let mut out_run = s.output;
         for &e in opt_slice(s.entries, emit_n.max(0) as usize) {
             write_run_record(s.is_tuple, &mut tape, &mut out_run, e.len_flags, e.k0, s.arena.add(e.off as usize))?;
         }
         s.output = out_run;
         finish_run(s, &mut tape)?;
-        s.tape = tape;
+        s.nruns = tape.nruns;
+        s.tape = Some(tape);
         let _ = bsort_memory(s);
         s.nrows = 0;
         s.arena_used = 0;
@@ -129,7 +103,7 @@ pub unsafe fn bsort_spill_current_run(s: &mut CSiftBlockSort) -> Result<(), Sift
 }
 pub unsafe fn bsort_try_prune_bound(s: &mut CSiftBlockSort) -> Result<bool, SiftError> {
     unsafe {
-        if !bsort_should_prune_bound(s.bound, s.tape.nruns, s.nrows) {
+        if !bsort_should_prune_bound(s.bound, s.nruns, s.nrows) {
             return Ok(false);
         }
         bsort_sort_in_memory(s)?;
@@ -161,6 +135,7 @@ pub unsafe fn bsort_try_prune_bound(s: &mut CSiftBlockSort) -> Result<bool, Sift
 }
 unsafe fn mrun_fill(s: &mut CSiftBlockSort, idx: usize) -> Result<(), SiftError> {
     unsafe {
+        let tape = s.tape.as_ref().ok_or_else(|| SiftError::invariant("an external sort has no files"))?;
         let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[idx];
         let want = u64::from(r.buf_cap).min(r.run.bytes) as u32;
         r.buf_pos = 0;
@@ -168,9 +143,10 @@ unsafe fn mrun_fill(s: &mut CSiftBlockSort, idx: usize) -> Result<(), SiftError>
             r.buf_len = 0;
             return Ok(());
         }
-        host_result!(sift_host_buffile_seek(s.tape.data, r.run.fileno, r.run.offset, SEEK_SET,))?;
-        host_result!(sift_host_buffile_read_exact(s.tape.data, r.buf, want as usize,))?;
-        sift_apc_bsort_buffile_tell(s.tape.data, &mut r.run.fileno, &mut r.run.offset);
+        tape.data.seek(SpillPos { part: r.run.fileno, at: r.run.offset })?;
+        tape.data.read(opt_slice_mut(r.buf, want as usize))?;
+        let next = tape.data.position()?;
+        (r.run.fileno, r.run.offset) = (next.part, next.at);
         r.run.bytes -= u64::from(want);
         s.stats.read += u64::from(want);
         r.buf_len = want;
@@ -316,9 +292,8 @@ pub unsafe fn heap_init_runs(s: &mut CSiftBlockSort, nruns: u32) -> Result<(), S
         s.heap_n = 0;
         s.heap_pop_pending = false;
         for i in 0..nruns {
-            let mut run = BsRun::default();
-            read_pod(s.tape.headers, &mut run)?;
-            s.stats.read += size_of::<BsRun>() as u64;
+            let run: BsRun = tape_of(s)?.headers.read_one()?;
+            s.stats.read += BsRun::LEN as u64;
             let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[i as usize];
             r.run = run;
             r.buf_cap = s.stats.input_buffer as u32;
@@ -377,7 +352,7 @@ pub unsafe fn heap_next_row(s: &mut CSiftBlockSort) -> Result<Option<(*const u8,
 unsafe fn merge_group(s: &mut CSiftBlockSort, dst: &mut BsTape, count: u32) -> Result<(), SiftError> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_MERGE_GROUP);
-        start_run(s, dst);
+        start_run(s, dst)?;
         heap_init_runs(s, count)?;
         while s.bound < 0 || s.output.nrows < (s.bound as u64) {
             let Some((row, lf, k0)) = heap_next_row(s)? else {
@@ -396,40 +371,29 @@ unsafe fn merge_group(s: &mut CSiftBlockSort, dst: &mut BsTape, count: u32) -> R
 unsafe fn bsort_materialize_random_file(s: &mut CSiftBlockSort) -> Result<(), SiftError> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_MATERIALIZE_RANDOM);
-        let mut rf = ptr::null_mut();
-        host_result!(sift_apc_bsort_buffile_create(s.cx, &mut rf))?;
-        let mut prev_fn: c_int = 0;
-        let (mut prev_off, mut count) = (0i64, 0u64);
-        let res = (|| -> Result<(), SiftError> {
-            while let Some((row, lf, _k0)) = heap_next_row(s)? {
-                let len = lf & BSORT_LEN_MASK;
-                if s.bound > 0 && count >= (s.bound as u64) {
-                    break;
-                }
-                check_interrupts()?;
-                let mut cur_fn: c_int = 0;
-                let mut cur_off = 0i64;
-                sift_apc_bsort_buffile_tell(rf, &mut cur_fn, &mut cur_off);
-                let hdr = BsRandHdr { prev_fileno: prev_fn, len, prev_offset: prev_off };
-                write_pod(rf, &hdr)?;
-                if len > 0 {
-                    host_result!(sift_host_buffile_write(rf, row, len as usize))?;
-                }
-                s.stats.written += (size_of::<BsRandHdr>() as u64) + u64::from(len);
-                prev_fn = cur_fn;
-                prev_off = cur_off;
-                count += 1;
+        let file = SpillFile::for_query()?;
+        s.open_files += 1;
+        let (mut before, mut count) = (SpillPos::default(), 0u64);
+        while let Some((row, lf, _k0)) = heap_next_row(s)? {
+            let len = lf & BSORT_LEN_MASK;
+            if s.bound > 0 && count >= (s.bound as u64) {
+                break;
             }
-            Ok(())
-        })();
-        if let Err(e) = res {
-            sift_host_buffile_close(rf);
-            return Err(e);
+            check_interrupts()?;
+            let at = file.position()?;
+            file.write_all(&[BsRandHdr { prev_fileno: before.part, len, prev_offset: before.at }])?;
+            if len > 0 {
+                file.write(opt_slice(row, len as usize))?;
+            }
+            s.stats.written += BsRandHdr::LEN as u64 + u64::from(len);
+            before = at;
+            count += 1;
         }
         let _ = bsort_memory(s);
         bsort_heap_free_runs(s);
-        bsort_tape_close(&mut s.tape);
-        s.rand_file = rf;
+        s.tape = None;
+        s.open_files -= 2;
+        s.rand_file = Some(file);
         s.total_rows = count;
         s.rpos = BsRandPos::default();
         s.rmark = BsRandPos::default();
@@ -444,23 +408,21 @@ pub unsafe fn bsort_merge_runs(s: &mut CSiftBlockSort) -> Result<(), SiftError> 
         s.stats.input_buffer = u64::from(plan.input_buffer);
         s.stats.fan = u64::from(plan.fan);
         let fan = plan.fan;
-        tape_rewind(&s.tape)?;
-        while s.tape.nruns > u64::from(fan) {
-            let mut dst = tape_create(s.cx)?;
-            let mut left = s.tape.nruns;
+        tape_rewind(s)?;
+        while s.nruns > u64::from(fan) {
+            let mut dst = tape_create(s)?;
+            let mut left = s.nruns;
             while left > 0 {
                 let count = left.min(u64::from(fan)) as u32;
-                if let Err(e) = merge_group(s, &mut dst, count) {
-                    bsort_tape_close(&mut dst);
-                    return Err(e);
-                }
+                merge_group(s, &mut dst, count)?;
                 left -= u64::from(count);
             }
-            tape_rewind(&dst)?;
-            bsort_tape_close(&mut s.tape);
-            s.tape = dst;
+            dst.headers.rewind()?;
+            s.nruns = dst.nruns;
+            s.tape = Some(dst);
+            s.open_files -= 2;
         }
-        heap_init_runs(s, s.tape.nruns as u32)?;
+        heap_init_runs(s, s.nruns as u32)?;
         if s.random_access {
             bsort_materialize_random_file(s)?;
         }

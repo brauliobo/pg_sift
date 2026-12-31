@@ -7,12 +7,13 @@ pub use crate::win::frame::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use sift_abi::{HostBufFile, HostMemCtx};
+use sift_abi::HostMemCtx;
 use sift_agg_exec::numavg_exact_pg;
 pub use sift_agg_exec::win_stream_wire_types::{
     CSiftWinNum, CSiftWinStats, SIFT_WIN_MAX_OFFSET, SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_MODE_DISTINCT_FIRST,
     SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
 };
+use sift_pg_base::pg::SpillFile;
 use sift_vec::VEC_WORDS;
 pub const SIFT_WIN_FRAME_UNBOUNDED: i32 = i32::MIN;
 pub use crate::consts::{SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_MAX, SWIN_MIN, SWIN_SUM};
@@ -179,7 +180,7 @@ pub struct CSiftWindowExec {
     pub n_recv: u64,
     pub pend_first: u64,
     pub group_first: u64,
-    pub spill: *mut HostBufFile,
+    pub spill: Option<SpillFile>,
     pub n_spilled: u64,
     pub spill_rewound: bool,
     pub range_val: *mut CSiftWinVal,

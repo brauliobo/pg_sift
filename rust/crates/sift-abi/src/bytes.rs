@@ -256,3 +256,93 @@ impl<'a> ByteWriter<'a> {
         Some(())
     }
 }
+
+/// What a [`Record`] is appended to, for [`record!`](crate::record) in crates without `alloc`.
+pub type Buffer = Vec<u8>;
+
+/// A value with a fixed length in bytes, as in a temporary file. [`record!`](crate::record) implements it for a struct.
+pub trait Record: Copy {
+    const LEN: usize;
+
+    /// Appends the `LEN` bytes of the value.
+    fn append_to(&self, bytes: &mut Vec<u8>);
+
+    /// Reads what `append_to` wrote.
+    fn get(from: &[u8]) -> Self;
+}
+
+macro_rules! number_records {
+    ($($ty:ty)*) => { $(
+        impl Record for $ty {
+            const LEN: usize = size_of::<Self>();
+
+            #[inline]
+            fn append_to(&self, bytes: &mut Vec<u8>) {
+                bytes.extend_from_slice(&self.to_ne_bytes());
+            }
+
+            #[inline]
+            fn get(from: &[u8]) -> Self {
+                let mut bytes = [0; size_of::<Self>()];
+                bytes.copy_from_slice(from);
+                Self::from_ne_bytes(bytes)
+            }
+        }
+    )* };
+}
+number_records!(u8 u16 u32 i32 u64 i64);
+
+impl Record for bool {
+    const LEN: usize = 1;
+
+    #[inline]
+    fn append_to(&self, bytes: &mut Vec<u8>) {
+        bytes.push(u8::from(*self));
+    }
+
+    #[inline]
+    fn get(from: &[u8]) -> Self {
+        from[0] != 0
+    }
+}
+
+impl<T: Record, const N: usize> Record for [T; N] {
+    const LEN: usize = N * T::LEN;
+
+    #[inline]
+    fn append_to(&self, bytes: &mut Vec<u8>) {
+        self.iter().for_each(|value| value.append_to(bytes));
+    }
+
+    #[inline]
+    fn get(from: &[u8]) -> Self {
+        core::array::from_fn(|i| T::get(&from[i * T::LEN..][..T::LEN]))
+    }
+}
+
+/// Makes a struct a [`Record`](crate::bytes::Record) of the named fields. The others are zero again after reading.
+#[macro_export]
+macro_rules! record {
+    ($ty:ty { $($field:ident: $of:ty),* $(,)? } $(.. $rest:ident)?) => {
+        impl $crate::bytes::Record for $ty {
+            const LEN: usize = 0 $(+ <$of as $crate::bytes::Record>::LEN)*;
+
+            #[inline]
+            fn append_to(&self, bytes: &mut $crate::bytes::Buffer) {
+                $($crate::bytes::Record::append_to(&self.$field, bytes);)*
+            }
+
+            #[inline]
+            fn get(from: &[u8]) -> Self {
+                let mut left = from;
+                $(
+                    let (field, rest) = left.split_at(<$of as $crate::bytes::Record>::LEN);
+                    let $field = <$of as $crate::bytes::Record>::get(field);
+                    left = rest;
+                )*
+                debug_assert!(left.is_empty());
+                Self { $($field,)* $(..<$ty as $rest>::default())? }
+            }
+        }
+    };
+}

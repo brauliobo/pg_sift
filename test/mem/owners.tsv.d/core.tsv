@@ -89,7 +89,6 @@ postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
 postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index sift_vx_literal
 postgres/ast/inspect.c	loop*4	sift_vx_order
-postgres/ast/inspect.c	read	sift_ca_read
 postgres/ast/expr.c	allocate loop	sift_ile_map
 postgres/ast/equal.c	allocate*18 loop	sift_pg_th_init
 postgres/ast/equal.c	allocate*3 loop	sift_pg_th_restore_row sift_pg_th_save_row

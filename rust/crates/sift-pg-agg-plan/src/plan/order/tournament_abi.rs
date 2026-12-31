@@ -1,9 +1,8 @@
-use crate::c::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c::CAbiHost;
 use crate::plan::order::tournament::{
-    MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION, SiftRsTournament,
-    SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats, TOURN_STEP_EXPAND,
-    TOURN_STEP_FRONTIER_SCAN, TOURN_STEP_SCAN, TOURN_STEP_SKIP, TOURN_STEP_STOP, Verdict, best_of, row_cmp,
-    tournament_bytes,
+    MAX_ALLOC_SIZE, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION, SiftRsTournament, SiftTopNSchedTok,
+    SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats, TOURN_STEP_EXPAND, TOURN_STEP_FRONTIER_SCAN,
+    TOURN_STEP_SCAN, TOURN_STEP_SKIP, TOURN_STEP_STOP, Verdict, best_of, row_cmp, tournament_bytes,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -11,6 +10,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
 use sift_host::{SiftError, check_interrupts};
+use sift_pg_base::pg::SpillFile;
 pub fn sift_tourn_fits(rows: u64, budget: u64) -> bool {
     tournament_bytes(rows) <= budget
 }
@@ -189,21 +189,11 @@ pub unsafe fn sift_rs_tourn_merge(
                     best_th = best_th.max(th);
                 }
             }
-            if !s.tie_spill.is_null() && s.tie_spilled > 0 {
-                crate::guard::call_host(|eb| sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb))?;
-                let host = CAbiHost;
+            if let Some(file) = s.tie_spill.as_ref().filter(|_| s.tie_spilled > 0) {
+                file.rewind()?;
                 for _ in 0..s.tie_spilled {
-                    check_interrupts(&host)?;
-                    let mut row = SiftTopNWinRow::default();
-                    crate::guard::call_host(|eb| {
-                        sift_host_buffile_read_exact(
-                            s.tie_spill,
-                            (&raw mut row).cast::<u8>(),
-                            size_of::<SiftTopNWinRow>(),
-                            eb,
-                        )
-                    })?;
-                    if let (_, Some(th)) = d.offer(row)? {
+                    check_interrupts(&CAbiHost)?;
+                    if let (_, Some(th)) = d.offer(file.read_one()?)? {
                         best_th = best_th.max(th);
                     }
                 }
@@ -217,10 +207,7 @@ pub unsafe fn sift_rs_tourn_merge(
     }
 }
 fn seek_ties_start(tr: &SiftRsTournament) -> Result<(), SiftError> {
-    if !tr.tie_spill.is_null() {
-        crate::guard::call_host(|eb| unsafe { sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb) })?;
-    }
-    Ok(())
+    tr.tie_spill.as_ref().map_or(Ok(()), SpillFile::rewind)
 }
 pub unsafe fn sift_rs_tourn_rewind(t: *mut SiftRsTournament, skip: u64) -> Result<(), sift_host::SiftError> {
     let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_rewind: null handle"))?;
@@ -253,14 +240,8 @@ pub unsafe fn sift_rs_tourn_next(
     } else if at - win_len < tie_len {
         *out_row = tr.tie[(at - win_len) as usize];
     } else if at - win_len - tie_len < tr.tie_spilled {
-        crate::guard::call_host(|eb| unsafe {
-            sift_host_buffile_read_exact(
-                tr.tie_spill,
-                (out_row as *mut SiftTopNWinRow).cast::<u8>(),
-                size_of::<SiftTopNWinRow>(),
-                eb,
-            )
-        })?;
+        let file = tr.tie_spill.as_ref().ok_or_else(|| SiftError::invariant("spilled ties have no file"))?;
+        *out_row = file.read_one()?;
     } else {
         *has_slot = false;
         return Ok(());

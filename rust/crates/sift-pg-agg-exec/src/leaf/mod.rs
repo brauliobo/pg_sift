@@ -20,18 +20,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub use spill_stream::*;
 pub use win_topk::*;
 #[inline]
-pub unsafe fn drop_tx_guarded<T>(rs: *mut T, drop_tx: unsafe fn(*mut T), drop_mem: unsafe fn(*mut T)) {
-    if !rs.is_null() {
-        unsafe {
-            if crate::pg::externs::IsTransactionState() && !crate::abi::pg_sys::proc_exit_inprogress {
-                drop_tx(rs);
-            } else {
-                drop_mem(rs);
-            }
-        }
-    }
-}
-#[inline]
 pub unsafe fn call_group_acc_fn(
     fn_cb: *mut c_void,
     g: *const c_void,

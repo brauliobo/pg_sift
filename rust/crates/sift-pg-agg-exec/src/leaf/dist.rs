@@ -4,10 +4,9 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
 use crate::distinct::exports::{
     sift_rs_distinct_bytes, sift_rs_distinct_count, sift_rs_distinct_create, sift_rs_distinct_drop,
-    sift_rs_distinct_drop_mem, sift_rs_distinct_reset, sift_rs_distinct_set_budget, sift_rs_distinct_stats,
-    sift_rs_distinct_visit_values,
+    sift_rs_distinct_reset, sift_rs_distinct_set_budget, sift_rs_distinct_stats, sift_rs_distinct_visit_values,
 };
-use crate::distinct::fused_spill::{sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem, sift_rs_fused_spill_stats};
+use crate::distinct::fused_spill::{sift_rs_fused_spill_drop, sift_rs_fused_spill_stats};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::fast::CSiftInlineKey16;
@@ -33,7 +32,9 @@ pub struct DistinctWrap {
 unsafe extern "C" fn distinct_wrap_drop(p: *mut c_void) {
     unsafe {
         if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<DistinctWrap>()) {
-            crate::leaf::drop_tx_guarded(w.rs, sift_rs_distinct_drop, sift_rs_distinct_drop_mem);
+            if !w.rs.is_null() {
+                sift_rs_distinct_drop(w.rs);
+            }
         }
     }
 }
@@ -72,7 +73,9 @@ pub struct FusedSpillWrap {
 pub unsafe extern "C" fn fused_spill_wrap_drop(p: *mut c_void) {
     unsafe {
         if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<FusedSpillWrap>()) {
-            crate::leaf::drop_tx_guarded(w.rs, sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem);
+            if !w.rs.is_null() {
+                sift_rs_fused_spill_drop(w.rs);
+            }
         }
     }
 }

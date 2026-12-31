@@ -16,6 +16,7 @@ pub use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const VEC_BYTES: usize = SIFT_VEC_LEN * 32 + SIFT_VEC_PAD + SIFT_VEC_ALIGN;
 pub use crate::consts::{AGG_RESET_RECYCLE, SIFT_GPU_OFF};
 pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
+use sift_pg_base::pg::SpillFile;
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftHugeBytes {
@@ -53,18 +54,12 @@ impl Default for RowInput {
         Self { head: RowHead::default(), payload: ptr::null(), len: 0 }
     }
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Default)]
 pub struct RowFile {
-    pub file: *mut sift_abi::HostBufFile,
+    pub file: Option<SpillFile>,
     pub level: u32,
     pub rows: u64,
     pub sort: bool,
-}
-impl Default for RowFile {
-    fn default() -> Self {
-        Self { file: ptr::null_mut(), level: 0, rows: 0, sort: false }
-    }
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -112,11 +107,11 @@ pub unsafe fn sift_agg_genkeys_vec_hash(gk: *const c_void, k: c_int, v: *const c
     unsafe { crate::host::sift_agg_genkeys_vec_hash(gk.cast_mut(), k, v.cast(), r) }
 }
 pub use crate::leaf::{
-    sift_r3_rw_acc_op, sift_r3_rw_buffile_read_rec, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode,
-    sift_r3_rw_group_finish, sift_r3_rw_hbytes_align, sift_r3_rw_held_next, sift_r3_rw_hold_groups,
-    sift_r3_rw_put_datum_byref, sift_r3_rw_row_prepare, sift_r3_rw_sort_begin, sift_r3_rw_sort_end,
-    sift_r3_rw_sort_get_bytea, sift_r3_rw_sort_perform, sift_r3_rw_sort_put_bytea, sift_r3_rw_spec_nvec,
-    sift_r3_rw_update_set, sift_r3_sp_hbytes_put, sift_r3_sp_hbytes_room_zero,
+    sift_r3_rw_acc_op, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode, sift_r3_rw_group_finish,
+    sift_r3_rw_hbytes_align, sift_r3_rw_held_next, sift_r3_rw_hold_groups, sift_r3_rw_put_datum_byref,
+    sift_r3_rw_row_prepare, sift_r3_rw_sort_begin, sift_r3_rw_sort_end, sift_r3_rw_sort_get_bytea,
+    sift_r3_rw_sort_perform, sift_r3_rw_sort_put_bytea, sift_r3_rw_spec_nvec, sift_r3_rw_update_set,
+    sift_r3_sp_hbytes_put, sift_r3_sp_hbytes_room_zero,
 };
 pub use crate::spill::group_abi::{aggk_hash1, set_at, set_at_mut};
 #[inline]

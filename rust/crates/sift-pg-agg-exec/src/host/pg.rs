@@ -1,7 +1,7 @@
 use crate::c::{sift_host_alloc, sift_host_free};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{HostBufFile, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     fn sift_explain_open_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
     fn sift_explain_close_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
@@ -44,12 +44,8 @@ sift_pg_base::pg_extern! {
     #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_ord_ctx_mem(cx: *mut sift_abi::HostMemCtx, recurse: bool) -> u64;
     pub fn sift_ord_work_mem_bytes() -> usize;
-    pub fn sift_ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64);
-    pub fn sift_ord_buffile_create(cx: *mut sift_abi::HostMemCtx, out: *mut *mut HostBufFile, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ord_phase_visit(which: u32);
 }
-pub use sift_ord_buffile_create as ord_buffile_create;
-pub use sift_ord_buffile_tell as ord_buffile_tell;
 pub use sift_ord_ctx_mem as ord_ctx_mem;
 pub use sift_ord_phase_visit as ord_phase_visit;
 pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;

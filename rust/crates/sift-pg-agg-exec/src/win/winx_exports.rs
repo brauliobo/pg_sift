@@ -72,7 +72,7 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
             npend: 0,
             pnext: 0,
             spill_rewound: false,
-            pspill: ptr::null_mut(),
+            pspill: None,
             nspilled: 0,
             lcap,
             lhead: 0,
@@ -96,12 +96,6 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
 }
 pub unsafe fn sift_rs_winx_drop(p: *mut RsWinx) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
-}
-pub unsafe fn sift_rs_winx_drop_mem(p: *mut RsWinx) {
-    if let Some(mut w) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
-        w.pspill = ptr::null_mut();
-        drop(w);
-    }
 }
 #[derive(Debug)]
 pub(crate) enum Step<'a> {

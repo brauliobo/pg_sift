@@ -4,15 +4,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::two::hash::{CTwoHash, HashRow};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
-pub(crate) unsafe fn buffile_read_maybe_eof(
-    f: *mut HostBufFile,
-    dst: *mut u8,
-    len: usize,
-    eof_ok: bool,
-) -> Result<usize, sift_host::SiftError> {
-    unsafe { super::direct::try_pg(|| super::direct::BufFileReadMaybeEOF(f, dst, len, eof_ok)) }
-}
+use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_rows_init_pg(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,

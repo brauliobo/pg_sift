@@ -1,9 +1,8 @@
-use super::bsort::CSiftBlockSort;
-use crate::hooks::{mcxt_alloc, ord_buffile_create, ord_ctx_mem};
+use crate::hooks::{mcxt_alloc, ord_ctx_mem};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::BsTupleCtx;
-use sift_abi::{HostBufFile, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::externs::{sift_tgv_bsort_put_slot_extract, sift_tgv_store_min_tuple};
 pub use sift_pg_base::pg::externs::sift_pg_minimal_slot;
 use sift_pg_sys::pg::{PlanState, SortSupportData};
@@ -26,7 +25,7 @@ sift_pg_base::pg_status! {
     pub fn sift_apc_rank_toast_raw_size(d: usize, out: *mut usize);
     pub fn sift_apc_rank_slot_new(desc: *mut sift_abi::PgTupleDesc, out: *mut *mut sift_abi::HostSlot);
     pub fn sift_apc_rank_slot_getattr(slot: *mut HostSlot, tup: *mut u8, att: i16, val_out: *mut usize, null_out: *mut bool);
-    pub fn sift_apc_rank_exec_child(child: *mut PlanState, maxatt: i16, tupcxt: *mut sift_abi::HostMemCtx, ts: *mut CSiftBlockSort, nkeys: c_int, atts: *const i16, tup_out: *mut *mut u8, tup_len_out: *mut u32, vals_out: *mut usize, nulls_out: *mut bool, got_row_out: *mut bool);
+    pub fn sift_apc_rank_exec_child(child: *mut PlanState, maxatt: i16, tupcxt: *mut sift_abi::HostMemCtx, ts: *mut sift_abi::handles::SiftBlockSort, nkeys: c_int, atts: *const i16, tup_out: *mut *mut u8, tup_len_out: *mut u32, vals_out: *mut usize, nulls_out: *mut bool, got_row_out: *mut bool);
     pub fn sift_bsort_tuple_init(cx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, nkeys: c_int, attnos: *const i16, sortops: *const u32, collations: *const u32, nulls_first: *const bool, tuple_ctx_out: *mut *mut BsTupleCtx, key: *mut sift_pg_agg_exec::shared::plan::order_bsort::BsFirstKey);
 }
 pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
@@ -49,8 +48,7 @@ pub unsafe fn sift_apc_rank_cxt_alloc(
 pub use crate::hooks::{
     mcxt_delete as sift_apc_bsort_ctx_delete, mcxt_delete as sift_apc_rank_cxt_delete,
     mcxt_pfree as sift_apc_bsort_pfree, mcxt_pfree as sift_apc_rank_pfree, mcxt_reset as sift_apc_rank_cxt_reset,
-    ord_buffile_tell as sift_apc_bsort_buffile_tell, ord_phase_visit as sift_apc_bsort_phase_visit,
-    ord_work_mem_bytes as sift_apc_rank_work_mem_bytes,
+    ord_phase_visit as sift_apc_bsort_phase_visit, ord_work_mem_bytes as sift_apc_rank_work_mem_bytes,
 };
 pub use sift_pg_agg_abi::externs::{
     sift_tgv_clear_slot as sift_apc_bsort_clear_slot, sift_tgv_clear_slot as sift_apc_rank_clear_slot,
@@ -79,13 +77,6 @@ pub unsafe fn sift_apc_bsort_put_slot_extract(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_tgv_bsort_put_slot_extract(tuple_ctx, cx.cast(), slot, k0_out, flags_out, mt_out, len_out, err) }
-}
-pub unsafe fn sift_apc_bsort_buffile_create(
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut HostBufFile,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { ord_buffile_create(cx.cast(), out, err) }
 }
 pub unsafe fn sift_apc_rank_cxt_mem(cxt: *mut sift_abi::HostMemCtx) -> usize {
     unsafe { ord_ctx_mem(cxt.cast(), false) as usize }

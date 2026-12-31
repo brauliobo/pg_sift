@@ -1,20 +1,17 @@
-use crate::abi::consts::SEEK_SET;
-use crate::c::{sift_host_buffile_close, sift_host_free};
+use crate::c::sift_host_free;
 use crate::guard::opt_slice;
 use crate::hooks::{sift_ht_destroy, sift_rec_order_key};
 use crate::plan::spill::set::{
-    BLCKSZ, PutArg, RsGroupSpill, SIFT_HT_MIN_SLOTS, SIFT_SPILL_MAX_DEPTH, SiftRecPutFn, SortRun, SpillChunk, SpillSet,
-    bf_create_temp, bf_write, put_cb, rec_hash, rec_len, sift_r3_bsort_begin_raw, sift_r3_bsort_end,
-    sift_r3_bsort_finish, sift_r3_bsort_next_raw, sift_r3_bsort_put_raw, sift_r3_buffile_read_maybe_eof,
-    sift_r3_buffile_seek_block, sift_r3_rec_distinct_count, sift_r3_rec_flush_ht, sift_r3_rec_merge,
+    PutArg, RsGroupSpill, SIFT_HT_MIN_SLOTS, SIFT_SPILL_MAX_DEPTH, SiftRecPutFn, SortRun, SpillChunk, SpillSet, put_cb,
+    rec_hash, rec_len, sift_r3_bsort_begin_raw, sift_r3_bsort_end, sift_r3_bsort_finish, sift_r3_bsort_next_raw,
+    sift_r3_bsort_put_raw, sift_r3_rec_distinct_count, sift_r3_rec_flush_ht, sift_r3_rec_merge,
     sift_r3_rec_merge_state, sift_r3_rec_table_init, sift_r3_shape_held, sift_r3_shape_part_begin,
     sift_r3_spill_phase_visit,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostBufFile;
-use sift_abi::pg::SEEK_CUR;
+use sift_abi::bytes::Record;
 use sift_host::SiftError;
 use sift_ht::spill_plan::{
     SPILL_FILE_BYTES, SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, spill_ht_peak_bytes, spill_order_key_cmp,
@@ -23,15 +20,7 @@ use sift_ht::spill_plan::{
 use sift_pg_agg_abi::vector::{
     CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, SIFT_HT_NO_EXT,
 };
-use sift_pg_base::pg::{check_interrupts, pg_try_call, server};
-#[inline]
-fn bf_seek(f: *mut HostBufFile, fileno: i32, offset: i64, whence: c_int) -> Result<(), SiftError> {
-    let rc = unsafe { pg_try_call(|| server::BufFileSeek(f, fileno, offset, whence)) }?;
-    if rc != 0 {
-        return Err(SiftError::invariant("BufFileSeek failed"));
-    }
-    Ok(())
-}
+use sift_pg_base::pg::{SpillFile, SpillPos, check_interrupts};
 #[derive(Copy, Clone, Debug)]
 pub struct SpillPartitionFrame {
     pub set: *mut SpillSet,
@@ -107,24 +96,20 @@ unsafe extern "C" fn sort_run_cmp(
         })
     }
 }
-fn write_index_page(index: &mut *mut HostBufFile, page: &[SpillChunk]) -> Result<(), SiftError> {
-    if index.is_null() {
-        *index = bf_create_temp()?;
-    }
-    bf_write(*index, page.as_ptr().cast::<u8>(), size_of_val(page))?;
+type IndexPage = [SpillChunk; 64];
+fn write_index_page(index: &mut Option<SpillFile>, page: &IndexPage) -> Result<(), SiftError> {
+    let file = match index {
+        Some(file) => file,
+        none => none.insert(SpillFile::for_query()?),
+    };
+    file.write_all(page)?;
     sift_r3_spill_phase_visit(false);
     Ok(())
 }
-fn read_index_page(
-    index: *mut HostBufFile,
-    pages: i64,
-    pages_per_block: i64,
-    page: &mut [SpillChunk],
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_buffile_seek_block(index, pages / pages_per_block) }?;
-    let page_off = (pages % pages_per_block) * size_of_val(page) as i64;
-    bf_seek(index, 0, page_off, SEEK_CUR)?;
-    bf_read_exact(index, page.as_mut_ptr().cast::<u8>(), size_of_val(page))?;
+fn read_index_page(index: Option<&SpillFile>, number: u64, page: &mut IndexPage) -> Result<(), SiftError> {
+    let file = index.ok_or_else(|| SiftError::invariant("the index of a spilled partition has no file"))?;
+    file.seek(SpillPos::after(number * IndexPage::LEN as u64))?;
+    file.read_all(page)?;
     sift_r3_spill_phase_visit(true);
     Ok(())
 }
@@ -376,19 +361,9 @@ impl RsGroupSpillIter {
     }
     pub fn iter_load(&mut self, set_ptr: *mut SpillSet, part: usize) -> Result<bool, SiftError> {
         unsafe {
-            let (depth, records, parent_records, per_part, pf, shared_f, tail_fn, tail_off) = {
-                let s = &*set_ptr;
-                (
-                    u32::from(s.depth),
-                    s.records[part],
-                    s.parent_records,
-                    s.per_part,
-                    if s.per_part { s.files[part] } else { ptr::null_mut() },
-                    s.file,
-                    s.tail_fn[part],
-                    s.tail_off[part],
-                )
-            };
+            let set = &*set_ptr;
+            let (depth, records, parent_records) = (u32::from(set.depth), set.records[part], set.parent_records);
+            let no_file = || SiftError::invariant("a spilled partition has no file");
             let shape = self.spill().shape;
             let skew =
                 depth > 0 && (&*shape).ext_dist_off != SIFT_HT_NO_EXT && records >= parent_records - parent_records / 4;
@@ -397,20 +372,14 @@ impl RsGroupSpillIter {
             let mut sub: *mut SpillSet = ptr::null_mut();
             let (mut bytes, mut rec_bytes, mut n) = (0u64, 0u64, 0u32);
             let res: Result<(), SiftError> = (|| {
-                if per_part {
-                    bf_seek(pf, 0, 0, SEEK_SET)?;
-                    loop {
-                        let mut rlen_bytes = [0u8; 4];
-                        let nread = sift_r3_buffile_read_maybe_eof(pf, rlen_bytes.as_mut_ptr(), 4, true)?;
-                        if nread != 4 {
-                            break;
-                        }
-                        let rlen = u32::from_ne_bytes(rlen_bytes) as usize;
-                        self.rec.resize(rlen, 0);
-                        self.rec[..4].copy_from_slice(&rlen_bytes);
-                        if rlen > 4 {
-                            bf_read_exact(pf, self.rec.as_mut_ptr().add(4), rlen - 4)?;
-                        }
+                if set.per_part {
+                    let file = set.files[part].as_ref().ok_or_else(no_file)?;
+                    file.rewind()?;
+                    let mut head = [0u8; 4];
+                    while file.read_unless_end(&mut head)? {
+                        self.rec.resize(u32::from_ne_bytes(head) as usize, 0);
+                        self.rec[..4].copy_from_slice(&head);
+                        file.read(&mut self.rec[4..])?;
                         let rec_buf = core::mem::take(&mut self.rec);
                         let fold = self.fold_rec(
                             &mut m,
@@ -427,71 +396,63 @@ impl RsGroupSpillIter {
                         fold?;
                     }
                 } else {
-                    let mut index = ptr::null_mut();
-                    let inner: Result<(), SiftError> = (|| {
-                        let mut next = SpillChunk { fn_: tail_fn, len: 0, off: tail_off };
-                        let mut page = [SpillChunk { fn_: -1, len: 0, off: 0 }; 64];
-                        let pages_per_block = (BLCKSZ / size_of_val(&page)) as i64;
-                        let (mut pages, mut used) = (0i64, 0usize);
-                        while next.fn_ >= 0 {
-                            if used == page.len() {
-                                check_interrupts()?;
-                                write_index_page(&mut index, &page)?;
-                                pages += 1;
-                                used = 0;
-                            }
-                            bf_seek(shared_f, next.fn_, next.off, SEEK_SET)?;
-                            page[used] = next;
-                            bf_read_exact(shared_f, (&raw mut next).cast::<u8>(), size_of::<SpillChunk>())?;
-                            page[used].len = next.len;
-                            used += 1;
+                    let file = set.file.as_ref().ok_or_else(no_file)?;
+                    let mut index = None;
+                    let mut next = set.tail[part];
+                    let mut page = [SpillChunk::NONE; 64];
+                    let (mut pages, mut used) = (0u64, 0usize);
+                    while let Some(at) = next {
+                        if used == page.len() {
+                            check_interrupts()?;
+                            write_index_page(&mut index, &page)?;
+                            pages += 1;
+                            used = 0;
                         }
-                        loop {
-                            while used > 0 {
-                                used -= 1;
-                                let chunk = page[used];
-                                let off = chunk.off + size_of::<SpillChunk>() as i64;
-                                bf_seek(shared_f, chunk.fn_, off, SEEK_SET)?;
-                                self.chunk.resize(chunk.len as usize, 0);
-                                bf_read_exact(shared_f, self.chunk.as_mut_ptr(), chunk.len as usize)?;
-                                let chunk_buf = core::mem::take(&mut self.chunk);
-                                let mut rest = chunk_buf.as_slice();
-                                let mut fold_err = Ok(());
-                                while !rest.is_empty() {
-                                    let rlen = rec_len(&rest[..4]) as usize;
-                                    let (rec, tail) = rest.split_at(rlen);
-                                    rest = tail;
-                                    if let Err(e) = self.fold_rec(
-                                        &mut m,
-                                        depth,
-                                        records,
-                                        skew,
-                                        &mut sub,
-                                        &mut bytes,
-                                        &mut n,
-                                        &mut rec_bytes,
-                                        rec,
-                                    ) {
-                                        fold_err = Err(e);
-                                        break;
-                                    }
-                                }
-                                self.chunk = chunk_buf;
-                                fold_err?;
-                            }
-                            if pages == 0 {
-                                break;
-                            }
-                            pages -= 1;
-                            read_index_page(index, pages, pages_per_block, &mut page)?;
-                            used = page.len();
-                        }
-                        Ok(())
-                    })();
-                    if !index.is_null() {
-                        sift_host_buffile_close(index);
+                        file.seek(at)?;
+                        let before: SpillChunk = file.read_one()?;
+                        page[used] = SpillChunk { part: at.part, len: before.len, at: at.at };
+                        used += 1;
+                        next = (before.part >= 0).then_some(SpillPos { part: before.part, at: before.at });
                     }
-                    inner?;
+                    loop {
+                        while used > 0 {
+                            used -= 1;
+                            let chunk = page[used];
+                            file.seek(SpillPos { part: chunk.part, at: chunk.at + SpillChunk::LEN as i64 })?;
+                            self.chunk.resize(chunk.len as usize, 0);
+                            file.read(&mut self.chunk)?;
+                            let chunk_buf = core::mem::take(&mut self.chunk);
+                            let mut rest = chunk_buf.as_slice();
+                            let mut fold_err = Ok(());
+                            while !rest.is_empty() {
+                                let rlen = rec_len(&rest[..4]) as usize;
+                                let (rec, tail) = rest.split_at(rlen);
+                                rest = tail;
+                                if let Err(e) = self.fold_rec(
+                                    &mut m,
+                                    depth,
+                                    records,
+                                    skew,
+                                    &mut sub,
+                                    &mut bytes,
+                                    &mut n,
+                                    &mut rec_bytes,
+                                    rec,
+                                ) {
+                                    fold_err = Err(e);
+                                    break;
+                                }
+                            }
+                            self.chunk = chunk_buf;
+                            fold_err?;
+                        }
+                        if pages == 0 {
+                            break;
+                        }
+                        pages -= 1;
+                        read_index_page(index.as_ref(), pages, &mut page)?;
+                        used = page.len();
+                    }
                 }
                 if sub.is_null() && self.spill().run.is_none() && self.over_budget(&m)? {
                     self.spill_table(depth, records, skew, &mut sub, &mut bytes)?;
@@ -525,9 +486,6 @@ impl RsGroupSpillIter {
     fn values_release(&self) -> Result<(), SiftError> {
         unsafe { sift_r3_shape_part_begin(self.spill().shape) }
     }
-}
-fn bf_read_exact(f: *mut HostBufFile, dst: *mut u8, len: usize) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| server::BufFileReadExact(f, dst, len)) }
 }
 fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
     spill_ht_peak_bytes(SpillHtPeakBytesArgs {

@@ -1,14 +1,10 @@
-use super::bsort_merge::{
-    bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_tape_close, bsort_try_prune_bound,
-};
+use super::bsort_merge::{bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_try_prune_bound};
 use super::bsort_sort::bsort_sort_in_memory;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
-use crate::c::sift_host_buffile_close;
 pub use crate::plan::order::host::{
-    sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell, sift_apc_bsort_clear_slot,
-    sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem, sift_apc_bsort_ctx_new, sift_apc_bsort_par_run,
-    sift_apc_bsort_pfree, sift_apc_bsort_phase_visit, sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot,
-    sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
+    sift_apc_bsort_alloc, sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,
+    sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_pfree, sift_apc_bsort_phase_visit,
+    sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot, sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -33,7 +29,7 @@ use sift_planner::sort_layout::{
 };
 #[inline]
 pub unsafe fn bsort_memory(s: &mut CSiftBlockSort) -> u64 {
-    let used = unsafe { sift_apc_bsort_ctx_mem(s.cx) };
+    let used = unsafe { sift_apc_bsort_ctx_mem(s.cx) } + s.open_files * (BSORT_TAPE_BYTES / 2);
     if used > s.stats.peak_bytes {
         s.stats.peak_bytes = used;
     }
@@ -41,7 +37,7 @@ pub unsafe fn bsort_memory(s: &mut CSiftBlockSort) -> u64 {
 }
 #[inline]
 pub unsafe fn bsort_fits(s: &mut CSiftBlockSort, extra: u64) -> bool {
-    let tape = if s.tape.data.is_null() { BSORT_TAPE_BYTES } else { 0 };
+    let tape = if s.tape.is_none() { BSORT_TAPE_BYTES } else { 0 };
     let used = unsafe { bsort_memory(s) };
     used.saturating_add(extra).saturating_add(tape).saturating_add(BSORT_EXACT_BLOCK) <= s.budget
 }
@@ -388,7 +384,7 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
             sr.total_rows = 0;
             return SiftStatus::Ok;
         }
-        if sr.tape.nruns == 0 {
+        if sr.nruns == 0 {
             if let Err(e) = bsort_sort_in_memory(sr) {
                 return write_error(err, &e);
             }
@@ -403,7 +399,7 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
                 return write_error(err, &e);
             }
         }
-        sr.stats.initial_runs = sr.tape.nruns;
+        sr.stats.initial_runs = sr.nruns;
         sr.stats.run_bytes = sr.spilled_bytes;
         sr.stats.budget = sr.budget;
         let _ = bsort_memory(sr);
@@ -431,12 +427,8 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
         }
         let sr = &mut *s;
         bsort_heap_free_runs(sr);
-        if !sr.tape.data.is_null() {
-            bsort_tape_close(&mut sr.tape);
-        }
-        if !sr.rand_file.is_null() {
-            sift_host_buffile_close(sr.rand_file);
-        }
+        sr.tape = None;
+        sr.rand_file = None;
         if !sr.tuple_ctx.is_null() {
             sift_apc_bsort_tuple_free(sr.tuple_ctx);
         }
@@ -445,7 +437,7 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     }
 }
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
-    unsafe { (&*s).tape.nruns > 0 }
+    unsafe { (&*s).nruns > 0 }
 }
 pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
     unsafe { (&*s).total_rows }

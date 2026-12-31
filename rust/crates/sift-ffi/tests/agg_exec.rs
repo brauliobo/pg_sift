@@ -36,9 +36,11 @@ use sift_pg_agg_plan::plan::order::tdigest::{
     sift_tdigest_disc, sift_tdigest_encode, sift_tdigest_encoded_size, sift_tdigest_free, sift_tdigest_init,
     sift_tdigest_merge, sift_tdigest_quantile,
 };
+#[cfg(feature = "host-pg")]
 use sift_pg_agg_plan::plan::order::tournament::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, TOURN_STEP_SCAN, TOURN_STEP_STOP,
 };
+#[cfg(feature = "host-pg")]
 use sift_pg_agg_plan::plan::order::tournament_abi::{
     SiftRsTournPushArgs, sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish, sift_rs_tourn_merge,
     sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_push,
@@ -429,6 +431,7 @@ fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
     }
 }
 
+#[cfg(feature = "host-pg")]
 #[test]
 fn test_topn_tournament_ffi() {
     assert!(sift_tourn_fits(100, 1024 * 1024));

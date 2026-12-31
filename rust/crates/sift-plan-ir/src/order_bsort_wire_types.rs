@@ -29,3 +29,4 @@ pub struct BsRandHdr {
     pub len: u32,
     pub prev_offset: i64,
 }
+sift_abi::record!(BsRandHdr { prev_fileno: i32, len: u32, prev_offset: i64 });

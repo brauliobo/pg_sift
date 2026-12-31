@@ -113,9 +113,6 @@ struct SiftSpillSet {
 	SiftRsOwned *own;
 	void *rs;
 };
-typedef struct SpillWhere {
-	uint32 part, nparts;
-} SpillWhere;
 typedef struct PipeRunCtx {
 	SiftAggPipe *p;
 	SiftVec *const *fact;
@@ -144,43 +141,17 @@ extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf
 #define sift_rs_spill_nparts_of ((uint32 (*)(const void *p)) sift_vtbl_agg_exec_host_pg[170])
 
 /* ---- 1. Spill ErrorContext, Carry Open, Pipe Gate, Vet, Pct, Rows-Plan ---- */
-static void
-spill_err_ctx(void *arg)
-{
-	const SpillWhere *w = arg;
-	const int ec = geterrcode();
-	if (ec == ERRCODE_CONFIGURATION_LIMIT_EXCEEDED || ec == ERRCODE_IO_ERROR || ec == ERRCODE_DISK_FULL)
-		errcontext("partition %u of %u of the spill files of an aggregate scan; more work_mem spills less",
-				   w->part, w->nparts);
-}
-SiftStatus sift_pg_spill_write(HostBufFile *file, uint32 part, uint32 nparts, const uint8 *data, size_t len, SiftErrBuf *err) {
-	SpillWhere w = {part, nparts};
-	ErrorContextCallback cb = {.callback = spill_err_ctx, .arg = &w, .previous = error_context_stack};
-	SiftStatus status;
-
-	error_context_stack = &cb;
-	status = sift_host_buffile_write(file, data, len, err);
-	error_context_stack = cb.previous;
-	return status;
-}
 void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len) {
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	bool ci = false;
-	SpillWhere w = {part, sift_rs_spill_nparts_of(s->rs)};
-	ErrorContextCallback cb = {.callback = spill_err_ctx, .arg = &w, .previous = error_context_stack};
-	error_context_stack = &cb;
 	SIFT_RS_CALL(NULL, sift_rs_spill_put(s->rs, part, tag, bytes, len, &ci, &_sift_eb));
-	error_context_stack = cb.previous, MemoryContextSwitchTo(old);
+	MemoryContextSwitchTo(old);
 	if (ci)
 		CHECK_FOR_INTERRUPTS();
 }
 bool sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len) {
 	bool found = false, ci = false;
-	SpillWhere w = {part, sift_rs_spill_nparts_of(s->rs)};
-	ErrorContextCallback cb = {.callback = spill_err_ctx, .arg = &w, .previous = error_context_stack};
-	error_context_stack = &cb;
 	SIFT_RS_CALL(NULL, sift_rs_spill_get(s->rs, part, tag, buf, cap, len, &found, &ci, &_sift_eb));
-	error_context_stack = cb.previous;
 	if (ci)
 		CHECK_FOR_INTERRUPTS();
 	return found;

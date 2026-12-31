@@ -71,15 +71,6 @@ pub unsafe fn sift_rs_distinct_create(cx: *mut HostMemCtx, budget: u64, has_emit
 pub unsafe fn sift_rs_distinct_drop(p: *mut RsDistinct) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
-pub unsafe fn sift_rs_distinct_drop_mem(p: *mut RsDistinct) {
-    if let Some(mut d) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
-        if !d.spill.is_null() {
-            unsafe { crate::spill::set::sift_rs_spill_drop_mem(d.spill.cast()) };
-            d.spill = ptr::null_mut();
-        }
-        drop(d);
-    }
-}
 pub unsafe fn sift_rs_distinct_set_budget(p: *mut RsDistinct, budget: u64) {
     unsafe { (*p).budget = budget.max(DIST_MIN_BUDGET) };
 }

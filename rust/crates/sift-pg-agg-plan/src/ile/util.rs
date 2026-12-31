@@ -1,8 +1,8 @@
 use super::native;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{
-    pg_fields, sift_agg_forced, sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get,
-    sift_rs_gj_bits_open, sift_rs_gj_bits_set, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
+    pg_fields, sift_agg_forced, sift_rs_gj_bits_drop, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
+    sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -36,12 +36,11 @@ pub unsafe fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgN
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let b = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftGjBits>(), true)?.cast::<CSiftGjBits>();
-                let mut rs = ptr::null_mut();
-                (host_result!(sift_rs_gj_bits_open(&mut rs)))?;
+                let rs = Box::into_raw(sift_rs_gj_bits_open()?);
                 let own = native::owned_ptr(
                     cx,
                     rs as *mut _,
-                    (sift_rs_gj_bits_drop_mem as *const ()) as *mut sift_abi::PgNode,
+                    (sift_rs_gj_bits_drop as *const ()) as *mut sift_abi::PgNode,
                     0,
                 )?;
                 (*b).rs = rs.cast();
@@ -79,7 +78,7 @@ pub unsafe fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
             if !own.is_null() {
                 leaf::disown(own)?;
             }
-            sift_rs_gj_bits_close(rs.cast());
+            sift_rs_gj_bits_drop(rs.cast());
             pg_free(b)
         })
     }

@@ -36,6 +36,7 @@ pub struct BsRun {
     pub nrows: u64,
     pub bytes: u64,
 }
+sift_abi::record!(BsRun { fileno: c_int, offset: i64, nrows: u64, bytes: u64 });
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

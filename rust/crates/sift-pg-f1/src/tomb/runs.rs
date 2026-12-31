@@ -2,7 +2,7 @@ use crate::tomb::abi::CSiftTombLog;
 use sift_abi::ffi::CSiftTomb;
 use sift_host::SiftError;
 use sift_maint::sort_runs::{HotLink, MergedRuns, RUN_BLOCK, RunCursor, RunFile, RunStage, SortRuns};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, check_interrupts};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, SpillPos, check_interrupts};
 
 /// The part of a tombstone log that did not fit in its memory. It ends with the transaction.
 #[derive(Debug, Default)]
@@ -25,22 +25,23 @@ const _: () = assert!(RUN_BLOCK == sift_abi::pg::BLCKSZ);
 
 impl RunFile for TombFile {
     fn create(stage: RunStage) -> Result<Self, SiftError> {
-        let file = SpillFile::create()?;
+        let file = SpillFile::for_transaction()?;
         test_phase(stage)?;
         Ok(Self(file))
     }
 
     fn append(&mut self, block: &[u8]) -> Result<(), SiftError> {
         check_interrupts()?;
-        Ok(self.0.append(block)?)
+        self.0.write(block)
     }
 
     fn finish(&mut self) -> Result<(), SiftError> {
-        Ok(self.0.finish()?)
+        self.0.finish()
     }
 
     fn read(&self, block: u32, dst: &mut [u8]) -> Result<(), SiftError> {
-        Ok(self.0.read(block, dst)?)
+        self.0.seek(SpillPos::after(u64::from(block) * RUN_BLOCK as u64))?;
+        self.0.read(dst)
     }
 }
 

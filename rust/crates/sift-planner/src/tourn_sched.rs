@@ -74,6 +74,10 @@ pub struct SiftTopNWinRow {
     pub nulls: u8,
     pub pad: [u8; 7],
 }
+sift_abi::record!(
+    SiftTopNWinRow { key: [i64; TOURN_MAX_KEYS], tid: u64, part_slot: u32, local_g: u16, row_ord: u16, nulls: u8 }
+        ..Default
+);
 
 /// C-ABI mirror of `SiftTournStats` (`src/agg/two/ffi.h`).
 #[repr(C)]

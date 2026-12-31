@@ -38,6 +38,11 @@ SET work_mem = '64kB';
 SELECT answer($$SELECT g, count(DISTINCT a) FROM sp GROUP BY g$$, true) = answer($$SELECT g, count(DISTINCT a) FROM sp GROUP BY g$$, false) AS same_rows;
 SET temp_file_limit = '200kB';
 SELECT failure($$SELECT g, count(DISTINCT a) FROM sp GROUP BY g$$) AS spill_over_the_limit;
+-- A transaction that goes on after such an error keeps neither the files nor their memory.
+BEGIN;
+SELECT count(*) AS failed FROM generate_series(10, 12) i WHERE failure('SELECT g, count(DISTINCT a) FROM sp GROUP BY g LIMIT ' || i) LIKE '53400: %';
+SELECT count(*) AS kept FROM pg_backend_memory_contexts WHERE name = 'sift spill file';
+COMMIT;
 
 DROP TABLE sp;
 DROP FUNCTION failure(text), answer(text, bool);

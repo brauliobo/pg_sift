@@ -25,5 +25,7 @@ pub mod rank_ops;
 #[cfg(feature = "host-pg")]
 pub mod rank_tail;
 pub mod tdigest;
+#[cfg(feature = "host-pg")]
 pub mod tournament;
+#[cfg(feature = "host-pg")]
 pub mod tournament_abi;

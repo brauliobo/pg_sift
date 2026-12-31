@@ -1,14 +1,11 @@
-use core::mem::size_of;
 use core::ops::{Deref, DerefMut};
-use core::ptr;
-use sift_abi::HostBufFile;
 use sift_host::SiftError;
-use sift_pg_base::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
+use sift_pg_base::pg::SpillFile;
 use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournSpec, TournamentCore};
 #[derive(Debug)]
 pub struct SiftRsTournament {
     pub core: TournamentCore,
-    pub tie_spill: *mut HostBufFile,
+    pub tie_spill: Option<SpillFile>,
     pub tie_spilled: u64,
     pub result_at: u64,
 }
@@ -25,19 +22,11 @@ impl DerefMut for SiftRsTournament {
         &mut self.core
     }
 }
-impl Drop for SiftRsTournament {
-    fn drop(&mut self) {
-        if !self.tie_spill.is_null() {
-            unsafe { sift_host_buffile_close(self.tie_spill) };
-            self.tie_spill = ptr::null_mut();
-        }
-    }
-}
 impl SiftRsTournament {
     pub fn new(spec: SiftTournSpec, k: u64, max_tie_rows: u64) -> Self {
         Self {
             core: sift_planner::tourn_sched::TournamentCore::new(spec, k, max_tie_rows),
-            tie_spill: ptr::null_mut(),
+            tie_spill: None,
             tie_spilled: 0,
             result_at: 0,
         }
@@ -52,25 +41,17 @@ impl SiftRsTournament {
         }
     }
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {
-        unsafe {
-            if self.tie_spill.is_null() {
-                let mut f = ptr::null_mut();
-                crate::guard::call_host(|err| sift_host_buffile_create_temp(false, &mut f, err))?;
-                self.tie_spill = f;
-            }
-            crate::guard::call_host(|err| {
-                sift_host_buffile_write(self.tie_spill, (&raw const row).cast(), size_of::<SiftTopNWinRow>(), err)
-            })?;
-            self.tie_spilled += 1;
-            Ok(())
-        }
+        let file = match &mut self.tie_spill {
+            Some(file) => file,
+            none => none.insert(SpillFile::for_query()?),
+        };
+        file.write_all(&[row])?;
+        self.tie_spilled += 1;
+        Ok(())
     }
     pub fn reset_tie_spill(&mut self) {
         self.tie_spilled = 0;
-        if !self.tie_spill.is_null() {
-            unsafe { sift_host_buffile_close(self.tie_spill) };
-            self.tie_spill = ptr::null_mut();
-        }
+        self.tie_spill = None;
     }
     pub fn offer(&mut self, row: SiftTopNWinRow) -> Result<(bool, Option<u64>), SiftError> {
         let (acc, pub_th, eff) = self.core.offer(row);

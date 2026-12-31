@@ -620,7 +620,7 @@ pub unsafe fn rank_fill(st: &mut RankState) -> Result<(), SiftError> {
                 st.child.cast(),
                 maxatt,
                 st.tupcxt.cast(),
-                st.ts,
+                st.ts.cast(),
                 nkeys as i32,
                 atts.as_ptr(),
                 &mut tup,

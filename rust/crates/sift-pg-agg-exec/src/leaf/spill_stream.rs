@@ -381,23 +381,6 @@ pub unsafe fn sift_r3_rw_put_datum_byref(hb: *mut u8, d: usize, typlen: i16) -> 
         crate::guard::call_host(|eb| super::leaves::sift_pg_put_datum_byref(i64::from(typlen), hb.cast(), d as u64, eb))
     }
 }
-pub unsafe fn sift_r3_rw_buffile_read_rec(file: *mut u8, hb: *mut u8) -> Result<Option<u32>, sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let hb = &mut *hb.cast::<crate::abi::agg::CSiftHugeBytes>();
-            let mut len = 0u32;
-            if super::direct::BufFileReadMaybeEOF(file.cast(), (&raw mut len).cast(), 4, true) == 0 {
-                return None;
-            }
-            hb.len = 0;
-            crate::abi::inline::sift_hbytes_room(hb, len as usize);
-            sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), hb.buf, 4);
-            crate::abi::pg_sys::BufFileReadExact(file.cast(), hb.buf.add(4).cast(), (len as usize) - 4);
-            hb.len = len as usize;
-            Some(len)
-        })
-    }
-}
 pub unsafe fn sift_r3_rw_row_prepare(fn_ptr: *mut u8, arg: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
