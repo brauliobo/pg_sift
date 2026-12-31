@@ -33,7 +33,10 @@ pub unsafe fn sift_agg_star_flat_write(r: *const sift_abi::handles::SiftAggStarR
             let dim = &r.dim[d];
             if !f.is_null() {
                 *off.add(2 * d + 1) = 1;
-                sift_agg_found_flat_write(f.cast(), dst.add(at as usize));
+                let found = &*f.cast();
+                let len = sift_agg_found_flat_bytes(found) as usize;
+                let slice = crate::guard::opt_slice_mut(dst.add(at as usize).cast::<u8>(), len);
+                sift_agg_found_flat_write(found, slice);
             } else if !dim.lazy.is_null() {
                 *off.add(2 * d + 1) = 2;
             } else {

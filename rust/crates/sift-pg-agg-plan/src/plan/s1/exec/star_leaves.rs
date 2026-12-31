@@ -402,9 +402,6 @@ pub fn star_dim_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_finish as *mut sift_abi::PgNode, a0)?;
     Ok(())
 }
-pub fn found_flat_map(a0: u64, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_agg_found_flat_map(crate::pg::node_ptr(a0).cast(), a1.cast()) }.cast())
-}
 pub fn star_dim_add(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, a0, a1)?)
 }

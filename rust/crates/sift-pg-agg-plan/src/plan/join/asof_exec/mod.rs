@@ -29,11 +29,15 @@ struct Idiom {
     projected: *mut sift_abi::PgNode,
     sub_attno: *mut sift_abi::PgNode,
 }
-fn is_dim_var(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() || pg_node_tag(n)? != 1 {
+fn is_dim_var(n: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
+    let Some(n) = n else {
+        return Ok(false);
+    };
+    let np: *mut sift_abi::PgNode = n.as_ptr().cast();
+    if pg_node_tag(np)? != 1 {
         return Ok(false);
     }
-    let (vno, _, _, lvl, _, _, _) = pg_var_info(n)?;
+    let (vno, _, _, lvl, _, _, _) = pg_var_info(np)?;
     Ok(vno == 1 && lvl == 0)
 }
 fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> {
@@ -83,12 +87,18 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
                 let mut opno = oe[0] as u32;
                 if pg_node_tag(l)? == 1 {
                     let lv = pg_var_info(l)?;
-                    if lv.3 == 1 && bms_is_member(outer_relids.cast(), lv.0)? && is_dim_var(r)? {
+                    if lv.3 == 1
+                        && bms_is_member(outer_relids.cast(), lv.0)?
+                        && is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) })?
+                    {
                         mem::swap(&mut l, &mut r);
                         opno = join_host::structs::operator_info(u64::from(opno), ptr::null_mut())?[1] as u32;
                     }
                 }
-                if opno != 0 && is_dim_var(l)? && pg_node_tag(r)? == 1 {
+                if opno != 0
+                    && is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()) })?
+                    && pg_node_tag(r)? == 1
+                {
                     let rv = pg_var_info(r)?;
                     let lt = pg_expr_type(l)?;
                     if rv.3 == 1
@@ -132,7 +142,9 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
         let ord = eq.0 != 0;
         let rev = eq.1 != 0;
         let dim_ts_att = pg_var_info(id.dim_ts)?.1;
-        id.shape.sort_on_ts = is_dim_var(sgci[0])? && pg_var_info(sgci[0])?.1 == dim_ts_att && ord;
+        id.shape.sort_on_ts = is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(sgci[0].cast()) })?
+            && pg_var_info(sgci[0])?.1 == dim_ts_att
+            && ord;
         id.shape.sort_desc = ord && rev;
     }
     id.shape.types_ok = !id.dim_k.is_null()
@@ -145,7 +157,7 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
         let ti = join_host::structs::target_fields(te);
         let junk = ti.2 != 0;
         let t_expr = ti.0;
-        if !junk && !is_dim_var(t_expr)? {
+        if !junk && !is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(t_expr.cast()) })? {
             return Ok(false);
         }
         id.payload = crate::pg::u64_ptr::<sift_abi::PgList>(list_append(

@@ -232,10 +232,10 @@ impl PipeHost for PipeBridge {
     fn series_end(&mut self, _cur: usize) {}
     fn resid_has(&self, slot: i32) -> bool {
         let resid = self.p().resid;
-        if resid.is_null() {
-            return false;
-        }
-        unsafe { crate::plan::join::lookup_found::resid_has(resid.cast(), slot) }
+        crate::plan::join::lookup_found::resid_has(
+            unsafe { resid.cast::<crate::plan::join::lookup_found::CSiftAggResid>().as_ref() },
+            slot,
+        )
     }
     fn resid_filter_head(&mut self, slot: i32, limit: i32, b: usize, reach_copy_only: bool) -> Result<u16, Self::Err> {
         let mut a = CPipePgArgs {
@@ -306,7 +306,7 @@ impl PipeHost for PipeBridge {
             let fslot = p.fslot[d][0] as usize;
             let found_slot = p.found_slot[d] as usize;
             let vectors = opt_slice_mut(batch.vec, p.nslots as usize);
-            sift_agg_found_apply(p.found[d].cast(), &vectors[found_slot], &vectors[fslot], &mut *bs);
+            sift_agg_found_apply(&*p.found[d].cast(), &vectors[found_slot], &vectors[fslot], &mut *bs);
             let spec = &*p.spec;
             let ext = &*spec.ext;
             let npay = ext.dim[d].npay.max(0) as usize;
@@ -521,7 +521,7 @@ impl PipeHost for PipeBridge {
         let dim = dim_ptr as *const CSiftStarDim;
         unsafe {
             let dim_row = self.p().dim_row;
-            let m = sift_agg_lookup_unmatched(&*dim, next_pos, dim_row, VEC_LEN as u32);
+            let m = sift_agg_lookup_unmatched(&*dim, next_pos, opt_slice_mut(dim_row, VEC_LEN));
             if m == 0 {
                 return 0;
             }

@@ -15,8 +15,8 @@ pub use crate::plan::consts::{
 };
 use crate::plan::join::grace::{CSiftGraceStats, sift_rs_gjoin_build};
 use crate::plan::join::par::{
-    SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append,
-    sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
+    sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
+    sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use crate::plan::star::row::{
     SiftRsStarNormPeriodArgs, sift_rs_star_cls_from_flags, sift_rs_star_norm_period, sift_rs_star_shape_build,
@@ -278,28 +278,17 @@ pub fn replay_into_impl(dsm: PgRef<'_, SiftJoinParDsm>, gj: &CSiftGraceJoin) -> 
         let buf_used = info[2];
         let rec_count = info[3];
         let base = dsm.as_ptr().cast::<u8>().add(info[9] as usize);
+        let buf = crate::plan::common::c_slice(base, buf_used as usize);
         let mut off = 0u64;
         for _ in 0..rec_count {
             if off >= buf_used {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let (mut key, mut pay) = (ptr::null(), ptr::null());
-            let (mut klen, mut plen) = (0u32, 0u32);
-            let mut key_null = false;
-            if !sift_rs_jpar_next_rec(SiftRsJparNextRecArgs {
-                data_base: base,
-                buf_used,
-                off_io: &mut off,
-                key_out: &mut key,
-                klen_out: &mut klen,
-                key_null_out: &mut key_null,
-                pay_out: &mut pay,
-                plen_out: &mut plen,
-            }) {
+            let Some((key, key_null, pay)) = sift_rs_jpar_next_rec(buf, &mut off) else {
                 break;
-            }
-            sift_rs_gjoin_build(gj.rs, key, klen, key_null, pay, plen)?;
+            };
+            sift_rs_gjoin_build(gj.rs, key.as_ptr(), key.len() as u32, key_null, pay.as_ptr(), pay.len() as u32)?;
         }
         Ok(())
     }
@@ -313,10 +302,10 @@ pub unsafe fn sift_jpar_record_stats(dsm: *mut sift_abi::PgNode, st: *const CSif
         let info = join_dsm_fields(dsm_ref);
         join_dsm_add_stats(dsm_ref, s);
         if is_builder {
-            sift_rs_jpar_atomic_max_u64(crate::pg::u64_ptr(info[6]), s.build_rows);
+            sift_rs_jpar_atomic_max_u64(&*crate::pg::u64_ptr(info[6]), s.build_rows);
         }
-        sift_rs_jpar_atomic_max_u64(crate::pg::u64_ptr(info[7]), s.peak_bytes);
-        sift_rs_jpar_atomic_max_u32(crate::pg::u64_ptr(info[8]), s.partitions);
+        sift_rs_jpar_atomic_max_u64(&*crate::pg::u64_ptr(info[7]), s.peak_bytes);
+        sift_rs_jpar_atomic_max_u32(&*crate::pg::u64_ptr(info[8]), s.partitions);
     }
 }
 pub unsafe fn sift_jpar_read_stats(dsm: *const sift_abi::PgNode, out: *mut CSiftGraceStats) {

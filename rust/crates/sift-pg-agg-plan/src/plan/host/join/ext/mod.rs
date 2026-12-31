@@ -561,7 +561,8 @@ pub fn gjoin_create(a: *mut PgNode, b: u64, value0: u64, value1: u64) -> Result<
     Ok(unsafe { sift_gjoin_create(a, b as u32, value0, value1) }?.cast())
 }
 pub fn gjoin_stats(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_rs_gjoin_stats((*a.cast::<CSiftGraceJoin>()).rs) } as *mut sift_abi::PgNode)
+    let rs = unsafe { &*(*a.cast::<CSiftGraceJoin>()).rs };
+    Ok(core::ptr::from_ref(sift_rs_gjoin_stats(rs)) as *mut sift_abi::PgNode)
 }
 pub fn jpar_buf_append(
     a: *mut PgNode,

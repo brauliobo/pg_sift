@@ -97,35 +97,30 @@ pub fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: &[u32]) {
         }
     }
 }
-pub unsafe fn sift_agg_lookup_unmatched(d: &CSiftStarDim, next: &mut u32, dim_row: *mut u32, cap: u32) -> u32 {
-    unsafe {
-        let (dim, cur) = (d, &mut *next);
-        let rows = opt_slice_mut(dim_row, cap as usize);
-        let matched = opt_slice(d.matched, (d.nrows as usize).div_ceil(64));
-        let mut n = 0u32;
-        while *cur < dim.nrows && n < cap {
-            let idx = *cur as usize;
-            let word = matched[idx >> 6];
-            if ((word >> (idx & 63)) & 1) == 0 {
-                rows[n as usize] = *cur + 1;
-                n += 1;
-            }
-            *cur += 1;
+pub fn sift_agg_lookup_unmatched(dim: &CSiftStarDim, cur: &mut u32, rows: &mut [u32]) -> u32 {
+    let matched = unsafe { opt_slice(dim.matched, (dim.nrows as usize).div_ceil(64)) };
+    let mut n = 0usize;
+    while *cur < dim.nrows && n < rows.len() {
+        let idx = *cur as usize;
+        let word = matched[idx >> 6];
+        if ((word >> (idx & 63)) & 1) == 0 {
+            rows[n] = *cur + 1;
+            n += 1;
         }
-        n
+        *cur += 1;
     }
+    n as u32
 }
 pub fn sift_agg_found_flat_bytes(found: &CSiftAggFound) -> u64 {
     maxalign(size_of::<CFoundFlat>() as u64)
         + (u64::from(found.changed.n) + u64::from(found.present.n)) * size_of::<i64>() as u64
 }
-pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_char) {
+pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [u8]) {
+    let hdr = CFoundFlat { conn: found.conn, mode: found.mode, nchanged: found.changed.n, npresent: found.present.n };
+    let off = maxalign(size_of::<CFoundFlat>() as u64) as usize;
     unsafe {
-        let found = &*f;
-        let hdr =
-            CFoundFlat { conn: found.conn, mode: found.mode, nchanged: found.changed.n, npresent: found.present.n };
-        ptr::write_unaligned(dst.cast::<CFoundFlat>(), hdr);
-        let keys = dst.add(maxalign(size_of::<CFoundFlat>() as u64) as usize).cast::<i64>();
+        ptr::write_unaligned(dst.as_mut_ptr().cast::<CFoundFlat>(), hdr);
+        let keys = dst.as_mut_ptr().add(off).cast::<i64>();
         if found.changed.n > 0 {
             sift_pg_base::guard::copy_opt(found.changed.keys, keys, found.changed.n as usize);
         }
@@ -138,7 +133,12 @@ pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_cha
         }
     }
 }
-pub unsafe fn sift_agg_found_flat_map(src: *const c_char, cx: *mut HostMemCtx) -> *mut CSiftAggFound {
+pub unsafe fn sift_agg_found_flat_map(
+    src_r: sift_pg_base::pg::borrow::PgRef<'_, c_char>,
+    cx_r: sift_pg_base::pg::borrow::PgRef<'_, HostMemCtx>,
+) -> *mut CSiftAggFound {
+    let src = src_r.as_ptr().cast_const();
+    let cx = cx_r.as_ptr();
     unsafe {
         let h = ptr::read_unaligned(src.cast::<CFoundFlat>());
         let keys = src.add(maxalign(size_of::<CFoundFlat>() as u64) as usize).cast::<i64>().cast_mut();
@@ -161,11 +161,10 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
     let s = unsafe { crate::guard::opt_slice(k.keys, k.n as usize) };
     s.binary_search(&key).is_ok()
 }
-pub unsafe fn sift_agg_found_apply(f: *const CSiftAggFound, flag: &CSiftVec, key: &CSiftVec, sel: &mut CSiftBatchSel) {
+pub fn sift_agg_found_apply(found: &CSiftAggFound, fv: &CSiftVec, kv: &CSiftVec, sel: &mut CSiftBatchSel) {
+    let anti = found.mode == SAGG_J_ANTI_EQUI;
+    let nraw = sel.n_raw as usize;
     unsafe {
-        let (found, fv, kv) = (&*f, flag, key);
-        let anti = found.mode == SAGG_J_ANTI_EQUI;
-        let nraw = sel.n_raw as usize;
         for r in 0..nraw {
             let word = r >> 6;
             let bit = 1u64 << (r & 63);
@@ -182,17 +181,20 @@ pub unsafe fn sift_agg_found_apply(f: *const CSiftAggFound, flag: &CSiftVec, key
         }
     }
 }
-fn columns_of(quals: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let vars = join_host::complex::varattnos(quals)?;
+fn columns_of(quals: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError> {
+    let vars = join_host::complex::varattnos(quals.as_ptr().cast())?;
     let mut cols = 0u64;
     for a in bms_members(vars)? {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
     }
     Ok(cols)
 }
-fn prepare_resid_qual(estate: u64, quals: *mut sift_abi::PgNode) -> Result<ResidQual, SiftError> {
+fn prepare_resid_qual(
+    estate: u64,
+    quals: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<ResidQual, SiftError> {
     Ok(ResidQual {
-        qual: (join_host::prepare_qual(quals, crate::pg::node_ptr(estate))?) as usize as u64,
+        qual: (join_host::prepare_qual(quals.as_ptr().cast(), crate::pg::node_ptr(estate))?) as usize as u64,
         used: columns_of(quals)?,
     })
 }
@@ -226,8 +228,8 @@ pub fn sift_agg_resid_new(
                 r.quals[1 + d] = u64_p(ext.on[d]);
             }
             for i in 0..=ndims {
-                if r.quals[i] != 0 {
-                    r.all[i] = prepare_resid_qual(r.estate, crate::pg::node_ptr(r.quals[i]))?;
+                if let Some(qr) = sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(r.quals[i]).cast()) {
+                    r.all[i] = prepare_resid_qual(r.estate, qr)?;
                 }
             }
             r.econtext = u64_p(join_host::expr_context(crate::pg::node_ptr(r.estate))?);
@@ -307,12 +309,11 @@ fn run_resid_filter(
         Ok(())
     }
 }
-pub unsafe fn resid_has(r: *const CSiftAggResid, dim: c_int) -> bool {
-    if r.is_null() {
+pub fn resid_has(r: Option<&CSiftAggResid>, dim: c_int) -> bool {
+    let Some(res) = r else {
         return false;
-    }
+    };
     let idx = (1 + dim) as usize;
-    let res = unsafe { &*r };
     idx < res.all.len() && res.all[idx].qual != 0
 }
 pub unsafe fn sift_agg_resid_filter(
@@ -352,7 +353,9 @@ pub unsafe fn sift_agg_resid_filter_head(
             if slot_q.qual == 0 {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
                 let head_l = join_host::copy_head(crate::pg::node_ptr(res.quals[idx]), n as i64)?;
-                *slot_q = prepare_resid_qual(res.estate, head_l)?;
+                if let Some(hr) = sift_pg_base::pg::borrow::PgRef::from_raw(head_l.cast()) {
+                    *slot_q = prepare_resid_qual(res.estate, hr)?;
+                }
             }
             let q = *slot_q;
             let col_slice = opt_slice(cols, res.ncols.max(0) as usize);
@@ -360,7 +363,11 @@ pub unsafe fn sift_agg_resid_filter_head(
         });
     }
 }
-pub fn cb_lookup_reads_walk(r: &mut CSiftLookupReads, ps: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn cb_lookup_reads_walk(
+    r: &mut CSiftLookupReads,
+    ps_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<u64, SiftError> {
+    let ps: *mut sift_abi::PgNode = ps_r.as_ptr().cast();
     let ps0 = join_host::structs::tail::plan_state(ps)?;
     let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
     if !ps1[3].is_null() {
@@ -383,10 +390,10 @@ pub fn cb_lookup_reads_walk(r: &mut CSiftLookupReads, ps: *mut sift_abi::PgNode)
     join_host::exec_state_callback(ps, ptr::from_mut(r).cast()).map(|v| v[0])
 }
 pub unsafe extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
-    let Some(r) = (unsafe { r.as_mut() }) else {
+    let (Some(ps_r), Some(r)) = (unsafe { (sift_pg_base::pg::borrow::PgRef::from_raw(ps.cast()), r.as_mut()) }) else {
         return false;
     };
-    pg_call_ret(false, || Ok(cb_lookup_reads_walk(r, ps.cast())? != 0))
+    pg_call_ret(false, || Ok(cb_lookup_reads_walk(r, ps_r)? != 0))
 }
 pub fn explain_lookup_reads(
     dims: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
@@ -399,7 +406,7 @@ pub fn explain_lookup_reads(
         }
         let mut r = CSiftLookupReads::default();
         for ps in dims.iter().flatten() {
-            cb_lookup_reads_walk(&mut r, ps.as_ptr().cast())?;
+            cb_lookup_reads_walk(&mut r, ps)?;
         }
         let items = [
             (c"Lookup Rows Read", c"rows read", r.read as i64, EXPLAIN_XI_KEEP),

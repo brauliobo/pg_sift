@@ -270,7 +270,10 @@ pub fn exec_end_stats_and_teardown(a: &mut CExecArgs) -> Result<(), SiftError> {
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         if !a.flag_a {
-            sift_batch_unregister(n0.estate.cast(), st.cast());
+            sift_batch_unregister(
+                sift_pg_base::pg::borrow::PgRef::from_raw(n0.estate.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(st.cast()),
+            );
             if !snap.parallel.is_null() {
                 crate::plan::node::snapshot::parallel_summary(st.cast(), a.ptr_a.cast())?;
             }

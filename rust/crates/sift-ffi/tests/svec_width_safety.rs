@@ -89,8 +89,7 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
         changed: empty_keys,
         present: CSiftConnKeys { keys: present_keys.as_mut_ptr(), n: 1, cap: 1, ..empty_keys },
     };
-    // SAFETY: `bool_vec`, `key_vec`, `found`, and `bs` cover 4 rows.
-    unsafe { sift_agg_found_apply(&found, &bool_vec, &key_vec, &mut bs) };
+    sift_agg_found_apply(&found, &bool_vec, &key_vec, &mut bs);
     // Row 0: flag=0 not present -> dropped; row 1: flag=1 -> kept;
     // row 2: flag=0 key=30 present -> kept; row 3: flag=1 -> kept.
     assert_eq!(bs.mask[0], 0b1110);

@@ -21,10 +21,11 @@ use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 use sift_planner::join::batch_agg::{bagg_classify_agg_packed, bagg_plan_costs, bagg_plan_gate_ok};
 pub const BAGG_MAX_KEYS: usize = SIFT_AGG_MAX_KEYS;
 pub const BAGG_MAX_AGGS: usize = 64;
-fn plan_has_sift(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if p.is_null() {
+fn plan_has_sift(p_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
+    let Some(p_r) = p_r else {
         return Ok(false);
-    }
+    };
+    let p: *mut sift_abi::PgNode = p_r.as_ptr().cast();
     let p0 = join_host::structs::tail::plan(p)?;
     let p1 = join_host::structs::tail::plan_children(p)?;
     let p2 = join_host::structs::tail::scan(p)?;
@@ -34,15 +35,27 @@ fn plan_has_sift(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if matches!(tag, 6 | 13 | 14) && !p2.2.is_null() {
-        for item in unsafe { list_iter_ptr::<sift_abi::HostIndexOptInfo>(p2.2.cast()) } {
-            if plan_has_sift(item.cast())? {
+        let items = unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(p2.2.cast()) };
+        for item in items.iter().flatten() {
+            if plan_has_sift(Some(item))? {
                 return Ok(true);
             }
         }
     }
-    Ok((tag == 10 && plan_has_sift(p3.3)?) || plan_has_sift(p0.3)? || plan_has_sift(p1[0])?)
+    let (r3, r0, r1) = unsafe {
+        (
+            sift_pg_base::pg::borrow::PgRef::from_raw(p3.3.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(p0.3.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(p1[0].cast()),
+        )
+    };
+    Ok((tag == 10 && plan_has_sift(r3)?) || plan_has_sift(r0)? || plan_has_sift(r1)?)
 }
-fn cte_touches_sift(root: *mut sift_abi::PgNode, rte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn cte_touches_sift(
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    rte_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<bool, SiftError> {
+    let (root, rte): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) = (root_r.as_ptr().cast(), rte_r.as_ptr().cast());
     let rte0 = join_host::complex::tail::rte_info(rte)?;
     let rte1 = join_host::complex::tail::rte_subquery_node(rte)?;
     let mut cur = root;
@@ -65,17 +78,22 @@ fn cte_touches_sift(root: *mut sift_abi::PgNode, rte: *mut sift_abi::PgNode) -> 
             .zip(sift_pg_base::pg::ast::list_iter_int(pids.cast()))
     } {
         if join_host::structs::cte(cte, rte1)?[1] != 0 {
-            return Ok(pid > 0
-                && (pid as usize) <= nsub
-                && plan_has_sift(list_nth(subplans.cast(), (pid - 1) as usize)?.cast())?);
+            if pid > 0 && (pid as usize) <= nsub {
+                let sp = list_nth(subplans.cast(), (pid - 1) as usize)?;
+                return plan_has_sift(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(sp.cast()) });
+            }
+            return Ok(false);
         }
     }
     Ok(false)
 }
-fn unwrap_path(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let tag = (join_host::complex::tail::path_info(p)?[0] & 0xff) as u32;
+fn unwrap_path(
+    p: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let pp: *mut sift_abi::PgNode = p.as_ptr().cast();
+    let tag = (join_host::complex::tail::path_info(pp)?[0] & 0xff) as u32;
     if matches!(tag, 24 | 19 | 18 | 8 | 15) {
-        return join_host::subpath(p, 2).map(|v| crate::pg::node_ptr(v[0]));
+        return join_host::subpath(pp, 2).map(|v| crate::pg::node_ptr(v[0]));
     }
     Ok(ptr::null_mut())
 }
@@ -92,7 +110,11 @@ pub fn path_has_sift(
     if tag == 13 && (join_host::ext::tail::custom_path(p)?[0] & 32) != 0 {
         return Ok(true);
     }
-    let sub = unwrap_path(p)?;
+    let sub = if let Some(pr) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()) } {
+        unwrap_path(pr)?
+    } else {
+        ptr::null_mut()
+    };
     if !sub.is_null() {
         return path_has_sift(root, sub, allow_base_rel);
     }
@@ -134,7 +156,15 @@ pub fn path_has_sift(
             if !rte.is_null() {
                 let rk = (join_host::complex::tail::rte_info(rte)?.0 & 0xff) as u32;
                 if rk == 6 {
-                    return cte_touches_sift(root, rte);
+                    if let (Some(rr), Some(rter)) = unsafe {
+                        (
+                            sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                            sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()),
+                        )
+                    } {
+                        return cte_touches_sift(rr, rter);
+                    }
+                    return Ok(false);
                 }
                 if allow_base_rel && rk == 0 {
                     return join_rels_have_index(root.cast(), crate::pg::u64_ptr(bms_singleton(rti)?));
@@ -352,21 +382,28 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             if has_native {
                 break;
             }
-            for mut q in unsafe { list_iter_ptr::<c_void>((pl).cast()) } {
-                while !q.is_null() {
-                    let tag = (join_host::complex::tail::path_info(q.cast())?[0] & 0xff) as u32;
+            for q0 in unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(pl.cast()) }
+                .iter()
+                .flatten()
+            {
+                let mut q = Some(q0);
+                while let Some(qr) = q {
+                    let tag = (join_host::complex::tail::path_info(qr.as_ptr().cast())?[0] & 0xff) as u32;
                     if tag == 13 {
                         break;
                     }
                     if tag == 8 {
-                        q = ptr::null_mut();
+                        q = None;
                         break;
                     }
-                    q = unwrap_path(q.cast())?.cast();
+                    let next = unwrap_path(qr)?;
+                    q = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(next.cast()) };
                 }
-                if !q.is_null() && (join_host::ext::tail::custom_path(q.cast())?[0] & 32) != 0 {
-                    has_native = true;
-                    break;
+                if let Some(qr) = q {
+                    if (join_host::ext::tail::custom_path(qr.as_ptr().cast())?[0] & 32) != 0 {
+                        has_native = true;
+                        break;
+                    }
                 }
             }
         }

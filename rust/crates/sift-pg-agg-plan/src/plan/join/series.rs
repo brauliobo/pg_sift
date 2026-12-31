@@ -12,9 +12,8 @@ pub fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {
     CSiftSeriesIn { lo: ptr::null(), hi: ptr::null(), active: ptr::null(), n: 0, step, min, max, left }
 }
 #[inline]
-unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
+fn value_at(vec: &CSiftVec, r: u32) -> Option<i64> {
     unsafe {
-        let vec = &*v;
         if !vec.valid_at(r as usize) {
             return None;
         }
@@ -35,6 +34,7 @@ pub unsafe fn sift_series_expand(
 ) -> u32 {
     unsafe {
         let (inp, c) = (&*input, &mut *cur);
+        let (lo, hi) = (&*inp.lo, &*inp.hi);
         let n = u32::from(inp.n);
         let awords = n.div_ceil(64) as usize;
         let vwords = cap.div_ceil(64) as usize;
@@ -51,7 +51,7 @@ pub unsafe fn sift_series_expand(
             inp.max,
             inp.left,
             active_s,
-            |r| (value_at(inp.lo, r), value_at(inp.hi, r)),
+            |r| (value_at(lo, r), value_at(hi, r)),
             c,
             row_s,
             val_s,

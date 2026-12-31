@@ -9,8 +9,7 @@ use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;
 use sift_pg_agg_plan::plan::join::par::{
-    SiftRsJparNextRecArgs, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec,
-    sift_rs_jpar_worker_budget,
+    sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use sift_pg_agg_plan::plan::join::series::{CSiftSeriesCursor, sift_series_expand, sift_series_in};
 use sift_pg_agg_plan::plan::qual::time_bounds::{
@@ -229,23 +228,8 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert!(sift_rs_jpar_buf_append(&mut dsm_buf, &mut used, &mut cnt, key, false, pay));
     assert_eq!(cnt, 1);
     let mut off = 0u64;
-    let (mut kp, mut pp) = (ptr::null(), ptr::null());
-    let (mut kl, mut pl) = (0u32, 0u32);
-    let mut kn = true;
-    // SAFETY: decodes record written above.
-    assert!(unsafe {
-        sift_rs_jpar_next_rec(SiftRsJparNextRecArgs {
-            data_base: dsm_buf.as_ptr(),
-            buf_used: used,
-            off_io: &mut off,
-            key_out: &mut kp,
-            klen_out: &mut kl,
-            key_null_out: &mut kn,
-            pay_out: &mut pp,
-            plen_out: &mut pl,
-        })
-    });
-    assert_eq!((kl, pl, kn, off), (2, 7, false, used));
+    let (ks, kn, ps) = sift_rs_jpar_next_rec(&dsm_buf[..used as usize], &mut off).unwrap();
+    assert_eq!((ks.len() as u32, ps.len() as u32, kn, off), (2, 7, false, used));
 
     // Scope keys
     assert!(keymap_type(25) && sift_keymap_type(2950));

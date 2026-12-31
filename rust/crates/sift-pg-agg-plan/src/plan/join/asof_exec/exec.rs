@@ -154,10 +154,13 @@ pub(crate) fn cb_dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> 
     }
     Ok(())
 }
-fn extract_kt(st: &AggAsofState, slot: *mut sift_abi::PgNode) -> Result<(i64, bool, i64, bool), SiftError> {
+fn extract_kt(
+    st: &AggAsofState,
+    slot: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
-    let sl = join_host::complex::tail::slot_values(slot, 1)?;
+    let sl = join_host::complex::tail::slot_values(slot.as_ptr().cast(), 1)?;
     let vals = sl.0.cast::<usize>();
     let nulls = sl.1.cast::<bool>();
     let ki = (st.hdr[8] - 1) as usize;
@@ -181,7 +184,11 @@ fn extract_kt(st: &AggAsofState, slot: *mut sift_abi::PgNode) -> Result<(i64, bo
     };
     Ok((k, kn, ts, tn))
 }
-fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+fn merge_open(
+    st: &mut AggAsofState,
+    estate_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<(), SiftError> {
+    let estate: *mut sift_abi::PgNode = estate_r.as_ptr().cast();
     let mut inp: CSiftAggInput = FromZeros::new_zeroed();
     let ioid = st.hdr[3] as u32;
     let ist = st.hdr[5] != 0;
@@ -240,7 +247,7 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
         if st.stream.is_null() {
             return Ok(());
         }
-        let sp = sift_asof_stats(st.stream.cast());
+        let sp = sift_asof_stats(&*st.stream.cast());
         st.drv.add_stats(*sp);
         join_host::ext::tail::asof_close(st.stream)?;
         st.stream = ptr::null_mut();
@@ -253,14 +260,16 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
 }
 fn merge_row(
     st: &mut AggAsofState,
-    estate: *mut sift_abi::PgNode,
-    scan_slot: *mut sift_abi::PgNode,
-    slot: *mut sift_abi::PgNode,
+    estate: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    scan_slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
+    let (scan_slot, slot): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
+        (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
     if st.stream.is_null() {
         merge_open(st, estate)?;
     }
-    let (k, kn, ts, tn) = extract_kt(st, slot)?;
+    let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
     let hit = join_host::complex::tail::store_attribute_info(
         st.stream,
         k as u64,
@@ -433,7 +442,9 @@ pub fn asof_cscan_exec(
                                 join_host::copy_slot(st.first, st.cur_slot)?;
                             }
                             let src_slot = if act == 1 { st.first } else { st.cur_slot };
-                            (k, kn, ts, tn) = extract_kt(st, src_slot)?;
+                            if let Some(sr) = sift_pg_base::pg::borrow::PgRef::from_raw(src_slot.cast()) {
+                                (k, kn, ts, tn) = extract_kt(st, sr)?;
+                            }
                         }
                         act = st.drv.on_event(act - 1, eof, k, kn, ts, tn);
                     } else if act == 4 || act == 5 {
@@ -467,21 +478,34 @@ pub fn asof_cscan_exec(
                         }
                         act = st.drv.next_action();
                     } else if (6..=9).contains(&act) {
+                        let Some(estate_r) = sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()) else {
+                            return Ok(ptr::null_mut());
+                        };
                         if act == 6 {
                             merge_close(st)?;
                             join_host::end_scan(st.rest)?;
-                            merge_open(st, estate)?;
+                            merge_open(st, estate_r)?;
                         } else if act == 7 {
                             if join_host::open_scan(st.rest, st.fslot)? == 0 {
                                 act = st.drv.on_event(3, true, 0, false, 0, false);
-                            } else if merge_row(st, estate, cs[0], st.fslot)? {
-                                return Ok(cs[0]);
+                            } else if let (Some(sc), Some(fs)) = (
+                                sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()),
+                                sift_pg_base::pg::borrow::PgRef::from_raw(st.fslot.cast()),
+                            ) {
+                                if merge_row(st, estate_r, sc, fs)? {
+                                    return Ok(cs[0]);
+                                }
                             }
                             continue;
                         } else {
                             let src_slot = if act == 8 { st.first } else { st.cur_slot };
-                            if merge_row(st, estate, cs[0], src_slot)? {
-                                return Ok(cs[0]);
+                            if let (Some(sc), Some(ss)) = (
+                                sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()),
+                                sift_pg_base::pg::borrow::PgRef::from_raw(src_slot.cast()),
+                            ) {
+                                if merge_row(st, estate_r, sc, ss)? {
+                                    return Ok(cs[0]);
+                                }
                             }
                         }
                         act = st.drv.next_action();
@@ -515,7 +539,7 @@ pub fn asof_cscan_exec(
                 };
                 join_host::explain_text(b, c"Match Direction", dir_c)?;
                 join_host::explain(b, c"Strict Match".as_ptr().cast(), 1, &[u64::from(st.hdr[1] != 0)])?[0];
-                let live = if !st.stream.is_null() { Some(*sift_asof_stats(st.stream.cast())) } else { None };
+                let live = if !st.stream.is_null() { Some(*sift_asof_stats(&*st.stream.cast())) } else { None };
                 let (s, show) = st.drv.explain_stats(live);
                 if show {
                     join_host::ext::tail::explain_count(b, c"Fact Rows", s.fact_rows)?;

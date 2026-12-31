@@ -117,7 +117,10 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: u64) -> Result<(), Sif
             } else {
                 star_free_dim(r, d)?;
                 let found = if tag == 1 {
-                    star_leaves::found_flat_map(src + off, r.cx().cast())?.cast()
+                    use sift_pg_base::pg::borrow::PgRef;
+                    let data = PgRef::from_raw(crate::pg::u64_const(src + off)).unwrap();
+                    let cx = PgRef::from_raw(r.cx().cast()).unwrap();
+                    crate::plan::join::lookup_found::sift_agg_found_flat_map(data, cx).cast()
                 } else {
                     ptr::null_mut()
                 };

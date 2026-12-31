@@ -3,11 +3,11 @@ use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi,
-    pg_node_tag, pg_var_info,
+    CSiftBatchFilter, ExprCbHeader, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag,
+    pg_var_info,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -18,6 +18,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_sys::pg as sys;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 /// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -81,22 +83,26 @@ sift_pg_base::pg_backend_local! {
     static BATCH_REGS: RefCell<Vec<EstateReg>> = const { RefCell::new(Vec::new()) };
 }
 fn batch_reg_insert(
-    estate: *mut sift_abi::PgExecutorState,
-    ps: *mut sift_abi::PgNode,
-    kind: *const c_char,
-    next: *const sift_abi::PgNode,
-    reset: *const sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    ps: PgRef<'_, sys::Node>,
+    kind: Option<&CStr>,
+    next: Option<PgRef<'_, sys::Node>>,
+    reset: Option<PgRef<'_, sys::Node>>,
+    ctx: Option<PgRef<'_, sys::Node>>,
 ) -> bool {
-    if estate.is_null() || ps.is_null() {
-        return false;
-    }
-    let key = estate as usize;
-    let prod = CSiftBatchProducer { ps: ps.cast(), kind, next: next.cast(), reset: reset.cast(), ctx: ctx.cast() };
+    let key = estate.as_ptr() as usize;
+    let ps_p: *mut c_void = ps.as_ptr().cast();
+    let prod = CSiftBatchProducer {
+        ps: ps_p,
+        kind: kind.map_or(ptr::null(), CStr::as_ptr),
+        next: next.map_or(ptr::null(), |p| p.as_ptr().cast_const().cast()),
+        reset: reset.map_or(ptr::null(), |p| p.as_ptr().cast_const().cast()),
+        ctx: ctx.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
+    };
     BATCH_REGS.with(|regs| {
         let mut regs = regs.borrow_mut();
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
-            if let Some(existing) = entry.prods.iter_mut().find(|p| p.ps == ps.cast()) {
+            if let Some(existing) = entry.prods.iter_mut().find(|p| p.ps == ps_p) {
                 **existing = prod;
             } else {
                 entry.prods.push(Box::new(prod));
@@ -108,27 +114,25 @@ fn batch_reg_insert(
         }
     })
 }
-pub fn batch_reg_forget(estate: *mut sift_abi::PgExecutorState) {
-    let key = estate as usize;
+pub fn batch_reg_forget(estate: PgRef<'_, sift_abi::PgExecutorState>) {
+    let key = estate.as_ptr() as usize;
     BATCH_REGS.with(|regs| {
         regs.borrow_mut().retain(|e| e.estate != key);
     });
 }
 fn batch_reg_lookup(
-    estate: *mut sift_abi::PgExecutorState,
-    target_ps: *mut sift_abi::PgNode,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    target_ps: PgRef<'_, sys::Node>,
 ) -> *const CSiftBatchProducer {
-    if estate.is_null() || target_ps.is_null() {
-        return ptr::null();
-    }
-    let key = estate as usize;
+    let key = estate.as_ptr() as usize;
+    let target_p: *mut c_void = target_ps.as_ptr().cast();
     BATCH_REGS.with(|regs| {
         let regs = regs.borrow();
         let Some(entry) = regs.iter().find(|e| e.estate == key) else {
             return ptr::null();
         };
         for p in &entry.prods {
-            if p.ps == target_ps.cast() {
+            if p.ps == target_p {
                 return (&**p) as *const CSiftBatchProducer;
             }
         }
@@ -136,34 +140,35 @@ fn batch_reg_lookup(
     })
 }
 pub fn register_batches(
-    estate: *mut sift_abi::PgExecutorState,
-    state: *mut sift_abi::PgNode,
-    kind: &core::ffi::CStr,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    state: PgRef<'_, sys::Node>,
+    kind: &CStr,
     first: usize,
-    context: *mut sift_abi::PgNode,
+    context: PgRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
     let none = ptr::null_mut();
     let callbacks = crate::plan::host::join::ext::tail::callback(none, none, 2, &[])?;
-    let (next, reset) = (callbacks[first], callbacks[first + 1]);
-    batch_register(estate, state, kind.as_ptr(), next, reset, context)?;
-    crate::plan::host::join::structs::tail::update_state(state, context, 2)?;
+    let (next, reset) =
+        unsafe { (PgRef::from_raw(callbacks[first].cast()), PgRef::from_raw(callbacks[first + 1].cast())) };
+    batch_register(estate, state, Some(kind), next, reset, Some(context))?;
+    crate::plan::host::join::structs::tail::update_state(state.as_ptr().cast(), context.as_ptr().cast(), 2)?;
     Ok(())
 }
 pub fn batch_register(
-    estate: *mut sift_abi::PgExecutorState,
-    ps: *mut sift_abi::PgNode,
-    kind: *const c_char,
-    next: *mut sift_abi::PgNode,
-    reset: *mut sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    ps: PgRef<'_, sys::Node>,
+    kind: Option<&CStr>,
+    next: Option<PgRef<'_, sys::Node>>,
+    reset: Option<PgRef<'_, sys::Node>>,
+    ctx: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
     if batch_reg_insert(estate, ps, kind, next, reset, ctx) {
-        let qcx = join_host::structs::tail::executor((estate).cast(), 0)?.0;
-        join_host::complex::tail::release_group_on_reset(qcx, estate.cast())?;
+        let qcx = join_host::structs::tail::executor(estate.as_ptr().cast(), 0)?.0;
+        join_host::complex::tail::release_group_on_reset(qcx, estate.as_ptr().cast())?;
     }
     Ok(())
 }
-pub extern "C" fn sift_batch_register(
+pub unsafe extern "C" fn sift_batch_register(
     estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
     kind: *const c_char,
@@ -172,56 +177,68 @@ pub extern "C" fn sift_batch_register(
     ctx: *mut c_void,
 ) {
     pg_call(|| {
-        batch_register(
-            estate,
-            ps.cast(),
-            kind,
-            next as *mut sift_abi::PgNode,
-            reset as *mut sift_abi::PgNode,
-            ctx.cast(),
-        )
+        let (estate_r, ps_r, kind_r, next_r, reset_r, ctx_r) = unsafe {
+            (
+                PgRef::from_raw(estate),
+                PgRef::from_raw(ps.cast()),
+                (!kind.is_null()).then(|| CStr::from_ptr(kind)),
+                PgRef::from_raw(next.cast()),
+                PgRef::from_raw(reset.cast()),
+                PgRef::from_raw(ctx.cast()),
+            )
+        };
+        if let (Some(estate_r), Some(ps_r)) = (estate_r, ps_r) {
+            batch_register(estate_r, ps_r, kind_r, next_r, reset_r, ctx_r)?;
+        }
+        Ok(())
     });
 }
-pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut sift_abi::PgNode) {
-    if estate.is_null() || ps.is_null() {
+pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>>, ps: Option<PgRef<'_, sys::Node>>) {
+    let (Some(estate), Some(ps)) = (estate, ps) else {
         return;
-    }
-    let key = estate as usize;
+    };
+    let key = estate.as_ptr() as usize;
+    let ps_p: *mut c_void = ps.as_ptr().cast();
     BATCH_REGS.with(|regs| {
         let mut regs = regs.borrow_mut();
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
-            entry.prods.retain(|p| p.ps != ps.cast());
+            entry.prods.retain(|p| p.ps != ps_p);
         }
     });
 }
-fn unwrap_passthrough(mut ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    while !ps.is_null() {
-        let ps0 = join_host::structs::tail::plan_state(ps)?;
+fn unwrap_passthrough<'a>(mut ps: PgRef<'a, sys::Node>) -> Result<PgRef<'a, sys::Node>, SiftError> {
+    loop {
+        let p: *mut sift_abi::PgNode = ps.as_ptr().cast();
+        let ps0 = join_host::structs::tail::plan_state(p)?;
         if ((ps0.0 >> 16) & 1) == 0 {
             break;
         }
-        let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
-        let sub = join_host::structs::tail::state_children(ps)?[2];
-        if ps1[1].is_null() && ps1[2].is_null() && !sub.is_null() {
-            ps = sub;
-            continue;
+        let ps1 = join_host::structs::tail::state_exprs(p, 0)?;
+        let sub = join_host::structs::tail::state_children(p)?[2];
+        if ps1[1].is_null() && ps1[2].is_null() {
+            if let Some(sub_r) = unsafe { PgRef::from_raw(sub.cast()) } {
+                ps = sub_r;
+                continue;
+            }
         }
         break;
     }
     Ok(ps)
 }
 pub fn batch_lookup(
-    estate: *mut sift_abi::PgExecutorState,
-    ps: *mut sift_abi::PgNode,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    ps: PgRef<'_, sys::Node>,
 ) -> Result<*const CSiftBatchProducer, SiftError> {
     let target = unwrap_passthrough(ps)?;
     Ok(batch_reg_lookup(estate, target))
 }
 pub fn pipe_batch_init(
     b: &mut CSiftPipeBatch,
-    cx: *mut sift_abi::PgNode,
-    desc: *mut sift_abi::PgNode,
+    cx_r: PgRef<'_, HostMemCtx>,
+    desc_r: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
+    let cx: *mut sift_abi::PgNode = cx_r.as_ptr().cast();
+    let desc: *mut sift_abi::PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
     let natts = if !desc.is_null() { (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
@@ -375,16 +392,17 @@ fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), Sif
     )?;
     Ok((d.0 as usize, d.1 != 0))
 }
-pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
     write_slot(b, row, slot, 0..b.ncols.max(0) as usize, false)
 }
 fn write_slot(
     b: &CSiftPipeBatch,
     row: u16,
-    slot: *mut sift_abi::PgNode,
+    slot_r: PgRef<'_, sys::Node>,
     cols: impl Iterator<Item = usize>,
     clear: bool,
 ) -> Result<(), SiftError> {
+    let slot: *mut sift_abi::PgNode = slot_r.as_ptr().cast();
     join_host::clear_slot(slot)?;
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     let len = b.ncols.max(0) as usize;
@@ -403,10 +421,10 @@ fn write_slot(
 pub fn pipe_batch_slot_cols(
     b: &CSiftPipeBatch,
     row: u16,
-    cols: *mut sift_abi::PgNode,
-    slot: *mut sift_abi::PgNode,
+    cols: PgSet<'_>,
+    slot: PgRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
-    write_slot(b, row, slot, bms_members(cols)?.into_iter().map(|i| i as usize), true)
+    write_slot(b, row, slot, cols.iter().map(|i| i as usize), true)
 }
 #[repr(C)]
 struct OuterColsCtx {
@@ -429,16 +447,18 @@ impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
         Ok(join_host::mutate(n, core::ptr::from_mut(self).cast(), 1, &[])?[0] != 0)
     }
 }
-pub fn batch_outer_cols(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn batch_outer_cols(expr: Option<PgRef<'_, sys::Node>>) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ctx = OuterColsCtx { hdr: ExprCbHeader::for_walk::<OuterColsCtx>(), cols: 0 };
-    crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(expr))?;
+    if let Some(e) = expr {
+        crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(e.as_ptr()))?;
+    }
     Ok(crate::pg::node_ptr(ctx.cols))
 }
 pub fn pipe_batch_eval_filters(
     b: &CSiftPipeBatch,
     ecxt: u64,
-    slot: *mut sift_abi::PgNode,
-    cols: *mut sift_abi::PgNode,
+    slot: PgRef<'_, sys::Node>,
+    cols: PgSet<'_>,
     filters: &mut [CSiftBatchFilter],
 ) -> Result<(), SiftError> {
     let n = b.nrows;
@@ -459,7 +479,7 @@ pub fn pipe_batch_eval_filters(
             join_host::reset_expr_context(ecxt)?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
             pipe_batch_slot_cols(b, r, cols, slot)?;
-            join_host::set_exprcontext_ecxt_outertuple(ecxt, slot)?;
+            join_host::set_exprcontext_ecxt_outertuple(ecxt, slot.as_ptr().cast())?;
             for f in filters.iter_mut() {
                 let d = join_host::complex::tail::eval_expr(f.state.cast(), ecxt)?;
                 if d.1 == 0 && d.0 != 0 {
@@ -472,25 +492,25 @@ pub fn pipe_batch_eval_filters(
 }
 pub fn batch_puller_init(
     p: &mut CSiftBatchPuller,
-    estate_r: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgExecutorState>,
-    ps_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    cx_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    estate_r: PgRef<'_, sift_abi::PgExecutorState>,
+    ps_r: PgRef<'_, sys::Node>,
+    cx_r: Option<PgRef<'_, HostMemCtx>>,
 ) -> Result<(), SiftError> {
     let (estate, ps, cx) = (
         estate_r.as_ptr(),
         ps_r.as_ptr().cast::<sift_abi::PgNode>(),
-        cx_r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        cx_r.map_or(ptr::null_mut(), |c| c.as_ptr().cast::<sift_abi::PgNode>()),
     );
     unsafe {
-        let unwrapped = unwrap_passthrough(ps)?;
+        let unwrapped: *mut sift_abi::PgNode = unwrap_passthrough(ps_r)?.as_ptr().cast();
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.estate = estate;
         p.ps = ps.cast();
-        p.prod = batch_lookup(estate, ps)?;
+        p.prod = batch_lookup(estate_r, ps_r)?;
         if !p.prod.is_null() {
             return Ok(());
         }
-        if !unwrapped.is_null() && ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0 {
+        if ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0 {
             let a = join_host::structs::tail::append_state(unwrapped)?;
             let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
             let nplans = a[0] as usize;

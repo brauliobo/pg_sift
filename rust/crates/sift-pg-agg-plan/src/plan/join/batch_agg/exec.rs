@@ -70,22 +70,24 @@ pub(crate) struct BaggState {
     groups_out: u64,
 }
 sift_pg_base::from_zeros!(BaggColEval, BaggState);
+#[allow(clippy::too_many_arguments)]
 fn setup_col(
     st: &mut BaggState,
     is_agg: bool,
     idx: usize,
-    cx: *mut sift_abi::PgNode,
+    cx_r: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>,
     kind: u32,
     typid: u32,
     dres: i32,
-    expr: *mut sift_abi::PgNode,
-    filt: *mut sift_abi::PgNode,
+    expr_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    filt_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
     is_gen: bool,
 ) -> Result<(i16, i16), SiftError> {
+    let cx: *mut sift_abi::PgNode = cx_r.as_ptr().cast();
     let nat = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
     let nvt = if nat { join_host::ext::result_type(u64::from(typid), 0, ptr::null_mut())?[0] as u32 } else { 0 };
     let pl =
-        bagg_compile_col(is_agg, idx as i32, kind, typid, nat, nvt, dres, !expr.is_null(), !filt.is_null(), is_gen);
+        bagg_compile_col(is_agg, idx as i32, kind, typid, nat, nvt, dres, expr_r.is_some(), filt_r.is_some(), is_gen);
     if is_agg && kind == SAGG_COUNT_STAR {
         return Ok((pl.scale, pl.attno));
     }
@@ -100,11 +102,14 @@ fn setup_col(
         ce.typlen = ti.0 as i64 as i16;
         ce.typbyval = ti.1 != 0;
     }
-    if dres == 0 && !expr.is_null() {
-        ce.expr = join_host::init_expr(expr, st.node)?;
-        ce.expr_cols = batch_outer_cols(expr)?;
+    if dres == 0 {
+        if let Some(expr) = expr_r {
+            ce.expr = join_host::init_expr(expr.as_ptr().cast(), st.node)?;
+            ce.expr_cols = batch_outer_cols(Some(expr))?;
+        }
     }
-    if !filt.is_null() {
+    if let Some(filt_ref) = filt_r {
+        let filt: *mut sift_abi::PgNode = filt_ref.as_ptr().cast();
         for f in 0..st.nfilters {
             if pg_equal(st.filters[f].node.cast(), filt)? {
                 ce.filter_idx = f as i32;
@@ -117,7 +122,8 @@ fn setup_col(
             ce.filter_idx = fi as i32;
             st.filters[fi].node = filt.cast();
             st.filters[fi].state = join_host::init_expr(filt, st.node)?.cast();
-            st.filter_cols = join_host::add_members(st.filter_cols, batch_outer_cols(filt)?)?;
+            let fcols = batch_outer_cols(Some(filt_ref))?;
+            st.filter_cols = join_host::add_members(st.filter_cols, fcols)?;
         }
     }
     if pl.need_buf {
@@ -211,7 +217,10 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
                 let (val, isnull) = if !ce.expr.is_null() {
                     join_host::reset_expr_context(ecxt)?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
-                    pipe_batch_slot_cols(&st.in_batch, r, ce.expr_cols, st.in_slot)?;
+                    if let Some(slot_r) = sift_pg_base::pg::borrow::PgRef::from_raw(st.in_slot.cast()) {
+                        let cols = sift_pg_base::pg::borrow::PgSet::from_raw(ce.expr_cols.cast());
+                        pipe_batch_slot_cols(&st.in_batch, r, cols, slot_r)?;
+                    }
                     join_host::set_exprcontext_ecxt_outertuple(ecxt, st.in_slot)?;
                     let ev = join_host::complex::tail::eval_expr(ce.expr, ecxt)?;
                     (ev.0, ev.1 != 0)
@@ -255,13 +264,10 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             st.rows_in += u64::from(n_active);
             if st.nfilters > 0 {
                 let ecxt = u64_p(join_host::structs::tail::plan_state(st.node)?.3);
-                pipe_batch_eval_filters(
-                    &st.in_batch,
-                    ecxt,
-                    st.in_slot,
-                    st.filter_cols,
-                    &mut st.filters[..st.nfilters],
-                )?;
+                if let Some(slot_r) = sift_pg_base::pg::borrow::PgRef::from_raw(st.in_slot.cast()) {
+                    let cols = sift_pg_base::pg::borrow::PgSet::from_raw(st.filter_cols.cast());
+                    pipe_batch_eval_filters(&st.in_batch, ecxt, slot_r, cols, &mut st.filters[..st.nfilters])?;
+                }
             }
             for k in 0..st.nkeys {
                 st.keyvec[k] = eval_batch_col(st, false, k)?;
@@ -361,13 +367,20 @@ pub fn bagg_cscan_exec(
             st.in_slot = in_slot;
             st.nkeys = nkeys;
             st.naggs = naggs;
-            pipe_batch_init(&mut st.in_batch, qcx.cast(), rdesc)?;
-            if let (Some(er), Some(cr)) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) }, unsafe {
-                sift_pg_base::pg::borrow::PgRef::from_raw(child.cast())
-            }) {
-                batch_puller_init(&mut st.puller, er, cr, unsafe {
-                    sift_pg_base::pg::borrow::PgRef::from_raw(qcx.cast())
-                })?;
+            let (qcx_r, rdesc_r, er, cr, raw_r) = unsafe {
+                (
+                    sift_pg_base::pg::borrow::PgRef::from_raw(qcx.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(rdesc.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(raw.cast()),
+                )
+            };
+            if let Some(qcx_r) = qcx_r {
+                pipe_batch_init(&mut st.in_batch, qcx_r, rdesc_r)?;
+            }
+            if let (Some(er), Some(cr)) = (er, cr) {
+                batch_puller_init(&mut st.puller, er, cr, qcx_r)?;
             }
             st.spec.groups_est = groups_est;
             let executor = unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) };
@@ -379,8 +392,21 @@ pub fn bagg_cscan_exec(
                 let typid = pg_expr_type(expr.cast())?;
                 let dres = join_host::integer_value(list_first(item)?.cast())? as i64 as i32;
                 let coll = join_host::integer_value(list_nth(item, 1)?.cast())? as u32;
-                let (scale, attno) =
-                    setup_col(st, false, k, qcx.cast(), 0, typid, dres, expr.cast(), ptr::null_mut(), false)?;
+                let Some(cx) = qcx_r else {
+                    return Ok(ptr::null_mut());
+                };
+                let (scale, attno) = setup_col(
+                    st,
+                    false,
+                    k,
+                    cx,
+                    0,
+                    typid,
+                    dres,
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(expr.cast()) },
+                    None,
+                    false,
+                )?;
                 unsafe {
                     st.spec.keys.push(
                         executor,
@@ -406,8 +432,16 @@ pub fn bagg_cscan_exec(
                 let dres = join_host::integer_value(list_nth(item, 1)?.cast())? as i64 as i32;
                 let arg = list_nth(item, 2)?;
                 let filt = list_nth(item, 3)?;
-                let (scale, attno) =
-                    setup_col(st, true, j, qcx.cast(), kind, atyp, dres, arg.cast(), filt.cast(), is_gen)?;
+                let Some(cx) = qcx_r else {
+                    return Ok(ptr::null_mut());
+                };
+                let (arg_r, filt_r) = unsafe {
+                    (
+                        sift_pg_base::pg::borrow::PgRef::from_raw(arg.cast()),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(filt.cast()),
+                    )
+                };
+                let (scale, attno) = setup_col(st, true, j, cx, kind, atyp, dres, arg_r, filt_r, is_gen)?;
                 unsafe {
                     st.spec.calls.push(
                         executor,
@@ -428,7 +462,9 @@ pub fn bagg_cscan_exec(
                     st.spec.genref = p_u64(list_append(u64_p(st.spec.genref), u64_p(list_nth(item.cast(), 4)?))?);
                 }
             }
-            batch_pipe::register_batches(a.cast(), node, c"SiftAgg", 2, raw.cast())?;
+            if let (Some(er), Some(raw_r)) = (er, raw_r) {
+                batch_pipe::register_batches(er, node_r, c"SiftAgg", 2, raw_r)?;
+            }
             Ok(ptr::null_mut())
         }
         JoinScanStep::Next => {
@@ -437,7 +473,7 @@ pub fn bagg_cscan_exec(
         }
         JoinScanStep::End => {
             let estate = join_host::structs::tail::plan_state(node)?.2.cast();
-            sift_batch_unregister(estate, node);
+            sift_batch_unregister(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(estate) }, Some(node_r));
             cscan_end_owned::<BaggState, _>(node, |_, raw| {
                 let st = unsafe { &mut *raw };
                 cb_bagg_batch_reset(st)?;

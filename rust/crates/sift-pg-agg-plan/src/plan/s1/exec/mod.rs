@@ -26,7 +26,6 @@ use crate::plan::expr::lower::{sift_agg_input_add_value, sift_agg_input_init_rel
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
-use crate::plan::join::lookup_found::sift_agg_found_flat_map;
 use crate::plan::order::osa::{
     agg_mode_finish, agg_mode_new, agg_osa_put, agg_osa_take, mode_free_res, mode_take_count_res, osa_hold_impl,
     osa_release_impl,

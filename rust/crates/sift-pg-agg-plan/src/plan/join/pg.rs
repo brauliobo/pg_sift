@@ -373,7 +373,9 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::ForgetBatchFilter) => {
-                    batch_pipe::batch_reg_forget(ctx.cast());
+                    if let Some(er) = sift_pg_base::pg::borrow::PgRef::from_raw(ctx.cast()) {
+                        batch_pipe::batch_reg_forget(er);
+                    }
                     0
                 }
                 Some(JoinCallback::ForgetSharedDimension) => {
@@ -385,7 +387,13 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                 Some(JoinCallback::MutateExpression | JoinCallback::WalkExpression) => {
                     ((*ctx.cast::<ExprCbHeader>()).step)(ctx.cast(), u64_pm(a))?
                 }
-                Some(JoinCallback::WalkLookupReads) => lookup_found::cb_lookup_reads_walk(&mut *ctx.cast(), a.cast())?,
+                Some(JoinCallback::WalkLookupReads) => {
+                    if let Some(ps_r) = sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) {
+                        lookup_found::cb_lookup_reads_walk(&mut *ctx.cast(), ps_r)?
+                    } else {
+                        0
+                    }
+                }
                 _ => 0,
             };
             sift_pg_base::guard::write_opt(out, val);

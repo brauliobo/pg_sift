@@ -85,35 +85,34 @@ impl CSiftAsofStream {
         begun
     }
 }
-pub unsafe fn sift_rs_asof_probe_step(
-    s_ptr: &mut CSiftAsofStream,
+pub fn sift_rs_asof_probe_step(
+    s: &mut CSiftAsofStream,
     key: i64,
     ts: i64,
     hit_out: &mut CSiftAsofHit,
     retain_tag_out: &mut u64,
 ) -> c_int {
-    unsafe {
-        let (s, out, retain_out) = (s_ptr, &mut *hit_out, &mut *retain_tag_out);
-        let n = s.b.n as usize;
-        let words = s.b.n.div_ceil(64) as usize;
-        let (dk, dt, dtag, kv, tv) = (
+    let n = s.b.n as usize;
+    let words = s.b.n.div_ceil(64) as usize;
+    let (dk, dt, dtag, kv, tv) = unsafe {
+        (
             c_slice(s.b.key, n),
             c_slice(s.b.ts, n),
             c_slice(s.b.tag, n),
             opt_slice(s.b.key_valid, words),
             opt_slice(s.b.ts_valid, words),
-        );
-        let mut cur = s.cursor();
-        let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
-        s.apply_cursor(cur);
-        if rc == SIFT_ASOF_ACT_NEED_RETAIN {
-            *retain_out = tag;
-        } else if rc == SIFT_ASOF_ACT_DONE {
-            *out = hit;
-        }
-        rc
+        )
+    };
+    let mut cur = s.cursor();
+    let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
+    s.apply_cursor(cur);
+    if rc == SIFT_ASOF_ACT_NEED_RETAIN {
+        *retain_tag_out = tag;
+    } else if rc == SIFT_ASOF_ACT_DONE {
+        *hit_out = hit;
     }
+    rc
 }
-pub unsafe fn sift_asof_stats(s_ptr: *const CSiftAsofStream) -> *const CSiftAsofStats {
-    unsafe { &raw const (*s_ptr).st }
+pub fn sift_asof_stats(s: &CSiftAsofStream) -> &CSiftAsofStats {
+    &s.st
 }
