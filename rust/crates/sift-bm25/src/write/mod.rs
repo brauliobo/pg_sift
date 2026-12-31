@@ -10,10 +10,13 @@ mod positions;
 mod postings;
 mod runs;
 mod segment;
+mod stored;
+mod temporary;
 mod workspace;
 
 pub use buffer::{Added, InvertedBuffer};
 pub use live::{RegionEnd, write_rank_rows, write_region_rows};
 pub use runs::{Run, RunInfo, merge_runs, shrink_runs};
 pub use segment::{SegmentSpec, SegmentWriter};
+pub use temporary::{TemporaryFile, TemporaryReader};
 pub use workspace::{Spool, SpoolMark, Workspace};

@@ -1,20 +1,30 @@
 use core::cell::Cell;
+use std::collections::BTreeSet;
 
 use sift_abi::engine::CSiftSegEntry;
 use sift_bm25::analyze::encode_pos_record;
 use sift_bm25::inv_buf::InvTermInput;
+use sift_bm25::read::{Liveness, SegmentMeta};
+use sift_bm25::segment::masks::{OffsetMask, PageMask, pages_of};
 use sift_bm25::varint::term_hash;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, Workspace, merge_runs, shrink_runs};
 use sift_host::{BlockNo, SiftError};
-use sift_page::{Extent, PageBytes, PageSink};
+use sift_page::{Extent, Fork, PageAt, PageBytes, PageSink, PageSource, PinnedPage};
 
 const PAGE: usize = 8192;
 const AMPLE: usize = 64 << 20;
 /// Too little for the documents, for the largest term and for more than two runs at once.
 const SCARCE: usize = 128 << 10;
 
-#[derive(Default)]
+/// The first page belongs to no segment.
+#[derive(Debug)]
 struct Pages(Vec<Box<PageBytes>>);
+
+impl Default for Pages {
+    fn default() -> Self {
+        Self(vec![Box::new([0; PAGE])])
+    }
+}
 
 impl PageSink for Pages {
     type Page = Box<PageBytes>;
@@ -41,6 +51,71 @@ impl PageSink for Pages {
 
     fn flush(&mut self) -> Result<(), SiftError> {
         Ok(())
+    }
+}
+
+struct Page<'p>(&'p PageBytes);
+
+impl PinnedPage for Page<'_> {
+    type Bytes<'b>
+        = &'b PageBytes
+    where
+        Self: 'b;
+
+    fn read(&self) -> Result<&PageBytes, SiftError> {
+        Ok(self.0)
+    }
+}
+
+impl<'p> PageSource for &'p Pages {
+    type Page = Page<'p>;
+
+    fn blocks(&self, _fork: Fork) -> Result<u32, SiftError> {
+        Ok(self.0.len() as u32)
+    }
+
+    fn first_block(&self) -> u32 {
+        1
+    }
+
+    fn pin(&self, at: PageAt) -> Result<Page<'p>, SiftError> {
+        Ok(Page(&self.0[at.block.as_u32() as usize]))
+    }
+
+    fn prefetch(&self, _fork: Fork, _blocks: &[BlockNo]) -> Result<(), SiftError> {
+        Ok(())
+    }
+
+    fn misses(&self) -> u64 {
+        0
+    }
+}
+
+struct Dead(BTreeSet<u64>);
+
+impl Dead {
+    fn of(&self, sb: u32) -> impl Iterator<Item = &u64> {
+        self.0.range(u64::from(sb) << 24..u64::from(sb + 1) << 24)
+    }
+}
+
+impl Liveness for Dead {
+    fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError> {
+        Ok(self.of(sb).next().is_none())
+    }
+
+    fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
+        for (page, row) in pages_of(*pages).zip(rows) {
+            for key in self.of(sb).filter(|&&key| (key >> 16) as usize % 256 == page) {
+                let at = (key & 0xffff) as usize - 1;
+                row[at / 64] &= !(1 << (at % 64));
+            }
+        }
+        Ok(())
+    }
+
+    fn dead_docs(&mut self) -> Result<u64, SiftError> {
+        Ok(self.0.len() as u64)
     }
 }
 
@@ -73,6 +148,7 @@ impl Workspace for Work {
     }
 }
 
+#[derive(Clone)]
 struct Doc {
     key: u64,
     length: u32,
@@ -90,7 +166,7 @@ fn docs(count: u32, positions: bool, fields: bool) -> Vec<Doc> {
     (0..count)
         .map(|i| {
             // some superblocks and many rows have no document
-            block += if i == count / 2 { 1000 } else { u64::from(i > 0 && i % 90 == 0) };
+            block += if i == count / 2 || i == count / 10 * 9 { 1000 } else { u64::from(i > 0 && i % 90 == 0) };
             let key = block << 16 | u64::from(1 + i % 90 * 3);
             let mut words = vec![(b"every".to_vec(), 1 + random(3)), (format!("only{i:05}").into_bytes(), 1)];
             words.push((format!("common{}", random(20)).into_bytes(), 1 + random(40)));
@@ -198,4 +274,42 @@ fn shrinking_keeps_the_documents() {
         .collect();
     let left = shrink_runs(runs, 3, &work).expect("merged");
     assert_eq!((left.len(), left.iter().map(|run| run.info.docs).sum::<u64>()), (3, 3_000));
+}
+
+#[test]
+fn merged_segments_have_the_bytes_of_one_written_from_the_documents_that_live() {
+    for (format, fields) in [(1, 0), (4, 0), (6, 2), (9, 2), (11, 0), (11, 2)] {
+        for positions in [false, true] {
+            let docs = docs(12_000, positions, fields > 0);
+            let spec = spec(format, positions, fields);
+            // every other document is in the second segment, and a whole superblock is dead
+            let is_dead = |doc: &Doc| doc.key % 7 == 0 || doc.key >> 24 == 8;
+            let mut dead = Dead(docs.iter().filter(|doc| is_dead(doc)).map(|doc| doc.key).collect());
+            let live: Vec<Doc> = docs.iter().filter(|doc| !is_dead(doc)).cloned().collect();
+            assert!(docs.iter().any(|doc| doc.key >> 24 == 8) && live.len() > 8_000);
+            let (_, expected, pages) = write(&live, spec, &Work::new(AMPLE)).expect("written");
+            for budget in [AMPLE, SCARCE] {
+                let work = Work::new(budget);
+                let runs = [0, 1].map(|half| {
+                    let part: Vec<Doc> = docs.iter().skip(half).step_by(2).cloned().collect();
+                    let (_, entry, stored) = write(&part, spec, &Work::new(AMPLE)).expect("written");
+                    let meta = SegmentMeta::open(&stored, &entry).expect("opened");
+                    Run::from_segment(&stored, &meta, fields, &mut dead, &work).expect("read").expect("some live")
+                });
+                let (entry, merged) = merge_runs(runs.into(), Pages::default(), spec, &work).expect("merged");
+                assert_eq!(format!("{entry:?}"), format!("{expected:?}"));
+                assert!(merged.0 == pages.0, "format {format}, positions {positions}, budget {budget}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_segment_without_live_documents_gives_no_run() {
+    let docs = docs(500, true, false);
+    let work = Work::new(AMPLE);
+    let (_, entry, stored) = write(&docs, spec(1, true, 0), &work).expect("written");
+    let meta = SegmentMeta::open(&stored, &entry).expect("opened");
+    let mut dead = Dead(docs.iter().map(|doc| doc.key).collect());
+    assert!(Run::from_segment(&stored, &meta, 0, &mut dead, &work).expect("read").is_none());
 }
