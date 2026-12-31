@@ -97,6 +97,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_meta_memo_inval: crate::sys::crt::meta_peek::sift_meta_memo_inval,
     sift_rs_r3_meta_resolve_minor: crate::sys::crt::meta_peek::sift_rs_r3_meta_resolve_minor,
     sift_par_barrier_finish: crate::sys::crt::parbuild::sift_par_barrier_finish,
+    sift_par_barrier_init: sift_pg_runtime::crt::host::worker_par::sift_par_barrier_init,
     sift_par_barrier_join: crate::sys::crt::parbuild::sift_par_barrier_join,
     sift_par_barrier_leave: crate::sys::crt::parbuild::sift_par_barrier_leave,
     sift_part_shard_stripe: crate::sys::crt::part_lock::sift_part_shard_stripe,

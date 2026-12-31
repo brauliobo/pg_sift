@@ -139,6 +139,7 @@ rs_unsafe fn sift_rs_r3_meta_resolve_minor(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
+c_unsafe fn sift_par_barrier_init(b: *mut sift_abi::handles::SiftParBarrier);
 c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_pg_sys::pg::ParallelContext);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_part_shard_stripe(locator: *const sift_abi::ffi::CRelFileLocator, part_id: u64, shard: u32) -> u32;

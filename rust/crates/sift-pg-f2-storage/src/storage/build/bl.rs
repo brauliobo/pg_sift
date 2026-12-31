@@ -1,51 +1,10 @@
 use crate::f2::storage::l0::ops::CXlL0Append;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostF2Build, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct BuildMetadata {
-    pub value: u64,
-    pub reserved_values: [u64; 5],
-    pub position: i64,
-    pub reserved_positions: [i64; 1],
-    pub reserved_costs: [f64; 2],
-    pub index: *mut sift_abi::HostRel,
-    pub info: *mut sift_abi::PgIndexInfo,
-    pub descriptor: *mut sift_abi::PgTupleDesc,
-    pub reserved_pointers: [*mut c_void; 7],
-    pub oid: u32,
-    pub block: u32,
-    pub reserved_ids: [u32; 6],
-    pub kind: i32,
-    pub mode: i32,
-    pub result_code: i32,
-    pub count: i32,
-    pub detail: i32,
-    pub reserved_indices: [i32; 3],
-}
-const _: () = assert!(size_of::<BuildMetadata>() == 224);
-impl BuildMetadata {
-    pub(crate) fn new<T>(kind: i32, mode: i32, index: *const T) -> Self {
-        Self { kind, mode, index: crate::host::input_ptr(index), ..Default::default() }
-    }
-    pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
-        let mut r = Self { kind, mode, ..Default::default() };
-        unsafe { r.inspect() };
-        r
-    }
-    pub(crate) unsafe fn run_code(kind: i32, mode: i32, result_code: i32) -> Self {
-        let mut r = Self { kind, mode, result_code, ..Default::default() };
-        unsafe { r.inspect() };
-        r
-    }
-    pub unsafe fn inspect(&mut self) {
-        unsafe { sift_pg_f2_bl_fast1(self) }
-    }
-}
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildIndex {
@@ -106,7 +65,38 @@ impl BuildIndex {
     }
 }
 unsafe extern "C" {
-    pub fn sift_pg_f2_bl_fast1(r: *mut BuildMetadata);
+    pub fn sift_f2_progress_row(t: *mut crate::f2::manifest::prog_vm_rt::CSiftF2RowTicker);
+    pub fn sift_bl_set_col_building(oid: u32) -> u32;
+    pub fn sift_bl_worker_abort_set(bs: *mut HostF2Build);
+    pub fn sift_bl_tuplesort_est(np: c_int) -> usize;
+    pub fn sift_bl_dsa_min_size() -> usize;
+    pub fn sift_bl_max_safe_fds() -> c_int;
+    pub fn sift_bl_spin_init(lock: *mut u8);
+    pub fn sift_bl_spin_acquire(lock: *mut u8);
+    pub fn sift_bl_spin_release(lock: *mut u8);
+    pub fn sift_bl_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool);
+    pub fn sift_bl_phase_visit(which: i32);
+    pub fn sift_bl_val_heap_blocks(heap: *mut HostRel) -> u64;
+    pub fn sift_bl_file_close(fd: c_int);
+    pub fn sift_bl_table_endscan(scan: *mut c_void);
+    pub fn sift_bl_debug_query_len() -> usize;
+    pub fn sift_bl_val_ins_end(ins: *mut c_void, info: *mut PgIndexInfo);
+    pub fn sift_bl_log_debug1(msg: *const c_char);
+    pub fn sift_bl_stats_monotonic();
+    pub fn sift_bl_stats_set(
+        stats: *const sift_abi::handles::SiftAggScanStats,
+        ranges: i32,
+        parts_written: i32,
+        workers: i32,
+    );
+    pub fn sift_bl_stats_on_error();
+    pub fn sift_bl_par_add_worker_batches(slot: *mut c_int);
+    pub fn sift_bl_par_merge_worker_batches(val: c_int);
+    pub fn sift_bl_par_set_col_workers(n: c_int);
+    pub fn sift_bl_stage_stats_set_cur(stats: *mut sift_abi::handles::SiftAggScanStats);
+    pub fn sift_bl_stage_stats_add(field_id: i32, count: u64);
+    pub fn sift_bl_stage_in_validation() -> bool;
+    pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
 }
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2_bl_op1(r: *mut BuildIndex);
@@ -114,8 +104,8 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2_bl_op3(r: *mut BuildIndex);
 }
 #[inline]
-pub unsafe fn bl_phase_visit(group: i32, which: c_int) {
-    unsafe { BuildMetadata::run_code(3, group, which) };
+pub unsafe fn bl_phase_visit(_group: i32, which: c_int) {
+    unsafe { sift_bl_phase_visit(which) };
 }
 /// The page in the buffer at `page`.
 ///

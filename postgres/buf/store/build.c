@@ -12,7 +12,7 @@ sift_l0_shard_of(int procno, uint32 nshards)
 	return (uint32) procno & (nshards - 1);
 }
 
-static inline void
+void
 sift_f2_progress_row(SiftF2RowTicker *t)
 {
 	if (++t->pending >= Min(sift_f2_granule_rows(), SIFT_PROGRESS_UNITS))
@@ -179,157 +179,128 @@ sift_test_dsm_fails(const char *tag)
 #endif
 }
 
-/* ---- Infallible fast leaf dispatchers ---- */
-void
-sift_pg_f2_bl_fast1(BuildMetadata *r) {
-	int32		k = r->kind, s = r->mode;
-	{
-		if (k == 0)
-			s == 0	 ? sift_f2_progress_phase(r->result_code)
-			: s == 1 ? sift_f2_progress_row(BL_M(SiftF2RowTicker, r->index))
-			: s == 2 ? sift_f2_progress_rows_flush(BL_M(SiftF2RowTicker, r->index))
-			: s == 3 ? sift_f2_progress_heap((Relation) r->index)
-			: s == 4 ? sift_derived_list_view_end(BL_M(SiftDerivedListBuildView, r->index))
-					 : pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, r->oid);
-		else if (k == 1) {
-			if (s == 1)
-				*r = (BuildMetadata) {.kind = k, .mode = s, .result_code = BL_C(IndexInfo, r->index)->ii_Unique, .count = BL_C(IndexInfo, r->index)->ii_Concurrent, .detail = BL_C(IndexInfo, r->index)->ii_ParallelWorkers};
-			else if (s == 6)
-				*r = (BuildMetadata) {.index = r->index, .info = BL_C(ParallelContext, r->index)->seg, .kind = k, .mode = s, .result_code = BL_C(ParallelContext, r->index)->nworkers_launched};
-			else if (s == 17) {
-				r->oid = (uint32) sift_col_building;
-				sift_col_building = RelationGetRelid((Relation) r->index);
-				r->block = (uint32) sift_bulk_run_set_building(r->result_code ? RelationGetRelid((Relation) r->index) : InvalidOid);
-			}
-			else
-				s == 0	  ? (void) (sift_col_building = (Oid) r->oid)
-				: s == 5  ? (void) (r->result_code = ParallelWorkerNumber)
-				: s == 10 ? (void) (r->value = tuplesort_estimate_shared(r->result_code))
-				: s == 11 ? (void) (r->value = dsa_minimum_size())
-				: s == 12 ? (void) (r->result_code = sift_bulk_run_file_private((Relation) r->index))
-				: s == 13 ? (void) (*BL_M(SiftParCommon, r->index) =
-										(SiftParCommon){RelationGetRelid((Relation) r->info),
-														RelationGetRelid((Relation) r->descriptor), r->result_code != 0})
-				: s == 14 ? sift_par_barrier_init(BL_M(SiftParBarrier, r->index))
-				: s == 15 ? sift_tranche_register(r->result_code, r->count ? BL_DSA_TR : BL_CMT_TR)
-				: s == 16 ? dsa_detach((dsa_area *) r->index)
-				: s == 18
-					? (sift_bulk_run_set_building((Oid) r->block), (void) (sift_col_building = (Oid) r->oid))
-				: s == 19 ? (sift_shm_register_before_exit(bl_worker_abort, 0),
-							 (void) (bl_active_worker_build = BL_M(SiftF2Build, r->index)))
-				: s == 20 ? (void) (bl_active_worker_build = NULL)
-						  : (void) (r->position = (int64) GetCurrentTimestamp());
+/* ---- Typed infallible build helpers ---- */
+Oid sift_bl_set_col_building(Oid oid) { Oid prev = sift_col_building; sift_col_building = oid; return prev; }
+void sift_bl_worker_abort_set(SiftF2Build *bs) {
+	if (bs)
+		sift_shm_register_before_exit(bl_worker_abort, 0);
+	bl_active_worker_build = bs;
+}
+Size sift_bl_tuplesort_est(int np) { return tuplesort_estimate_shared(np); }
+Size sift_bl_dsa_min_size(void) { return dsa_minimum_size(); }
+int sift_bl_max_safe_fds(void) { return max_safe_fds; }
+void sift_bl_spin_init(void *lock) { SpinLockInit((slock_t *) lock); }
+void sift_bl_spin_acquire(void *lock) { SpinLockAcquire((slock_t *) lock); }
+void sift_bl_spin_release(void *lock) { SpinLockRelease((slock_t *) lock); }
+void sift_bl_buffile_close_slot(void **slot, bool unwind) {
+	BufFile *volatile f = (BufFile *) *slot;
+	unwind ? sift_buffile_close_unwind(&f) : sift_buffile_close(&f);
+	*slot = (void *) f;
+}
+void sift_bl_phase_visit(int32 w) {
+	if (w >= 0 && w <= 8)
+		sift_phase_visit(w == 0	  ? sift_resource_id(col_build_stage, part_weights_visits, count)
+						 : w == 1 ? sift_resource_id(col_build_stage, reserve_pool_visits, count)
+						 : w == 2 ? sift_resource_id(col_build_stage, f2_stage_scan_done_visits, count)
+						 : w == 3 ? sift_resource_id(col_build_stage, stage_spilled_visits, count)
+						 : w == 4 ? sift_resource_id(col_build_stage, store_slice_visits, count)
+						 : w == 5 ? sift_resource_id(col_build_stage, write_to_spill_visits, count)
+						 : w == 6 ? sift_resource_id(col_build_stage, stage_next_visits, count)
+						 : w == 7 ? sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count)
+								  : sift_resource_id(col_build_stage, f2_stage_begin_visits, count));
+}
+uint64 sift_bl_val_heap_blocks(Relation heap) {
 #ifdef SIFT_TESTING
-			s == 2	 ? sift_f2_build_stats_monotonic()
-			: s == 3 ? sift_f2_build_set_stats(BL_C(SiftF2StageStats, r->index), r->result_code, r->count, r->detail)
-			: s == 4 && sift_f2_stage_stats_cur ? sift_f2_build_unique_stats_error(sift_f2_stage_stats_cur)
-			: s == 7 ? (void) (*BL_M(int, r->index) = Max(*BL_M(int, r->index), sift_test_derived_entity_batches))
-			: s == 8 ? (void) (sift_test_derived_entity_batches = Max(sift_test_derived_entity_batches, r->result_code))
-			: s == 9 ? (void) (sift_test_col_workers = r->result_code)
-					 : (void) 0;
-#endif
-		}
-		else if (k == 2) {
-			if (s == 0)
-				SpinLockInit(BL_M(slock_t, r->index));
-			else if (s == 1)
-				SpinLockAcquire(BL_M(slock_t, r->index));
-			else if (s == 2)
-				SpinLockRelease(BL_M(slock_t, r->index));
-			else if (s == 6) {
-				BufFile *volatile f = (BufFile *) *BL_M(void *, r->index);
-				r->result_code ? sift_buffile_close_unwind(&f) : sift_buffile_close(&f);
-				*BL_M(void *, r->index) = (void *) f;
-			}
-			else if (s == 14)
-				SIFT_STAGE_COUNT(chunks_encoded);
-			else if (s == 15)
-				SIFT_STAGE_COUNT(stream_parts_written);
-			else if (s == 16) {
-				uint32		ho = InterruptHoldoffCount;
-				sift_bulk_abort(BL_M(SiftPartBulkWriter, r->index), ho);
-				InterruptHoldoffCount = ho;
-			}
-			else
-				s == 3	  ? ConditionVariableInit(BL_M(ConditionVariable, r->index))
-				: s == 4  ? ConditionVariableBroadcast(BL_M(ConditionVariable, r->index))
-				: s == 5  ? (void) (r->result_code = max_safe_fds)
-				: s == 13 ? (r->index ? (void) (BL_M(MemoryContextCallback, r->index)->arg = NULL) : (void) 0,
-							 r->info ? sift_colz_zstd_free_cdict(r->info) : (void) 0)
-						  : (void) 0;
-#ifdef SIFT_TESTING
-			if (s == 7)
-				sift_f2_stage_stats_cur = BL_M(SiftF2StageStats, r->index);
-			else if (s == 10 && sift_f2_stage_stats_cur) {
-				if (r->result_code == 1)
-					SIFT_STAGE_ADD(buf_file_seeks, r->value);
-				else if (r->result_code == 2)
-					SIFT_STAGE_ADD(chunks_decoded, r->value);
-				else if (r->result_code == 3)
-					SIFT_STAGE_ADD(evictions, r->value);
-				else if (r->result_code == 4)
-					SIFT_STAGE_ADD(reduce_passes, r->value);
-				else if (r->result_code == 5)
-					SIFT_STAGE_ADD(validation_payload_bytes_decoded, r->value);
-				else if (r->result_code == 6)
-					SIFT_STAGE_ADD(validation_temp_bytes, r->value);
-				else if (r->result_code == 7)
-					SIFT_STAGE_ADD(write_payload_rows, r->value);
-			}
-			else if (s == 12)
-				r->result_code = sift_f2_stage_in_validation;
+	return pgstat_should_count_relation(heap) ? heap->pgstat_info->counts.blocks_fetched : 0;
 #else
-			if (s == 12)
-				r->result_code = 0;
+	(void) heap;
+	return 0;
 #endif
-		}
-		else if (k == 3) {
-			int32		w = r->result_code;
-			if (s == 0 && w >= 0 && w <= 8)
-				sift_phase_visit(w == 0	  ? sift_resource_id(col_build_stage, part_weights_visits, count)
-								 : w == 1 ? sift_resource_id(col_build_stage, reserve_pool_visits, count)
-								 : w == 2 ? sift_resource_id(col_build_stage, f2_stage_scan_done_visits, count)
-								 : w == 3 ? sift_resource_id(col_build_stage, stage_spilled_visits, count)
-								 : w == 4 ? sift_resource_id(col_build_stage, store_slice_visits, count)
-								 : w == 5 ? sift_resource_id(col_build_stage, write_to_spill_visits, count)
-								 : w == 6 ? sift_resource_id(col_build_stage, stage_next_visits, count)
-								 : w == 7 ? sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count)
-										  : sift_resource_id(col_build_stage, f2_stage_begin_visits, count));
-		}
-		else if (k == 4) {
-			if (s == 7) {
-				BlValInsert *ins = BL_M(BlValInsert, r->index);
-				ExecDropSingleTupleTableSlot(ins->slot);
-				FreeExecutorState(ins->estate);
-				BL_M(IndexInfo, r->info)->ii_ExpressionsState = NIL;
-				BL_M(IndexInfo, r->info)->ii_PredicateState = NULL;
-				pfree(ins);
-				sift_progress_build_end();
-			}
-			else if (s == 8)
-				(memcpy(r->index, &pgBufferUsage, sizeof(BufferUsage)), memcpy(r->info, &pgWalUsage, sizeof(WalUsage)));
-			else if (s == 9)
-				elog(DEBUG1, "%s", BL_C(char, r->index));
-			else
-				s == 0 ? (void) (r->value =
+}
+void sift_bl_file_close(int fd) { FileClose((File) fd); }
+void sift_bl_table_endscan(void *scan) { table_endscan((TableScanDesc) scan); }
+Size sift_bl_debug_query_len(void) { return debug_query_string ? strlen(debug_query_string) + 1 : 0; }
+void sift_bl_val_ins_end(void *ins_p, IndexInfo *info) {
+	BlValInsert *ins = (BlValInsert *) ins_p;
+	ExecDropSingleTupleTableSlot(ins->slot);
+	FreeExecutorState(ins->estate);
+	info->ii_ExpressionsState = NIL;
+	info->ii_PredicateState = NULL;
+	pfree(ins);
+	sift_progress_build_end();
+}
+void sift_bl_log_debug1(const char *msg) { elog(DEBUG1, "%s", msg); }
+void sift_bl_stats_monotonic(void) {
 #ifdef SIFT_TESTING
-									 pgstat_should_count_relation((Relation) r->index)
-										 ? ((Relation) r->index)->pgstat_info->counts.blocks_fetched
-										 : 0
-#else
-									 0
+	sift_f2_build_stats_monotonic();
 #endif
-								 )
-				: s == 1 ? FileClose((File) r->result_code)
-				: s == 2 ? (BufferIsValid((Buffer) r->result_code) ? ReleaseBuffer((Buffer) r->result_code) : (void) 0)
-				: s == 3 ? (r->info ? sift_cdi_validation_end(BL_M(SiftCdiValidation, r->info)) : (void) 0,
-							r->index ? ExecDropSingleTupleTableSlot(BL_M(TupleTableSlot, r->index)) : (void) 0,
-							r->descriptor ? table_endscan((TableScanDesc) r->descriptor) : (void) 0)
-				: s == 4 ? (void) (r->value = EstimateSnapshotSpace((Snapshot) r->index))
-				: s == 5 ? (void) (r->value = debug_query_string ? strlen(debug_query_string) + 1 : 0)
-						 : shm_mq_detach((shm_mq_handle *) r->index);
-		}
+}
+void sift_bl_stats_set(const struct SiftF2StageStats *stats, int32 ranges, int32 parts_written, int32 workers) {
+#ifdef SIFT_TESTING
+	sift_f2_build_set_stats(stats, ranges, parts_written, workers);
+#else
+	(void) stats; (void) ranges; (void) parts_written; (void) workers;
+#endif
+}
+void sift_bl_stats_on_error(void) {
+#ifdef SIFT_TESTING
+	if (sift_f2_stage_stats_cur)
+		sift_f2_build_unique_stats_error(sift_f2_stage_stats_cur);
+#endif
+}
+void sift_bl_par_add_worker_batches(int *slot) {
+#ifdef SIFT_TESTING
+	*slot = Max(*slot, sift_test_derived_entity_batches);
+#else
+	(void) slot;
+#endif
+}
+void sift_bl_par_merge_worker_batches(int val) {
+#ifdef SIFT_TESTING
+	sift_test_derived_entity_batches = Max(sift_test_derived_entity_batches, val);
+#else
+	(void) val;
+#endif
+}
+void sift_bl_par_set_col_workers(int n) {
+#ifdef SIFT_TESTING
+	sift_test_col_workers = n;
+#else
+	(void) n;
+#endif
+}
+void sift_bl_stage_stats_set_cur(struct SiftF2StageStats *stats) {
+#ifdef SIFT_TESTING
+	sift_f2_stage_stats_cur = stats;
+#else
+	(void) stats;
+#endif
+}
+void sift_bl_stage_stats_add(int32 field_id, uint64 count) {
+#ifdef SIFT_TESTING
+	if (field_id == 8)
+		SIFT_STAGE_COUNT(chunks_encoded);
+	else if (field_id == 9)
+		SIFT_STAGE_COUNT(stream_parts_written);
+	else if (sift_f2_stage_stats_cur) {
+		if (field_id == 1) SIFT_STAGE_ADD(buf_file_seeks, count);
+		else if (field_id == 2) SIFT_STAGE_ADD(chunks_decoded, count);
+		else if (field_id == 3) SIFT_STAGE_ADD(evictions, count);
+		else if (field_id == 4) SIFT_STAGE_ADD(reduce_passes, count);
+		else if (field_id == 5) SIFT_STAGE_ADD(validation_payload_bytes_decoded, count);
+		else if (field_id == 6) SIFT_STAGE_ADD(validation_temp_bytes, count);
+		else if (field_id == 7) SIFT_STAGE_ADD(write_payload_rows, count);
 	}
+#else
+	(void) field_id; (void) count;
+#endif
+}
+bool sift_bl_stage_in_validation(void) {
+#ifdef SIFT_TESTING
+	return sift_f2_stage_in_validation;
+#else
+	return false;
+#endif
 }
 
 /* ---- Fallible SIFT_HOST_TRY-guarded leaf dispatcher ---- */

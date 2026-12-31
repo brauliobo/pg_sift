@@ -6,12 +6,16 @@ use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::manifest::mf::rt_edit::split_empty_inner;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, sift_manifest_anchor_forget};
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
+use crate::f2::manifest::prog_vm_rt::{sift_f2_progress_phase, sift_f2_progress_rows_flush};
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::consts::{
     SIFT_BUILD_MAX_PARTS, SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES,
     SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
 };
-use crate::f2::storage::build::bl::{BuildIndex, BuildMetadata};
+use crate::f2::storage::build::bl::{
+    BuildIndex, sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set,
+    sift_f2_progress_row,
+};
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_begin;
 use crate::f2::storage::build::core::build::{CBuildSample, CColSample, CEpochSink, CIndexBuildResult};
 use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
@@ -96,15 +100,13 @@ pub unsafe fn sift_r3_bld_epoch_split_try(
     Ok(())
 }
 pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {
-    unsafe { BuildMetadata::run_code(0, 0, phase) };
+    sift_f2_progress_phase(phase);
 }
 pub unsafe fn sift_r3_bld_f2_progress_row(tick: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 1, tick);
-    unsafe { r.inspect() };
+    unsafe { sift_f2_progress_row(tick.cast()) };
 }
 pub unsafe fn sift_r3_bld_f2_progress_rows_flush(tick: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 2, tick);
-    unsafe { r.inspect() };
+    unsafe { sift_f2_progress_rows_flush(tick.cast()) };
 }
 pub unsafe fn sift_r3_bld_read_ended_try(
     heap: *mut HostRel,
@@ -214,8 +216,7 @@ pub unsafe fn sift_r3_bld_sample_visit_try(
     unsafe { r.build_result() }
 }
 pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 4, view);
-    unsafe { r.inspect() };
+    unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
 }
 pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -231,7 +232,7 @@ pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftE
     }
 }
 pub unsafe fn sift_r3_bld_stats_monotonic() {
-    unsafe { BuildMetadata::run(1, 2) };
+    unsafe { sift_bl_stats_monotonic() };
 }
 pub unsafe fn sift_r3_bld_stats_set(
     stats: *const sift_abi::handles::SiftAggScanStats,
@@ -239,23 +240,15 @@ pub unsafe fn sift_r3_bld_stats_set(
     parts_written: i32,
     workers: i32,
 ) {
-    let mut r = BuildMetadata {
-        kind: 1,
-        mode: 3,
-        index: crate::host::input_ptr(stats),
-        result_code: ranges,
-        count: parts_written,
-        detail: workers,
-        ..BuildMetadata::default()
-    };
-    unsafe { r.inspect() };
+    unsafe { sift_bl_stats_set(stats, ranges, parts_written, workers) };
 }
 pub unsafe fn sift_r3_bld_stats_on_error() {
-    unsafe { BuildMetadata::run(1, 4) };
+    unsafe { sift_bl_stats_on_error() };
 }
 pub unsafe fn sift_r3_bld_set_col_building(oid: u32) {
-    let mut r = BuildMetadata { kind: 1, oid, ..Default::default() };
-    unsafe { r.inspect() };
+    unsafe {
+        let _ = sift_bl_set_col_building(oid);
+    }
 }
 pub unsafe fn sift_r3_bld_info_flags(
     info: *const sift_abi::PgIndexInfo,
@@ -263,11 +256,10 @@ pub unsafe fn sift_r3_bld_info_flags(
     concurrent_out: &mut bool,
     workers_out: &mut c_int,
 ) {
-    let mut r = BuildMetadata::new(1, 1, info);
-    unsafe { r.inspect() };
-    *unique_out = r.result_code != 0;
-    *concurrent_out = r.count != 0;
-    *workers_out = r.detail;
+    let info = unsafe { &*info.cast::<sift_pg_sys::pg::IndexInfo>() };
+    *unique_out = info.ii_Unique;
+    *concurrent_out = info.ii_Concurrent;
+    *workers_out = info.ii_ParallelWorkers;
 }
 pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     heap: *mut HostRel,
@@ -278,15 +270,13 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     choices_out: *mut [u8; 3],
 ) -> Result<(), SiftError> {
     unsafe {
-        let ts = BuildMetadata::run(1, 21);
-        let mut og = BuildMetadata::new(1, 17, index);
-        og.inspect();
-        {
-            *outer_out = og.oid;
-            *start_out = ts.position;
-            let mut lg = BuildMetadata { kind: 1, mode: 18, oid: og.oid, block: og.block, ..Default::default() };
-            lg.inspect();
-        }
+        let relid = (*index).oid();
+        *start_out = sift_pg_sys::pg::GetCurrentTimestamp();
+        let outer_b = sift_bl_set_col_building(relid);
+        let outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(0);
+        *outer_out = outer_b;
+        let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
+        let _ = sift_bl_set_col_building(outer_b);
         let nw = sift_r3_f2_build_workers(&*heap, info)?;
         sift_r3_bld_forget_file_try(index)?;
         let mut r = BuildIndex {
@@ -297,7 +287,6 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
             ..BuildIndex::new(3, 0, heap)
         };
         r.build_result()?;
-        let relid = (*index).oid();
         sift_r3_bld_set_col_building(relid);
         Ok(())
     }

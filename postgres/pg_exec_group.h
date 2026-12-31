@@ -420,28 +420,6 @@ extern bool bm25a_csc_group_verify(void *arg, ItemPointer tid, bool wd, text **d
 
 /* === f2_storage_requests.h === */
 #pragma once
-typedef struct BuildMetadata
-{
-	uint64 value;
-	uint64 reserved_values[5];
-	int64 position;
-	int64 reserved_positions[1];
-	double reserved_costs[2];
-	void * index;
-	void * info;
-	void * descriptor;
-	void * reserved_pointers[7];
-	uint32 oid;
-	uint32 block;
-	uint32 reserved_ids[6];
-	int32 kind;
-	int32 mode;
-	int32 result_code;
-	int32 count;
-	int32 detail;
-	int32 reserved_indices[3];
-} BuildMetadata;
-
 typedef struct BuildIndex
 {
 	uint64 value;

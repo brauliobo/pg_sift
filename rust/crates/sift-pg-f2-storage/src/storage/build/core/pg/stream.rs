@@ -1,6 +1,6 @@
 use crate::f2::manifest::mf::rt_write::commit_many_inner;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
-use crate::f2::storage::build::bl::{BuildIndex, BuildMetadata};
+use crate::f2::storage::build::bl::{BuildIndex, sift_bl_stage_stats_add};
 use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
 use crate::f2::storage::l0::uniq::build::order_is_unique;
 use crate::f2::storage::root::stor::PartitionTier;
@@ -38,7 +38,7 @@ pub unsafe fn sift_r3_bs_alloc_grow_try(cap: usize, need: usize) -> Result<usize
     Ok(r.value as usize)
 }
 pub unsafe fn sift_r3_bs_count_stream_part() {
-    unsafe { BuildMetadata::run(2, 15) };
+    unsafe { sift_bl_stage_stats_add(9, 1) };
 }
 pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
     let mut r = BuildIndex::new(5, 0, index.as_ptr());
@@ -226,8 +226,11 @@ pub unsafe fn sift_r3_bs_bulk_end_try(bw: *mut c_void) -> Result<(), SiftError> 
     unsafe { BuildIndex::new(4, 13, bw).build_result() }
 }
 pub unsafe fn sift_r3_bs_bulk_abort(bw: *mut c_void) {
-    let mut r = BuildMetadata::new(2, 16, bw);
-    unsafe { r.inspect() };
+    unsafe {
+        let ho = sift_pg_sys::pg::InterruptHoldoffCount;
+        crate::f2::manifest::rt::bulk::sift_bulk_abort(bw.cast(), ho);
+        sift_pg_sys::pg::InterruptHoldoffCount = ho;
+    }
 }
 pub unsafe fn sift_r3_bs_emit_page_io_try(
     run: *mut c_void,
@@ -260,11 +263,17 @@ pub unsafe fn sift_r3_p1_cdict_in(
     Ok((r.info.cast(), r.state.cast()))
 }
 pub unsafe fn sift_r3_p1_cdict_disown(cb: *mut c_void, cdict: *mut sift_abi::handles::ZstdCDict) {
-    let mut r = BuildMetadata { info: cdict.cast(), ..BuildMetadata::new(2, 13, cb) };
-    unsafe { r.inspect() };
+    unsafe {
+        if !cb.is_null() {
+            (*cb.cast::<sift_pg_sys::pg::MemoryContextCallback>()).arg = ptr::null_mut();
+        }
+        if !cdict.is_null() {
+            crate::host::sift_colz_zstd_free_cdict(cdict);
+        }
+    }
 }
 pub unsafe fn sift_r3_stage_count_chunk() {
-    unsafe { BuildMetadata::run(2, 14) };
+    unsafe { sift_bl_stage_stats_add(8, 1) };
 }
 pub unsafe fn sift_r3_stage_buffile_tell(out: &sift_abi::HostBufFile) -> Result<(c_int, i64), SiftError> {
     let mut r = PartitionTier { partition: ptr::null_mut(), ..PartitionTier::new(11, 0, out.as_ptr()) };
