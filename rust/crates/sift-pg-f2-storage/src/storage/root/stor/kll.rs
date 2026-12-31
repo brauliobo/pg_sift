@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_kll_damage_data(rel: *mut HostRel, part_gen: u64, err: *mu
     }
 }
 /* ---- `kll_sql.rs` hooks ---- */
-unsafe fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
+fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
     unsafe {
         let Some(column) = (0..).map_while(|i| idx.index_attno(i)).position(|attno| attno == heap_att) else {
             return Ok(-1);
@@ -242,7 +242,7 @@ unsafe fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftEr
         Ok(lr.result_code)
     }
 }
-unsafe fn kll_rel_close_op(rel: &HostRel, sub: i32) {
+fn kll_rel_close_op(rel: &HostRel, sub: i32) {
     let mut cr = ColumnProjection::new(2, sub, rel.as_ptr());
     let _ = unsafe { cr.project_result() };
 }

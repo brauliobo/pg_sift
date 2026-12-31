@@ -21,7 +21,7 @@ use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
 use crate::consts::SIFT_CSTAT_HAS_HIST;
 const SIFT_CSTAT_SAMPLED: u16 = 1 << 6;

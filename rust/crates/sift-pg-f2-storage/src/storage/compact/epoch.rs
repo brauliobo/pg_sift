@@ -1,148 +1,41 @@
-use crate::c::{sift_host_alloc, sift_host_free};
-pub use crate::f2::storage::abi::SiftZone;
-use crate::f2::storage::abi::structs::CSiftPartSpec;
-use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
-use crate::f2::storage::compact::core::SiftCompactCut;
-use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use crate::f2::storage::abi::SiftZone;
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_copy_row, sift_rowbuf_new};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_compact::epoch::{
-    CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of, parse_epoch_spec, part_flag,
-};
-use sift_f2_wire::tags::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT};
-const SIFT_PREAGG_SHARE_SIZE: usize = 13_544;
-const SIFT_PREAGG_SHARE_SLACK_OFF: usize = 13_528;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRowBufView {
-    pub _pad0: [u8; 16],
-    pub n: c_int,
-    pub _pad1: [u8; 12],
-    pub xmin: *const u32,
-    pub cmin: *const u32,
-    pub _pad2: [u8; 16],
-    pub i: *const *const i64,
-    pub _pad3: [u8; 24],
-    pub isnull: *const *const bool,
-    pub _pad4: [u8; 96],
-    pub mem_bytes: usize,
-}
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, n) == 16);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, xmin) == 32);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, cmin) == 40);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, i) == 64);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, isnull) == 96);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufView, mem_bytes) == 200);
-/// C-ABI mirror of `SiftEpochSinkSlot` in `src/col/f2/f2.h` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftEpochSinkSlot {
-    pub epoch_id: i64,
-    pub rb: *mut SiftRowBufView,
-    pub preagg: *mut c_void,
-    pub join_slots: [c_int; SIFT_EPOCH_JOIN_MAX],
-    pub join_count: c_int,
-    pub join_bytes: u64,
-}
-const _: () = assert!(core::mem::size_of::<SiftEpochSinkSlot>() == 104);
-/// C-ABI mirror of `SiftEpochSink` in `src/col/f2/f2.h` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftEpochSink {
-    pub items: *mut SiftEpochSinkSlot,
-    pub nbuckets: c_int,
-    pub cap: c_int,
-    pub slack: u64,
-    pub cx: *mut HostMemCtx,
-    pub ht: *mut c_int,
-    pub ht_cap: c_int,
-}
-const _: () = assert!(core::mem::size_of::<SiftEpochSink>() == 48);
-/// C-ABI mirror of `SiftHybEpochInfo` in `src/col/f2/f2.h` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftHybEpochInfo {
-    pub epoch_id: i64,
-    pub rb: *mut SiftRowBufView,
-    pub has_pass: bool,
-    pub has_rew: bool,
-    pub cross_granule: bool,
-}
-const _: () = assert!(core::mem::size_of::<SiftHybEpochInfo>() == 24);
-/// C-ABI mirror of `SiftHybEpochs` in `src/col/f2/f2.h` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftHybEpochs {
-    pub items: *mut SiftHybEpochInfo,
-    pub nbuckets: c_int,
-    pub cap: c_int,
-    pub ht: *mut c_int,
-    pub ht_cap: c_int,
-}
-sift_pg_base::from_zeros!(SiftHybEpochs);
-const _: () = assert!(core::mem::size_of::<SiftHybEpochs>() == 32);
-pub type SiftEpochNewRbFn = unsafe extern "C" fn(ctx: *mut c_void, spec: *const CSiftPartSpec) -> *mut SiftRowBufView;
-#[inline]
-const fn u32_to_epoch_kind(v: u32) -> EpochKind {
-    match v {
-        1 => EpochKind::Day,
-        2 => EpochKind::Week,
-        3 => EpochKind::Month,
-        4 => EpochKind::Quarter,
-        5 => EpochKind::Year,
-        _ => EpochKind::None,
-    }
-}
-#[inline]
-const fn epoch_kind_to_u32(k: EpochKind) -> u32 {
-    match k {
-        EpochKind::None => 0,
-        EpochKind::Day => 1,
-        EpochKind::Week => 2,
-        EpochKind::Month => 3,
-        EpochKind::Quarter => 4,
-        EpochKind::Year => 5,
-    }
-}
-#[inline]
-fn to_rust_cut(c: &SiftCompactCut) -> CompactCut {
+use sift_f2_compact::epoch::{self, CompactCut, EpochKind, PartTimes, epoch_of_time, parse_epoch_spec};
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, write_opt};
+
+pub(crate) fn compact_cut(c: &CSiftCompactCut) -> CompactCut {
     CompactCut {
         slot: c.slot as usize,
         at: c.at,
         tier: c.tier,
-        epoch_kind: u32_to_epoch_kind(c.epoch_kind),
+        epoch_kind: EpochKind::from_code(c.epoch_kind as u32),
         epoch_mult: c.epoch_mult,
         time_unit: c.time_unit,
     }
 }
-#[inline]
-const fn hash_i64(v: i64) -> u32 {
-    let mut x = v as u64;
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^= x >> 33;
-    x as u32
-}
+
+/// # Safety
+/// `spec` is null or a C string, and the outputs are null or writable.
 pub unsafe extern "C" fn sift_epoch_parse(spec: *const c_char, kind: *mut u32, mult: *mut u32) -> *const c_char {
     unsafe {
-        sift_pg_base::guard::write_opt(kind, 0);
-        sift_pg_base::guard::write_opt(mult, 1);
+        write_opt(kind, 0);
+        write_opt(mult, 1);
         if spec.is_null() {
             return ptr::null();
         }
-        let Ok(s) = (CStr::from_ptr(spec)).to_str() else {
+        let Ok(s) = CStr::from_ptr(spec).to_str() else {
             return c"time_slice must be 'off' or '[N] day|week|month|quarter|year'".as_ptr();
         };
         match parse_epoch_spec(s) {
             Ok((k, m)) => {
-                if !kind.is_null() {
-                    *kind = epoch_kind_to_u32(k);
-                }
-                sift_pg_base::guard::write_opt(mult, m);
+                write_opt(kind, k as u32);
+                write_opt(mult, m);
                 ptr::null()
             }
             Err(err) => {
@@ -158,451 +51,78 @@ pub unsafe extern "C" fn sift_epoch_parse(spec: *const c_char, kind: *mut u32, m
         }
     }
 }
-pub unsafe fn sift_epoch_cut_splits(cut: *const SiftCompactCut, spec: *const CSiftPartSpec) -> bool {
-    unsafe {
-        let (Some(cr), Some(sr)) = (cut.as_ref(), spec.as_ref()) else {
-            return false;
-        };
-        let s = cr.slot as usize;
-        if s >= sr.time_cols.len() || sr.time_cols[s] <= 0 {
-            return false;
-        }
-        cr.epoch_kind != 0 || cr.at != i64::MIN
+
+/// The time column of the cut as an index into the columns, when the table has one.
+fn time_column(cut: &CSiftCompactCut, spec: &CSiftPartSpec) -> Option<usize> {
+    let number = *spec.time_cols.get(usize::try_from(cut.slot).ok()?)?;
+    usize::try_from(i32::from(number) - 1).ok()
+}
+
+/// Whether the cut puts rows of the table into different parts.
+pub fn cut_splits(cut: &CSiftCompactCut, spec: &CSiftPartSpec) -> bool {
+    time_column(cut, spec).is_some() && (cut.epoch_kind != 0 || cut.at != i64::MIN)
+}
+
+/// The epochs of the rows of a buffer.
+#[derive(Copy, Clone, Debug)]
+pub struct RowEpochs<'a> {
+    cut: CompactCut,
+    times: Option<(&'a [bool], &'a [i64])>,
+}
+
+impl<'a> RowEpochs<'a> {
+    /// # Safety
+    /// The columns of `rows` hold its rows and do not change during `'a`.
+    pub unsafe fn new(cut: &CSiftCompactCut, spec: &CSiftPartSpec, rows: &'a CSiftRowBuf) -> Self {
+        let n = rows.n.max(0) as usize;
+        let times = time_column(cut, spec).filter(|_| !rows.isnull.is_null() && !rows.i.is_null());
+        // SAFETY: a time column is an integer column, and the caller vouches for the rows.
+        let times = times.map(|c| unsafe { (opt_slice(*rows.isnull.add(c), n), opt_slice(*rows.i.add(c), n)) });
+        Self { cut: compact_cut(cut), times }
     }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epoch_of(cut: *const SiftCompactCut, val: i64) -> i64 {
-    let Some(cr) = (unsafe { cut.as_ref() }) else {
-        return 0;
-    };
-    epoch_of(&to_rust_cut(cr), val)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epoch_of_row(
-    cut: *const SiftCompactCut,
-    spec: *const CSiftPartSpec,
-    rb: *const SiftRowBufView,
-    r: c_int,
-) -> i64 {
-    unsafe {
-        let (Some(cr), Some(sr), Some(rbr)) = (cut.as_ref(), spec.as_ref(), rb.as_ref()) else {
-            return 0;
-        };
-        let s = cr.slot as usize;
-        let Some(&tc) = sr.time_cols.get(s) else {
-            return 0;
-        };
-        let c = tc - 1;
-        if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
-            return 0;
-        }
-        let (ci, ri) = (c as usize, r as usize);
-        let is_null = *(*rbr.isnull.add(ci)).add(ri);
-        if cr.epoch_kind == 0 {
-            if cr.at == i64::MIN || is_null {
-                return 0;
-            }
-            let v = *(*rbr.i.add(ci)).add(ri);
-            return i64::from(v < cr.at);
-        }
-        if is_null {
-            return SIFT_EPOCH_NULL;
-        }
-        let v = *(*rbr.i.add(ci)).add(ri);
-        epoch_of(&to_rust_cut(cr), v)
-    }
-}
-pub unsafe extern "C" fn sift_epoch_of_granule(
-    cut: *const SiftCompactCut,
-    z: *const SiftZone,
-    nrows: u16,
-    ok: *mut bool,
-) -> i64 {
-    unsafe {
-        if ok.is_null() {
-            return 0;
-        }
-        *ok = true;
-        let (Some(cr), Some(zr)) = (cut.as_ref(), z.as_ref()) else {
-            return 0;
-        };
-        if cr.epoch_kind == 0 {
-            if cr.at == i64::MIN {
-                return 0;
-            }
-            if (zr.flags & SIFT_ZONE_NONE) != 0 {
-                *ok = zr.nnull == u32::from(nrows);
-                return 0;
-            }
-            if (zr.min_bits as i64) >= cr.at {
-                return 0;
-            }
-            if zr.nnull == 0 && (zr.max_bits as i64) < cr.at {
-                return 1;
-            }
-            *ok = false;
-            return 0;
-        }
-        if (zr.flags & SIFT_ZONE_NONE) != 0 {
-            *ok = zr.nnull == u32::from(nrows);
-            return SIFT_EPOCH_NULL;
-        }
-        if zr.nnull > 0 {
-            *ok = false;
-            return 0;
-        }
-        let rc = to_rust_cut(cr);
-        let lo = epoch_of(&rc, zr.min_bits as i64);
-        let hi = epoch_of(&rc, zr.max_bits as i64);
-        if lo == hi {
-            lo
-        } else {
-            *ok = false;
-            0
-        }
-    }
-}
-pub unsafe extern "C" fn sift_epoch_of_part(
-    p: *const SiftPartDesc,
-    cut: *const SiftCompactCut,
-    bounds_hold_flag: bool,
-    epoch_out: *mut i64,
-) -> bool {
-    unsafe {
-        let (Some(pr), Some(cr), Some(eout)) = (p.as_ref(), cut.as_ref(), epoch_out.as_mut()) else {
-            return false;
-        };
-        let s = cr.slot as usize;
-        let has = if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
-        if cr.epoch_kind == 0 {
-            if cr.at == i64::MIN {
-                *eout = 0;
-                return true;
-            }
-            if !bounds_hold_flag || (u32::from(pr.flags) & has) == 0 {
-                return false;
-            }
-            if pr.time_min[s] > pr.time_max[s] || pr.time_min[s] >= cr.at {
-                *eout = 0;
-                return true;
-            }
-            if pr.time_max[s] < cr.at {
-                *eout = 1;
-                return true;
-            }
-            return false;
-        }
-        if !bounds_hold_flag || (u32::from(pr.flags) & has) == 0 {
-            return false;
-        }
-        if pr.time_min[s] > pr.time_max[s] {
-            *eout = SIFT_EPOCH_NULL;
-            return true;
-        }
-        let rc = to_rust_cut(cr);
-        let lo = epoch_of(&rc, pr.time_min[s]);
-        let hi = epoch_of(&rc, pr.time_max[s]);
-        if lo != hi {
-            return false;
-        }
-        *eout = lo;
-        true
-    }
-}
-pub unsafe extern "C" fn sift_epoch_part_aged(
-    p: *const SiftPartDesc,
-    cut: *const SiftCompactCut,
-    bounds_hold_flag: bool,
-) -> bool {
-    unsafe {
-        let (Some(pr), Some(cr)) = (p.as_ref(), cut.as_ref()) else {
-            return false;
-        };
-        let s = cr.slot as usize;
-        let has = if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
-        if !cr.tier
-            || cr.at == i64::MIN
-            || !bounds_hold_flag
-            || (u32::from(pr.flags) & SIFT_PART_FLAG_TIME_HOT) == 0
-            || (u32::from(pr.flags) & has) == 0
-        {
-            return false;
-        }
-        if pr.time_min[s] > pr.time_max[s] {
-            return cr.epoch_kind != 0;
-        }
-        if cr.epoch_kind == 0 {
-            return pr.time_max[s] < cr.at;
-        }
-        let rc = to_rust_cut(cr);
-        epoch_of(&rc, pr.time_max[s]) < epoch_of(&rc, cr.at)
-    }
-}
-pub unsafe extern "C" fn sift_epoch_bounds_hold(cut: *const SiftCompactCut, dirty_time: u16) -> bool {
-    let Some(cr) = (unsafe { cut.as_ref() }) else {
-        return true;
-    };
-    bounds_hold(Some(&to_rust_cut(cr)), dirty_time)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epoch_part_flag(cut: *const SiftCompactCut, epoch_id: i64) -> u32 {
-    let Some(cr) = (unsafe { cut.as_ref() }) else {
-        return 0;
-    };
-    u32::from(part_flag(&to_rust_cut(cr), epoch_id))
-}
-unsafe fn ht_rebuild(
-    ht_p: &mut *mut c_int,
-    ht_cap_p: &mut c_int,
-    base: *const u8,
-    stride: usize,
-    n: usize,
-    cx: *mut HostMemCtx,
-) {
-    unsafe {
-        let ncap = (n * 2).max(64).next_power_of_two();
-        let mut eb = SiftErrBuf::default();
-        let nht = sift_host_alloc(cx, ptr::null_mut(), ncap * core::mem::size_of::<c_int>(), 0, false, &mut eb)
-            .cast::<c_int>();
-        if nht.is_null() {
-            return;
-        }
-        let table = sift_pg_base::guard::opt_slice_mut(nht, ncap);
-        table.fill(-1);
-        let mask = (ncap - 1) as u32;
-        for i in 0..n {
-            let k = ptr::read_unaligned(base.add(i * stride).cast::<i64>());
-            let mut pos = (hash_i64(k) & mask) as usize;
-            while table[pos] >= 0 {
-                pos = (pos + 1) & (ncap - 1);
-            }
-            table[pos] = i as i32;
-        }
-        if !ht_p.is_null() {
-            sift_host_free(*ht_p);
-        }
-        *ht_p = nht;
-        *ht_cap_p = ncap as i32;
-    }
-}
-unsafe fn ht_append(
-    ht: &mut *mut c_int,
-    cap: &mut c_int,
-    base: *const u8,
-    stride: usize,
-    n: usize,
-    cx: *mut HostMemCtx,
-) {
-    unsafe {
-        if ht.is_null() && n <= 16 {
-            return;
-        }
-        if ht.is_null() || (n * 2) >= (*cap as usize) {
-            ht_rebuild(ht, cap, base, stride, n, cx);
-            return;
-        }
-        let mask = (*cap as usize) - 1;
-        let k = ptr::read(base.add((n - 1) * stride).cast::<i64>());
-        let mut pos = (hash_i64(k) as usize) & mask;
-        let table = sift_pg_base::guard::opt_slice_mut(*ht, (*cap).max(0) as usize);
-        while table[pos] >= 0 {
-            pos = (pos + 1) & mask;
-        }
-        table[pos] = (n - 1) as i32;
-    }
-}
-unsafe fn ht_lookup(ht: *const c_int, ht_cap: c_int, base: *const u8, stride: usize, n: usize, key: i64) -> c_int {
-    unsafe {
-        if ht.is_null() {
-            for i in 0..n {
-                let k = ptr::read_unaligned(base.add(i * stride).cast::<i64>());
-                if k == key {
-                    return i as i32;
-                }
-            }
-            return -1;
-        }
-        let mask = (ht_cap as usize) - 1;
-        let mut pos = (hash_i64(key) as usize) & mask;
-        let table = sift_pg_base::guard::opt_slice(ht, ht_cap.max(0) as usize);
-        while table[pos] >= 0 {
-            let idx = table[pos] as usize;
-            let k = ptr::read_unaligned(base.add(idx * stride).cast::<i64>());
-            if k == key {
-                return idx as i32;
-            }
-            pos = (pos + 1) & mask;
-        }
-        -1
+
+    pub fn of(&self, row: usize) -> i64 {
+        self.times.map_or(0, |(nulls, times)| epoch_of_time(&self.cut, (!nulls[row]).then(|| times[row])))
     }
 }
 
-unsafe fn epoch_ensure_raw(
-    ht: &mut *mut c_int,
-    ht_cap: &mut c_int,
-    items: &mut *mut u8,
-    nbuckets: &mut c_int,
-    cap: &mut c_int,
-    elem_sz: usize,
-    cx: *mut HostMemCtx,
-    epoch_id: i64,
-) -> c_int {
-    unsafe {
-        let n = (*nbuckets).max(0) as usize;
-        let idx = ht_lookup(*ht, *ht_cap, *items, elem_sz, n, epoch_id);
-        if idx >= 0 {
-            return idx;
-        }
-        if *nbuckets == *cap {
-            let old_cap = (*cap).max(0) as usize;
-            let new_cap = (old_cap.saturating_mul(2).max(8)).min(PG_MAX_ALLOC_SIZE / elem_sz);
-            let mut eb = SiftErrBuf::default();
-            let new_items = sift_host_alloc(cx, ptr::null_mut(), new_cap * elem_sz, 0, false, &mut eb).cast::<u8>();
-            if new_items.is_null() {
-                return -1;
-            }
-            if !items.is_null() {
-                if n > 0 {
-                    sift_pg_base::guard::copy_opt(*items, new_items, n * elem_sz);
-                }
-                sift_host_free(*items);
-            }
-            *items = new_items;
-            *cap = new_cap as i32;
-        }
-        let out_idx = *nbuckets;
-        *nbuckets += 1;
-        {
-            let slot = (*items).add((out_idx as usize) * elem_sz);
-            sift_pg_base::guard::opt_slice_mut(slot, elem_sz).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            ptr::write_unaligned(slot.cast::<i64>(), epoch_id);
-            ht_append(ht, ht_cap, *items, elem_sz, *nbuckets as usize, cx);
-        }
-        out_idx
-    }
+/// The epoch of all rows of a granule, or `None` when they may be of several.
+pub fn epoch_of_granule(cut: &CSiftCompactCut, zone: &SiftZone, nrows: u16) -> Option<i64> {
+    let bounds = (zone.flags & SIFT_ZONE_NONE == 0).then_some((zone.min_bits as i64, zone.max_bits as i64));
+    epoch::epoch_of_granule(&compact_cut(cut), bounds, zone.nnull, nrows)
 }
-pub unsafe extern "C" fn sift_epoch_sink_init(es: *mut SiftEpochSink, cx: *mut HostMemCtx, slack: u64) {
-    if es.is_null() {
-        return;
-    }
-    unsafe {
-        *es = SiftEpochSink { items: ptr::null_mut(), nbuckets: 0, cap: 0, slack, cx, ht: ptr::null_mut(), ht_cap: 0 };
-    }
+
+/// The epoch of all rows of a part, or `None` when they may be of several.
+pub fn epoch_of_part(part: &CSiftPartDesc, cut: &CSiftCompactCut, bounds_hold: bool) -> Option<i64> {
+    let times = PartTimes { flags: part.flags, min: part.time_min, max: part.time_max };
+    epoch::epoch_of_part(times, &compact_cut(cut), bounds_hold)
 }
-pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c_int {
-    unsafe {
-        let Some(esr) = es.as_mut() else {
-            return -1;
-        };
-        let mut raw_items = esr.items.cast::<u8>();
-        let idx = epoch_ensure_raw(
-            &mut esr.ht,
-            &mut esr.ht_cap,
-            &mut raw_items,
-            &mut esr.nbuckets,
-            &mut esr.cap,
-            core::mem::size_of::<SiftEpochSinkSlot>(),
-            esr.cx,
-            epoch_id,
-        );
-        esr.items = raw_items.cast::<SiftEpochSinkSlot>();
-        idx
-    }
+
+pub fn bounds_hold(cut: &CSiftCompactCut, dirty_time: u16) -> bool {
+    epoch::bounds_hold(Some(&compact_cut(cut)), dirty_time)
 }
-pub(crate) unsafe fn sift_epoch_sink_preagg(es: *mut SiftEpochSink, slot: *mut SiftEpochSinkSlot) -> *mut c_void {
-    unsafe {
-        let (Some(esr), Some(sr)) = (es.as_mut(), slot.as_mut()) else {
-            return ptr::null_mut();
-        };
-        if sr.preagg.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let p = sift_host_alloc(esr.cx, ptr::null_mut(), SIFT_PREAGG_SHARE_SIZE, 0, true, &mut eb);
-            if p.is_null() {
-                return ptr::null_mut();
-            }
-            ptr::write(p.byte_add(SIFT_PREAGG_SHARE_SLACK_OFF).cast::<u64>(), esr.slack);
-            sr.preagg = p.cast();
-        }
-        sr.preagg
-    }
+
+/// The flag of a part with the rows of this epoch: hot, cold or none.
+pub fn part_flag(cut: &CSiftCompactCut, epoch: i64) -> u32 {
+    u32::from(epoch::part_flag(&compact_cut(cut), epoch))
 }
-pub unsafe extern "C" fn sift_epoch_split_rb(
-    cut: *const SiftCompactCut,
+
+/// Makes a buffer with these rows of `src`. It refers to the strings of `src`.
+///
+/// # Safety
+/// `src` and `spec` belong together, and `rows` are rows of `src`.
+pub unsafe fn copy_rows(
+    src: *const CSiftRowBuf,
     spec: *const CSiftPartSpec,
-    src: *mut SiftRowBufView,
-    es: *mut SiftEpochSink,
-    new_rb: SiftEpochNewRbFn,
-    rb_ctx: *mut c_void,
-    single_ep: *mut i64,
-) -> bool {
-    unsafe {
-        let (Some(src_r), Some(es_r), Some(sep)) = (src.as_ref(), es.as_mut(), single_ep.as_mut()) else {
-            return false;
-        };
-        if src_r.n <= 0 {
-            *sep = 0;
-            return false;
+    rows: &[c_int],
+) -> Result<*mut CSiftRowBuf, SiftError> {
+    pg_try(move || unsafe {
+        let dst = sift_rowbuf_new(spec.cast());
+        let src_ref = &*src;
+        for &r in rows {
+            let (xmin, cmin) = (src_ref.xmins()[r as usize], src_ref.cmins()[r as usize]);
+            sift_rowbuf_copy_row(&mut *dst, src_ref, r, xmin, cmin, 0);
         }
-        let ep0 = sift_epoch_of_row(cut, spec, src, 0);
-        let mut mixed = false;
-        for r in 1..src_r.n {
-            if sift_epoch_of_row(cut, spec, src, r) != ep0 {
-                mixed = true;
-                break;
-            }
-        }
-        if !mixed {
-            *sep = ep0;
-            return false;
-        }
-        for r in 0..src_r.n {
-            let ep = sift_epoch_of_row(cut, spec, src, r);
-            let b = sift_epoch_sink_ensure(es_r, ep);
-            if b < 0 {
-                return true;
-            }
-            let slot = &mut *es_r.items.add(b as usize);
-            if slot.rb.is_null() {
-                slot.rb = new_rb(rb_ctx, spec);
-            }
-            let (xm, cm) = (*src_r.xmin.add(r as usize), *src_r.cmin.add(r as usize));
-            sift_rowbuf_copy_row(slot.rb.cast(), src.cast(), r, xm, cm, 0);
-        }
-        true
-    }
-}
-pub unsafe extern "C" fn sift_hyb_epochs_init(he: *mut SiftHybEpochs) {
-    if !he.is_null() {
-        unsafe { *he = sift_pg_base::zero::FromZeros::new_zeroed() };
-    }
-}
-pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id: i64) -> c_int {
-    unsafe {
-        let Some(her) = he.as_ref() else {
-            return -1;
-        };
-        let n = her.nbuckets.max(0) as usize;
-        ht_lookup(her.ht, her.ht_cap, her.items.cast::<u8>(), core::mem::size_of::<SiftHybEpochInfo>(), n, epoch_id)
-    }
-}
-pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id: i64) -> c_int {
-    unsafe {
-        let Some(her) = he.as_mut() else {
-            return -1;
-        };
-        let mut raw_items = her.items.cast::<u8>();
-        let stride = core::mem::size_of::<SiftHybEpochInfo>();
-        let idx = epoch_ensure_raw(
-            &mut her.ht,
-            &mut her.ht_cap,
-            &mut raw_items,
-            &mut her.nbuckets,
-            &mut her.cap,
-            stride,
-            ptr::null_mut(),
-            epoch_id,
-        );
-        her.items = raw_items.cast::<SiftHybEpochInfo>();
-        idx
-    }
+        dst
+    })
 }

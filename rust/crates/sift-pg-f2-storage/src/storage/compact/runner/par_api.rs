@@ -4,11 +4,11 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::{
     SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
 };
-use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec};
-use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_of_part};
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::compact::epoch::{cut_splits, epoch_of_part};
 use crate::f2::storage::compact::exec::{CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add};
 use crate::f2::storage::compact::runner::part_io::{
-    sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs, sift_compact_release_part,
+    drop_empty_outputs, sift_compact_open_input, sift_compact_release_outputs, sift_compact_release_part,
 };
 use crate::guard::opt_slice;
 use crate::host::sift_worker_paced;
@@ -27,7 +27,6 @@ use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction}
 use sift_f2_compact::xform_wire::compact_par_share_slices;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 const SIFT_L2_TARGET_PARTS: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
@@ -259,22 +258,13 @@ unsafe fn join_share_outputs(
 ) -> Result<(), SiftError> {
     unsafe {
         let sp = &(*sift_f2_store_open(rel.as_ptr())).spec as *const CSiftPartSpec;
-        let by_ep = sift_epoch_cut_splits(cut.cast(), sp.cast());
+        let by_ep = cut_splits(&*cut, &*sp);
         let n = (*nout).max(0) as usize;
         let parts = opt_slice(out, n);
         let nrows: Vec<u64> = parts.iter().map(|p| p.nrows).collect();
         let epochs: Vec<Option<i64>> = if by_ep {
-            let mut v = Vec::with_capacity(n);
-            for p in parts {
-                if p.nrows > 0 {
-                    let mut ep = 0i64;
-                    let has = sift_epoch_of_part(ptr::from_ref(p).cast(), cut.cast(), bounds_hold, &mut ep);
-                    v.push(has.then_some(ep));
-                } else {
-                    v.push(None);
-                }
-            }
-            v
+            let epoch = |p: &CSiftPartDesc| epoch_of_part(p, &*cut, bounds_hold).filter(|_| p.nrows > 0);
+            parts.iter().map(epoch).collect()
         } else {
             vec![Some(0); n]
         };
@@ -286,8 +276,7 @@ unsafe fn join_share_outputs(
                 sift_compact_join_outputs(rel, part_id, out, slots_ptr, cnt, sp, cut, bounds_hold, horizon, res);
             })?;
         }
-        let mut es: CSiftEpochSink = FromZeros::new_zeroed();
-        sift_compact_drop_dead_outputs(out.cast(), nout, 0, (&raw mut es).cast());
+        *nout = drop_empty_outputs(sift_pg_base::guard::opt_slice_mut(out, n), 0) as c_int;
         Ok(())
     }
 }
@@ -316,7 +305,7 @@ pub unsafe fn sift_compact_par_write(
             blocked |= sift_worker_paced();
             let store = pg_try(move || sift_f2_store_open(rel.as_ptr()))?;
             let sp = &(*store).spec as *const CSiftPartSpec;
-            let cut_splits = sift_epoch_cut_splits(cut.cast(), sp.cast());
+            let cut_splits = cut_splits(&*cut, &*sp);
             let Some((n, nshares, cap)) = plan_par_compaction(
                 total,
                 workers,

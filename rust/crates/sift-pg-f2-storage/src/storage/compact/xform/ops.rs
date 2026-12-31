@@ -201,7 +201,7 @@ fn resolved_lineage_key(
     header_blk: u32,
     ngranules: u32,
     nrows: u64,
-    previous: *const SiftDerivedLedger,
+    previous: Option<&SiftDerivedLedger>,
 ) -> ResolvedLineageKey {
     let loc = base_rel.locator();
     let (
@@ -213,9 +213,9 @@ fn resolved_lineage_key(
         prev_manifest_ver,
         prev_linked_rows,
         prev_epoch_digest,
-    ) = if let Some(p) = unsafe { previous.as_ref() } {
+    ) = if let Some(p) = previous {
         (
-            previous.addr(),
+            ptr::from_ref(p).addr(),
             p.root_blk,
             p.n,
             p.gens,
@@ -443,7 +443,14 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             return Err(invalid_err("null resolve_preagg arg"));
         }
         *ok_out = false;
-        let cache_key = resolved_lineage_key(base_rel, part_gen, header_blk, ngranules, nrows, previous.cast());
+        let cache_key = resolved_lineage_key(
+            base_rel,
+            part_gen,
+            header_blk,
+            ngranules,
+            nrows,
+            previous.cast::<SiftDerivedLedger>().as_ref(),
+        );
         let hit = RESOLVED_LINEAGE_CACHE.with(|c| {
             let cache = c.borrow();
             if let Some(entry) = cache.get(&cache_key) {

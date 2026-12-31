@@ -9,12 +9,12 @@ use sift_host::SiftError;
 fn try_morton_cluster(
     rb: &mut CRowBuf,
     spec: &CSiftPartSpec,
-    orig_kinds: *const c_int,
+    orig_kinds: Option<&[c_int]>,
     g0: usize,
     e_avg: f64,
     best_lo: usize,
     best_hi: usize,
-    cross_out: *mut bool,
+    cross_out: Option<&mut bool>,
 ) -> Result<c_int, SiftError> {
     let mut mcols = [0usize; SIFT_CLUSTER_MAX_COLS];
     let mncols = morton_cols(rb, spec, orig_kinds, &mut mcols);
@@ -101,13 +101,13 @@ fn try_morton_cluster(
     };
     Ok(c_int::from(moved))
 }
-fn gate_note(gate: *mut CClusterGate, trial: bool, moved: bool) -> bool {
-    if !gate.is_null() && trial {
-        unsafe {
-            (*gate).probes += 1;
-            (*gate).since = 0;
-            (*gate).moved = moved;
-        }
+fn gate_note(gate: Option<&mut CClusterGate>, trial: bool, moved: bool) -> bool {
+    if let Some(g) = gate
+        && trial
+    {
+        g.probes += 1;
+        g.since = 0;
+        g.moved = moved;
     }
     moved
 }
@@ -115,76 +115,75 @@ fn cluster_internal(
     rb: &mut CRowBuf,
     spec: &CSiftPartSpec,
     tier: c_int,
-    gate: *mut CClusterGate,
-    orig_kinds: *const c_int,
+    mut gate: Option<&mut CClusterGate>,
+    orig_kinds: Option<&[c_int]>,
     allow_morton: bool,
-    cross_out: *mut bool,
+    mut cross_out: Option<&mut bool>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_pg_base::guard::write_opt(cross_out, false);
-        let trial = gate.is_null() || {
-            let g = &*gate;
-            g.probes < SIFT_CLUSTER_PROBES || g.since >= SIFT_CLUSTER_REPROBE
-        };
-        if !trial {
-            let g = &mut *gate;
-            g.since += 1;
-            if !g.moved {
-                return Ok(false);
-            }
-        }
-        if !tier_is_cold(tier) || rb.n < SIFT_CLUSTER_MIN_ROWS || spec.ncols <= spec.nsort {
-            return Ok(gate_note(gate, trial, false));
-        }
-        let g0 = (rb.n as usize).min(sift_r3_rb_granule_rows() as usize);
-        let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
-        let e_avg = (rb.n as f64) / (groups as f64);
-        if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
-            let mr = try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
-            if mr >= 0 {
-                return Ok(mr > 0);
-            }
-        }
-        if e_avg < SIFT_CLUSTER_MIN_RUN {
-            return Ok(gate_note(gate, trial, false));
-        }
-        let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
-        let ndv_cap =
-            if spec.nsort > 0 { (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32 } else { SIFT_CLUSTER_MAX_NDV };
-        let mut ncols = low_cardinality_cols(rb, spec, ndv_cap, &mut cols);
-        let mut kind = ClusterKind::Snake;
-        let mut hilbert = Vec::new();
-        if ncols == 0 && spec.nsort == 0 && curve_cols(rb, spec, &mut cols) {
-            kind = ClusterKind::Hilbert;
-            ncols = 2;
-            hilbert = curve_positions(rb, &cols[..2]);
-        }
-        if ncols == 0 {
-            return Ok(gate_note(gate, trial, false));
-        }
-        let mut perm: Vec<c_int> = (0..rb.n).collect();
-        let mut moved = true;
-        if trial {
-            {
-                let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
-                order_rows(&p, &mut perm, g0);
-            }
-            let b0 = measure_cols(rb, spec, &cols[..ncols], None, 0, g0)?;
-            let b1 = measure_cols(rb, spec, &cols[..ncols], Some(&perm), 0, g0)?;
-            moved = (b0 as i64) - (b1 as i64) >= (g0 as i64) / 2;
-        }
-        if moved && (!trial || g0 < rb.n as usize) {
-            for (r, slot) in perm.iter_mut().enumerate() {
-                *slot = r as i32;
-            }
-            let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
-            order_rows(&p, &mut perm, rb.n as usize);
-        }
-        if moved {
-            moved = perm_apply(rb, &perm, g0, cross_out);
-        }
-        Ok(gate_note(gate, trial, moved))
+    if let Some(out) = cross_out.as_deref_mut() {
+        *out = false;
     }
+    let trial = match gate.as_deref() {
+        None => true,
+        Some(g) => g.probes < SIFT_CLUSTER_PROBES || g.since >= SIFT_CLUSTER_REPROBE,
+    };
+    if !trial && let Some(g) = gate.as_deref_mut() {
+        g.since += 1;
+        if !g.moved {
+            return Ok(false);
+        }
+    }
+    if !tier_is_cold(tier) || rb.n < SIFT_CLUSTER_MIN_ROWS || spec.ncols <= spec.nsort {
+        return Ok(gate_note(gate, trial, false));
+    }
+    let g0 = (rb.n as usize).min(sift_r3_rb_granule_rows() as usize);
+    let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
+    let e_avg = (rb.n as f64) / (groups as f64);
+    if allow_morton && gate.is_none() && (rb.n as usize) > g0 && max_run > g0 {
+        let mr = try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out.as_deref_mut())?;
+        if mr >= 0 {
+            return Ok(mr > 0);
+        }
+    }
+    if e_avg < SIFT_CLUSTER_MIN_RUN {
+        return Ok(gate_note(gate, trial, false));
+    }
+    let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
+    let ndv_cap =
+        if spec.nsort > 0 { (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32 } else { SIFT_CLUSTER_MAX_NDV };
+    let mut ncols = low_cardinality_cols(rb, spec, ndv_cap, &mut cols);
+    let mut kind = ClusterKind::Snake;
+    let mut hilbert = Vec::new();
+    if ncols == 0 && spec.nsort == 0 && curve_cols(rb, spec, &mut cols) {
+        kind = ClusterKind::Hilbert;
+        ncols = 2;
+        hilbert = curve_positions(rb, &cols[..2]);
+    }
+    if ncols == 0 {
+        return Ok(gate_note(gate, trial, false));
+    }
+    let mut perm: Vec<c_int> = (0..rb.n).collect();
+    let mut moved = true;
+    if trial {
+        {
+            let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
+            order_rows(&p, &mut perm, g0);
+        }
+        let b0 = measure_cols(rb, spec, &cols[..ncols], None, 0, g0)?;
+        let b1 = measure_cols(rb, spec, &cols[..ncols], Some(&perm), 0, g0)?;
+        moved = (b0 as i64) - (b1 as i64) >= (g0 as i64) / 2;
+    }
+    if moved && (!trial || g0 < rb.n as usize) {
+        for (r, slot) in perm.iter_mut().enumerate() {
+            *slot = r as i32;
+        }
+        let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
+        order_rows(&p, &mut perm, rb.n as usize);
+    }
+    if moved {
+        moved = perm_apply(rb, &perm, g0, cross_out);
+    }
+    Ok(gate_note(gate, trial, moved))
 }
 fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGranuleKeyRange) -> Result<(), SiftError> {
     unsafe {
@@ -207,15 +206,13 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
             nulls[k] = nv;
         }
         let mut cells = vec![CSiftCell::default(); (spec.ncols as usize).max(1)];
-        let mut key = [0u8; SIFT_BOUND_BYTES];
-        let mut prefix = [0u8; SIFT_BOUND_BYTES];
         for r in 0..n {
             for k in 0..nint {
                 let col = (*spec.sort_cols.add(k)) as usize;
                 cells[col] = CSiftCell { isnull: nulls[k][r], i: ints[k][r], ..CSiftCell::default() };
             }
-            pack_row_key(spec, cells.as_ptr(), Some(tids[r]), key.as_mut_ptr())?;
-            pack_row_key(spec, cells.as_ptr(), None, prefix.as_mut_ptr())?;
+            let key = pack_row_key(spec, &cells, Some(tids[r]))?;
+            let prefix = pack_row_key(spec, &cells, None)?;
             if key < out.lo {
                 out.lo = key;
             }
@@ -234,7 +231,7 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
 }
 
 pub unsafe fn sift_r3_rowbuf_cluster_ex(
-    rb: *mut CRowBuf,
+    rb: &mut CRowBuf,
     spec: *const CSiftPartSpec,
     tier: c_int,
     gate: *mut CClusterGate,
@@ -244,7 +241,8 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     moved_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let moved = cluster_internal(&mut *rb, &*spec, tier, gate, orig_kinds, allow_morton, cross_out)?;
+        let orig = (!orig_kinds.is_null()).then(|| sift_pg_base::guard::opt_slice(orig_kinds, rb.columns()));
+        let moved = cluster_internal(rb, &*spec, tier, gate.as_mut(), orig, allow_morton, cross_out.as_mut())?;
         *moved_out = moved;
         Ok(())
     }

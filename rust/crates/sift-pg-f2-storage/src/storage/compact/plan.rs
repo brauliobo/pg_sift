@@ -111,19 +111,11 @@ fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
     }
 }
 fn to_compact_cut(c: &CCompactCut) -> CompactCut {
-    let epoch_kind = match c.epoch_kind {
-        1 => EpochKind::Day,
-        2 => EpochKind::Week,
-        3 => EpochKind::Month,
-        4 => EpochKind::Quarter,
-        5 => EpochKind::Year,
-        _ => EpochKind::None,
-    };
     CompactCut {
         slot: c.slot.max(0) as usize,
         at: c.at,
         tier: c.tier,
-        epoch_kind,
+        epoch_kind: EpochKind::from_code(c.epoch_kind as u32),
         epoch_mult: c.epoch_mult as u32,
         time_unit: c.time_unit,
     }
@@ -136,15 +128,14 @@ fn to_compact_mode(m: i32) -> CompactMode {
         _ => CompactMode::Foreground,
     }
 }
-fn to_compact_chain(ch: &CCompactChain, dead_pct: u64, allow_reorder: bool) -> CompactChain {
-    let fold_gens = unsafe { opt_slice(ch.fold_gens, ch.nfold.max(0) as usize) }.to_vec();
+fn to_compact_chain(ch: &CCompactChain, fold_gens: &[u64], dead_pct: u64, allow_reorder: bool) -> CompactChain {
     CompactChain {
         policy: CompactPolicy {
             l0_threshold: ch.policy.l0_threshold,
             dead_scale: ch.policy.dead_scale,
             dead_rewrite_pct: dead_pct,
         },
-        fold_gens,
+        fold_gens: fold_gens.to_vec(),
         dirty_time: ch.dirty_time,
         l0_crowded: ch.l0_crowded,
         defer_l2_tiered: ch.defer_l2_tiered,
@@ -262,7 +253,8 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
         let cut_val = cut.as_ref().map(to_compact_cut);
         let chain_ref = chain.as_ref();
         let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);
-        let chain_val = chain_ref.map(|ch| to_compact_chain(ch, dead_pct, allow_reorder));
+        let chain_val = chain_ref
+            .map(|ch| to_compact_chain(ch, opt_slice(ch.fold_gens, ch.nfold.max(0) as usize), dead_pct, allow_reorder));
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
             ranges: chain_ref.map_or(ptr::null_mut(), |ch| ch.ranges),

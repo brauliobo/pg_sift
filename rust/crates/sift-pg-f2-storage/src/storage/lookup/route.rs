@@ -3,7 +3,7 @@ use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::granule::maxalign64 as align8;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::guard::opt_slice;
 use crate::host::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDepsHdr, SiftLookupDepsSlot,

@@ -144,7 +144,7 @@ pub(crate) fn sift_rs_xform_read_event_full(
                 return parse_event(raw, len).map(Some);
             }
         }
-        with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
+        with_scratch_mcxt(c"sift transform event part", |view_cx| {
             let part = open_part_try(rel, de.header_blk, de.event_gen)?;
             let (raw, len) = read_event_section_kept(rel, part, SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT", view_cx)?;
             let mut view = parse_event(raw, len)?;

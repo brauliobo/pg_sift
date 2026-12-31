@@ -17,7 +17,7 @@ use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_COMPACT_PART;
 use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
-use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::sift_r3_part_open;
 pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
 use crate::f2::storage::root::pg_prims::meta_manifest_version;

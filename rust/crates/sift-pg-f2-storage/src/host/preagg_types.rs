@@ -473,8 +473,10 @@ pub struct SiftPreaggShare {
     pub planned: bool,
     pub pad0: [u8; 7],
     pub plan: SiftPreaggPlan,
-    pub tail_pad: [u8; 64],
+    pub budget: crate::f2::storage::preagg::v2_stage::CPreaggBudget,
 }
+sift_pg_base::from_zeros!(SiftPreaggShare);
+const _: () = assert!(core::mem::size_of::<SiftPreaggShare>() == 13_544);
 /// C-ABI mirror of `SiftRows` (320 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

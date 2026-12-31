@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_rows(
     px: *const c_void,
     buf: u32,
 ) {
-    unsafe { sift_f2s_added_rows(a, p, rb, px, buf, 0, ptr::null(), (*rb).n.max(0) as u32) };
+    unsafe { sift_f2s_added_rows(a, p, rb, px, buf, 0, ptr::null(), (&*rb).n.max(0) as u32) };
 }
 pub(crate) unsafe fn sift_f2s_added_rows(
     a_ptr: *mut CScopeRowSet,

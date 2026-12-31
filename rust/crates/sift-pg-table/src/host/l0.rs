@@ -189,10 +189,7 @@ rs_unsafe fn sift_r3_stage_holds_in(
     hi: u64,
     out: *mut bool) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_note_uncommitted_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_r3_stage_rows_among(rel: *mut HostRel,
-    tids: *const u64,
-    n: c_int,
-    held: *mut bool) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_r3_stage_rows_among(rel: &HostRel, tids: &[u64], held: &mut [bool]) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_stage_bulk_budget() -> u64;
 rs_unsafe fn sift_r3_stage_conflict_in(rel: *mut HostRel, pages: &[u32]) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_stage_delete_sub(st: *const crate::types::CTxnStage, tid: u64) -> u32;

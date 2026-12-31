@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_skip_join(
             for i in 0..count {
                 let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
                 let (mut slen, mut sptr) = (0u64, ptr::null_mut());
-                sift_pg_base::host_result!(crate::f2::storage::part::base::read::sift_r3_part_read_section(
+                sift_pg_base::host_result!(crate::f2::storage::part::base::api::sift_r3_part_read_section(
                     rel,
                     p,
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,

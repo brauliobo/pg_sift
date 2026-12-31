@@ -66,7 +66,7 @@ const _: () = {
     assert!(size_of::<CScopeMapMeasures>() == 13320);
     assert!(offset_of!(CScopeMapMeasures, slot_cut) == 11272);
     assert!(size_of::<CRowBuf>() == 272);
-    assert!(offset_of!(CRowBuf, estart) == 168);
+    assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, estart) == 168);
     assert!(size_of::<CP1ScopeCol>() == 312);
     assert!(offset_of!(CP1ScopeCol, dict_n) == 280);
     assert!(size_of::<CBuildSharedCodecs>() == 13616);

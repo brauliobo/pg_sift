@@ -263,7 +263,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
         }
         let nl = t.nleaf.max(0) as usize;
         let zs = if nl > 0 {
-            sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES)
+            sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES)
         } else {
             ptr::null()
         };

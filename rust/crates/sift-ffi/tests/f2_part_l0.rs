@@ -17,6 +17,7 @@ use sift_f2_part::rdep::{
     varint_get, varint_put,
 };
 use sift_f2_wire::page::crc32c;
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartSpec;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfBounds;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfDict;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfFor;
@@ -32,10 +33,9 @@ use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
 use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
+use sift_pg_f2_storage::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
 use sift_pg_f2_storage::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
-use sift_pg_f2_storage::storage::l0::rowbuf_sort::{
-    SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm,
-};
+use sift_pg_f2_storage::storage::l0::rowbuf_sort::{sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm};
 use sift_pg_f2_storage::storage::l0::vers_codec::{
     SIFT_PART_F24_COMPACT_VERS, SiftPartBuf, SiftRowVer, SiftVersV2Hdr, sift_vers_v2_decode_slice, sift_vers_v2_encode,
     sift_vers_v2_maybe_compact, sift_vers_v2_validate, sift_vers_v2_validate_hdr,
@@ -373,8 +373,8 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     }
 
     let n = 4usize;
-    let mut kinds = [1u32, 3u32]; // INT, F8
-    // SAFETY: allocates host-owned arrays matching `SiftRowBuf` contract.
+    let mut kinds = [1i32, 3i32]; // INT, F8
+    // SAFETY: allocates host-owned arrays matching `CRowBuf` contract.
     let (mut i_ptrs, mut f_ptrs, mut isnull_ptrs, mut tag_ptrs) = unsafe {
         (
             [alloc_copy(&[30i64, 10, 20, 10]), ptr::null_mut()],
@@ -390,7 +390,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
 
     // SAFETY: allocates row metadata arrays via host allocator.
     let mut rb = unsafe {
-        SiftRowBuf {
+        CRowBuf::from_arrays(RowBufArrays {
             ncols: 2,
             kinds: kinds.as_mut_ptr(),
             n: n as i32,
@@ -408,27 +408,8 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
             tag: tag_ptrs.as_mut_ptr(),
             xpay: xpay_ptrs.as_mut_ptr(),
             xplen: xplen_ptrs.as_mut_ptr(),
-            parent: ptr::null_mut(),
-            ngroups: 0,
-            groups: ptr::null_mut(),
-            child_off: ptr::null_mut(),
-            children: ptr::null_mut(),
-            estart: ptr::null_mut(),
-            nelem: ptr::null_mut(),
-            ecap: ptr::null_mut(),
-            dropped_refs: false,
-            mem_bytes: 0,
-            row_slot_bytes: 0,
-            cx: ptr::null_mut(),
-            strs: SiftStrArena {
-                cx: ptr::null_mut(),
-                chunks: ptr::null_mut(),
-                at: ptr::null_mut(),
-                left: 0,
-                nchunks: 0,
-                bytes: 0,
-            },
-        }
+            ..sift_pg_base::zero::FromZeros::new_zeroed()
+        })
     };
 
     // NaN sorts greater than finite numbers in PG order
@@ -436,8 +417,14 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     assert_eq!(unsafe { sift_rowbuf_cmp_val(&rb, 1, 1, 3) }, 1);
 
     let sort_cols = [0u16, 1u16];
-    let spec =
-        SiftPartSpec { ncols: 2, kinds: kinds.as_ptr(), nsort: 2, sort_cols: sort_cols.as_ptr(), sort_flags: [0u8; 8] };
+    let spec = CSiftPartSpec {
+        ncols: 2,
+        kinds: kinds.as_ptr(),
+        nsort: 2,
+        sort_cols: sort_cols.as_ptr(),
+        sort_flags: [0u8; 8],
+        ..sift_pg_base::zero::FromZeros::new_zeroed()
+    };
     let mut perm: [c_int; 4] = [0; 4];
     // SAFETY: valid `rb`, `spec`, `perm`.
     unsafe { sift_rowbuf_sort_perm(&rb, &spec, perm.as_mut_ptr()) };

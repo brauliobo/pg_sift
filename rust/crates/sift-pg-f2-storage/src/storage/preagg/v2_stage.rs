@@ -32,6 +32,7 @@ pub struct CPreaggBudget {
     pub slack: u64,
     pub cap: u64,
 }
+sift_pg_base::from_zeros!(CPreaggBudget);
 const _: () = assert!(size_of::<CPreaggBudget>() == 64);
 /// C-ABI mirror of `SiftPreaggBuild` (18104 bytes).
 #[repr(C)]

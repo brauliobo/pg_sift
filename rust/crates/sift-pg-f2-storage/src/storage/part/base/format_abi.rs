@@ -1,7 +1,6 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
-use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_void};
@@ -95,10 +94,6 @@ pub struct CDynProbe {
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartMove>() == 40);
 const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
-#[inline]
-pub fn part_hdr_mut(p: *mut c_void) -> *mut CPartHeaderData {
-    p.cast()
-}
 #[inline]
 pub fn pd_ext_flags(d: *const CPartDesc) -> u8 {
     unsafe { *d.cast::<u8>().add(9) }
@@ -196,9 +191,6 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_pf_write_moved_hdr_page_try,
 };
 sift_pg_base::ptr_field_accessors! {
-    pub fn part_secdir_mut(p: *mut c_void) -> *mut *mut CSecDirEntry = @112;
-    pub fn part_inline_payload_mut(p: *mut c_void) -> *mut *mut c_char = @160;
-    pub fn part_inline_len_mut(p: *mut c_void) -> *mut u32 = @168;
     pub fn pd_part_gen_mut(d: *mut CPartDesc) -> *mut u64 = @0;
     pub fn pd_level_mut(d: *mut CPartDesc) -> *mut u8 = @8;
     pub fn pd_flags_mut(d: *mut CPartDesc) -> *mut u16 = @10;

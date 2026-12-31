@@ -11,8 +11,10 @@ use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
-use crate::f2::storage::l0::rowbuf::api::{sift_granule_key_range, sift_rowbuf_add_granule_rows, sift_rowbuf_new};
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
+use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_granule_key_range;
 use crate::host::{CSiftF2KllBuild, sift_f2_kll_free};
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
 use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_bytes;
@@ -247,7 +249,7 @@ unsafe fn granule_range(hx: *const CSiftHybridCtx, og: *const CSiftHybridOutGran
             )
         };
         let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
-        sift_granule_key_range(h.spec.cast(), (&raw const v), kr.cast());
+        sift_pg_base::pg::frame::global::result(|| sift_r3_granule_key_range(&*h.spec.cast(), &v, &mut *kr.cast()));
         if rec != ogr.rec {
             pg_free(rec);
         }
@@ -300,9 +302,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
     hx: *const CSiftHybridCtx,
     in_part: *const CSiftHybridIn,
     g: u32,
-    lo: *mut u8,
-    hi: *mut u8,
-) {
+) -> ([u8; SIFT_KEY_BYTES_MAX], [u8; SIFT_KEY_BYTES_MAX]) {
     unsafe {
         let (h, inp) = (&*hx, &*in_part);
         let gd = &*inp.dir.add(g as usize);
@@ -317,29 +317,40 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         }
         sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
         let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
-        sift_rowbuf_add_granule_rows(rb.cast(), (&raw const v), h.spec.cast(), 0, c_int::from(gd.nrows), want);
-        let kb = usize::from(h.km_spec_key_bytes);
-        if (*rb).n > 0 {
-            sift_hybrid_row_key_bytes(hx, rb, 0, lo, ptr::null_mut());
-            sift_pg_base::guard::copy_opt(lo, hi, kb);
-            let mut tmp = [0u8; SIFT_KEY_BYTES_MAX];
-            for r in 1..(*rb).n {
-                sift_hybrid_row_key_bytes(hx, rb, r, tmp.as_mut_ptr(), ptr::null_mut());
-                let lo_sl = sift_pg_base::guard::opt_slice(lo, kb);
-                let hi_sl = sift_pg_base::guard::opt_slice(hi, kb);
-                if &tmp[..kb] < lo_sl {
-                    sift_pg_base::guard::copy_opt(tmp.as_ptr(), lo, kb);
-                }
-                if &tmp[..kb] > hi_sl {
-                    sift_pg_base::guard::copy_opt(tmp.as_ptr(), hi, kb);
-                }
-            }
+        sift_pg_base::pg::frame::global::result(|| {
+            sift_r3_rowbuf_add_granule_ex(
+                &mut *rb,
+                &v,
+                ptr::null(),
+                h.spec.cast(),
+                &[],
+                ptr::null(),
+                0,
+                c_int::from(gd.nrows),
+                want,
+            )
+        });
+        let key = |r| {
+            let mut key = [0u8; SIFT_KEY_BYTES_MAX];
+            sift_hybrid_row_key_bytes(hx, rb, r, key.as_mut_ptr(), ptr::null_mut());
+            key
+        };
+        let (mut lo, mut hi) = ([0u8; SIFT_KEY_BYTES_MAX], [0u8; SIFT_KEY_BYTES_MAX]);
+        if (&*rb).n > 0 {
+            lo = key(0);
+            hi = lo;
         } else {
-            sift_pg_base::guard::opt_slice_mut(hi, kb).fill(0xFF);
+            hi[..usize::from(h.km.key_bytes)].fill(0xFF);
+        }
+        for r in 1..(&*rb).n {
+            let key = key(r);
+            lo = lo.min(key);
+            hi = hi.max(key);
         }
         sift_rowbuf_free(rb.cast());
         pg_free(want);
         pg_free(rec);
+        (lo, hi)
     }
 }
 pub(crate) unsafe fn add_kll_section(

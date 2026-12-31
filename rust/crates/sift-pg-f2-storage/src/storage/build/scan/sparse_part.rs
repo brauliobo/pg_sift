@@ -25,7 +25,7 @@ use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_part_granules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2::storage::part::base::read::{
+use crate::f2::storage::part::base::api::{
     sift_part_section, sift_r3_part_read_section, sift_r3_part_read_section_bytes,
 };
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;

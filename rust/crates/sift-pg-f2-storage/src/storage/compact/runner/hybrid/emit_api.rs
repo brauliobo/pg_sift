@@ -12,7 +12,7 @@ use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::corr_row::sift_corr_row_attach_draft;
-use crate::f2::storage::compact::epoch::sift_epoch_part_flag;
+use crate::f2::storage::compact::epoch::part_flag;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::{sift_rs_hyb_emit_assemble_meta, sift_rs_hyb_emit_aux_secs};
 use crate::f2::storage::compact::hybrid::exec::{sift_hybrid_build_dicts_section, sift_hybrid_tid_hash_single_pass};
@@ -283,24 +283,21 @@ unsafe fn emit_subpart(
             );
         }
         let (mut sk_st, mut sk_bad) = (0, 0);
-        let km_ncols = h.km_spec_ncols;
-        let km_bytes = h.km_spec_key_bytes;
+        let km_ncols = h.km.ncols;
+        let km_bytes = h.km.key_bytes;
         let fixed_inline = part_inline_sec_bytes(&secs[..nsec as usize]);
         pg_result(h.rel, || {
             sift_rs_hyb_emit_aux_secs(
                 h.in_parts,
                 h.ngens,
-                h.dp.dominant,
                 grans,
                 ng,
                 nrows,
                 nc as u16,
-                (&raw const h.km_spec_ncols).cast(),
+                (&raw const h.km).cast(),
                 km_ncols,
                 km_bytes,
-                h.dp.dicts.cast(),
-                h.dp.code_map.cast(),
-                h.dp.map_n,
+                &h.dp,
                 sp.skip_decl,
                 sift_f2d_limit_skip_off_max(),
                 gtotal + dictsec.len,
@@ -413,7 +410,7 @@ unsafe fn emit_subpart(
         let mut pflags =
             SIFT_PART_FLAG_BUILT | if unfrozen { SIFT_PART_FLAG_UNFROZEN } else { SIFT_PART_FLAG_ALL_VISIBLE } | tflags;
         if h.split {
-            pflags |= sift_epoch_part_flag(h.cut.cast(), epoch_id);
+            pflags |= part_flag(&*h.cut, epoch_id);
         }
         let inp = CSiftPartIn {
             part_id: h.part_id as u32,
@@ -497,8 +494,8 @@ pub unsafe fn sift_hybrid_emit_side(
 ) {
     unsafe {
         let h = &*hx;
-        let (km_ncols, km_bytes) = (h.km_spec_ncols, h.km_spec_key_bytes);
-        let lead_kind = if km_ncols > 0 { h._km_rest[0] } else { 0 };
+        let (km_ncols, km_bytes) = (h.km.ncols, h.km.key_bytes);
+        let lead_kind = if km_ncols > 0 { h.km.cols[0].kind } else { 0 };
         let mut cuts = [0u32; 64];
         let mut ncuts: c_int = 0;
         pg_result(h.rel, || {

@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_f2_build_scan(
         sift_r3_bld_f2_progress_rows_flush(b_tick(b));
         if !(*b.stage()).is_null() {
             flush_stage_work(b)?;
-            let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
+            let rb_freed = sift_r3_p1_ctx_mem_allocated((&**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
             *b_rb(b) = ptr::null_mut();
             sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_f2_build_end(bs: *mut sift_abi::HostF2Build) -> Result<(),
         sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
         sift_r3_f2_build_stage_end(&*bs)?;
         if !(*b_rb(b)).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
+            freed += sift_r3_p1_ctx_mem_allocated((&**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
         }
         if !(*b_runcx(b)).is_null() {

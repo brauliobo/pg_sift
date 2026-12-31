@@ -10,7 +10,7 @@ use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::lookup::raw_map::{
     CDerivedListHdr, CRawCubeMap, sift_raw_cube_map_build, sift_raw_cube_source_view,
 };
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_add::{
     SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow,

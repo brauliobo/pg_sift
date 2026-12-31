@@ -5,9 +5,7 @@ use super::{
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
-use crate::f2::storage::l0::rowbuf::CRowBuf;
-use crate::f2::storage::l0::rowbuf::FROZEN_TRANSACTION_ID;
-use crate::f2::storage::l0::rowbuf::rowbuf_new_named_impl;
+use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -19,7 +17,7 @@ use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 const PROJ_PART_ID: u32 = 1;
 fn new_rows(layout: &CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
-    rowbuf_new_named_impl(layout, c"sift f2 rowbuf".as_ptr())
+    unsafe { CRowBuf::create(layout, c"sift f2 rowbuf").map(core::ptr::NonNull::as_ptr) }
 }
 unsafe fn sift_r3_pa_rowbuf_row(
     rb: *const CRowBuf,
@@ -45,7 +43,9 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     key: *const u8,
     cells: *const CSiftCell,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(rb.cast(), tid, xmin, 0, 0, key, cells, ptr::null()) }
+    unsafe {
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(&mut *rb.cast(), tid, xmin, 0, 0, key, cells, ptr::null())
+    }
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);

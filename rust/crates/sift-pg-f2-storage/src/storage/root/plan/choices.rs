@@ -3,7 +3,7 @@ use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try};
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};

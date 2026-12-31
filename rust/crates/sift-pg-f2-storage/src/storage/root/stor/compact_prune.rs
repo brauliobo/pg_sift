@@ -18,8 +18,8 @@ use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_extents_push;
 use crate::f2::storage::l0::gbuf::{sift_cache_commit, sift_cache_room};
 use crate::f2::storage::l0::uniq::order::SortedKeys;
+use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
-use crate::f2::storage::part::base::read::sift_r3_part_blocks;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{
     PartitionTier, StorageMetadata, StoreLayout, stor_mcxt_create, stor_mcxt_delete, stor_store_info,
@@ -294,7 +294,7 @@ pub(crate) fn schema_of(index: &HostRel) -> Result<&CSiftColSchema, SiftError> {
         (*col).schema.cast::<CSiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("an index has no schema"))
     }
 }
-pub unsafe fn sift_f2d_f2_rel(index: &HostRel) -> *const CSiftF2Rel {
+pub fn sift_f2d_f2_rel(index: &HostRel) -> *const CSiftF2Rel {
     unsafe { sift_f2_rel(index.as_ptr()) }
 }
 pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
@@ -646,7 +646,7 @@ struct AnchorMemo {
 fn anchors_lru() -> *mut SiftCacheLru {
     crate::f2::storage::root::stor::stor_sift_globals().anchors.cast()
 }
-pub unsafe fn sift_f2d_anchor_lru_evict() -> bool {
+pub fn sift_f2d_anchor_lru_evict() -> bool {
     unsafe { sift_cache_lru_evict(anchors_lru().cast()) }
 }
 pub unsafe fn sift_f2d_anchor_lru_get(

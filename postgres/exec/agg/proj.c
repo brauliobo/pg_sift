@@ -479,16 +479,6 @@ SiftStatus sift_pg_f2exec_leaf_c_expr_mut(void **p_0, void **p_1, void *p_2, voi
 		CExprMutCtx c = {.mode = s_0, .param = -1, .ok = true, .ax = (const SiftAggExt *) (*p_1), .bx = (const SiftAggExt *) p_2, .sc_cb = (bool (*) (void *, const SiftAggCol *, const SiftAggCol *)) p_3, .arg = p_4};
 		(*p_0) = leaf_c_expr_mut((Node *) (*p_0), &c), (*p_1) = c.plans, (*b_0) = c.ok, (*b_1) = c.unsup;
 	); }
-void sift_cd_pg_stage_fields(SiftTxnStage *stage, bool set_cache, void *cache, void **cd, const void **host, uint64 *part_id) {
-	if (set_cache)
-		stage->cd_cache = cache;
-	if (cd)
-		*cd = stage->cd_cache;
-	if (host)
-		*host = stage->host_stage;
-	if (part_id)
-		*part_id = stage->routing.entry.part_id;
-}
 SiftStatus sift_cd_pg_stage_peek_route(Relation rel, SiftTxnStage *stage, const uint8 *key, SiftErrBuf *err) { SIFT_LEAF_TRY((void) sift_plan_cache_peek_route(rel, key, &stage->routing)); }
 SiftStatus sift_cd_pg_upd_tuple_info(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, Relation *index, uint64 *tid, bool *all_keys, TransactionId *xid, CommandId *cmax, bool *sub, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*index = env->index;

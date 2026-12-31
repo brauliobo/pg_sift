@@ -2,8 +2,8 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::bs_allocset_create;
-use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::part::base::format_abi::*;
@@ -13,6 +13,8 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_col::host::types::{CSiftPart, CSiftPartParts};
 fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
     for &s in secs {
         if s.tag == tag {
@@ -20,6 +22,19 @@ fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
         }
     }
     None
+}
+/// A part in the current memory context that has only the section of dictionaries `ds`, which it does not own.
+unsafe fn dicts_part(pin: &CPartIn, ds: &CSecInput) -> Result<*mut CSiftPart, SiftError> {
+    let dir = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
+    let fields = CSiftPartParts {
+        hdr: CPartHeaderData { part_gen: pin.part_gen, ncols: pin.ncols, nsec: 1, ..CPartHeaderData::default() },
+        secdir: pg_dup_array(&[dir])?,
+        extents: pg_dup_array(&[])?,
+        inline_payload: ds.data.cast::<c_char>().cast_mut(),
+        inline_len: ds.len as u32,
+        ..CSiftPartParts::new_zeroed()
+    };
+    pg_dup_array(&[unsafe { CSiftPart::from_parts(fields)? }])
 }
 pub(crate) fn dyn_part_build_sec_impl(
     rel: *mut HostRel,
@@ -74,30 +89,15 @@ pub(crate) fn dyn_part_build_sec_impl(
             }
         };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        let mut dsec;
-        let (mut tmp_part, mut has_dicts) = (ptr::null_mut(), false);
-        if let Some(ds) = dicts_sec
-            && ds.len > 0
-        {
-            let tp = match scope_alloc(SIZEOF_SIFT_PART, true) {
-                Ok(p) => p,
-                Err(e) => {
-                    drop(_mcxt);
-                    pg_mcxt_delete(scratch);
-                    return Err(e);
-                }
-            };
-            dsec = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
-            let h = &mut *part_hdr_mut(tp);
-            h.part_gen = pin.part_gen;
-            h.ncols = pin.ncols;
-            h.nsec = 1;
-            *part_secdir_mut(tp) = &mut dsec;
-            *part_inline_payload_mut(tp) = ds.data.cast::<core::ffi::c_char>().cast_mut();
-            *part_inline_len_mut(tp) = ds.len as u32;
-            tmp_part = tp;
-            has_dicts = true;
-        }
+        let dicts = dicts_sec.filter(|ds| ds.len > 0);
+        let tmp_part = match dicts.map(|ds| dicts_part(pin, &ds)).transpose() {
+            Ok(part) => part.unwrap_or(ptr::null_mut()),
+            Err(e) => {
+                drop(_mcxt);
+                pg_mcxt_delete(scratch);
+                return Err(e);
+            }
+        };
         let mut wire = core::ptr::null_mut();
         let mut wire_len = 0u64;
         let res = (|| -> Result<(), SiftError> {
@@ -144,8 +144,8 @@ pub(crate) fn dyn_part_build_sec_impl(
                     sift_r3_dyn_process_granule_try(
                         rel,
                         &probe,
-                        tmp_part,
-                        has_dicts,
+                        tmp_part.cast(),
+                        dicts.is_some(),
                         rec_ptr,
                         dlen,
                         gd.cast(),

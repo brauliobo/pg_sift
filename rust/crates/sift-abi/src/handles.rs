@@ -511,6 +511,7 @@ opaque_handle!(
     SiftTsStem,
     SiftTwoCoverage,
     SiftTwoExtPlan,
+    SiftTxnStage,
     SiftU64Set,
     SiftUnEmit,
     SiftUnLayout,

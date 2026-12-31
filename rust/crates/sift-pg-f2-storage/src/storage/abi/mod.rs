@@ -6,6 +6,8 @@ pub mod granule;
 #[cfg(feature = "host-pg")]
 pub mod granule_gp;
 #[cfg(feature = "host-pg")]
+pub(crate) mod plain;
+#[cfg(feature = "host-pg")]
 pub mod structs;
 #[cfg(feature = "host-pg")]
 pub mod views;
@@ -23,7 +25,7 @@ pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 #[cfg(feature = "host-pg")]
-pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartViewRef};
+pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartViewRef, Section};
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -73,25 +73,25 @@ impl SettledRows {
 
 /// PostgreSQL primitives of the output side.
 pub trait SinkHost {
-    type Rows: Copy;
+    /// The rows of one buffer; dropping it frees them.
+    type Rows;
 
     fn new_rows(&mut self) -> Result<Self::Rows, SiftError>;
-    fn free_rows(&mut self, rows: Self::Rows) -> Result<(), SiftError>;
-    fn rows_stat(&self, rows: Self::Rows) -> RowsStat;
-    fn at_cap(&mut self, rows: Self::Rows, incoming_rows: i32) -> Result<bool, SiftError>;
-    fn epoch_of_row(&mut self, rows: Self::Rows, row: i32) -> Result<i64, SiftError>;
+    fn rows_stat(&self, rows: &Self::Rows) -> RowsStat;
+    fn at_cap(&mut self, rows: &Self::Rows, incoming_rows: i32) -> Result<bool, SiftError>;
+    fn epoch_of_row(&mut self, rows: &Self::Rows, row: i32) -> Result<i64, SiftError>;
     /// Appends the rows of `src` from `from` on that share `epoch` while they fit in `dst` (at least one when
     /// `dst` is empty); returns the first row not appended.
     fn copy_run(
         &mut self,
-        dst: Self::Rows,
-        src: Self::Rows,
+        dst: &mut Self::Rows,
+        src: &Self::Rows,
         from: i32,
         epoch: i64,
         max_rows: i32,
     ) -> Result<i32, SiftError>;
     fn mem_used(&mut self) -> Result<usize, SiftError>;
-    fn merge_under(&mut self, rows: Self::Rows) -> Result<bool, SiftError>;
+    fn merge_under(&mut self, rows: &Self::Rows) -> Result<bool, SiftError>;
     /// Writes `rows` as a part and frees them; the part waits for [`SinkHost::push_output`].
     fn write_part(&mut self, rows: Self::Rows, at: FlushAt) -> Result<OutStat, SiftError>;
     fn push_output(&mut self, adopt_dicts: bool) -> Result<(), SiftError>;
@@ -119,7 +119,7 @@ pub trait GranuleHost: SinkHost {
         input: usize,
         g: u32,
         r0: i32,
-        rows: Self::Rows,
+        rows: &mut Self::Rows,
         settled: Option<&mut [u64]>,
     ) -> Result<(), SiftError>;
     fn end_granule(&mut self, input: usize, g: u32, last: bool) -> Result<(), SiftError>;
@@ -157,7 +157,7 @@ pub(crate) struct Sink<R> {
     row_bytes: usize,
 }
 
-impl<R: Copy> Sink<R> {
+impl<R> Sink<R> {
     pub fn new<H: SinkHost<Rows = R>>(h: &mut H, p: SinkParams) -> Result<Self, SiftError> {
         let mut sink = Self {
             p,
@@ -201,24 +201,31 @@ impl<R: Copy> Sink<R> {
         b
     }
 
-    fn rows_of<H: SinkHost<Rows = R>>(&mut self, h: &mut H, b: usize) -> Result<R, SiftError> {
-        if let Some(rows) = self.buckets[b].rows {
-            return Ok(rows);
+    fn rows_of<H: SinkHost<Rows = R>>(&mut self, h: &mut H, b: usize) -> Result<&mut R, SiftError> {
+        let slot = &mut self.buckets[b].rows;
+        let rows = match slot.take() {
+            Some(rows) => rows,
+            None => h.new_rows()?,
+        };
+        Ok(slot.insert(rows))
+    }
+
+    fn at_cap<H: SinkHost<Rows = R>>(&self, h: &mut H, b: usize, incoming_rows: i32) -> Result<bool, SiftError> {
+        match &self.buckets[b].rows {
+            Some(rows) if h.rows_stat(rows).n > 0 => h.at_cap(rows, incoming_rows),
+            _ => Ok(false),
         }
-        let rows = h.new_rows()?;
-        self.buckets[b].rows = Some(rows);
-        Ok(rows)
     }
 
     fn held<H: SinkHost<Rows = R>>(&self, h: &H) -> usize {
-        self.buckets.iter().filter_map(|b| b.rows).map(|r| h.rows_stat(r).mem_bytes).sum()
+        self.buckets.iter().filter_map(|b| b.rows.as_ref()).map(|r| h.rows_stat(r).mem_bytes).sum()
     }
 
-    /// The first of the non-empty buckets that hold the most.
-    fn largest<H: SinkHost<Rows = R>>(&self, h: &H) -> Option<(usize, R, i32)> {
-        let mut best: Option<(usize, R, RowsStat)> = None;
+    /// The first of the non-empty buckets that hold the most, and its number of rows.
+    fn largest<H: SinkHost<Rows = R>>(&self, h: &H) -> Option<(usize, &R, i32)> {
+        let mut best: Option<(usize, &R, RowsStat)> = None;
         for (i, b) in self.buckets.iter().enumerate() {
-            let Some(rows) = b.rows else { continue };
+            let Some(rows) = &b.rows else { continue };
             let st = h.rows_stat(rows);
             if st.n > 0 && best.is_none_or(|(_, _, s)| st.mem_bytes > s.mem_bytes) {
                 best = Some((i, rows, st));
@@ -304,10 +311,7 @@ impl<R: Copy> Sink<R> {
     ) -> Result<(), SiftError> {
         self.cut_deferred = false;
         for b in 0..self.buckets.len() {
-            if let Some(rows) = self.buckets[b].rows
-                && h.rows_stat(rows).n > 0
-                && h.at_cap(rows, incoming_rows)?
-            {
+            if self.at_cap(h, b, incoming_rows)? {
                 self.flush(h, b, self.p.out_level)?;
             }
         }
@@ -328,8 +332,8 @@ impl<R: Copy> Sink<R> {
             ) {
                 return Ok(());
             }
-            self.cut_deferred = merge && used < self.p.budget && h.merge_under(rows)?;
-            if self.cut_deferred {
+            if merge && used < self.p.budget && h.merge_under(rows)? {
+                self.cut_deferred = true;
                 return Ok(());
             }
             self.flush(h, b, self.p.out_level)?;
@@ -337,27 +341,27 @@ impl<R: Copy> Sink<R> {
     }
 
     fn take<H: SinkHost<Rows = R>>(&mut self, h: &mut H, one: R) -> Result<(), SiftError> {
-        let n = h.rows_stat(one).n;
+        let n = h.rows_stat(&one).n;
         if !self.p.split && n > 0 && n <= self.p.row_cap {
             let cur = self.rows_of(h, 0)?;
             if h.rows_stat(cur).n == 0 {
-                h.free_rows(cur)?;
-                self.buckets[0].rows = Some(one);
+                *cur = one;
                 return Ok(());
             }
         }
+        let row_cap = self.p.row_cap;
         let mut r = 0;
         while r != n {
-            let epoch = if self.p.split { h.epoch_of_row(one, r)? } else { 0 };
+            let epoch = if self.p.split { h.epoch_of_row(&one, r)? } else { 0 };
             let b = self.ensure(epoch);
             let dst = self.rows_of(h, b)?;
-            let next = h.copy_run(dst, one, r, epoch, self.p.row_cap)?;
+            let next = h.copy_run(dst, &one, r, epoch, row_cap)?;
             if next == r {
                 self.flush(h, b, self.p.out_level)?;
             }
             r = next;
         }
-        h.free_rows(one)
+        Ok(())
     }
 
     /// Reads the granules of `input` for as long as the merge order picks it; true when it is done.
@@ -405,13 +409,8 @@ impl<R: Copy> Sink<R> {
     ) -> Result<usize, SiftError> {
         let incoming = nrows.max(0) as usize * self.row_bytes;
         let mut any_cap = false;
-        for b in &self.buckets {
-            if !any_cap
-                && let Some(rows) = b.rows
-                && h.rows_stat(rows).n > 0
-            {
-                any_cap = h.at_cap(rows, nrows)?;
-            }
+        for b in 0..self.buckets.len() {
+            any_cap = any_cap || self.at_cap(h, b, nrows)?;
         }
         let held = self.held(h);
         let direct = !self.p.split && held == 0 && nrows <= self.p.row_cap;
@@ -445,9 +444,9 @@ impl<R: Copy> Sink<R> {
                 dropped,
             );
             let r1 = r0 + step;
-            let (one, row_bytes) = h.take_slice(input, g, r0, r1)?;
+            let (mut one, row_bytes) = h.take_slice(input, g, r0, r1)?;
             self.row_bytes = row_bytes;
-            h.filter_slice(input, g, r0, one, marks.as_deref_mut())?;
+            h.filter_slice(input, g, r0, &mut one, marks.as_deref_mut())?;
             self.take(h, one)?;
             least_held = if sliced { self.flush_bytes() / 2 } else { 0 };
             if r1 < vrows {
@@ -460,7 +459,7 @@ impl<R: Copy> Sink<R> {
 
     /// Per bucket the rows it holds and its epoch.
     pub(crate) fn bucket_fill<H: SinkHost<Rows = R>>(&self, h: &H) -> (Vec<i32>, Vec<i64>) {
-        self.buckets.iter().map(|b| (b.rows.map_or(0, |r| h.rows_stat(r).n), b.epoch)).unzip()
+        self.buckets.iter().map(|b| (b.rows.as_ref().map_or(0, |r| h.rows_stat(r).n), b.epoch)).unzip()
     }
 
     /// Writes what every bucket still holds, at its level.
@@ -472,13 +471,9 @@ impl<R: Copy> Sink<R> {
     ) -> Result<(), SiftError> {
         self.single_out = single_out;
         for (b, &level) in levels.iter().enumerate() {
-            let Some(rows) = self.buckets[b].rows else {
-                continue;
-            };
-            if h.rows_stat(rows).n > 0 {
+            if self.buckets[b].rows.as_ref().is_some_and(|rows| h.rows_stat(rows).n > 0) {
                 self.flush(h, b, level)?;
             } else {
-                h.free_rows(rows)?;
                 self.buckets[b].rows = None;
             }
         }

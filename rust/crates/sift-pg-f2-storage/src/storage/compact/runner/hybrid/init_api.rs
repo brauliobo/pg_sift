@@ -1,16 +1,15 @@
 use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_TID_HASH, SEC_TID_INDEX};
 use crate::f2::consts::{
     SEC_COL_STATS, SEC_DICTS, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_SKIP_INDEX,
-    SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_ZONES,
+    SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_ZONES, SIFT_KEY_BYTES_MAX,
 };
 use crate::f2::storage::abi::base::{CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::compact::epoch::sift_epoch_of_granule;
+use crate::f2::storage::compact::epoch::epoch_of_granule;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid::splice::sift_hybrid_same_cubes;
-use crate::f2::storage::compact::runner::hybrid::api::CHybEpochItem;
 use crate::f2::storage::compact::runner::part_io::sift_compact_open_input;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read_section_bytes};
@@ -29,7 +28,6 @@ use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
 use sift_abi::handles::{SiftPreaggPart, SiftRangeZone};
 use sift_host::SiftError;
-const _: () = assert!(size_of::<CHybEpochItem>() == 24);
 #[inline]
 unsafe fn sift_part_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const CSiftPartDicts {
     (unsafe { crate::host::sift_part_dicts(rel.cast(), part.cast()) }).cast()
@@ -90,112 +88,92 @@ unsafe fn part_codec_entry_matches(
         eq
     }
 }
-unsafe fn granule_epoch_of(h: &CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) -> i64 {
+/// The epoch of a granule, and whether all its rows are known to fall in it.
+pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx, p: usize, g: u32) -> Result<(i64, bool), SiftError> {
     unsafe {
-        *ok = true;
         if !h.split {
-            return 0;
+            return Ok((0, true));
         }
-        let cut = &*h.cut;
+        let (cut, inp) = (&*h.cut, &*h.in_parts.add(p));
         let tc = (*h.spec).time_cols[cut.slot as usize] - 1;
-        let inp = &*h.in_parts.add(p as usize);
         if !h.bounds_hold || tc < 0 || inp.zones.is_null() {
-            *ok = false;
-            return 0;
+            return Ok((0, false));
         }
-        let z_idx = (tc as usize) * (inp.ngranules as usize) + (g as usize);
-        sift_epoch_of_granule(h.cut.cast(), inp.zones.byte_add(z_idx * 24).cast(), (*inp.dir.add(g as usize)).nrows, ok)
+        let zone = inp.zones.byte_add((tc as usize * inp.ngranules as usize + g as usize) * 24);
+        let epoch = epoch_of_granule(cut, &*zone.cast(), (*inp.dir.add(g as usize)).nrows);
+        Ok((epoch.unwrap_or(0), epoch.is_some()))
     }
 }
 
-pub(crate) unsafe fn hyb_class_helper_try(
-    hx_p: *const CSiftHybridCtx,
-    op: c_int,
-    p: c_int,
-    g: u32,
-    c: c_int,
-    key_lo_out: *mut u8,
-    key_hi_out: *mut u8,
-    i64_out: *mut i64,
-    bool_out: *mut bool,
-    u8_out: *mut u8,
-) -> Result<(), SiftError> {
+/// How the codecs of string column `c` differ from those of the dominant part, as `check_granule_codec_bad` reads it.
+pub(crate) unsafe fn codec_differences(hx: *const CSiftHybridCtx, p: usize, c: c_int) -> Result<u8, SiftError> {
     unsafe {
-        pg_try_void(move || {
-            let hx = &*hx_p;
-            let pu = p as usize;
-            let dom = hx.dp.dominant as usize;
-            let dom_part = (*hx.in_parts.add(dom)).part;
-            let inp = &*hx.in_parts.add(pu);
-            let inp_part = inp.part;
-            match op {
-                0 => {
-                    let dd = sift_part_dicts(hx.rel, dom_part);
-                    let dp = sift_part_dicts(hx.rel, inp_part);
-                    let mut diff = 0u8;
-                    if !part_codec_entry_matches(&*hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_ZSTD as u8)
-                        || !part_codec_entry_matches(&*hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_FSST as u8)
-                    {
-                        diff |= 1;
-                    }
-                    let has_d = dict_range(dd, c, SIFT_DICT_KIND_STR as u8).is_some();
-                    let has_p = dict_range(dp, c, SIFT_DICT_KIND_STR as u8).is_some();
-                    if has_d != has_p {
-                        diff |= if has_d { 4 } else { 2 };
-                    }
-                    *u8_out = diff;
+        pg_try(move || {
+            let h = &*hx;
+            let (dom, part) = ((*h.in_parts.add(h.dp.dominant as usize)).part, (*h.in_parts.add(p)).part);
+            let same = |kind| part_codec_entry_matches(&*h.rel, dom, part, c, kind);
+            let has_strings = |part| dict_range(sift_part_dicts(h.rel, part), c, SIFT_DICT_KIND_STR as u8).is_some();
+            let tables = u8::from(!same(SIFT_DICT_KIND_ZSTD as u8) || !same(SIFT_DICT_KIND_FSST as u8));
+            tables
+                | match (has_strings(dom), has_strings(part)) {
+                    (true, false) => 4,
+                    (false, true) => 2,
+                    _ => 0,
                 }
-                1 => {
-                    let pa_ok =
-                        !hx.has_preagg || sift_hybrid_same_cubes((*hx.in_parts.add(dom)).pp.cast(), inp.pp.cast());
-                    let der_ok = hx.derived.is_null()
-                        || (!inp.derived.is_null()
-                            && sift_hybrid_same_cubes(
-                                hx.derived_cubes.cast(),
-                                sift_f2c_hyb_derived_preagg(inp.derived.cast()).cast(),
-                            ));
-                    *bool_out = pa_ok && der_ok;
-                }
-                2 => {
-                    *bool_out = sift_f2c_hyb_fold_granule(hx.fold, inp.d.part_gen, g);
-                }
-                3 => {
-                    *i64_out = granule_epoch_of(&*hx, p, g, bool_out);
-                }
-                4 => {
-                    sift_hybrid_granule_key_bounds(hx, inp, g, key_lo_out, key_hi_out);
-                }
-                _ => {
-                    *i64_out = i64::from((*inp_part).hdr().granule_rows);
-                }
-            }
         })
     }
 }
-fn check_tstride_bytes(sec: *const u8, len: u64, ngranules: u32) -> Option<&'static str> {
+
+/// Whether part `p` stores the summaries that the output stores.
+pub(crate) unsafe fn same_cubes(hx: *const CSiftHybridCtx, p: usize) -> Result<bool, SiftError> {
     unsafe {
-        if len < 8 {
-            return Some("the time strides are shorter than their header");
-        }
-        let (h_ng, h_tot) = {
-            let ng = u32::from_ne_bytes(*(sec.cast::<[u8; 4]>()));
-            let tot = u32::from_ne_bytes(*(sec.add(4).cast::<[u8; 4]>()));
-            (ng, tot)
-        };
-        let head = ((8u64 + (u64::from(h_ng) + 1) * 4) + 7) & !7;
-        if h_ng != ngranules || len != head + u64::from(h_tot) * 16 {
-            return Some("the time strides are not of the granules of the part");
-        }
-        let mut prev = 0u32;
-        for g in 0..=u64::from(h_ng) {
-            let off = u32::from_ne_bytes(*(sec.add(8 + (g as usize) * 4).cast::<[u8; 4]>()));
-            if off < prev || off > h_tot || (g == 0 && off != 0) || (g == u64::from(h_ng) && off != h_tot) {
-                return Some("the time strides of the granules do not ascend from 0 to their total");
-            }
-            prev = off;
-        }
-        None
+        pg_try(move || {
+            let h = &*hx;
+            let (dom, inp) = (&*h.in_parts.add(h.dp.dominant as usize), &*h.in_parts.add(p));
+            let derived = || {
+                let own = sift_f2c_hyb_derived_preagg(inp.derived.cast());
+                sift_hybrid_same_cubes(h.derived_cubes.cast(), own.cast())
+            };
+            (!h.has_preagg || sift_hybrid_same_cubes(dom.pp.cast(), inp.pp.cast()))
+                && (h.derived.is_null() || (!inp.derived.is_null() && derived()))
+        })
     }
+}
+
+/// Whether the rows of a granule have column updates to fold in.
+pub(crate) unsafe fn folds_granule(hx: *const CSiftHybridCtx, p: usize, g: u32) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || sift_f2c_hyb_fold_granule((*hx).fold, (*(*hx).in_parts.add(p)).d.part_gen, g)) }
+}
+
+/// The lowest and highest key of a granule, read from its rows.
+pub(crate) unsafe fn granule_key_bounds(
+    hx: *const CSiftHybridCtx,
+    p: usize,
+    g: u32,
+) -> Result<([u8; SIFT_KEY_BYTES_MAX], [u8; SIFT_KEY_BYTES_MAX]), SiftError> {
+    unsafe { pg_try(move || sift_hybrid_granule_key_bounds(hx, (*hx).in_parts.add(p), g)) }
+}
+
+fn check_tstride_bytes(sec: &[u8], ngranules: u32) -> Option<&'static str> {
+    if sec.len() < 8 {
+        return Some("the time strides are shorter than their header");
+    }
+    let h_ng = u32::from_ne_bytes(sec[0..4].try_into().ok()?);
+    let h_tot = u32::from_ne_bytes(sec[4..8].try_into().ok()?);
+    let head = ((8u64 + (u64::from(h_ng) + 1) * 4) + 7) & !7;
+    if h_ng != ngranules || (sec.len() as u64) != head + u64::from(h_tot) * 16 {
+        return Some("the time strides are not of the granules of the part");
+    }
+    let mut prev = 0u32;
+    for g in 0..=u64::from(h_ng) {
+        let at = 8 + (g as usize) * 4;
+        let off = u32::from_ne_bytes(sec[at..at + 4].try_into().ok()?);
+        if off < prev || off > h_tot || (g == 0 && off != 0) || (g == u64::from(h_ng) && off != h_tot) {
+            return Some("the time strides of the granules do not ascend from 0 to their total");
+        }
+        prev = off;
+    }
+    None
 }
 unsafe fn same_optional_section(rel: &HostRel, a: *const CSiftPart, b: *const CSiftPart, tag: u16) -> bool {
     unsafe {
@@ -257,7 +235,7 @@ pub(crate) unsafe fn init_inputs(
             hints.as_ptr(),
             sp.sort_flags.as_ptr(),
             nsort_k as c_int,
-            (&raw mut h.km_spec_ncols).cast(),
+            (&raw mut h.km).cast(),
         ) {
             return Ok(false);
         }
@@ -316,7 +294,7 @@ pub(crate) unsafe fn init_inputs(
                 let b = sift_part_read_section(rel, part, SEC_KEY_MARKS, &mut l);
                 (b, l)
             })?;
-            let key = &*(&raw const h.km_spec_ncols).cast();
+            let key = &*(&raw const h.km).cast();
             if !km_blob.is_null()
                 && let Ok(marks) = HeldKeyMarks::open(km_blob.cast(), km_len, key, ng)
                 && marks.get().is_some_and(|marks| marks.has_hi())
@@ -355,7 +333,8 @@ pub(crate) unsafe fn init_inputs(
                 (p, l)
             })?;
             if !ts_sec.is_null() {
-                if let Some(wrong) = check_tstride_bytes(ts_sec.cast(), ts_len, ng) {
+                let ts_slice = sift_pg_base::guard::opt_slice(ts_sec.cast::<u8>(), ts_len as usize);
+                if let Some(wrong) = check_tstride_bytes(ts_slice, ng) {
                     return Err(corrupt_err(format!(
                         "The time stride index of the part does not hold its granules: {wrong}."
                     )));
@@ -390,8 +369,6 @@ pub(crate) unsafe fn init_inputs(
             h.derived_cubes = sift_f2c_hyb_derived_preagg(inputs[dom_u].derived.cast());
         }
         h.dp.dominant = dom_u as c_int;
-        h.dp.nparts = h.ngens;
-        h.dp.ncols = nc;
         if inputs[dom_u].force_rewrite {
             return Ok(false);
         }

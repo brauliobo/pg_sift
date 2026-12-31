@@ -27,9 +27,9 @@ pub unsafe extern "C" fn sift_stage_delete(
         pg_global::call(|eb| sift_r3_stage_delete(st, key, tid, by, eb));
     }
 }
-pub unsafe fn sift_stage_rows_among(rel: *mut sift_abi::HostRel, tids: &u64, n: c_int, held: &mut bool) {
+pub unsafe fn sift_stage_holds_row(rel: &sift_abi::HostRel, tid: u64) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_rows_among(rel, tids, n, held));
+        pg_result_out(rel.as_ptr(), false, |held| sift_r3_stage_rows_among(rel, &[tid], core::slice::from_mut(held)))
     }
 }
 pub unsafe extern "C" fn sift_stage_dead(

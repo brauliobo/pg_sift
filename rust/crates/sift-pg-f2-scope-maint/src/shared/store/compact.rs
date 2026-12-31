@@ -1,7 +1,6 @@
 pub use sift_pg_f2_storage::storage::compact::core::SiftDropResult;
 pub use sift_pg_f2_storage::storage::compact::corr_row::{CCorrRowBuf, CTransformCorrection, CorrSnap};
 pub use sift_pg_f2_storage::storage::compact::digest::CGranuleState;
-pub use sift_pg_f2_storage::storage::compact::hybrid::dict::CSiftHybridDictPlan;
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggCubeDesc;
 pub use sift_pg_f2_storage::storage::compact::lineage::{CSiftCompactLineageDict, CSiftCompactLineageView};
 pub use sift_pg_f2_storage::storage::compact::runner::f2cv_vac_op::CSiftU64Set;

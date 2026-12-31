@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                 if mem.is_null() {
                     return Err(oom_err());
                 }
-                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                crate::f2::storage::part::base::api::part_read_section_bytes(
                     rel.as_ptr(),
                     part,
                     &rr.sec,
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     }
                     rr.buf_cap = len;
                 }
-                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                crate::f2::storage::part::base::api::part_read_section_bytes(
                     rel.as_ptr(),
                     part,
                     &rr.sec,
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         }
                         end = next;
                     }
-                    crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    crate::f2::storage::part::base::api::part_read_section_bytes(
                         rel.as_ptr(),
                         part,
                         &rr.sec,

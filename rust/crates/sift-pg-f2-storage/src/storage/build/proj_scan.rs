@@ -1,6 +1,6 @@
 use crate::f2::storage::common::{opt_raw_slice, raw_slice, raw_slice_mut};
 use core::ffi::c_int;
-use sift_f2_l0::proj_algo::{proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, window_rows};
+use sift_f2_l0::proj_algo::{proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable};
 /// C-ABI mirror of `SiftF2Bound` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -14,31 +14,6 @@ pub struct CF2Bound {
 }
 pub use crate::abi::sift_types::CTimeStride;
 
-pub(crate) unsafe fn sift_rs_proj_window_rows(
-    iv: *const i64,
-    nv: *const bool,
-    tv: *const u8,
-    len: c_int,
-    key_lo: i64,
-    key_hi: i64,
-    r0_out: *mut c_int,
-    r1_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = len.max(0) as usize;
-        let (ivs, nvs, tvs) = (raw_slice(iv, n), raw_slice(nv, n), raw_slice(tv, n));
-        let (r0, r1) = window_rows(ivs, nvs, tvs, key_lo, key_hi);
-        {
-            if let Some(p) = r0_out.as_mut() {
-                *p = r0;
-            }
-            if let Some(p) = r1_out.as_mut() {
-                *p = r1;
-            }
-        }
-        Ok(())
-    }
-}
 pub(crate) unsafe fn sift_rs_proj_mark_read_columns(
     lay_leaves: *const i16,
     nlay: c_int,

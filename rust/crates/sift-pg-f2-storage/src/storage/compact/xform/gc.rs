@@ -62,11 +62,6 @@ unsafe fn sift_f2s_commit_lineage_cas(
     unsafe { crate::host::sift_f2s_commit_lineage_cas(rel, new_ref, old_ref, rel_ext.cast(), nrel) };
 }
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_manifest_commit_scope;
-fn free_raw_opt(p: *mut u8) {
-    if !p.is_null() {
-        unsafe { pg_free(p) };
-    }
-}
 unsafe fn parse_raw_or_free(raw: *mut u8, len: u64, rv: &mut CSiftTransformRootView) -> Result<bool, SiftError> {
     let Some(view) = (unsafe { parse_root_bytes_try(raw, len) })? else {
         return Ok(false);
@@ -128,7 +123,7 @@ fn part_blocks_inner(
         sift_transform_root_free(&mut rv);
         let mut all_ext = part_blocks_vec(part)?;
         for de in &diff {
-            let ex = with_scratch_mcxt(c"sift transform blocks".as_ptr(), |_| {
+            let ex = with_scratch_mcxt(c"sift transform blocks", |_| {
                 let ep = open_part_try(rel, de.header_blk, de.event_gen)?;
                 part_blocks_vec(ep)
             })?;
@@ -209,7 +204,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
             return Ok(());
         }
         let res = (|| -> Result<(), SiftError> {
-            let Some(old_ref) = find_lineage_ref_try(rel, meta_buf.as_ptr())? else {
+            let Some(old_ref) = find_lineage_ref_try(rel, &meta_buf)? else {
                 return Ok(());
             };
             let mut named_keys = Vec::new();
@@ -275,7 +270,9 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     })
                 })();
                 if let Err(e) = cas_res {
-                    free_raw_opt(new_raw);
+                    if !new_raw.is_null() {
+                        pg_free(new_raw);
+                    }
                     return Err(e);
                 }
                 rcache_install_or_invalidate(rel, &new_ref, new_raw, new_raw_len);
@@ -313,7 +310,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             let _vac = VacReadGuard::begin(rel.as_ptr())?;
             let mut meta_buf = [0u8; 512];
             let _ = read_meta_dir_try(rel, &mut meta_buf)?;
-            if let Some(oref) = find_lineage_ref_try(rel, meta_buf.as_ptr())? {
+            if let Some(oref) = find_lineage_ref_try(rel, &meta_buf)? {
                 old_ref = oref;
                 let rp = open_part_try(rel, old_ref.header_blk, old_ref.meta_gen)?;
                 let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -369,7 +366,9 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             {
                 let p = pg_alloc(ptr::null_mut(), n_rel * core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
                 if p.is_null() {
-                    free_raw_opt(new_raw);
+                    if !new_raw.is_null() {
+                        pg_free(new_raw);
+                    }
                     return Err(oom_err());
                 }
                 if n0 > 0 && !mv.freed.is_null() {
@@ -393,7 +392,9 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let applied = match commit_res {
             Ok(a) => a,
             Err(e) => {
-                free_raw_opt(new_raw);
+                if !new_raw.is_null() {
+                    pg_free(new_raw);
+                }
                 return Err(e);
             }
         };
@@ -408,7 +409,9 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                     new_root_ext.len() as c_int,
                 );
             }
-            free_raw_opt(new_raw);
+            if !new_raw.is_null() {
+                pg_free(new_raw);
+            }
         } else {
             rcache_install_or_invalidate(rel, &new_ref, new_raw, new_raw_len);
         }

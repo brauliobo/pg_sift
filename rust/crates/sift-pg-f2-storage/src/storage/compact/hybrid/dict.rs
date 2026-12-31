@@ -1,160 +1,187 @@
-use crate::f2::storage::abi::base::{
-    CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, sift_f2d_part_buf_append_try,
-};
+use crate::f2::storage::abi::base::{CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, sift_f2d_part_buf_append_try};
 use crate::f2::storage::abi::consts::SIFT_PAG_ENUM_SLOTS;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf};
-use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
-use crate::f2::storage::compact::dict::CPartDict;
+use crate::f2::storage::common::{corrupt_err, invalid_err};
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
-use crate::f2::storage::compact::runner::hybrid::dict_api::hyb_adopt_codecs_try;
+use crate::f2::storage::compact::runner::hybrid::dict_api::hyb_adopt_codecs;
 use crate::f2::storage::compact::runner::hybrid::point_api::{hyb_point_col_collect_try, hyb_point_col_put_try};
-use crate::f2::storage::compact::xform::ops::pg_dup_slice;
+use crate::f2::storage::granule::part::read::{StrDict, part_str_dict};
+use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::point_dir::{CPointCol, CPointDir};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::opt_slice;
 use crate::host::SiftPreaggSketchSpec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
+use sift_f2_compact::dict::{CodeMap, SourceCodeMaps};
+use sift_f2_compact::epoch::EpochTable;
 use sift_f2_compact::hybrid_codecs::{UnionDictOutcome, build_union_str_dict};
 use sift_f2_compact::hybrid_emit::{ExcRaw, point_leaf_has_exception};
 use sift_f2_compact::hybrid_ops::{assemble_point_dir_wire, cubes_read_str_codes};
 use sift_f2_part::point_dir::{SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP, SIFT_POINT_MIN_ROWS, SIFT_POINT_ROW_BITS};
 use sift_f2_preagg::wire::{SIFT_PCUBE_ELEM_ENUM, SIFT_PREAGG_MAX_SKETCHES};
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftHybEpochInfo` (`epoch.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybEpochInfo {
-    pub epoch_id: i64,
-    pub rb: *mut CSiftRowBuf,
-    pub has_pass: bool,
-    pub has_rew: bool,
+use sift_pg_col::host::types::CPartCodecs;
+/// The rewritten rows of one epoch.
+#[derive(Debug)]
+pub struct HybridEpoch {
+    /// Null until a row of a rewritten granule falls in the epoch.
+    pub rows: *mut CSiftRowBuf,
     pub cross_granule: bool,
-    pub _pad: [u8; 5],
 }
-/// C-ABI mirror of `SiftHybEpochs` (`epoch.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybEpochs {
-    pub items: *mut CSiftHybEpochInfo,
-    pub nbuckets: c_int,
-    pub cap: c_int,
-    pub ht: *mut c_int,
-    pub ht_cap: c_int,
-    pub _pad: c_int,
+impl Default for HybridEpoch {
+    fn default() -> Self {
+        Self { rows: ptr::null_mut(), cross_granule: false }
+    }
 }
-/// C-ABI mirror of `SiftHybridDictPlan` (`hybrid.h`, 88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridDictPlan {
-    pub dicts: *mut *mut CDictEnc,
-    pub codecs: *mut c_void,
-    pub fsst_raw: *mut *const c_void,
-    pub fsst_rawlen: *mut u32,
-    pub is_zstd: *mut bool,
-    pub code_map: *mut *mut u32,
-    pub map_n: *mut u32,
-    pub map_identity: *mut bool,
-    pub col_remap_needed: *mut bool,
+pub type HybridEpochs = EpochTable<HybridEpoch>;
+/// The string dictionaries of a part that a hybrid compaction writes.
+#[derive(Debug, Default)]
+pub struct HybridDicts {
+    /// The source part with the most rows; its compression tables are taken over.
     pub dominant: c_int,
-    pub nparts: c_int,
-    pub ncols: c_int,
+    union: Vec<Option<UnionDict>>,
+    encs: Vec<*const CDictEnc>,
+    maps: SourceCodeMaps,
+    adopted: Vec<Option<AdoptedDict>>,
+    pub codecs: *mut CPartCodecs,
 }
-const _: () = assert!(core::mem::size_of::<CSiftHybEpochInfo>() == 24);
-const _: () = assert!(core::mem::size_of::<CSiftHybEpochs>() == 32);
-const _: () = assert!(core::mem::size_of::<CSiftHybridDictPlan>() == 88);
-use crate::f2::storage::build::delta_hooks::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
+
+/// A sorted dictionary over the strings of every source part; `enc` points into the other fields.
+#[derive(Debug)]
+struct UnionDict {
+    _arena: Vec<u8>,
+    _strings: Vec<*const c_char>,
+    _lens: Vec<u32>,
+    enc: CDictEnc,
+}
+
+/// A trained compression table as the dominant part stores it.
+#[derive(Debug)]
+pub(crate) struct AdoptedDict {
+    pub raw: Vec<u8>,
+    pub zstd: bool,
+}
+
+impl UnionDict {
+    fn new(arena: Vec<u8>, offsets: &[u32], lens: Vec<u32>) -> Self {
+        let strings: Vec<*const c_char> = offsets.iter().map(|&off| arena[off as usize..].as_ptr().cast()).collect();
+        let enc = CDictEnc {
+            n: lens.len() as u32,
+            _pad: 0,
+            p: strings.as_ptr(),
+            len: lens.as_ptr(),
+            row_codes: ptr::null(),
+            _tail: ptr::null(),
+        };
+        Self { _arena: arena, _strings: strings, _lens: lens, enc }
+    }
+}
+
+impl HybridDicts {
+    /// The dictionary of each column for the encoders, null where there is none; empty before the plan is built.
+    pub fn encoders(&self) -> &[*const CDictEnc] {
+        &self.encs
+    }
+
+    pub(crate) fn encoder(&self, col: usize) -> Option<&CDictEnc> {
+        self.union[col].as_ref().map(|d| &d.enc)
+    }
+
+    /// The code maps of the source parts whose granules are copied.
+    pub(crate) fn source(&self, source: usize) -> &[Option<CodeMap>] {
+        self.maps.source(source)
+    }
+
+    /// Strings in the dictionary of each column.
+    pub(crate) fn lens(&self) -> Vec<Option<u32>> {
+        self.union.iter().map(|d| d.as_ref().map(|d| d.enc.n)).collect()
+    }
+
+    pub(crate) fn maps(&self) -> &SourceCodeMaps {
+        &self.maps
+    }
+
+    pub(crate) fn ncols(&self) -> usize {
+        self.union.len()
+    }
+
+    pub(crate) fn adopted(&self, col: usize) -> Option<&AdoptedDict> {
+        self.adopted.get(col)?.as_ref()
+    }
+
+    pub(crate) fn adopt(&mut self, col: usize, dict: AdoptedDict) {
+        self.adopted[col] = Some(dict);
+    }
+
+    /// The code that `code` of column `col` of a source part has in the written part.
+    pub(crate) fn union_code(&self, source: usize, col: usize, code: u64) -> Result<u32, SiftError> {
+        let codes = self.source(source)[col].as_ref().map_or(&[][..], |map| &map.codes);
+        codes.get(code as usize).copied().ok_or_else(|| {
+            corrupt_err(format!("A dictionary code {code} is past the {} strings of its dictionary.", codes.len()))
+        })
+    }
+}
+use crate::f2::storage::build::delta_hooks::sift_f2d_rowbuf_values;
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
-fn build_col_dict_inner(
-    loaded_dicts: &[Option<CPartDict>],
-    dp: *mut CSiftHybridDictPlan,
-    c: c_int,
-    eitems: &[CSiftHybEpochInfo],
-    est_nn: u64,
-    need_pass_dict: bool,
-    need_codes: bool,
-    php: &[bool],
-) -> Result<bool, SiftError> {
-    unsafe {
-        let np = loaded_dicts.len();
-        let col = c as usize;
-        let mut part_slices: Vec<Option<Vec<&[u8]>>> = Vec::with_capacity(np);
-        for dopt in loaded_dicts {
-            if let Some(d) = dopt {
-                let n = d.n as usize;
-                let offs = opt_slice(d.off, n + 1);
-                let total_b = offs.last().copied().unwrap_or(0) as usize;
-                let bytes = opt_slice(d.bytes.cast::<u8>(), total_b);
-                let mut v = Vec::with_capacity(n);
-                for i in 0..n {
-                    v.push(&bytes[offs[i] as usize..offs[i + 1] as usize]);
-                }
-                part_slices.push(Some(v));
-            } else {
-                part_slices.push(None);
+/// The strings of column `c` in the rewritten rows; `None` when one is too long for a dictionary that has to have it.
+///
+/// # Safety
+/// The row buffer of every epoch is null or live.
+unsafe fn rewritten_strings(epochs: &HybridEpochs, c: usize, need_codes: bool) -> Option<Vec<&[u8]>> {
+    let mut out: Vec<&[u8]> = Vec::new();
+    // SAFETY: a row buffer is null or has its strings, their lengths and null flags for each value of the column.
+    for rb in epochs.values().filter_map(|e| unsafe { e.rows.as_ref() }) {
+        let (nulls, strings, lens) = unsafe {
+            let nv = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
+            (
+                opt_slice((*rb.isnull.add(c)).cast_const(), nv),
+                opt_slice((*rb.s.add(c)).cast_const(), nv),
+                opt_slice((*rb.slen.add(c)).cast_const(), nv),
+            )
+        };
+        for ((&s, &len), _) in strings.iter().zip(lens).zip(nulls).filter(|&(_, &null)| !null) {
+            if len <= 1024 {
+                out.push(unsafe { opt_slice(s.cast::<u8>(), len as usize) });
+            } else if need_codes {
+                return None;
             }
         }
-        let mut rew_strs: Vec<&[u8]> = Vec::new();
-        for ei in eitems {
-            if ei.rb.is_null() {
-                continue;
-            }
-            let nv = sift_f2d_rowbuf_values(ei.rb.cast(), c) as usize;
-            if nv == 0 {
-                continue;
-            }
-            let rb = &*ei.rb;
-            let (nulls, ptrs, lens) = (
-                opt_slice((*rb.isnull.add(col)).cast::<u8>(), nv),
-                opt_slice(*rb.s.add(col), nv),
-                opt_slice(*rb.slen.add(col), nv),
-            );
-            for i in 0..nv {
-                if nulls[i] != 0 {
-                    continue;
-                }
-                if lens[i] <= 1024 {
-                    rew_strs.push(opt_slice(ptrs[i].cast::<u8>(), lens[i] as usize));
-                } else if need_codes {
-                    return Ok(false);
-                }
-            }
-        }
+    }
+    Some(out)
+}
+
+impl HybridDicts {
+    /// Builds the dictionary of column `c`; false when the compaction cannot copy granules without one.
+    ///
+    /// # Safety
+    /// As for `rewritten_strings`.
+    unsafe fn add_union(
+        &mut self,
+        loaded: &[Option<StrDict<'_>>],
+        c: usize,
+        epochs: &HybridEpochs,
+        est_nn: u64,
+        need_pass_dict: bool,
+        need_codes: bool,
+        has_pass: &[bool],
+    ) -> Result<bool, SiftError> {
+        let inputs: Vec<Option<Vec<&[u8]>>> = loaded.iter().map(|d| d.map(|d| d.iter().collect())).collect();
+        let Some(rewritten) = (unsafe { rewritten_strings(epochs, c, need_codes) }) else {
+            return Ok(false);
+        };
         let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
-        match build_union_str_dict(&part_slices, &rew_strs, php, dmax as usize, need_pass_dict, need_codes) {
+        match build_union_str_dict(&inputs, &rewritten, has_pass, dmax as usize, need_pass_dict, need_codes) {
             Err(_) => Err(corrupt_err("The strings of a dictionary are not in ascending order.")),
             Ok(UnionDictOutcome::Reject) => Ok(false),
             Ok(UnionDictOutcome::Skip) => Ok(true),
-            Ok(UnionDictOutcome::Built { arena: built_arena, offsets, lens, part_maps }) => {
-                let nd = offsets.len();
-                let arena = pg_dup_slice(&built_arena)?;
-                let ptrs_buf = pg_alloc(ptr::null_mut(), nd.max(1) * core::mem::size_of::<*const c_char>(), false)
-                    .cast::<*const c_char>();
-                let lens_buf = pg_dup_slice(&lens)?;
-                let enc_p = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true).cast::<CDictEnc>();
-                if ptrs_buf.is_null() || enc_p.is_null() {
-                    return Err(oom_err());
-                }
-                for (i, &off) in offsets.iter().enumerate() {
-                    *ptrs_buf.add(i) = arena.add(off as usize).cast();
-                }
-                (*enc_p).n = nd as u32;
-                (*enc_p).p = ptrs_buf;
-                (*enc_p).len = lens_buf;
-                let dplan = &mut *dp;
-                *dplan.dicts.add(col) = enc_p;
-                let ncp = dplan.ncols as usize;
-                for (p, pm) in part_maps.iter().enumerate().take(np) {
-                    if let Some((cm, is_id)) = pm {
-                        let idx = p * ncp + col;
-                        *dplan.code_map.add(idx) = pg_dup_slice(cm)?;
-                        *dplan.map_n.add(idx) = cm.len() as u32;
-                        *dplan.map_identity.add(idx) = *is_id;
-                        if !*is_id {
-                            *dplan.col_remap_needed.add(col) = true;
-                        }
+            Ok(UnionDictOutcome::Built { arena, offsets, lens, part_maps }) => {
+                self.union[c] = Some(UnionDict::new(arena, &offsets, lens));
+                for (p, map) in part_maps.into_iter().enumerate() {
+                    if let Some((codes, identity)) = map {
+                        self.maps.set(p, c, CodeMap { codes, identity });
                     }
                 }
                 Ok(true)
@@ -163,21 +190,17 @@ fn build_col_dict_inner(
     }
 }
 fn preagg_cubes_need_col(
-    cubes: *const SiftPreaggCubeDesc,
-    sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
-    ncubes: usize,
+    cubes: &[SiftPreaggCubeDesc],
+    sketches: &[[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]],
     col: u16,
 ) -> bool {
-    if ncubes == 0 || cubes.is_null() || sketches.is_null() {
-        return false;
-    }
-    let (cs, sks) = unsafe { (opt_slice(cubes, ncubes), opt_slice(sketches, ncubes)) };
+    let ncubes = cubes.len();
     let mut flags = Vec::with_capacity(ncubes);
     let mut enum_leaves = Vec::with_capacity(ncubes);
     let mut dims_own: Vec<Vec<(u16, u8)>> = Vec::with_capacity(ncubes);
     let mut dists_own: Vec<Vec<u16>> = Vec::with_capacity(ncubes);
     let mut sks_own: Vec<Vec<(u16, u16)>> = Vec::with_capacity(ncubes);
-    for (k, cd) in cs.iter().enumerate() {
+    for (cd, sks) in cubes.iter().zip(sketches) {
         flags.push(cd.flags);
         enum_leaves.push(cd.enum_leaf);
         let nd = usize::from(cd.ndims).min(16);
@@ -185,7 +208,7 @@ fn preagg_cubes_need_col(
         let ndist = usize::from(cd.ndistinct).min(8);
         dists_own.push(cd.dist_leaf[..ndist].to_vec());
         let nsk = usize::from(cd.nsketches).min(SIFT_PREAGG_MAX_SKETCHES);
-        sks_own.push(sks[k][..nsk].iter().map(|s| (s.leaf, s.kind)).collect());
+        sks_own.push(sks[..nsk].iter().map(|s| (s.leaf, s.kind)).collect());
     }
     let dims_r: Vec<&[(u16, u8)]> = dims_own.iter().map(Vec::as_slice).collect();
     let dists_r: Vec<&[u16]> = dists_own.iter().map(Vec::as_slice).collect();
@@ -198,10 +221,10 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     spec: *const CSiftPartSpec,
-    dp: *mut CSiftHybridDictPlan,
-    he: *const CSiftHybEpochs,
+    dicts: &mut HybridDicts,
+    epochs: &HybridEpochs,
     dom_has_pass: bool,
-    part_has_pass: *const bool,
+    php: &[bool],
     has_preagg: bool,
     pa_cubes: *const SiftPreaggCubeDesc,
     pa_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
@@ -209,108 +232,55 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     der_cubes: *const SiftPreaggCubeDesc,
     der_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
     der_ncubes: c_int,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {
-                return Err(invalid_err("null build_dict_plan_full arg"));
+        let sp = &*spec;
+        let nc = sp.ncols.max(0) as usize;
+        let np = ngens.max(0) as usize;
+        let (kinds, cins) = (opt_slice(sp.kinds, nc), opt_slice(in_parts, np));
+        dicts.union = (0..nc).map(|_| None).collect();
+        dicts.adopted = (0..nc).map(|_| None).collect();
+        dicts.maps = SourceCodeMaps::new(np, nc);
+        let dom = dicts.dominant as usize;
+        let total_rows: u64 = cins.iter().map(|h| h.d.nrows).sum();
+        let any_part_has_pass = dom_has_pass || php.iter().any(|&b| b);
+        let pa_nc = if has_preagg { pa_ncubes.max(0) as usize } else { 0 };
+        let der_nc = der_ncubes.max(0) as usize;
+        let (pa_cubes, pa_sketches) = (opt_slice(pa_cubes, pa_nc), opt_slice(pa_sketches, pa_nc));
+        let (der_cubes, der_sketches) = (opt_slice(der_cubes, der_nc), opt_slice(der_sketches, der_nc));
+        for (c, &kind) in kinds.iter().enumerate() {
+            if kind != (SIFT_CELL_STR as i32) {
+                continue;
             }
-            *ok_out = false;
-            let sp = &*spec;
-            let nc = sp.ncols.max(0) as usize;
-            let np = ngens.max(0) as usize;
-            let (kinds, cins, php, epochs) =
-                (opt_slice(sp.kinds, nc), opt_slice(in_parts, np), opt_slice(part_has_pass, np), &*he);
-            let eitems = opt_slice(epochs.items, epochs.nbuckets.max(0) as usize);
-            let nc1 = nc.max(1);
-            let npnc = (np * nc).max(1);
-            {
-                let dplan = &mut *dp;
-                dplan.dicts = pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<*mut CDictEnc>(), true).cast();
-                dplan.code_map = pg_alloc(ptr::null_mut(), npnc * core::mem::size_of::<*mut u32>(), true).cast();
-                dplan.map_n = pg_alloc(ptr::null_mut(), npnc * 4, true).cast();
-                dplan.map_identity = pg_alloc(ptr::null_mut(), npnc, true).cast();
-                dplan.col_remap_needed = pg_alloc(ptr::null_mut(), nc1, true).cast();
-                dplan.fsst_raw = pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<usize>(), true).cast();
-                dplan.fsst_rawlen = pg_alloc(ptr::null_mut(), nc1 * 4, true).cast();
-                dplan.is_zstd = pg_alloc(ptr::null_mut(), nc1, true).cast();
-                if dplan.dicts.is_null()
-                    || dplan.code_map.is_null()
-                    || dplan.map_n.is_null()
-                    || dplan.map_identity.is_null()
-                    || dplan.col_remap_needed.is_null()
-                    || dplan.fsst_raw.is_null()
-                    || dplan.fsst_rawlen.is_null()
-                    || dplan.is_zstd.is_null()
-                {
-                    return Err(oom_err());
+            let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, c as u16)
+                || preagg_cubes_need_col(der_cubes, der_sketches, c as u16);
+            let dom_dict = part_str_dict(rel, open_part(cins[dom].part)?, c as c_int)?;
+            if dom_dict.is_none() && any_part_has_pass {
+                if need_codes {
+                    return Ok(false);
                 }
+                continue;
             }
-            let dom = { (*dp).dominant } as usize;
-            let total_rows: u64 = cins.iter().map(|h| h.d.nrows).sum();
-            let any_part_has_pass = dom_has_pass || php.iter().any(|&b| b);
-            let pa_nc = if has_preagg { pa_ncubes.max(0) as usize } else { 0 };
-            let der_nc = der_ncubes.max(0) as usize;
-            for (c, &kind) in kinds.iter().enumerate() {
-                if kind != (SIFT_CELL_STR as i32) {
-                    continue;
-                }
-                let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, pa_nc, c as u16)
-                    || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
-                let mut dom_d = ptr::null();
-                sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(
-                    rel,
-                    cins[dom].part,
-                    c as c_int,
-                    &mut dom_d
-                ))?;
-                if dom_d.is_null() && any_part_has_pass {
-                    if need_codes {
-                        return Ok(());
-                    }
-                    continue;
-                }
-                let mut loaded_dicts: Vec<Option<CPartDict>> = vec![None; np];
-                loaded_dicts[dom] = (!dom_d.is_null()).then(|| *dom_d);
-                let mut need_pass = need_codes || (php[dom] && loaded_dicts[dom].is_some());
-                for (p, hin) in cins.iter().enumerate() {
-                    if p == dom {
-                        continue;
-                    }
-                    let mut pd = ptr::null();
-                    sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(rel, hin.part, c as c_int, &mut pd))?;
-                    if !pd.is_null() {
-                        loaded_dicts[p] = Some(*pd);
-                        if php[p] {
-                            need_pass = true;
-                        }
-                    }
-                }
-                if !build_col_dict_inner(&loaded_dicts, dp, c as c_int, eitems, total_rows, need_pass, need_codes, php)?
-                {
-                    return Ok(());
-                }
+            let mut loaded = Vec::with_capacity(np);
+            for (p, hin) in cins.iter().enumerate() {
+                loaded.push(if p == dom { dom_dict } else { part_str_dict(rel, open_part(hin.part)?, c as c_int)? });
             }
-            if has_preagg && pa_nc > 0 && !pa_cubes.is_null() {
-                let pcs = opt_slice(pa_cubes, pa_nc);
-                for cd in pcs {
-                    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-                        let dict_p = *(*dp).dicts.add(usize::from(cd.enum_leaf));
-                        if dict_p.is_null() || (*dict_p).n > SIFT_PAG_ENUM_SLOTS {
-                            return Ok(());
-                        }
-                    }
-                }
+            let need_pass = need_codes || loaded.iter().zip(php).any(|(d, &pass)| pass && d.is_some());
+            if !dicts.add_union(&loaded, c, epochs, total_rows, need_pass, need_codes, php)? {
+                return Ok(false);
             }
-            let dom_rows = cins[dom].d.nrows;
-            if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
-                hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)?;
-            }
-            *ok_out = true;
-            Ok(())
-        })
+        }
+        let too_many = |d: &CDictEnc| d.n > SIFT_PAG_ENUM_SLOTS;
+        let mut enums = pa_cubes.iter().filter(|cd| (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0);
+        if enums.any(|cd| dicts.encoder(usize::from(cd.enum_leaf)).is_none_or(too_many)) {
+            return Ok(false);
+        }
+        let dom_rows = cins[dom].d.nrows;
+        if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
+            hyb_adopt_codecs(rel, cins[dom].part, dicts)?;
+        }
+        dicts.encs = dicts.union.iter().map(|d| d.as_ref().map_or(ptr::null(), |d| &raw const d.enc)).collect();
+        Ok(true)
     }
 }
 

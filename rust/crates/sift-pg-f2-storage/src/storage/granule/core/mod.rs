@@ -15,8 +15,8 @@ use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob
 use crate::f2::storage::granule::dec::{chunk_f8_sel_impl, chunk_ints_sel_impl, validity};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::{FromZeros, zero_slice};

@@ -224,7 +224,7 @@ unsafe fn restore_rows_impl(
         while cd.is_null() || lo < hi {
             check_interrupts()?;
             let (new_tid, old_tid, by) = if cd.is_null() {
-                let Some((new_tid, by)) = take_update(st, None)? else {
+                let Some((new_tid, by)) = take_update(&mut *st, None)? else {
                     break;
                 };
                 (new_tid, 0u64, by)
@@ -241,7 +241,14 @@ unsafe fn restore_rows_impl(
                 let by = CStageBy { xid: h.xmin, cid: h.cid, sub: it.subxid, ..Default::default() };
                 (new_tid, old_tid, by)
             };
-            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(guard.rc, st, new_tid, old_tid, !cd.is_null(), by))?;
+            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(
+                guard.rc,
+                st.cast(),
+                new_tid,
+                old_tid,
+                !cd.is_null(),
+                by
+            ))?;
         }
         Ok(())
     }

@@ -23,9 +23,7 @@ use crate::f2::storage::abi::base::{
     SIFT_PART_FLAG_UNFROZEN, pg_alloc, sift_f2d_part_section, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
     sift_f2d_xid_horizon_value,
 };
-use crate::f2::storage::abi::structs::{
-    CSiftCompactIn, CSiftEpochSink, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftCompactIn, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};

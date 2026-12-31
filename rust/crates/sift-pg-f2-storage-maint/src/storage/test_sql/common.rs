@@ -1,5 +1,6 @@
 use crate::f2::manifest::common::CSiftFsmStats;
 use crate::f2::manifest::fsm::check::sift_rs_fsm_check;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{
     CColDef, CExtent, CGranuleDesc, CPartDesc, CPendDelRec, CSecDirEntry, SIFT_CELL_INT, SIFT_CELL_STR, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try,
@@ -10,13 +11,12 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, 
 use crate::f2::storage::granule::core::sift_rs_granule_open_part;
 use crate::f2::storage::granule::part::read_exports::{
     sift_r3_part_dict_load, sift_r3_part_dicts, sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
-    sift_r3_part_tid_ends,
 };
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartIn;
+use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::{sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write};
-use crate::f2::storage::part::base::read::{part_read_bytes_impl, part_read_phys_bytes_impl, sift_r3_part_blocks};
 use crate::f2::storage::root::entry::sift_rs_f2_pending_dead;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::test_sql::host::{
@@ -302,6 +302,16 @@ pub fn part_open_desc_rs<'r>(
         Ok(&mut *part)
     }
 }
+/// Opens a part to read it.
+pub fn part_open_view_rs<'r>(
+    rel: &'r RelGuard,
+    pd: &CSiftPartDesc,
+    part_id: u32,
+) -> Result<PartViewRef<'r>, SiftError> {
+    let part = part_open_desc_rs(rel, pd, part_id)?;
+    // SAFETY: the part was just opened and only the view names it.
+    unsafe { PartViewRef::from_ptr(part) }.ok_or_else(|| SiftError::invariant("the part is not open"))
+}
 pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
     part.secdir()
 }
@@ -311,37 +321,6 @@ pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry>
 }
 pub fn part_granule_dir_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe { sift_r3_part_granule_dir(rel, part, out, eb) })
-}
-pub fn part_tid_ends_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*const u32, SiftError> {
-    let mut out = ptr::null();
-    sift_r3_part_tid_ends(rel, part, &mut out)?;
-    Ok(out)
-}
-fn part_read_raw_rs(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    off: u64,
-    dst: &mut [u8],
-    phys: bool,
-) -> Result<(), SiftError> {
-    let f = if phys { part_read_phys_bytes_impl } else { part_read_bytes_impl };
-    f(rel, part, off, dst.len() as u64, dst.as_mut_ptr().cast())
-}
-pub fn part_read_bytes_rs(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
-    part_read_raw_rs(rel, part, off, dst, false)
-}
-pub fn part_read_phys_bytes_rs(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    phys_off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
-    part_read_raw_rs(rel, part, phys_off, dst, true)
 }
 pub fn part_read_sec_rs(
     rel: *mut HostRel,

@@ -5,12 +5,14 @@ use core::ptr;
 
 use sift_abi::HostRel;
 use sift_f2_l0::staged::StagedRows;
+use sift_f2_l0::staged_deletes::StagedDeletes;
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields as _, guard, xact};
+use sift_pg_base::zero::FromZeros as _;
 use sift_pg_col::host::agg::sift_quarantine_skips;
 use sift_pg_sys::pg;
 use sift_pg_table::rows::rows_budget;
-use sift_pg_table::types::CTxnStage;
+use sift_pg_table::types::{CSiftManifestRoute, CTxnStage};
 
 use crate::abi::consts::SIFT_F2_HOST_INDEX;
 use crate::abi::sift_types::CSiftPartSpec;
@@ -21,11 +23,11 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::ops::pg::calls::{BaseChange, queue_derived, work_mem_bytes};
 use crate::f2::storage::l0::ops::pg::l0::stage_row_source;
-use crate::f2::storage::l0::ops::stage::{held_bytes, rows_of, sift_r3_stg_bulk_budget};
+use crate::f2::storage::l0::ops::stage::{held_bytes, sift_r3_stg_bulk_budget};
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
 use crate::f2::storage::root::rel::rel::sift_part_spec_clone_options;
-use crate::f2::storage::root::stor::{stor_mcxt_alloc_zero, stor_mcxt_create};
+use crate::f2::storage::root::stor::stor_mcxt_create;
 use crate::host::{CSubXactCb, CXactCb};
 
 /// `SIFT_SKIP_WRITE` in C.
@@ -82,18 +84,18 @@ fn is_quarantined(rel: &HostRel) -> Result<bool, SiftError> {
 /// Tells the table that staged rows of its own what becomes of the stage.
 ///
 /// # Safety
-/// `st` is a live stage, and `rel` its open relation or null.
+/// `st` is a live stage, and `rel` its open relation if available.
 pub unsafe fn sift_r3_stg_host_event_try(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: Option<&HostRel>,
+    st: &mut CTxnStage,
     event: c_int,
     a: u32,
     b: u32,
 ) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     unsafe {
-        let tell = (*st).host_event.ok_or_else(|| SiftError::invariant("a stage of a table has no event function"))?;
-        Ok(guard(|| tell(rel, st, event, a, b))?)
+        let tell = st.host_event.ok_or_else(|| SiftError::invariant("a stage of a table has no event function"))?;
+        Ok(guard(|| tell(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), st, event, a, b))?)
     }
 }
 /// Whether the table staged a row with an address from `lo` to `hi`.
@@ -114,16 +116,15 @@ unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, 
 }
 /// An empty stage for a relation, in a context of its own that ends with the transaction.
 pub unsafe fn sift_r3_stg_alloc_new_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const CSiftPartSpec,
 ) -> Result<*mut CTxnStage, SiftError> {
     unsafe {
         let cx = stor_mcxt_create(xact::top_context(), c"sift stage".as_ptr(), 0)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = stor_mcxt_alloc_zero(cx, size_of::<CTxnStage>())?.cast::<CTxnStage>();
-        let row_source = stage_row_source(&*rel)?;
-        (*st).spec = guard(|| sift_part_spec_clone_options(spec, cx))?;
-        let (from, to) = (&*spec, &mut (*st).spec);
+        let row_source = stage_row_source(rel)?;
+        let mut copy = guard(|| sift_part_spec_clone_options(spec, cx))?;
+        let (from, to) = (&*spec, &mut copy);
         let (ncols, nsort) = (from.ncols.max(0) as usize, from.nsort.max(0) as usize);
         to.kinds = clone_opt_slice(from.kinds, ncols)?;
         to.sort_cols = if nsort > 0 {
@@ -135,63 +136,76 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         to.scales = clone_opt_slice(from.scales, ncols)?;
         to.key_leaf = clone_opt_slice(from.key_leaf, ncols)?;
         to.parent = clone_opt_slice(from.parent, ncols)?;
-        let mut staged = McxtRef::from_raw(cx).own(StagedRows::new(rows_budget()?, held_bytes())?)?;
-        (*st).rows = staged.get().map_or(ptr::null_mut(), |rows| ptr::from_mut(rows).cast());
-        (*st).cx = cx;
-        (*st).relid = (*rel).oid();
-        (*st).locator = (*rel).locator();
-        (*st).row_source = row_source;
+        let budget = rows_budget()?;
+        let mut owned = McxtRef::from_raw(cx).own(CTxnStage {
+            cx,
+            relid: rel.oid(),
+            locator: rel.locator(),
+            spec: copy,
+            routing: CSiftManifestRoute::new_zeroed(),
+            cd_cache: ptr::null_mut(),
+            host_stage: ptr::null_mut(),
+            host_event: None,
+            host_holds_in: None,
+            bulk_rows: 0,
+            bulk_budget: 0,
+            host_pending: 0,
+            host_mem: 0,
+            row_source,
+            sub_max: 0,
+            dels: StagedDeletes::new(&budget)?,
+            rows: StagedRows::new(budget, held_bytes())?,
+            updates: Vec::new(),
+        })?;
+        let st = owned.get().ok_or_else(|| SiftError::invariant("A new stage is gone."))?;
         sift_route_stats.stages += 1;
         Ok(st)
     }
 }
-pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: *mut HostRel, st: *mut CTxnStage) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: &HostRel, st: &mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
-        let (bytes, count) = (rows_of(st).mem_bytes() as u64, rows_of(st).len() as u64);
-        if (*st).bulk_rows == 0
+        let (bytes, count) = (st.rows.mem_bytes() as u64, st.rows.len() as u64);
+        if st.bulk_rows == 0
             && bytes >= work_mem_bytes()
             && count > 0
-            && host_of(rel)?.1.host_kind == SIFT_F2_HOST_INDEX
+            && host_of(rel.as_ptr())?.1.host_kind == SIFT_F2_HOST_INDEX
         {
-            (*st).bulk_budget = sift_r3_stg_bulk_budget();
-            (*st).bulk_rows = sift_batch_flush_rows((*st).bulk_budget, bytes / count);
+            st.bulk_budget = sift_r3_stg_bulk_budget();
+            st.bulk_rows = sift_batch_flush_rows(st.bulk_budget, bytes / count);
         }
         Ok(())
     }
 }
-
 /// Commits a part, and says whether the relation is a table. `committed` also holds after an error that follows it.
-pub unsafe fn sift_r3_sf_manifest_commit_add_try(
-    rel: *mut HostRel,
+pub fn sift_r3_sf_manifest_commit_add_try(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    d: *const CPartDesc,
+    key_lo: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
+    d: &CPartDesc,
     key_sig: u32,
     committed: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let is_table = i32::from((*rel).kind()) != RELKIND_INDEX;
-        let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
-        edit.part_id = part_id;
-        edit.key_lo = key_lo;
-        edit.add_parts = d.cast();
-        edit.nadd = 1;
-        edit.key_sig = key_sig;
-        edit.committed = committed;
-        manifest_commit_inner(&*rel, &edit)?;
-        Ok(is_table)
-    }
+    let is_table = i32::from(rel.kind()) != RELKIND_INDEX;
+    let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
+    edit.part_id = part_id;
+    edit.key_lo = key_lo.as_ptr();
+    edit.add_parts = core::ptr::from_ref(d).cast();
+    edit.nadd = 1;
+    edit.key_sig = key_sig;
+    edit.committed = committed;
+    manifest_commit_inner(rel, &edit)?;
+    Ok(is_table)
 }
 /// Tells the readers of derived data about rows written, by subtransaction.
 ///
 /// # Safety
 /// `rel` is an open relation.
-pub unsafe fn note_part_flushed(rel: *mut HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
+pub unsafe fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     unsafe {
-        let (store, host) = host_of(rel)?;
-        guard(|| (host.reset_shred_keys)(rel, store))?;
-        queue_derived(&*rel, if compressed { BaseChange::COMPRESSED } else { BaseChange::ROWS }, runs)
+        let (store, host) = host_of(rel.as_ptr())?;
+        guard(|| (host.reset_shred_keys)(rel.as_ptr(), store))?;
+        queue_derived(rel, if compressed { BaseChange::COMPRESSED } else { BaseChange::ROWS }, runs)
     }
 }
 /// Has PostgreSQL call these functions at the end of each transaction and subtransaction from now on.

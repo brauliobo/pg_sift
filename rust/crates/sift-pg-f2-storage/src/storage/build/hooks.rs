@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CSecDirEntry};
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf};
 pub use crate::pg::externs::sift_r3_host_read_next_fxid;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
@@ -14,11 +14,10 @@ use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
     unsafe { hash_bytes_seeded(opt_slice(data, len.max(0) as usize), seed) }
 }
-pub use crate::f2::storage::part::base::read::sift_part_section as sift_f2d_part_section;
-pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
-pub use crate::f2::storage::part::base::read::sift_r3_part_read_section as sift_f2d_part_read_sec_try;
-pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes as sift_f2d_part_read_sec_bytes_try;
-pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_kept as sift_f2d_part_read_sec_kept_try;
+pub use crate::f2::storage::part::base::api::sift_part_section as sift_f2d_part_section;
+pub use crate::f2::storage::part::base::api::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
+pub use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_f2d_part_read_sec_try;
+pub use crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes as sift_f2d_part_read_sec_bytes_try;
 pub use crate::f2::storage::part::base::sift_r3_part_open_desc as sift_f2d_part_open_desc_try;
 pub use crate::host::sift_colz_available as sift_f2d_colz_available;
 pub use crate::host::sift_colz_bound as sift_f2d_colz_bound;
@@ -171,7 +170,7 @@ pub unsafe fn sift_f2d_row_key(
 }
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_add_try(
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf,
     tid: u64,
     xmin: u32,
     cmin: u32,
@@ -180,16 +179,7 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
     elem: *const *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb.cast(),
-            tid,
-            xmin,
-            cmin,
-            0,
-            key,
-            cells.cast(),
-            elem.cast(),
-        )
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(&mut *rb, tid, xmin, cmin, 0, key, cells.cast(), elem.cast())
     }
 }
 #[inline]
@@ -245,19 +235,6 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
     base: *const HostPendingIndex,
 ) -> *mut HostPendingIndex {
     unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast()).cast() }
-}
-#[inline]
-pub fn sift_f2d_part_secdir_of(part: &sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry {
-    part.secdir_ptr()
-}
-#[inline]
-pub unsafe fn sift_f2d_part_sec_len_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-) -> Result<(), sift_host::SiftError> {
-    let mut len = 0u64;
-    unsafe { crate::f2::storage::part::base::read::sift_r3_part_section_length(rel.as_ptr(), part, sec, &mut len) }
 }
 #[inline]
 pub fn sift_f2d_main_nblocks_try(rel: &HostRel, out_n: &mut u32) -> Result<(), sift_host::SiftError> {

@@ -12,15 +12,12 @@ pub use crate::f2::storage::abi::consts::{
     SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
     SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
-use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
-use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
-use crate::f2::storage::part::base::read::{sift_r3_part_read_ranges, sift_r3_part_read_section_kept};
-use core::ffi::{c_char, c_int, c_void};
+use core::cell::OnceCell;
+use core::ffi::{c_char, c_void};
 pub use join::*;
 pub use read::*;
 pub(crate) use read_exports::*;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use write::*;
 pub use write_stream::*;
 pub const MIN_ZSTD_DICTIONARY_BYTES: u64 = sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
@@ -58,23 +55,25 @@ pub struct CVersV2Hdr {
     pub palette_n: u32,
     pub pad2: u32,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct CPartAux {
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub vers_base: *mut u64,
-    pub vers_palette: *mut CRowVer,
-    pub vers_palette_n: u32,
-    pub vers_bit_width: u8,
-    pub vers_v2_loaded: bool,
-    pub _pad0: [u8; 2],
-    pub vers_indices_off: u64,
-    pub tstride_off: *mut u32,
-    pub tstride_vals: *mut CTimeStride,
-    pub tstride_ng: u32,
-    pub _pad1: u32,
-    pub tstride_data: u64,
-    pub tid_end: *mut u32,
+/// What a part keeps of its sections of granules; everything lives in the context of the part.
+#[derive(Debug, Default)]
+pub(crate) struct PartAux<'a> {
+    tid_ends: OnceCell<&'a [u32]>,
+    vers_base: OnceCell<&'a [u64]>,
+    compact_vers: OnceCell<CompactVers<'a>>,
+    strides: OnceCell<Strides<'a>>,
+}
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CompactVers<'a> {
+    palette: &'a [CRowVer],
+    bit_width: u8,
+    indices_off: u64,
+}
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Strides<'a> {
+    off: &'a [u32],
+    data: u64,
+    vals: Option<&'a [CTimeStride]>,
 }
 const _: () = assert!(core::mem::size_of::<CDictsEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CPartDict>() == 40);
@@ -98,34 +97,6 @@ pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u
     unsafe { &*p }.hdr().ngranules
 }
 #[inline]
-pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr().fmt21_flags
-}
-#[inline]
-pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    unsafe { &*p }.pin.cast()
-}
-#[inline]
-pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    unsafe { &*p }.remote.cast_const()
-}
-#[inline]
-pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    unsafe { &*p }.wide.cast_const()
-}
-#[inline]
-pub(crate) fn part_dicts_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartDicts {
-    unsafe { (&raw mut (*p.cast_mut()).dicts).cast() }
-}
-#[inline]
-pub(crate) fn part_aux_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartAux {
-    unsafe { (&raw mut (*p.cast_mut()).aux).cast() }
-}
-#[inline]
-pub(crate) fn part_granule_hdrlen(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    16 + (part_ncols(p) as u32 + 1) * 16
-}
-#[inline]
 pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
     unsafe { &*gd }.data_off
 }
@@ -138,80 +109,8 @@ pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
     unsafe { &*gd }.nrows
 }
 #[inline]
-pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
-    unsafe { &*gd }.flags
-}
-#[inline]
-pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
-    unsafe { &*gd }.single_cmin
-}
-#[inline]
-pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
-    unsafe { &*gd }.min_xid
-}
-#[inline]
-pub(crate) fn sec_off(s: *const c_void) -> u64 {
-    unsafe { (*s.cast::<sift_pg_col::host::types::CSecDirEntry>()).off }
-}
-#[inline]
 pub fn sec_len(s: *const c_void) -> u64 {
     unsafe { (*s.cast::<sift_pg_col::host::types::CSecDirEntry>()).len }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
-    blob: *const u8,
-    blen: u32,
-    nstr: u32,
-    out: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut total = 0u32;
-    let st = unsafe { crate::guard::run_ffi(err, || sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)) };
-    if st == SiftStatus::Ok {
-        *out = total as usize;
-    }
-    st
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
-    blob: *const u8,
-    blen: u32,
-    nstr: u32,
-    off: *mut u32,
-    bytes: *mut c_char,
-    cap: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cc_decode_strs_into(blob, blen as usize, nstr, core::ptr::null(), off, bytes, cap)
-        })
-    }
-}
-pub(crate) use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_r3_gp_part_read_bytes_try;
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    ranges: *const CByteRange,
-    n: c_int,
-    dst: *mut u8,
-    mode: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_part_read_ranges(rel.as_ptr(), part, ranges, n, dst.cast(), mode, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    off: u64,
-    len: u64,
-    cx: *mut sift_abi::HostMemCtx,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_read_section_kept(rel.as_ptr(), part, sec.cast(), off, len, cx, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(

@@ -13,7 +13,6 @@ use sift_f2_wire::transform_log::{
     xform_state_pack_cols,
 };
 
-use crate::dict::is_code_map_identity;
 use crate::digest::{
     CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_GRANULE_CONCAT,
     SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
@@ -138,7 +137,6 @@ pub struct DraftDictInput<'a> {
     pub src_idx: u32,
     pub leaf: u16,
     pub identity: bool,
-    pub check_identity: bool,
     pub codes: &'a [u32],
 }
 
@@ -245,13 +243,7 @@ pub fn build_draft_core(
 
     if want_dicts {
         for di in dicts_in {
-            let ident = if di.check_identity {
-                visit(CompactVisit::CodeMapIsIdentity);
-                is_code_map_identity(di.codes)
-            } else {
-                di.identity
-            };
-            if !ident && (di.src_idx as usize) < src_dict_id.len() {
+            if !di.identity && (di.src_idx as usize) < src_dict_id.len() {
                 src_dict_id[di.src_idx as usize] = false;
             }
             let mut de = SiftTransformDict {
@@ -263,7 +255,7 @@ pub fn build_draft_core(
                 code_off: 0,
                 reserved: 0,
             };
-            if ident {
+            if di.identity {
                 de.flags = SIFT_XFORM_DICT_IDENTITY;
             } else if !di.codes.is_empty()
                 && ((out.codes.len() as u64) + (di.codes.len() as u64)) * 4 <= SIFT_TRANSFORM_DICT_CAP

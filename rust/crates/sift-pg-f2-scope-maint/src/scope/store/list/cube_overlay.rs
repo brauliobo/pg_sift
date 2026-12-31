@@ -363,8 +363,8 @@ pub unsafe fn list_cube_overlay(
                                 if show_heap_rows(&*p.rel, &(*p.store).spec, p.snap, &want_tids, rb.cast()).is_err() {
                                     false
                                 } else {
-                                    let rb_tid = (*rb).tid.cast_const();
-                                    let rb_n = (*rb).n as usize;
+                                    let rb_tid = (&*rb).tid.cast_const();
+                                    let rb_n = (&*rb).n as usize;
                                     items.iter().all(|&(idx, m, tb)| {
                                         let want_t = *af.tid.add(idx);
                                         (0..rb_n).position(|k| *rb_tid.add(k) == want_t).is_some_and(|pos| {

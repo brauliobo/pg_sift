@@ -21,7 +21,8 @@ use crate::f2::storage::build::core::stage::{
 };
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, SIFT_EPOCH_NONE, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_part_flag, sift_r3_st_mem_maint_kb,
-    sift_r3_st_rel_cut, sift_r3_st_rowbuf_add_try, sift_r3_st_rowbuf_at_cap, sift_r3_st_temp_file_limit, spec_int_keys,
+    sift_r3_st_rel_cut, sift_r3_st_row_epochs, sift_r3_st_rowbuf_add_try, sift_r3_st_rowbuf_at_cap,
+    sift_r3_st_temp_file_limit, spec_int_keys,
 };
 use crate::f2::storage::build::core::stream_write::build_rowbuf_reset_impl;
 use crate::f2::storage::build::core::{
@@ -90,29 +91,10 @@ pub struct CIndexBuildResult {
     pub heap_tuples: f64,
     pub index_tuples: f64,
 }
-/// C-ABI mirror of `SiftEpochSinkSlot` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CEpochSinkSlot {
-    pub epoch_id: i64,
-    pub rb: *mut CRowBuf,
-    pub _rest: [u8; 88],
-}
-/// C-ABI mirror of `SiftEpochSink` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CEpochSink {
-    pub items: *mut CEpochSinkSlot,
-    pub nbuckets: c_int,
-    pub _rest: [u8; 36],
-}
-sift_pg_base::from_zeros!(CEpochSink);
 const _: () = assert!(core::mem::size_of::<CBuildGens>() == 24);
 const _: () = assert!(core::mem::size_of::<CBuildHand>() == 7808);
 const _: () = assert!(core::mem::size_of::<CColSample>() == 40);
 const _: () = assert!(core::mem::size_of::<CIndexBuildResult>() == 16);
-const _: () = assert!(core::mem::size_of::<CEpochSinkSlot>() == 104);
-const _: () = assert!(core::mem::size_of::<CEpochSink>() == 48);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBuildSample {
@@ -230,7 +212,7 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     let mut moved = false;
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-            rb,
+            &mut *rb,
             spec,
             tier,
             ptr::null_mut(),
@@ -256,13 +238,17 @@ pub fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
 }
 #[inline]
 pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CSiftPartSpec, cells: *const CSiftCell, out: *mut u8) {
-    unsafe { crate::f2::storage::l0::rowbuf::api::sift_row_key_prefix(spec, cells, out) };
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| {
+            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(spec, cells, 0, false, out, eb)
+        });
+    }
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try, sift_r3_bld_ambuild_prelude_try,
     sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try, sift_r3_bld_derived_view_end,
-    sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
+    sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
     sift_r3_bld_f2_progress_rows_flush, sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try,
     sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try,
     sift_r3_bld_manifest_new_gen_try, sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
@@ -353,7 +339,7 @@ fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
 }
 fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
-        let freed = (**b_rb(b)).mem_bytes as usize;
+        let freed = (&**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
         sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
         sift_r3_p1_mem_release_os(freed);

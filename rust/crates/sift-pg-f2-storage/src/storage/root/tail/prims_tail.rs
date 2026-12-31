@@ -21,7 +21,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         }
         let mut raw = core::ptr::null_mut();
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            crate::f2::storage::part::base::read::sift_r3_part_read_section(
+            crate::f2::storage::part::base::api::sift_r3_part_read_section(
                 rel.as_ptr(),
                 part,
                 sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,

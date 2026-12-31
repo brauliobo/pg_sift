@@ -54,26 +54,6 @@ impl Default for crate::types::CStageBy {
     }
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CStageBy>() == 24);
-/// C-ABI mirror of `SiftStageDel` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageDel {
-    pub _head: [u8; 40],
-    pub tid: u64,
-    pub succ_tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-    pub subxid: u32,
-    pub _pad0: u8,
-    pub is_update: bool,
-    pub _pad1: [u8; 2],
-}
-sift_pg_base::from_zeros!(CStageDel);
-const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
-/// Tells the table what becomes of the rows that it staged: the relation, the stage, the event and its two numbers.
-pub type StageEventFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *mut CTxnStage, c_int, u32, u32);
-/// Whether what the table staged has a row with an address in a range.
-pub type StageHoldsFn = unsafe extern "C" fn(*const crate::types::CSiftColDeltaStage, u64, u64) -> bool;
 /// The partition a key was last found in.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -81,12 +61,27 @@ pub struct CSiftManifestRoute {
     pub entry: sift_f2_manifest::wire::SiftPartitionEntry,
     pub version: u64,
 }
+sift_pg_base::from_zeros!(CSiftManifestRoute);
 impl CSiftManifestRoute {
     pub fn forget(&mut self) {
         self.entry.part_id = 0;
     }
 }
-/// What a transaction holds back of a relation; `SiftTxnStage` in C.
+/// Tells the table what becomes of the rows that it staged: the relation, the stage, the event and its two numbers.
+pub type StageEventFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *mut CTxnStage, c_int, u32, u32);
+/// Whether what the table staged has a row with an address in a range.
+pub type StageHoldsFn = unsafe extern "C" fn(*const crate::types::CSiftColDeltaStage, u64, u64) -> bool;
+/// Row addresses that a command queued to be read and staged later.
+#[derive(Debug)]
+pub struct StageUpdates {
+    pub by: CStageBy,
+    /// The file of the addresses after the first; null without any.
+    pub spool: *mut sift_abi::handles::SiftSpool,
+    pub first: u64,
+    pub count: u64,
+    pub taken: u64,
+}
+/// What a transaction holds back of a relation. C knows it as `SiftTxnStage`, without `rows` and what follows.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTxnStage {
@@ -95,15 +90,6 @@ pub struct CTxnStage {
     pub locator: sift_abi::ffi::CRelFileLocator,
     pub spec: sift_pg_base::abi::CSiftPartSpec,
     pub routing: CSiftManifestRoute,
-    pub updates: *mut c_void,
-    /// The `StagedRows`, which live in `cx`.
-    pub rows: *mut c_void,
-    pub dels: *mut CStageDel,
-    pub ndels: c_int,
-    pub capdels: c_int,
-    pub del_htab: *mut u32,
-    pub del_htab_cap: u32,
-    pub dels_disordered: bool,
     pub cd_cache: *mut c_void,
     pub host_stage: *mut u8,
     pub host_event: Option<StageEventFn>,
@@ -114,13 +100,17 @@ pub struct CTxnStage {
     pub host_mem: u64,
     pub row_source: c_int,
     pub sub_max: u32,
+    pub rows: sift_f2_l0::staged::StagedRows,
+    pub dels: sift_f2_l0::staged_deletes::StagedDeletes,
+    /// The last one is read first.
+    pub updates: Vec<StageUpdates>,
 }
 const _: () = {
-    assert!(core::mem::size_of::<CTxnStage>() == 520);
     assert!(core::mem::offset_of!(CTxnStage, spec) == 24);
     assert!(core::mem::offset_of!(CTxnStage, routing) == 200);
-    assert!(core::mem::offset_of!(CTxnStage, rows) == 408);
-    assert!(core::mem::offset_of!(CTxnStage, host_stage) == 456);
+    assert!(core::mem::offset_of!(CTxnStage, cd_cache) == 400);
+    assert!(core::mem::offset_of!(CTxnStage, host_stage) == 408);
+    assert!(core::mem::offset_of!(CTxnStage, sub_max) == 468);
 };
 /// C-ABI mirror of `SiftXlog` from `src/core/span.h` (80 bytes).
 #[repr(C)]

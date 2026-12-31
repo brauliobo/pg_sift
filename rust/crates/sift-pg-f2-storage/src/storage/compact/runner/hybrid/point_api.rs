@@ -75,24 +75,21 @@ pub const fn fmix64(mut x: u64) -> u64 {
     x ^ (x >> 33)
 }
 #[inline]
-fn point_hash_bytes(p: *const c_char, mut len: u32) -> u64 {
-    unsafe {
-        let mut b = p.cast::<u8>();
-        let mut h = fmix64(u64::from(len));
-        while len >= 8 {
-            let mut w = 0u64;
-            sift_pg_base::guard::copy_opt(b, (&raw mut w).cast::<u8>(), 8);
-            b = b.add(8);
-            h = fmix64(h ^ w);
-            len -= 8;
-        }
-        if len > 0 {
-            let mut w = 0u64;
-            sift_pg_base::guard::copy_opt(b, (&raw mut w).cast::<u8>(), len as usize);
-            h = fmix64(h ^ w);
-        }
-        h
+fn point_hash_bytes(bytes: &[u8]) -> u64 {
+    let mut h = fmix64(bytes.len() as u64);
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(chunk);
+        h = fmix64(h ^ u64::from_ne_bytes(w));
     }
+    let rem = chunks.remainder();
+    if !rem.is_empty() {
+        let mut w = [0u8; 8];
+        w[..rem.len()].copy_from_slice(rem);
+        h = fmix64(h ^ u64::from_ne_bytes(w));
+    }
+    h
 }
 #[inline]
 const fn point_hash_combine(h: u64, x: u64) -> u64 {
@@ -114,7 +111,7 @@ unsafe fn build_point_rew_dicts(h: &CSiftHybridCtx, pd: *const CPointDir, cx: *m
                 if c < nc
                     && *seen.add(c) == 0
                     && *(*h.spec).kinds.add(c) == 2
-                    && (!(*dp.dicts.add(c)).is_null() || !(*dp.fsst_raw.add(c)).is_null())
+                    && (dp.encoder(c).is_some() || dp.adopted(c).is_some())
                 {
                     *seen.add(c) = 1;
                     n += 1;
@@ -132,16 +129,16 @@ unsafe fn build_point_rew_dicts(h: &CSiftHybridCtx, pd: *const CPointDir, cx: *m
             if *seen.add(c) == 0 {
                 continue;
             }
-            if !(*dp.dicts.add(c)).is_null() {
+            if let Some(dict) = dp.encoder(c) {
                 let idx = (*ds).n as usize;
                 (*ds).n += 1;
                 let d = &mut *(*ds).d.add(idx);
                 d.col = c as u16;
                 d.kind = SIFT_DICT_KIND_STR as u8;
-                d.n = (*(*dp.dicts.add(c))).n;
-                pg_result(h.rel, || sift_rs_hyb_pack_str_dict_flat(*dp.dicts.add(c), &mut d.off, &mut d.bytes));
-            } else if !(*dp.fsst_raw.add(c)).is_null() {
-                let kind = if *dp.is_zstd.add(c) { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };
+                d.n = dict.n;
+                pg_result(h.rel, || sift_rs_hyb_pack_str_dict_flat(dict, &mut d.off, &mut d.bytes));
+            } else if let Some(adopted) = dp.adopted(c) {
+                let kind = if adopted.zstd { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };
                 let s = sift_part_dict_load(h.rel, (*h.in_parts.add(dom)).part, c as c_int, c_int::from(kind));
                 if !s.is_null() {
                     let idx = (*ds).n as usize;
@@ -239,7 +236,10 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                         } else {
                             let p = nn_pos[i];
                             nn_pos[i] = p + 1;
-                            point_hash_bytes(*sp_arr[i].add(p), *slen[i].add(p))
+                            point_hash_bytes(sift_pg_base::guard::opt_slice(
+                                (*sp_arr[i].add(p)).cast::<u8>(),
+                                *slen[i].add(p) as usize,
+                            ))
                         };
                         if ok {
                             h = if i == 0 { x } else { point_hash_combine(h, x) };

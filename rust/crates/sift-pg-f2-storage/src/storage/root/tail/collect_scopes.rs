@@ -10,7 +10,7 @@ use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;

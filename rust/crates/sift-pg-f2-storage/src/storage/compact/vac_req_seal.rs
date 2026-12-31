@@ -90,10 +90,10 @@ pub fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
 /* ---- 2. Direct Rust vacuum/seal.c (replaces src/col/f2/vacuum/seal.c) ---- */
 use sift_abi::format::SIFT_PART_FLAG_ALL_VISIBLE;
 struct RustSealHost<'a> {
-    rel: *mut HostRel,
+    rel: &'a HostRel,
     part_id: u32,
     dv_horizon: u64,
-    hc: *mut c_void,
+    hc: Option<&'a mut crate::host::CXidHorizonCache>,
     parts: &'a [CPartDesc],
     work: Vec<CPartDesc>,
     update: Vec<CPartDesc>,
@@ -112,13 +112,14 @@ impl Drop for RustSealHost<'_> {
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut out = false;
-        unsafe { sift_rs_part_try_seal(&*self.rel, self.part_id, &mut self.work[part_idx], self.hc, &mut out) }?;
+        let hc = self.hc.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast();
+        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], hc, &mut out) }?;
         Ok(out)
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut cur = self.work[part_idx];
         let mut len_out = 0u32;
-        unsafe { sift_r3_dv_refresh_desc(self.rel, &mut cur, &mut len_out) }?;
+        unsafe { sift_r3_dv_refresh_desc(self.rel.as_ptr(), &mut cur, &mut len_out) }?;
         let due = unsafe { sift_dv_settle_due(&cur, self.dv_horizon) };
         if due {
             self.work[part_idx] = cur;
@@ -128,7 +129,7 @@ impl VacSealHost for RustSealHost<'_> {
     fn dv_settle_part(&mut self, part_idx: usize) -> Result<(), SiftError> {
         unsafe {
             dv_settle_part_impl(
-                &*self.rel,
+                self.rel,
                 self.part_id,
                 &mut self.work[part_idx],
                 self.dv_horizon,
@@ -163,7 +164,7 @@ fn settle_or_seal_parts_impl(
     gens: &[u64],
     settle_dv: bool,
     dv_horizon: u64,
-    seal_hc: *mut c_void,
+    seal_hc: Option<&mut crate::host::CXidHorizonCache>,
     prechecked: &[(u64, u32)],
 ) -> Result<(), SiftError> {
     unsafe {
@@ -178,8 +179,9 @@ fn settle_or_seal_parts_impl(
         let _parts_guard = PgFreePtr(parts_ptr.cast());
         let parts = opt_slice(parts_ptr, np.max(0) as usize);
         let sums = summarize_parts(parts);
+        let has_hc = seal_hc.is_some();
         let mut host = RustSealHost {
-            rel: rel.as_ptr(),
+            rel,
             part_id: e.part_id as u32,
             dv_horizon,
             hc: seal_hc,
@@ -190,7 +192,7 @@ fn settle_or_seal_parts_impl(
             release: ptr::null_mut(),
             nrelease: 0,
         };
-        let nupd = apply_settle_or_seal_parts(&mut host, &sums, all, gens, settle_dv, !seal_hc.is_null(), prechecked)?;
+        let nupd = apply_settle_or_seal_parts(&mut host, &sums, all, gens, settle_dv, has_hc, prechecked)?;
         if nupd > 0 {
             sift_pg_base::host_result!(sift_f2_pg_mf_commit_update_try(
                 rel.as_ptr(),
@@ -210,7 +212,7 @@ fn seal_one_partition(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     horizon: u64,
-    hc: *mut c_void,
+    hc: &mut crate::host::CXidHorizonCache,
 ) -> Result<bool, SiftError> {
     unsafe {
         vac_delay_point()?;
@@ -219,10 +221,10 @@ fn seal_one_partition(
         let parts = opt_slice(parts_ptr, np.max(0) as usize);
         let sums = summarize_parts(parts);
         let mut host = RustSealHost {
-            rel: rel.as_ptr(),
+            rel,
             part_id: entry.part_id as u32,
             dv_horizon: horizon,
-            hc,
+            hc: Some(hc),
             parts,
             work: parts.to_vec(),
             update: Vec::new(),
@@ -234,7 +236,7 @@ fn seal_one_partition(
         drop(host);
         drop(_parts_guard);
         if scan.needs_commit {
-            settle_or_seal_parts_impl(rel, entry, true, &[], true, horizon, ptr::null_mut(), &scan.sealable)?;
+            settle_or_seal_parts_impl(rel, entry, true, &[], true, horizon, None, &scan.sealable)?;
         }
         pace_pay()?;
         Ok(scan.all_settled)
@@ -245,50 +247,52 @@ fn settle_or_seal_parts_entry(
     rel: &HostRel,
     cand: &CSiftPartitionEntry,
     all: bool,
-    gens: *const u64,
-    ngens: c_int,
+    gens: &[u64],
     settle_dv: bool,
     dv_horizon: u64,
-    seal_hc: *mut c_void,
+    seal_hc: Option<&mut crate::host::CXidHorizonCache>,
     prechecked: &[CSiftVacSealable],
 ) -> Result<(), SiftError> {
-    let (c, gs, pcs) = unsafe { (cand, if all { &[] } else { opt_slice(gens, ngens.max(0) as usize) }, prechecked) };
-    let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
-    settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
+    let gs = if all { &[] } else { gens };
+    let pre_pairs: Vec<(u64, u32)> = prechecked.iter().map(|s| (s.part_gen, s.header_blk)).collect();
+    settle_or_seal_parts_impl(rel, cand, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
 }
 fn seal_parts_entry(
     rel: &HostRel,
     horizon: u64,
-    target: *const CSiftPartitionEntry,
-    settled_version: *mut u64,
+    target: Option<&CSiftPartitionEntry>,
+    settled_version: Option<&mut u64>,
 ) -> Result<(), SiftError> {
     unsafe {
         let _vguard = VacReadGuard::begin(rel.as_ptr())?;
-        let mut hc_buf = [0u64; 66];
-        sift_xid_horizon_init(
-            hc_buf.as_mut_ptr().cast(),
-            sift_pg_core::sys::common::CFullTransactionId { value: horizon },
-        );
-        let hc_ptr = hc_buf.as_mut_ptr().cast();
-        if target.is_null() {
-            let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
-            let _entries_guard = PgFreePtr(mr.entries.cast());
-            let entries = opt_slice(mr.entries, mr.n.max(0) as usize);
-            let mut all_settled = true;
-            for entry in entries {
-                if sift_f2_pg_maint_step_budget_spent() {
-                    all_settled = false;
-                    break;
+        let mut hc: crate::host::CXidHorizonCache = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: horizon });
+        match target {
+            None => {
+                let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+                let _entries_guard = PgFreePtr(mr.entries.cast());
+                let entries = opt_slice(mr.entries, mr.n.max(0) as usize);
+                let mut all_settled = true;
+                for entry in entries {
+                    if sift_f2_pg_maint_step_budget_spent() {
+                        all_settled = false;
+                        break;
+                    }
+                    all_settled &= seal_one_partition(rel, entry, horizon, &mut hc)?;
                 }
-                all_settled &= seal_one_partition(rel, entry, horizon, hc_ptr)?;
+                if all_settled
+                    && let Some(ver) = settled_version
+                    && meta_manifest_version(rel)? == mr.version
+                {
+                    *ver = mr.version;
+                }
             }
-            if all_settled && !settled_version.is_null() && meta_manifest_version(rel)? == mr.version {
-                *settled_version = mr.version;
-            }
-        } else if !sift_f2_pg_maint_step_budget_spent() {
-            let t = &*target;
-            if let Some(fresh) = mf_find_entry(rel, t.part_id, t.key_lo.as_ptr())? {
-                let _ = seal_one_partition(rel, &fresh, horizon, hc_ptr)?;
+            Some(t) => {
+                if !sift_f2_pg_maint_step_budget_spent()
+                    && let Some(fresh) = mf_find_entry(rel, t.part_id, t.key_lo.as_ptr())?
+                {
+                    let _ = seal_one_partition(rel, &fresh, horizon, &mut hc)?;
+                }
             }
         }
         Ok(())
@@ -327,11 +331,10 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
                 &*rel,
                 &*cand,
                 all,
-                gens,
-                ngens,
+                opt_slice(gens, ngens.max(0) as usize),
                 settle_dv,
                 dv_horizon,
-                seal_hc,
+                seal_hc.cast::<crate::host::CXidHorizonCache>().as_mut(),
                 opt_slice(prechecked, nprechecked.max(0) as usize),
             )
         });
@@ -345,7 +348,7 @@ pub unsafe fn sift_f2_vac_seal_parts(
 ) {
     unsafe {
         sift_pg_base::guard::write_opt(settled_version, 0);
-        pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target, settled_version));
+        pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target.as_ref(), settled_version.as_mut()));
     }
 }
 /* ---- 3. vacuum/plan.c ---- */

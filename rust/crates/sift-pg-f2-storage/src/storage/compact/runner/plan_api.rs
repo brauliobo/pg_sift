@@ -207,7 +207,7 @@ pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx, cols: *const CColIn,
             h.derived_cubes,
             cols,
             ogr.gd.nrows,
-            h.dp.dicts.cast(),
+            h.dp.encoders().as_ptr().cast(),
             ogr.gd.data_len,
             &mut ogr.derived_len,
         );

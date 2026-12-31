@@ -44,7 +44,7 @@ pub(super) struct ProjBuildSpec {
     pub(super) att_bloom: u64,
 }
 /* ---- Direct C-ABI exports for `sift_proj` AM & `f2_storage_leaf_pg.c` ---- */
-pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
+pub fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     unsafe {
         let mut res: c_int = 0;
         let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || sift_rs_proj_oid_orderable(typid, &mut res));
@@ -378,7 +378,7 @@ pub unsafe fn sift_proj_host_fill_col(
     }
 }
 /* ---- `proj_ffi/am.rs` hooks ---- */
-pub unsafe fn sift_r3_pa_spool_new_try(budget: u64, out: &mut *mut c_void) -> Result<(), SiftError> {
+pub fn sift_r3_pa_spool_new_try(budget: u64, out: &mut *mut c_void) -> Result<(), SiftError> {
     let mut r = PartitionTier { kind: 14, value: budget, ..Default::default() };
     unsafe { r.read_result() }?;
     *out = r.relation.cast();

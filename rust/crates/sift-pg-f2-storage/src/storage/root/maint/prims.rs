@@ -24,7 +24,7 @@ pub(super) struct GranMeta {
 pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: *const CSiftPart) -> Result<GranMeta, SiftError> {
     unsafe {
         let ng = (*part).hdr().ngranules;
-        let gs = crate::f2::storage::part::base::sift_part_section(
+        let gs = crate::f2::storage::part::base::api::sift_part_section(
             part,
             sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
         );
@@ -60,7 +60,7 @@ pub(super) unsafe fn maint_read_ranges(
     buf: *mut u8,
 ) -> Result<(), SiftError> {
     call_host(|err| unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
+        crate::f2::storage::part::base::api::sift_r3_part_read_ranges(
             rel.as_ptr(),
             part,
             ranges,

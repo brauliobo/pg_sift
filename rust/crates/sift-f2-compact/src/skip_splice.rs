@@ -2,6 +2,7 @@
 //! `SEC_COMPACT_LINEAGE` builder (`lineage.c`), and generic `SiftTransformDraft`
 //! capture (`transform_draft.c`).
 
+use crate::dict::SourceCodeMaps;
 use sift_f2_wire::transform_log::{
     SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COMPLETE_DST, SIFT_XFORM_F_COMPLETE_SRC, SIFT_XFORM_F_DELTA_FOLDED,
     SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_PART_DICT_IDENTITY,
@@ -109,9 +110,8 @@ pub fn splice_skip_index_section(
     in_parts: &[SkipInPart<'_>],
     dominant: usize,
     grans: &[SkipOutGran<'_>],
-    ncols: usize,
     dict_lens: &[Option<u32>],
-    code_maps: &[&[u32]],
+    code_maps: &SourceCodeMaps,
     skip_decl: Option<&[u8]>,
     off_max: u64,
     auto_cap: u64,
@@ -221,7 +221,7 @@ pub fn splice_skip_index_section(
                         let pay_e = pay_s + ((o1 - o0) as usize);
                         let pay = &pin.skip_blob[pay_s..pay_e];
                         if pd.kind == SIFT_SKIP_DICT_BITSET {
-                            let cmap = code_maps.get(sp * ncols + usize::from(pd.col)).copied().unwrap_or(&[]);
+                            let cmap = code_maps.get(sp, usize::from(pd.col)).map_or(&[][..], |map| &map.codes);
                             let Some(remapped) = remap_skip_dict_bitset(pay, cmap, usize::from(param)) else {
                                 return Err(SkipSpliceCorrupt { part_idx: sp, kind: 3 });
                             };

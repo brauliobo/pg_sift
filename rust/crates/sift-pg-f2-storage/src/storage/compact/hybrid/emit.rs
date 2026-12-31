@@ -1,9 +1,10 @@
 use crate::f2::storage::abi::base::{
-    CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, SEC_GRANULES,
-    pg_alloc, sift_f2d_part_buf_append_try, sift_f2d_part_read_bytes_try, sift_f2d_part_section,
+    CCrcSecInput, CGranuleDesc, CPartBuf, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, SEC_GRANULES, pg_alloc,
+    sift_f2d_part_buf_append_try, sift_f2d_part_read_bytes_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
+use crate::f2::storage::compact::hybrid::dict::HybridDicts;
 use crate::f2::storage::compact::runner::CCompactDead;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
@@ -240,13 +241,9 @@ fn splice_marks(nkey_cols: u8, key_bytes: u8, cins: &[CSiftHybridIn], cgrs: &[CS
 
 pub unsafe fn sift_rs_hyb_splice_skip_full(
     in_parts: &[CSiftHybridIn],
-    nparts: c_int,
-    dominant: c_int,
     grans: &[CSiftHybridOutGran],
     ncols: c_int,
-    dicts: &[*const CDictEnc],
-    code_maps: &[*const u32],
-    map_ns: &[u32],
+    dicts: &HybridDicts,
     skip_decl: *const u8,
     off_max: u64,
     auto_cap: u64,
@@ -257,10 +254,8 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
     bad_part_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let np = nparts.max(0) as usize;
         let nc = ncols.max(0) as usize;
-        let (cins, cgrs, cdicts, cmaps) = (in_parts, grans, dicts, code_maps);
-        let mns = map_ns;
+        let (cins, cgrs) = (in_parts, grans);
         let decl = if skip_decl.is_null() { None } else { Some(opt_slice(skip_decl, nc)) };
         let ips: Vec<SkipInPart<'_>> = cins
             .iter()
@@ -286,17 +281,12 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
                 },
             })
             .collect();
-        let dict_lens: Vec<Option<u32>> = cdicts.iter().map(|&p| (!p.is_null()).then(|| (*p).n)).collect();
-        let maps: Vec<&[u32]> = (0..np * nc)
-            .map(|k| if !cmaps[k].is_null() && mns[k] > 0 { opt_slice(cmaps[k], mns[k] as usize) } else { &[] })
-            .collect();
         match splice_skip_index_section(
             &ips,
-            dominant as usize,
+            dicts.dominant as usize,
             &ogs,
-            nc,
-            &dict_lens,
-            &maps,
+            &dicts.lens(),
+            dicts.maps(),
             decl,
             off_max,
             auto_cap,
@@ -326,13 +316,12 @@ unsafe fn splice_col_stats(
     cins: &[CSiftHybridIn],
     cgrs: &[CSiftHybridOutGran],
     ncols: u16,
-    dicts: *const *const CDictEnc,
+    dicts: &HybridDicts,
 ) -> Result<(*mut u8, u64), sift_host::SiftError> {
     unsafe {
         let np = cins.len();
         let ng = cgrs.len() as u32;
         let nc = usize::from(ncols);
-        let cdicts = opt_slice(dicts, nc);
         let mut b = HybColStatsBuilder::new(nc, ng);
         let mut pass_g = vec![0u32; np];
         for og in cgrs {
@@ -405,8 +394,7 @@ unsafe fn splice_col_stats(
                 b.raise_ndv(c, est);
             }
         }
-        let dict_n: Vec<Option<u32>> = cdicts.iter().map(|&p| (!p.is_null()).then(|| (*p).n)).collect();
-        let wire = b.finish(&dict_n);
+        let wire = b.finish(&dicts.lens());
         let ptr = pg_alloc(ptr::null_mut(), wire.len().max(1), false);
         if ptr.is_null() {
             return Err(oom_err());
@@ -419,7 +407,6 @@ unsafe fn splice_col_stats(
 pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
-    dominant: c_int,
     grans: *const CSiftHybridOutGran,
     ng: u32,
     nrows: u64,
@@ -427,9 +414,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     km_spec: *const c_void,
     nkey_cols: u8,
     key_bytes: u8,
-    dicts: *const *const CDictEnc,
-    code_maps: *const *const u32,
-    map_ns: *const u32,
+    dicts: &HybridDicts,
     skip_decl: *const u8,
     off_max: u64,
     gtotal_plus_dict: u64,
@@ -488,13 +473,9 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         let (mut swire, mut swlen) = (ptr::null_mut(), 0u64);
         sift_rs_hyb_splice_skip_full(
             opt_slice(in_parts, ngens.max(0) as usize),
-            ngens,
-            dominant,
             opt_slice(grans, ng as usize),
             c_int::from(ncols),
-            opt_slice(dicts, c_int::from(ncols).max(0) as usize),
-            opt_slice(code_maps, (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize)),
-            opt_slice(map_ns, (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize)),
+            dicts,
             skip_decl,
             off_max,
             auto_cap,

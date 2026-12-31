@@ -17,7 +17,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_PMEAS_F4};
 use crate::f2::storage::abi::structs::CSiftHybridOutGran;
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
-use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
+use crate::f2::storage::compact::hybrid::dict::HybridDicts;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::granule::enc_str::sift_dict_find;
@@ -196,9 +196,7 @@ fn splice_one_gran_cells(
     granule: u32,
     cells: &mut SiftPartBuf,
     dist: &mut SiftPartBuf,
-    has_remap: bool,
-    dp: Option<(&CSiftHybridDictPlan, usize, usize)>,
-    der_codes: [Option<&[u32]>; 2],
+    remap: Option<&SpliceRemapCtx<'_>>,
 ) -> Result<(), SiftError> {
     unsafe {
         let sec_sl = opt_slice(sec, slen as usize);
@@ -242,28 +240,6 @@ fn splice_one_gran_cells(
             bin_meas: cd.bin_meas,
             dist_leaf: &cd.dist_leaf,
         };
-        let mut map_opts: Vec<Option<&[u32]>> = Vec::new();
-        let mut idents: &[bool] = &[];
-        if has_remap
-            && let Some((dplan, part_idx, ncols)) = dp
-            && !dplan.code_map.is_null()
-            && !dplan.map_n.is_null()
-            && !dplan.map_identity.is_null()
-        {
-            let base = part_idx * ncols;
-            let (ptrs, lens) = (opt_slice(dplan.code_map.add(base), ncols), opt_slice(dplan.map_n.add(base), ncols));
-            idents = opt_slice(dplan.map_identity.add(base), ncols);
-            map_opts.reserve(ncols);
-            for c in 0..ncols {
-                map_opts.push(if ptrs[c].is_null() { None } else { Some(opt_slice(ptrs[c], lens[c] as usize)) });
-            }
-        }
-        let rctx = has_remap.then_some(SpliceRemapCtx {
-            ncols: map_opts.len(),
-            code_maps: &map_opts,
-            map_identity: idents,
-            derived_codes: der_codes,
-        });
         let cells_sl = opt_slice_mut(cells.data.add(cbase), nc * csize);
         let mut dist_append = Vec::new();
         splice_cells_in_place(
@@ -274,7 +250,7 @@ fn splice_one_gran_cells(
             dist_off as usize,
             dist.len as usize,
             &mut dist_append,
-            rctx.as_ref(),
+            remap,
         )
         .map_err(|e| match e {
             SpliceCellErr::MissingDerivedCode => corrupt_err("A derived list cell names a missing dictionary entry."),
@@ -357,7 +333,6 @@ pub unsafe fn sift_hybrid_splice_preagg(
                 let ng_u = ng as usize;
                 let (cins, cgrs, dirs) =
                     (opt_slice(h.in_parts, h.ngens.max(0) as usize), opt_slice(grans, ng_u), opt_slice_mut(dir, ng_u));
-                let dplan = &h.dp;
                 let mut cubes = plan.cube[..nc].to_vec();
                 let mut flags = 0u32;
                 for c in &cubes {
@@ -390,8 +365,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                     }
                 }
                 let (mut cells, mut dist, mut first_vecs) = init_preagg_bufs(nc, ng_u);
-                let dom = dplan.dominant as usize;
-                let ncols = dplan.ncols.max(0) as usize;
+                let dom = h.dp.dominant as usize;
                 let res = (|| -> Result<(*mut c_void, u64), SiftError> {
                     for k in 0..nc {
                         let csize = cubes[k].cell_size() as u64;
@@ -416,9 +390,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                                     og.src_g,
                                     &mut cells[k],
                                     &mut dist,
-                                    true,
-                                    Some((dplan, sp, ncols)),
-                                    [None, None],
+                                    Some(&SpliceRemapCtx { maps: h.dp.source(sp), derived_codes: [None, None] }),
                                 )?;
                             } else if !og.rew_pa_sec.is_null() {
                                 let rh = &*og.rew_pa_sec.cast::<SiftPreaggSecHdr>();
@@ -432,9 +404,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                                     0,
                                     &mut cells[k],
                                     &mut dist,
-                                    false,
                                     None,
-                                    [None, None],
                                 )?;
                             }
                             let bytes = (cells[k].len - at) + (dist.len - dat);
@@ -477,7 +447,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
 pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
-    dp: *const CSiftHybridDictPlan,
+    dicts: &HybridDicts,
     derived_hdr: *const [u8; 168],
     n_out: u16,
     where_str: *const c_char,
@@ -493,7 +463,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            if dp.is_null() || derived_hdr.is_null() || derived_cubes.is_null() || out_ptr.is_null() {
+            if derived_hdr.is_null() || derived_cubes.is_null() || out_ptr.is_null() {
                 return Err(invalid_err("null lookup_splice_full arg"));
             }
             *out_ptr = ptr::null_mut();
@@ -501,8 +471,8 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
             let np = ngens.max(0) as usize;
             let ng_u = ng as usize;
             let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-            let (cins, cgrs, dplan) = (opt_slice(in_parts, np), opt_slice(grans, ng_u), &*dp);
-            let ncols = dplan.ncols.max(0) as usize;
+            let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ng_u));
+            let ncols = dicts.ncols();
             struct SrcEntry {
                 sec: *const u8,
                 len: u64,
@@ -606,20 +576,11 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                         cubes[k].flags |= (*s.cube.add(k)).flags;
                         flags |= (*s.sec.cast::<SiftPreaggSecHdr>()).flags;
                         let gran = if og.is_pass { og.src_g } else { 0 };
-                        let dp_arg = (s.part >= 0).then_some((dplan, s.part as usize, ncols));
-                        let der_c = [s.maps[0].as_deref(), s.maps[1].as_deref()];
-                        splice_one_gran_cells(
-                            s.sec,
-                            s.len,
-                            s.cube,
-                            k,
-                            gran,
-                            &mut cells[k],
-                            &mut dist,
-                            true,
-                            dp_arg,
-                            der_c,
-                        )?;
+                        let remap = SpliceRemapCtx {
+                            maps: if s.part >= 0 { dicts.source(s.part as usize) } else { &[] },
+                            derived_codes: [s.maps[0].as_deref(), s.maps[1].as_deref()],
+                        };
+                        splice_one_gran_cells(s.sec, s.len, s.cube, k, gran, &mut cells[k], &mut dist, Some(&remap))?;
                         if !sift_preagg_v2_cells_fit(
                             nc as c_int,
                             cubes.as_ptr(),

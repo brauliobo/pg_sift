@@ -152,11 +152,11 @@ const _: () = assert!(offset_of!(CPart, remote) == 176);
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).
 pub use crate::shared::CRowBuf;
 const _: () = assert!(size_of::<CRowBuf>() == 272);
-const _: () = assert!(offset_of!(CRowBuf, i) == 64);
-const _: () = assert!(offset_of!(CRowBuf, isnull) == 96);
-const _: () = assert!(offset_of!(CRowBuf, parent) == 128);
-const _: () = assert!(offset_of!(CRowBuf, estart) == 168);
-const _: () = assert!(offset_of!(CRowBuf, cx) == 216);
+const _: () = assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, i) == 64);
+const _: () = assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, isnull) == 96);
+const _: () = assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, parent) == 128);
+const _: () = assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, estart) == 168);
+const _: () = assert!(offset_of!(sift_pg_f2_storage::storage::l0::rowbuf::RowBufArrays, cx) == 216);
 /// C-ABI mirror of `SiftChunkRef` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 const _: () = assert!(size_of::<CChunkRef>() == 16);

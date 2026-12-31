@@ -4,11 +4,10 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
 use crate::f2::storage::abi::structs::{
-    CSiftColRemap, CSiftCompactCut, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc,
-    CSiftPartSpec, CSiftRowBuf, CSiftRows,
+    CSiftColRemap, CSiftCompactCut, CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc, CSiftPartSpec,
+    CSiftRowBuf, CSiftRows,
 };
 use crate::f2::storage::codec::p1::part_codecs::sift_part_codecs_free;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::compact::corr_row::{
     CCorrRowBuf, sift_corr_row_capture_dead, sift_corr_row_diff_after_fold, sift_corr_row_init,
     sift_corr_row_snapshot_before_fold,
@@ -16,21 +15,19 @@ use crate::f2::storage::compact::corr_row::{
 use crate::f2::storage::compact::digest::{
     sift_col_digest_rowbuf, sift_col_lineage_write_allowed, sift_hybrid_match_col_lineage,
 };
-use crate::f2::storage::compact::epoch::{
-    SiftHybEpochs, sift_epoch_cut_splits, sift_epoch_of_row, sift_hyb_epochs_ensure, sift_hyb_epochs_init,
-};
+use crate::f2::storage::compact::epoch::{RowEpochs, cut_splits};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::fold_rows::fold_rows;
-use crate::f2::storage::compact::hybrid::exec::{sift_rs_hyb_classify_granules, sift_rs_hyb_mark_pass_epochs};
+use crate::f2::storage::compact::hybrid::dict::{HybridDicts, HybridEpochs};
+use crate::f2::storage::compact::hybrid::exec::{classify_granules, mark_copied};
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_match_rew_lineage;
 use crate::f2::storage::compact::runner::part_io::{sift_compact_release_outputs_quiet, sift_compact_release_part};
 use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::granule::put::sift_range_zone_types;
-use crate::f2::storage::l0::rowbuf::api::{
-    sift_rowbuf_add_granule, sift_rowbuf_cluster_compact, sift_rowbuf_copy_row, sift_rowbuf_new,
-};
-use crate::f2::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_cluster_compact, sift_rowbuf_copy_row, sift_rowbuf_new};
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
+use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_free, sift_rowbuf_rows};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
@@ -38,48 +35,39 @@ use crate::host::{sift_mem_delete_release, sift_mem_release_os, sift_mem_used};
 use crate::storage::compact::runner::hybrid::dict_api::{sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule};
 use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
 use crate::storage::compact::runner::hybrid::encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
+use crate::storage::compact::runner::hybrid::init_api::{
+    init_inputs, sift_f2c_mem_cx_allocated, sift_granule_open_part, sift_mem_allocset_create,
+    sift_part_read_granule_into, sift_part_read_vers, sift_rows_granule_len,
+};
 use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_pass_freeze_gd;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactDead, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void, run_pg_call_out,
     sift_f2c_compact_visit,
 };
+use crate::storage::compact::runner::pg_try::{rowbuf_elem_cap, rowbuf_row_cap};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_compact::hybrid::HybClassItem;
 use sift_f2_compact::hybrid_ops::{HybridRemapStore, hybrid_remap_store_policy};
+use sift_f2_wire::key_marks::SiftKeySpec;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::root::extent::{sift_ext_append, sift_ext_vec_drain};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHybEpochItem {
-    pub epoch_id: i64,
-    pub rb: *mut CSiftRowBuf,
-    pub has_pass: bool,
-    pub has_rew: bool,
-    pub cross_granule: bool,
-    pub _pad: [u8; 5],
-}
-const _: () = assert!(size_of::<CHybEpochItem>() == 24);
-pub(crate) use crate::storage::compact::runner::hybrid::init_api::hyb_class_helper_try;
-use crate::storage::compact::runner::hybrid::init_api::{
-    init_inputs, sift_f2c_mem_cx_allocated, sift_granule_open_part, sift_mem_allocset_create,
-    sift_part_read_granule_into, sift_part_read_vers, sift_rows_granule_len,
-};
-use crate::storage::compact::runner::pg_try::{rowbuf_elem_cap, rowbuf_row_cap};
+use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 unsafe fn decode_rewrites(
     hx: *mut CSiftHybridCtx,
-    items: *mut CSiftHybClassItem,
-    total: u32,
+    items: &mut [HybClassItem],
     res: *mut CSiftCompactResult,
-    he: *mut SiftHybEpochs,
+    epochs: &mut HybridEpochs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let h = &mut *hx;
+        let he: *mut HybridEpochs = epochs;
+        let total = items.len();
+        let items = items.as_mut_ptr();
         let caller = sift_f2d_current_mcxt();
         let gcx = pg_try(move || sift_mem_allocset_create(caller, c"sift hybrid rewrite".as_ptr()))?;
         let _gcx_guard = crate::storage::compact::runner::pg_try::McxtOwnedGuard::new(gcx, false);
@@ -87,7 +75,7 @@ unsafe fn decode_rewrites(
         let elem_cap = u64::from(rowbuf_elem_cap());
         let budget = (*h.mem.cast::<CMemTracker>()).budget;
         let mut seen = 0u64;
-        for i in 0..total as usize {
+        for i in 0..total {
             let it = items.add(i);
             if !(*it).rewrite {
                 continue;
@@ -98,49 +86,65 @@ unsafe fn decode_rewrites(
             }
             vac_delay_point()?;
             pace_pay()?;
-            let (one, csnap) = pg_try(move || {
+            let one = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+                RowBufGuard::new(&*h.spec.cast(), c"sift row buffer")?
+            };
+            let rb = one.as_ptr();
+            let csnap = pg_try(move || {
                 let h = &mut *hx;
                 let it = &mut *items.add(i);
-                let inp = &*h.in_parts.add(usize::from(it.p));
-                let gd = &*inp.dir.add(it.g as usize);
+                let inp = &*h.in_parts.add(usize::from(it.part_idx));
+                let gd = &*inp.dir.add(it.granule as usize);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false)
                     .unwrap_or(ptr::null_mut())
                     .cast::<c_char>();
-                sift_part_read_granule_into(h.rel, inp.part, it.g, ptr::null(), gd, rec);
+                sift_part_read_granule_into(h.rel, inp.part, it.granule, ptr::null(), gd, rec);
                 let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
-                let vers = sift_part_read_vers(h.rel, inp.part.cast(), inp.dir.cast(), it.g);
-                let one = sift_rowbuf_new(h.spec.cast()).cast::<CSiftRowBuf>();
-                sift_rowbuf_add_granule(one.cast(), (&raw const v), vers.cast(), h.spec.cast(), ptr::null());
+                let vers = sift_part_read_vers(h.rel, inp.part.cast(), inp.dir.cast(), it.granule);
+                let nrows = i32::from((*v.hdr).nrows);
+                sift_pg_base::pg::frame::global::result(|| {
+                    sift_r3_rowbuf_add_granule_ex(
+                        &mut *rb,
+                        &v,
+                        vers.cast(),
+                        h.spec.cast(),
+                        &[],
+                        ptr::null(),
+                        0,
+                        nrows,
+                        ptr::null(),
+                    )
+                });
                 drop(_mcxt);
                 if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(&*h.rel) {
-                    it.src_nrows = (*one).n as u32;
-                    it.src_col_digests = sift_col_digest_rowbuf(&*h.rel, one.cast(), h.spec.cast()).cast();
+                    it.src_nrows = (&*rb).n as u32;
+                    let digests = sift_col_digest_rowbuf(&*h.rel, rb.cast(), h.spec.cast()).cast_const();
+                    it.src_col_digests =
+                        (!digests.is_null()).then(|| opt_slice(digests, (*h.spec).ncols as usize).to_vec());
                 }
                 let settled_ptr = inp.dead.settled.cast::<*const u64>();
-                sift_corr_row_capture_dead(h.corr_buf.cast(), one.cast(), inp.d.part_gen, it.g, 0, settled_ptr);
-                let csnap =
-                    sift_corr_row_snapshot_before_fold(h.corr_buf.cast(), one.cast(), inp.d.part_gen, it.g, h.fold);
-                (one, csnap)
+                sift_corr_row_capture_dead(h.corr_buf.cast(), rb, inp.d.part_gen, it.granule, 0, settled_ptr);
+                sift_corr_row_snapshot_before_fold(h.corr_buf.cast(), rb, inp.d.part_gen, it.granule, h.fold)
             })?;
-            let of_granule = ((*h.in_parts.add(usize::from((*it).p))).d.part_gen, (*it).g, 0);
+            let of_granule = ((*h.in_parts.add(usize::from((*it).part_idx))).d.part_gen, (*it).granule, 0);
             let released: *mut *mut CExtent = (&raw mut h.fold_release).cast();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-            let one: *mut CSiftRowBuf =
-                fold_rows(h.fold, of_granule, one.cast(), &*h.spec.cast(), (released, &raw mut h.nfold_release))?
-                    .cast();
+            let rows = fold_rows(h.fold, of_granule, one, &*h.spec.cast(), (released, &raw mut h.nfold_release))?;
             drop(_mcxt);
+            let one = rows.as_ptr();
             let ok_gran = pg_try(move || {
                 let h = &mut *hx;
                 let it = &mut *items.add(i);
-                let inp = &*h.in_parts.add(usize::from(it.p));
+                let inp = &*h.in_parts.add(usize::from(it.part_idx));
                 let settled_ptr = inp.dead.settled.cast::<*const u64>();
                 sift_corr_row_diff_after_fold(
                     h.corr_buf.cast(),
                     csnap,
                     one.cast(),
                     inp.d.part_gen,
-                    it.g,
+                    it.granule,
                     0,
                     settled_ptr,
                 );
@@ -148,7 +152,7 @@ unsafe fn decode_rewrites(
                     dead: inp.dead.settled,
                     settled: ptr::null_mut(),
                     part_gen: 0,
-                    granule: it.g,
+                    granule: it.granule,
                     row0: 0,
                     hc: h.hc,
                     res,
@@ -159,44 +163,36 @@ unsafe fn decode_rewrites(
                     _pad: [0; 7],
                 };
                 let _ = sift_rowbuf_drop_if(one.cast(), Some(compact_filter_row_tramp), (&raw mut rf).cast());
-                it.live_rows = (*one).n as u32;
+                let one_ref = &*one;
+                it.live_rows = one_ref.n as u32;
                 it.rows_in_epoch = true;
-                for r in 0..(*one).n {
-                    let ep = if h.split { sift_epoch_of_row(h.cut.cast(), h.spec.cast(), one.cast(), r) } else { 0 };
-                    let eidx = sift_hyb_epochs_ensure(he, ep) as usize;
+                let epochs = RowEpochs::new(&*h.cut, &*h.spec, one_ref);
+                for r in 0..one_ref.n {
+                    let ep = if h.split { epochs.of(r as usize) } else { 0 };
                     it.rows_in_epoch &= ep == it.epoch_id;
-                    let item = &mut *(*he).items.cast::<CHybEpochItem>().add(eidx);
-                    if item.rb.is_null() {
-                        item.rb = sift_rowbuf_new(h.spec.cast()).cast();
+                    let item = (*he).ensure(ep);
+                    if item.rows.is_null() {
+                        item.rows = sift_rowbuf_new(h.spec.cast()).cast();
                     }
-                    item.has_rew = true;
-                    let dst = &mut *item.rb;
+                    let dst = &mut *item.rows;
                     let mut over = dst.n >= row_cap || dst.mem_bytes as usize >= budget / 2;
                     let mut gi = 0isize;
                     while !over && gi < isize::from(dst.ngroups) {
                         let gcol = *dst.groups.offset(gi) as usize;
-                        let est = *(*one).estart.add(gcol);
+                        let est = *one_ref.estart.add(gcol);
                         let add = (*est.add((r + 1) as usize)) - (*est.add(r as usize));
                         over = u64::from(*dst.nelem.add(gcol)) + u64::from(add) > elem_cap;
                         gi += 1;
                     }
                     if over {
-                        sift_rowbuf_free(one.cast());
                         return false;
                     }
-                    sift_rowbuf_copy_row(
-                        item.rb.cast(),
-                        one.cast(),
-                        r,
-                        *(*one).xmin.add(r as usize),
-                        *(*one).cmin.add(r as usize),
-                        0,
-                    );
+                    sift_rowbuf_copy_row(dst, one_ref, r, one_ref.xmins()[r as usize], one_ref.cmins()[r as usize], 0);
                 }
-                sift_rowbuf_free(one.cast());
-                sift_f2d_mcxt_reset(gcx);
                 true
             })?;
+            drop(rows);
+            sift_f2d_mcxt_reset(gcx);
             if !ok_gran {
                 return Ok(false);
             }
@@ -207,13 +203,11 @@ unsafe fn decode_rewrites(
         }
         pg_try_void(move || {
             let h = &*hx;
-            let items_ep = (*he).items.cast::<CHybEpochItem>();
-            for e in 0..(*he).nbuckets.max(0) as usize {
-                let it = &mut *items_ep.add(e);
-                if !it.rb.is_null() && (*it.rb).n > 0 {
-                    let _ = sift_rowbuf_sort(it.rb.cast(), h.spec.cast());
+            for (_, it) in (*he).iter_mut() {
+                if !it.rows.is_null() && (&*it.rows).n > 0 {
+                    let _ = sift_rowbuf_sort(it.rows.cast(), h.spec.cast());
                     let _ = sift_rowbuf_cluster_compact(
-                        it.rb.cast(),
+                        &mut *it.rows,
                         h.spec.cast(),
                         SIFT_TIER_COLD_L2,
                         ptr::null(),
@@ -273,8 +267,7 @@ unsafe fn emit_rew_range(
 
 unsafe fn interleave_side(
     hx: *mut CSiftHybridCtx,
-    items: *const CSiftHybClassItem,
-    total: u32,
+    items: &[HybClassItem],
     rb: *mut CSiftRowBuf,
     epoch_id: i64,
     cross_granule: bool,
@@ -284,7 +277,7 @@ unsafe fn interleave_side(
     unsafe {
         sift_f2c_compact_visit(43);
         let h = &*hx;
-        let kb = usize::from(h.km_spec_key_bytes);
+        let kb = usize::from(h.km.key_bytes);
         let (out, ng) = pg_try(move || {
             let h = &*hx;
             let mut cap = 64u32;
@@ -292,7 +285,7 @@ unsafe fn interleave_side(
             let mut out = sift_f2d_alloc_huge(ptr::null_mut(), (cap as usize) * size_of::<CSiftHybridOutGran>(), false)
                 .unwrap_or(ptr::null_mut())
                 .cast::<CSiftHybridOutGran>();
-            let rn = if !rb.is_null() { (*rb).n } else { 0 };
+            let rn = if !rb.is_null() { (&*rb).n } else { 0 };
             let mut rpos = 0;
             let cols = if !rb.is_null() && rn > 0 {
                 pg_alloc(ptr::null_mut(), ((*h.spec).ncols.max(1) as usize) * size_of::<CColIn>(), false)
@@ -310,7 +303,7 @@ unsafe fn interleave_side(
                 );
             }
             let mut rk = [0u8; SIFT_KEY_BYTES_MAX];
-            for it in opt_slice(items, total as usize) {
+            for it in items {
                 if it.rewrite || it.epoch_id != epoch_id {
                     continue;
                 }
@@ -330,17 +323,17 @@ unsafe fn interleave_side(
                     emit_rew_range(hx, rb, &mut rows, &mut rpos, rto, epoch_id, &mut out, &mut cap, &mut ng);
                 }
                 out = grow_out_grans(out, &mut cap, ng);
-                let inp = &*h.in_parts.add(usize::from(it.p));
+                let inp = &*h.in_parts.add(usize::from(it.part_idx));
                 let og = &mut *out.add(ng as usize);
                 ng += 1;
                 *og = FromZeros::new_zeroed();
                 og.is_pass = true;
-                og.src_part = it.p;
-                og.src_g = it.g;
+                og.src_part = it.part_idx;
+                og.src_g = it.granule;
                 og.epoch_id = epoch_id;
-                og.gd = *inp.dir.add(it.g as usize);
+                og.gd = *inp.dir.add(it.granule as usize);
                 sift_hybrid_pass_freeze_gd(&*hx, &mut og.gd, res);
-                let tix_src = inp.tix.cast::<u8>().add((it.g as usize) * 24);
+                let tix_src = inp.tix.cast::<u8>().add((it.granule as usize) * 24);
                 sift_pg_base::guard::copy_opt(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
@@ -357,8 +350,8 @@ unsafe fn interleave_side(
                 };
                 og.remapped = sift_hybrid_remap_pass_granule(
                     hx,
-                    c_int::from(it.p),
-                    it.g,
+                    c_int::from(it.part_idx),
+                    it.granule,
                     &mut og.gd,
                     &mut og.tid_end,
                     rec_out,
@@ -380,7 +373,7 @@ unsafe fn interleave_side(
                     pg_free(tmp_rec);
                 }
                 if !og.remapped {
-                    og.tid_end = *inp.tid_end.add(it.g as usize);
+                    og.tid_end = *inp.tid_end.add(it.granule as usize);
                 }
                 (*res).rows_in += u64::from(og.gd.nrows);
                 (*res).granules_copied += 1;
@@ -393,7 +386,7 @@ unsafe fn interleave_side(
         })?;
         sift_f2c_compact_visit(44);
         sift_rs_hyb_match_rew_lineage(
-            opt_slice(items, total as usize),
+            items,
             epoch_id,
             kb as u8,
             opt_slice_mut(out, ng as usize),
@@ -402,7 +395,7 @@ unsafe fn interleave_side(
         )?;
         if !h.draft.is_null() && sift_col_lineage_write_allowed(&*h.rel) {
             pg_try_void(move || {
-                sift_hybrid_match_col_lineage(hx.cast(), items.cast(), total, epoch_id, out.cast(), ng);
+                sift_hybrid_match_col_lineage(&*hx, items, epoch_id, opt_slice_mut(out, ng as usize));
             })?;
         }
         *ng_out = ng;
@@ -436,7 +429,7 @@ pub unsafe fn sift_compact_hybrid_write(
 ) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
-            let split = sift_epoch_cut_splits(cut.cast(), spec.cast());
+            let split = cut_splits(&*cut, &*spec);
             if ngens < 1 || (*spec).nsort == 0 || (split && !bounds_hold) {
                 return Ok(false);
             }
@@ -453,30 +446,44 @@ pub unsafe fn sift_compact_hybrid_write(
             let old = sift_f2d_current_mcxt();
             let hcx = pg_try(move || sift_mem_allocset_create(old, c"sift compact hybrid".as_ptr()))?;
             let mut hcx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(hcx));
-            let mut hx = Box::new(<CSiftHybridCtx as FromZeros>::new_zeroed());
-            hx.rel = rel;
-            hx.part_id = part_id;
-            hx.spec = spec;
-            hx.cut = cut;
-            hx.split = split;
-            hx.bounds_hold = bounds_hold;
-            hx.hc = hc;
-            hx.mem = mem.cast();
-            hx.slack = slack;
-            hx.ngens = ngens;
-            hx.fold = fold;
-            hx.derived = derived;
-            hx.draft = draft.cast();
+            let mut hx = Box::new(CSiftHybridCtx {
+                rel,
+                part_id,
+                spec,
+                cut,
+                split,
+                single_out: false,
+                bounds_hold,
+                hc,
+                mem: mem.cast(),
+                slack,
+                km: SiftKeySpec::default(),
+                in_parts: ptr::null_mut(),
+                ngens,
+                dp: HybridDicts::default(),
+                range_types: ptr::null(),
+                pa_plan: FromZeros::new_zeroed(),
+                has_preagg: false,
+                derived,
+                derived_cubes: ptr::null(),
+                has_tstride: false,
+                any_tid_hash: false,
+                fold,
+                fold_release: ptr::null_mut(),
+                nfold_release: 0,
+                wide: SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 },
+                out_cx: ptr::null_mut(),
+                out_cap: 0,
+                draft: draft.cast(),
+                corr_buf: ptr::null_mut(),
+                spill_file: ptr::null_mut(),
+                spill_pos: 0,
+            });
             let hx_ptr: *mut CSiftHybridCtx = &mut *hx;
-            let mut cleanup_hcx = |he_opt: Option<&SiftHybEpochs>| {
-                if let Some(he) = he_opt {
-                    let ep_items = he.items.cast::<CHybEpochItem>();
-                    for e in 0..he.nbuckets.max(0) as usize {
-                        let rb = (*ep_items.add(e)).rb;
-                        if !rb.is_null() {
-                            sift_rowbuf_free(rb.cast());
-                        }
-                    }
+            let mut he = HybridEpochs::default();
+            let mut cleanup_hcx = |he: &HybridEpochs| {
+                for epoch in he.values().filter(|e| !e.rows.is_null()) {
+                    sift_rowbuf_free(epoch.rows.cast());
                 }
                 hcx_mcxt.take();
                 sift_mem_delete_release(hcx);
@@ -484,60 +491,28 @@ pub unsafe fn sift_compact_hybrid_write(
             let init_ok = match init_inputs(hx_ptr, at, parts_in, deads) {
                 Ok(ok) => ok,
                 Err(e) => {
-                    cleanup_hcx(None);
+                    cleanup_hcx(&he);
                     return Err(e);
                 }
             };
             if !init_ok {
-                cleanup_hcx(None);
+                cleanup_hcx(&he);
                 return Ok(false);
             }
-            let mut items = ptr::null_mut();
-            let (mut total_g, mut n_pass) = (0u32, 0u32);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let kb = (*hx_ptr).km_spec_key_bytes;
-            let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_hyb_classify_granules(
-                    hx_ptr.cast(),
-                    &*rel,
-                    opt_slice((*hx_ptr).in_parts, ngens.max(0) as usize),
-                    ngens,
-                    (*hx_ptr).dp.dominant,
-                    spec,
-                    hc,
-                    kb,
-                    (*hx_ptr).has_tstride,
-                    !fold.is_null(),
-                    &mut items,
-                    &mut total_g,
-                    &mut n_pass,
-                )
-            });
-            if st != sift_abi::SiftStatus::Ok {
-                cleanup_hcx(None);
-                return Err(err_from_buf(st, &eb));
-            }
-            if n_pass == 0 || (copy_only && n_pass != total_g) {
-                cleanup_hcx(None);
+            let mut items = match classify_granules(&*hx_ptr) {
+                Ok(items) => items,
+                Err(e) => {
+                    cleanup_hcx(&he);
+                    return Err(e);
+                }
+            };
+            let n_pass = items.iter().filter(|it| !it.rewrite).count();
+            if n_pass == 0 || (copy_only && n_pass != items.len()) {
+                cleanup_hcx(&he);
                 return Ok(false);
             }
-            let part_has_pass = pg_alloc(ptr::null_mut(), ngens.max(1) as usize, true).cast::<bool>();
-            let mut he: SiftHybEpochs = FromZeros::new_zeroed();
-            sift_hyb_epochs_init(&mut he);
-            let mut dom_has_pass = false;
-            let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_hyb_mark_pass_epochs(
-                    opt_slice(items, total_g as usize),
-                    (*hx_ptr).dp.dominant,
-                    (&raw mut he).cast(),
-                    opt_slice_mut(part_has_pass, ngens.max(0) as usize),
-                    &mut dom_has_pass,
-                )
-            });
-            if st != sift_abi::SiftStatus::Ok {
-                cleanup_hcx(Some(&he));
-                return Err(err_from_buf(st, &eb));
-            }
+            let mut part_has_pass = vec![false; ngens as usize];
+            let dom_has_pass = mark_copied(&items, (*hx_ptr).dp.dominant, &mut he, &mut part_has_pass);
             let rtypes = pg_try(move || {
                 let tmp_rb = sift_rowbuf_new(spec.cast());
                 let tmp_c = pg_alloc(ptr::null_mut(), ((*spec).ncols.max(1) as usize) * size_of::<CColIn>(), false)
@@ -551,71 +526,58 @@ pub unsafe fn sift_compact_hybrid_write(
             match rtypes {
                 Ok(rt) => (*hx_ptr).range_types = rt,
                 Err(e) => {
-                    cleanup_hcx(Some(&he));
+                    cleanup_hcx(&he);
                     return Err(e);
                 }
             }
             let mut corr_buf: CCorrRowBuf = FromZeros::new_zeroed();
             let corr_ptr = &raw mut corr_buf;
             if let Err(e) = pg_try_void(move || sift_corr_row_init(corr_ptr, rel.cast(), hcx)) {
-                cleanup_hcx(Some(&he));
+                cleanup_hcx(&he);
                 return Err(e);
             }
             (*hx_ptr).corr_buf = corr_ptr.cast();
             let mut hres = CSiftCompactResult { nparts_in: (*res).nparts_in, ..Default::default() };
-            let rew_ok = match decode_rewrites(hx_ptr, items, total_g, &mut hres, &mut he) {
+            let rew_ok = match decode_rewrites(hx_ptr, &mut items, &mut hres, &mut he) {
                 Ok(ok) => ok,
                 Err(e) => {
-                    cleanup_hcx(Some(&he));
+                    cleanup_hcx(&he);
                     return Err(e);
                 }
             };
             if !rew_ok {
-                cleanup_hcx(Some(&he));
+                cleanup_hcx(&he);
                 return Ok(false);
             }
-            let he_ptr = &raw const he;
-            let dict_ok =
-                match pg_try(move || sift_hybrid_build_dict_plan(hx_ptr, he_ptr.cast(), dom_has_pass, part_has_pass)) {
-                    Ok(ok) => ok,
-                    Err(e) => {
-                        cleanup_hcx(Some(&he));
-                        return Err(e);
-                    }
-                };
+            let dict_ok = match sift_hybrid_build_dict_plan(&mut *hx_ptr, &he, dom_has_pass, &part_has_pass) {
+                Ok(ok) => ok,
+                Err(e) => {
+                    cleanup_hcx(&he);
+                    return Err(e);
+                }
+            };
             if !dict_ok {
-                cleanup_hcx(Some(&he));
+                cleanup_hcx(&he);
                 return Ok(false);
             }
             (*hx_ptr).out_cx = old;
-            (*hx_ptr).single_out = he.nbuckets == 1;
-            (*hx_ptr).out_cap = he.nbuckets.max(1) * 4;
+            (*hx_ptr).single_out = he.len() == 1;
+            (*hx_ptr).out_cap = he.len().max(1) as c_int * 4;
             let mut made_parts =
                 pg_alloc(old, ((*hx_ptr).out_cap as usize) * size_of::<CSiftPartDesc>(), false).cast::<CSiftPartDesc>();
             let mut made_n: c_int = 0;
             let emit_res: Result<(), SiftError> = (|| {
-                let ep_items = he.items.cast::<CHybEpochItem>();
-                for e in 0..he.nbuckets.max(0) as usize {
-                    let it = &mut *ep_items.add(e);
+                for (ep_id, it) in he.iter_mut() {
                     let mut ng_s = 0u32;
-                    let grans = interleave_side(
-                        hx_ptr,
-                        items,
-                        total_g,
-                        it.rb,
-                        it.epoch_id,
-                        it.cross_granule,
-                        &mut hres,
-                        &mut ng_s,
-                    )?;
-                    if !it.rb.is_null() {
-                        let rb_bytes = (*it.rb).mem_bytes as usize;
-                        sift_rowbuf_free(it.rb.cast());
-                        it.rb = ptr::null_mut();
+                    let grans =
+                        interleave_side(hx_ptr, &items, it.rows, ep_id, it.cross_granule, &mut hres, &mut ng_s)?;
+                    if !it.rows.is_null() {
+                        let rb_bytes = (&*it.rows).mem_bytes as usize;
+                        sift_rowbuf_free(it.rows.cast());
+                        it.rows = ptr::null_mut();
                         sift_mem_release_os(rb_bytes);
                     }
                     if ng_s > 0 {
-                        let ep_id = it.epoch_id;
                         let hres_ptr = &raw mut hres;
                         let mp_ptr = &raw mut made_parts;
                         let mn_ptr = &raw mut made_n;
@@ -642,11 +604,9 @@ pub unsafe fn sift_compact_hybrid_write(
                 pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
                 hres.stripped = hres.stripped.max((*deads.add(i)).stripped);
             }
-            sift_ext_vec_drain((&raw mut (*hx_ptr).wide).cast(), rel_ext.cast(), nrel);
+            sift_ext_vec_drain(&raw mut (*hx_ptr).wide, rel_ext.cast(), nrel);
             sift_ext_append(rel_ext.cast(), nrel, (*hx_ptr).fold_release.cast(), (*hx_ptr).nfold_release);
-            if !(*hx_ptr).dp.codecs.is_null() {
-                sift_part_codecs_free((*hx_ptr).dp.codecs.cast());
-            }
+            sift_part_codecs_free((*hx_ptr).dp.codecs);
             let freed = sift_f2c_mem_cx_allocated(hcx, true);
             hcx_mcxt.take();
             sift_f2d_mcxt_delete(hcx);

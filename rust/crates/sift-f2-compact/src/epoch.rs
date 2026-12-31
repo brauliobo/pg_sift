@@ -9,14 +9,15 @@ use sift_f2_manifest::{
 };
 use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
 use sift_host::SiftError;
+use std::collections::HashMap;
 
 pub(crate) const SIFT_EPOCH_USECS_PER_DAY: i64 = 86_400_000_000;
 pub(crate) const SIFT_EPOCH_DAYS_1970_2000: i64 = 10_957;
 pub(crate) const SIFT_EPOCH_MAX_MULT: u32 = 10_000;
 
 pub const SIFT_EPOCH_NULL: i64 = i64::MIN;
-pub(crate) const SIFT_EPOCH_NEG_INF: i64 = i64::MIN + 1;
-pub(crate) const SIFT_EPOCH_POS_INF: i64 = i64::MAX;
+pub const SIFT_EPOCH_NEG_INF: i64 = i64::MIN + 1;
+pub const SIFT_EPOCH_POS_INF: i64 = i64::MAX;
 
 /// Calendar/interval `time_slice` unit (`SiftEpochKind`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -28,6 +29,20 @@ pub enum EpochKind {
     Month,
     Quarter,
     Year,
+}
+
+impl EpochKind {
+    /// The kind with this number in a `SiftEpochKind` of C.
+    pub const fn from_code(code: u32) -> Self {
+        match code {
+            1 => Self::Day,
+            2 => Self::Week,
+            3 => Self::Month,
+            4 => Self::Quarter,
+            5 => Self::Year,
+            _ => Self::None,
+        }
+    }
 }
 
 /// Time-column partitioning cut (`SiftCompactCut`).
@@ -174,35 +189,78 @@ pub fn epoch_of(cut: &CompactCut, val: i64) -> i64 {
     }
 }
 
-/// Returns `Some(epoch_id)` if every row of `part` belongs to one epoch (`sift_epoch_of_part`).
-pub(crate) fn epoch_of_part(part: &SiftPartDesc, cut: &CompactCut, bounds_ok: bool) -> Option<i64> {
-    if cut.slot >= part.time_min.len() {
+/// The epoch of a row by its time, which is `None` for NULL.
+pub fn epoch_of_time(cut: &CompactCut, time: Option<i64>) -> i64 {
+    match (time, cut.epoch_kind) {
+        (Some(time), _) => epoch_of(cut, time),
+        (None, EpochKind::None) => 0,
+        (None, _) => SIFT_EPOCH_NULL,
+    }
+}
+
+/// The epoch of all rows of a granule, or `None` when they may be of several. `bounds` is `None` when the zone has none.
+pub fn epoch_of_granule(cut: &CompactCut, bounds: Option<(i64, i64)>, nnull: u32, nrows: u16) -> Option<i64> {
+    if matches!(cut.epoch_kind, EpochKind::None) && cut.at == i64::MIN {
+        return Some(0);
+    }
+    let null = epoch_of_time(cut, None);
+    let Some((min, max)) = bounds else {
+        return (nnull == u32::from(nrows)).then_some(null);
+    };
+    let (lo, hi) = (epoch_of(cut, min), epoch_of(cut, max));
+    (lo == hi && (nnull == 0 || lo == null)).then_some(lo)
+}
+
+/// The rows of a run by their epoch.
+#[derive(Debug)]
+pub enum EpochRows {
+    /// All rows are of this epoch.
+    One(i64),
+    Many(EpochTable<Vec<i32>>),
+}
+
+/// Sorts `nrows` rows, at least one, into their epochs.
+pub fn split_rows(nrows: usize, epoch_of_row: impl Fn(usize) -> i64) -> EpochRows {
+    let first = epoch_of_row(0);
+    if (1..nrows).all(|r| epoch_of_row(r) == first) {
+        return EpochRows::One(first);
+    }
+    let mut table = EpochTable::<Vec<i32>>::default();
+    for r in 0..nrows {
+        table.ensure(epoch_of_row(r)).push(r as i32);
+    }
+    EpochRows::Many(table)
+}
+
+/// What a part says about the times of its rows.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct PartTimes {
+    pub flags: u16,
+    pub min: [i64; 2],
+    pub max: [i64; 2],
+}
+
+impl From<&SiftPartDesc> for PartTimes {
+    fn from(d: &SiftPartDesc) -> Self {
+        Self { flags: d.flags, min: d.time_min, max: d.time_max }
+    }
+}
+
+/// Returns `Some(epoch_id)` if every row of `part` belongs to one epoch.
+pub fn epoch_of_part(part: impl Into<PartTimes>, cut: &CompactCut, bounds_ok: bool) -> Option<i64> {
+    let part = part.into();
+    let flat = matches!(cut.epoch_kind, EpochKind::None);
+    if flat && cut.at == i64::MIN && cut.slot < part.min.len() {
+        return Some(0);
+    }
+    let (min, max) = (*part.min.get(cut.slot)?, *part.max.get(cut.slot)?);
+    if !bounds_ok || (part.flags & has_time_flag(cut.slot)) == 0 {
         return None;
     }
-    let has = has_time_flag(cut.slot);
-    if matches!(cut.epoch_kind, EpochKind::None) {
-        if cut.at == i64::MIN {
-            return Some(0);
-        }
-        if !bounds_ok || (part.flags & has) == 0 {
-            return None;
-        }
-        if part.time_min[cut.slot] > part.time_max[cut.slot] || part.time_min[cut.slot] >= cut.at {
-            return Some(0);
-        }
-        if part.time_max[cut.slot] < cut.at {
-            return Some(1);
-        }
-        return None;
+    if min > max {
+        return Some(epoch_of_time(cut, None));
     }
-    if !bounds_ok || (part.flags & has) == 0 {
-        return None;
-    }
-    if part.time_min[cut.slot] > part.time_max[cut.slot] {
-        return Some(SIFT_EPOCH_NULL);
-    }
-    let lo = epoch_of(cut, part.time_min[cut.slot]);
-    let hi = epoch_of(cut, part.time_max[cut.slot]);
+    let (lo, hi) = (epoch_of(cut, min), epoch_of(cut, max));
     (lo == hi).then_some(lo)
 }
 
@@ -220,8 +278,8 @@ pub(crate) fn epoch_is_cold(cut: &CompactCut, epoch_id: i64) -> bool {
     epoch_id < epoch_of(cut, cut.at)
 }
 
-/// Returns `true` when hot part `part` has aged past `cut.at` (`sift_epoch_part_aged`).
-pub(crate) fn part_aged(part: &SiftPartDesc, cut: &CompactCut, bounds_ok: bool) -> bool {
+/// Returns `true` when hot part `part` has aged past `cut.at`.
+pub fn part_aged(part: &SiftPartDesc, cut: &CompactCut, bounds_ok: bool) -> bool {
     if !cut.tier
         || cut.at == i64::MIN
         || !bounds_ok
@@ -255,4 +313,40 @@ pub fn part_flag(cut: &CompactCut, epoch_id: i64) -> u16 {
         return 0;
     }
     if epoch_is_cold(cut, epoch_id) { SIFT_PART_FLAG_TIME_COLD as u16 } else { SIFT_PART_FLAG_TIME_HOT as u16 }
+}
+
+/// One value for each epoch, in the order in which the epochs appeared.
+#[derive(Debug, Default)]
+pub struct EpochTable<T> {
+    items: Vec<(i64, T)>,
+    index: HashMap<i64, usize>,
+    last: usize,
+}
+
+impl<T: Default> EpochTable<T> {
+    /// The value of `epoch`, made when the epoch is new.
+    pub fn ensure(&mut self, epoch: i64) -> &mut T {
+        if self.items.get(self.last).is_none_or(|&(e, _)| e != epoch) {
+            self.last = *self.index.entry(epoch).or_insert(self.items.len());
+            if self.last == self.items.len() {
+                self.items.push((epoch, T::default()));
+            }
+        }
+        &mut self.items[self.last].1
+    }
+}
+
+impl<T> EpochTable<T> {
+    pub const fn len(&self) -> usize {
+        self.items.len()
+    }
+    pub const fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+    pub fn values(&self) -> impl Iterator<Item = &T> {
+        self.items.iter().map(|(_, v)| v)
+    }
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (i64, &mut T)> {
+        self.items.iter_mut().map(|(e, v)| (*e, v))
+    }
 }

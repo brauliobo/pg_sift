@@ -1,6 +1,7 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::compact::xform::ops::{pg_dup_array, pg_dup_slice};
+use crate::f2::storage::part::base::api;
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::wide::sift_r3_wide_open;
@@ -367,7 +368,7 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
     }?])?;
     if remote.is_null() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.
-        unsafe { sift_r3_wide_open(&*rel, part, (&raw mut (*part).wide).cast())? };
+        unsafe { (*part).wide = sift_r3_wide_open(&*rel, api::open_part(part)?)?.cast() };
     }
     Ok(part)
 }

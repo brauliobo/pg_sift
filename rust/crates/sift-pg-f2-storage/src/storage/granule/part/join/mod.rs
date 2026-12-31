@@ -10,7 +10,7 @@ use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::{
     CTStrideHeader, CTimeStride, gd_data_len, gd_data_off, gd_nrows, part_flags, part_ncols, part_ngranules,
 };
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -45,7 +45,7 @@ fn read_sec(
 ) -> Result<*mut u8, SiftError> {
     let mut out = ptr::null_mut();
     unsafe {
-        sift_pg_base::host_result!(crate::f2::storage::part::base::read::sift_r3_part_read_section(
+        sift_pg_base::host_result!(crate::f2::storage::part::base::api::sift_r3_part_read_section(
             rel, p, tag, len, &mut out
         ))
     }?;

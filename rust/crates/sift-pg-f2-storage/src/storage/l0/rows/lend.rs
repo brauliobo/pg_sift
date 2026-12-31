@@ -174,8 +174,8 @@ pub unsafe fn show_rows(to: *mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> R
     // SAFETY: the arrays of the buffer have a place per column, and those of the rows live in the context of the buffer.
     unsafe {
         let lent = lend(rows, spec)?;
-        let (lent, _) = pg_own_box((*to).cx, lent)?;
-        let (to, from) = (&mut *to, &*lent);
+        let (lent, _) = pg_own_box((&*to).cx, lent)?;
+        let (to, from) = ((&mut *to).arrays_mut(), &*lent);
         let rows = &from._from;
         for (col, view) in (0..from.cols.len()).map(|col| (col, from.view(col))) {
             *to.i.add(col) = view.i.cast_mut();
@@ -188,8 +188,14 @@ pub unsafe fn show_rows(to: *mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> R
             *to.xplen.add(col) = view.xplen.cast_mut();
         }
         for (at, group) in rows.layout().groups().iter().enumerate() {
+            let elems = rows.elem_count(at) as u32;
             *to.estart.add(group.col) = rows.starts(at).as_ptr().cast_mut();
-            *to.nelem.add(group.col) = rows.elem_count(at) as u32;
+            *to.nelem.add(group.col) = elems;
+            if !to.ecap.is_null() {
+                for &member in &group.members {
+                    *to.ecap.add(member) = elems;
+                }
+            }
         }
         (to.n, to.max, to.mem_bytes) = (from.nrows, from.nrows, rows.mem_bytes() as u64);
         (to.tid, to.xmin, to.cmin) = (from.tid.cast_mut(), from.xmin.cast_mut(), from.cmin.cast_mut());

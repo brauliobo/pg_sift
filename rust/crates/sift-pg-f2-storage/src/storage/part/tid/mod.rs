@@ -240,7 +240,7 @@ unsafe fn read_hdr_impl(
     }
     let mut hdr = TidHashHdr::default();
     unsafe {
-        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+        crate::f2::storage::part::base::api::part_read_section_bytes(
             rel.as_ptr(),
             part,
             se,
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_tid_hash_check(
         let mut prev = 0u32;
         for at in (0..nb + 1).step_by(CHECK_CHUNK) {
             let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
-            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            crate::f2::storage::part::base::api::part_read_section_bytes(
                 rel.as_ptr(),
                 part,
                 se,
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_tid_hash_check(
         for at in (0..nrows).step_by(CHECK_CHUNK) {
             let n = (CHECK_CHUNK as u64).min(nrows - at);
             sift_pg_base::pg::error::check_interrupts()?;
-            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            crate::f2::storage::part::base::api::part_read_section_bytes(
                 rel.as_ptr(),
                 part,
                 se,

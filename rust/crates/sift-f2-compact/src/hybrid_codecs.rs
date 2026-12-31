@@ -383,18 +383,6 @@ impl HybColStatsBuilder {
     }
 }
 
-/// Computes the sorted permutation of hybrid granule classification items (`class_item_cmp`).
-pub fn sort_hyb_class_order(keys: &[([u8; 40], [u8; 40], u16, u32)], key_bytes: u8) -> Vec<usize> {
-    let kb = usize::from(key_bytes).min(40);
-    let mut order: Vec<usize> = (0..keys.len()).collect();
-    sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-        let (la, ha, pa, ga) = &keys[a];
-        let (lb, hb, pb, gb) = &keys[b];
-        la[..kb].cmp(&lb[..kb]).then_with(|| ha[..kb].cmp(&hb[..kb])).then_with(|| pa.cmp(pb)).then_with(|| ga.cmp(gb))
-    });
-    order
-}
-
 /// Compacts directory indices and remaps `out_idx[]` for `sift_transform_prune`.
 pub fn prune_compact_out_idx(keep: &[bool], out_idx: &[OutIdxEntry]) -> (Vec<u32>, Vec<OutIdxEntry>) {
     let mut old_to_new = vec![u32::MAX; keep.len()];

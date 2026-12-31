@@ -12,6 +12,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::compact_hooks::{ScratchCx, open_maint_part};
 use crate::f2::storage::build::pruning_hooks::sift_f2d_compact_release_part_try;
+use crate::f2::storage::compact::epoch;
 use crate::f2::storage::l0::delvec::sift_r3_dv_write;
 use crate::f2::storage::root::entry::{
     CDvJoinIn, sift_dv_concat_shifted, sift_dv_join_keeps_sketch, sift_dv_join_sparse, sift_f2_spec_key_sig,
@@ -20,9 +21,9 @@ use crate::f2::storage::root::entry::{
 use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 const SIFT_F24_COMPAT_LATEST: c_int = 1;
 #[repr(C)]
@@ -213,26 +214,16 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let mut at: Vec<*const CSiftPartDesc> = (0..n_us).map(|i| (*at_in.add(i)).cast::<CSiftPartDesc>()).collect();
         let spec = &*spec_p;
         let cut = &*cut_p.cast::<CSiftCompactCut>();
-        let split = crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast());
-        let mut ep0 = 0i64;
-        if split
-            && !crate::f2::storage::compact::epoch::sift_epoch_of_part(
-                at[0].cast(),
-                cut_p.cast(),
-                bounds_hold,
-                &mut ep0,
-            )
-        {
+        let split = epoch::cut_splits(cut, spec);
+        let epoch_of = |d: *const CSiftPartDesc| epoch::epoch_of_part(&*d, cut, bounds_hold);
+        let epoch0 = if split { epoch_of(at[0]) } else { Some(0) };
+        let Some(ep0) = epoch0 else {
             return Ok(false);
-        }
+        };
         let tier_mask = (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD) as u16;
         let tier0 = (*at[0]).flags & tier_mask;
         let freeze = n == 1 && w4b_can_freeze(&*at[0], horizon);
-        let side = if split {
-            (crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut_p.cast(), ep0)) as u16
-        } else {
-            0
-        };
+        let side = if split { epoch::part_flag(cut, ep0) as u16 } else { 0 };
         sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| (*a).key_lo.cmp(&(*b).key_lo));
         let mut src: Vec<*mut c_void> = Vec::with_capacity(n_us);
         let mut sorted: Vec<CSiftPartDesc> = Vec::with_capacity(n_us);
@@ -242,16 +233,9 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         for i in 0..n_us {
             let d = &*at[i];
             let tier = d.flags & tier_mask;
-            let mut ep = 0i64;
             if (i > 0
                 && !crate::f2::storage::compact::runner::sift_compact_part_follows(at[i - 1].cast(), at[i].cast()))
-                || (split
-                    && (!crate::f2::storage::compact::epoch::sift_epoch_of_part(
-                        at[i].cast(),
-                        cut_p.cast(),
-                        bounds_hold,
-                        &mut ep,
-                    ) || ep != ep0))
+                || (split && epoch_of(at[i]) != epoch0)
                 || (if split && cut.tier && cut.at != i64::MIN { tier != 0 && tier != side } else { tier != tier0 })
             {
                 return Ok(false);
@@ -387,25 +371,6 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     }
 }
 /* ---- Dict / Digest / CorrRow tiny hooks ---- */
-#[inline]
-pub unsafe fn sift_f2d_part_dict_load_str_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    phys_col: c_int,
-    out_dict: &mut *const crate::f2::storage::compact::dict::CPartDict,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
-            rel.as_ptr(),
-            part,
-            phys_col,
-            0,
-            out_dict,
-            err,
-        )
-    }
-}
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
     unsafe {

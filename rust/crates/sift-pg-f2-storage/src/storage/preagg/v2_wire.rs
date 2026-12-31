@@ -86,7 +86,7 @@ pub struct CPreaggGran {
 }
 sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use sift_pg_base::pg::pg_try_call;
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(

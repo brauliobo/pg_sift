@@ -26,25 +26,23 @@ const fn range_mask(lo: u32, hi: u32) -> u64 {
     (u64::MAX << (lo % 64)) & (u64::MAX >> (63 - (hi % 64)))
 }
 #[inline]
-fn add_bits(ds: &mut CVmDirtySet, w: u32, bits: u64) {
+fn add_bits(blocks: &mut [u64], nonempty: &mut [u64], w: u32, bits: u64) {
     if bits == 0 {
         return;
     }
     let wu = w as usize;
-    unsafe {
-        *ds.blocks.add(wu) |= bits;
-        *ds.nonempty.add(wu / 64) |= 1u64 << (wu % 64);
-    }
+    blocks[wu] |= bits;
+    nonempty[wu / 64] |= 1u64 << (wu % 64);
 }
 #[inline]
-fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
+fn next_nonempty(nonempty: &[u64], first: u32, last: u32) -> u32 {
     if first > last {
         return last.saturating_add(1);
     }
     for w in (first / 64)..=(last / 64) {
         let lo = first.max(w * 64);
         let hi = last.min(w * 64 + 63);
-        let bits = unsafe { *ds.nonempty.add(w as usize) } & range_mask(lo, hi);
+        let bits = nonempty[w as usize] & range_mask(lo, hi);
         if bits != 0 {
             return w * 64 + bits.trailing_zeros();
         }
@@ -52,36 +50,33 @@ fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
     last.saturating_add(1)
 }
 #[inline]
-fn dirty_in_word(ds: &CVmDirtySet, w: u32, lo: u32, hi: u32) -> u64 {
-    let word = unsafe { *ds.blocks.add(w as usize) };
-    word & range_mask(lo.max(w * 64), hi.min(w * 64 + 63))
+fn dirty_in_word(blocks: &[u64], w: u32, lo: u32, hi: u32) -> u64 {
+    blocks[w as usize] & range_mask(lo.max(w * 64), hi.min(w * 64 + 63))
 }
-fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
-    {
-        if ds.all_dirty || hi >= ds.nheap_blocks {
+fn overlaps_impl(ds: &CVmDirtySet, blocks: &[u64], nonempty: &[u64], lo: u32, hi: u32, bloom: u64) -> bool {
+    if ds.all_dirty || hi >= ds.nheap_blocks {
+        return true;
+    }
+    if bloom == 0 {
+        return false;
+    }
+    let last = hi / 64;
+    let mut w = next_nonempty(nonempty, lo / 64, last);
+    while last >= w {
+        let mut bits = dirty_in_word(blocks, w, lo, hi);
+        if bloom == u64::MAX && bits != 0 {
             return true;
         }
-        if bloom == 0 {
-            return false;
-        }
-        let last = hi / 64;
-        let mut w = next_nonempty(ds, lo / 64, last);
-        while last >= w {
-            let mut bits = dirty_in_word(ds, w, lo, hi);
-            if bloom == u64::MAX && bits != 0 {
+        while bits != 0 {
+            let blk = w * 64 + bits.trailing_zeros();
+            if (bloom & vm_blk_bit(blk)) != 0 {
                 return true;
             }
-            while bits != 0 {
-                let blk = w * 64 + bits.trailing_zeros();
-                if (bloom & vm_blk_bit(blk)) != 0 {
-                    return true;
-                }
-                bits &= bits - 1;
-            }
-            w = next_nonempty(ds, w + 1, last);
+            bits &= bits - 1;
         }
-        false
+        w = next_nonempty(nonempty, w + 1, last);
     }
+    false
 }
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     unsafe {
@@ -99,31 +94,40 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     }
 }
 pub unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
-    let d = unsafe { &mut *ds };
-    let total_words = vm_words(u64::from(d.nheap_blocks)) as u32;
-    let first_w = from_blk / 64;
-    for w in first_w..total_words {
-        let shift = if w == first_w { from_blk % 64 } else { 0 };
-        add_bits(d, w, u64::MAX << shift);
+    unsafe {
+        let d = &mut *ds;
+        let nwords = vm_words(u64::from(d.nheap_blocks));
+        let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nwords);
+        let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nwords as u64));
+        let first_w = from_blk / 64;
+        for w in first_w..(nwords as u32) {
+            let shift = if w == first_w { from_blk % 64 } else { 0 };
+            add_bits(blocks, nonempty, w, u64::MAX << shift);
+        }
     }
 }
 pub unsafe fn sift_vm_dirty_scan_words(ds: *mut CVmDirtySet, base: u32, words: &[u64], nwords: c_int) {
     if nwords <= 0 || words.is_empty() {
         return;
     }
-    let (d, ws) = unsafe { (&mut *ds, words) };
-    for (w, &word) in ws.iter().enumerate() {
-        let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
-        if b >= u64::from(d.nheap_blocks) {
-            break;
+    unsafe {
+        let d = &mut *ds;
+        let nw = vm_words(u64::from(d.nheap_blocks));
+        let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nw);
+        let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nw as u64));
+        for (w, &word) in words.iter().enumerate() {
+            let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
+            if b >= u64::from(d.nheap_blocks) {
+                break;
+            }
+            let mut clear = (!word) & SIFT_VM_ALL_VISIBLE_BITS;
+            clear = (clear | (clear >> 1)) & 0x3333_3333_3333_3333;
+            clear = (clear | (clear >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
+            clear = (clear | (clear >> 4)) & 0x00FF_00FF_00FF_00FF;
+            clear = (clear | (clear >> 8)) & 0x0000_FFFF_0000_FFFF;
+            clear = (clear | (clear >> 16)) & 0xFFFF_FFFF;
+            add_bits(blocks, nonempty, (b / 64) as u32, clear << (b % 64));
         }
-        let mut clear = (!word) & SIFT_VM_ALL_VISIBLE_BITS;
-        clear = (clear | (clear >> 1)) & 0x3333_3333_3333_3333;
-        clear = (clear | (clear >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
-        clear = (clear | (clear >> 4)) & 0x00FF_00FF_00FF_00FF;
-        clear = (clear | (clear >> 8)) & 0x0000_FFFF_0000_FFFF;
-        clear = (clear | (clear >> 16)) & 0xFFFF_FFFF;
-        add_bits(d, (b / 64) as u32, clear << (b % 64));
     }
 }
 pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
@@ -159,11 +163,14 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         if d.all_dirty || hi >= d.nheap_blocks {
             return -1;
         }
+        let nwords = vm_words(u64::from(d.nheap_blocks));
+        let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);
+        let nonempty = sift_pg_base::guard::opt_slice(d.nonempty, vm_words(nwords as u64));
         let last = hi / 64;
         let mut n: c_int = 0;
-        let mut w = next_nonempty(d, lo / 64, last);
+        let mut w = next_nonempty(nonempty, lo / 64, last);
         while last >= w {
-            let mut bits = dirty_in_word(d, w, lo, hi);
+            let mut bits = dirty_in_word(blocks, w, lo, hi);
             while bits != 0 {
                 if n == max {
                     return -1;
@@ -172,14 +179,26 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
                 n += 1;
                 bits &= bits - 1;
             }
-            w = next_nonempty(d, w + 1, last);
+            w = next_nonempty(nonempty, w + 1, last);
         }
         n
     }
 }
 pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: *const CVmDirtySet, lo: u32, hi: u32) -> bool {
-    unsafe { overlaps_impl(&*ds, lo, hi, u64::MAX) }
+    unsafe {
+        let d = &*ds;
+        let nwords = vm_words(u64::from(d.nheap_blocks));
+        let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);
+        let nonempty = sift_pg_base::guard::opt_slice(d.nonempty, vm_words(nwords as u64));
+        overlaps_impl(d, blocks, nonempty, lo, hi, u64::MAX)
+    }
 }
 pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(ds: *const CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
-    unsafe { overlaps_impl(&*ds, lo, hi, bloom) }
+    unsafe {
+        let d = &*ds;
+        let nwords = vm_words(u64::from(d.nheap_blocks));
+        let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);
+        let nonempty = sift_pg_base::guard::opt_slice(d.nonempty, vm_words(nwords as u64));
+        overlaps_impl(d, blocks, nonempty, lo, hi, bloom)
+    }
 }

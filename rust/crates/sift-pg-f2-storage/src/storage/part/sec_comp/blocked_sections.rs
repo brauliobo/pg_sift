@@ -1,148 +1,130 @@
 use super::*;
+use crate::f2::storage::part::base::read::alloc_bytes;
+use sift_f2_part::sec_comp::SfbsBlockKey;
+use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-unsafe fn read_sec_hdr<T: Default>(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sr: &CSecDirEntry,
-    require_payload: bool,
-    kind_name: &str,
-) -> Result<T, sift_host::SiftError> {
-    let sz = core::mem::size_of::<T>();
-    let too_short = if require_payload { (sr.len as usize) <= sz } else { (sr.len as usize) < sz };
-    if too_short {
-        return Err(corrupt_err(format!("Section 0x{:04x} has a truncated {kind_name} header.", sr.tag)));
+
+/// The first `N` stored bytes of the section, for the header named `kind_name`.
+fn read_hdr<const N: usize>(rel: &HostRel, sec: Section<'_>, kind_name: &str) -> Result<[u8; N], SiftError> {
+    if sec.entry().len < N as u64 {
+        return Err(corrupt_err(format!("Section 0x{:04x} has a truncated {kind_name} header.", sec.entry().tag)));
     }
-    let mut hdr = T::default();
-    unsafe { read_sec_raw(rel, part, sr, 0, sz as u64, (&raw mut hdr).cast::<u8>())? };
+    let mut hdr = [0u8; N];
+    sec.read_stored(rel, 0, &mut hdr)?;
     Ok(hdr)
 }
-unsafe fn read_validated_blocked_hdr(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sr: &CSecDirEntry,
-) -> Result<SiftSecBlockHdr, sift_host::SiftError> {
-    let hdr: SiftSecBlockHdr = unsafe { read_sec_hdr(rel, part, sr, false, "blocked")? };
-    validate_blocked_hdr(sr, &hdr)?;
+fn read_blocked_hdr(rel: &HostRel, sec: Section<'_>) -> Result<SiftSecBlockHdr, SiftError> {
+    let hdr = SiftSecBlockHdr::decode(&read_hdr::<{ SiftSecBlockHdr::WIRE_SIZE }>(rel, sec, "blocked")?)?;
+    validate_blocked_hdr(sec.entry(), &hdr)?;
     Ok(hdr)
 }
-pub unsafe fn sift_rs_part_blocked_dir_open(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    cx: *mut HostMemCtx,
-    out_dir: *mut *mut CSecBlockDir,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sr = &*sec;
-        let hdr_sz = core::mem::size_of::<SiftSecBlockHdr>();
-        let hdr = read_validated_blocked_hdr(rel, part, sr)?;
-        let descs_bytes = (hdr.nblocks as usize) * core::mem::size_of::<SiftSecBlockDesc>();
-        let dir_bytes = (hdr_sz + descs_bytes) as u64;
-        let mem = pg_alloc(cx, core::mem::size_of::<CSecBlockDir>() + descs_bytes, true);
+/// Reads and checks the block directory of `sec` into one allocation in `cx`.
+pub(crate) fn blocked_dir_open(
+    rel: &HostRel,
+    sec: Section<'_>,
+    cx: &HostMemCtx,
+) -> Result<*const CSecBlockDir, SiftError> {
+    let sr = sec.entry();
+    let hdr_sz = size_of::<SiftSecBlockHdr>();
+    let hdr = read_blocked_hdr(rel, sec)?;
+    let descs_bytes = (hdr.nblocks as usize) * size_of::<SiftSecBlockDesc>();
+    // SAFETY: the allocation holds the directory and `nblocks` descriptors behind it, and nothing else names it yet.
+    let (dir, descs) = unsafe {
+        let mem = pg_alloc(cx.as_ptr(), size_of::<CSecBlockDir>() + descs_bytes, true);
         if mem.is_null() {
             return Err(oom_err());
         }
         let dir = mem.cast::<CSecBlockDir>();
-        let descs = dir.add(1).cast::<SiftSecBlockDesc>();
-        let directory = &mut *dir;
-        directory.cx = cx;
-        directory.hdr = hdr;
-        directory.descs = descs;
-        directory.cached_blk = [u32::MAX; SIFT_SEC_BLK_CACHE_SLOTS];
-        read_sec_raw(rel, part, sr, hdr_sz as u64, descs_bytes as u64, descs.cast::<u8>())?;
-        let mut hdr_check = hdr;
-        hdr_check.dir_crc32c = 0;
-        let mut hdr_bytes = [0u8; 32];
-        sift_pg_base::guard::copy_opt((&raw const hdr_check).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
-        let mut h = Crc32cHasher::new();
-        h.update(&hdr_bytes);
-        h.update(sift_pg_base::guard::opt_slice(descs.cast::<u8>(), descs_bytes));
-        if h.finalize() != hdr.dir_crc32c {
-            return Err(corrupt_err(format!("Section 0x{:04x} blocked directory checksum mismatch.", sr.tag)));
-        }
-        let dslice = sift_pg_base::guard::opt_slice(descs, hdr.nblocks as usize);
-        for (b, bd) in dslice.iter().enumerate() {
-            let bu = b as u32;
-            let expect_raw = if bu + 1 < hdr.nblocks {
-                hdr.block_size
-            } else {
-                (hdr.raw_len - u64::from(bu) * u64::from(hdr.block_size)) as u32
-            };
-            let alg_ok = matches!(bd.alg as u8, SIFT_CC_ALG_NONE | SIFT_CC_ALG_LZ4 | SIFT_CC_ALG_ZSTD);
-            let len_ok =
-                if bd.alg == u16::from(SIFT_CC_ALG_NONE) { bd.comp_len == bd.raw_len } else { bd.comp_len != 0 };
-            if bd.flags != 0
-                || bd.raw_len != expect_raw
-                || !alg_ok
-                || !len_ok
-                || bd.off < dir_bytes
-                || !range_within(bd.off, u64::from(bd.comp_len), sr.len)
-            {
-                return Err(corrupt_err(format!("Section 0x{:04x} block {bu} descriptor is invalid.", sr.tag)));
-            }
-        }
-        STAT_DIR_OPENS.fetch_add(1, Ordering::Relaxed);
-        *out_dir = dir;
-        Ok(())
+        (dir, sift_pg_base::guard::opt_slice_mut(dir.add(1).cast::<u8>(), descs_bytes))
+    };
+    sec.read_stored(rel, hdr_sz as u64, descs)?;
+    let mut hdr_bytes = [0u8; SiftSecBlockHdr::WIRE_SIZE];
+    SiftSecBlockHdr { dir_crc32c: 0, ..hdr }.encode(&mut hdr_bytes)?;
+    let mut h = Crc32cHasher::new();
+    h.update(&hdr_bytes);
+    h.update(descs);
+    if h.finalize() != hdr.dir_crc32c {
+        return Err(corrupt_err(format!("Section 0x{:04x} blocked directory checksum mismatch.", sr.tag)));
     }
+    let opened = CSecBlockDir {
+        cx: cx.as_ptr(),
+        hdr,
+        descs: descs.as_ptr().cast(),
+        cache: core::array::from_fn(|_| CachedBlock {
+            blk: Cell::new(u32::MAX),
+            age: Cell::new(0),
+            data: Cell::new(ptr::null_mut()),
+        }),
+        cache_tick: Cell::new(0),
+    };
+    let dir_bytes = (hdr_sz + descs_bytes) as u64;
+    for (b, bd) in opened.descs().iter().enumerate() {
+        let bu = b as u32;
+        let expect_raw = if bu + 1 < hdr.nblocks {
+            hdr.block_size
+        } else {
+            (hdr.raw_len - u64::from(bu) * u64::from(hdr.block_size)) as u32
+        };
+        let alg_ok = matches!(bd.alg as u8, SIFT_CC_ALG_NONE | SIFT_CC_ALG_LZ4 | SIFT_CC_ALG_ZSTD);
+        let len_ok = if bd.alg == u16::from(SIFT_CC_ALG_NONE) { bd.comp_len == bd.raw_len } else { bd.comp_len != 0 };
+        if bd.flags != 0
+            || bd.raw_len != expect_raw
+            || !alg_ok
+            || !len_ok
+            || bd.off < dir_bytes
+            || !range_within(bd.off, u64::from(bd.comp_len), sr.len)
+        {
+            return Err(corrupt_err(format!("Section 0x{:04x} block {bu} descriptor is invalid.", sr.tag)));
+        }
+    }
+    STAT_DIR_OPENS.fetch_add(1, Ordering::Relaxed);
+    // SAFETY: `dir` is the start of the allocation above.
+    unsafe { dir.write(opened) };
+    Ok(dir)
 }
-pub unsafe fn sift_rs_part_blocked_read_slice(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    dir: *mut CSecBlockDir,
+fn block_key(rel: &HostRel, sec: Section<'_>, dir: &CSecBlockDir, budget: usize) -> Option<SfbsBlockKey> {
+    if budget >= dir.hdr.block_size as usize { blk_cache::key_prefix(rel, sec) } else { None }
+}
+pub(crate) fn blocked_read_slice(
+    rel: &HostRel,
+    sec: Section<'_>,
+    dir: &CSecBlockDir,
     mut off: u64,
-    mut len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (sr, dr) = (&*sec, &mut *dir);
-        if !range_within(off, len, dr.hdr.raw_len) {
-            return Err(corrupt_err(format!(
-                "A read of {len} bytes at {off} is past the {} bytes of section 0x{:04x}.",
-                dr.hdr.raw_len, sr.tag
-            )));
-        }
-        let budget = blk_cache::current_budget();
-        let mut cache_key =
-            if budget >= dr.hdr.block_size as usize { blk_cache::key_prefix(rel, part, sr) } else { None };
-        let blk_sz = u64::from(dr.hdr.block_size);
-        let mut out = dst.cast::<u8>();
-        while len > 0 {
-            let blk = (off / blk_sz) as u32;
-            let in_blk = (off % blk_sz) as usize;
-            let blk_raw = (*dr.descs.add(blk as usize)).raw_len as usize;
-            let take = (len as usize).min(blk_raw - in_blk);
-            if let Some(slot) = cache_find(dr, blk) {
-                dr.cache_tick = dr.cache_tick.wrapping_add(1);
-                dr.cached_age[slot] = dr.cache_tick;
+    mut dst: &mut [u8],
+) -> Result<(), SiftError> {
+    check_sec_bounds(sec.entry().tag, off, dst.len() as u64, dir.hdr.raw_len)?;
+    let budget = blk_cache::current_budget();
+    let mut cache_key = block_key(rel, sec, dir, budget);
+    let blk_sz = u64::from(dir.hdr.block_size);
+    while !dst.is_empty() {
+        let blk = (off / blk_sz) as u32;
+        let in_blk = (off % blk_sz) as usize;
+        let blk_raw = dir.descs()[blk as usize].raw_len as usize;
+        let take = dst.len().min(blk_raw - in_blk);
+        let (out, rest) = core::mem::take(&mut dst).split_at_mut(take);
+        let from = in_blk..in_blk + take;
+        if dir.with_cached(blk, |raw| out.copy_from_slice(&raw[from.clone()])).is_some() {
+        } else if let Some(ref mut key) = cache_key {
+            key.blk_idx = blk;
+            if blk_cache::get_slice(key, in_blk, out, budget) {
                 STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                sift_pg_base::guard::copy_opt(dr.cached_data[slot].add(in_blk), out, take);
-            } else if let Some((rel, ref mut key)) = cache_key {
-                key.blk_idx = blk;
-                let out_slice = sift_pg_base::guard::opt_slice_mut(out, take);
-                if blk_cache::get_slice(key, in_blk, out_slice, budget) {
-                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    let mut raw: Box<[u8]> = vec![0u8; blk_raw].into_boxed_slice();
-                    decode_one_block(Some(rel), part, sr, dr, blk, raw.as_mut_ptr())?;
-                    out_slice.copy_from_slice(&raw[in_blk..in_blk + take]);
-                    blk_cache::insert_block(rel, *key, raw, budget);
-                }
             } else {
-                let data = cache_get(rel, part, sr, dr, blk)?;
-                sift_pg_base::guard::copy_opt(data.add(in_blk), out, take);
+                let mut raw: Box<[u8]> = vec![0u8; blk_raw].into_boxed_slice();
+                decode_one_block(rel, sec, dir, blk, &mut raw)?;
+                out.copy_from_slice(&raw[from]);
+                blk_cache::insert_block(rel, *key, raw, budget);
             }
-            out = out.add(take);
-            off += take as u64;
-            len -= take as u64;
+        } else {
+            with_decoded_block(rel, sec, dir, blk, |raw| out.copy_from_slice(&raw[from]))?;
         }
-        Ok(())
+        dst = rest;
+        off += take as u64;
     }
+    Ok(())
 }
 
 #[inline]
-fn check_sec_bounds(tag: u16, off: u64, len: u64, limit: u64) -> Result<(), sift_host::SiftError> {
+pub(crate) fn check_sec_bounds(tag: u16, off: u64, len: u64, limit: u64) -> Result<(), SiftError> {
     if range_within(off, len, limit) {
         Ok(())
     } else {
@@ -150,268 +132,161 @@ fn check_sec_bounds(tag: u16, off: u64, len: u64, limit: u64) -> Result<(), sift
     }
 }
 
+fn slice_of(tag: u16, bytes: &[u8], off: u64, len: u64) -> Result<&[u8], SiftError> {
+    check_sec_bounds(tag, off, len, bytes.len() as u64)?;
+    Ok(&bytes[off as usize..(off + len) as usize])
+}
+
 /// Zero-copy fast path for reading a contiguous slice `[off, off + len)` from a
 /// part section when it is already in memory (decoded section, inline section,
 /// or a single 64 KiB `SFBS` block). Returns `Ok(None)` if the slice spans
 /// multiple blocks, is uncompressed on disk, or the blocked directory is not
 /// yet opened.
-pub(crate) unsafe fn try_with_part_sec_slice<T>(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+pub(crate) fn try_with_part_sec_slice<T>(
+    rel: &HostRel,
+    part: PartViewRef<'_>,
     sec_tag: u16,
     off: u64,
     len: u64,
-    f: impl FnOnce(&[u8]) -> Result<T, sift_host::SiftError>,
-) -> Result<Option<T>, sift_host::SiftError> {
-    use crate::f2::storage::abi::base::sift_f2d_part_section;
-    use crate::f2::storage::part::base::{part_decoded_slot, part_inline_payload, part_secdir};
-    if part.is_null() || len == 0 {
-        return Ok(None);
+    f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    let Some(sec) = part.section(sec_tag).filter(|_| len > 0) else { return Ok(None) };
+    let (sr, len_u) = (sec.entry(), len as usize);
+    if let Some(bytes) = sec.kept() {
+        return f(slice_of(sr.tag, bytes, off, len)?).map(Some);
     }
-    unsafe {
-        let sec = sift_f2d_part_section(part, sec_tag);
-        if sec.is_null() {
+    if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+        let Some(dir) = sec.open_blocked_dir() else { return Ok(None) };
+        check_sec_bounds(sr.tag, off, len, dir.hdr.raw_len)?;
+        let blk_sz = u64::from(dir.hdr.block_size);
+        let blk = (off / blk_sz) as u32;
+        let in_blk = (off % blk_sz) as usize;
+        let blk_raw = dir.descs()[blk as usize].raw_len as usize;
+        if in_blk.saturating_add(len_u) > blk_raw {
             return Ok(None);
         }
-        let sr = &*sec;
-        let decoded = *part_decoded_slot(part);
-        if !decoded.is_null() {
-            let idx = sec.offset_from(part_secdir(part)) as usize;
-            let entry = &*decoded.add(idx);
-            if !entry.data.is_null() {
-                check_sec_bounds(sr.tag, off, len, entry.len)?;
-                let raw = sift_pg_base::guard::opt_slice(entry.data.add(off as usize).cast::<u8>(), len as usize);
-                return Ok(Some(f(raw)?));
-            }
-            if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && !entry.blk_dir.is_null() {
-                let dr = &mut *entry.blk_dir.cast::<CSecBlockDir>();
-                check_sec_bounds(sr.tag, off, len, dr.hdr.raw_len)?;
-                let blk_sz = u64::from(dr.hdr.block_size);
-                let blk = (off / blk_sz) as u32;
-                let in_blk = (off % blk_sz) as usize;
-                let blk_raw = (*dr.descs.add(blk as usize)).raw_len as usize;
-                let len_u = len as usize;
-                if in_blk.saturating_add(len_u) > blk_raw {
-                    return Ok(None);
-                }
-                if let Some(slot) = cache_find(dr, blk) {
-                    dr.cache_tick = dr.cache_tick.wrapping_add(1);
-                    dr.cached_age[slot] = dr.cache_tick;
-                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                    let raw = sift_pg_base::guard::opt_slice(dr.cached_data[slot].add(in_blk), len_u);
-                    return Ok(Some(f(raw)?));
-                }
-                let budget = blk_cache::current_budget();
-                if budget >= dr.hdr.block_size as usize
-                    && let Some((_, mut key)) = blk_cache::key_prefix(Some(rel), part, sr)
-                {
-                    key.blk_idx = blk;
-                    if let Some((out, was_hit)) = blk_cache::with_cached_block(
-                        rel,
-                        key,
-                        blk_raw,
-                        budget,
-                        |dst| decode_one_block(Some(rel), part, sr, dr, blk, dst.as_mut_ptr()),
-                        |blk_bytes| f(&blk_bytes[in_blk..in_blk + len_u]),
-                    )? {
-                        if was_hit {
-                            STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                        }
-                        return Ok(Some(out));
-                    }
-                    return Ok(None);
-                }
-                let data = cache_get(Some(rel), part, sr, dr, blk)?;
-                let raw = sift_pg_base::guard::opt_slice(data.add(in_blk), len_u);
-                return Ok(Some(f(raw)?));
-            }
-        }
-        if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && (sr.flags & SIFT_SEC_FLAG_BLOCKED) == 0 {
-            let budget = blk_cache::current_budget();
-            if let Some((_, key)) = blk_cache::key_prefix(Some(rel), part, sr) {
-                let off_u = off as usize;
-                let len_u = len as usize;
-                if let Some(out) = blk_cache::with_cached_section(
-                    rel,
-                    key,
-                    budget,
-                    |dst| decode_small_compressed_section(rel, part, sr, dst),
-                    |sec_bytes| {
-                        check_sec_bounds(sr.tag, off, len, sec_bytes.len() as u64)?;
-                        f(&sec_bytes[off_u..off_u + len_u])
-                    },
-                )? {
-                    return Ok(Some(out));
-                }
-            }
-            return Ok(None);
-        }
-        if (sr.flags & (SIFT_SEC_FLAG_BLOCKED | SIFT_SEC_FLAG_COMPRESSED)) == 0
-            && (sr.flags & SIFT_SEC_FLAG_INLINE) != 0
-        {
-            check_sec_bounds(sr.tag, off, len, sr.len)?;
-            let raw = sift_pg_base::guard::opt_slice(
-                part_inline_payload(part).add((sr.off + off) as usize).cast::<u8>(),
-                len as usize,
-            );
-            return Ok(Some(f(raw)?));
-        }
-        Ok(None)
-    }
-}
-pub unsafe fn sift_rs_part_blocked_decompress_all(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: &CSecDirEntry,
-    dir: *mut CSecBlockDir,
-    cx: *mut HostMemCtx,
-    len_out: *mut u64,
-    out_ptr: *mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (sr, dr) = (sec, &*dir);
-        let blk_sz = u64::from(dr.hdr.block_size);
-        let data = pg_alloc(cx, dr.hdr.raw_len as usize, false);
-        if data.is_null() {
-            return Err(oom_err());
-        }
+        let from = in_blk..in_blk + len_u;
         let budget = blk_cache::current_budget();
-        let mut cache_key =
-            if budget >= dr.hdr.block_size as usize { blk_cache::key_prefix(rel, part, sr) } else { None };
-        for b in 0..dr.hdr.nblocks {
-            check_interrupts()?;
-            let at = data.add((u64::from(b) * blk_sz) as usize);
-            let raw_len = (*dr.descs.add(b as usize)).raw_len as usize;
-            if let Some(slot) = cache_find(dr, b) {
-                sift_pg_base::guard::copy_opt(dr.cached_data[slot], at, raw_len);
-                STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-            } else if let Some((_, ref mut key)) = cache_key {
-                key.blk_idx = b;
-                let dst_slice = sift_pg_base::guard::opt_slice_mut(at, raw_len);
-                if blk_cache::get_slice(key, 0, dst_slice, budget) {
-                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    decode_one_block(rel, part, sr, dr, b, at)?;
-                }
-            } else {
-                decode_one_block(rel, part, sr, dr, b, at)?;
-            }
-        }
-        *len_out = dr.hdr.raw_len;
-        *out_ptr = data.cast::<c_char>();
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_part_check_blocked_section(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sr = &*sec;
-        if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-            let mut h = Crc32cHasher::new();
-            let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
-            for off in (0..sr.len).step_by(SIFT_SEC_BLOCK_SIZE as usize) {
-                let n = u64::from(SIFT_SEC_BLOCK_SIZE).min(sr.len - off);
-                check_interrupts()?;
-                read_sec_raw(Some(rel), part, sr, off, n, buf.as_mut_ptr())?;
-                h.update(&buf[..n as usize]);
-            }
-            if h.finalize() != sr.crc32c {
-                return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
-            }
-        }
-        let mut dir = ptr::null_mut();
-        sift_rs_part_blocked_dir_open(Some(rel), part, sec, ptr::null_mut(), &mut dir)?;
-        let dr = &*dir;
-        let mut scratch = vec![0u8; dr.hdr.block_size as usize];
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            for b in 0..dr.hdr.nblocks {
-                check_interrupts()?;
-                decode_one_block(Some(rel), part, sr, dr, b, scratch.as_mut_ptr())?;
-            }
-            Ok(())
-        })();
-        pg_free(dir.cast::<u8>());
-        res
-    }
-}
-pub unsafe fn sift_rs_part_decoded_size(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sr: &CSecDirEntry,
-    len_out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            let bhdr = read_validated_blocked_hdr(Some(rel), part, sr)?;
-            *len_out = bhdr.raw_len;
-            return Ok(());
-        }
-        if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) == 0 {
-            *len_out = sr.len;
-            return Ok(());
-        }
-        let chdr: SiftSecCompression = read_sec_hdr(Some(rel), part, sr, true, "compression")?;
-        check_comp_hdr(sr, &chdr)?;
-        *len_out = chdr.raw_len;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_part_decompress_section(
-    sr: &CSecDirEntry,
-    stored: *const c_char,
-    cx: *mut HostMemCtx,
-    len_out: *mut u64,
-    out_ptr: *mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ch_sz = core::mem::size_of::<SiftSecCompression>();
-        let hdr = ptr::read_unaligned(stored.cast::<SiftSecCompression>());
-        check_comp_hdr(sr, &hdr)?;
-        let data = pg_alloc(cx, hdr.raw_len as usize, false);
-        if data.is_null() {
-            return Err(oom_err());
-        }
-        if !sift_colz_decompress(
-            c_int::from(hdr.alg),
-            stored.cast::<u8>().add(ch_sz),
-            (sr.len as usize) - ch_sz,
-            data,
-            hdr.raw_len as usize,
-        ) {
-            return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
-        }
-        *len_out = hdr.raw_len;
-        *out_ptr = data.cast::<c_char>();
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_part_decompress_prefix(
-    sec: *const CSecDirEntry,
-    stored: *const c_char,
-    dst: *mut u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sr = &*sec;
-        let ch_sz = core::mem::size_of::<SiftSecCompression>();
-        let hdr = ptr::read_unaligned(stored.cast::<SiftSecCompression>());
-        check_comp_hdr(sr, &hdr)?;
-        if len > hdr.raw_len
-            || !crate::host::sift_colz_decompress_prefix(
-                c_int::from(hdr.alg),
-                (stored.cast::<u8>().add(ch_sz)).cast(),
-                (sr.len as usize) - ch_sz,
-                (dst.cast::<u8>()).cast(),
-                len as usize,
-            )
+        if dir.cached(blk).is_none()
+            && let Some(mut key) = block_key(rel, sec, dir, budget)
         {
-            return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
+            key.blk_idx = blk;
+            let decode = |dst: &mut [u8]| decode_one_block(rel, sec, dir, blk, dst);
+            let found = blk_cache::with_cached_block(rel, key, blk_raw, budget, decode, |raw| f(&raw[from]))?;
+            if matches!(found, Some((_, true))) {
+                STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+            }
+            return Ok(found.map(|(out, _)| out));
         }
-        Ok(())
+        return with_decoded_block(rel, sec, dir, blk, |raw| f(&raw[from]))?.map(Some);
     }
+    if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+        let Some(key) = blk_cache::key_prefix(rel, sec) else { return Ok(None) };
+        let decode = |dst: &mut Vec<u8>| decode_small_compressed_section(rel, sec, dst);
+        return blk_cache::with_cached_section(rel, key, blk_cache::current_budget(), decode, |raw| {
+            f(slice_of(sr.tag, raw, off, len)?)
+        });
+    }
+    sec.inline_stored()?.map(|raw| f(slice_of(sr.tag, raw, off, len)?)).transpose()
+}
+/// All bytes of a blocked section, decoded into `cx`.
+pub(crate) fn blocked_decompress_all(
+    rel: &HostRel,
+    sec: Section<'_>,
+    dir: &CSecBlockDir,
+    cx: &HostMemCtx,
+) -> Result<*mut [u8], SiftError> {
+    let data = alloc_bytes(Some(cx), dir.hdr.raw_len as usize)?;
+    let budget = blk_cache::current_budget();
+    let mut cache_key = block_key(rel, sec, dir, budget);
+    // SAFETY: the memory was just allocated and nothing else names it.
+    let blocks = unsafe { &mut *data }.chunks_mut(dir.hdr.block_size as usize);
+    for (blk, at) in (0..dir.hdr.nblocks).zip(blocks) {
+        check_interrupts()?;
+        if dir.with_cached(blk, |raw| at.copy_from_slice(raw)).is_some() {
+            continue;
+        }
+        if let Some(ref mut key) = cache_key {
+            key.blk_idx = blk;
+            if blk_cache::get_slice(key, 0, at, budget) {
+                STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        }
+        decode_one_block(rel, sec, dir, blk, at)?;
+    }
+    Ok(data)
+}
+/// Reads every byte of a blocked section and compares all of its checksums.
+pub(crate) fn check_blocked_section(rel: &HostRel, sec: Section<'_>) -> Result<(), SiftError> {
+    let sr = sec.entry();
+    if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
+        let mut h = Crc32cHasher::new();
+        let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
+        for off in (0..sr.len).step_by(SIFT_SEC_BLOCK_SIZE as usize) {
+            let n = u64::from(SIFT_SEC_BLOCK_SIZE).min(sr.len - off) as usize;
+            check_interrupts()?;
+            sec.read_stored(rel, off, &mut buf[..n])?;
+            h.update(&buf[..n]);
+        }
+        if h.finalize() != sr.crc32c {
+            return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
+        }
+    }
+    let dir = blocked_dir_open(rel, sec, sec.part().context())?;
+    // SAFETY: the directory was just made for this check alone.
+    let opened = unsafe { &*dir };
+    let mut scratch = vec![0u8; opened.hdr.block_size as usize];
+    let checked = opened.descs().iter().enumerate().try_for_each(|(blk, bd)| {
+        check_interrupts()?;
+        decode_one_block(rel, sec, opened, blk as u32, &mut scratch[..bd.raw_len as usize])
+    });
+    // SAFETY: nothing uses the directory after the check.
+    unsafe { pg_free(dir.cast_mut()) };
+    checked
+}
+/// The length of a section after decompression, read from its header alone.
+pub fn section_decoded_size(rel: &HostRel, sec: Section<'_>) -> Result<u64, SiftError> {
+    let sr = sec.entry();
+    if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+        return Ok(read_blocked_hdr(rel, sec)?.raw_len);
+    }
+    if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) == 0 {
+        return Ok(sr.len);
+    }
+    let chdr = SiftSecCompression::decode(&read_hdr::<COMP_HDR_SIZE>(rel, sec, "compression")?)?;
+    check_comp_hdr(sr, &chdr)?;
+    Ok(chdr.raw_len)
+}
+/// The decoded bytes of a compressed section, in `cx`.
+pub(crate) fn decompress_section(sr: &CSecDirEntry, stored: &[u8], cx: &HostMemCtx) -> Result<*mut [u8], SiftError> {
+    let hdr = SiftSecCompression::decode(stored)?;
+    check_comp_hdr(sr, &hdr)?;
+    let data = alloc_bytes(Some(cx), hdr.raw_len as usize)?;
+    // SAFETY: the memory was just allocated and nothing else names it.
+    decompress(sr.tag, u16::from(hdr.alg), &stored[COMP_HDR_SIZE..], unsafe { &mut *data })?;
+    Ok(data)
+}
+/// Decodes the first `dst.len()` bytes of a compressed section.
+pub(crate) fn decompress_prefix(sr: &CSecDirEntry, stored: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
+    let hdr = SiftSecCompression::decode(stored)?;
+    check_comp_hdr(sr, &hdr)?;
+    let comp = &stored[COMP_HDR_SIZE..];
+    // SAFETY: both slices are borrowed for the call.
+    let decoded = dst.len() as u64 <= hdr.raw_len
+        && unsafe {
+            crate::host::sift_colz_decompress_prefix(
+                c_int::from(hdr.alg),
+                comp.as_ptr().cast(),
+                comp.len(),
+                dst.as_mut_ptr().cast(),
+                dst.len(),
+            )
+        };
+    if !decoded {
+        return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
+    }
+    Ok(())
 }
 pub fn sift_rs_part_prepare_sections(
     secs: &mut [CCrcSecInput],
@@ -420,7 +295,7 @@ pub fn sift_rs_part_prepare_sections(
     fmt21_flags: &mut u32,
     req_compat_out: &mut u64,
     cx_out: &mut *mut HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let s = secs;
     for sec in s.iter_mut() {
         if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
@@ -476,7 +351,7 @@ pub unsafe fn sift_rs_part_publish_caps(
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let mut add_bits = req_compat;
         if (fmt21_flags & SIFT_PART_F21_WIDE) != 0 {

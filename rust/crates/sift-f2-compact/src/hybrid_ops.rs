@@ -6,6 +6,7 @@
 //! Backs `src/col/f2/compact/{hybrid,hybrid_write,hybrid_dict,hybrid_encode,hybrid_lookup,hybrid_point,hybrid_splice}.c`.
 
 pub(crate) use crate::compact_exec::SIFT_H_COMMITTED_OLD;
+use crate::hybrid::HybClassItem;
 pub use crate::hybrid::SIFT_KEY_BYTES_MAX;
 use sift_f2_wire::page::crc32c;
 
@@ -235,23 +236,9 @@ pub fn plan_hyb_fill_chunks(
     (reset, steps)
 }
 
-/// Input summary of one `SiftHybClassItem` for 1:1 rewritten-granule lineage matching.
-#[derive(Copy, Clone, Debug)]
-pub struct HybLineageItem {
-    pub p: u16,
-    pub g: u32,
-    pub rewrite: bool,
-    pub epoch_ok: bool,
-    pub rows_in_epoch: bool,
-    pub live_rows: u32,
-    pub epoch_id: i64,
-    pub lo: [u8; SIFT_KEY_BYTES_MAX],
-    pub hi: [u8; SIFT_KEY_BYTES_MAX],
-}
-
 /// Computes 1:1 `(out_gran_idx, src_part, src_g)` lineage matches for rewritten granules.
 pub fn match_interleave_rew_lineage(
-    items: &[HybLineageItem],
+    items: &[HybClassItem],
     epoch_id: i64,
     key_bytes: u8,
     out_is_pass: &[bool],
@@ -295,7 +282,7 @@ pub fn match_interleave_rew_lineage(
             if gi >= ng || out_nrows[gi] != it.live_rows {
                 return Vec::new();
             }
-            matches.push((gi as u32, it.p, it.g));
+            matches.push((gi as u32, it.part_idx, it.granule));
             gi += 1;
         }
     }

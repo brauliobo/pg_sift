@@ -111,7 +111,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     *out_n = r.oid;
     Ok(())
 }
-pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
+pub fn sift_f2d_cache_stats_zone(hit: bool) {
     let mut r = StoreLayout {
         kind: 8,
         mode: 11,

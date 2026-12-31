@@ -74,7 +74,7 @@ sift_pg_base::pg_status! {
 sift_pg_base::pg_try_status_fns! {
     pub(super) sift_pg_f2store_plan_cache_get(p_0: *mut *mut sift_abi::HostRel, p_1: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::cache::sift_plan_cache_get(*p_0, p_1).cast::<sift_abi::HostRel>().cast_mut();
     pub(super) sift_pg_f2store_f2_slab_view(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2Store, p_2: *mut SiftPlanSnapshot, p_3: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::scan::slab_view::sift_f2_slab_view(&*(*p_0), p_1.cast(), p_2.cast(), p_3).cast::<sift_abi::HostRel>().cast_mut();
-    pub(super) sift_pg_f2store_part_section(p_0: *mut *mut c_void, w_1: u32) => { let p = *p_0; *p_0 = crate::storage::part::base::read::sift_part_section(p.cast(), w_1 as u16).cast::<c_void>().cast_mut(); };
+    pub(super) sift_pg_f2store_part_section(p_0: *mut *mut c_void, w_1: u32) => { let p = *p_0; *p_0 = crate::storage::part::base::api::sift_part_section(p.cast(), w_1 as u16).cast::<c_void>().cast_mut(); };
     pub(super) sift_pg_f2store_part_read_section_bytes(p_0: *mut sift_abi::HostRel, p_1: *mut SiftPart, p_2: *mut sift_abi::ffi::CSiftSecDirEntry, p_3: *mut c_void, u_0: u64, u_1: u64) => crate::storage::part::base::api::sift_part_read_section_bytes(p_0, p_1.cast(), p_2.cast(), u_0, u_1, p_3.cast());
     pub(super) sift_pg_f2store_part_granule_dir(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftPart) => *p_0 = crate::storage::abi::sift_part_granule_dir(*p_0, p_1.cast()).cast();
     pub(super) sift_pg_f2store_f2_pin_zones(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2PartPin, s_0: i32) => *p_0 = crate::storage::root::trampolines::sift_f2_pin_zones(*p_0, p_1.cast(), s_0).cast::<sift_abi::HostRel>().cast_mut();

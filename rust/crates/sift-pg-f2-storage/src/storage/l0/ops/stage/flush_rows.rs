@@ -17,10 +17,10 @@ use sift_pg_sys::pg;
 use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CTxnStage;
 
-use super::del::{dels_of, sift_r3_stage_del_index_reset};
+use super::del::reindex;
 use super::flush::{renew_part, sift_r3_sf_layout_uncommitted};
-use super::runs::{DelRun, sort_dels};
-use super::{free_parts, part_of, rows_of, sift_r3_stg_bulk_budget};
+use super::runs::DelRun;
+use super::{free_parts, part_of, sift_r3_stg_bulk_budget};
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::manifest::mf::io::split_lock;
@@ -41,12 +41,14 @@ use crate::f2::storage::l0::ops::pg::href::stage_values;
 use crate::f2::storage::l0::ops::pg::stage::{note_part_flushed, sift_r3_sf_manifest_commit_add_try};
 use crate::f2::storage::l0::ops::slab::{slab_append, slab_append_deleting};
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageDel, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
+    CL0Bounds, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
     sift_r3_l0_mem_release_os,
 };
 use crate::f2::storage::l0::rows::{release_wide, spill_wide, write_l0_part};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
+use sift_f2_l0::staged::StagedRows;
+use sift_f2_l0::staged_deletes::StagedDelete;
 
 /// Deletes are written in one record with fewer new rows than this.
 const SIFT_L0_FUSE_ROWS: usize = 16;
@@ -94,30 +96,34 @@ impl Written {
     }
 }
 
+struct WriteInput<'a> {
+    spec: &'a super::CSiftPartSpec,
+    dels: &'a [StagedDelete],
+    bulk: bool,
+}
+
 /// The records of `run` when it goes with `rows`.
-unsafe fn fused_records(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+fn fused_records(
+    rel: &HostRel,
+    input: &WriteInput<'_>,
     part_id: u64,
     rows: &Rows,
     run: Option<&DelRun>,
 ) -> Result<Option<BudgetVec<CPendDelRec>>, SiftError> {
-    unsafe {
-        let is_small = |run: &&DelRun| rows.len() < SIFT_L0_FUSE_ROWS && run.range.len() < SIFT_BULK_DEL_MIN;
-        let Some(run) = run.filter(is_small) else {
-            return Ok(None);
-        };
-        if is_hot(&*rel, part_id)? {
-            return Ok(None);
-        }
-        Ok(Some(run.records(dels_of(st), Some(top_xid()?), rows.budget())?))
+    let is_small = |run: &&DelRun| rows.len() < SIFT_L0_FUSE_ROWS && run.range.len() < SIFT_BULK_DEL_MIN;
+    let Some(run) = run.filter(is_small) else {
+        return Ok(None);
+    };
+    if is_hot(rel, part_id)? {
+        return Ok(None);
     }
+    Ok(Some(run.records(input.dels, Some(top_xid()?), rows.budget())?))
 }
 
 /// Lets `write` store rows, and takes those that it counted out of `rows`, whether it succeeds or not: nobody can write
 /// them again.
 unsafe fn store<T>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     rows: &mut Rows,
     compressed: bool,
     write: impl FnOnce(&mut Rows, &mut usize) -> Result<T, SiftError>,
@@ -139,25 +145,25 @@ unsafe fn store<T>(
 }
 
 unsafe fn write_part(
-    rel: *mut HostRel,
-    st: *const CTxnStage,
+    rel: &HostRel,
+    input: &WriteInput<'_>,
     range: &PartRange,
     rows: &mut Rows,
     stored: &mut usize,
 ) -> Result<Written, SiftError> {
     unsafe {
         let compressed = rows.len() >= SIFT_L0_TO_L1_DIRECT_ROWS as usize;
-        let spec = &(*st).spec;
-        let mut part = write_l0_part(&*rel, range.part_id, spec, rows, (*st).bulk_rows > 0, None)?;
+        let spec = input.spec;
+        let mut part = write_l0_part(rel, range.part_id, spec, rows, input.bulk, None)?;
         if compressed {
             note(L0Event::DirectL1);
         }
         let publish = |part: &mut CPartDesc, committed: &mut bool| -> Result<Option<bool>, SiftError> {
-            let Some((_lock, _)) = lock_range(&*rel, range)? else {
-                sift_f2d_compact_release_outputs_try(rel, range.part_id, ptr::from_mut(part).cast(), 1)?;
+            let Some((_lock, _)) = lock_range(rel, range)? else {
+                sift_f2d_compact_release_outputs_try(rel.as_ptr(), range.part_id, ptr::from_mut(part).cast(), 1)?;
                 return Ok(None);
             };
-            let (lo, key_sig) = (range.key_lo.as_ptr(), sift_f2_spec_key_sig(spec));
+            let (lo, key_sig) = (&range.key_lo, sift_f2_spec_key_sig(spec));
             sift_r3_sf_manifest_commit_add_try(rel, range.part_id, lo, part, key_sig, committed).map(Some)
         };
         let mut committed = false;
@@ -165,19 +171,19 @@ unsafe fn write_part(
         if committed {
             *stored = rows.len();
         } else if published.is_err() {
-            sift_f2d_compact_release_outputs_quiet(rel, range.part_id, (&raw mut part).cast(), 1);
+            sift_f2d_compact_release_outputs_quiet(rel.as_ptr(), range.part_id, (&raw mut part).cast(), 1);
         }
         let Some(is_table) = published? else {
             return Ok(Written { compressed, ..Written::as_slab(SIFT_L0_MOVED) });
         };
-        crate::host::sift_col_plan_synopsis_refresh(rel, is_table, true);
+        crate::host::sift_col_plan_synopsis_refresh(rel.as_ptr(), is_table, true);
         Ok(Written { compressed, ..Written::as_slab(SIFT_L0_APPENDED) })
     }
 }
 
 unsafe fn write_spilled(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    input: &WriteInput<'_>,
     (range, bounds): (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
@@ -187,66 +193,62 @@ unsafe fn write_spilled(
             return Ok(Written::as_slab(SIFT_L0_MOVED));
         }
         let goes_to_slab =
-            (*st).bulk_rows == 0 && rows.len() < SIFT_L0_MICRO_MIN as usize && !sift_r3_sf_layout_uncommitted(rel);
+            !input.bulk && rows.len() < SIFT_L0_MICRO_MIN as usize && !sift_r3_sf_layout_uncommitted(rel);
         if goes_to_slab {
             rows.sort()?;
-            if let Some(recs) = fused_records(rel, st, range.part_id, rows, run)? {
-                let append = |rows: &mut Rows, stored: &mut usize| {
-                    slab_append_deleting(&*rel, range, rows, bounds, &recs, stored)
-                };
+            if let Some(recs) = fused_records(rel, input, range.part_id, rows, run)? {
+                let append =
+                    |rows: &mut Rows, stored: &mut usize| slab_append_deleting(rel, range, rows, bounds, &recs, stored);
                 let done = store(rel, rows, false, append)?;
                 if done != SIFT_L0_NO_ROOM {
                     return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
                 }
             }
-            let append =
-                |rows: &mut Rows, stored: &mut usize| slab_append(&*rel, range, rows, &(*st).spec, bounds, stored);
+            let append = |rows: &mut Rows, stored: &mut usize| slab_append(rel, range, rows, bounds, stored);
             let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written::as_slab(done));
             }
         }
         let compressed = rows.len() >= SIFT_L0_TO_L1_DIRECT_ROWS as usize;
-        store(rel, rows, compressed, |rows, stored| write_part(rel, st, range, rows, stored))
+        store(rel, rows, compressed, |rows, stored| write_part(rel, input, range, rows, stored))
     }
 }
 
 /// Writes rows that carry their values, and leaves in `rows` those that are not stored, which own the pages of their
 /// wide values.
 unsafe fn write_values(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    input: &WriteInput<'_>,
     to: (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        spill_wide(rel, rows)?;
-        write_spilled(rel, st, to, rows, run)
+        spill_wide(rel.as_ptr(), rows)?;
+        write_spilled(rel, input, to, rows, run)
     }
 }
 
 unsafe fn write_refs(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    input: &WriteInput<'_>,
     (range, bounds): (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
         let refs = refs_of(rows)?;
-        if let Some(recs) = fused_records(rel, st, range.part_id, rows, run)? {
+        if let Some(recs) = fused_records(rel, input, range.part_id, rows, run)? {
             let append =
-                |_: &mut Rows, stored: &mut usize| append_refs_deleting(&*rel, range, &refs, bounds, &recs, stored);
+                |_: &mut Rows, stored: &mut usize| append_refs_deleting(rel, range, &refs, bounds, &recs, stored);
             let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
             }
         }
-        let flush_cold = (*st).bulk_rows == 0;
-        let append = |_: &mut Rows, stored: &mut usize| {
-            append_refs(&*rel, range, &refs, bounds, &(*st).spec, flush_cold, stored)
-        };
+        let flush_cold = !input.bulk;
+        let append = |_: &mut Rows, stored: &mut usize| append_refs(rel, range, &refs, bounds, flush_cold, stored);
         Ok(Written::as_slab(store(rel, rows, false, append)?))
     }
 }
@@ -266,31 +268,32 @@ fn refs_of(rows: &Rows) -> Result<BudgetVec<u8>, SiftError> {
 /// Writes the rows that heap references stand for, as many at a time as memory allows, and forgets the references of
 /// those that are stored.
 unsafe fn write_values_of_refs(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    input: &WriteInput<'_>,
+    staged: &mut StagedRows,
     at: usize,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        let part = &rows_of(st).parts()[at];
+        let part = &staged.parts()[at];
         let (range, bounds, count) = (part.range, part.bounds, part.rows.len());
         let mut all = Written::as_slab(SIFT_L0_APPENDED);
-        while !rows_of(st).parts()[at].rows.is_empty() {
+        while !staged.parts()[at].rows.is_empty() {
             let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift stage heap values".as_ptr())?;
-            let mut rows = new_rows(&(*st).spec)?;
-            let refs = &rows_of(st).parts()[at].rows;
-            let next = stage_values(rel, &(*st).spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
+            let mut rows = new_rows(input.spec)?;
+            let refs = &staged.parts()[at].rows;
+            let next = stage_values(rel.as_ptr(), input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
             let read = rows.len();
             let written: Result<Written, SiftError> = if read > 0 {
-                write_values(rel, st, (&range, &bounds), &mut rows, run.filter(|_| next == count))
+                write_values(rel, input, (&range, &bounds), &mut rows, run.filter(|_| next == count))
             } else {
                 Ok(all)
             };
             if rows.is_empty() || rows.len() < read {
-                rows_of(st).forget(at, next, rows.tids())?;
+                staged.forget(at, next, rows.tids())?;
             }
             if !matches!(&written, Ok(written) if written.done != SIFT_L0_MOVED) {
-                release_wide(rel, &mut rows, |_, _| true);
+                release_wide(rel.as_ptr(), &mut rows, |_, _| true);
             }
             let written = written?;
             if written.done == SIFT_L0_MOVED {
@@ -306,52 +309,57 @@ unsafe fn write_values_of_refs(
 /// Writes the rows of part `at`, and with a few of them the deletes of `run`. Those that are stored leave the part, also
 /// when an error follows.
 pub(super) unsafe fn write_part_rows(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    st: &mut CTxnStage,
     at: usize,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        let source = (*st).row_source;
-        let written = rows_of(st).write_part(at, |part| -> Result<Written, SiftError> {
+        let source = st.row_source;
+        let input = WriteInput { spec: &st.spec, dels: &st.dels, bulk: st.bulk_rows > 0 };
+        let written = st.rows.write_part(at, |part| -> Result<Written, SiftError> {
             let (range, bounds, count) = (part.range, part.bounds, part.rows.len());
             if count == 0 {
                 return Ok(Written::as_slab(SIFT_L0_APPENDED));
             }
             let mut written = Written::NOT_YET;
             if source != SIFT_STAGE_VALUES && count <= SIFT_L0_HEAPREF_BATCH_MAX {
-                written = write_refs(rel, st, (&range, &bounds), &mut part.rows, run)?;
+                written = write_refs(rel, &input, (&range, &bounds), &mut part.rows, run)?;
             }
             if written.done == SIFT_L0_NO_ROOM && source != SIFT_STAGE_HEAP_REFS {
-                written = write_values(rel, st, (&range, &bounds), &mut part.rows, run)?;
+                written = write_values(rel, &input, (&range, &bounds), &mut part.rows, run)?;
             }
             Ok(written)
         })?;
-        if written.done == SIFT_L0_NO_ROOM { write_values_of_refs(rel, st, at, run) } else { Ok(written) }
+        if written.done == SIFT_L0_NO_ROOM {
+            write_values_of_refs(rel, &input, &mut st.rows, at, run)
+        } else {
+            Ok(written)
+        }
     }
 }
 
 /// Writes the parts one by one, and stops with `false` when one of them has moved. `flushed` gets the partitions
 /// written while a worker can maintain them.
 unsafe fn write_parts(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    st: &mut CTxnStage,
     at_end: bool,
     flushed: &mut Vec<PartRange>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let maint = crate::host::sift_maint_here_available();
         sift_r3_sf_phase_visit(0);
-        for at in 0..rows_of(st).parts().len() {
+        for at in 0..st.rows.parts().len() {
             sift_pg_base::pg::check_interrupts()?;
-            let part = &rows_of(st).parts()[at];
+            let part = &st.rows.parts()[at];
             let range = part.range;
             if part.rows.is_empty() {
                 continue;
             }
             let run = if at_end {
                 sift_r3_sf_phase_visit(1);
-                Some(DelRun::find(dels_of(st), None, &range)).filter(|run| !run.range.is_empty())
+                Some(DelRun::find(&st.dels, None, &range)).filter(|run| !run.range.is_empty())
             } else {
                 None
             };
@@ -361,7 +369,7 @@ unsafe fn write_parts(
             }
             if let Some(run) = run.filter(|_| written.deletes) {
                 count_deletes(run.range.len());
-                dels_of(st)[run.range].iter_mut().for_each(|del| del._pad0 = 1);
+                st.dels.mark_written(run.range);
             }
             if maint {
                 flushed.push(range);
@@ -372,142 +380,116 @@ unsafe fn write_parts(
     }
 }
 
-unsafe fn drop_done_dels(st: *mut CTxnStage) {
-    unsafe {
-        sift_r3_sf_phase_visit(3);
-        let dels = dels_of(st);
-        let mut kept = 0;
-        for at in 0..dels.len() {
-            if dels[at]._pad0 == 0 {
-                dels[kept] = dels[at];
-                kept += 1;
-            }
-        }
-        (*st).ndels = kept as i32;
-    }
+fn drop_done_dels(st: &mut CTxnStage) -> Result<(), SiftError> {
+    sift_r3_sf_phase_visit(3);
+    Ok(st.dels.drop_written()?)
 }
 
 /// Moves the rows to the partitions they belong to now. After an error those that have not moved are where they were.
-unsafe fn reroute(rel: *mut HostRel, st: *mut CTxnStage) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_sf_phase_visit(4);
-        (*st).routing.forget();
-        let mut parts = rows_of(st).take();
-        let moved = parts.iter_mut().try_for_each(|part| {
-            let mut count = 0;
-            let moved = move_rows(rel, st, part, &mut count);
-            part.rows.drop_first(count);
-            moved
-        });
-        let (left, empty): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| !part.rows.is_empty());
-        left.into_iter().for_each(|part| rows_of(st).put_back(part));
-        free_parts(empty);
+fn reroute(rel: &HostRel, st: &mut CTxnStage) -> Result<(), SiftError> {
+    sift_r3_sf_phase_visit(4);
+    st.routing.forget();
+    let mut parts = st.rows.take();
+    let moved = parts.iter_mut().try_for_each(|part| {
+        let mut count = 0;
+        let moved = move_rows(rel, st, part, &mut count);
+        part.rows.drop_first(count);
         moved
-    }
+    });
+    let (left, empty): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| !part.rows.is_empty());
+    left.into_iter().for_each(|part| st.rows.put_back(part));
+    free_parts(empty);
+    moved
 }
 
 /// Moves the rows of `part` one by one, and counts them: the pages of their wide values go with them.
-unsafe fn move_rows(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
-    part: &StagedPart,
-    count: &mut usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        for row in 0..part.rows.len() {
-            let rows = &part.rows;
-            let head = RowHead {
-                tid: rows.tids()[row],
-                xmin: rows.xmins()[row],
-                cmin: rows.cmins()[row],
-                subxid: rows.subxids()[row],
-            };
-            let key = rows.keys()[row];
-            let at = part_of(rel, st, &key)?;
-            rows_of(st).push(at, head, key, &rows.row(row))?;
-            *count = row + 1;
-            if *count == 1 && test_fails(c"stage_reroute") {
-                return Err(SiftError::limit(
-                    "sift test: rows were moved in part (stage_reroute)",
-                    "Reset sift.test_dsm_fail.",
-                ));
-            }
+fn move_rows(rel: &HostRel, st: &mut CTxnStage, part: &StagedPart, count: &mut usize) -> Result<(), SiftError> {
+    for row in 0..part.rows.len() {
+        let rows = &part.rows;
+        let head = RowHead {
+            tid: rows.tids()[row],
+            xmin: rows.xmins()[row],
+            cmin: rows.cmins()[row],
+            subxid: rows.subxids()[row],
+        };
+        let key = rows.keys()[row];
+        let at = part_of(rel, st, &key)?;
+        st.rows.push(at, head, key, &rows.row(row))?;
+        *count = row + 1;
+        if *count == 1 && test_fails(c"stage_reroute") {
+            return Err(SiftError::limit(
+                "sift test: rows were moved in part (stage_reroute)",
+                "Reset sift.test_dsm_fail.",
+            ));
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// Drops the rows that the same transaction deleted, and the deletes of these.
-unsafe fn cancel_deleted(st: *mut CTxnStage) -> Result<(), SiftError> {
-    unsafe {
-        if (*st).ndels <= 0 {
-            return Ok(());
-        }
-        let (staged, dels) = (rows_of(st), dels_of(st));
-        let mut tids = BudgetVec::new(staged.budget())?;
-        tids.reserve_exact(dels.len())?;
-        dels.iter().try_for_each(|del| tids.push(del.tid))?;
-        tids.sort_unstable();
-        let Some(hits) = staged.cancel(&tids)? else {
-            return Ok(());
-        };
-        let is_hit = |tid: u64| tids.binary_search(&tid).is_ok_and(|at| hits[at]);
-        let mut kept = 0;
-        for at in 0..dels.len() {
-            let del = dels[at];
-            if !is_hit(del.tid) {
-                dels[kept] = CStageDel { is_update: del.is_update && !is_hit(del.succ_tid), ..del };
-                kept += 1;
-            }
-        }
-        (*st).ndels = kept as i32;
-        Ok(())
+fn cancel_deleted(st: &mut CTxnStage) -> Result<(), SiftError> {
+    if st.dels.is_empty() {
+        return Ok(());
     }
+    let (staged, dels) = (&mut st.rows, &mut st.dels);
+    let mut tids = BudgetVec::new(staged.budget())?;
+    tids.reserve_exact(dels.len())?;
+    dels.iter().try_for_each(|del| tids.push(del.tid))?;
+    tids.sort_unstable();
+    let Some(hits) = staged.cancel(&tids)? else {
+        return Ok(());
+    };
+    let is_hit = |tid: u64| tids.binary_search(&tid).is_ok_and(|at| hits[at]);
+    dels.keep(|del| {
+        let mut kept = *del;
+        kept.is_update &= !is_hit(del.succ_tid);
+        (!is_hit(del.tid)).then_some(kept)
+    })?;
+    Ok(())
 }
 
 /// Frees the pages of the wide values of the running subtransaction, whose rows end with it after an error. Those of
 /// outer ones can still be written.
-pub(super) unsafe fn give_back(rel: *mut HostRel, st: *mut CTxnStage) {
+pub(super) unsafe fn give_back(rel: &HostRel, st: &mut CTxnStage) {
     unsafe {
         let running = pg::GetCurrentSubTransactionId();
-        for at in 0..rows_of(st).parts().len() {
-            let rows = &mut rows_of(st).part_mut(at).rows;
-            release_wide(rel, rows, |rows, row| rows.subxids()[row] == running);
+        for at in 0..st.rows.parts().len() {
+            let rows = &mut st.rows.part_mut(at).rows;
+            release_wide(rel.as_ptr(), rows, |rows, row| rows.subxids()[row] == running);
         }
-        note_orphans(&*rel);
+        note_orphans(rel);
     }
 }
 
 /// Writes all rows a transaction holds back of a relation.
-pub(super) unsafe fn write_stage(rel: *mut HostRel, st: *mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+pub(super) unsafe fn write_stage(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
         sift_r3_sf_phase_visit(2);
-        if rows_of(st).parts().is_empty() {
+        if st.rows.parts().is_empty() {
             return Ok(());
         }
         if at_end {
             let top = top_xid()?;
             cancel_deleted(st)?;
-            rows_of(st).set_xmin(top);
-            sort_dels(dels_of(st));
-            (*st).dels_disordered = true;
+            st.rows.set_xmin(top);
+            st.dels.sort_by_key();
         }
         let mut flushed = Vec::new();
         let written = write_or_reroute(rel, st, at_end, &mut flushed);
         written.inspect_err(|_| give_back(rel, st))?;
-        free_parts(rows_of(st).take());
+        free_parts(st.rows.take());
         note_flushes(rel, &flushed)?;
         if at_end {
-            drop_done_dels(st);
-            sift_r3_stage_del_index_reset(st)?;
+            drop_done_dels(st)?;
+            reindex(&mut st.dels)?;
         }
         Ok(())
     }
 }
 
 unsafe fn write_or_reroute(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    st: &mut CTxnStage,
     at_end: bool,
     flushed: &mut Vec<PartRange>,
 ) -> Result<(), SiftError> {
@@ -516,32 +498,32 @@ unsafe fn write_or_reroute(
             return Ok(());
         }
         if at_end {
-            drop_done_dels(st);
+            drop_done_dels(st)?;
         }
-        let _lock = split_lock(&*rel).hold(LockMode::SHARE)?;
+        let _lock = split_lock(rel).hold(LockMode::SHARE)?;
         reroute(rel, st)?;
         if write_parts(rel, st, at_end, flushed)? {
             return Ok(());
         }
-        let name = crate::f2::manifest::mf::state::rel_name_str(&*rel);
+        let name = crate::f2::manifest::mf::state::rel_name_str(rel);
         Err(corrupt_err(format!(
             "sift index \"{name}\": partition ownership changed while splits and merges were locked out"
         )))
     }
 }
 
-unsafe fn note_flushes(rel: *mut HostRel, flushed: &[PartRange]) -> Result<(), SiftError> {
+unsafe fn note_flushes(rel: &HostRel, flushed: &[PartRange]) -> Result<(), SiftError> {
     unsafe {
         if flushed.is_empty() {
             return Ok(());
         }
         let mut entries = Vec::with_capacity(flushed.len());
         for part in flushed {
-            let (found, _, entry) = mf_find_entry_inner(&*rel, part.part_id, part.key_lo.as_ptr())?;
+            let (found, _, entry) = mf_find_entry_inner(rel, part.part_id, part.key_lo.as_ptr())?;
             if found {
                 entries.push(entry);
             }
         }
-        calls::note_flushes(&*rel, &entries)
+        calls::note_flushes(rel, &entries)
     }
 }

@@ -323,7 +323,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
         let cell = &*cell;
         let g = &mut *arg.cast::<RowBufGroupPatchCtx>();
         let (rb, li) = (g.rb, leaf_idx as usize);
-        if c_int::from(leaf_idx) >= (*rb).ncols || !*g.want.add(li) || (*(*rb).isnull.add(li)).is_null() {
+        if c_int::from(leaf_idx) >= (&*rb).ncols || !*g.want.add(li) || (*(&*rb).isnull.add(li)).is_null() {
             return;
         }
         let (idx, arr_len) = if is_elem {
@@ -380,7 +380,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             if elem_idx != 0 {
                 return;
             }
-            (u32::from(g.row), (*rb).max as u32)
+            (u32::from(g.row), (&*rb).max as u32)
         };
         rowbuf_write_cell_val(
             rb,
@@ -406,7 +406,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             }
             *(*rb_ref.xpay.add(li)).add(iu) = cell.xp;
             *(*rb_ref.xplen.add(li)).add(iu) = cell.xplen;
-        } else if !(*(*rb).xpay.add(li)).is_null() {
+        } else if !(*(&*rb).xpay.add(li)).is_null() {
             let rb_ref = &*rb;
             *(*rb_ref.xpay.add(li)).add(iu) = ptr::null();
             *(*rb_ref.xplen.add(li)).add(iu) = 0;
@@ -464,7 +464,7 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                 *rb_ref.nelem.add(ctx.elem_pcol as usize) = offsets[nrows as usize];
             }
         }
-        let wanted = opt_slice(want, (*rb).ncols.max(0) as usize);
+        let wanted = opt_slice(want, (&*rb).ncols.max(0) as usize);
         for (li, &needed) in wanted.iter().enumerate() {
             let leaf = li as i32;
             if !needed {
@@ -524,7 +524,7 @@ unsafe fn selected_rows(
         if (*p).qual.is_null() {
             return ptr::null_mut();
         }
-        let n = (*rb).n;
+        let n = (&*rb).n;
         let selected = host_alloc_bytes((n.max(1) as usize) * size_of::<bool>(), false).cast::<bool>();
         let rows = sift_pg_base::guard::opt_slice_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize);
         for (r, dst) in rows.iter_mut().enumerate() {

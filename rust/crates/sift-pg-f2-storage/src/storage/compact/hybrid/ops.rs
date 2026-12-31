@@ -1,7 +1,7 @@
 /// C-ABI mirror of `SiftChunkRef` (16 bytes).
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 use crate::f2::storage::abi::base::{CColIn, CDictEnc, CGranuleDesc, CRowVer, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc};
-use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartDesc};
+use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -9,10 +9,11 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use sift_abi::ffi::CSiftTimeStride;
 pub use sift_f2_compact::compact_hybrid_ops_wire_types::{CHybFillStep, CHybXidOut};
+use sift_f2_compact::hybrid::HybClassItem;
 use sift_f2_compact::hybrid_ops::{
-    EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits, classify_granule_xids,
-    compute_emit_dir_layout, compute_time_strides, compute_zone_f8, compute_zone_int, hybrid_parts_disjoint,
-    match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
+    EmitGranSummary, SIFT_KEY_BYTES_MAX, choose_subrange_splits, classify_granule_xids, compute_emit_dir_layout,
+    compute_time_strides, compute_zone_f8, compute_zone_int, hybrid_parts_disjoint, match_interleave_rew_lineage,
+    pack_str_dict_flat, plan_hyb_fill_chunks,
 };
 pub use sift_pg_table::types::CSiftZone;
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
@@ -101,7 +102,7 @@ pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     }
 }
 pub(crate) fn sift_rs_hyb_match_rew_lineage(
-    items: &[CSiftHybClassItem],
+    items: &[HybClassItem],
 
     epoch_id: i64,
     key_bytes: u8,
@@ -110,27 +111,12 @@ pub(crate) fn sift_rs_hyb_match_rew_lineage(
     aborted_dropped: u64,
     cross_granule: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (c_items, outs) = (items, out);
-    let mut li = Vec::with_capacity(c_items.len());
-    for it in c_items {
-        li.push(HybLineageItem {
-            p: it.p,
-            g: it.g,
-            rewrite: it.rewrite,
-            epoch_ok: it.epoch_ok,
-            rows_in_epoch: it.rows_in_epoch,
-            live_rows: it.live_rows,
-            epoch_id: it.epoch_id,
-            lo: it.lo,
-            hi: it.hi,
-        });
-    }
-    let is_pass: Vec<bool> = outs.iter().map(|o| o.is_pass).collect();
-    let nrows: Vec<u32> = outs.iter().map(|o| u32::from(o.gd.nrows)).collect();
+    let is_pass: Vec<bool> = out.iter().map(|o| o.is_pass).collect();
+    let nrows: Vec<u32> = out.iter().map(|o| u32::from(o.gd.nrows)).collect();
     let matched =
-        match_interleave_rew_lineage(&li, epoch_id, key_bytes, &is_pass, &nrows, aborted_dropped, cross_granule);
+        match_interleave_rew_lineage(items, epoch_id, key_bytes, &is_pass, &nrows, aborted_dropped, cross_granule);
     for (gi, src_part, src_g) in matched {
-        let og = &mut outs[gi as usize];
+        let og = &mut out[gi as usize];
         og.has_lineage_src = true;
         og.src_part = src_part;
         og.src_g = src_g;

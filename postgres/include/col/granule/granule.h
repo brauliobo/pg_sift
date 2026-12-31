@@ -327,7 +327,7 @@ typedef struct SiftGranVecCursor
 } SiftGranVecCursor;
 #define sift_vec_cursor_open_key_present ((void (*)(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)) sift_vtbl_col_host_pg[22])
 #define sift_vec_cursor_key_present ((SiftMaskState (*)(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask)) sift_vtbl_col_host_pg[87])
-#define sift_vec_cursor_close ((void (*)(SiftGranVecCursor *cur)) sift_vtbl_f2_storage_host_pg[363])
+#define sift_vec_cursor_close ((void (*)(SiftGranVecCursor *cur)) sift_vtbl_f2_storage_host_pg[353])
 #define sift_granule_array_layout ((bool (*)(const SiftGranuleView *v, int col, SiftArrayLayout *out)) sift_vtbl_col_host_pg[29])
 #define sift_array_layout_from_lengths ((void (*)(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out)) sift_vtbl_col_host_pg[0])
 typedef struct SiftStrCell
@@ -415,9 +415,9 @@ typedef struct SiftPartDicts
 	SiftPartDict *d;
 	struct SiftDictsEntry *dir;
 } SiftPartDicts;
-#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[196])
+#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[190])
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
-#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[203])
+#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[197])
 #define sift_part_write_rows ((SiftPartDesc (*)(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows)) sift_vtbl_col_host_pg[65])
 extern char *sift_part_read_granule(Relation rel, const SiftPart *part, uint32 g, SiftGranuleDesc *desc);
 extern char *sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const bool *want, SiftGranuleDesc *desc);

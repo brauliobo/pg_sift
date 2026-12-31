@@ -10,14 +10,14 @@ use crate::f2::storage::compact::xform::root_cache::{
     sift_rs_rcache_oldest, sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
 };
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
+use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
-use crate::f2::storage::part::base::read::sift_r3_part_blocks;
 pub use crate::host::sift_cache_room;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -122,22 +122,23 @@ pub(crate) fn read_meta_dir_try(rel: &HostRel, meta_buf: &mut [u8; 512]) -> Resu
 }
 pub(crate) fn find_lineage_ref_try(
     rel: &HostRel,
-    meta_buf: *const u8,
+    meta_buf: &[u8; 512],
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
+    let mp = meta_buf.as_ptr();
     unsafe {
         let mut sref: CSiftManifestScopeRef = sift_pg_base::zero::FromZeros::new_zeroed();
         let sp = &raw mut sref;
-        let found = pg_try(move || sift_transform_find_lineage_ref(rel.as_ptr(), meta_buf.cast(), sp))?;
+        let found = pg_try(move || sift_transform_find_lineage_ref(rel.as_ptr(), mp.cast(), sp))?;
         Ok(found.then_some(sref))
     }
 }
-pub(crate) fn with_scratch_mcxt<T, F>(name: *const c_char, f: F) -> Result<T, SiftError>
+pub(crate) fn with_scratch_mcxt<T, F>(name: &core::ffi::CStr, f: F) -> Result<T, SiftError>
 where
     F: FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
 {
     unsafe {
         let caller = sift_f2d_current_mcxt();
-        let cx = sift_f2d_mcxt_create(caller, name)?;
+        let cx = sift_f2d_mcxt_create(caller, name.as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(caller);
         drop(_mcxt);
@@ -211,7 +212,7 @@ fn root_parse_err(rc: c_int, ver: u16) -> SiftError {
         corrupt_err("The transformation log root has invalid length.")
     }
 }
-fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
+fn attach_pin_hit(out: &mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
     unsafe {
         sift_xform_pg_cache_counted(true);
         note_root_hit();
@@ -248,7 +249,7 @@ unsafe fn rcache_lookup_ref_inner(
         )
     }?;
     if hit {
-        attach_pin_hit(out, pin_id)?;
+        attach_pin_hit(unsafe { &mut *out }, pin_id)?;
     }
     Ok(hit)
 }
@@ -304,10 +305,10 @@ pub(crate) unsafe fn rcache_lookup_try(
         )?;
         if hit {
             *found_ref_out = true;
-            attach_pin_hit(out, pin_id)?;
+            attach_pin_hit(&mut *out, pin_id)?;
             return Ok(true);
         }
-        let Some(sref) = find_lineage_ref_try(rel, meta_buf)? else {
+        let Some(sref) = find_lineage_ref_try(rel, &*meta_buf.cast())? else {
             sift_transform_root_cache_invalidate(&loc);
             return Ok(false);
         };
@@ -428,7 +429,7 @@ pub(crate) unsafe fn read_root_try(rel: &HostRel, out: *mut CSiftTransformRootVi
         if !found_ref {
             return Ok(false);
         }
-        with_scratch_mcxt(c"sift transform root part".as_ptr(), |caller| {
+        with_scratch_mcxt(c"sift transform root part", |caller| {
             let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
             let (raw, len) = read_sec_raw_try(rel.as_ptr(), part, SEC_TRANSFORM_EVENT)?;
             let (ext, next) = part_blocks_raw_try(part)?;

@@ -3,42 +3,11 @@ use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
 use crate::f2::storage::abi::structs::CSiftRowBuf;
 use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
-use crate::host::sift_xid_horizon_status;
-use core::ffi::{c_int, c_void};
-/// C-ABI mirror of `SiftXidHorizonCache` prefix (`src/core/runtime.h`).
-#[repr(C)]
-struct XidHorizonCachePrefix {
-    next: u64,
-    horizon: u64,
-}
-/// C-ABI mirror of `SiftCompactResult` prefix (`src/col/f2/f2.h`).
-#[repr(C)]
-struct CompactResultPrefix {
-    new_gen: u64,
-    rows_in: u64,
-    rows_out: u64,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    frozen: u64,
-    stripped: u64,
-}
-/// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/f2.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCompactRowFilterC {
-    dead: *const *const u64,
-    settled: *mut u64,
-    part_gen: u64,
-    granule: u32,
-    row0: u32,
-    hc: *mut XidHorizonCachePrefix,
-    res: *mut CompactResultPrefix,
-    rel: *mut sift_abi::HostRel,
-    wide: *mut c_void,
-    fold_buf: *mut c_void,
-    keep_dead: bool,
-}
 use crate::f2::storage::compact::runner::sift_compact_drop_row_wide;
+use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
+use crate::host::sift_xid_horizon_status;
+use core::ffi::c_int;
+
 #[inline]
 fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     let mut epoch = next >> 32;
@@ -48,12 +17,12 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut SiftCompactRowFilterC) -> bool {
+pub(crate) unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut CSiftCompactRowFilter) -> bool {
     unsafe {
         let f = &mut *arg;
         let ru = r as usize;
         let row = f.row0.wrapping_add(r as u32);
-        let xmin = *(*one).xmin.add(ru);
+        let xmin = (&*one).xmins()[ru];
         let is_dead = if !f.dead.is_null() {
             let word_ptr = *f.dead.add(f.granule as usize);
             !word_ptr.is_null() && ((*word_ptr.add((row >> 6) as usize) >> (row & 63)) & 1) != 0
@@ -69,7 +38,8 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
         let res = &mut *f.res;
         res.rows_in += 1;
         if (cls & 3) == 0 {
-            *(*one).subxid.add(ru) = 0;
+            let [_, _, subxid] = (&mut *one).version_mut(ru);
+            *subxid = 0;
             return false;
         }
         if (cls & 3) == 1 {
@@ -77,15 +47,16 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
                 *f.settled.add((row >> 6) as usize) |= 1u64 << (row & 63);
             }
             if (cls & 8) != 0 {
-                let fx = xid_fxid_at((*f.hc).next, xmin);
+                let fx = xid_fxid_at((*f.hc.cast::<crate::host::CXidHorizonCache>()).next.value, xmin);
                 if fx > res.stripped {
                     res.stripped = fx;
                 }
             }
             res.frozen += 1;
-            *(*one).xmin.add(ru) = FROZEN_TRANSACTION_ID;
-            *(*one).cmin.add(ru) = 0;
-            *(*one).subxid.add(ru) = 0;
+            let [vxmin, vcmin, vsubxid] = (&mut *one).version_mut(ru);
+            *vxmin = FROZEN_TRANSACTION_ID;
+            *vcmin = 0;
+            *vsubxid = 0;
             return false;
         }
         if (cls & 3) == 2 {
@@ -97,19 +68,15 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
             crate::host::sift_f2s_lineage_fold_add(
                 f.fold_buf.cast(),
                 f.part_gen,
-                *(*one).tid.add(ru),
+                (&*one).tids()[ru],
                 f.granule,
                 row as u16,
                 SIFT_LINEAGE_ROW_DEL,
             );
         }
-        sift_compact_drop_row_wide(&*f.rel, one.cast(), r, f.wide);
+        sift_compact_drop_row_wide(&*f.rel, one.cast(), r, f.wide.cast());
         true
     }
-}
-pub(crate) fn sift_compact_rows_stat(rb: &CSiftRowBuf, n: &mut c_int, mem_bytes: &mut usize) {
-    *n = rb.n;
-    *mem_bytes = rb.mem_bytes as usize;
 }
 pub(crate) fn sift_compact_row_bytes_of(rb: &CSiftRowBuf) -> usize {
     let r = rb;

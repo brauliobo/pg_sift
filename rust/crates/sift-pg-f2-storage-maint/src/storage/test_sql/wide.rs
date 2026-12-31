@@ -1,24 +1,20 @@
 use crate::f2::storage::abi::base::{
-    CPartDesc, CSecDirEntry, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_BLOCKED,
+    CPartDesc, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_BLOCKED,
     SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader};
-use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::abi::{PartViewRef, Section};
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::shred_dyn::{
     sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64, sift_rs_dyn_find_subcol,
     sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_subcol_zone,
 };
-use crate::f2::storage::part::base::read::sift_part_page_block;
 use crate::f2::storage::part::base::wide::sift_wide_disk_bytes;
 use crate::f2::storage::part::pin_scan::{sift_rs_f2_pin_dyn, sift_rs_f2_scan_pin};
-use crate::f2::storage::part::sec_comp::{
-    sift_blocked_sec_stats, sift_blocked_sec_stats_reset, sift_rs_part_decoded_size,
-};
+use crate::f2::storage::part::sec_comp::{section_decoded_size, sift_blocked_sec_stats, sift_blocked_sec_stats_reset};
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, for_each_part_rs, part_open_desc_rs, part_read_bytes_rs, part_read_granule_rs,
-    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_data_rs, part_section_rs, part_sections_rs,
-    read_all_partitions, read_parts_vec,
+    col_meta_read, for_each_part_rs, part_open_desc_rs, part_open_view_rs, part_read_granule_rs,
+    part_read_sec_bytes_rs, part_section_data_rs, part_sections_rs, read_all_partitions, read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i64, arg_string, d_bool,
@@ -200,19 +196,22 @@ pub fn sql_part_desc_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     })?;
     Ok(SqlRet::Void)
 }
-fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Result<u64, SiftError> {
+fn wide_target_phys(rel: &HostRel, part: PartViewRef<'_>, mode: &str) -> Result<u64, SiftError> {
     unsafe {
-        let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
+        let Some(sec) = part.section(SEC_WIDE_STREAMS) else {
             return Err(err_msg("missing SEC_WIDE_STREAMS"));
         };
-        let m = ptr::read_unaligned((&*p).inline_payload_ptr().byte_add(sec.off as usize).cast::<SiftWideMeta>());
+        let m = ptr::read_unaligned(
+            part.inline_payload()[sec.entry().off as usize..][..size_of::<SiftWideMeta>()]
+                .as_ptr()
+                .cast::<SiftWideMeta>(),
+        );
         if mode == "wide_footer_hdr" {
             return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
         }
         let mut loc_buf = [0u8; size_of::<CWideStreamLoc>()];
-        part_read_phys_bytes_rs(
+        part.read_phys(
             rel,
-            p,
             m.idx_phys_off
                 + size_of::<CWideIdxHdr>() as u64
                 + u64::from(m.nstreams) * size_of::<CWideStreamLoc>() as u64,
@@ -223,7 +222,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
             return Ok(loc.phys_off + size_of::<CWideStreamHdr>() as u64 + offset_of!(CWideBlockDesc, flags) as u64);
         }
         let mut bd_buf = [0u8; size_of::<CWideBlockDesc>()];
-        part_read_phys_bytes_rs(rel, p, loc.phys_off + size_of::<CWideStreamHdr>() as u64, &mut bd_buf)?;
+        part.read_phys(rel, loc.phys_off + size_of::<CWideStreamHdr>() as u64, &mut bd_buf)?;
         let bd = ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>());
         Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
     }
@@ -236,53 +235,34 @@ fn corrupt_wal_byte(rel: *mut HostRel, blk: u32, off: usize) -> Result<(), SiftE
     }
     pin.finish(true, false, None, true)
 }
-fn corrupt_sec_offset(
-    rel: *mut HostRel,
-    p: *const CSiftPart,
-    sec: &CSecDirEntry,
-    rel_off: u64,
-) -> Result<bool, SiftError> {
-    unsafe {
-        if rel_off >= sec.len {
-            return Ok(false);
-        }
-        let pr = &*p;
-        if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            if pr.is_packed {
-                return Ok(false);
-            }
-            corrupt_wal_byte(rel, pr.header_blk, (sec.off + rel_off) as usize)?;
-            return Ok(true);
-        }
-        let phys = sec.off + rel_off;
-        let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
-        let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-        let blk = sift_part_page_block(p, page_no);
-        corrupt_wal_byte(rel, blk, page_off)?;
-        Ok(true)
+fn corrupt_stream_byte(rel: &HostRel, part: PartViewRef<'_>, phys: u64) -> Result<(), SiftError> {
+    let payload = SIFT_PAGE_PAYLOAD as u64;
+    corrupt_wal_byte(rel.as_ptr(), part.page_block(phys / payload), (phys % payload) as usize)
+}
+fn corrupt_sec_offset(rel: &HostRel, sec: Section<'_>, rel_off: u64) -> Result<bool, SiftError> {
+    let (part, entry) = (sec.part(), sec.entry());
+    let inline = (entry.flags & SIFT_SEC_FLAG_INLINE) != 0;
+    if rel_off >= entry.len || (inline && part.is_packed()) {
+        return Ok(false);
     }
-}
-fn find_blocked_sec(p: &CSiftPart) -> Option<CSecDirEntry> {
-    part_sections_rs(p).iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0).copied()
-}
-fn read_sec_pod<T: Copy>(
-    rel: *mut HostRel,
-    p: *const CSiftPart,
-    sec: &CSecDirEntry,
-    rel_off: usize,
-) -> Result<T, SiftError> {
-    let mut buf = vec![0u8; size_of::<T>()];
-    if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-        unsafe {
-            let pr = &*p;
-            sift_pg_base::guard::copy_opt(
-                pr.inline_payload_ptr().cast::<u8>().byte_add(sec.off as usize + rel_off),
-                buf.as_mut_ptr(),
-                buf.len(),
-            );
-        }
+    if inline {
+        corrupt_wal_byte(rel.as_ptr(), part.header_blk(), (entry.off + rel_off) as usize)?;
     } else {
-        part_read_bytes_rs(rel, p, sec.off + rel_off as u64, &mut buf)?;
+        corrupt_stream_byte(rel, part, entry.off + rel_off)?;
+    }
+    Ok(true)
+}
+fn find_blocked_sec(part: PartViewRef<'_>) -> Option<Section<'_>> {
+    let blocked = part.secdir().iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)?;
+    part.section(blocked.tag)
+}
+fn read_sec_pod<T: Copy>(rel: &HostRel, sec: Section<'_>, rel_off: usize) -> Result<T, SiftError> {
+    let (part, entry) = (sec.part(), sec.entry());
+    let mut buf = vec![0u8; size_of::<T>()];
+    if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
+        buf.copy_from_slice(&part.inline_payload()[entry.off as usize + rel_off..][..size_of::<T>()]);
+    } else {
+        part.read_bytes(rel, entry.off + rel_off as u64, &mut buf)?;
     }
     Ok(unsafe { ptr::read_unaligned(buf.as_ptr().cast::<T>()) })
 }
@@ -300,16 +280,16 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
                     continue;
                 }
-                let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
-                let has_wide = !(&*p).wide.is_null();
+                let p = part_open_view_rs(&rel, pd, e.part_id as u32)?;
+                let has_wide = p.wide().is_some();
                 if mode == "granule_tids" {
-                    let Some(gsec) = part_section_rs(p, SEC_GRANULES) else {
+                    let Some(gsec) = p.section(SEC_GRANULES) else {
                         continue;
                     };
-                    let (rec, gd) = part_read_granule_rs(rel.raw(), p, pd.ngranules.saturating_sub(1))?;
+                    let (rec, gd) = part_read_granule_rs(rel.raw(), p.as_ptr(), pd.ngranules.saturating_sub(1))?;
                     let tid_chunk: CChunkRef = ptr::read_unaligned(rec.byte_add(size_of::<CGranuleHeader>()).cast());
                     let rel_off = gd.data_off + u64::from(tid_chunk.off);
-                    if corrupt_sec_offset(rel.raw(), p, &gsec, rel_off)? {
+                    if corrupt_sec_offset(rel.host(), gsec, rel_off)? {
                         return Ok(SqlRet::i64(pd.part_gen as i64));
                     }
                     continue;
@@ -324,16 +304,16 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let rel_off = if mode == "blocked_dir" {
                         size_of::<SiftSecBlockHdr>() as u64 + offset_of!(SiftSecBlockDesc, flags) as u64
                     } else {
-                        let bd: SiftSecBlockDesc = read_sec_pod(rel.raw(), p, &bsec, size_of::<SiftSecBlockHdr>())?;
+                        let bd: SiftSecBlockDesc = read_sec_pod(rel.host(), bsec, size_of::<SiftSecBlockHdr>())?;
                         bd.off + u64::from(bd.comp_len / 2)
                     };
-                    if corrupt_sec_offset(rel.raw(), p, &bsec, rel_off)? {
+                    if corrupt_sec_offset(rel.host(), bsec, rel_off)? {
                         return Ok(SqlRet::i64(pd.part_gen as i64));
                     }
                     continue;
                 }
                 if is_rpack {
-                    let Some(rsec) = part_section_rs(p, SEC_ROW_PACK) else {
+                    let Some(rsec) = p.section(SEC_ROW_PACK) else {
                         continue;
                     };
                     if has_wide {
@@ -344,18 +324,18 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     } else {
                         let mut rhb = [0u8; size_of::<SiftRowPackHdr>()];
                         let mut ev2b = [0u8; size_of::<SiftRowPackBlockEntryV2>()];
-                        part_read_sec_bytes_rs(rel.raw(), p, &rsec, 0, &mut rhb)?;
+                        part_read_sec_bytes_rs(rel.raw(), p.as_ptr(), rsec.entry(), 0, &mut rhb)?;
                         let rh = ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>());
-                        part_read_sec_bytes_rs(rel.raw(), p, &rsec, u64::from(rh.dir_off), &mut ev2b)?;
+                        part_read_sec_bytes_rs(rel.raw(), p.as_ptr(), rsec.entry(), u64::from(rh.dir_off), &mut ev2b)?;
                         let ev2 = ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>());
                         u64::from(rh.data_off) + u64::from(ev2.base.off_qwords) * 8 + u64::from(ev2.base.comp_len / 2)
                     };
-                    if corrupt_sec_offset(rel.raw(), p, &rsec, rel_off)? {
+                    if corrupt_sec_offset(rel.host(), rsec, rel_off)? {
                         return Ok(SqlRet::i64(pd.part_gen as i64));
                     }
                     continue;
                 }
-                let dyn_sec = part_section_rs(p, SEC_DYN_JSONB);
+                let dyn_sec = p.section(SEC_DYN_JSONB).map(|s| s.entry());
                 let skip = if is_wide {
                     !has_wide
                 } else {
@@ -365,16 +345,13 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     continue;
                 }
                 let phys = if is_wide {
-                    wide_target_phys(rel.raw(), p, &mode)?
+                    wide_target_phys(rel.host(), p, &mode)?
                 } else if let Some(ds) = dyn_sec {
                     ds.off + ds.len / 2
                 } else {
                     continue;
                 };
-                let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
-                let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-                let blk = sift_part_page_block(p, page_no);
-                corrupt_wal_byte(rel.raw(), blk, page_off)?;
+                corrupt_stream_byte(rel.host(), p, phys)?;
                 return Ok(SqlRet::i64(pd.part_gen as i64));
             }
         }
@@ -392,45 +369,42 @@ pub fn sql_blocked_sec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlR
     )
 }
 pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-        let rsi = srf_begin(fcinfo)?;
-        for_each_part_rs(rel.raw(), |e, pd| {
-            if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
-                return Ok(());
+    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+    let rsi = srf_begin(fcinfo)?;
+    for_each_part_rs(rel.raw(), |e, pd| {
+        if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
+            return Ok(());
+        }
+        let part = part_open_view_rs(&rel, pd, e.part_id as u32)?;
+        for sec in part.secdir().iter().filter_map(|se| part.section(se.tag)) {
+            let se = sec.entry();
+            if se.tag != SEC_PREAGG && se.tag != SEC_PREAGG_ROLLUP && se.tag != SEC_DERIVED_LIST {
+                continue;
             }
-            let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
-            let pr = &*p;
-            let secs = pr.secdir();
-            for se in secs {
-                if se.tag != SEC_PREAGG && se.tag != SEC_PREAGG_ROLLUP && se.tag != SEC_DERIVED_LIST {
-                    continue;
-                }
-                let mut raw_len = se.len;
-                let (mut nblocks, mut blk_sz) = (0i32, 0i32);
-                if (se.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                    let bh: SiftSecBlockHdr = read_sec_pod(rel.raw(), p, se, 0)?;
-                    raw_len = bh.raw_len;
-                    nblocks = bh.nblocks as i32;
-                    blk_sz = bh.block_size as i32;
-                } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                    (sift_rs_part_decoded_size(&*rel.raw(), p, &*se, &mut raw_len))?;
-                }
-                let v = [
-                    d_i64(pd.part_gen as i64),
-                    d_i32(i32::from(se.tag)),
-                    d_i32(i32::from(se.flags)),
-                    d_i64(se.len as i64),
-                    d_i64(raw_len as i64),
-                    d_i32(nblocks),
-                    d_i32(blk_sz),
-                ];
-                srf_put(rsi.cast(), &v, &[false; 7])?;
+            let mut raw_len = se.len;
+            let (mut nblocks, mut blk_sz) = (0i32, 0i32);
+            if (se.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+                let bh: SiftSecBlockHdr = read_sec_pod(rel.host(), sec, 0)?;
+                raw_len = bh.raw_len;
+                nblocks = bh.nblocks as i32;
+                blk_sz = bh.block_size as i32;
+            } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+                raw_len = section_decoded_size(rel.host(), sec)?;
             }
-            Ok(())
-        })?;
-        Ok(SqlRet::Void)
-    }
+            let v = [
+                d_i64(pd.part_gen as i64),
+                d_i32(i32::from(se.tag)),
+                d_i32(i32::from(se.flags)),
+                d_i64(se.len as i64),
+                d_i64(raw_len as i64),
+                d_i32(nblocks),
+                d_i32(blk_sz),
+            ];
+            srf_put(rsi.cast(), &v, &[false; 7])?;
+        }
+        Ok(())
+    })?;
+    Ok(SqlRet::Void)
 }
 /// Every section of every local part as the extension reads it, decompressed.
 pub fn sql_part_sections(fcinfo: &mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

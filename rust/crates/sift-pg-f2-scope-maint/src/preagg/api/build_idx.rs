@@ -4,15 +4,8 @@ use crate::f2::preagg::pdl::preagg::{sift_host_preagg_serialize_dv, sift_host_pr
 use crate::host::sift_granule_state_ensure_compat;
 use sift_abi::handles::SiftDerivedBase;
 #[inline]
-pub(crate) unsafe fn sift_dicts_section(
-    dicts: *const *const SiftDictEnc,
-    ncols: c_int,
-    alg: c_int,
-    remap: *const c_void,
-) -> SiftPartBuf {
-    unsafe {
-        crate::f2::preagg::common::pod_cast(crate::host::sift_dicts_section(dicts.cast(), ncols, alg, remap.cast()))
-    }
+pub(crate) unsafe fn sift_dicts_section(dicts: *const *const SiftDictEnc, ncols: c_int, alg: c_int) -> SiftPartBuf {
+    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_dicts_section(dicts.cast(), ncols, alg)) }
 }
 #[inline]
 pub(crate) fn push_dicts_section(dict: SiftPartBuf, sections: &mut [CSecInput], nsections: &mut c_int) {
@@ -233,11 +226,7 @@ pub(super) unsafe fn write_cube(
                 }
             }
             if cp.need_dict_sec {
-                push_dicts_section(
-                    sift_dicts_section(dicts, ncols, compress_alg, ptr::null()),
-                    &mut sections,
-                    &mut pin.nsections,
-                );
+                push_dicts_section(sift_dicts_section(dicts, ncols, compress_alg), &mut sections, &mut pin.nsections);
             }
             if cp.need_dv_sec {
                 let mut dv_sec =

@@ -301,11 +301,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                 };
             }
             if !group.base_dict_ref {
-                push_dicts_section(
-                    sift_dicts_section(dicts.base, (*spec).plan.ncols, 0, ptr::null()),
-                    &mut sec,
-                    &mut pin.nsections,
-                );
+                push_dicts_section(sift_dicts_section(dicts.base, (*spec).plan.ncols, 0), &mut sec, &mut pin.nsections);
             }
             pin.sections = sec.as_ptr();
             let mut out = slice[0].rec;

@@ -16,10 +16,7 @@ use crate::f2::storage::codec::p1::{
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named,
-    sift_rowbuf_free,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_rowbuf_free};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_f2_l0::p1_observe::{
@@ -213,10 +210,7 @@ fn p1_summary_begin_impl(f: &CF2Rel, budget: usize, seed: u64) -> Result<*mut CP
             if f.spec.preagg && !f.spec.preagg_decl.is_null() {
                 sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
                 sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
-                let rb_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_rowbuf_new_named(&f.spec, c"sift p1 preagg sample".as_ptr(), output, eb)
-                })?;
-                sum.preagg_rb = rb_out;
+                sum.preagg_rb = CRowBuf::create(&f.spec, c"sift p1 preagg sample")?.as_ptr();
             }
             Ok(sum_ptr)
         })();

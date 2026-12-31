@@ -73,7 +73,7 @@ unsafe fn cursor_epoch_id(cut: *const CSiftCompactCut, spec: &CSiftPartSpec, cur
             return SIFT_EPOCH_NULL;
         }
         let ts = *cv.i.add(row);
-        crate::f2::storage::compact::epoch::sift_epoch_of(cut.cast(), ts)
+        sift_f2_compact::epoch::epoch_of(&crate::f2::storage::compact::epoch::compact_cut(&*cut), ts)
     }
 }
 fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_tier_release_extents(
 }
 /* ---- 4. core/f2/manifest/anchor.c ---- */
 pub fn sift_mf_anchor_evict() -> bool {
-    unsafe { sift_f2d_anchor_lru_evict() }
+    sift_f2d_anchor_lru_evict()
 }
 pub unsafe fn sift_mf_anchor_get(
     loc: *const CRelFileLocator,

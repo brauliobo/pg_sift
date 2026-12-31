@@ -12,9 +12,9 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
+use crate::f2::storage::part::base::api::sift_r3_part_read_section;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
-use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;

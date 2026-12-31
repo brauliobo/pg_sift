@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         let entries_at = hdr_sz + ((1u64 << hdr.log2_buckets) + 1) * 4;
         let bkt = u64::from(tid_hash_bucket(tid, hdr.log2_buckets));
         let mut span = [0u32; 2];
-        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+        crate::f2::storage::part::base::api::part_read_section_bytes(
             rel.as_ptr(),
             part,
             se,

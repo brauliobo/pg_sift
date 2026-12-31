@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<378> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<368> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -83,13 +83,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<378> = sift_pg_ba
     crate::storage::root::api::sift_dyn_subcol_type_mask as *const (),
     crate::storage::root::api::sift_dyn_subcol_zone as *const (),
     crate::storage::codec::shred_dyn::sift_dyn_zone_may_match_i64 as *const (),
-    crate::storage::compact::epoch::sift_epoch_bounds_hold as *const (),
-    crate::storage::compact::epoch::sift_epoch_of_granule as *const (),
-    crate::storage::compact::epoch::sift_epoch_of_part as *const (),
     crate::storage::compact::epoch::sift_epoch_parse as *const (),
-    crate::storage::compact::epoch::sift_epoch_part_aged as *const (),
-    crate::storage::compact::epoch::sift_epoch_sink_init as *const (),
-    crate::storage::compact::epoch::sift_epoch_split_rb as *const (),
     crate::manifest::core_walk_meta::sift_f2_ambuildphasename as *const (),
     crate::storage::build::core::stream_api::sift_f2_build_drop as *const (),
     crate::storage::store::sift_f2_cell_of_datum as *const (),
@@ -209,10 +203,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<378> = sift_pg_ba
     crate::storage::granule::dec::exports::sift_granule_strs_a as *const (),
     crate::storage::granule::dec::exports::sift_granule_tags_a as *const (),
     crate::storage::root::dml::heap_probe::sift_heap_probe_ended as *const (),
-    crate::storage::compact::core::sift_hyb_class_close as *const (),
-    crate::storage::compact::epoch::sift_hyb_epochs_ensure as *const (),
-    crate::storage::compact::epoch::sift_hyb_epochs_find as *const (),
-    crate::storage::compact::epoch::sift_hyb_epochs_init as *const (),
     crate::storage::l0::ops::l0_api::sift_l0_dir_pages as *const (),
     crate::storage::l0::gc_retire::sift_l0_gc_init as *const (),
     crate::storage::l0::ops::shard_dir::table::sift_l0_hot_init as *const (),
@@ -236,7 +226,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<378> = sift_pg_ba
     crate::storage::part::base::api::sift_part_in_memory as *const (),
     crate::storage::part::base::format::format_exports::tail::sift_part_open as *const (),
     crate::storage::part::base::api::sift_part_open_desc as *const (),
-    crate::storage::part::base::read::sift_part_page_block as *const (),
+    crate::storage::part::base::api::sift_part_page_block as *const (),
     crate::storage::part::base::api::sift_part_read_bytes as *const (),
     crate::storage::part::base::api::sift_part_read_ranges as *const (),
     crate::storage::l0::ops::stage::stage_exports::sift_part_spec_stamp as *const (),

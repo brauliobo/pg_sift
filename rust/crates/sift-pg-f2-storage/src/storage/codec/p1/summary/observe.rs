@@ -171,7 +171,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                         if (prb.n as u32) >= sum.preagg_cap || (prb.mem_bytes as usize) >= sum.preagg_mem_cap {
                             break;
                         }
-                        sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0)?;
+                        prb.copy_row(rb, r as usize, [FROZEN_TRANSACTION_ID, 0, 0])?;
                     }
                 }
             }

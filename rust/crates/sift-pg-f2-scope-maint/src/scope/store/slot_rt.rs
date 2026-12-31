@@ -3,9 +3,9 @@ use super::pair_pages_rt::CPairProbe;
 use super::scratch::HeaderBatch;
 use super::slot_abi::{
     CGranViewWrap, CScopeRowsFull, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_corrupt,
-    sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_part_granule_fits, sift_pg_w5a_part_granule_hdrlen,
-    sift_pg_w5a_part_granule_head_ok, sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_ranges,
-    sift_pg_w5a_part_read_section, sift_pg_w5a_part_section, sift_pg_w5a_scope_build_em_live, slot_part_open,
+    sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
+    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_section, sift_pg_w5a_part_section,
+    sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 use super::slot_meta_rt::sift_f2s_slot_gdesc;
 use super::state::{sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_find, sift_rs_f2b_gen_map_put};
@@ -14,6 +14,7 @@ use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EX
 use crate::f2::cube::abi::SiftScopeOwnersC;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 use crate::guard::opt_slice_mut;
+use crate::host::{granule_head_ok, granule_section};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView};
 use crate::scope::store::delta::api::sift_f2s_slot_dirty;
@@ -32,6 +33,7 @@ use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::abi::PartViewRef;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
 use crate::f2::consts::SLOT_BATCH_MAX_GRANS;
 const SLOT_BATCH_MAX_BYTES: usize = 131_072;
@@ -192,7 +194,7 @@ unsafe fn read_headers(p: &CScopeParts, s_ptr: *mut CScopeSlot, g: u32, hdrlen: 
     unsafe {
         let s = &*s_ptr;
         let dir = sift_f2s_slot_gdesc(p, s_ptr, g);
-        let gs = sift_pg_w5a_part_section(s.part, SEC_GRANULES);
+        let (part, gs) = (PartViewRef::from_ptr(s.part), sift_pg_w5a_part_section(s.part, SEC_GRANULES));
         let end = (s.first + s.count).min(s.phys_first + s.ng);
         let room = sift_pg_w5a_batch_room(p.batch_mem, SLOT_BATCH_MAX_BYTES);
         let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
@@ -200,7 +202,8 @@ unsafe fn read_headers(p: &CScopeParts, s_ptr: *mut CScopeSlot, g: u32, hdrlen: 
         let (off, entries) = ((*gs).off, opt_slice(dir, avail as usize));
         let mut headers = [(0, 0, false); SLOT_BATCH_MAX_GRANS];
         for (dst, di) in headers.iter_mut().zip(entries) {
-            *dst = (di.data_off, di.data_len, sift_pg_w5a_part_granule_fits(s.part, gs, di));
+            let fits = part.is_some_and(|p| granule_section(p, &*ptr::from_ref(di).cast()).is_some());
+            *dst = (di.data_off, di.data_len, fits);
         }
         let planned = plan_header_batch(off, hdrlen, entries.len(), room, &headers[..entries.len()]);
         let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
@@ -253,7 +256,9 @@ pub(crate) unsafe fn sift_f2s_build_view(
         let rec = batch.headers.add(((g - batch.first) as usize) * (hdrlen as usize));
         let mut gv: CGranuleView = FromZeros::new_zeroed();
         crate::pg_try_fn(p.rel, || {
-            if !sift_pg_w5a_part_granule_head_ok(s.part, rec, &gd) {
+            let head = opt_slice(rec.cast::<u8>(), 8);
+            let desc = &*(&raw const gd).cast();
+            if !PartViewRef::from_ptr(s.part).is_some_and(|part| granule_head_ok(part, head, desc)) {
                 return sift_pg_w5a_corrupt(
                     p.rel,
                     c"Granule of the scope base does not start with its header.".as_ptr(),

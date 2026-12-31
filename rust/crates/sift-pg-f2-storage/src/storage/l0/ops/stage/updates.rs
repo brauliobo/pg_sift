@@ -12,11 +12,11 @@ use sift_pg_core::sys::runtime::spool::{
 use sift_pg_sys::pg;
 use sift_pg_table::types::CTxnStage;
 
-use super::rb_alloc_typed;
 use crate::f2::storage::col_delta::host_fb::sift_cdi_restore_updates;
-use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::ops::pg::calls::work_mem_bytes;
 use crate::f2::storage::l0::ops::{CStageBy, SIFT_BOUND_TID_MAX, sift_r3_l0_phase_visit};
+use core::ptr;
+use sift_pg_table::types::StageUpdates;
 
 const UPDATE_UNCHANGED: u64 = SIFT_BOUND_TID_MAX + 1;
 
@@ -54,34 +54,19 @@ unsafe fn write_tid(rows: *mut SiftSpool, tid: u64) -> Result<(), SiftError> {
     }
 }
 
-#[repr(C)]
-struct UpdateQueue {
-    next: *mut UpdateQueue,
-    by: CStageBy,
-    rows: *mut SiftSpool,
-    first: u64,
-    n: u64,
-    pos: u64,
-}
-
-unsafe fn drop_updates(head: *mut *mut UpdateQueue) {
-    unsafe {
-        let q = *head;
-        let queue = &*q;
-        *head = queue.next;
-        if !queue.rows.is_null() {
-            sift_spool_close(queue.rows);
-        }
-        scope_free(q);
+/// Ends the queue that is read first.
+unsafe fn drop_last(updates: &mut Vec<StageUpdates>) {
+    if let Some(queue) = updates.pop().filter(|queue| !queue.spool.is_null()) {
+        unsafe { sift_spool_close(queue.spool) };
     }
 }
 
 /// Takes the next update from the queue, or nothing when it is not the one at `want`.
-pub unsafe fn take_update(st: *mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
+pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(4);
-        let head = (&raw mut (*st).updates).cast::<*mut UpdateQueue>();
-        let Some(q) = (*head).as_mut() else {
+        let updates = &mut st.updates;
+        let Some(q) = updates.last_mut() else {
             return Ok(None);
         };
         let tid = q.first & SIFT_BOUND_TID_MAX;
@@ -89,81 +74,66 @@ pub unsafe fn take_update(st: *mut CTxnStage, want: Option<u64>) -> Result<Optio
             return Ok(None);
         }
         let by = CStageBy { unchanged: q.first & UPDATE_UNCHANGED != 0, ..q.by };
-        q.pos += 1;
-        if q.pos == q.n {
-            drop_updates(head);
+        q.taken += 1;
+        if q.taken == q.count {
+            drop_last(updates);
         } else {
-            if q.pos == 1 {
-                guard(|| sift_spool_rewind(q.rows))?;
+            if q.taken == 1 {
+                guard(|| sift_spool_rewind(q.spool))?;
             }
-            guard(|| sift_spool_read(q.rows, (&raw mut q.first).cast(), size_of::<u64>()))?;
+            guard(|| sift_spool_read(q.spool, (&raw mut q.first).cast(), size_of::<u64>()))?;
         }
         Ok(Some((tid, by)))
     }
 }
 
-pub unsafe fn sift_r3_stage_queue_update(st: *mut CTxnStage, mut tid: u64, by: CStageBy) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStageBy) -> Result<(), SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(3);
-        if by.unchanged {
-            tid |= UPDATE_UNCHANGED;
-        }
-        let _mcxt = PgMcxtGuard::switch((*st).cx);
-        let head = (&raw mut (*st).updates).cast::<*mut UpdateQueue>();
-        let queue = if let Some(q) = (*head).as_mut()
-            && q.by.cid == by.cid
-            && q.by.sub == by.sub
-            && q.pos == 0
-        {
-            if q.rows.is_null() {
-                q.rows = new_spool()?;
+
+        let tid = tid | if by.unchanged { UPDATE_UNCHANGED } else { 0 };
+        let _mcxt = PgMcxtGuard::switch(st.cx);
+        let is_same = |q: &&mut StageUpdates| q.by.cid == by.cid && q.by.sub == by.sub && q.taken == 0;
+        if let Some(q) = st.updates.last_mut().filter(is_same) {
+            if q.spool.is_null() {
+                q.spool = new_spool()?;
             }
-            write_tid(q.rows, tid)?;
-            q
+            write_tid(q.spool, tid)?;
+            q.count += 1;
         } else {
-            let nq: *mut UpdateQueue = rb_alloc_typed((*st).cx, 1, true)?;
-            let q = &mut *nq;
-            q.next = *head;
-            q.first = tid;
-            q.by = by;
-            q.by.provisional = false;
-            *head = nq;
-            (*st).sub_max = (*st).sub_max.max(by.sub);
-            q
-        };
-        queue.n += 1;
+            let by = CStageBy { provisional: false, ..by };
+            st.updates.push(StageUpdates { by, spool: ptr::null_mut(), first: tid, count: 1, taken: 0 });
+            st.sub_max = st.sub_max.max(by.sub);
+        }
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_drain_updates(rel: *mut HostRel, st: *mut CTxnStage) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_drain_updates(
+    rel: Option<&HostRel>,
+    st: &mut CTxnStage,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(5);
-        let head = (&raw mut (*st).updates).cast::<*mut UpdateQueue>();
-        if rel.is_null() {
-            while !(*head).is_null() {
-                drop_updates(head);
+        if let Some(rel) = rel {
+            if !st.updates.is_empty() {
+                guard(|| sift_cdi_restore_updates(rel.as_ptr(), st))?;
             }
-            return Ok(());
-        }
-        if !(*head).is_null() {
-            guard(|| sift_cdi_restore_updates(rel, st))?;
+        } else {
+            while !st.updates.is_empty() {
+                drop_last(&mut st.updates);
+            }
         }
         Ok(())
     }
 }
-pub unsafe fn sift_stage_updates_end_sub(st: *mut CTxnStage, sub: u32, parent: u32) {
-    unsafe {
-        sift_r3_l0_phase_visit(6);
-        let head = (&raw mut (*st).updates).cast::<*mut UpdateQueue>();
-        while !(*head).is_null() && (**head).by.sub == sub && parent == 0 {
-            drop_updates(head);
+/// Gives the queued updates of a subtransaction to its parent, or drops them when it has none left.
+pub unsafe fn sift_stage_updates_end_sub(updates: &mut Vec<StageUpdates>, sub: u32, parent: Option<u32>) {
+    sift_r3_l0_phase_visit(6);
+    let Some(parent) = parent else {
+        while updates.last().is_some_and(|q| q.by.sub == sub) {
+            unsafe { drop_last(updates) };
         }
-        let mut q = *head;
-        while let Some(queue) = q.as_mut()
-            && queue.by.sub == sub
-        {
-            queue.by.sub = parent;
-            q = queue.next;
-        }
-    }
+        return;
+    };
+    updates.iter_mut().rev().take_while(|q| q.by.sub == sub).for_each(|q| q.by.sub = parent);
 }

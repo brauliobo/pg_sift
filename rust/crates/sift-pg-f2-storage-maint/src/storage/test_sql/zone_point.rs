@@ -3,12 +3,13 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CStringInfoData, CZone, sift_f2d_gran_sb_init};
 use crate::f2::storage::abi::structs::CSiftColIn;
+use crate::f2::storage::granule::part::read::part_tid_ends;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::part::point_dir::{sift_rs_point_dir_build, sift_rs_point_dir_open};
 use crate::f2::storage::part::tid::sift_rs_tid_hash_stats;
 use crate::f2::storage::test_sql::common::{
     col_def_label, for_each_part_rs, open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs, part_open_rs,
-    part_read_bytes_rs, part_read_sec_bytes_rs, part_section_rs, part_tid_ends_rs, splitmix_next,
+    part_open_view_rs, part_read_sec_bytes_rs, part_section_rs, splitmix_next,
 };
 use crate::f2::storage::test_sql::host::{
     RelGuard, SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param, pg_xact_ctx,
@@ -260,22 +261,20 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let mut granules = 0u64;
         let mut exact = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
-            let part = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
-            let part_ref = &*part;
-            let (ng, ncols) = (part_ref.hdr().ngranules, part_ref.hdr().ncols as usize);
-            let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
+            let part = part_open_view_rs(&rel, pd, e.part_id as u32)?;
+            let (ng, ncols) = (part.ngranules(), usize::from(part.ncols()));
+            let Some(gs) = part.section(SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };
-            let dir = part_granule_dir_rs(rel.raw(), part)?;
-            let ends = part_tid_ends_rs(rel.raw(), part)?;
+            let dir = part_granule_dir_rs(rel.raw(), part.as_ptr())?;
             let dir_s = sift_pg_base::guard::opt_slice(dir, ng as usize);
-            let ends_s = sift_pg_base::guard::opt_slice(ends, ng as usize);
+            let ends_s = part_tid_ends(rel.host(), part)?;
             let hdrlen = size_of::<CGranuleHeader>() + (ncols + 1) * size_of::<CChunkRef>();
             let mut hdr = vec![0u8; hdrlen];
             nparts += 1;
             granules += u64::from(ng);
             for (d, &end_want) in dir_s.iter().zip(ends_s) {
-                part_read_bytes_rs(rel.raw(), part, gs.off + d.data_off, &mut hdr)?;
+                part.read_bytes(rel.host(), gs.entry().off + d.data_off, &mut hdr)?;
                 let c0 = ptr::read_unaligned(hdr[size_of::<CGranuleHeader>()..].as_ptr().cast::<CChunkRef>());
                 if c0.off.wrapping_add(c0.len) == end_want {
                     exact += 1;

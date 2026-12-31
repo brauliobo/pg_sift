@@ -14,7 +14,7 @@ use crate::f2::storage::l0::delvec::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::HashSet;
@@ -38,32 +38,10 @@ pub(crate) unsafe fn sift_r3_del_part_section(
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *const c_void {
-    unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag).cast() }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    se: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes(
-            rel,
-            part,
-            se.cast(),
-            off,
-            len,
-            dst.cast(),
-            err,
-        )
-    }
+    unsafe { crate::f2::storage::part::base::api::sift_part_section(part, tag).cast() }
 }
 pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
-pub(crate) use crate::f2::storage::part::base::read::sift_r3_part_read_section as sift_r3_del_part_read_sec_try;
+pub(crate) use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_r3_del_part_read_sec_try;
 #[inline]
 pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
@@ -289,7 +267,7 @@ fn locate_via_tid_hash(
             return Ok(false);
         }
         let mut hdr = CTidHashHdr::default();
-        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+        crate::f2::storage::part::base::api::part_read_section_bytes(
             rel,
             part,
             se.cast(),

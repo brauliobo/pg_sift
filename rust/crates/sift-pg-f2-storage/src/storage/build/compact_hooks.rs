@@ -365,7 +365,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             slot.dv_blk = INVALID_BLOCK_NUMBER;
             let part = open_maint_part(rel, &d, part_id as u32)?;
             let (mut nb, mut blocks) = (0, ptr::null_mut());
-            crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut blocks)?;
+            crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut blocks)?;
             sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb.max(0) as usize), nb)?;
             sift_r3_dv_release(&*rel, (&raw const d).cast())?;
         }

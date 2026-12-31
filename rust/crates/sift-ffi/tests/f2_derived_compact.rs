@@ -3,29 +3,24 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-mod common;
-
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
+use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_f2_derived::proj::ProjLink;
+use sift_pg_f2_storage::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use sift_pg_f2_storage::storage::abi::{
     INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SiftColDeltaAnchor, SiftPartBuf, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_pg_f2_storage::storage::compact::core::{
-    SiftCompactCut, SiftCompactGroup, SiftHybClassItem, sift_compact_dead_l0, sift_compact_drains_l0,
-    sift_compact_group_l0, sift_compact_key_order, sift_compact_l0_due, sift_compact_l0_pressure, sift_compact_l1_due,
-    sift_compact_l1_threshold, sift_compact_light_maybe, sift_compact_merge_begin, sift_compact_merge_next,
-    sift_drop_cutoff_units, sift_drop_partition_skippable, sift_drop_time_dirty,
+    SiftCompactCut, SiftCompactGroup, sift_compact_dead_l0, sift_compact_drains_l0, sift_compact_group_l0,
+    sift_compact_l0_due, sift_compact_l0_pressure, sift_compact_l1_due, sift_compact_l1_threshold,
+    sift_compact_light_maybe, sift_drop_cutoff_units, sift_drop_partition_skippable, sift_drop_time_dirty,
 };
-use sift_pg_f2_storage::storage::compact::epoch::{
-    SiftEpochSink, SiftHybEpochs, SiftZone, sift_epoch_bounds_hold, sift_epoch_of, sift_epoch_of_granule,
-    sift_epoch_of_part, sift_epoch_parse, sift_epoch_part_flag, sift_epoch_sink_ensure, sift_epoch_sink_init,
-    sift_hyb_epochs_ensure, sift_hyb_epochs_find, sift_hyb_epochs_init,
-};
+use sift_pg_f2_storage::storage::compact::epoch::{cut_splits, epoch_of_part, sift_epoch_parse};
 use sift_pg_f2_storage::storage::cube::scope::{
     ScopePlaneSpan, SiftScopeReadMask, SiftScopeRoutePart, SiftScopeRouter, sift_scope_router_equal,
     sift_scope_router_intersect, sift_scope_router_part_granules, sift_scope_router_sparse, sift_scope_router_wants,
@@ -427,7 +422,7 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         assert_eq!(pres.target_part_id, 42);
     }
 
-    // Epoch parse + granule/part classification + hash buckets
+    // Epoch parse + level 0 groups
     let mut kind = 0u32;
     let mut mult = 0u32;
     // SAFETY: valid C string and output pointers.
@@ -437,15 +432,6 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         let err = sift_epoch_parse(c"0 days".as_ptr(), ptr::null_mut(), ptr::null_mut());
         assert!(!err.is_null());
         assert!(CStr::from_ptr(err).to_str().unwrap().contains("at least 1"));
-        assert_eq!(sift_epoch_of(&cut, 10), 10);
-        assert!(sift_epoch_bounds_hold(&cut, 0));
-        assert_ne!(sift_epoch_part_flag(&cut, 10), 0);
-
-        let z = SiftZone { min_bits: 10, max_bits: 10, nnull: 0, flags: 0 };
-        let mut ok = false;
-        assert_eq!(sift_epoch_of_granule(&cut, &z, 5, &mut ok), 10);
-        assert!(ok);
-
         let mut p = zero_part();
         p.part_gen = 99;
         p.flags = 1 << 7; // HAS_TIME0
@@ -454,87 +440,27 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         p.nrows = 100;
         p.ndead = 50;
         p.nbytes = 1024;
-        let mut ep = 0i64;
-        assert!(sift_epoch_of_part(&p, &cut, true, &mut ep));
-        assert_eq!(ep, 10);
         assert!(sift_compact_dead_l0(&p, 0.25));
         let mut gens = [99u64];
         let grp = SiftCompactGroup { gens: gens.as_mut_ptr(), nbytes: 1024, n: 1, join: false, drain_l1: false };
         assert!(sift_compact_group_l0(&p, 1, &grp, true, 0.25));
         assert!(sift_compact_drains_l0(&p, 1, &grp, 1, false, 0.25));
-
-        let mut sink = common::zeroed::<SiftEpochSink>();
-        sift_epoch_sink_init(&mut sink, ptr::null_mut(), 65536);
-        let s0 = sift_epoch_sink_ensure(&mut sink, 10);
-        let s1 = sift_epoch_sink_ensure(&mut sink, 10);
-        assert_eq!(s0, s1);
-        sift_host_free(sink.items.cast());
-        sift_host_free(sink.ht.cast());
-
-        let mut he = <SiftHybEpochs as FromZeros>::new_zeroed();
-        sift_hyb_epochs_init(&mut he);
-        let h0 = sift_hyb_epochs_ensure(&mut he, 77);
-        assert_eq!(sift_hyb_epochs_find(&he, 77), h0);
-        assert_eq!(sift_hyb_epochs_find(&he, 78), -1);
-        sift_host_free(he.items.cast());
-        sift_host_free(he.ht.cast());
     }
+}
 
-    // Merge order + hybrid_class closure
-    let mut parts_arr = [zero_part(); 6];
-    let key_los = [20u8, 10, 30, 40, 50, 60];
-    for (p, &k) in parts_arr.iter_mut().zip(key_los.iter()) {
-        p.key_lo[0] = k;
-        p.nbytes = 4096;
+#[test]
+fn a_cut_on_the_second_time_column_splits_and_reads_its_bounds() {
+    let mut spec: CSiftPartSpec = FromZeros::new_zeroed();
+    let mut part: CSiftPartDesc = FromZeros::new_zeroed();
+    part.flags = (SIFT_PART_FLAG_HAS_TIME0 | SIFT_PART_FLAG_HAS_TIME1) as u16;
+    (part.time_min, part.time_max) = ([10, 40], [20, 60]);
+    let mut cut: CSiftCompactCut = FromZeros::new_zeroed();
+    cut.at = 50;
+    for (slot, time_cols, splits, epoch) in
+        [(0, [1, 2], true, Some(1)), (1, [1, 2], true, None), (1, [1, 0], false, None), (0, [0, 0], false, Some(1))]
+    {
+        (cut.slot, spec.time_cols) = (slot, time_cols);
+        assert_eq!(cut_splits(&cut, &spec), splits, "slot {slot} of {time_cols:?}");
+        assert_eq!(epoch_of_part(&part, &cut, true), epoch, "slot {slot}");
     }
-    let ptrs: [*const SiftPartDesc; 6] = core::array::from_fn(|i| &raw const parts_arr[i]);
-    // SAFETY: valid descriptors and output buffers.
-    unsafe {
-        let ord = sift_compact_key_order(ptrs.as_ptr(), 3);
-        assert_eq!([*ord, *ord.add(1), *ord.add(2)], [1, 0, 2]);
-        sift_host_free(ord.cast());
-
-        let m = sift_compact_merge_begin(ptrs.as_ptr(), 3, false);
-        assert_eq!(sift_compact_merge_next(m), 1);
-        sift_host_free((*m).bound.cast());
-        sift_host_free((*m).done.cast());
-        sift_host_free(m.cast());
-    }
-
-    // Hybrid class overlap closure across 2 parts
-    let mut hitems = [
-        SiftHybClassItem {
-            p: 0,
-            g: 0,
-            rewrite: false,
-            epoch_ok: true,
-            small: false,
-            has_lineage: false,
-            src_part: 0,
-            src_g: 0,
-            epoch_id: 1,
-            col_diff_bloom: 0,
-            lo: [1; SIFT_BOUND_BYTES],
-            hi: [5; SIFT_BOUND_BYTES],
-        },
-        SiftHybClassItem {
-            p: 1,
-            g: 0,
-            rewrite: false,
-            epoch_ok: true,
-            small: false,
-            has_lineage: false,
-            src_part: 0,
-            src_g: 0,
-            epoch_id: 1,
-            col_diff_bloom: 0,
-            lo: [4; SIFT_BOUND_BYTES],
-            hi: [9; SIFT_BOUND_BYTES],
-        },
-    ];
-    // SAFETY: valid items slice.
-    unsafe {
-        sift_pg_f2_storage::storage::compact::core::sift_hyb_class_close(hitems.as_mut_ptr(), 2, 2);
-    }
-    assert!(hitems[0].rewrite && hitems[1].rewrite);
 }

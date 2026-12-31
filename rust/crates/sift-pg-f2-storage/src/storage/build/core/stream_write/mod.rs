@@ -35,14 +35,13 @@ use crate::f2::storage::build::stream::{
 };
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
 use crate::f2::storage::codec::p1::{
-    CBuildSharedCodecs, rowbuf_values, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
-    sift_r3_p1_preagg_v2_plan_try,
+    CBuildSharedCodecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os, sift_r3_p1_preagg_v2_plan_try,
 };
 use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
 };
-use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use crate::f2::storage::part::base::format_abi::payload_pages;
 use sift_host::SiftError;
 fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
@@ -84,11 +83,16 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
 }
 pub(crate) unsafe fn build_rowbuf_reset_impl(r: &mut CRowBuf) {
     unsafe {
+        let r = r.arrays_mut();
         crate::f2::storage::root::entry::sift_str_arena_free(r.strs.as_mut_ptr().cast());
         for c in 0..r.ncols as usize {
             let xp = *r.xpay.add(c);
             if !xp.is_null() {
-                let nv = rowbuf_values(r, c) as usize;
+                let nv = if !r.parent.is_null() && *r.parent.add(c) >= 0 {
+                    *r.nelem.add(*r.parent.add(c) as usize) as usize
+                } else {
+                    r.n as usize
+                };
                 for &p in opt_slice(xp, nv) {
                     if !p.is_null() {
                         scope_free(p.cast_mut());
@@ -163,7 +167,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
         let res = (|| -> Result<(), SiftError> {
             let rb = *w.gbuf();
-            let cnt = (*rb).n;
+            let cnt = (&*rb).n;
             if cnt == 0 {
                 return Ok(());
             }
@@ -172,18 +176,18 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let spec = f2rel_spec(f);
             let g = *w.ngranules();
             if !*w.has_kmin() {
-                sift_pg_base::guard::copy_opt((*rb).keys.cast::<u8>(), (*w.kmin()).as_mut_ptr(), SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt((&*rb).keys.cast::<u8>(), (*w.kmin()).as_mut_ptr(), SIFT_BOUND_BYTES);
                 *w.has_kmin() = true;
             }
             sift_pg_base::guard::copy_opt(
-                (*rb).keys.add((cnt - 1) as usize).cast::<u8>(),
+                (&*rb).keys.add((cnt - 1) as usize).cast::<u8>(),
                 (*w.kmax()).as_mut_ptr(),
                 SIFT_BOUND_BYTES,
             );
             if cnt >= 64 {
                 let mut moved = false;
                 crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-                    rb,
+                    &mut *rb,
                     spec,
                     *w.tier(),
                     w.cluster_gate(),
@@ -258,7 +262,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let mut gi = CGranuleIn {
                 nrows: cnt,
                 ncols: nc,
-                tid: (*rb).tid,
+                tid: (&*rb).tid,
                 cols: *w.gcols(),
                 min_xid: 0,
                 max_xid: 0,
@@ -275,7 +279,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 framed_large,
                 _pad2: [0; 6],
             };
-            sift_r3_bs_granule_xid_bounds(opt_slice((*rb).xmin, cnt.max(0) as usize), &mut gi);
+            sift_r3_bs_granule_xid_bounds(opt_slice((&*rb).xmin, cnt.max(0) as usize), &mut gi);
             {
                 let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.granule_cx());
                 let gres = (|| -> Result<(), SiftError> {
@@ -337,8 +341,8 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 *w.range_types(),
                 (*spec).time_col,
                 (*w.tstride_off()).add(g as usize),
-                (*rb).xmin,
-                (*rb).cmin,
+                (&*rb).xmin,
+                (&*rb).cmin,
                 gi.dicts.cast(),
                 &mut sum,
             )?;

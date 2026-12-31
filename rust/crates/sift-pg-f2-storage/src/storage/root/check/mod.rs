@@ -6,15 +6,16 @@ pub mod prims;
 use self::chunks::{ChunkCheckState, check_chunks};
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::consts::SIFT_KLL_WHOLE_PART;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary, pg_free};
 use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_PART_F24_COMPACT_VERS};
 use crate::f2::storage::abi::granule::CGranuleView;
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
-use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
+use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::wide::sift_r3_wide_check;
 use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
@@ -116,27 +117,15 @@ pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftErr
     unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut cx)) }?;
     Ok(McxtDeleteGuard(cx.cast()))
 }
-unsafe fn read_section_try(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<(*mut c_void, u64), SiftError> {
-    let (mut out, mut len) = (ptr::null_mut(), 0u64);
-    unsafe { sift_pg_base::host_result!(sift_r3_part_read_section(rel.as_ptr(), part, tag, &mut len, &mut out)) }?;
-    Ok((out, len))
+fn read_section_try(rel: &HostRel, part: PartViewRef<'_>, tag: u16) -> Result<(*mut c_void, u64), SiftError> {
+    let Some(sec) = part.section(tag) else { return Ok((ptr::null_mut(), 0)) };
+    let bytes = sec.read(rel)?;
+    Ok((bytes.cast(), bytes.len() as u64))
 }
-unsafe fn section_of_size(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    tag: u16,
-    size: u64,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let e = sift_part_section(part, tag);
-        if e.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let elen = (*e).len;
-        if elen != size {
-            return Ok(ptr::null_mut());
-        }
-        Ok(read_section_try(rel, part, tag)?.0)
+fn section_of_size(rel: &HostRel, part: PartViewRef<'_>, tag: u16, size: u64) -> Result<*mut c_void, SiftError> {
+    match part.section(tag) {
+        Some(sec) if sec.entry().len == size => Ok(sec.read(rel)?.cast()),
+        _ => Ok(ptr::null_mut()),
     }
 }
 fn spec_int_keys(spec: &CSiftPartSpec) -> usize {
@@ -159,7 +148,7 @@ fn cstr_to_string(p: *const c_char) -> String {
 unsafe fn build_part_spec(
     rel: &HostRel,
     spec: &CSiftPartSpec,
-    part: &CSiftPart,
+    part: PartViewRef<'_>,
     sort_cols: &mut [u16; SIFT_KEY_ORDER_MAX],
 ) -> Result<CSiftPartSpec, SiftError> {
     unsafe {
@@ -231,13 +220,13 @@ unsafe fn build_part_spec(
 unsafe fn check_sketches(
     rel: &HostRel,
     spec: &CSiftPartSpec,
-    part: &CSiftPart,
+    part: PartViewRef<'_>,
     d: &CSiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut sec: CKllSec = FromZeros::new_zeroed();
         let mut ok = false;
-        sift_f2s3_chk_kll_load_try(rel, part, &mut sec, &mut ok)?;
+        sift_f2s3_chk_kll_load_try(rel, part.as_ptr(), &mut sec, &mut ok)?;
         if !ok || spec.kll.is_null() {
             return Ok(());
         }
@@ -256,7 +245,7 @@ unsafe fn check_sketches(
         Ok(())
     }
 }
-unsafe fn check_dyn_jsonb(rel: &HostRel, part: &CSiftPart) -> Result<(), SiftError> {
+unsafe fn check_dyn_jsonb(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), SiftError> {
     unsafe {
         let (buf, len) = read_section_try(rel, part, SEC_DYN_JSONB)?;
         let mut dst: CDynStats = FromZeros::new_zeroed();
@@ -285,12 +274,12 @@ unsafe fn check_sections(
     rel: *mut HostRel,
     spec: &CSiftPartSpec,
     d: &CSiftPartDesc,
-    part: &CSiftPart,
+    part: PartViewRef<'_>,
     part_id: u32,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (dir, dict_n) = sift_f2s3_chk_part_aux_try(&*rel, part, true)?;
+        let (dir, dict_n) = sift_f2s3_chk_part_aux_try(&*rel, part.as_ptr(), true)?;
         let mut km = CKeySpec::default();
         let has_km = sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km);
         let ap = CSiftAuxPart {
@@ -303,8 +292,7 @@ unsafe fn check_sections(
             derived_n: [0; 2],
             compact_vers: (part.hdr().fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0,
         };
-        let pv = crate::f2::storage::abi::PartViewRef::from_ref(part);
-        for sec_entry in pv.secdir() {
+        for sec_entry in part.secdir() {
             let tag = sec_entry.tag;
             if !sift_aux_checked(tag) {
                 continue;
@@ -316,9 +304,7 @@ unsafe fn check_sections(
                 return Err(corrupt_err(format!("Part {}: section 0x{tag:04x}: {}.", d.part_gen, cstr_to_string(err))));
             }
         }
-        let has_sec = |tag: u16| {
-            !sift_part_section(part as *const CSiftPart as *const sift_pg_col::host::types::CSiftPart, tag).is_null()
-        };
+        let has_sec = |tag: u16| part.has(tag);
         if !has_sec(SEC_VERS) {
             let err = sift_aux_check_absent(&ap, SEC_VERS);
             if !err.is_null() {
@@ -326,7 +312,7 @@ unsafe fn check_sections(
             }
         }
         if has_sec(SEC_SKIP_INDEX) {
-            sift_rs_skip_check(&*rel, core::ptr::from_ref(part))?;
+            sift_rs_skip_check(&*rel, part.as_ptr())?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             let (mut dv_len, mut dv_out) = (0u32, ptr::null_mut());
@@ -334,15 +320,15 @@ unsafe fn check_sections(
             )?;
         }
         if has_sec(SEC_TID_HASH) {
-            sift_rs_tid_hash_check(&*rel, core::ptr::from_ref(part), part.hdr().nrows)?;
+            sift_rs_tid_hash_check(&*rel, part.as_ptr(), part.hdr().nrows)?;
         }
         if has_sec(SEC_ROW_PACK) {
-            sift_f2s3_chk_row_pack_try(&*rel, part, part.hdr().nrows)?;
+            sift_f2s3_chk_row_pack_try(&*rel, part.as_ptr(), part.hdr().nrows)?;
         }
         if has_sec(SEC_DYN_JSONB) {
             check_dyn_jsonb(&*rel, part)?;
         }
-        sift_r3_wide_check(&*rel, core::ptr::from_ref(part))?;
+        sift_r3_wide_check(&*rel, part)?;
         let _ = part_id;
         Ok(())
     }
@@ -357,8 +343,8 @@ pub(crate) unsafe fn check_part_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let part_ptr = sift_f2s3_chk_part_open_try(rel.as_ptr(), d, e.part_id as u32)?;
-        let part = &mut *part_ptr;
-        part.read_uncached = true;
+        (*part_ptr).read_uncached = true;
+        let part = open_part(part_ptr)?;
         let mut sort_cols = [0u16; SIFT_KEY_ORDER_MAX];
         let spec = build_part_spec(rel, current, part, &mut sort_cols)?;
         let gran_cx = create_mcxt(c"sift f2 check granule")?;
@@ -375,17 +361,14 @@ pub(crate) unsafe fn check_part_impl(
             section_of_size(rel, part, SEC_TID_OFFSETS, u64::from(ng) * size_of::<u32>() as u64)?.cast::<u32>();
         let mut km_spec = CKeySpec::default();
         let mut marks: HeldKeyMarks = FromZeros::new_zeroed();
-        if !sift_part_section(part_ptr, SEC_KEY_MARKS).is_null()
-            && sift_f2_part_key_spec((&raw const spec), &mut km_spec)
-        {
+        if part.has(SEC_KEY_MARKS) && sift_f2_part_key_spec((&raw const spec), &mut km_spec) {
             let (blob, blen) = read_section_try(rel, part, SEC_KEY_MARKS)?;
             marks = HeldKeyMarks::open(blob.cast(), blen, &*(&raw const km_spec).cast(), ng).unwrap_or(marks);
         }
         let mut exc = ptr::null();
         let mut nexc = 0u32;
-        let ex_ent = sift_part_section(part_ptr, SEC_VARIANT_EXC);
-        if !ex_ent.is_null() {
-            let ex_len = (*ex_ent).len;
+        if let Some(sec) = part.section(SEC_VARIANT_EXC) {
+            let ex_len = sec.entry().len;
             let stride = size_of::<CVariantExcSummary>() as u64;
             if ex_len % stride == 0 {
                 exc = section_of_size(rel, part, SEC_VARIANT_EXC, ex_len)?.cast();
@@ -421,7 +404,7 @@ pub(crate) unsafe fn check_part_impl(
                 let mut gd = CGranuleDesc::default();
                 let mut gv: CGranuleView = FromZeros::new_zeroed();
                 let mut tids = ptr::null_mut();
-                sift_f2s3_chk_read_gran_try(rel, part, g, want.cast::<bool>(), &mut gd, &mut gv, &mut tids)?;
+                sift_f2s3_chk_read_gran_try(rel, part.as_ptr(), g, want.cast::<bool>(), &mut gd, &mut gv, &mut tids)?;
                 check_chunks(&mut cc, &gv, g)?;
                 let mut int_ptrs = [ptr::null_mut::<i64>(); SIFT_KEY_ORDER_MAX];
                 let mut null_ptrs = [ptr::null_mut::<bool>(); SIFT_KEY_ORDER_MAX];
@@ -485,7 +468,7 @@ pub(crate) unsafe fn check_part_impl(
             )));
         }
         check_sketches(rel, &spec, part, d)?;
-        sift_rs_f2_check_section_sums(rel, part_ptr)?;
+        sift_rs_f2_check_section_sums(rel, part)?;
         check_sections(rel.as_ptr(), &spec, d, part, e.part_id as u32, granule_rows)?;
         Ok(())
     }

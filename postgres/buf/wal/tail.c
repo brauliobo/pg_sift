@@ -62,14 +62,14 @@ typedef struct TailPrefArg {
 #ifdef SIFT_TESTING
 int sift_test_check_index_passes = 0, sift_test_check_heap_passes = 0, sift_test_check_rechecks = 0,
 	sift_test_check_owner_walks = 0;
-#define sift_f2s3_jrnl_test_read_rs ((int64 (*)(int32 which, bool reset)) sift_vtbl_f2_storage_host_pg[182])
+#define sift_f2s3_jrnl_test_read_rs ((int64 (*)(int32 which, bool reset)) sift_vtbl_f2_storage_host_pg[176])
 PG_FUNCTION_INFO_V1(sift_test_journal_slot_probes);
 PG_FUNCTION_INFO_V1(sift_test_journal_lookup_stats);
 Datum sift_test_journal_slot_probes(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s3_jrnl_test_read_rs(0, PG_GETARG_BOOL(0))); }
 Datum sift_test_journal_lookup_stats(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s3_jrnl_test_read_rs(PG_GETARG_INT32(0) == 0 ? 1 : 2, PG_GETARG_BOOL(1))); }
 #endif
 SiftRehomeStats	  sift_rehome_stats;
-#define sift_rs_opt_plan_dir ((void (*)(uint32 dm, uint32 dnf, uint32 dnr, uint32 gm, uint32 gnf, uint32 gnr, SiftScopeOptDirHdr *out)) sift_vtbl_f2_storage_host_pg[290])
+#define sift_rs_opt_plan_dir ((void (*)(uint32 dm, uint32 dnf, uint32 dnr, uint32 gm, uint32 gnf, uint32 gnr, SiftScopeOptDirHdr *out)) sift_vtbl_f2_storage_host_pg[280])
 void sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
 {
 	const SiftScopeMapMeasures *maps = &m->map_meas;

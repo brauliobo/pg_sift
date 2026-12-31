@@ -133,7 +133,6 @@ pub unsafe fn sift_l0_slab_due(
         wait_xid: r.wait_xid,
     }
 }
-pub use crate::f2::storage::compact::dict::sift_dict_merge_spec;
 pub use crate::f2::storage::l0::del::sift_pend_del_worker_ready;
 #[inline]
 pub unsafe fn sift_compact_join_outputs(

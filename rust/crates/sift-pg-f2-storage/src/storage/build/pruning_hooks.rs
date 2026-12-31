@@ -121,7 +121,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     unsafe {
         let mut nb = 0;
         let mut exts = ptr::null_mut();
-        crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
+        crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
         if nb > 0 {
             sift_pg_core::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
             crate::c::sift_host_free(exts);
@@ -290,7 +290,10 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
             })?;
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
-            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(&*rel, part)?;
+            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(
+                &*rel,
+                crate::f2::storage::part::base::api::open_part(part)?,
+            )?;
             if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
                 crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(&*rel, part)?;
             } else {

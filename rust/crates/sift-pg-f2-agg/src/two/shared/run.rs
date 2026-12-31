@@ -41,7 +41,7 @@ use sift_pg_f2_scope::scope::unnest::dict_map::{sift_f2_unnest_dict_close, sift_
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_star_attach, agg_star_next_raw, agg_star_open_raw};
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 #[inline]
 unsafe fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
     if let Some(e) = ext {

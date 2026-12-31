@@ -1,5 +1,4 @@
 use super::{CCdScanInfo, CF2KeyRange};
-use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
 use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
 use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
@@ -16,7 +15,6 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
     pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
     pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut sift_abi::handles::SiftCdiScan);
-    pub(crate) fn sift_cd_pg_stage_fields(st: *mut sift_pg_table::types::CTxnStage, set_cache: bool, new_cache: *mut c_void, cd_cache_out: *mut *mut c_void, host_stage_out: *mut *const CSiftColDeltaStage, routing_part_id_out: *mut u64);
     pub(crate) fn sift_cd_pg_validate_consts(max_heap_tuples_out: *mut u64, par_worker_out: *mut c_int, tid_kb_out: *mut usize);
     pub(crate) fn sift_cd_pg_diff_env_info(env: *const sift_abi::handles::SiftF2DiffEnv, index_out: *mut *mut sift_abi::HostRel, range_out: *mut *const CF2KeyRange) -> *const CSiftF2Rel;
     pub(crate) fn sift_cd_pg_locate_gate();
@@ -80,9 +78,9 @@ pub(crate) unsafe fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char {
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
-    pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_pg_table::types::CTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
+    pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::handles::SiftTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
     pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void);
-    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_pg_table::types::CTxnStage, key_lo: *const u8);
+    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_abi::handles::SiftTxnStage, key_lo: *const u8);
     pub(crate) fn sift_cd_pg_upd_tuple_info(env: *const c_void, oldt: *mut sift_pg_sys::pg::HeapTupleData, newt: *mut sift_pg_sys::pg::HeapTupleData, index_out: *mut *mut sift_abi::HostRel, new_tid_out: *mut u64, all_keys_out: *mut bool, xid_out: *mut u32, cmax_out: *mut u32, is_sub_out: *mut bool);
     pub(crate) fn sift_cd_pg_tmp_open(fd: *mut c_int);
     pub(crate) fn sift_cd_pg_tmp_close(fd: *mut c_int);

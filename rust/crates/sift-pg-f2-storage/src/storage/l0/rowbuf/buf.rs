@@ -1,405 +1,432 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::base::{sift_f2d_alloc_huge, sift_f2d_repalloc_huge};
-use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, limit_err};
 use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_ctx_create_exact,
-    sift_r3_rb_elem_cap, sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy, sift_r3_rb_str_arena_init, spec_int_keys,
+    CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_rb_ctx_create_exact,
+    sift_r3_rb_elem_cap, sift_r3_rb_row_cap, spec_int_keys,
 };
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use crate::f2::storage::root::entry::{sift_str_arena_copy, sift_str_arena_init};
+use core::ffi::{CStr, c_char, c_int};
+use core::mem::size_of;
+use core::ptr::{self, NonNull};
 use sift_abi::HostMemCtx;
+use sift_f2_l0::rows::{Cell, RowHead};
 use sift_host::SiftError;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
-    sift_bound_push_tid,
+    sift_bound_push_tid, sift_bound_set_tid, sift_bound_unpack,
 };
+use sift_pg_table::rows::host_cell;
+
+type Key = [u8; SIFT_BOUND_BYTES];
+
 #[inline]
 fn value_slot_bytes(kind: c_int) -> u32 {
     if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 { 10 } else { 14 }
 }
-fn grow_zero(
+
+/// Makes `array` hold `room` values, of which those from `kept` on are zeroed when `zero`; a new array always is.
+///
+/// # Safety
+/// `array` must be null or hold `kept` values in memory of `cx`.
+unsafe fn grow<T>(
     cx: *mut HostMemCtx,
-    arr: &mut *mut c_void,
-    esz: usize,
-    oldn: usize,
-    newn: usize,
+    array: &mut *mut T,
+    kept: usize,
+    room: usize,
+    zero: bool,
 ) -> Result<(), SiftError> {
-    let bytes = newn * esz;
-    // SAFETY: a chunk that is not null came from `cx`.
-    let grown = unsafe {
-        if arr.is_null() { sift_f2d_alloc_huge(cx, bytes, false)? } else { sift_f2d_repalloc_huge(*arr, bytes)? }
-    };
-    if newn > oldn {
-        unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>().add(oldn * esz), (newn - oldn) * esz).fill(0) };
-    }
-    *arr = grown;
-    Ok(())
-}
-fn grow_huge_ptr<T>(cx: *mut HostMemCtx, arr: &mut *mut T, oldn: usize, newn: usize) -> Result<(), SiftError> {
-    let bytes = newn * core::mem::size_of::<T>();
-    let zero = arr.is_null() || oldn == 0;
-    // SAFETY: a chunk that is not null came from `cx`.
-    let grown = unsafe {
-        if arr.is_null() {
+    let (bytes, kept) = (room * size_of::<T>(), if array.is_null() { 0 } else { kept });
+    // SAFETY: the caller promises it.
+    unsafe {
+        *array = if array.is_null() {
             sift_f2d_alloc_huge(cx, bytes, false)?
         } else {
-            sift_f2d_repalloc_huge((*arr).cast(), bytes)?
+            sift_f2d_repalloc_huge((*array).cast(), bytes)?
         }
-    };
-    if zero && bytes > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>(), bytes).fill(0) };
-    }
-    *arr = grown.cast::<T>();
-    Ok(())
-}
-fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
-    unsafe {
-        let nc = rb.ncols as usize;
-        let mut group_of = vec![-1i16; nc];
-        rb.groups = sift_f2d_alloc_huge(rb.cx.cast(), nc * 2, false)?.cast::<i16>();
-        rb.child_off = sift_f2d_alloc_huge(rb.cx.cast(), (nc + 1) * 2, true)?.cast::<i16>();
-        rb.children = sift_f2d_alloc_huge(rb.cx.cast(), nc * 2, false)?.cast::<i16>();
-        for (g, slot) in group_of.iter_mut().enumerate().take(nc) {
-            if rowbuf_is_group(rb, g) {
-                *slot = rb.ngroups;
-                *rb.groups.add(rb.ngroups as usize) = g as i16;
-                rb.ngroups += 1;
-            }
-        }
-        for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
-            if p >= 0 && group_of[p as usize] >= 0 {
-                let gi = group_of[p as usize] as usize;
-                *rb.child_off.add(gi + 1) += 1;
-            }
-        }
-        let offsets = sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups.max(0) as usize + 1);
-        let mut sum = 0;
-        for offset in offsets.iter_mut().skip(1) {
-            sum += *offset;
-            *offset = sum;
-        }
-        let mut next = offsets.to_vec();
-        for (c, &p) in sift_pg_base::guard::opt_slice(rb.parent, nc).iter().enumerate() {
-            if p >= 0 && group_of[p as usize] >= 0 {
-                let gi = group_of[p as usize] as usize;
-                let pos = next[gi] as usize;
-                next[gi] += 1;
-                *rb.children.add(pos) = c as i16;
-            }
-        }
-        Ok(())
-    }
-}
-pub(crate) fn rowbuf_new_named_impl(spec: &CSiftPartSpec, name: *const c_char) -> Result<*mut CRowBuf, SiftError> {
-    unsafe {
-        let cx = sift_r3_rb_ctx_create_exact(name)?;
-        let res: Result<*mut CRowBuf, SiftError> = (|| {
-            let rb_ptr = sift_f2d_alloc_huge(cx, core::mem::size_of::<CRowBuf>(), true)?.cast::<CRowBuf>();
-            let rb = &mut *rb_ptr;
-            let ncols = spec.ncols;
-            rb.cx = cx.cast();
-            sift_r3_rb_str_arena_init(rb.strs.as_mut_ptr().cast(), cx);
-            rb.ncols = ncols;
-            rb.row_slot_bytes = (8 + 3 * 4 + SIFT_BOUND_BYTES) as u32;
-            if ncols == 0 {
-                return Ok(rb_ptr);
-            }
-            let nc = ncols as usize;
-            let alloc_arr = |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-                sift_f2d_alloc_huge(cx, n * elem_sz, zero)
-            };
-            let ptr_sz = core::mem::size_of::<usize>();
-            rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
-            sift_pg_base::guard::copy_opt(spec.kinds, rb.kinds, nc);
-            rb.i = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.f = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.s = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.slen = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.isnull = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.tag = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.xpay = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.xplen = alloc_arr(nc, ptr_sz, true)?.cast();
-            rb.tid = alloc_arr(0, 1, false)?.cast();
-            rb.xmin = alloc_arr(0, 1, false)?.cast();
-            rb.cmin = alloc_arr(0, 1, false)?.cast();
-            rb.subxid = alloc_arr(0, 1, false)?.cast();
-            rb.keys = alloc_arr(0, 1, false)?.cast();
-            if !spec.parent.is_null() {
-                rb.parent = sift_f2d_alloc_huge(cx, nc * 2, false)?.cast::<i16>();
-                sift_pg_base::guard::copy_opt(spec.parent, rb.parent, nc);
-                rb.estart = sift_f2d_alloc_huge(cx, nc * core::mem::size_of::<*mut u32>(), true)?.cast();
-                rb.nelem = sift_f2d_alloc_huge(cx, nc * 4, true)?.cast();
-                rb.ecap = sift_f2d_alloc_huge(cx, nc * 4, true)?.cast();
-                for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
-                    if p >= 0 {
-                        let es = sift_f2d_alloc_huge(cx, 2 * 4, true)?.cast::<u32>();
-                        *rb.estart.add(p as usize) = es;
-                    }
-                }
-                build_groups(rb)?;
-            }
-            for c in 0..nc {
-                if !rowbuf_is_child(rb, c) {
-                    let kind = *rb.kinds.add(c);
-                    rb.row_slot_bytes += value_slot_bytes(kind) + if rowbuf_is_group(rb, c) { 4 } else { 0 };
-                }
-            }
-            Ok(rb_ptr)
-        })();
-        if res.is_err() {
-            pg_mcxt_delete(cx);
-        }
-        res
-    }
-}
-fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(), SiftError> {
-    let cx = rb.cx;
-    unsafe {
-        grow_huge_ptr(cx.cast(), &mut *rb.isnull.add(c), oldn, newn)?;
-        grow_huge_ptr(cx.cast(), &mut *rb.tag.add(c), oldn, newn)?;
-        let k = *rb.kinds.add(c);
-        if k == SIFT_CELL_INT as i32 {
-            grow_huge_ptr(cx.cast(), &mut *rb.i.add(c), oldn, newn)?;
-        } else if k == SIFT_CELL_F8 as i32 {
-            grow_huge_ptr(cx.cast(), &mut *rb.f.add(c), oldn, newn)?;
-        }
-        let is_str = k != SIFT_CELL_INT as i32 && k != SIFT_CELL_F8 as i32;
-        if is_str || !(*rb.s.add(c)).is_null() {
-            grow_huge_ptr(cx.cast(), &mut *rb.s.add(c), oldn, newn)?;
-        }
-        if is_str || !(*rb.slen.add(c)).is_null() {
-            grow_huge_ptr(cx.cast(), &mut *rb.slen.add(c), oldn, newn)?;
-        }
-        if !(*rb.xpay.add(c)).is_null() {
-            let mut xp: *mut c_void = (*rb.xpay.add(c)).cast();
-            grow_zero(cx.cast(), &mut xp, core::mem::size_of::<*const c_char>(), oldn, newn)?;
-            *rb.xpay.add(c) = xp.cast();
-            let mut xl: *mut c_void = (*rb.xplen.add(c)).cast();
-            grow_zero(cx.cast(), &mut xl, 4, oldn, newn)?;
-            *rb.xplen.add(c) = xl.cast();
+        .cast();
+        if (zero || kept == 0) && room > kept {
+            sift_pg_base::zero::fill_bytes(array.add(kept), 0, room - kept);
         }
     }
     Ok(())
 }
+
+/// # Safety
+/// `array` must be null or have room for `room` values.
+#[inline]
+unsafe fn put<T>(array: *mut T, room: usize, at: usize, value: T) {
+    assert!(!array.is_null() && at < room, "sift: a row buffer has no room for value {at}");
+    // SAFETY: the caller promises it.
+    unsafe { array.add(at).write(value) };
+}
+
 fn over_capacity(what: &str, max: u64) -> SiftError {
     limit_err(
         format!("sift: a row buffer holds at most {max} {what}"),
         "Lower maintenance_work_mem or work_mem, so that the rows are written in smaller parts.",
     )
 }
-pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
-    unsafe {
-        let max_rows = sift_r3_rb_row_cap();
-        let need = (rb.n as i64) + (extra as i64);
-        if need <= rb.max as i64 {
+
+/// The room to grow to from `room` so that `need` fits: a quarter more, at least 64 and at most `most`.
+fn next_room(room: u64, need: u64, most: u64) -> usize {
+    64.max(room + room / 4).max(need).min(most) as usize
+}
+
+impl CRowBuf {
+    /// Makes an empty buffer in a context of its own, which is named `name` and below the current one.
+    ///
+    /// # Safety
+    /// The arrays of `spec` must have an entry for each of its columns.
+    pub(crate) unsafe fn create(spec: &CSiftPartSpec, name: &CStr) -> Result<NonNull<Self>, SiftError> {
+        // SAFETY: the context is new, and the caller promises the rest.
+        unsafe {
+            let cx = sift_r3_rb_ctx_create_exact(name.as_ptr())?;
+            let made: Result<NonNull<Self>, SiftError> = (|| {
+                let mut made = NonNull::new_unchecked(sift_f2d_alloc_huge(cx, size_of::<Self>(), true)?.cast::<Self>());
+                let rb = made.as_mut();
+                rb.0.cx = cx;
+                sift_str_arena_init(rb.0.strs.as_mut_ptr().cast(), cx);
+                rb.0.row_slot_bytes = (size_of::<u64>() + 3 * size_of::<u32>() + SIFT_BOUND_BYTES) as u32;
+                let nc = spec.ncols.max(0) as usize;
+                if nc == 0 {
+                    return Ok(made);
+                }
+                rb.0.kinds = sift_f2d_alloc_huge(cx, nc * size_of::<c_int>(), true)?.cast();
+                rb.0.i = sift_f2d_alloc_huge(cx, nc * size_of::<*mut i64>(), true)?.cast();
+                rb.0.f = sift_f2d_alloc_huge(cx, nc * size_of::<*mut f64>(), true)?.cast();
+                rb.0.s = sift_f2d_alloc_huge(cx, nc * size_of::<*mut *const c_char>(), true)?.cast();
+                rb.0.slen = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
+                rb.0.isnull = sift_f2d_alloc_huge(cx, nc * size_of::<*mut bool>(), true)?.cast();
+                rb.0.tag = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u8>(), true)?.cast();
+                rb.0.xpay = sift_f2d_alloc_huge(cx, nc * size_of::<*mut *const c_char>(), true)?.cast();
+                rb.0.xplen = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
+                copy_opt(spec.kinds, rb.0.kinds, nc);
+                rb.0.ncols = spec.ncols;
+                if !spec.parent.is_null() {
+                    rb.0.parent = sift_f2d_alloc_huge(cx, nc * size_of::<i16>(), true)?.cast();
+                    rb.0.estart = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
+                    rb.0.nelem = sift_f2d_alloc_huge(cx, nc * size_of::<u32>(), true)?.cast();
+                    rb.0.ecap = sift_f2d_alloc_huge(cx, nc * size_of::<u32>(), true)?.cast();
+                    copy_opt(spec.parent, rb.0.parent, nc);
+                    for c in 0..nc {
+                        if let Some(group) = rb.group_of(c).filter(|&group| !rb.is_group(group)) {
+                            opt_slice_mut(rb.0.estart, nc)[group] =
+                                sift_f2d_alloc_huge(cx, size_of::<u32>(), true)?.cast();
+                        }
+                    }
+                    rb.list_groups()?;
+                }
+                for c in 0..nc {
+                    if rb.group_of(c).is_none() {
+                        rb.0.row_slot_bytes += value_slot_bytes(rb.kinds()[c]) + if rb.is_group(c) { 4 } else { 0 };
+                    }
+                }
+                Ok(made)
+            })();
+            made.inspect_err(|_| pg_mcxt_delete(cx))
+        }
+    }
+
+    /// Lists the groups in the order of their columns, and the members of each.
+    fn list_groups(&mut self) -> Result<(), SiftError> {
+        let groups: Vec<i16> = (0..self.columns()).filter(|&c| self.is_group(c)).map(|c| c as i16).collect();
+        let (mut members, mut from) = (Vec::with_capacity(self.columns()), vec![0i16]);
+        for &group in &groups {
+            members.extend((0..self.columns()).filter(|&c| self.group_of(c) == Some(group as usize)).map(|c| c as i16));
+            from.push(members.len() as i16);
+        }
+        let list = |list: &[i16]| {
+            // SAFETY: the memory is new and has room for the list.
+            unsafe {
+                let to = sift_f2d_alloc_huge(self.0.cx, size_of_val(list), false)?.cast::<i16>();
+                copy_opt(list.as_ptr(), to, list.len());
+                Ok::<_, SiftError>(to)
+            }
+        };
+        let (listed, child_off, children) = (list(&groups)?, list(&from)?, list(&members)?);
+        (self.0.groups, self.0.child_off, self.0.children) = (listed, child_off, children);
+        self.0.ngroups = groups.len() as i16;
+        Ok(())
+    }
+
+    /// Makes the arrays of column `c`, which hold `kept` values, hold `room`.
+    fn grow_column(&mut self, c: usize, kept: usize, room: usize) -> Result<(), SiftError> {
+        let (cx, nc, arrays) = (self.0.cx, self.columns(), &self.0);
+        let (int, float) = (self.is_int(c), self.is_float(c));
+        // SAFETY: the tables have an entry per column, and their arrays hold `kept` values in the context of the buffer.
+        unsafe {
+            grow(cx, &mut opt_slice_mut(arrays.isnull, nc)[c], kept, room, false)?;
+            grow(cx, &mut opt_slice_mut(arrays.tag, nc)[c], kept, room, false)?;
+            if int {
+                grow(cx, &mut opt_slice_mut(arrays.i, nc)[c], kept, room, false)?;
+            } else if float {
+                grow(cx, &mut opt_slice_mut(arrays.f, nc)[c], kept, room, false)?;
+            } else {
+                grow(cx, &mut opt_slice_mut(arrays.s, nc)[c], kept, room, false)?;
+                grow(cx, &mut opt_slice_mut(arrays.slen, nc)[c], kept, room, false)?;
+            }
+            let payloads = &mut opt_slice_mut(arrays.xpay, nc)[c];
+            if !payloads.is_null() {
+                grow(cx, payloads, kept, room, true)?;
+                grow(cx, &mut opt_slice_mut(arrays.xplen, nc)[c], kept, room, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes room for `extra` more rows.
+    pub(super) fn reserve(&mut self, extra: usize) -> Result<(), SiftError> {
+        let most = sift_r3_rb_row_cap() as u64;
+        let (kept, need) = (self.0.max.max(0) as usize, self.rows() as u64 + extra as u64);
+        if need <= kept as u64 {
             return Ok(());
         }
-        if need > max_rows {
-            return Err(over_capacity("rows", max_rows as u64));
+        if need > most {
+            return Err(over_capacity("rows", most));
         }
-        let oldmax = rb.max as usize;
-        let grown = (64i64.max((rb.max as i64) + (rb.max as i64) / 4)).max(need).min(max_rows) as usize;
-        let cx = rb.cx;
-        grow_huge_ptr(cx.cast(), &mut rb.tid, oldmax, grown)?;
-        grow_huge_ptr(cx.cast(), &mut rb.xmin, oldmax, grown)?;
-        grow_huge_ptr(cx.cast(), &mut rb.cmin, oldmax, grown)?;
-        grow_huge_ptr(cx.cast(), &mut rb.subxid, oldmax, grown)?;
-        grow_huge_ptr(cx.cast(), &mut rb.keys, oldmax, grown)?;
-        for c in 0..rb.ncols as usize {
-            if rowbuf_is_child(rb, c) {
+        let (cx, room) = (self.0.cx, next_room(kept as u64, need, most));
+        // SAFETY: the arrays of the rows hold `kept` of them in the context of the buffer.
+        unsafe {
+            grow(cx, &mut self.0.tid, kept, room, false)?;
+            grow(cx, &mut self.0.xmin, kept, room, false)?;
+            grow(cx, &mut self.0.cmin, kept, room, false)?;
+            grow(cx, &mut self.0.subxid, kept, room, false)?;
+            grow(cx, &mut self.0.keys, kept, room, false)?;
+        }
+        for c in 0..self.columns() {
+            if self.group_of(c).is_some() {
                 continue;
             }
-            grow_column(rb, c, oldmax, grown)?;
-            if rowbuf_is_group(rb, c) {
-                let es = sift_f2d_repalloc_huge((*rb.estart.add(c)).cast(), (grown + 1) * 4)?;
-                *rb.estart.add(c) = es.cast::<u32>();
+            self.grow_column(c, kept, room)?;
+            if self.is_group(c) {
+                // SAFETY: the starts of a group are one more than the rows, in the context of the buffer.
+                unsafe { grow(cx, &mut opt_slice_mut(self.0.estart, self.columns())[c], kept + 1, room + 1, false)? };
             }
         }
-        rb.mem_bytes += ((grown - oldmax) as u64) * (rb.row_slot_bytes as u64);
-        rb.max = grown as i32;
+        self.0.mem_bytes += (room - kept) as u64 * u64::from(self.0.row_slot_bytes);
+        self.0.max = room as c_int;
         Ok(())
     }
-}
-pub(super) fn reserve_elems(rb: &mut CRowBuf, c: usize, need: u64) -> Result<(), SiftError> {
-    unsafe {
-        let max_elems = sift_r3_rb_elem_cap();
-        let oldcap = (*rb.ecap.add(c)) as u64;
-        if need <= oldcap {
+
+    /// Makes room for `need` elements in column `c` of a group.
+    pub(crate) fn reserve_elems(&mut self, c: usize, need: u64) -> Result<(), SiftError> {
+        let (most, nc) = (sift_r3_rb_elem_cap(), self.columns());
+        // SAFETY: a buffer with groups has a room per column.
+        let kept = unsafe { opt_slice(self.0.ecap, nc)[c] } as usize;
+        if need <= kept as u64 {
             return Ok(());
         }
-        if need > max_elems {
-            return Err(over_capacity("elements of a group", max_elems));
+        if need > most {
+            return Err(over_capacity("elements of a group", most));
         }
-        let newcap = (64u64.max(oldcap + oldcap / 4)).max(need).min(max_elems) as usize;
-        grow_column(rb, c, oldcap as usize, newcap)?;
-        let kind = *rb.kinds.add(c);
-        rb.mem_bytes += ((newcap as u64) - oldcap) * (value_slot_bytes(kind) as u64);
-        *rb.ecap.add(c) = newcap as u32;
+        let room = next_room(kept as u64, need, most);
+        self.grow_column(c, kept, room)?;
+        self.0.mem_bytes += (room - kept) as u64 * u64::from(value_slot_bytes(self.kinds()[c]));
+        // SAFETY: as above.
+        unsafe { opt_slice_mut(self.0.ecap, nc)[c] = room as u32 };
         Ok(())
     }
-}
-fn column_cap(rb: &CRowBuf, c: usize) -> usize {
-    if rowbuf_is_child(rb, c) { unsafe { *rb.ecap.add(c) as usize } } else { rb.max as usize }
-}
-fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
-    unsafe {
-        if cell.xplen > 0 {
-            let copy = sift_f2d_alloc_huge(rb.cx.cast(), cell.xplen as usize, false)?.cast::<u8>();
-            if (*rb.xpay.add(c)).is_null() {
-                let cap = column_cap(rb, c);
-                let mut xp = ptr::null_mut();
-                grow_zero(rb.cx.cast(), &mut xp, core::mem::size_of::<*const c_char>(), 0, cap)?;
-                *rb.xpay.add(c) = xp.cast();
-                let mut xl = ptr::null_mut();
-                grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
-                *rb.xplen.add(c) = xl.cast();
+
+    /// Sets value `at` of column `c`, copying its text and payload.
+    ///
+    /// # Safety
+    /// The text and the payload of `cell` must be readable.
+    pub(super) unsafe fn set_host_cell(&mut self, c: usize, at: usize, cell: &CSiftCell) -> Result<(), SiftError> {
+        let room = self.room_of(c);
+        // SAFETY: the arrays of a column have room for as many values, and the caller promises the rest.
+        unsafe {
+            put(self.col_ptr(|a| a.isnull, c), room, at, cell.isnull);
+            put(self.col_ptr(|a| a.tag, c), room, at, cell.tag);
+            if self.is_int(c) {
+                put(self.col_ptr(|a| a.i, c), room, at, if cell.isnull { 0 } else { cell.i });
+            } else if self.is_float(c) {
+                put(self.col_ptr(|a| a.f, c), room, at, if cell.isnull { 0.0 } else { cell.f });
+            } else {
+                let (mut text, mut len) = (ptr::null(), 0);
+                if !cell.isnull {
+                    text = sift_str_arena_copy(self.0.strs.as_mut_ptr().cast(), cell.s, cell.slen);
+                    len = cell.slen;
+                    self.0.mem_bytes += u64::from(len) + 1;
+                }
+                put(self.col_ptr(|a| a.s, c), room, at, text);
+                put(self.col_ptr(|a| a.slen, c), room, at, len);
             }
-            sift_pg_base::guard::copy_opt(cell.xp.cast::<u8>(), copy, cell.xplen as usize);
-            *(*rb.xpay.add(c)).add(idx) = copy.cast::<c_char>().cast_const();
-            *(*rb.xplen.add(c)).add(idx) = cell.xplen;
-            rb.mem_bytes += cell.xplen as u64;
-        } else if !(*rb.xpay.add(c)).is_null() {
-            *(*rb.xpay.add(c)).add(idx) = ptr::null();
-            *(*rb.xplen.add(c)).add(idx) = 0;
+            if cell.xplen > 0 || !self.col_ptr(|a| a.xpay, c).is_null() {
+                let (cx, nc) = (self.0.cx, self.columns());
+                let payloads = &mut opt_slice_mut(self.0.xpay, nc)[c];
+                let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
+                let mut copy = ptr::null_mut::<u8>();
+                if cell.xplen > 0 {
+                    copy = sift_f2d_alloc_huge(cx, cell.xplen as usize, false)?.cast();
+                    copy_opt(cell.xp.cast(), copy, cell.xplen as usize);
+                    if payloads.is_null() {
+                        grow(cx, lens, 0, room, true)?;
+                        grow(cx, payloads, 0, room, true)?;
+                    }
+                }
+                if !payloads.is_null() {
+                    put(*payloads, room, at, copy.cast::<c_char>().cast_const());
+                    put(*lens, room, at, cell.xplen);
+                }
+                self.0.mem_bytes += u64::from(cell.xplen);
+            }
         }
         Ok(())
     }
-}
-pub(crate) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
-    unsafe {
-        *(*rb.isnull.add(c)).add(idx) = cell.isnull;
-        *(*rb.tag.add(c)).add(idx) = cell.tag;
-        let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT as i32 {
-            *(*rb.i.add(c)).add(idx) = if cell.isnull { 0 } else { cell.i };
-        } else if kind == SIFT_CELL_F8 as i32 {
-            *(*rb.f.add(c)).add(idx) = if cell.isnull { 0.0 } else { cell.f };
-        } else if cell.isnull {
-            *(*rb.s.add(c)).add(idx) = ptr::null();
-            *(*rb.slen.add(c)).add(idx) = 0;
-        } else {
-            let mut dst = ptr::null();
-            sift_r3_rb_str_arena_copy(rb.strs.as_mut_ptr().cast(), cell.s, cell.slen, &mut dst)?;
-            *(*rb.s.add(c)).add(idx) = dst;
-            *(*rb.slen.add(c)).add(idx) = cell.slen;
-            rb.mem_bytes += cell.slen as u64 + 1;
+
+    /// Sets value `at` of column `c`.
+    pub fn set(&mut self, c: usize, at: usize, cell: Cell<'_>) -> Result<(), SiftError> {
+        // SAFETY: the text and the payload are borrowed.
+        unsafe { self.set_host_cell(c, at, &host_cell(cell)) }
+    }
+
+    /// Gives row `r` another address, also in its key.
+    pub fn set_tid(&mut self, r: usize, tid: u64) {
+        let n = self.rows();
+        // SAFETY: each row has an address and a key.
+        unsafe {
+            opt_slice_mut(self.0.tid, n)[r] = tid;
+            let key = opt_slice_mut(self.0.keys, n)[r].as_mut_ptr();
+            let mut bound: SiftBound = FromZeros::new_zeroed();
+            if sift_bound_unpack(key, &mut bound) && sift_bound_set_tid(&mut bound, tid) {
+                sift_bound_pack(&bound, key);
+            }
         }
-        if cell.xplen > 0 || !(*rb.xpay.add(c)).is_null() {
-            set_payload(rb, idx, c, cell)?;
+    }
+
+    /// Begins a row after the last one; it counts when `end_row` ends it.
+    fn begin_row(&mut self, head: RowHead, key: &Key) -> Result<usize, SiftError> {
+        self.reserve(1)?;
+        let (room, at) = (self.0.max as usize, self.rows());
+        // SAFETY: the arrays of the rows have room for `max` of them.
+        unsafe {
+            put(self.0.tid, room, at, head.tid);
+            put(self.0.xmin, room, at, head.xmin);
+            put(self.0.cmin, room, at, head.cmin);
+            put(self.0.subxid, room, at, head.subxid);
+            put(self.0.keys, room, at, *key);
         }
+        Ok(at)
+    }
+
+    /// Makes room for `count` elements of the row that is being added in the group at place `at`, and returns the place
+    /// of the first one.
+    fn begin_elems(&mut self, at: usize, count: usize) -> Result<usize, SiftError> {
+        let first = self.elems(self.groups()[at] as usize);
+        for place in 0..self.members(at).len() {
+            self.reserve_elems(self.members(at)[place] as usize, first as u64 + count as u64)?;
+        }
+        Ok(first)
+    }
+
+    /// Ends the elements of row `row` in group `g`, which are `count`.
+    fn end_elems(&mut self, g: usize, row: usize, count: usize) {
+        let (first, room) = (self.elems(g), self.0.max as usize + 1);
+        // SAFETY: a group has a start more than there is room for rows, and a number of elements.
+        unsafe {
+            let starts = self.col_ptr(|a| a.estart, g);
+            put(starts, room, row, first as u32);
+            put(starts, room, row + 1, (first + count) as u32);
+            opt_slice_mut(self.0.nelem, self.columns())[g] = (first + count) as u32;
+        }
+    }
+
+    /// Adds a row: a cell per column, and per member of a group an array of a cell per element.
+    ///
+    /// # Safety
+    /// The texts and payloads of the cells must be readable, and each array of elements as long as the cell of its
+    /// group says.
+    pub(super) unsafe fn add_row(
+        &mut self,
+        head: RowHead,
+        key: &Key,
+        cells: &[CSiftCell],
+        elems: &[*const CSiftCell],
+    ) -> Result<(), SiftError> {
+        let row = self.begin_row(head, key)?;
+        for (c, cell) in cells.iter().enumerate().take(self.columns()) {
+            if self.group_of(c).is_none() {
+                // SAFETY: the caller promises it.
+                unsafe { self.set_host_cell(c, row, cell)? };
+            }
+        }
+        for at in 0..self.groups().len() {
+            let g = self.groups()[at] as usize;
+            let count = if cells[g].isnull { 0 } else { cells[g].i as u32 as usize };
+            let first = self.begin_elems(at, count)?;
+            for place in 0..self.members(at).len() {
+                let c = self.members(at)[place] as usize;
+                for elem in 0..count {
+                    // SAFETY: the caller promises it.
+                    unsafe { self.set_host_cell(c, first + elem, &*elems[c].add(elem))? };
+                }
+            }
+            self.end_elems(g, row, count);
+        }
+        self.0.n += 1;
+        Ok(())
+    }
+
+    /// Adds row `r` of `from`, a buffer of the same columns, with the versions of `head`.
+    pub fn copy_row(&mut self, from: &Self, r: usize, [xmin, cmin, subxid]: [u32; 3]) -> Result<(), SiftError> {
+        let row = self.begin_row(RowHead { tid: from.tids()[r], xmin, cmin, subxid }, &from.keys()[r])?;
+        for c in 0..self.columns() {
+            if self.group_of(c).is_none() {
+                // SAFETY: the cell points into `from`.
+                unsafe { self.set_host_cell(c, row, &from.cell(c, r))? };
+            }
+        }
+        for at in 0..self.groups().len() {
+            let g = self.groups()[at] as usize;
+            let (begin, end) = (from.starts(g)[r] as usize, from.starts(g)[r + 1] as usize);
+            let first = self.begin_elems(at, end - begin)?;
+            for place in 0..self.members(at).len() {
+                let c = self.members(at)[place] as usize;
+                for elem in 0..end - begin {
+                    // SAFETY: as above.
+                    unsafe { self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))? };
+                }
+            }
+            self.end_elems(g, row, end - begin);
+        }
+        self.0.n += 1;
         Ok(())
     }
 }
-#[inline]
-pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CSiftCell {
-    unsafe {
-        let mut cell = CSiftCell {
-            isnull: *(*rb.isnull.add(c)).add(idx),
-            tag: *(*rb.tag.add(c)).add(idx),
-            ..CSiftCell::default()
-        };
-        let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT as i32 {
-            cell.i = *(*rb.i.add(c)).add(idx);
-        } else if kind == SIFT_CELL_F8 as i32 {
-            cell.f = *(*rb.f.add(c)).add(idx);
-        } else {
-            cell.s = *(*rb.s.add(c)).add(idx);
-            cell.slen = *(*rb.slen.add(c)).add(idx);
-        }
-        if !(*rb.xpay.add(c)).is_null() {
-            cell.xp = *(*rb.xpay.add(c)).add(idx);
-            cell.xplen = *(*rb.xplen.add(c)).add(idx);
-        }
-        cell
+
+/// The key of a row: the bound of its leading integer key columns and, when these are all, of its address.
+pub(crate) fn pack_row_key(spec: &CSiftPartSpec, cells: &[CSiftCell], tid: Option<u64>) -> Result<Key, SiftError> {
+    let mut key = [0; SIFT_BOUND_BYTES];
+    if spec.nsort == 0 {
+        return Ok(key);
     }
-}
-pub(super) fn row_begin(
-    rb: &mut CRowBuf,
-    tid: u64,
-    xmin: u32,
-    cmin: u32,
-    subxid: u32,
-    key: *const u8,
-) -> Result<(), SiftError> {
-    reserve(rb, 1)?;
-    let n = rb.n as usize;
+    // SAFETY: a spec has a column for each of its sort columns, and the bound is initialized before it is read.
     unsafe {
-        *rb.tid.add(n) = tid;
-        *rb.xmin.add(n) = xmin;
-        *rb.cmin.add(n) = cmin;
-        *rb.subxid.add(n) = subxid;
-        if !key.is_null() {
-            sift_pg_base::guard::copy_opt(key, (*rb.keys.add(n)).as_mut_ptr(), SIFT_BOUND_BYTES);
-        } else {
-            (*rb.keys.add(n)).fill(0);
-        }
-    }
-    Ok(())
-}
-pub(super) fn group_begin(rb: &mut CRowBuf, gi: usize, cnt: u32) -> Result<(), SiftError> {
-    unsafe {
-        let g = (*rb.groups.add(gi)) as usize;
-        let n = rb.n as usize;
-        let cur = *rb.nelem.add(g);
-        *(*rb.estart.add(g)).add(n) = cur;
-        let k0 = (*rb.child_off.add(gi)) as usize;
-        let k1 = (*rb.child_off.add(gi + 1)) as usize;
-        for k in k0..k1 {
-            let ch = (*rb.children.add(k)) as usize;
-            reserve_elems(rb, ch, cur as u64 + cnt as u64)?;
-        }
-        Ok(())
-    }
-}
-pub(super) fn group_end(rb: &mut CRowBuf, gi: usize, cnt: u32) {
-    unsafe {
-        let g = (*rb.groups.add(gi)) as usize;
-        let n = rb.n as usize;
-        *rb.nelem.add(g) += cnt;
-        *(*rb.estart.add(g)).add(n + 1) = *rb.nelem.add(g);
-    }
-}
-pub(crate) fn pack_row_key(
-    spec: &CSiftPartSpec,
-    cells: *const CSiftCell,
-    tid: Option<u64>,
-    key: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        if spec.nsort == 0 {
-            sift_pg_base::guard::opt_slice_mut(key, SIFT_BOUND_BYTES).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            return Ok(());
-        }
-        let mut b: SiftBound = FromZeros::new_zeroed();
-        sift_bound_clear(&mut b);
+        let mut bound: SiftBound = FromZeros::new_zeroed();
+        sift_bound_clear(&mut bound);
         let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
-        let mut pushed = true;
-        for k in 0..ncomp {
-            if !pushed {
-                break;
+        let cols = opt_slice(spec.sort_cols, ncomp);
+        let mut pushed = cols.iter().zip(spec.sort_flags).all(|(&col, flags)| {
+            let cell = &cells[usize::from(col)];
+            if cell.isnull {
+                sift_bound_push_key_null(&mut bound, flags.into())
+            } else {
+                sift_bound_push_key_i64(&mut bound, cell.i, flags.into())
             }
-            let col = (*spec.sort_cols.add(k)) as usize;
-            let c = &*cells.add(col);
-            let fl = spec.sort_flags[k] as u32;
-            pushed =
-                if c.isnull { sift_bound_push_key_null(&mut b, fl) } else { sift_bound_push_key_i64(&mut b, c.i, fl) };
-        }
-        if pushed
-            && let Some(t) = tid
-            && ncomp >= spec.nsort as usize
-        {
-            pushed = sift_bound_push_tid(&mut b, t);
+        });
+        if let Some(tid) = tid.filter(|_| pushed && ncomp >= spec.nsort as usize) {
+            pushed = sift_bound_push_tid(&mut bound, tid);
         }
         if !pushed {
             return Err(invalid_err(
                 "the bound of a row holds its leading integer key columns, at most SIFT_BOUND_COMPS, and, with no more, its address",
             ));
         }
-        sift_bound_pack(&b, key);
-        Ok(())
+        sift_bound_pack(&bound, key.as_mut_ptr());
     }
+    Ok(key)
 }

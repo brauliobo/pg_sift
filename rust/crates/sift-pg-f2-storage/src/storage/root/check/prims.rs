@@ -186,10 +186,10 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
         if (*part).hdr().ngranules > 0 {
             crate::guard::call_host(|eb| read_exports::sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir, eb))?;
         }
-        let mut dn = ptr::null_mut();
-        read_exports::sift_r3_part_dict_strings(rel.as_ptr(), part, &mut dn)?;
+        let open = crate::f2::storage::part::base::api::open_part(part)?;
+        let dn = read_exports::part_dict_strings(rel, open)?;
         if verify_dicts {
-            read_exports::sift_r3_part_dicts_verify(rel.as_ptr(), part)?;
+            read_exports::part_dicts_verify(rel, open)?;
         }
         Ok((dir, dn))
     }

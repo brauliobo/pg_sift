@@ -2,7 +2,7 @@
 # do not run link as stubs that trap (AUTOSTUB), so that a test that reaches one fails. col/f2/preagg_join links its source.
 XFLAGS_BASE = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 
-F2_TESTS = core/xid_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots table/f2/col_delta_cap table/f2/vac_order_scale col/f2/compact/epoch col/f2/compact/hybrid_class col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/delta_move_decode
+F2_TESTS = core/xid_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots table/f2/col_delta_cap table/f2/vac_order_scale col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/delta_move_decode
 
 F2_TESTS += col/f2/build/stream_row_elems col/f2/build/stage_claims col/f2/build_summary
 F2_TESTS += col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/derived_repack col/f2/preagg/elem_priority

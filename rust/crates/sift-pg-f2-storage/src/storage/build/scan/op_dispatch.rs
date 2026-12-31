@@ -407,7 +407,7 @@ pub(super) fn scan_prefetch_pages(
     let np = pages.len();
     let mut reqs = Vec::with_capacity(np);
     for &p in pages {
-        let blk = unsafe { crate::f2::storage::part::base::read::sift_part_page_block(part, p) };
+        let blk = unsafe { crate::f2::storage::part::base::api::sift_part_page_block(part, p) };
         reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,

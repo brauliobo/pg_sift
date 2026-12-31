@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
             run_ffi(eb, || {
                 let sr = rel_stage_prep(index, f, heap_tid.cast())?;
                 if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
-                    return rel_stage_add(index, sr.stage, ptr::null(), sr.tid, by, ptr::null(), ptr::null());
+                    return rel_stage_add(index, sr.stage.cast(), ptr::null(), sr.tid, by, ptr::null(), ptr::null());
                 }
                 let nc = usize::try_from((*f).ncols).unwrap_or(0).max(1);
                 let mut key = [0u8; SIFT_BOUND_BYTES];
@@ -526,7 +526,8 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                             return Err(e);
                         }
                         by.row_bounds = row_b.as_ptr().cast();
-                        let res = rel_stage_add(index, sr.stage, key.as_ptr(), sr.tid, by, ptr::null(), ptr::null());
+                        let res =
+                            rel_stage_add(index, sr.stage.cast(), key.as_ptr(), sr.tid, by, ptr::null(), ptr::null());
                         pg_mcxt_reset(sr.rowcxt);
                         return res;
                     }
@@ -547,8 +548,15 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         pg_mcxt_reset(sr.rowcxt);
                         return Err(e);
                     }
-                    let res =
-                        rel_stage_add(index, sr.stage, key.as_ptr(), sr.tid, by, cells.as_ptr(), elems.as_ptr().cast());
+                    let res = rel_stage_add(
+                        index,
+                        sr.stage.cast(),
+                        key.as_ptr(),
+                        sr.tid,
+                        by,
+                        cells.as_ptr(),
+                        elems.as_ptr().cast(),
+                    );
                     pg_mcxt_reset(sr.rowcxt);
                     res
                 })

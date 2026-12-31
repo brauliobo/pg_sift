@@ -105,7 +105,7 @@ pub use sift_pg_f2_storage::storage::derived::split::{
     sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
 };
 pub use sift_pg_f2_storage::storage::granule::codes::sift_granule_part_dict;
-pub use sift_pg_f2_storage::storage::granule::part::read::{sift_part_granule_fits, sift_part_granule_head_ok};
+pub use sift_pg_f2_storage::storage::granule::part::read::{granule_head_ok, granule_section};
 pub use sift_pg_f2_storage::storage::granule::vec::layout::{
     sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
 };
@@ -168,13 +168,13 @@ pub use sift_pg_f2_storage::storage::lookup::route::lookup_route_finish;
 pub use sift_pg_f2_storage::storage::meta::plan::{
     sift_col_meta_read_tail, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr,
 };
+pub use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 pub use sift_pg_f2_storage::storage::part::base::api::{
     sift_part_blocks, sift_part_in_memory, sift_part_move_tail, sift_part_move_tail_guarded, sift_part_open_desc,
     sift_part_read_section, sift_part_read_section_bytes, sift_part_read_section_prefix, sift_part_section_length,
     sift_part_view_section, sift_part_write,
 };
 pub use sift_pg_f2_storage::storage::part::base::format_exports::{sift_part_write_cost, sift_r3_part_write};
-pub use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 pub use sift_pg_f2_storage::storage::part::base::sift_part_open;
 pub use sift_pg_f2_storage::storage::part::granule_state::cd_att_bit as granule_cd_att_bit;
 pub use sift_pg_f2_storage::storage::part::granule_state::{

@@ -7,11 +7,11 @@
 //!   `LoserTree` rewrite of dirty/overlapping granules, section splicing, and
 //!   Format 2.5 bit-58 per-column content lineage digest capture.
 
-use sift_f2_wire::transform_log::SiftTransformColDigest;
+use crate::compact_digest_wire_types::CTransformColDigest;
 
 pub const SIFT_KEY_BYTES_MAX: usize = 40;
 
-/// One input granule classified for hybrid compaction (`SiftHybClassItem`).
+/// One input granule classified for hybrid compaction.
 #[derive(Clone, Debug)]
 pub struct HybClassItem {
     pub part_idx: u16,
@@ -23,7 +23,7 @@ pub struct HybClassItem {
     pub src_nrows: u32,
     pub rows_in_epoch: bool,
     pub epoch_id: i64,
-    pub src_col_digests: Option<Vec<SiftTransformColDigest>>,
+    pub src_col_digests: Option<Vec<CTransformColDigest>>,
     pub lo: [u8; SIFT_KEY_BYTES_MAX],
     pub hi: [u8; SIFT_KEY_BYTES_MAX],
 }
@@ -47,7 +47,15 @@ impl Default for HybClassItem {
     }
 }
 
-/// Exact O(G log G) closure of the hybrid rewrite set (`sift_hyb_class_close`):
+/// Sorts the granules by key, then by part and place.
+pub fn sort_class_items(items: &mut [HybClassItem], kb: usize) {
+    sift_host::sort::sort_by(items, &mut |a, b| {
+        let order = |it: &HybClassItem| (it.part_idx, it.granule);
+        a.lo[..kb].cmp(&b.lo[..kb]).then_with(|| a.hi[..kb].cmp(&b.hi[..kb])).then_with(|| order(a).cmp(&order(b)))
+    });
+}
+
+/// Exact O(G log G) closure of the hybrid rewrite set:
 /// - Overlap: a rewritten granule rewrites every overlapping granule of its epoch.
 /// - Unknown epoch: an unknown-epoch granule rewrites every overlapping granule.
 /// - Cross-part mix: two overlapping granules from different parts in the same epoch both rewrite.

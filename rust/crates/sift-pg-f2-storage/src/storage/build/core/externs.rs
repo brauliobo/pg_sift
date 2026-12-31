@@ -32,11 +32,7 @@ pub(crate) unsafe fn bs_allocset_create(
 }
 
 pub(crate) unsafe fn bs_rowbuf_new(spec: *const CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
-    unsafe {
-        sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), out, eb)
-        })
-    }
+    unsafe { Ok(CRowBuf::create(&*spec, c"sift f2 rowbuf")?.as_ptr()) }
 }
 
 pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {
@@ -91,7 +87,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
             return;
         }
         let (mut nb, mut blocks) = (0, ptr::null_mut());
-        if crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut blocks).is_err() {
+        if crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut blocks).is_err() {
             return;
         }
         if nb > 0 {

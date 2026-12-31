@@ -57,10 +57,10 @@ unsafe fn cached_slab_cells_inner(
             let mut at_arr = vec![0u32; cnt.max(1)];
             let mut missing_tid = 0u64;
             show_heap_rows(&*p.rel, spec, p.snap, &want_tids, rb.cast())?;
-            let rb_tid = (*rb).tid.cast_const();
+            let rb_tid = (&*rb).tid.cast_const();
             if !sift_rs_f2b_match_slab_tids(
                 opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
-                opt_slice(rb_tid, ((*rb).n as u32) as usize),
+                opt_slice(rb_tid, ((&*rb).n as u32) as usize),
                 opt_slice_mut(at_arr.as_mut_ptr(), (cnt as u32) as usize),
                 &mut missing_tid,
             ) {
@@ -83,7 +83,7 @@ unsafe fn cached_slab_cells_inner(
             let order_s = sift_pg_base::guard::opt_slice(order, cnt);
             for q in 0..cnt {
                 let raw_r = *a.row.add((*(order_s[q])).row as usize);
-                if raw_r >= (*rb).n as u32 {
+                if raw_r >= (&*rb).n as u32 {
                     return sift_pg_invariant_fail(c"scope cached slab: row out of range".as_ptr());
                 }
                 let off = order_s[q].offset_from(base) as usize;

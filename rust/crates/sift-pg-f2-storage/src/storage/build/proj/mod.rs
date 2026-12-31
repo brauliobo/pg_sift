@@ -22,9 +22,8 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(spec: *const CSiftPartSpe
     }
     Ok(())
 }
-pub(crate) use crate::f2::storage::root::stor::{
-    sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_slice_try, sift_r3_proj_load_whole_try,
-    sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
+use crate::f2::storage::root::stor::{
+    ProjIo, sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
@@ -32,7 +31,7 @@ pub struct ProjCursor {
     read: *mut c_void,
     owned: *mut HostMemCtx,
     gcx: *mut HostMemCtx,
-    io: *mut c_void,
+    io: ProjIo,
     spec: *const c_void,
     want: *const bool,
     remap: *const c_void,
@@ -52,15 +51,15 @@ fn create_cursor_impl(
 ) -> Result<*mut ProjCursor, SiftError> {
     unsafe {
         let (mut read, mut owned, mut gcx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let (mut io, mut ng) = (ptr::null_mut(), 0u32);
-        sift_r3_proj_cursor_init_pg_try(rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng)?;
+        let mut ng = 0u32;
+        sift_r3_proj_cursor_init_pg_try(rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut ng)?;
         let (raw, slot) = sift_pg_base::pg::mcxt::pg_own_box(
             owned,
             ProjCursor {
                 read,
                 owned,
                 gcx,
-                io,
+                io: ProjIo::new(),
                 spec: spec.cast(),
                 want: ptr::null(),
                 remap: ptr::null(),
@@ -84,29 +83,24 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
                     return Ok(false);
                 };
                 let mut gn = 0u16;
-                sift_r3_proj_open_granule_try(c.read, c.gcx, c.io, c.want, g, &mut gn)?;
+                sift_r3_proj_open_granule_try(c.read, &*c.gcx, &mut c.io, c.want, g, &mut gn)?;
                 c.state.note_granule_opened(g, gn);
                 c.win_lo = 0;
             }
             let lo = c.win_lo;
             let hi = lo.saturating_add(c.max_window).min(c.state.gn);
-            let mut rb = ptr::null_mut();
-            let mut one_n = 0;
-            sift_r3_proj_load_slice_try(
-                c.gcx,
-                c.io.cast(),
-                c.spec.cast(),
-                c.remap.cast(),
+            let rb = c.io.load(
+                &*c.gcx,
+                &*c.spec.cast(),
+                c.remap,
                 c.want,
-                lo,
-                hi,
+                c_int::from(lo)..c_int::from(hi),
+                false,
                 hi >= c.state.gn,
-                &mut rb,
-                &mut one_n,
             )?;
-            c.one = rb.cast();
             c.win_lo = hi;
-            c.state.note_whole_loaded(c_int::from(lo), one_n);
+            c.state.note_whole_loaded(c_int::from(lo), rb.n);
+            c.one = rb.into_raw().cast();
             return Ok(true);
         }
         if c.state.needs_new_granule() {
@@ -114,39 +108,24 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
                 return Ok(false);
             };
             let mut gn = 0u16;
-            sift_r3_proj_open_granule_try(c.read, c.gcx, c.io, c.want, g, &mut gn)?;
+            sift_r3_proj_open_granule_try(c.read, &*c.gcx, &mut c.io, c.want, g, &mut gn)?;
             c.state.note_granule_opened(g, gn);
         }
-        let windows = c.state.progressive && !c.state.keyed;
-        if !windows {
-            let (mut rb, mut r0, mut one_n) = (ptr::null_mut(), 0, 0);
-            sift_r3_proj_load_whole_try(
-                c.gcx,
-                c.io,
-                c.spec,
-                c.remap,
-                c.want,
-                c.state.keyed,
-                c.state.key_lo,
-                c.state.key_hi,
-                c.state.gn,
-                &mut rb,
-                &mut r0,
-                &mut one_n,
-            )?;
-            c.one = rb;
-            c.state.note_whole_loaded(r0, one_n);
-        } else {
+        let spec = &*c.spec.cast();
+        let gn = c_int::from(c.state.gn);
+        let rb = if c.state.progressive && !c.state.keyed {
             let (lo, hi, use_point) = c.state.begin_next_window();
-            let mut rb = ptr::null_mut();
-            let one_n = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_proj_load_window_try(
-                    c.gcx, c.io, c.spec, c.remap, c.want, lo, hi, c.state.gn, use_point, &mut rb, output, eb,
-                )
-            })?;
-            c.one = rb;
-            c.state.note_window_loaded(lo, hi, use_point, one_n);
-        }
+            let rows = if use_point { c_int::from(lo)..c_int::from(hi) } else { 0..gn };
+            let rb = c.io.load(&*c.gcx, spec, c.remap, c.want, rows, use_point, false)?;
+            c.state.note_window_loaded(lo, hi, use_point, rb.n);
+            rb
+        } else {
+            let (r0, r1) = if c.state.keyed { c.io.key_window(spec, c.state.key_lo, c.state.key_hi)? } else { (0, gn) };
+            let rb = c.io.load(&*c.gcx, spec, c.remap, c.want, r0..r1, false, true)?;
+            c.state.note_whole_loaded(r0, rb.n);
+            rb
+        };
+        c.one = rb.into_raw().cast();
         Ok(true)
     }
 }
@@ -239,7 +218,7 @@ pub unsafe fn sift_rs_proj_cursor_next(
                 let Some((at, row)) = cur.state.step_row() else {
                     break;
                 };
-                let dead = sift_r3_proj_dv_dead(cur.io, row, cur.state.backward);
+                let dead = sift_r3_proj_dv_dead(&mut cur.io, row, cur.state.backward);
                 if dead == cur.state.dead_only {
                     write_opt(rows_out, cur.one.cast_const());
                     write_opt(r_out, at);
@@ -322,7 +301,6 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
         let own_slot = (*c).own_slot;
         let owned = (*c).owned;
         let gcx = (*c).gcx;
-        let io = (*c).io;
         if !own_slot.is_null() {
             sift_r3_proj_unown(own_slot.cast());
         }
@@ -330,9 +308,6 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
             crate::f2::storage::common::pg_mcxt_delete(owned);
         } else {
             crate::f2::storage::common::pg_mcxt_delete(gcx);
-            if !io.is_null() {
-                scope_free(io);
-            }
         }
     }
 }

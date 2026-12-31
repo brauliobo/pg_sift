@@ -1,4 +1,6 @@
 use super::*;
+use crate::f2::storage::compact::epoch::copy_rows;
+use sift_f2_compact::epoch::{EpochRows, split_rows};
 pub(super) unsafe fn write_part_rb(b: CBuildPtr, rb: *mut CRowBuf, flags: u32) -> Result<(), SiftError> {
     unsafe {
         let f = b.f();
@@ -40,7 +42,7 @@ pub(super) unsafe fn write_part_rb(b: CBuildPtr, rb: *mut CRowBuf, flags: u32) -
 }
 pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
-        if (**b_rb(b)).n == 0 {
+        if (&**b_rb(b)).n == 0 {
             return Ok(());
         }
         let mut cut = [0u64; 5];
@@ -56,31 +58,22 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
                 sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
             }
             let cuts_split = epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut_ptr, spec);
-            let mut es: CEpochSink = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut single_ep = 0i64;
-            let mut did_split = false;
-            if cuts_split {
-                sift_r3_bld_epoch_split_try(
-                    cut_ptr,
-                    spec,
-                    *b_rb(b),
-                    &mut es,
-                    *b_runcx(b),
-                    &mut single_ep,
-                    &mut did_split,
-                )?;
-            }
-            if did_split {
-                for item in sift_pg_base::guard::opt_slice(es.items, es.nbuckets.max(0) as usize) {
-                    if !item.rb.is_null() && (*item.rb).n > 0 {
-                        let ep_flag = sift_r3_st_epoch_part_flag(cut_ptr, item.epoch_id);
-                        write_part_rb(b, item.rb, SIFT_PART_FLAG_BUILT | ep_flag)?;
-                        sift_r3_bs_rowbuf_free(item.rb);
+            let rb = *b_rb(b);
+            let flags = |epoch| SIFT_PART_FLAG_BUILT | sift_r3_st_epoch_part_flag(cut_ptr, epoch);
+            let split = cuts_split.then(|| {
+                let epochs = sift_r3_st_row_epochs(cut_ptr, &*spec, &*rb);
+                split_rows((&*rb).n as usize, |row| epochs.of(row))
+            });
+            match split {
+                None => write_part_rb(b, rb, SIFT_PART_FLAG_BUILT)?,
+                Some(EpochRows::One(epoch)) => write_part_rb(b, rb, flags(epoch))?,
+                Some(EpochRows::Many(mut epochs)) => {
+                    for (epoch, rows) in epochs.iter_mut() {
+                        let part = copy_rows(rb, spec, rows)?;
+                        write_part_rb(b, part, flags(epoch))?;
+                        sift_r3_bs_rowbuf_free(part);
                     }
                 }
-            } else {
-                let ep_flag = if cuts_split { sift_r3_st_epoch_part_flag(cut_ptr, single_ep) } else { 0 };
-                write_part_rb(b, *b_rb(b), SIFT_PART_FLAG_BUILT | ep_flag)?;
             }
             if *b_nended(b) > 0 {
                 commit_written(b, true)?;
@@ -115,23 +108,23 @@ pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError>
         let idx = *b_nended(b) as usize;
         *(*b_ended(b)).add(idx) = del;
         *b_nended(b) += 1;
-        (**b_rb(b)).mem_bytes += core::mem::size_of::<CPendDelRec>() as u64;
+        (&mut **b_rb(b)).arrays_mut().mem_bytes += core::mem::size_of::<CPendDelRec>() as u64;
         Ok(())
     }
 }
 pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         let rb = *b_rb(b);
-        if rb.is_null() || (*rb).n == 0 {
+        if rb.is_null() || (&*rb).n == 0 {
             return Ok(());
         }
-        let alloc_bytes = (*rb).mem_bytes as usize;
+        let alloc_bytes = (&*rb).mem_bytes as usize;
         sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b))?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(&mut *rb);
         sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
-        if alloc_bytes > (*rb).mem_bytes as usize {
-            sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);
+        if alloc_bytes > (&*rb).mem_bytes as usize {
+            sift_r3_p1_mem_release_os(alloc_bytes - (&*rb).mem_bytes as usize);
         }
         Ok(())
     }
@@ -231,7 +224,7 @@ pub(super) unsafe fn build_ranges(
                 return Err(e);
             }
             sift_r3_bld_progress_build_count(sample.n, plan.capacity);
-            let (mem_bpr, comp_bpr) = if (*sample.rb).n > 0 && sample.n >= 2 {
+            let (mem_bpr, comp_bpr) = if (&*sample.rb).n > 0 && sample.n >= 2 {
                 let srb_ref = &*sample.rb;
                 let used_mem = srb_ref.mem_bytes - ((srb_ref.max - srb_ref.n) as u64) * (srb_ref.row_slot_bytes as u64);
                 let mb = ((used_mem as f64) / (srb_ref.n as f64)).max(1.0);
@@ -243,7 +236,7 @@ pub(super) unsafe fn build_ranges(
             } else {
                 (0.0, 0.0)
             };
-            let freed = (*sample.rb).mem_bytes as usize;
+            let freed = (&*sample.rb).mem_bytes as usize;
             sift_r3_bs_rowbuf_free(sample.rb);
             sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
             sift_r3_p1_mem_release_os(freed);
@@ -407,7 +400,7 @@ unsafe fn push_shredded_row(
     cmin: u32,
     key: &[u8; SIFT_BOUND_BYTES],
 ) -> Result<(), SiftError> {
-    unsafe { sift_r3_st_rowbuf_add_try(rb, tid64, xmin, cmin, 0, key.as_ptr(), *b_cells(b), (*b_elem(b)).cast()) }
+    unsafe { sift_r3_st_rowbuf_add_try(&mut *rb, tid64, xmin, cmin, 0, key.as_ptr(), *b_cells(b), (*b_elem(b)).cast()) }
 }
 pub unsafe extern "C" fn sift_r3_build_sample_row(
     sample_ptr: *mut CBuildSample,
@@ -425,7 +418,7 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
             let mut spec = *f2rel_spec(b.f());
             let mut key = [0u8; SIFT_BOUND_BYTES];
             let range_cap = (sample.rb_cap as u64) * ((sample.cur_range + 1) as u64) / (sample.nranges as u64);
-            if (*sample.rb).mem_bytes < range_cap && !sift_r3_st_rowbuf_at_cap(sample.rb, 0) {
+            if (&*sample.rb).mem_bytes < range_cap && !sift_r3_st_rowbuf_at_cap(sample.rb, 0) {
                 let tid64 = shred_f2_row(b, tid.cast(), values.cast(), isnull, &mut key)?;
                 push_shredded_row(b, sample.rb, tid64, FROZEN_TRANSACTION_ID, 0, &key)?;
             } else {

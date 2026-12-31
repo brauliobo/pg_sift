@@ -20,7 +20,6 @@ struct Host {
     granules: Vec<Vec<Vec<i64>>>,
     opened: Vec<bool>,
     queue: VecDeque<usize>,
-    buffers: Vec<Vec<i64>>,
     pending: u64,
     outputs: Vec<u64>,
     read: Vec<i64>,
@@ -53,47 +52,42 @@ impl Host {
 }
 
 impl SinkHost for Host {
-    type Rows = usize;
+    type Rows = Vec<i64>;
 
-    fn new_rows(&mut self) -> Result<usize, SiftError> {
-        self.buffers.push(Vec::new());
-        Ok(self.buffers.len() - 1)
+    fn new_rows(&mut self) -> Result<Vec<i64>, SiftError> {
+        Ok(Vec::new())
     }
-    fn free_rows(&mut self, rows: usize) -> Result<(), SiftError> {
-        self.buffers[rows].clear();
-        Ok(())
+    fn rows_stat(&self, rows: &Vec<i64>) -> RowsStat {
+        RowsStat { n: rows.len() as i32, mem_bytes: rows.len() * 8 }
     }
-    fn rows_stat(&self, rows: usize) -> RowsStat {
-        let n = self.buffers[rows].len();
-        RowsStat { n: n as i32, mem_bytes: n * 8 }
-    }
-    fn at_cap(&mut self, _: usize, _: i32) -> Result<bool, SiftError> {
+    fn at_cap(&mut self, _: &Vec<i64>, _: i32) -> Result<bool, SiftError> {
         Ok(false)
     }
-    fn epoch_of_row(&mut self, rows: usize, row: i32) -> Result<i64, SiftError> {
-        Ok(self.buffers[rows][row as usize])
+    fn epoch_of_row(&mut self, rows: &Vec<i64>, row: i32) -> Result<i64, SiftError> {
+        Ok(rows[row as usize])
     }
-    fn copy_run(&mut self, dst: usize, src: usize, from: i32, epoch: i64, max_rows: i32) -> Result<i32, SiftError> {
-        let mut r = from as usize;
-        while r < self.buffers[src].len()
-            && self.buffers[dst].len() < max_rows as usize
-            && (!self.split || self.buffers[src][r] == epoch)
-        {
-            let row = self.buffers[src][r];
-            self.buffers[dst].push(row);
-            r += 1;
-        }
-        Ok(r as i32)
+    fn copy_run(
+        &mut self,
+        dst: &mut Vec<i64>,
+        src: &Vec<i64>,
+        from: i32,
+        epoch: i64,
+        max_rows: i32,
+    ) -> Result<i32, SiftError> {
+        let room = max_rows as usize - dst.len();
+        let run = src[from as usize..].iter().take(room).take_while(|&&row| !self.split || row == epoch);
+        let before = dst.len();
+        dst.extend(run);
+        Ok(from + (dst.len() - before) as i32)
     }
     fn mem_used(&mut self) -> Result<usize, SiftError> {
         Ok(0)
     }
-    fn merge_under(&mut self, _: usize) -> Result<bool, SiftError> {
+    fn merge_under(&mut self, _: &Vec<i64>) -> Result<bool, SiftError> {
         Ok(false)
     }
-    fn write_part(&mut self, rows: usize, _: FlushAt) -> Result<OutStat, SiftError> {
-        self.pending = self.buffers[rows].len() as u64;
-        self.buffers[rows].clear();
+    fn write_part(&mut self, rows: Vec<i64>, _: FlushAt) -> Result<OutStat, SiftError> {
+        self.pending = rows.len() as u64;
         Ok(OutStat { nrows: self.pending, nbytes: self.pending * 8 })
     }
     fn push_output(&mut self, _: bool) -> Result<(), SiftError> {
@@ -142,17 +136,15 @@ impl GranuleHost for Host {
     fn row_counts(&self) -> (u64, u64) {
         (0, 0)
     }
-    fn take_slice(&mut self, _: usize, _: u32, r0: i32, r1: i32) -> Result<(usize, usize), SiftError> {
-        let rows = self.new_rows()?;
-        self.buffers[rows] = self.read[r0 as usize..r1 as usize].to_vec();
-        Ok((rows, 8))
+    fn take_slice(&mut self, _: usize, _: u32, r0: i32, r1: i32) -> Result<(Vec<i64>, usize), SiftError> {
+        Ok((self.read[r0 as usize..r1 as usize].to_vec(), 8))
     }
     fn filter_slice(
         &mut self,
         _: usize,
         _: u32,
         _: i32,
-        _: usize,
+        _: &mut Vec<i64>,
         settled: Option<&mut [u64]>,
     ) -> Result<(), SiftError> {
         if let Some(words) = settled {

@@ -215,9 +215,9 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
 ) -> Result<bool, SiftError> {
     unsafe {
         let nc = lc.len();
-        let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel.as_ptr(), part)?;
-        if let Some(ds) = ds.as_ref() {
-            for e in sift_pg_base::guard::opt_slice(ds.dir, ds.n.max(0) as usize) {
+        let open = crate::f2::storage::part::base::api::open_part(part)?;
+        if let Some(dicts) = crate::f2::storage::granule::part::read::part_dicts(&*rel, open)? {
+            for e in dicts.entries() {
                 let col = usize::from(e.col);
                 if col < nc {
                     lc[col].dict_bytes += e.len as i64;

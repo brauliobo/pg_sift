@@ -7,9 +7,7 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_free, sb_init};
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child, rowbuf_is_group,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use core::ffi::c_int;
 use core::ptr;
 pub use exports::*;
@@ -77,7 +75,7 @@ fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     unsafe {
         let kinds = raw_slice(rb.kinds, ncols);
         for (c, &kind) in kinds.iter().enumerate() {
-            if rowbuf_is_child(rb, c) {
+            if rb.group_of(c).is_some() {
                 continue;
             }
             if kind == SIFT_CELL_STR as i32 && !*(*rb.isnull.add(c)).add(r) {
@@ -314,8 +312,8 @@ fn encode_chunk(
             write_xmin_cmin(xmins, cmins, perm, lo, hi, raw);
         }
         for c in 0..rb.ncols.max(0) as usize {
-            if !rowbuf_is_child(rb, c) {
-                let is_grp = rowbuf_is_group(rb, c);
+            if rb.group_of(c).is_none() {
+                let is_grp = rb.is_group(c);
                 let mut empty_grp = is_grp;
                 let es_opt = if is_grp {
                     let es = raw_slice(*rb.estart.add(c), nrows_total + 1);

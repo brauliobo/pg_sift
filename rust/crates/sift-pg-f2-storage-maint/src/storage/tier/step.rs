@@ -9,7 +9,7 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;

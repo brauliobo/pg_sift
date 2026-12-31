@@ -2,10 +2,11 @@ use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB, SEC_TIME_DAYMASK,
     SEC_VARIANT_EXC, SEC_ZONES, pg_alloc, pg_free, sift_f2d_cache_stats_zone, sift_f2d_col_def_store,
     sift_f2d_col_def_type, sift_f2d_daymask_open_into, sift_f2d_dyn_deserialize_in_try, sift_f2d_part_classify_exc_try,
-    sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
-    sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth, sift_f2d_range_zone_read_try,
+    sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_pin_open_scan_try,
+    sift_f2d_pin_sync_growth, sift_f2d_range_zone_read_try,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
+use crate::f2::storage::part::base::api::section_of;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -452,16 +453,8 @@ pub unsafe fn sift_rs_f2_pin_zones(
         }
         sift_f2d_cache_stats_zone(false);
         let cx = state.cx;
-        let mut z = ptr::null_mut();
-        sift_f2d_part_read_sec_kept_try(
-            rel.as_ptr(),
-            part,
-            zs,
-            (leaf as u64) * u64::from(ng) * ZONE_SIZE,
-            u64::from(ng) * ZONE_SIZE,
-            cx,
-            &mut z,
-        )?;
+        let size = u64::from(ng) * ZONE_SIZE;
+        let z = section_of(part, zs)?.read_kept(rel, leaf as u64 * size, size as usize, cx.as_ref())?.cast::<c_void>();
         if zones.is_null() {
             zones = pg_alloc(cx, usize::from(ncols) * core::mem::size_of::<usize>(), true).cast::<*mut c_void>();
             state.zones = zones;

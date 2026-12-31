@@ -20,8 +20,8 @@ use crate::f2::storage::l0::uniq::{
     CF2KeySet, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, plan_manifest_ver, plan_npartitions, plan_partitions,
     plan_partlists, plan_tails, tv_l0_head,
 };
+use crate::f2::storage::part::base::api::{sift_part_section, sift_r3_part_read_section_bytes};
 use crate::f2::storage::part::base::part_ncols;
-use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section_bytes};
 use crate::f2::storage::part::marks::sift_f2_key_plan;
 use crate::f2::storage::part::prune::{sift_f2_key_set, sift_f2_part_overlaps};
 use crate::f2::storage::root::stor::gbuf::{

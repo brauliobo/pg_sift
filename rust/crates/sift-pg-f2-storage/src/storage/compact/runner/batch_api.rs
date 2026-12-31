@@ -54,13 +54,8 @@ pub use crate::host::sift_f2s_bridge_needed;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
-fn batch_output_budget(entry: *const CSiftPartitionEntry) -> usize {
-    let est_parts = if !entry.is_null() {
-        let e = unsafe { &*entry };
-        (e.nparts as usize).max((e.total_bytes as usize) / SIFT_BLCKSZ as usize)
-    } else {
-        0
-    };
+fn batch_output_budget(entry: Option<&CSiftPartitionEntry>) -> usize {
+    let est_parts = entry.map_or(0, |e| (e.nparts as usize).max((e.total_bytes as usize) / SIFT_BLCKSZ as usize));
     let maint_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
     est_parts.saturating_mul(size_of::<CSiftPartDesc>()).min(maint_budget)
 }
@@ -72,7 +67,7 @@ pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) 
         sift_col_meta_maybe_upgrade_24(br.rel);
         let ksig = sift_f2_spec_key_sig(br.spec);
         br.list = sift_manifest_batch_begin(br.rel, br.entry, version, ksig).cast();
-        br.outputs = sift_spool_budget(batch_output_budget(br.entry)).cast();
+        br.outputs = sift_spool_budget(batch_output_budget(br.entry.as_ref())).cast();
         br.xform_cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compact xform".as_ptr());
     }
 }
@@ -184,7 +179,7 @@ impl Drop for StageCleanupGuard {
     fn drop(&mut self) {
         self.mcxt.take();
         unsafe {
-            sift_derived_list_view_end((*self.run).derived.as_mut_ptr().cast());
+            sift_derived_list_view_end((&raw mut (*self.run).derived).cast());
             let held = xact::hold_interrupts();
             sift_compact_release_outputs_quiet(&*self.rel, self.id, (*self.run).out.cast(), (*self.run).nout);
             drop(held);

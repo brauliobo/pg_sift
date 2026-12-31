@@ -400,13 +400,13 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         if cur.del_at < cur.ndels && (*cur.dels.add(cur.del_at as usize)).row_idx == cur.row {
             let d = *cur.dels.add(cur.del_at as usize);
             if !del_out.is_null() && !has_del_out.is_null() {
-                *del_out = CSliceStageDel { row_idx: (*dst_rb).n as u32, xmax: d.xmax, cmax: d.cmax };
+                *del_out = CSliceStageDel { row_idx: (&*dst_rb).n as u32, xmax: d.xmax, cmax: d.cmax };
                 *has_del_out = true;
             }
             cur.del_at += 1;
         } else if !has_del_out.is_null() {
             *has_del_out = false;
         }
-        sift_r3_st_rowbuf_add_try(dst_rb, tid, xmin, cmin, 0, (*cur.keys.add(r)).as_ptr(), cells, elem.cast())
+        sift_r3_st_rowbuf_add_try(&mut *dst_rb, tid, xmin, cmin, 0, (*cur.keys.add(r)).as_ptr(), cells, elem.cast())
     }
 }

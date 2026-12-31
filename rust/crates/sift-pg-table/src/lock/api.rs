@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                 }
                 let table = sift_tbl_rowlock_map()?;
                 let mut held = vec![false; n];
-                { crate::host::sift_r3_stage_rows_among(rel, tids.as_ptr(), n as i32, held.as_mut_ptr()) }?;
+                crate::host::sift_r3_stage_rows_among(&*rel, &tids[..n], &mut held)?;
                 let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] = core::array::from_fn(|_| Vec::new());
                 for i in 0..n {
                     if !held[i] {

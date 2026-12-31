@@ -6,6 +6,7 @@ pub mod epoch;
 pub mod exec;
 mod fold_rows;
 pub mod hybrid;
+mod job;
 pub mod lineage;
 pub mod plan;
 pub mod runner;

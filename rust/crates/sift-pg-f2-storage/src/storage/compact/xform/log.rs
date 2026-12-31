@@ -49,8 +49,8 @@ use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use crate::host::sift_f2s_write_sections;
-fn manifest_new_gen(rel: *mut HostRel) -> Result<u64, SiftError> {
-    unsafe { pg_try(move || sift_manifest_new_gen(rel, 1)) }
+fn manifest_new_gen(rel: &HostRel) -> Result<u64, SiftError> {
+    unsafe { pg_try(move || sift_manifest_new_gen(rel.as_ptr(), 1)) }
 }
 fn write_lineage_sections(
     rel: &HostRel,
@@ -166,7 +166,7 @@ pub(crate) fn write_root_merged_inner(
 ) -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
     compact_visit(CompactVisit::WriteRootPartMerged);
     compact_visit(CompactVisit::MergeOutIdx);
-    let gen_val = manifest_new_gen(rel.as_ptr())?;
+    let gen_val = manifest_new_gen(rel)?;
     let to_dir_bytes = |s: &[CSiftTransformDirEntry]| -> Vec<u8> {
         let mut b = Vec::with_capacity(s.len() * 32);
         for e in s {
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             let built = draft_from_legacy_slng(lev.header().flags, &old_t, &new_t, &gm_t);
                             let mut ld: CSiftTransformDraft = sift_pg_base::zero::FromZeros::new_zeroed();
                             write_draft_build_out(&mut ld, lev.header().part_id, &built)?;
-                            let ev_gen = manifest_new_gen(rel.as_ptr())?;
+                            let ev_gen = manifest_new_gen(rel)?;
                             let eref = write_one_event_part(
                                 rel,
                                 &ld,
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let build_res = (|| -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
             for (i, d) in ds.iter().enumerate() {
                 any_col_lineage |= (d.flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || d.ncol_digests > 0;
-                let ev_gen = manifest_new_gen(rel.as_ptr())?;
+                let ev_gen = manifest_new_gen(rel)?;
                 let seq = next_seq.max(ev_gen);
                 next_seq = seq.wrapping_add(1);
                 let eref = write_one_event_part(rel, d, ev_gen, seq, manifest_version, m_after)?;

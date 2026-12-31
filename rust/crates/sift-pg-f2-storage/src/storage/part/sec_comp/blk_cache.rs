@@ -1,5 +1,6 @@
+use crate::f2::storage::abi::Section;
 use crate::f2::storage::abi::base::{
-    CSecDirEntry, sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
+    sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
 };
 use crate::host::{CCacheKind, sift_cache_limit_bytes, sift_cache_register, sift_cache_room, sift_cache_tick};
 use crate::pg::externs::{sift_f2_inval_hits, sift_f2_invalidator_register, sift_f2_rel_hash};
@@ -12,7 +13,6 @@ use sift_f2_part::sec_comp::{SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget
 use sift_f2_wire::tags::SIFT_SEC_BLOCK_SIZE;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_col::host::types::CSiftPart;
 use sift_pg_table::common::SyncCacheKind;
 
 const HOT_BLK_BYTES_MAX: usize = SIFT_SEC_BLOCK_SIZE as usize;
@@ -201,34 +201,23 @@ pub(super) fn current_budget() -> usize {
 }
 
 #[inline]
-pub(super) unsafe fn key_prefix<'r>(
-    rel: Option<&'r HostRel>,
-    part: *const CSiftPart,
-    sec: &CSecDirEntry,
-) -> Option<(&'r HostRel, SfbsBlockKey)> {
-    let rel = rel?;
-    if part.is_null() {
+pub(super) fn key_prefix(rel: &HostRel, sec: Section<'_>) -> Option<SfbsBlockKey> {
+    let (part, entry) = (sec.part(), sec.entry());
+    if part.read_uncached() {
         return None;
     }
-    unsafe {
-        let part = &*part;
-        if part.read_uncached {
-            return None;
-        }
-        let loc = rel.locator();
-        let key = SfbsBlockKey {
-            spc_oid: loc.spc_oid,
-            db_oid: loc.db_oid,
-            rel_number: loc.rel_number,
-            header_blk: part.header_blk,
-            part_id: part.hdr().part_id,
-            part_gen: part.hdr().part_gen,
-            sec_off: sec.off,
-            sec_tag: sec.tag,
-            blk_idx: 0,
-        };
-        Some((rel, key))
-    }
+    let loc = rel.locator();
+    Some(SfbsBlockKey {
+        spc_oid: loc.spc_oid,
+        db_oid: loc.db_oid,
+        rel_number: loc.rel_number,
+        header_blk: part.header_blk(),
+        part_id: part.part_id(),
+        part_gen: part.part_gen(),
+        sec_off: entry.off,
+        sec_tag: entry.tag,
+        blk_idx: 0,
+    })
 }
 
 #[inline]
@@ -279,7 +268,7 @@ fn insert_lru_entry(
     });
 }
 
-unsafe fn store_decoded_hot(
+fn store_decoded_hot(
     rel: &HostRel,
     key: SfbsBlockKey,
     data: Vec<u8>,
@@ -305,7 +294,7 @@ unsafe fn store_decoded_hot(
 /// Zero-copy access to a single decoded `SFBS` block via the backend-local hot
 /// MRU slot (backed by `SFBS_BLK_CACHE`). Returns `Ok(None)` when the budget is
 /// too tight for the hot slot so the caller can use its standard path.
-pub(super) unsafe fn with_cached_block<T>(
+pub(super) fn with_cached_block<T>(
     rel: &HostRel,
     key: SfbsBlockKey,
     blk_raw: usize,
@@ -356,13 +345,13 @@ pub(super) unsafe fn with_cached_block<T>(
     }
     decode(&mut data[..blk_raw])?;
     let out = f(&data[..blk_raw])?;
-    unsafe { store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard) };
+    store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard);
     Ok(Some((out, false)))
 }
 
 /// Zero-copy access to a decoded non-blocked compressed section (`<= 64 KiB`)
 /// via `HOT_BLK` + `SFBS_BLK_CACHE` keyed with `blk_idx = u32::MAX`.
-pub(super) unsafe fn with_cached_section<T>(
+pub(super) fn with_cached_section<T>(
     rel: &HostRel,
     mut key: SfbsBlockKey,
     budget: usize,
@@ -408,7 +397,7 @@ pub(super) unsafe fn with_cached_section<T>(
         return Ok(None);
     }
     let out = f(&data)?;
-    unsafe { store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard) };
+    store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard);
     Ok(Some(out))
 }
 

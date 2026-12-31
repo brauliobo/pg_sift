@@ -1,6 +1,7 @@
 //! Safe Rust pre-aggregate cell splicing, distinct-set remapping, and `SEC_DICTS`
 //! assembly backing `src/col/f2/compact/hybrid_splice.c`.
 
+use crate::dict::CodeMap;
 use crate::lineage_codec::{RemappedDist, remap_distinct_bitmap, remap_distinct_u32_list};
 
 pub(crate) const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
@@ -40,10 +41,15 @@ pub struct SpliceCubeInfo<'a> {
 /// Optional per-column remap lookup for one source part (`None` for rewritten granules).
 #[derive(Debug)]
 pub struct SpliceRemapCtx<'a> {
-    pub ncols: usize,
-    pub code_maps: &'a [Option<&'a [u32]>],
-    pub map_identity: &'a [bool],
+    pub maps: &'a [Option<CodeMap>],
     pub derived_codes: [Option<&'a [u32]>; 2],
+}
+
+impl SpliceRemapCtx<'_> {
+    /// The new codes of a column whose codes do not stay as they are.
+    fn changed(&self, col: usize) -> Option<&[u32]> {
+        self.maps.get(col)?.as_ref().filter(|map| !map.identity).map(|map| map.codes.as_slice())
+    }
 }
 
 use sift_abi::bytes::{i64_at as read_i64_le, u16_at as read_u16_le, u32_at as read_u32_le};
@@ -87,10 +93,7 @@ pub fn splice_cells_in_place(
                     }
                     let mapped = i64::from(dmap[code as usize]);
                     cell[key_off..key_off + 8].copy_from_slice(&mapped.to_le_bytes());
-                } else if (lc as usize) < rc.ncols
-                    && !rc.map_identity[lc as usize]
-                    && let Some(cmap) = rc.code_maps[lc as usize]
-                {
+                } else if let Some(cmap) = rc.changed(lc as usize) {
                     if code >= cmap.len() as u64 {
                         return Err(SpliceCellErr::MissingDictCode {
                             col: lc as usize,
@@ -113,7 +116,7 @@ pub fn splice_cells_in_place(
             let col_map: Option<(usize, &[u32])> = if let Some(rc) = remap {
                 let di = if cube.bin_meas != 0 { d / (SIFT_PAG_NBINS + 1) } else { d };
                 let lc = cube.dist_leaf[di] as usize;
-                if lc < rc.ncols && !rc.map_identity[lc] { rc.code_maps[lc].map(|m| (lc, m)) } else { None }
+                rc.changed(lc).map(|m| (lc, m))
             } else {
                 None
             };

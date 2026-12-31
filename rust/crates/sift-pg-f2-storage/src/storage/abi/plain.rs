@@ -1,0 +1,56 @@
+//! Records of storage that are their bytes.
+use super::base::{CGranuleDesc, CRowVer};
+use super::granule::CChunkRef;
+use crate::f2::storage::granule::part::{CDictsEntry, CTStrideHeader, CTimeStride};
+use crate::f2::storage::part::base::{
+    CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg, CWideStreamHdr,
+    CWideStreamLoc,
+};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+
+/// Records that are read from storage and written to it as they lie in memory.
+///
+/// # Safety
+/// `#[repr(C)]`, only integers, floats and arrays of them, and no padding: every byte pattern is a value and every byte
+/// is initialized.
+pub(crate) unsafe trait Plain: Copy + Default {
+    fn as_bytes(&self) -> &[u8] {
+        // SAFETY: a plain record is its bytes.
+        unsafe { opt_slice(core::ptr::from_ref(self).cast::<u8>(), size_of::<Self>()) }
+    }
+    fn as_bytes_mut(&mut self) -> &mut [u8] {
+        records_as_bytes_mut(core::slice::from_mut(self))
+    }
+}
+
+/// The bytes of plain records that lie one after the other.
+pub(crate) fn records_as_bytes_mut<T: Plain>(records: &mut [T]) -> &mut [u8] {
+    // SAFETY: a plain record is its bytes.
+    unsafe { opt_slice_mut(records.as_mut_ptr().cast::<u8>(), size_of_val(records)) }
+}
+
+macro_rules! plain {
+    ($($ty:ty: $size:literal),* $(,)?) => { $(
+        const _: () = assert!(size_of::<$ty>() == $size);
+        // SAFETY: a `repr(C)` record of integers whose sizes add up to `$size`.
+        unsafe impl Plain for $ty {}
+    )* };
+}
+plain!(
+    u32: 4,
+    u64: 8,
+    CChunkRef: 16,
+    CRowVer: 8,
+    CTStrideHeader: 8,
+    CTimeStride: 16,
+    CDictsEntry: 24,
+    CGranuleDesc: 64,
+    CWideStreamLoc: 16,
+    CWideBlockDesc: 24,
+    CWideChunkLoc: 24,
+    CWideNonGranSeg: 24,
+    CWideGranIdx: 32,
+    CWideIdxHdr: 32,
+    CWideStreamHdr: 40,
+    CWideMeta: 80,
+);

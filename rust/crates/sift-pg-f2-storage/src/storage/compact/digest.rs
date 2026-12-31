@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{
-    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran,
-    CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
+    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybridCtx, CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf,
+    CSiftTransformEventView, CSiftTransformState,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -25,11 +25,12 @@ use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
 use crate::f2::storage::build::pruning_hooks::{sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in};
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 pub use sift_f2_compact::compact_digest_wire_types::{CGranuleState, CTransformColDigest};
+use sift_f2_compact::hybrid::HybClassItem;
 #[inline]
-fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
+fn digest_mix(h0: &mut u64, h1: &mut u64, data: &[u8]) {
     unsafe {
-        *h0 = sift_f2d_hash_bytes_ext(data, len, *h0);
-        *h1 = sift_f2d_hash_bytes_ext(data, len, *h1);
+        *h0 = sift_f2d_hash_bytes_ext(data.as_ptr(), data.len() as c_int, *h0);
+        *h1 = sift_f2d_hash_bytes_ext(data.as_ptr(), data.len() as c_int, *h1);
     }
 }
 unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
@@ -49,23 +50,24 @@ unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -
         let mut h0 = SIFT_GSTATE_HASH_SEED0 ^ (u64::from(attnum as u16).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut h1 = SIFT_GSTATE_HASH_SEED1 ^ (((nrows as u64) << 32) | (nv as u64));
         let kind_byte = kind as u8;
-        digest_mix(&mut h0, &mut h1, &kind_byte, 1);
+        digest_mix(&mut h0, &mut h1, core::slice::from_ref(&kind_byte));
         if nv > 0 {
             let isnull = col.isnull;
             if !isnull.is_null() {
-                digest_mix(&mut h0, &mut h1, isnull.cast::<u8>(), nv as i32);
+                digest_mix(&mut h0, &mut h1, sift_pg_base::guard::opt_slice(isnull.cast::<u8>(), nv));
             }
             let digest_fixed8 = |h0: &mut u64, h1: &mut u64, ptr_v: *const u8, nv: usize| -> Option<()> {
                 if ptr_v.is_null() {
                     return None;
                 }
+                let bytes = sift_pg_base::guard::opt_slice(ptr_v, nv * 8);
                 if isnull.is_null() {
-                    digest_mix(h0, h1, ptr_v, (nv * 8) as i32);
+                    digest_mix(h0, h1, bytes);
                 } else {
                     let zero = [0u8; 8];
                     for r in 0..nv {
-                        let src = if *isnull.add(r) { zero.as_ptr() } else { ptr_v.add(r * 8) };
-                        digest_mix(h0, h1, src, 8);
+                        let src = if *isnull.add(r) { &zero[..] } else { &bytes[r * 8..(r + 1) * 8] };
+                        digest_mix(h0, h1, src);
                     }
                 }
                 Some(())
@@ -85,10 +87,10 @@ unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -
                         continue;
                     }
                     let len = *slen.add(r);
-                    digest_mix(&mut h0, &mut h1, ptr::from_ref(&len).cast::<u8>(), 4);
+                    digest_mix(&mut h0, &mut h1, &len.to_ne_bytes());
                     let sp = *sv.add(r);
                     if len > 0 && !sp.is_null() {
-                        digest_mix(&mut h0, &mut h1, sp, len as i32);
+                        digest_mix(&mut h0, &mut h1, sift_pg_base::guard::opt_slice(sp, len as usize));
                     }
                 }
             } else {
@@ -175,7 +177,7 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         if rb.is_null() || spec.is_null() {
             return Ok(());
         }
-        let (n, ncols) = ((*rb.cast::<CSiftRowBuf>()).n, (*spec.cast::<CSiftPartSpec>()).ncols);
+        let (n, ncols) = ((&*rb.cast::<CSiftRowBuf>()).n, (*spec.cast::<CSiftPartSpec>()).ncols);
         if n <= 0 || ncols <= 0 {
             return Ok(());
         }
@@ -187,35 +189,29 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
     }
 }
 pub unsafe fn sift_hybrid_match_col_lineage(
-    hx: *const CSiftHybridCtx,
-    items: *const u8,
-    total: u32,
+    hxr: &CSiftHybridCtx,
+    items: &[HybClassItem],
     epoch_id: i64,
-    out: *mut u8,
-    ng: u32,
+    out: &mut [CSiftHybridOutGran],
 ) {
     unsafe {
-        let hxr = &*hx.cast::<CSiftHybridCtx>();
         let (draft, spec) = (hxr.draft, hxr.spec);
         let nc = (*spec).ncols;
-        if draft.is_null() || nc <= 0 || ng == 0 || total == 0 {
+        if draft.is_null() || nc <= 0 {
             return;
         }
-        let (kb, tot) = (usize::from(hxr.km_spec_key_bytes), total as usize);
-        let mut used = vec![false; tot];
-        let items_p = items.cast::<CSiftHybClassItem>();
-        let out_p = out.cast::<CSiftHybridOutGran>();
-        for g in 0..(ng as usize) {
-            let og = &mut *out_p.add(g);
+        let kb = usize::from(hxr.km.key_bytes);
+        let mut used = vec![false; items.len()];
+        for og in out {
             let dd = og.out_col_digests.cast::<CTransformColDigest>().cast_const();
             let gnrows = og.gd.nrows;
             if og.is_pass || dd.is_null() || gnrows == 0 {
                 continue;
             }
             let (has_src, mut matched) = (og.has_lineage_src, -1isize);
-            let item_ok = |i: usize| -> Option<&CSiftHybClassItem> {
-                let it = &*items_p.add(i);
-                (it.rewrite && !it.src_col_digests.is_null() && it.src_nrows == u32::from(gnrows)).then_some(it)
+            let item_ok = |i: usize| -> Option<&HybClassItem> {
+                let it = &items[i];
+                (it.rewrite && it.src_col_digests.is_some() && it.src_nrows == u32::from(gnrows)).then_some(it)
             };
             if has_src {
                 let (sp, sg) = (og.src_part, og.src_g);
@@ -226,7 +222,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
                     let Some(it) = item_ok(i) else {
                         continue;
                     };
-                    if it.p == sp && it.g == sg {
+                    if it.part_idx == sp && it.granule == sg {
                         matched = i as isize;
                         break;
                     }
@@ -258,10 +254,9 @@ pub unsafe fn sift_hybrid_match_col_lineage(
                 continue;
             }
             let m_idx = matched as usize;
-            let it = &*items_p.add(m_idx);
-            let sd = it.src_col_digests.cast::<CTransformColDigest>().cast_const();
+            let it = &items[m_idx];
             let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
-            for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc.max(0) as usize).iter().enumerate() {
+            for (c, &sdc) in it.src_col_digests.iter().flatten().enumerate() {
                 let ddc = *dd.add(c);
                 if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi {
                     diff_bloom |= sift_f2d_cd_att_bit(ddc.attnum);
@@ -272,8 +267,8 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             if same_cols > 0 && (!has_src || diff_bloom != 0) {
                 used[m_idx] = true;
                 og.has_col_lineage = true;
-                og.src_part = it.p;
-                og.src_g = it.g;
+                og.src_part = it.part_idx;
+                og.src_g = it.granule;
                 og.col_diff_bloom = diff_bloom;
             }
         }

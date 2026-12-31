@@ -1,11 +1,11 @@
 use crate::abi::consts::SIFT_BATCH_DIRECT;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{
-    CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_part_read_sec_bytes_try,
-    sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
+    CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
 };
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::{corrupt_err, oom_err};
-use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
+use crate::f2::storage::part::sec_comp::check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -13,7 +13,7 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
-use sift_pg_base::guard::opt_slice;
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
@@ -54,7 +54,7 @@ const _: () = assert!(core::mem::size_of::<CDvJoinIn>() == 16);
 const _: () = assert!(core::mem::size_of::<CStrArena>() == 48);
 use crate::f2::storage::build::hooks::{
     sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_main_nblocks_try,
-    sift_f2d_part_sec_len_try, sift_f2d_part_secdir_of, sift_f2d_pdel_idx_chain, sift_f2d_pend_del_read_live_try,
+    sift_f2d_pdel_idx_chain, sift_f2d_pend_del_read_live_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
@@ -464,47 +464,29 @@ pub unsafe fn sift_rs_f2_pending_index_head(
     }
 }
 /* ---- 5. check_objects.c ---- */
-pub unsafe fn sift_rs_f2_check_section_sums(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nsec = usize::from((*part.cast::<CPartHeaderData>()).nsec);
-        let secdir = sift_f2d_part_secdir_of(&*part);
-        let mut buf = vec![0u8; SUM_WINDOW];
-        for s in opt_slice(secdir, nsec) {
-            if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                sift_rs_part_check_blocked_section(rel, part, s)?;
-                continue;
-            }
-            if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                sift_f2d_part_sec_len_try(rel, part, s)?;
-                continue;
-            }
-            if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
-                continue;
-            }
+pub fn sift_rs_f2_check_section_sums(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), SiftError> {
+    let mut buf = vec![0u8; SUM_WINDOW];
+    for entry in part.secdir() {
+        let Some(sec) = part.section(entry.tag) else { continue };
+        if (entry.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+            check_blocked_section(rel, sec)?;
+        } else if (entry.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+            sec.size(rel)?;
+        } else if (entry.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
             let mut h = Crc32cHasher::new();
-            for off in (0..s.len).step_by(SUM_WINDOW) {
-                let n = (SUM_WINDOW as u64).min(s.len - off);
+            for off in (0..entry.len).step_by(SUM_WINDOW) {
+                let n = (SUM_WINDOW as u64).min(entry.len - off) as usize;
                 sift_pg_base::pg::error::check_interrupts()?;
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel.as_ptr(),
-                    part,
-                    s,
-                    off,
-                    n,
-                    buf.as_mut_ptr().cast(),
-                ))?;
-                h.update(&buf[..n as usize]);
+                sec.read_at(rel, off, &mut buf[..n])?;
+                h.update(&buf[..n]);
             }
-            if h.finalize() != s.crc32c {
-                return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", s.tag)));
+            if h.finalize() != entry.crc32c {
+                let tag = entry.tag;
+                return Err(corrupt_err(format!("Section 0x{tag:04x} of the part does not match its checksum.")));
             }
         }
-        let _ = core::mem::size_of::<CPartHeaderData>();
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2_check_l0(
     rel: &HostRel,

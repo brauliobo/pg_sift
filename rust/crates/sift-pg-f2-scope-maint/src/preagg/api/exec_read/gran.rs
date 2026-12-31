@@ -90,7 +90,7 @@ unsafe fn decode_rowbuf_cols(
 ) -> bool {
     unsafe {
         let rb = sift_rowbuf_new(layout);
-        sift_rowbuf_add_granule_cols(rb, view, layout, input.remap, 0, c_int::from(nrows), col_want);
+        sift_rowbuf_add_granule_cols(&mut *rb, &*view, layout, input.remap, 0, c_int::from(nrows), col_want);
         if !gm.is_null() && !cd_apply_rowbuf_exec(rb, (*input.base).store, gm, col_want, u32::from(nrows)) {
             return false;
         }
@@ -507,7 +507,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
             let view = sift_granule_open_part(base_ref.rel, bpart, bytes, gd.data_len, gd);
-            sift_rowbuf_add_granule_cols(rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
+            sift_rowbuf_add_granule_cols(&mut *rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
             let snap = sift_corr_row_snapshot_before_fold(corr, rb.cast(), part.part_gen, g, ptr::null_mut());
             if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);

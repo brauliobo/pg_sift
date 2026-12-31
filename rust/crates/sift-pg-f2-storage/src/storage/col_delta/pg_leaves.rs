@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if action == 0 {
-            return sift_pg_base::host_result!(sift_cd_pg_stage_peek_route(rel, st_arg, key_lo));
+            return sift_pg_base::host_result!(sift_cd_pg_stage_peek_route(rel, st_arg.cast(), key_lo));
         }
         sift_pg_base::pg::pg_try_call(move || {
             if action == 1 {
@@ -427,8 +427,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
         sift_pg_base::pg::pg_try_call(move || {
             *store_out = crate::f2::storage::store::sift_f2_store_open(index.cast());
             if !queued {
-                let mut staged = false;
-                crate::f2::storage::l0::ops::stage::api::sift_stage_rows_among(index.cast(), &ntid, 1, &mut staged);
+                let staged = crate::f2::storage::l0::ops::stage::api::sift_stage_holds_row(&*index.cast(), ntid);
                 if !staged {
                     *skip_out = true;
                     return;

@@ -2,31 +2,32 @@ use crate::f2::storage::abi::base::{CExtent, pg_alloc, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::job::{Asked, CompactJob, Fold, Inputs, Outputs, Released};
+use crate::f2::storage::compact::runner::online::{DerivedView, Held, LineagePrepared, OnlineLocks, OnlineRun, Target};
 use crate::f2::storage::compact::runner::part_io::{sift_compact_release_outputs, sift_compact_release_outputs_quiet};
 use crate::f2::storage::compact::runner::{sift_compact_read_inputs, sift_rs_compact_bits_of};
-use crate::f2::storage::compact::sink::{CompactJobState, CompactOnlineState, PgCompact, sift_f2c_fold_finish};
+use crate::f2::storage::compact::sink::{PgCompact, sift_f2c_fold_finish};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
-use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh};
+use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh, sift_derived_list_prepare};
 use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
 use crate::host::{sift_derived_request_for_base, sift_maint_worker_budget_bytes};
 use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
-    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, SIFT_F2_LINEAGE_LOCK_BLKNO,
-    SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_page_unlock,
-    sift_maint_par_commit_unlock,
+    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out,
+    sift_f2c_compact_visit,
 };
 use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
-use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::pg::{LockMode, PartLock, RelFields as _, xact};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock, PgMcxtGuard, RelFields as _, xact};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
@@ -42,23 +43,9 @@ fn sift_host_pin_heap() {
 }
 use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_needed;
 #[inline]
-fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
-    unsafe { crate::host::sift_f2s_bridge_finish(slot, committed) };
-}
-#[inline]
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut HostRel, lineage: *mut c_void) {
     unsafe { crate::host::sift_f2s_lineage_abort(rel, lineage) };
 }
-#[inline]
-unsafe fn sift_derived_list_prepare(
-    rel: *mut HostRel,
-) -> crate::storage::compact::runner::pg_try::CDerivedBuildViewBuf {
-    {
-        let _r = unsafe { crate::host::sift_derived_list_prepare(rel) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
-    }
-}
-use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
     sift_fsm_note_orphans, sift_manifest_batch_expect, sift_manifest_batch_put, sift_manifest_batch_retire,
@@ -138,33 +125,28 @@ pub unsafe fn sift_compact_write_slice(
             let mut rel_ext = rel_ext_init;
             let mut nrel: c_int = 0;
             let mut written = ptr::null_mut();
-            let mut job = CompactJobState::new(
-                rel,
-                part_id,
-                ci,
-                nin,
-                spec,
-                cut,
+            let asked = Asked {
+                action: SIFT_COMPACT_TRY_JOIN,
                 bounds_hold,
-                false,
-                false,
-                true,
-                SIFT_COMPACT_TRY_JOIN,
-                hc_ptr.cast(),
-                SIFT_PAG_BUDGET_SLACK,
-                ptr::null_mut(),
-                res,
-                &raw mut rel_ext,
-                &raw mut nrel,
-                mem_ptr,
-                &raw mut written,
-                nout,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                slice: true,
+                slack: SIFT_PAG_BUDGET_SLACK,
+                ..Asked::default()
+            };
+            let job = CompactJob::new(
+                &*rel,
+                part_id,
+                &*spec,
+                &*cut,
+                asked,
+                Inputs::new(ci, nin),
+                Outputs::new(&raw mut written, nout),
+                Released::new(&raw mut rel_ext, &raw mut nrel),
+                &mut *res,
+                &mut *mem_ptr,
+                &mut *hc_ptr,
             );
-            let mut host = PgCompact::for_job(&mut job);
             let rep = write_outputs(
-                &mut host,
+                &mut PgCompact { job, online: None },
                 WriteMode { slice: true, ..WriteMode::default() },
                 &mut SettledRows::default(),
             )?;
@@ -230,39 +212,32 @@ pub unsafe fn sift_compact_batch_write(
                     let d = &(*ins.add(i)).d;
                     r_sum += d.nrows - d.nrows.min(d.ndead);
                 }
-                let dv = sift_derived_list_prepare(rel);
-                sift_pg_base::guard::copy_opt((&raw const dv).cast::<u8>(), (*run).derived.as_mut_ptr(), 280);
+                (*run).derived = sift_derived_list_prepare(rel);
                 (ins, nb, nx, iok, r_sum)
             })?;
             let mut ext: *mut CExtent = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast();
             draft.inline_ok = inline_ok;
             let slack = if total > 0 { SIFT_PAG_BUDGET_SLACK * rows / total } else { SIFT_PAG_BUDGET_SLACK };
-            let mut job = CompactJobState::new(
-                rel,
+            let asked = Asked { action: SIFT_COMPACT_TRY_JOIN, bounds_hold: true, slack, ..Asked::default() };
+            let mut job = CompactJob::new(
+                &*rel,
                 id,
-                in_ptr,
-                n,
-                br.spec,
-                &raw const br.cut,
-                true,
-                false,
-                false,
-                false,
-                SIFT_COMPACT_TRY_JOIN,
-                hc_ptr.cast(),
-                slack,
-                (*run).derived.as_mut_ptr().cast(),
-                res,
-                &raw mut ext,
-                &raw mut next,
-                mem,
-                &raw mut (*run).out,
-                &raw mut (*run).nout,
-                if need_bridge { &raw mut fbuf } else { ptr::null_mut() },
-                if need_xform { &raw mut draft } else { ptr::null_mut() },
+                &*br.spec,
+                &br.cut,
+                asked,
+                Inputs::new(in_ptr, n),
+                Outputs::new(&raw mut (*run).out, &raw mut (*run).nout),
+                Released::new(&raw mut ext, &raw mut next),
+                &mut *res,
+                &mut *mem,
+                &mut *hc_ptr,
             );
-            let mut host = PgCompact::for_job(&mut job);
+            job.derived = Some(&mut (*run).derived);
+            job.fold_buf = need_bridge.then_some(&mut fbuf);
+            job.draft = need_xform.then_some(&mut draft);
+            let mut host = PgCompact { job, online: None };
             let rep = write_outputs(&mut host, WriteMode::default(), &mut SettledRows::default())?;
+            drop(host);
             let (done, gp) = (rep.written, rep.granules_preserved);
             let draft_ptr = &raw mut draft;
             let fbuf_ptr = &raw const fbuf;
@@ -300,38 +275,7 @@ pub unsafe fn sift_compact_batch_write(
         })
     }
 }
-struct OnlineLocksGuard {
-    run: *mut CompactOnlineState,
-    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
-}
-impl Drop for OnlineLocksGuard {
-    fn drop(&mut self) {
-        unsafe {
-            let run = &mut *self.run;
-            let rel = run.job.rel;
-            let part_id = run.job.part_id;
-            if run.commit_locked {
-                sift_maint_par_commit_unlock(run.commit_holdoff);
-            }
-            if run.dep_hint {
-                sift_transform_dep_hint_end();
-            }
-            sift_f2s_bridge_finish(run.bridge_slot, run.committed);
-            if run.part_locked {
-                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-            }
-            if run.lineage_locked {
-                sift_f2c_page_unlock(&*rel, SIFT_F2_LINEAGE_LOCK_BLKNO);
-            }
-            if run.split_locked {
-                sift_f2c_page_unlock(&*rel, SIFT_F2_SPLIT_LOCK_BLKNO);
-            }
-            PartLock::Compact.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-            self.mcxt.take();
-            sift_derived_list_view_end(run.derived.as_mut_ptr().cast());
-        }
-    }
-}
+/// Replaces the parts `gens` of a partition; false when it declined to, with the reason in `res`.
 pub unsafe extern "C" fn sift_partition_compact_opts(
     rel: *mut HostRel,
     part_id: u64,
@@ -353,129 +297,91 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             let holdoff = xact::interrupt_holdoff_count();
             let mut mem: CMemTracker = FromZeros::new_zeroed();
             let mem_ptr = &raw mut mem;
-            let root = pg_try(move || {
+            let (root, ext) = pg_try(move || {
                 sift_host_pin_heap();
                 let rcx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
                 sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), rcx, true, sift_maint_worker_budget_bytes(2, 1));
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
-                rcx
+                (rcx, pg_alloc(rcx, size_of::<CExtent>(), false).cast::<CExtent>())
             })?;
-            let mut _outer_mem =
-                MemTrackerGuard { mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(root)), mem: mem_ptr };
-            let cut_local = cut;
-            let mut run = Box::new(CompactOnlineState {
-                job: CompactJobState::new(
-                    rel,
-                    part_id,
-                    ptr::null_mut(),
-                    ngens,
-                    spec,
-                    &raw const cut_local,
-                    false,
-                    keep_level,
-                    keep_dead,
-                    false,
-                    action,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    res,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    mem_ptr,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ),
-                key_lo,
-                gens,
-                horizon,
-                entry: FromZeros::new_zeroed(),
-                edit: [0u8; 384],
-                out: ptr::null_mut(),
-                nout: 0,
-                parts: ptr::null_mut(),
-                nparts: 0,
-                rel_ext: ptr::null_mut(),
-                nrel: 0,
-                unsettled: FromZeros::new_zeroed(),
-                delta: FromZeros::new_zeroed(),
-                hc: FromZeros::new_zeroed(),
-                bridge_slot: -1,
-                committed: false,
-                need_bridge: scoped,
-                need_lineage: false,
-                split_locked: false,
-                lineage_locked: false,
-                part_locked: false,
-                commit_locked: false,
-                dep_hint: false,
-                commit_holdoff: 0,
-                fold_buf: FromZeros::new_zeroed(),
-                draft: FromZeros::new_zeroed(),
-                lineage: [0u8; 80],
-                derived: [0u8; 280],
-            });
-            let run_ptr: *mut CompactOnlineState = &mut *run;
-            (*run_ptr).job.out = &raw mut (*run_ptr).out;
-            (*run_ptr).job.nout = &raw mut (*run_ptr).nout;
-            (*run_ptr).job.rel_ext = &raw mut (*run_ptr).rel_ext;
-            (*run_ptr).job.nrel = &raw mut (*run_ptr).nrel;
-            let body_res: Result<bool, sift_host::SiftError> = (|| {
-                let got_compact = PartLock::Compact.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE)?;
-                if !got_compact {
+            let mut _outer_mem = MemTrackerGuard { mcxt: Some(PgMcxtGuard::switch(root)), mem: mem_ptr };
+            let (mut released, mut nreleased) = (ext, 0);
+            let (mut out, mut nout) = (ptr::null_mut::<CSiftPartDesc>(), 0);
+            let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
+            let mut fold_buf: CSiftLineageFoldBuf = FromZeros::new_zeroed();
+            let mut draft: CSiftTransformDraft = FromZeros::new_zeroed();
+            let mut lineage: LineagePrepared = FromZeros::new_zeroed();
+            let mut held = Held::default();
+            let mut fold = Fold::NONE;
+            let target = Target { key_lo: &*key_lo.cast(), gens: opt_slice(gens, ngens.max(0) as usize), horizon };
+            let asked = Asked { action, keep_level, keep_dead, ..Asked::default() };
+            let plan = OnlinePlan {
+                keep_dead,
+                join_only: action == SIFT_COMPACT_JOIN_ONLY,
+                drop_dead_only: action == SIFT_COMPACT_PURGE_DEAD,
+                ..OnlinePlan::default()
+            };
+            let body = || {
+                if !PartLock::Compact.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE)? {
                     (*res).fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;
                     return Ok(false);
                 }
-                let done = {
-                    let _locks =
-                        OnlineLocksGuard { run: run_ptr, mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(root)) };
-                    let asked = OnlinePlan {
-                        keep_dead,
-                        join_only: action == SIFT_COMPACT_JOIN_ONLY,
-                        drop_dead_only: action == SIFT_COMPACT_PURGE_DEAD,
-                        ..OnlinePlan::default()
-                    };
-                    let mut host = PgCompact::for_online(&mut *run_ptr, ngens.max(0) as usize, asked);
-                    let fail = compact_online(&mut host)?;
-                    let fail_i = fail.map_or(SIFT_COMPACT_FAIL_NONE, |f| f as i32);
-                    (*res).fail_reason = fail_i;
-                    fail_i == SIFT_COMPACT_FAIL_NONE
+                let failed = {
+                    let mut derived = DerivedView::none();
+                    let _cx = PgMcxtGuard::switch(root);
+                    let locks = OnlineLocks::new(&*rel, part_id as u32, &mut held);
+                    let mut job = CompactJob::new(
+                        &*rel,
+                        part_id,
+                        &*spec,
+                        &cut,
+                        asked,
+                        Inputs::NONE,
+                        Outputs::new(&raw mut out, &raw mut nout),
+                        Released::new(&raw mut released, &raw mut nreleased),
+                        &mut *res,
+                        &mut *mem_ptr,
+                        &mut hc,
+                    );
+                    job.derived = Some(&mut derived.0);
+                    let online =
+                        OnlineRun::new(target, plan, scoped, &mut fold_buf, &mut draft, &mut lineage, &mut *locks.held);
+                    let mut host = PgCompact { job, online: Some(online) };
+                    let failed = compact_online(&mut host);
+                    fold = host.job.fold;
+                    failed?.map_or(SIFT_COMPACT_FAIL_NONE, |f| f as i32)
                 };
-                if (*run_ptr).committed {
-                    let fold = (*run_ptr).job.fold;
-                    pg_try_void(move || {
-                        if !fold.is_null() {
-                            sift_f2c_fold_finish(fold, true, xact::interrupt_holdoff_count());
+                (*res).fail_reason = failed;
+                if held.committed {
+                    pg_try_void(|| {
+                        if !fold.is_none() {
+                            sift_f2c_fold_finish(fold.as_ptr(), true, xact::interrupt_holdoff_count());
                         }
                         let _ = sift_mem_used(mem_ptr);
                         sift_col_plan_synopsis_refresh(rel, (*rel).kind() != b'i', true);
                         sift_derived_request_for_base(rel.cast());
                     })?;
                 }
-                Ok(done)
-            })();
-            match body_res {
-                Ok(done) => {
-                    sift_f2c_compact_note(res, action == SIFT_COMPACT_JOIN_ONLY, done);
-                    Ok(done)
-                }
-                Err(err) => {
+                Ok(failed == SIFT_COMPACT_FAIL_NONE)
+            };
+            let done: Result<bool, SiftError> = body();
+            match done {
+                Ok(done) => sift_f2c_compact_note(res, action == SIFT_COMPACT_JOIN_ONLY, done),
+                Err(_) => {
                     _outer_mem.mcxt.take();
                     let _held = xact::hold_interrupts();
-                    if !(*run_ptr).job.fold.is_null() {
-                        sift_f2c_fold_finish((*run_ptr).job.fold, (*run_ptr).committed, holdoff + 1);
+                    if !fold.is_none() {
+                        sift_f2c_fold_finish(fold.as_ptr(), held.committed, holdoff + 1);
                     }
-                    if !(*run_ptr).committed {
-                        sift_f2s_lineage_abort(rel, (*run_ptr).lineage.as_mut_ptr().cast());
-                        sift_compact_release_outputs_quiet(&*rel, part_id, (*run_ptr).out.cast(), (*run_ptr).nout);
+                    if !held.committed {
+                        sift_f2s_lineage_abort(rel, (&raw mut lineage).cast());
+                        sift_compact_release_outputs_quiet(&*rel, part_id, out.cast(), nout);
                         let loc = (*rel).locator();
                         sift_fsm_note_orphans(&loc);
                     }
-                    Err(err)
                 }
             }
+            done
         })
     }
 }

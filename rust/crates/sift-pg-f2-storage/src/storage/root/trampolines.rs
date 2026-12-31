@@ -4,6 +4,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
 use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::part::base::api::section_of;
 use crate::f2::storage::part::granule_state::{
     sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read, sift_rs_granule_state_serialize_cols,
 };
@@ -12,7 +13,7 @@ use crate::f2::storage::part::pin_scan::{
     sift_rs_f2_pin_exc, sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
 };
 use crate::f2::storage::part::preferred::{sift_rs_part_prefer_extents, sift_rs_part_release_preferred};
-use crate::f2::storage::part::sec_comp::sift_rs_part_decoded_size;
+use crate::f2::storage::part::sec_comp::section_decoded_size;
 use crate::f2::storage::part::skip_build::sift_rs_skip_build;
 use crate::f2::storage::part::skip_probe::{
     CSkipQuery, CSkipReader, sift_rs_skip_check, sift_rs_skip_open, sift_rs_skip_probe_kind, sift_rs_skip_query,
@@ -155,7 +156,12 @@ pub unsafe fn sift_part_decoded_size(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
-    unsafe { pg_result_out(rel.as_ptr(), 0u64, |out| sift_rs_part_decoded_size(rel, part, &*sec, out)) }
+    unsafe {
+        pg_result_out(rel.as_ptr(), 0u64, |out| {
+            *out = section_decoded_size(rel, section_of(part, sec)?)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_tid_hash_find(
     rel: &HostRel,

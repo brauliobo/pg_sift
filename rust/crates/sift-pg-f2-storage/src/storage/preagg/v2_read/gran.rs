@@ -7,6 +7,7 @@ use crate::c::sift_host_free;
 use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::sec_comp::try_with_part_sec_slice;
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
 use crate::f2::storage::preagg::types::{
@@ -317,7 +318,7 @@ pub(super) fn gran_read_stored(
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             sw.write(wlen);
         }
-        if try_with_part_sec_slice(rel, pp.part, pp.sec_tag, pp.sec_base + from, wlen, |raw_slice| {
+        if try_with_part_sec_slice(rel, open_part(pp.part)?, pp.sec_tag, pp.sec_base + from, wlen, |raw_slice| {
             if let Some(s) =
                 rspec.filter(|s| layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0))
             {

@@ -26,7 +26,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::meta::daymask::SiftDaymaskC;
 use sift_pg_f2_storage::storage::meta::key_marks::{HeldKeyMarks, KeyMarks};
 use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn frontier_bound(s: *mut c_void) -> (*const CSiftF2Bound, c_int) {

@@ -1,4 +1,4 @@
-use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
+use crate::abi::sift_types::CSiftCell;
 use crate::f2::consts::{SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES};
 use crate::f2::manifest::fsm::rt_release::{reclaim_rel, sift_fsm_cache_discard_rel};
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_mark_clean_init;
@@ -17,7 +17,7 @@ use crate::f2::storage::build::bl::{
     sift_f2_progress_row,
 };
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_begin;
-use crate::f2::storage::build::core::build::{CBuildSample, CColSample, CEpochSink, CIndexBuildResult};
+use crate::f2::storage::build::core::build::{CBuildSample, CColSample, CIndexBuildResult};
 use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
 use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
 use crate::f2::storage::codec::p1::CF2Rel;
@@ -25,7 +25,7 @@ use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
 use crate::f2::storage::l0::ops::pg::calls::{BaseChange, request_derived};
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_discard;
-use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
+use crate::f2::storage::l0::rowbuf::CRows;
 use crate::f2::storage::l0::uniq::cache::sift_uniq_filters_forget;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::root::maint::pack::sift_compact_pack_tails;
@@ -81,23 +81,6 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
             out,
         })
     }
-}
-pub unsafe fn sift_r3_bld_epoch_split_try(
-    cut: *const u8,
-    spec: *const CSiftPartSpec,
-    rb: *mut CRowBuf,
-    es: *mut CEpochSink,
-    runcx: *mut c_void,
-    single_ep: &mut i64,
-    split_out: &mut bool,
-) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(spec), ..BuildIndex::new(2, 3, cut) };
-    r.info = rb.cast();
-    r.state = es.cast();
-    r.slot = runcx.cast();
-    unsafe { r.build_result() }?;
-    (*single_ep, *split_out) = (r.position, r.result_code != 0);
-    Ok(())
 }
 pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {
     sift_f2_progress_phase(phase);

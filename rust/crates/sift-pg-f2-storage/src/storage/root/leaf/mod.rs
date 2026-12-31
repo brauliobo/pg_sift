@@ -7,7 +7,6 @@ use sift_abi::{
 };
 use sift_f2_wire::cost_est::NativeOrderCol;
 use sift_pg_base::abi::engine::CSiftColSample;
-use sift_pg_table::types::CTxnStage;
 mod outputs;
 pub(super) use outputs::*;
 unsafe extern "C" {
@@ -168,8 +167,8 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_diff_context(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, live: bool, out: *mut *mut sift_abi::HostMemCtx);
     pub(super) fn f2r_chain_tid(td: *mut sift_abi::PgTupleDesc, roots: *mut c_void, out: *mut RootChainTid);
     pub(super) fn f2r_stage_open(td: *mut sift_abi::PgTupleDesc, ctx: *mut c_void, tid: *const c_void, oid: u32, out: *mut RootStageOpen);
-    pub(super) fn f2r_flush_delete(rel: *mut HostRel, stage: *mut CTxnStage, tid: u64, out: *mut RootFlushDelete);
-    pub(super) fn f2r_stage_update(td: *mut sift_abi::PgTupleDesc, idx: *mut sift_abi::HostRel, stage: *mut CTxnStage, range: *mut c_void, cx: *mut HostMemCtx, info: *mut sift_abi::PgIndexInfo, estate: *mut PgExecutorState, slot: *mut HostSlot, pred: *mut c_void, tid: u64, queued: bool, direct: bool, kept: bool, out: *mut bool);
+    pub(super) fn f2r_flush_delete(rel: *mut HostRel, stage: *mut sift_abi::handles::SiftTxnStage, tid: u64, out: *mut RootFlushDelete);
+    pub(super) fn f2r_stage_update(td: *mut sift_abi::PgTupleDesc, idx: *mut sift_abi::HostRel, stage: *mut sift_abi::handles::SiftTxnStage, range: *mut c_void, cx: *mut HostMemCtx, info: *mut sift_abi::PgIndexInfo, estate: *mut PgExecutorState, slot: *mut HostSlot, pred: *mut c_void, tid: u64, queued: bool, direct: bool, kept: bool, out: *mut bool);
     pub(super) fn f2r_hear_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootHearInfo);
     pub(super) fn f2r_origin_evidence(rel: *mut HostRel, idx: *mut sift_abi::HostRel, check: bool, concurrent: bool, out: *mut RootOriginEvidence);
     pub(super) fn f2r_hear_step(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut i32);

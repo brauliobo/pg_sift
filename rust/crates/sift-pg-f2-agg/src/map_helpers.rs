@@ -171,7 +171,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
                 slot = i as isize;
             }
         }
-        let zs = sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
+        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES);
         if zs.is_null() {
             return Ok(false);
         }

@@ -21,28 +21,28 @@ pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::Sift
 }
 pub use crate::storage::l0::ops::stage::sift_r3_stg_bulk_budget as sift_stage_bulk_budget;
 pub unsafe fn sift_stage_host_dropped(st: *mut CTxnStage, bytes: u64) {
-    unsafe { host_mem_set(st, bytes) };
+    unsafe { host_mem_set(&mut *st, bytes) };
 }
 pub unsafe fn sift_stage_set_bulk(st: *mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
     unsafe { ((*st).bulk_rows, (*st).bulk_budget) = (flush_rows, budget_bytes) };
 }
 pub unsafe fn sift_stage_peek(rel: *mut HostRel) -> *const CTxnStage {
-    unsafe { stage_of(rel) }
+    unsafe { stage_of(&*rel) }
 }
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
-    unsafe { stage_of(rel).as_ref().map_or(0, |st| rows_of(st).len() as u64) }
+    unsafe { stage_of(&*rel).as_ref().map_or(0, |st| st.rows.len() as u64) }
 }
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
-    unsafe { stage_of(rel).as_ref().is_some_and(|st| stage_holds(st)) }
+    unsafe { stage_of(&*rel).as_ref().is_some_and(|st| stage_holds(st)) }
 }
 /// Writes what all stages hold back, before the transaction ends.
 unsafe fn write_all_at_end() -> Result<(), SiftError> {
     for st in stages() {
         // SAFETY: the stages live until the end of the transaction.
         unsafe {
-            let drain = || sift_r3_stage_drain_updates(ptr::null_mut(), st);
-            if stage_holds(st) {
-                with_stage_rel(st, |rel| flush_rows_and_deletes_impl(rel.as_ptr(), st, true, true), drain)?;
+            let drain = || sift_r3_stage_drain_updates(None, &mut *st);
+            if stage_holds(&*st) {
+                with_stage_rel(st, |rel| flush_rows_and_deletes_impl(rel, &mut *st, true, true), drain)?;
             } else {
                 drain()?;
             }
@@ -62,7 +62,7 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
             for st in stages() {
                 // SAFETY: the stage lives until its context goes, after this call.
                 unsafe {
-                    if rows_of(st).parts().iter().any(|part| has_wide(&part.rows)) {
+                    if (*st).rows.parts().iter().any(|part| has_wide(&part.rows)) {
                         sift_fsm_note_orphans(&(*st).locator);
                     }
                 }
@@ -72,7 +72,7 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
         _ => return Ok(()),
     }
     // SAFETY: as above.
-    stages().into_iter().for_each(|st| unsafe { host_mem_set(st, 0) });
+    stages().into_iter().for_each(|st| unsafe { host_mem_set(&mut *st, 0) });
     STAGES.with(|c| c.borrow_mut().clear());
     updates::reset_pool();
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -84,15 +84,15 @@ unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftE
         for st in stages() {
             if (*st).sub_max >= sub {
                 note_sub_scan();
-                let staged = rows_of(st);
+                let staged = &mut (*st).rows;
                 staged.settle()?;
                 if !is_commit && staged.parts().iter().any(|part| has_wide_of(&part.rows, sub)) {
                     sift_fsm_note_orphans(&(*st).locator);
                 }
                 staged.end_sub(sub, is_commit.then_some(parent))?;
-                let heir = if is_commit { parent } else { 0 };
-                sift_stage_updates_end_sub(st, sub, heir);
-                sift_r3_stage_del_end_sub(st, sub, heir)?;
+                let heir = is_commit.then_some(parent);
+                sift_stage_updates_end_sub(&mut (*st).updates, sub, heir);
+                (*st).dels.end_sub(sub, heir)?;
                 (*st).sub_max = parent;
             }
             sift_cdi_cache_staged_changed(st);
@@ -101,7 +101,7 @@ unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftE
             }
             if !(*st).host_stage.is_null() {
                 let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
-                sift_r3_stg_host_event_try(ptr::null_mut(), st, event, sub, parent)?;
+                sift_r3_stg_host_event_try(None, &mut *st, event, sub, parent)?;
             }
         }
         Ok(())
@@ -133,7 +133,7 @@ pub unsafe fn sift_r3_stage_get(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let st = stage_of(rel);
+            let st = stage_of(&*rel);
             let sgen = (*spec.cast::<sift_pg_base::abi::CSiftPartSpec>()).r#gen;
             if !st.is_null() {
                 let cur_gen = (*st).spec.r#gen;
@@ -146,11 +146,11 @@ pub unsafe fn sift_r3_stage_get(
                     *out = st;
                     return Ok(());
                 }
-                flush_rows_and_deletes_impl(rel, st, false, true)?;
+                flush_rows_and_deletes_impl(&*rel, &mut *st, false, true)?;
                 drop_stage(st)?;
             }
             STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
-            let nst = sift_r3_stg_alloc_new_try(rel, spec.cast())?;
+            let nst = sift_r3_stg_alloc_new_try(&*rel, spec.cast())?;
             STAGES.with(|c| c.borrow_mut().push(nst));
             STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
             *out = nst;
@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_stage_get(
 }
 pub unsafe fn sift_r3_stage_host_staged(st: *mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
     unsafe {
-        host_mem_set(st, bytes);
+        host_mem_set(&mut *st, bytes);
         bound_stages(st)
     }
 }
@@ -181,10 +181,11 @@ pub unsafe fn sift_r3_stage_add(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             if by.provisional && (*st).row_source == SIFT_STAGE_HEAP_REFS {
-                return sift_r3_stage_queue_update(st, tid, by);
+                return sift_r3_stage_queue_update(&mut *st, tid, by);
             }
             let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
-            stage_row_impl(rel, st, &*key.cast(), head, cells.cast(), elem.cast(), by.row_bounds)
+            stage_row_impl(&*rel, &mut *st, &*key.cast(), head, cells.cast(), elem.cast(), by.row_bounds)?;
+            bound_stages(ptr::null())
         })
     }
 }

@@ -382,7 +382,7 @@ pub unsafe fn sift_corr_row_capture_dead(
         if !br.enabled || br.overflow {
             return;
         }
-        let n = (*one.cast::<CSiftRowBuf>()).n.max(0) as usize;
+        let n = (&*one.cast::<CSiftRowBuf>()).rows();
         for r in 0..n {
             if bits_dead(dead, granule, (r0 as usize + r) as u16) {
                 emit_row_from_rb(br, one.cast(), r, src_gen, granule, SIFT_XFORM_CORR_PREAGG_SUB, SIFT_XFORM_CORR_F_DV);
@@ -402,7 +402,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             return ptr::null_mut();
         }
         let br = &*buf;
-        let n = (*one.cast::<CSiftRowBuf>()).n.max(0) as usize;
+        let n = (&*one.cast::<CSiftRowBuf>()).rows();
         if !br.enabled || br.overflow || n == 0 {
             return ptr::null_mut();
         }
@@ -411,7 +411,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         }
         let RowBufPtrs { ncols, kinds: kinds_p, iv, fv, sv, slv, nl, parent: par_p, estart: est_p } =
             RowBufPtrs::from_raw(one);
-        let nel_p = (*one.cast::<CSiftRowBuf>()).nelem.cast_const();
+        let nel_p = (&*one.cast::<CSiftRowBuf>()).nelem.cast_const();
         let kinds = sift_pg_base::guard::opt_slice(kinds_p, ncols).to_vec();
         let parent = if !par_p.is_null() { Some(sift_pg_base::guard::opt_slice(par_p, ncols).to_vec()) } else { None };
         let mut estart = vec![None; ncols];
@@ -569,7 +569,7 @@ pub unsafe fn sift_corr_row_diff_after_fold(
         };
         if !buf.is_null() && !after.is_null() {
             let br = &mut *buf;
-            let an = (*after.cast::<CSiftRowBuf>()).n as usize;
+            let an = (&*after.cast::<CSiftRowBuf>()).rows();
             if br.enabled && !br.overflow && an == snap_box.n {
                 for r in 0..snap_box.n {
                     if !dead.is_null() && bits_dead(dead, granule, (r0 as usize + r) as u16) {

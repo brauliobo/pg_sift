@@ -429,7 +429,7 @@ pub(super) unsafe fn merge_opened_parts(
         if base_dict_ref {
             out.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
         } else {
-            let dictsec = sift_dicts_section(dictionaries.base, spec_ref.plan.ncols, 0, ptr::null());
+            let dictsec = sift_dicts_section(dictionaries.base, spec_ref.plan.ncols, 0);
             if dictsec.len > 0 {
                 let didx = pin.nsections as usize;
                 sec[didx] = CSecInput {

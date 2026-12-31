@@ -30,8 +30,8 @@ use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granu
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
 use sift_pg_f2_storage::storage::meta::stats::{SiftColStatsC, sift_col_stats_open};
+use sift_pg_f2_storage::storage::part::base::api::{sift_part_section, sift_r3_part_read_section};
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
-use sift_pg_f2_storage::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
 use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
 use std::collections::HashMap;
 const SIFT_STAT_LEAF_BUILT: c_int = 21;

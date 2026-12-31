@@ -18,8 +18,9 @@ use sift_f2_l0::p1_observe::{
     tags_have_exc, xorshift64,
 };
 use sift_f2_l0::proj_algo::{
-    next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_leaves_unique,
-    proj_mark_read_columns, proj_oid_fixed_orderable, win_width, window_rows, window_use_point_decode,
+    ProjCursorState, next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
+    proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, win_width, window_rows,
+    window_use_point_decode,
 };
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, build_generic_perm, build_int_keyed_perm, cmp_nulls, first_key_image_int, gather_elem_spans,
@@ -38,6 +39,32 @@ use sift_f2_l0::stage_slice::{
     write_stage_dels, write_top_col_meta, write_xmin_cmin,
 };
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, fmix64};
+
+#[test]
+fn progressive_projection_visits_each_granule_row_once() {
+    for gn in [1, 63, 64, 65, 191, 192, 193, 960, 961, 3008, 3009, 4096, u16::MAX] {
+        for backward in [false, true] {
+            let mut cursor = ProjCursorState::new(1, false);
+            cursor.progressive = true;
+            cursor.backward = backward;
+            cursor.note_granule_opened(0, gn);
+            let mut visited = 0;
+            while !cursor.needs_new_granule() {
+                let (lo, hi, point) = cursor.begin_next_window();
+                assert!(lo < hi);
+                let count = if point { hi - lo } else { gn };
+                cursor.note_window_loaded(lo, hi, point, i32::from(count));
+                while let Some((at, row)) = cursor.step_row() {
+                    assert!((0..i32::from(count)).contains(&at));
+                    assert_eq!(row, if backward { gn - 1 - visited } else { visited });
+                    visited += 1;
+                }
+                cursor.clear_buf();
+            }
+            assert_eq!(visited, gn);
+        }
+    }
+}
 
 #[test]
 fn proj_algo_window_heap_and_validation() {

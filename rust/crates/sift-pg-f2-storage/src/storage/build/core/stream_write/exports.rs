@@ -90,7 +90,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 } else {
                     let slen = *cv.slen.add(src_idx);
                     *(*rb.s.add(c)).add(dst_idx) = crate::f2::storage::root::entry::sift_str_arena_copy(
-                        rb.strs.as_mut_ptr().cast(),
+                        rb.arrays_mut().strs.as_mut_ptr().cast(),
                         *cv.s.add(src_idx),
                         slen,
                     );
@@ -115,7 +115,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             }
         }
         for c in 0..rb.ncols as usize {
-            if rowbuf_is_child(rb, c) {
+            if rb.group_of(c).is_some() {
                 continue;
             }
             let cv = &*cur.cols.add(c);
@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             for k in k0..k1 {
                 let c = *rb.children.add(k) as usize;
                 let cv = &*cur.cols.add(c);
-                crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_reserve_child(rb, c as i32, cnt as u32)?;
+                rb.reserve_elems(c, rb.len_of(c) as u64 + cnt as u64)?;
                 let ecap = *rb.ecap.add(c) as usize;
                 for j in 0..cnt {
                     copy_cursor_cell_to_rowbuf(rb, cv, c, e0 + j, edst + j, ecap)?;
@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             *rb.nelem.add(g) = (edst + cnt) as u32;
             *(*rb.estart.add(g)).add(dst + 1) = *rb.nelem.add(g);
         }
-        rb.n += 1;
+        rb.arrays_mut().n += 1;
         *w.gbuf_str_bytes() += row_str;
         Ok(())
     }
@@ -309,7 +309,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void) -> Result<(), SiftErr
         crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort((*w.derived()).cast());
         let mut freed = sift_r3_p1_ctx_mem_allocated(*w.cx());
         if !(*w.gbuf()).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((**w.gbuf()).cx.cast());
+            freed += sift_r3_p1_ctx_mem_allocated((&**w.gbuf()).cx.cast());
             sift_r3_bs_rowbuf_free(*w.gbuf());
             *w.gbuf() = ptr::null_mut();
         }

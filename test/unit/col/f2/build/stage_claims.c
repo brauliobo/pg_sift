@@ -551,9 +551,6 @@ void sift_derived_list_abort(void) { pgshim_unreached("sift_derived_list_abort")
 bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected) { pgshim_unreached("sift_derived_list_add"); }
 SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows) { pgshim_unreached("sift_derived_list_begin"); }
 void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len) { pgshim_unreached("sift_derived_list_finish"); }
-int64 sift_epoch_of(const SiftCompactCut *cut, int64 val) { pgshim_unreached("sift_epoch_of"); }
-int64 sift_epoch_of_row(const SiftCompactCut *cut, const SiftPartSpec *spec, const SiftRowBuf *rb, int r) { pgshim_unreached("sift_epoch_of_row"); }
-uint32 sift_epoch_part_flag(const SiftCompactCut *cut, int64 epoch_id) { pgshim_unreached("sift_epoch_part_flag"); }
 void sift_f2_build_index(void) { pgshim_unreached("sift_f2_build_index"); }
 void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny) { pgshim_unreached("sift_f2_build_note_tiny"); }
 void sift_f2_build_part_gen(void) { pgshim_unreached("sift_f2_build_part_gen"); }

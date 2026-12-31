@@ -95,9 +95,8 @@ pub use crate::f2::storage::build::hooks::{
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_dv_granule, sift_f2d_hash_bytes_ext,
     sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try, sift_f2d_part_granule_dir_try,
     sift_f2d_part_open_desc_try, sift_f2d_part_read_bytes_try, sift_f2d_part_read_sec_bytes_try,
-    sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
-    sift_f2d_pdel_idx_build, sift_f2d_read_next_fxid, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at,
-    sift_f2d_xid_horizon_status,
+    sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try, sift_f2d_part_section, sift_f2d_pdel_idx_build,
+    sift_f2d_read_next_fxid, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
 };
 pub use crate::f2::storage::build::metadata_hooks::{
     sift_dict_code, sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store,

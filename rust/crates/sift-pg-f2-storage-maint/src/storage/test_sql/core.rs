@@ -6,7 +6,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
-use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_rows};
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, encode_row_key, find_gen_rs, find_parts_rs, gen_row,
@@ -366,7 +365,7 @@ fn write_rows(
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
         let spec = make_test_spec(preagg);
-        let rb = RowBufGuard(sift_rowbuf_new((&raw const spec).cast()));
+        let mut rb = RowBufGuard::new(&spec, c"sift row buffer")?;
         for j in 0..n {
             let i = if reverse { n - 1 - j } else { j };
             let k = base + i64::from(i);
@@ -381,11 +380,11 @@ fn write_rows(
             cells[3].i = dv;
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(k, tid);
-            sift_r3_rowbuf_add(rb.0, tid, xmin, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null())?;
+            sift_r3_rowbuf_add(&mut rb, tid, xmin, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null())?;
         }
-        let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.0.cast(), (&raw const spec).cast());
+        let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.as_ptr().cast(), (&raw const spec).cast());
         let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let rows = sift_rowbuf_rows(rb.0, cols.as_mut_ptr(), (&raw const spec).cast());
+        let rows = sift_rowbuf_rows(rb.as_ptr(), cols.as_mut_ptr(), (&raw const spec).cast());
         let pgen = manifest_new_gen(rel, 1)?;
         let tier = if level == 0 { F2T_TIER_HOT_L0 } else { F2T_TIER_WARM_L1 };
         part_write_rows_rs(rel, part_id, pgen, level as u16, tier, (&raw const rows).cast())

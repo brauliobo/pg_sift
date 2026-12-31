@@ -10,7 +10,7 @@ use crate::f2::storage::granule::core::{
 };
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::delvec::CDvHeaderData;
-use crate::f2::storage::part::base::read::sift_part_page_block;
+use crate::f2::storage::part::base::api::sift_part_page_block;
 use crate::f2::storage::test_sql::common::{
     col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_read_granule_rs,
     part_section_rs, part_write_rs, read_all_partitions, read_parts_vec,

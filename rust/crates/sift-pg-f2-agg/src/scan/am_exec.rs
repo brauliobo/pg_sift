@@ -32,7 +32,7 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use sift_pg_f2_storage::storage::build::scan::sparse_gran::F2DeferredLoadCtx;
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::root::view::sift_f2_decode_elem_view;
 use sift_pg_table::col::api::SiftColSchema;

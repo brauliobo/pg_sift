@@ -31,6 +31,7 @@ pub mod slab_page;
 pub mod slab_read;
 pub mod stage_slice;
 pub mod staged;
+pub mod staged_deletes;
 pub mod wire;
 
 pub use del_route::{SIFT_BULK_DEL_MIN, del_slab_hits};

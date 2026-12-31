@@ -1,327 +1,264 @@
 use super::*;
-use sift_pg_base::zero::FromZeros;
+fn chunk_outside(col: c_int) -> SiftError {
+    corrupt_err(format!("Chunk {} of a granule lies outside it.", col + 1))
+}
+/// The rows of the granule in which the column has a value, into `rows`; one more than its length when they do not fit.
+fn read_nonnull_rows(
+    rel: &HostRel,
+    part: PartViewRef<'_>,
+    gd: &CGranuleDesc,
+    col: c_int,
+    rows: &mut [u16],
+) -> Result<u16, SiftError> {
+    let Some(sec) = granule_section(part, gd).filter(|_| (0..c_int::from(part.ncols())).contains(&col)) else {
+        return Err(corrupt_err(format!("Column {col} of a granule is outside the part.")));
+    };
+    let base = sec.entry().off + gd.data_off;
+    let hdrlen = granule_hdrlen(part);
+    let mut hdr = vec![0u8; hdrlen as usize];
+    part.read_bytes(rel, base, &mut hdr)?;
+    if !granule_head_ok(part, &hdr, gd) {
+        return Err(corrupt_err("A granule of the part does not start with its header.".to_string()));
+    }
+    let r = chunk_ref(&hdr, col as usize + 1);
+    let (nrows, cap) = (c_int::from(gd.nrows), rows.len() as u16);
+    let mut vlen = 0u32;
+    // SAFETY: both point to values of this function.
+    unsafe { sift_r3_chunk_validity_len(&r, nrows, &mut vlen)? };
+    let compressed = (r.flags & SIFT_CHUNK_COMPRESSED) != 0;
+    if u64::from(r.off) + u64::from(r.len) > u64::from(gd.data_len)
+        || r.off < hdrlen
+        || (r.flags & SIFT_CHUNK_ELEMS) != 0
+        || (!compressed && r.len < vlen)
+    {
+        return Err(chunk_outside(col));
+    }
+    if (r.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 && r.nnonnull > u32::from(cap) {
+        return Ok(cap + 1);
+    }
+    let mut count = 0u16;
+    if compressed {
+        let rec = alloc_bytes(None, gd.data_len as usize)?;
+        // SAFETY: the memory was just allocated and nothing else names it.
+        let bytes = unsafe { &mut *rec };
+        bytes[..hdr.len()].copy_from_slice(&hdr);
+        part.read_bytes(rel, base + u64::from(r.off), &mut bytes[r.off as usize..(r.off + r.len) as usize])?;
+        let mut view = CGranuleView::new_zeroed();
+        (view.rec, view.len, view.hdr) = (rec.cast(), gd.data_len, rec.cast());
+        // SAFETY: the view holds the header and the chunk of this column; `rows` takes `cap` rows.
+        unsafe { sift_r3_granule_nonnull_rows(&view, col, rows.as_mut_ptr(), cap, &mut count)? };
+        return Ok(count);
+    }
+    let mut bytes = vec![0u8; (vlen as usize).max(1)];
+    part.read_bytes(rel, base + u64::from(r.off), &mut bytes[..vlen as usize])?;
+    // SAFETY: `bytes` holds the `vlen` bytes of the validity of `r`; `rows` takes `cap` rows.
+    unsafe {
+        sift_r3_chunk_nonnull_rows(&r, bytes.as_ptr().cast(), vlen, nrows, rows.as_mut_ptr(), cap, &mut count)?;
+    }
+    Ok(count)
+}
 pub unsafe fn sift_r3_part_read_nonnull_rows(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    rel: *mut HostRel,
+    part: *const CSiftPart,
     gdesc: *const CGranuleDesc,
     col: c_int,
     out_rows: *mut u16,
     cap: u16,
     out: *mut u16,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        let gs = sift_r3_del_part_section(part, SEC_GRANULES);
-        if col < 0 || (col as u16) >= part_ncols(part) || !sift_part_granule_fits(part, gs, gdesc) {
-            return Err(corrupt_err(format!("Column {col} of a granule is outside the part.")));
-        }
-        let hdrlen = part_granule_hdrlen(part);
-        let mut hdr = vec![0u8; hdrlen as usize];
-        sift_r3_gp_part_read_bytes_try(
-            rel,
-            part,
-            sec_off(gs) + gd_data_off(gdesc),
-            hdrlen as u64,
-            hdr.as_mut_ptr().cast(),
-        )?;
-        if !sift_part_granule_head_ok(part, hdr.as_ptr().cast(), gdesc) {
-            return Err(corrupt_err("A granule of the part does not start with its header.".to_string()));
-        }
-        let r = *hdr.as_ptr().add(16).cast::<CChunkRef>().add(col as usize + 1);
-        let nrows = gd_nrows(gdesc);
-        let mut vlen = 0u32;
-        sift_r3_chunk_validity_len(&r, i32::from(nrows), &mut vlen)?;
-        if (r.off as u64) + (r.len as u64) > gd_data_len(gdesc) as u64
-            || r.off < hdrlen
-            || (r.flags & SIFT_CHUNK_ELEMS) != 0
-            || ((r.flags & SIFT_CHUNK_COMPRESSED) == 0 && r.len < vlen)
-        {
-            return Err(corrupt_err(format!("Chunk {} of a granule lies outside it.", col + 1)));
-        }
-        if (r.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 && r.nnonnull > cap as u32 {
-            *out = cap + 1;
-            return Ok(());
-        }
-        if (r.flags & SIFT_CHUNK_COMPRESSED) != 0 {
-            let cx = sift_r3_mcxt_current();
-            let data_len = gd_data_len(gdesc);
-            let rec = alloc_in(cx, data_len as usize, false)?.cast::<c_char>();
-            sift_pg_base::guard::copy_opt(hdr.as_ptr(), rec.cast::<u8>(), hdrlen as usize);
-            sift_r3_gp_part_read_bytes_try(
-                rel,
-                part,
-                sec_off(gs) + gd_data_off(gdesc) + r.off as u64,
-                r.len as u64,
-                rec.add(r.off as usize).cast(),
-            )?;
-            let mut v = <CGranuleView as FromZeros>::new_zeroed();
-            {
-                let vp = (&raw mut v).cast::<u8>();
-                *vp.cast::<*const c_char>() = rec;
-                vp.add(8).cast::<u32>().write_unaligned(data_len);
-                *vp.add(16).cast::<*const c_void>() = rec.cast();
-            }
-            let mut cnt = 0u16;
-            (|| sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt))()?;
-            *out = cnt;
-            return Ok(());
-        }
-        let mut bytes = vec![0u8; (vlen as usize).max(1)];
-        if vlen > 0 {
-            sift_r3_gp_part_read_bytes_try(
-                rel,
-                part,
-                sec_off(gs) + gd_data_off(gdesc) + r.off as u64,
-                vlen as u64,
-                bytes.as_mut_ptr().cast(),
-            )?;
-        }
-        let mut cnt = 0u16;
-        sift_r3_chunk_nonnull_rows(&r, bytes.as_ptr().cast(), vlen, i32::from(nrows), out_rows, cap, &mut cnt)?;
-        *out = cnt;
-        Ok(())
+        let rows = opt_slice_mut(out_rows, usize::from(cap));
+        *out = read_nonnull_rows(&*rel, open_part(part)?, &*gdesc, col, rows)?;
     }
+    Ok(())
 }
-pub(super) fn vers_before(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
+/// How many versions the section stores before each granule, and in total.
+fn vers_base<'a>(part: PartViewRef<'a>, dir: &[CGranuleDesc]) -> Result<&'a [u64], SiftError> {
+    let kept = &part_aux(part)?.vers_base;
+    if let Some(bases) = kept.get() {
+        return Ok(bases);
+    }
+    let mut bases = Vec::with_capacity(dir.len() + 1);
+    let mut stored = 0u64;
+    for gd in dir {
+        bases.push(stored);
+        if (gd.flags & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)) == 0 {
+            stored += u64::from(gd.nrows);
+        }
+    }
+    bases.push(stored);
+    let bases = keep_records(part.context(), &bases)?;
+    Ok(kept.get_or_init(|| bases))
+}
+fn compact_vers<'a>(rel: &HostRel, sec: Section<'a>, total_rows: u64) -> Result<CompactVers<'a>, SiftError> {
+    let kept = &part_aux(sec.part())?.compact_vers;
+    if let Some(vers) = kept.get() {
+        return Ok(*vers);
+    }
+    let size = sec.entry().len;
+    if size < 16 {
+        return Err(corrupt_err("The compact version section header is truncated.".to_string()));
+    }
+    let mut stored = [0u8; 16];
+    sec.read_at(rel, 0, &mut stored)?;
+    let mut h = CVersV2Hdr::default();
+    // SAFETY: `stored` is a whole header and `h` takes one; the message is a constant string.
+    unsafe {
+        let wrong = sift_r3_gp_vers_v2_validate_hdr(stored.as_ptr().cast(), size, total_rows, &mut h);
+        if !wrong.is_null() {
+            return Err(corrupt_err(format!("{}.", CStr::from_ptr(wrong).to_string_lossy())));
+        }
+    }
+    let palette = sec.read_records::<CRowVer>(rel, 16, h.palette_n as usize)?;
+    let vers = CompactVers {
+        palette: keep_records(sec.part().context(), &palette)?,
+        bit_width: h.bit_width,
+        indices_off: sift_r3_gp_vers_v2_indices_off(h.palette_n),
+    };
+    Ok(*kept.get_or_init(|| vers))
+}
+fn read_compact_vers(
+    rel: &HostRel,
+    sec: Section<'_>,
+    vers: CompactVers<'_>,
+    before: u64,
     g: u32,
-) -> Result<u64, SiftError> {
-    unsafe {
-        let ng = part_ngranules(part) as usize;
-        let a = &mut *part_aux(part)?;
-        if a.vers_base.is_null() {
-            let vb = alloc_in(a.cx, (ng + 1) * 8, false)?.cast::<u64>();
-            let mut acc = 0u64;
-            let slots = vb.cast::<core::mem::MaybeUninit<u64>>();
-            let bases = sift_pg_base::guard::opt_slice_mut(slots, ng + 1);
-            for (i, base) in bases[..ng].iter_mut().enumerate() {
-                base.write(acc);
-                let di = dir.add(i);
-                if (gd_flags(di) & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)) == 0 {
-                    acc += gd_nrows(di) as u64;
-                }
-            }
-            bases[ng].write(acc);
-            a.vers_base = vb;
+    nrows: u16,
+) -> Result<Vec<CRowVer>, SiftError> {
+    let width = u64::from(vers.bit_width);
+    let start_bit = before * width;
+    let (byte_off, bit_off) = (vers.indices_off + (start_bit >> 3), start_bit & 7);
+    let mut packed = Vec::new();
+    if width > 0 {
+        let nbytes = (bit_off + u64::from(nrows) * width).div_ceil(8);
+        if !sift_abi::bytes::range_within(byte_off, nbytes, sec.entry().len) {
+            return Err(corrupt_err(format!(
+                "The compact versions of granule {g} lie outside the version section of the part."
+            )));
         }
-        Ok(sift_pg_base::guard::opt_slice(a.vers_base, ng + 1)[g as usize])
+        packed.resize(nbytes as usize, 0u8);
+        sec.read_at(rel, byte_off, &mut packed)?;
     }
+    let packed_ptr = if packed.is_empty() { ptr::null() } else { packed.as_ptr() };
+    let mut rows = vec![CRowVer::default(); usize::from(nrows)];
+    let (palette, n) = (vers.palette, vers.palette.len() as u32);
+    // SAFETY: `packed` holds the indices of `nrows` rows from `bit_off`; `rows` takes `nrows` rows.
+    let decoded = unsafe {
+        sift_r3_gp_vers_v2_decode_slice(
+            palette.as_ptr(),
+            n,
+            vers.bit_width,
+            packed_ptr,
+            bit_off as u32,
+            nrows,
+            rows.as_mut_ptr(),
+        )
+    };
+    if !decoded {
+        return Err(corrupt_err(format!("Granule {g} has a compact version index past the palette.")));
+    }
+    Ok(rows)
 }
+/// The versions of the rows of the granule `g`; `None` when all are frozen.
+fn read_vers(
+    rel: &HostRel,
+    part: PartViewRef<'_>,
+    dir: &[CGranuleDesc],
+    g: u32,
+) -> Result<Option<Vec<CRowVer>>, SiftError> {
+    let gd = &dir[g as usize];
+    if (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0 {
+        return Ok(None);
+    }
+    if (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
+        let row = CRowVer { xmin: gd.min_xid as u32, cmin: gd.single_cmin };
+        return Ok(Some(vec![row; usize::from(gd.nrows)]));
+    }
+    let Some(sec) = part.section(SEC_VERS) else {
+        return Err(corrupt_err(format!("Granule {g} is not frozen and the part has no version section.")));
+    };
+    let outside = || corrupt_err(format!("The versions of granule {g} lie outside the version section of the part."));
+    if u32::from(gd.nrows) > SIFT_GRANULE_ROWS as u32 {
+        return Err(outside());
+    }
+    let bases = vers_base(part, dir)?;
+    let before = bases[g as usize];
+    if (part.hdr().fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 {
+        let vers = compact_vers(rel, sec, bases[dir.len()])?;
+        return read_compact_vers(rel, sec, vers, before, g, gd.nrows).map(Some);
+    }
+    if !sift_abi::bytes::range_within(before * 8, u64::from(gd.nrows) * 8, sec.entry().len) {
+        return Err(outside());
+    }
+    sec.read_records(rel, before * 8, usize::from(gd.nrows)).map(Some)
+}
+/// `dir` holds the descriptors of all granules of the part.
 pub unsafe fn sift_r3_part_read_vers(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    rel: *mut HostRel,
+    part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
     out: *mut *mut CRowVer,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let dg = dir.add(g as usize);
-        let fl = gd_flags(dg);
-        if (fl & SIFT_GDESC_ALL_FROZEN) != 0 {
-            *out = ptr::null_mut();
-            return Ok(());
-        }
-        let nr = gd_nrows(dg);
-        if (fl & SIFT_GDESC_SINGLE_XACT) != 0 {
-            let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-            let rv = CRowVer { xmin: (gd_min_xid(dg) & 0xFFFF_FFFF) as u32, cmin: gd_single_cmin(dg) };
-            for r in 0..nr as usize {
-                *res.add(r) = rv;
-            }
-            *out = res;
-            return Ok(());
-        }
-        let vs = sift_r3_del_part_section(part, SEC_VERS);
-        if vs.is_null() {
-            return Err(corrupt_err(format!("Granule {g} is not frozen and the part has no version section.")));
-        }
-        if (nr as u32) > (SIFT_GRANULE_ROWS as u32) {
-            return Err(corrupt_err(format!(
-                "The versions of granule {g} lie outside the version section of the part."
-            )));
-        }
-        let before = vers_before(part, dir, g)?;
-        if (part_fmt21_flags(part) & SIFT_PART_F24_COMPACT_VERS) != 0 {
-            let a = &mut *part_aux(part)?;
-            if !a.vers_v2_loaded {
-                let _ = vers_before(part, dir, 0)?;
-                let total_rows = *a.vers_base.add(part_ngranules(part) as usize);
-                if sec_len(vs) < 16 {
-                    return Err(corrupt_err("The compact version section header is truncated.".to_string()));
-                }
-                let mut hbuf = [0; 16];
-                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                    rel,
-                    part,
-                    vs.cast(),
-                    0,
-                    16,
-                    hbuf.as_mut_ptr().cast(),
-                )?;
-                let mut h = CVersV2Hdr::default();
-                let verr = sift_r3_gp_vers_v2_validate_hdr(hbuf.as_ptr(), sec_len(vs), total_rows, &mut h);
-                if !verr.is_null() {
-                    let msg = CStr::from_ptr(verr).to_string_lossy();
-                    return Err(corrupt_err(format!("{msg}.")));
-                }
-                let pal_bytes = (h.palette_n as u64) * 8;
-                let pal = alloc_in(a.cx, pal_bytes as usize, false)?.cast::<CRowVer>();
-                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                    rel,
-                    part,
-                    vs.cast(),
-                    16,
-                    pal_bytes,
-                    pal.cast(),
-                )?;
-                a.vers_palette = pal;
-                a.vers_palette_n = h.palette_n;
-                a.vers_bit_width = h.bit_width;
-                a.vers_indices_off = sift_r3_gp_vers_v2_indices_off(h.palette_n);
-                a.vers_v2_loaded = true;
-            }
-            let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-            let bw = a.vers_bit_width;
-            let mut packed = Vec::new();
-            let mut bit_off = 0u32;
-            if bw > 0 {
-                let start_bit = before * (bw as u64);
-                let byte_off = start_bit >> 3;
-                bit_off = (start_bit & 7) as u32;
-                let nbytes = ((bit_off as u64) + (nr as u64) * (bw as u64)).div_ceil(8);
-                if !range_within(a.vers_indices_off + byte_off, nbytes, sec_len(vs)) {
-                    return Err(corrupt_err(format!(
-                        "The compact versions of granule {g} lie outside the version section of the part."
-                    )));
-                }
-                packed.resize((nbytes as usize).max(1), 0u8);
-                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                    rel,
-                    part,
-                    vs.cast(),
-                    a.vers_indices_off + byte_off,
-                    nbytes,
-                    packed.as_mut_ptr().cast(),
-                )?;
-            }
-            let pp = if packed.is_empty() { ptr::null() } else { packed.as_ptr() };
-            if !sift_r3_gp_vers_v2_decode_slice(a.vers_palette, a.vers_palette_n, bw, pp, bit_off, nr, res) {
-                return Err(corrupt_err(format!("Granule {g} has a compact version index past the palette.")));
-            }
-            *out = res;
-            return Ok(());
-        }
-        if !range_within(before * 8, (nr as u64) * 8, sec_len(vs)) {
-            return Err(corrupt_err(format!(
-                "The versions of granule {g} lie outside the version section of the part."
-            )));
-        }
-        let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-            rel,
-            part,
-            vs.cast(),
-            before * 8,
-            (nr as u64) * 8,
-            res.cast(),
-        )?;
-        *out = res;
-        Ok(())
-    }
-}
-#[cfg(feature = "testing")]
-pub fn sift_r3_part_tid_ends(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out: &mut *const u32,
 ) -> Result<(), SiftError> {
-    *out = part_tid_ends_impl(rel, part)?;
+    unsafe {
+        let part = open_part(part)?;
+        let vers = read_vers(&*rel, part, opt_slice(dir, part.ngranules() as usize), g)?;
+        *out = vers.map(|rows| scope_records(&rows)).transpose()?.map_or(ptr::null_mut(), |rows| rows.cast());
+    }
     Ok(())
 }
+fn strides<'a>(rel: &HostRel, sec: Section<'a>) -> Result<Strides<'a>, SiftError> {
+    let kept = &part_aux(sec.part())?.strides;
+    if let Some(strides) = kept.get() {
+        return Ok(*strides);
+    }
+    let h = sec.read_records::<CTStrideHeader>(rel, 0, 1)?[0];
+    let data = maxalign_u64(8 + (u64::from(h.ngranules) + 1) * 4);
+    if h.ngranules != sec.part().ngranules() || sec.entry().len != data + u64::from(h.total_strides) * 16 {
+        return Err(corrupt_err("The time stride index of the part does not hold its granules.".to_string()));
+    }
+    let off = sec.read_records::<u32>(rel, 8, h.ngranules as usize + 1)?;
+    if let Some(i) = off.windows(2).position(|w| w[1] < w[0] || w[1] > h.total_strides) {
+        return Err(corrupt_err(format!("The time stride index of the part does not hold granule {i}.")));
+    }
+    let cx = sec.part().context();
+    let vals = if (1..=4096).contains(&h.total_strides) {
+        let vals = sec.read_records::<CTimeStride>(rel, data, h.total_strides as usize)?;
+        Some(keep_records(cx, &vals)?)
+    } else {
+        None
+    };
+    let strides = Strides { off: keep_records(cx, &off)?, data, vals };
+    Ok(*kept.get_or_init(|| strides))
+}
+/// The time strides of the granule `g`; `None` when the part has none.
+fn read_tstride(rel: &HostRel, part: PartViewRef<'_>, g: u32) -> Result<Option<Vec<CTimeStride>>, SiftError> {
+    let Some(sec) = part.section(SEC_GRANULE_TSTRIDE) else { return Ok(None) };
+    let strides = strides(rel, sec)?;
+    let [from, to] = strides
+        .off
+        .get(g as usize..)
+        .and_then(|off| off.first_chunk())
+        .copied()
+        .ok_or_else(|| corrupt_err(format!("The time stride index of the part does not hold granule {g}.")))?;
+    match strides.vals {
+        Some(vals) => Ok(Some(vals[from as usize..to as usize].to_vec())),
+        None => sec.read_records(rel, strides.data + u64::from(from) * 16, (to - from) as usize).map(Some),
+    }
+}
+/// `n_out` is set only when the part has time strides.
 pub unsafe fn sift_r3_part_read_tstride(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    rel: *mut HostRel,
+    part: *const CSiftPart,
     g: u32,
     n_out: *mut c_int,
     out: *mut *mut CTimeStride,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        let sec = sift_r3_del_part_section(part, SEC_GRANULE_TSTRIDE);
-        if sec.is_null() {
-            *out = ptr::null_mut();
-            return Ok(());
+        *out = ptr::null_mut();
+        if let Some(strides) = read_tstride(&*rel, open_part(part)?, g)? {
+            (*n_out, *out) = (strides.len() as c_int, scope_records(&strides)?.cast());
         }
-        let a = &mut *part_aux(part)?;
-        if a.tstride_off.is_null() {
-            let mut h = CTStrideHeader::default();
-            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                rel,
-                part,
-                sec.cast(),
-                0,
-                8,
-                (&raw mut h).cast(),
-            )?;
-            let off_len = (h.ngranules as usize + 1) * 4;
-            let data = maxalign_u64(8 + off_len as u64);
-            if h.ngranules != part_ngranules(part) || sec_len(sec) != data + (h.total_strides as u64) * 16 {
-                return Err(corrupt_err("The time stride index of the part does not hold its granules.".to_string()));
-            }
-            let mut off = vec![0u32; h.ngranules as usize + 1];
-            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                rel,
-                part,
-                sec.cast(),
-                8,
-                off_len as u64,
-                off.as_mut_ptr().cast(),
-            )?;
-            for i in 0..h.ngranules as usize {
-                if off[i + 1] < off[i] || off[i + 1] > h.total_strides {
-                    return Err(corrupt_err(format!("The time stride index of the part does not hold granule {i}.")));
-                }
-            }
-            let kept_off = alloc_in(a.cx, off_len, false)?.cast::<u32>();
-            sift_pg_base::guard::copy_opt(off.as_ptr(), kept_off, h.ngranules as usize + 1);
-            a.tstride_data = data;
-            a.tstride_ng = h.ngranules;
-            a.tstride_off = kept_off;
-            if h.total_strides > 0 && h.total_strides <= 4096 {
-                let mut vals = ptr::null_mut();
-                sift_r3_gp_part_read_sec_kept_try(
-                    &*rel,
-                    part,
-                    sec,
-                    data,
-                    (h.total_strides as u64) * 16,
-                    a.cx,
-                    &mut vals,
-                )?;
-                a.tstride_vals = vals.cast();
-            }
-        }
-        if g >= a.tstride_ng {
-            return Err(corrupt_err(format!("The time stride index of the part does not hold granule {g}.")));
-        }
-        let (o0, o1) = (*a.tstride_off.add(g as usize), *a.tstride_off.add(g as usize + 1));
-        let cnt = (o1 - o0) as usize;
-        let res = scope_alloc(cnt.max(1) * 16, false)?.cast::<CTimeStride>();
-        if !a.tstride_vals.is_null() {
-            if cnt > 0 {
-                sift_pg_base::guard::copy_opt(a.tstride_vals.add(o0 as usize), res, cnt);
-            }
-        } else if cnt > 0 {
-            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                rel,
-                part,
-                sec.cast(),
-                a.tstride_data + (o0 as u64) * 16,
-                (cnt as u64) * 16,
-                res.cast(),
-            )?;
-        }
-        *n_out = cnt as i32;
-        *out = res;
-        Ok(())
     }
+    Ok(())
 }

@@ -1,383 +1,221 @@
-use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
-use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
-use crate::f2::storage::common::{err_from_buf, oom_err};
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
+pub use crate::f2::storage::abi::base::CDictEnc;
+use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR};
+use crate::f2::storage::abi::structs::{
+    CSiftColIn, CSiftColRemap, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf,
+};
+use crate::f2::storage::build::compact_hooks::sift_f2d_compact_open_input_try;
+use crate::f2::storage::build::delta_hooks::sift_f2d_rowbuf_values;
+use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::runner::pg_try::McxtOwnedGuard;
+use crate::f2::storage::granule::part::read::{StrDict, part_str_dict};
+use crate::f2::storage::part::base::api::open_part;
+use crate::guard::opt_slice;
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use core::sync::atomic::AtomicBool;
-use core::sync::atomic::Ordering as AtomicOrdering;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::BinaryHeap;
-const PART_DICT_SIZE: usize = 40;
-use crate::f2::storage::abi::consts::COL_IN_SIZE;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::HostRel;
+use sift_f2_compact::dict::{CodeMap, SourceCodeMaps, StringDict, merge_dicts};
+use sift_host::SiftError;
 #[unsafe(no_mangle)]
 pub static sift_compact_dict_remap: AtomicBool = AtomicBool::new(true);
-pub use crate::f2::storage::abi::base::CPartDict;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCodeMap {
-    pub to: *const u32,
-    pub n: u32,
-    pub _pad: u32,
+
+/// The string columns that a compaction rewrites as codes of one dictionary, merged from those of its source parts.
+#[derive(Debug, Default)]
+pub(crate) struct DictMerge {
+    /// `SIFT_CELL_*` of each column while the rows are codes: a merged column holds integers.
+    kinds: Vec<i32>,
+    dicts: Vec<Option<StringDict>>,
+    maps: SourceCodeMaps,
 }
-#[repr(C)]
+
+/// What a string column of the written part points to.
 #[derive(Debug)]
-pub struct CDictMerge {
-    pub ncols: c_int,
-    pub nparts: c_int,
-    pub kinds: *mut i32,
-    pub dict: *mut CPartDict,
-    pub map: *mut CCodeMap,
-}
-pub use crate::f2::storage::abi::base::CDictEnc;
-const _: () = assert!(core::mem::size_of::<CPartDict>() == PART_DICT_SIZE);
-const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
-const _: () = assert!(core::mem::size_of::<CDictMerge>() == 32);
-const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
-use crate::f2::storage::build::compact_hooks::sift_f2d_compact_open_input_try;
-use crate::f2::storage::build::delta_hooks::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
-use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
-struct OwnedDict {
-    off: Vec<u32>,
-    bytes: Vec<u8>,
-}
-impl OwnedDict {
-    #[inline]
-    fn n(&self) -> usize {
-        self.off.len().saturating_sub(1)
-    }
-    #[inline]
-    fn entry(&self, idx: usize) -> &[u8] {
-        let lo = self.off[idx] as usize;
-        let hi = self.off[idx + 1] as usize;
-        &self.bytes[lo..hi]
-    }
-}
-struct HeapItem<'a> {
-    part: usize,
-    idx: usize,
-    bytes: &'a [u8],
-}
-impl Eq for HeapItem<'_> {}
-impl PartialEq for HeapItem<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.part == other.part && self.bytes == other.bytes
-    }
-}
-impl Ord for HeapItem<'_> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.bytes.cmp(self.bytes).then_with(|| other.part.cmp(&self.part))
-    }
-}
-impl PartialOrd for HeapItem<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-fn merge_column(m: &mut CDictMerge, c: usize, inputs: &[OwnedDict]) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (nparts, ncols) = (m.nparts as usize, m.ncols as usize);
-        let mut maps: Vec<*mut u32> = Vec::with_capacity(nparts);
-        let mut heap: BinaryHeap<HeapItem<'_>> = BinaryHeap::with_capacity(nparts);
-        for (k, d) in inputs.iter().enumerate() {
-            let dn = d.n();
-            let to = pg_alloc(ptr::null_mut(), dn.max(1) * 4, false).cast::<u32>();
-            if to.is_null() {
-                return Err(oom_err());
-            }
-            *m.map.add(k * ncols + c) = CCodeMap { to, n: dn as u32, _pad: 0 };
-            maps.push(to);
-            if dn > 0 {
-                heap.push(HeapItem { part: k, idx: 0, bytes: d.entry(0) });
-            }
-        }
-        let mut out_off: Vec<u32> = Vec::with_capacity(16);
-        let mut out_bytes: Vec<u8> = Vec::new();
-        out_off.push(0);
-        let mut out_n = 0u32;
-        while let Some(top) = heap.pop() {
-            sift_pg_base::pg::check_interrupts()?;
-            let target = top.bytes;
-            out_bytes.extend_from_slice(target);
-            out_off.push(out_bytes.len() as u32);
-            *maps[top.part].add(top.idx) = out_n;
-            if top.idx + 1 < inputs[top.part].n() {
-                heap.push(HeapItem { part: top.part, idx: top.idx + 1, bytes: inputs[top.part].entry(top.idx + 1) });
-            }
-            while let Some(peek) = heap.peek() {
-                if peek.bytes != target {
-                    break;
-                }
-                let Some(item) = heap.pop() else {
-                    break;
-                };
-                *maps[item.part].add(item.idx) = out_n;
-                if item.idx + 1 < inputs[item.part].n() {
-                    heap.push(HeapItem {
-                        part: item.part,
-                        idx: item.idx + 1,
-                        bytes: inputs[item.part].entry(item.idx + 1),
-                    });
-                }
-            }
-            out_n += 1;
-        }
-        let p_off = pg_alloc(ptr::null_mut(), out_off.len() * 4, false).cast::<u32>();
-        let p_bytes = pg_alloc(ptr::null_mut(), out_bytes.len().max(1), false).cast::<c_char>();
-        if p_off.is_null() || p_bytes.is_null() {
-            return Err(oom_err());
-        }
-        sift_pg_base::guard::write_slice(p_off, out_off.as_ref());
-        if !out_bytes.is_empty() {
-            sift_pg_base::guard::copy_opt(out_bytes.as_ptr().cast::<c_char>(), p_bytes, out_bytes.len());
-        }
-        let od = &mut *m.dict.add(c);
-        od.col = c as u16;
-        od.n = out_n;
-        od.off = p_off;
-        od.bytes = p_bytes;
-        Ok(())
-    }
+pub(crate) struct ColumnStrings {
+    strings: Vec<*const c_char>,
+    lens: Vec<u32>,
+    coded: Option<CodedStrings>,
 }
 
-pub unsafe fn sift_dict_merge_plan_from(
-    p_0: &HostRel,
-    p_1: u32,
-    p_2: *const *const c_void,
-    p_3: *const *mut sift_pg_col::host::types::CSiftPart,
-    p_4: c_int,
-    p_5: *const c_void,
-    p_6: *const bool,
-    p_7: *const *const c_void,
-    p_8: usize,
-) -> *mut CDictMerge {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5.cast(), p_6, p_7, p_8, out)
-        })
-    }
+/// Codes of the values, and their dictionary: one record over `strings` and `lens`.
+#[derive(Debug)]
+struct CodedStrings {
+    codes: Vec<u32>,
+    dict: Vec<CDictEnc>,
+    nvalues: u32,
 }
 
-pub unsafe fn sift_rs_dict_merge_plan_from(
-    rel: &HostRel,
-    part_id: u32,
-    at: *const *const c_void,
-    opened: *const *mut sift_pg_col::host::types::CSiftPart,
-    nparts: c_int,
-    spec: *const CSiftPartSpec,
-    keep_strings: *const bool,
-    remaps: *const *const c_void,
-    max_bytes: usize,
-    out_ptr: *mut *mut CDictMerge,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sp = &*spec.cast::<CSiftPartSpec>();
-        let (ncols, spec_kinds) = (sp.ncols as usize, sp.kinds);
-        let nsort = sp.nsort.max(0) as usize;
-        let sort_cols = sp.sort_cols;
-        let np = nparts.max(0) as usize;
-        let m = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictMerge>(), true).cast::<CDictMerge>();
-        let kinds = pg_alloc(ptr::null_mut(), ncols.max(1) * 4, false).cast::<i32>();
-        let dict = pg_alloc(ptr::null_mut(), ncols.max(1) * PART_DICT_SIZE, true).cast::<CPartDict>();
-        let map =
-            pg_alloc(ptr::null_mut(), (np * ncols).max(1) * core::mem::size_of::<CCodeMap>(), true).cast::<CCodeMap>();
-        if m.is_null() || kinds.is_null() || dict.is_null() || map.is_null() {
-            return Err(oom_err());
+impl DictMerge {
+    /// Merges the dictionaries of each string column that is no sort column and not in `keep_strings`, while every part
+    /// has one and they fit `max_bytes`.
+    pub(crate) unsafe fn plan(
+        rel: &HostRel,
+        part_id: u32,
+        at: &[*const CSiftPartDesc],
+        opened: &[*mut CSiftPart],
+        remaps: &[*const CSiftColRemap],
+        spec: &CSiftPartSpec,
+        keep_strings: *const bool,
+        max_bytes: usize,
+    ) -> Result<Self, SiftError> {
+        let (nparts, ncols) = (at.len(), spec.ncols as usize);
+        // SAFETY: the caller passes a spec of `ncols` columns, and `keep_strings` null or with one flag for each.
+        let (kinds, sort_cols, keep) = unsafe {
+            (
+                opt_slice(spec.kinds, ncols),
+                opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
+                opt_slice(keep_strings, ncols),
+            )
+        };
+        let remap_on = sift_compact_dict_remap.load(Ordering::Relaxed) && nparts > 0;
+        let mut merge =
+            Self { kinds: kinds.to_vec(), dicts: vec![None; ncols], maps: SourceCodeMaps::new(nparts, ncols) };
+        let mut inputs: Vec<Option<Vec<StringDict>>> = (0..ncols)
+            .map(|c| {
+                let kept = keep.get(c).copied().unwrap_or(false) || sort_cols.contains(&(c as u16));
+                (remap_on && !kept && kinds[c] == SIFT_CELL_STR as i32).then(Vec::new)
+            })
+            .collect();
+        if inputs.iter().all(Option::is_none) {
+            return Ok(merge);
         }
-        if ncols > 0 {
-            sift_pg_base::guard::copy_opt(spec_kinds, kinds, ncols);
-        }
-        let mr = &mut *m;
-        mr.ncols = ncols as c_int;
-        mr.nparts = nparts;
-        mr.kinds = kinds;
-        mr.dict = dict;
-        mr.map = map;
-        let remap_on = sift_compact_dict_remap.load(AtomicOrdering::Relaxed);
-        let mut merged = vec![false; ncols];
-        let mut any = false;
-        for (c, slot) in merged.iter_mut().enumerate() {
-            let is_sort = (0..nsort).any(|k| !sort_cols.is_null() && usize::from(*sort_cols.add(k)) == c);
-            let keep = !keep_strings.is_null() && *keep_strings.add(c);
-            let is_str = *spec_kinds.add(c) == (SIFT_CELL_STR as i32);
-            *slot = remap_on && !keep && !is_sort && is_str && np > 0;
-            any |= *slot;
-        }
-        if any {
-            let mut per_col: Vec<Vec<OwnedDict>> = (0..ncols).map(|_| Vec::new()).collect();
-            let mut sizes = vec![0usize; ncols];
-            for k in 0..np {
-                let mut icx = ptr::null_mut();
-                let opened_k = if !opened.is_null() { *opened.add(k) } else { ptr::null_mut() };
-                let part = if !opened_k.is_null() {
-                    opened_k
-                } else {
-                    sift_f2d_compact_open_input_try(rel.as_ptr(), (*at.add(k)).cast(), part_id, &mut icx)?
+        let mut sizes = vec![0usize; ncols];
+        for (k, &desc) in at.iter().enumerate() {
+            let mut cx = ptr::null_mut();
+            // SAFETY: `desc` describes a part of `rel`; a part opened here lives in `cx`, which the guard deletes.
+            let part = match opened[k] {
+                part if part.is_null() => unsafe {
+                    sift_f2d_compact_open_input_try(rel.as_ptr(), desc.cast(), part_id, &mut cx)?
+                },
+                part => part,
+            };
+            // SAFETY: `cx` is null or the owned context created above.
+            let _opened_here = unsafe { McxtOwnedGuard::new(cx, false) };
+            // SAFETY: the part is open until the end of this turn.
+            let part = unsafe { open_part(part)? };
+            // SAFETY: a remap is null or has the physical column of every column.
+            let phys = unsafe { remaps[k].as_ref().map(|r| opt_slice(r.phys, ncols)) };
+            let mut held = 0usize;
+            for (c, slot) in inputs.iter_mut().enumerate() {
+                let Some(dicts) = slot else { continue };
+                let col = phys.map_or(c as c_int, |phys| c_int::from(phys[c]));
+                let dict = if col < 0 { None } else { part_str_dict(rel, part, col)? };
+                let Some(StrDict { offsets, bytes }) = dict else {
+                    *slot = None;
+                    continue;
                 };
-                let mut held = 0usize;
-                let mut load_err: Option<sift_host::SiftError> = None;
-                for c in 0..ncols {
-                    if !merged[c] {
-                        continue;
-                    }
-                    let phys_col = if !remaps.is_null() {
-                        let rk = *remaps.add(k);
-                        if rk.is_null() {
-                            c as c_int
-                        } else {
-                            let phys = (*rk.cast::<CSiftColRemap>()).phys;
-                            c_int::from(*phys.add(c))
-                        }
-                    } else {
-                        c as c_int
-                    };
-                    let mut dptr = ptr::null();
-                    if phys_col >= 0 {
-                        let mut eb = SiftErrBuf::default();
-                        let st = sift_f2d_part_dict_load_str_try(rel, part, phys_col, &mut dptr, &mut eb);
-                        if st != SiftStatus::Ok {
-                            load_err = Some(err_from_buf(st, &eb));
-                            break;
-                        }
-                    }
-                    if dptr.is_null() {
-                        merged[c] = false;
-                        per_col[c].clear();
-                        continue;
-                    }
-                    let dr = &*dptr;
-                    let dn = dr.n as usize;
-                    let total_bytes = (*dr.off.add(dn)) as usize;
-                    let col_sz = total_bytes + 8 * dn;
-                    if col_sz > PG_MAX_ALLOC_SIZE
-                        || sizes[c] + col_sz > PG_MAX_ALLOC_SIZE
-                        || held + sizes[c] + col_sz > max_bytes
-                    {
-                        merged[c] = false;
-                        per_col[c].clear();
-                        continue;
-                    }
-                    sizes[c] += col_sz;
-                    held += sizes[c];
-                    let off_vec = sift_pg_base::guard::opt_slice(dr.off, dn + 1).to_vec();
-                    let bytes_vec = if total_bytes == 0 {
-                        Vec::new()
-                    } else {
-                        sift_pg_base::guard::opt_slice(dr.bytes.cast::<u8>(), total_bytes).to_vec()
-                    };
-                    per_col[c].push(OwnedDict { off: off_vec, bytes: bytes_vec });
-                }
-                if !icx.is_null() {
-                    crate::f2::storage::common::pg_mcxt_delete(icx);
-                }
-                if let Some(e) = load_err {
-                    return Err(e);
-                }
-            }
-            for (c, &do_merge) in merged.iter().enumerate() {
-                if !do_merge {
+                let size = bytes.len() + 8 * offsets.len().saturating_sub(1);
+                if sizes[c] + size > PG_MAX_ALLOC_SIZE || held + sizes[c] + size > max_bytes {
+                    *slot = None;
                     continue;
                 }
-                merge_column(mr, c, &per_col[c])?;
-                *mr.kinds.add(c) = SIFT_CELL_INT as i32;
-                per_col[c].clear();
+                let copy = StringDict::new(offsets.to_vec(), bytes.to_vec())
+                    .ok_or_else(|| corrupt_err("The offsets of a dictionary are not in ascending order."))?;
+                sizes[c] += size;
+                held += sizes[c];
+                dicts.push(copy);
             }
         }
-        *out_ptr = m;
-        Ok(())
+        for (c, dicts) in inputs.into_iter().enumerate() {
+            let Some(dicts) = dicts else { continue };
+            let (dict, maps) = merge_dicts(&dicts, sift_pg_base::pg::check_interrupts)?;
+            maps.into_iter().enumerate().for_each(|(k, map)| merge.maps.set(k, c, map));
+            merge.kinds[c] = SIFT_CELL_INT as i32;
+            merge.dicts[c] = Some(dict);
+        }
+        Ok(merge)
     }
-}
-pub unsafe fn sift_dict_merge_spec(m: *const CDictMerge, spec: *const CSiftPartSpec) -> CSiftPartSpec {
-    unsafe {
-        let mut out: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
+
+    /// `spec` for rows that hold codes; valid while `self` lives.
+    pub(crate) fn spec(&self, spec: &CSiftPartSpec) -> CSiftPartSpec {
+        CSiftPartSpec { kinds: self.kinds.as_ptr(), ..*spec }
+    }
+
+    /// The code maps of one source part, by column.
+    pub(crate) fn source(&self, source: usize) -> &[Option<CodeMap>] {
+        self.maps.source(source)
+    }
+
+    /// The dictionary of a column whose rows are codes; `None` also when no part has a string in it.
+    pub(crate) fn coded(&self, col: usize) -> Option<&StringDict> {
+        self.dicts[col].as_ref().filter(|d| !d.is_empty())
+    }
+
+    /// Gives the merged columns of `cols` their strings back: as codes of the strings that the rows use, or as plain
+    /// strings where a dictionary does not pay. `cols` points into the result.
+    pub(crate) unsafe fn finish(
+        &self,
+        rb: &CSiftRowBuf,
+        cols: &mut [CSiftColIn],
+        res: &mut CSiftCompactResult,
+    ) -> Vec<(usize, ColumnStrings)> {
+        let out: Vec<(usize, ColumnStrings)> = (0..self.dicts.len())
+            .filter_map(|c| Some((c, self.coded(c)?)))
+            .map(|(c, dict)| {
+                // SAFETY: a merged column of the row buffer holds a code and a null flag for each of its values.
+                let (codes, nulls) = unsafe {
+                    let nvals = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
+                    (opt_slice((*rb.i.add(c)).cast_const(), nvals), opt_slice((*rb.isnull.add(c)).cast_const(), nvals))
+                };
+                (c, ColumnStrings::new(dict, codes, nulls))
+            })
+            .collect();
+        for (c, strings) in &out {
+            let col = &mut cols[*c];
+            col.kind = SIFT_CELL_STR as i32;
+            col.i = ptr::null();
+            if let Some(coded) = &strings.coded {
+                col.dcode = coded.codes.as_ptr();
+                col.pdict = &raw const coded.dict[0];
+                res.dict_cols_remapped += 1;
+                res.dict_codes_remapped += u64::from(coded.nvalues);
+            } else {
+                col.s = strings.strings.as_ptr();
+                col.slen = strings.lens.as_ptr();
+            }
+        }
         out
     }
 }
-pub unsafe fn sift_rs_dict_merge_spec(m: *const CDictMerge, spec: *const u8, out: *mut u8) {
-    unsafe {
-        sift_pg_base::guard::copy_opt(spec, out, 176);
-        let kinds = (*m).kinds.cast_const();
-        ptr::write_unaligned(out.add(8).cast::<*const i32>(), kinds);
+
+impl ColumnStrings {
+    fn new(dict: &StringDict, codes: &[i64], nulls: &[bool]) -> Self {
+        let mut used = vec![false; dict.len()];
+        let mut nvalues = 0u32;
+        for (&code, _) in codes.iter().zip(nulls).filter(|&(_, &null)| !null) {
+            used[code as usize] = true;
+            nvalues += 1;
+        }
+        let mut rank = vec![0u32; dict.len()];
+        let mut nused = 0u32;
+        for (rank, _) in rank.iter_mut().zip(&used).filter(|&(_, &used)| used) {
+            *rank = nused;
+            nused += 1;
+        }
+        if nused == 0 || nused > sift_f2d_part_dict_max(nvalues) {
+            let (strings, lens) = codes
+                .iter()
+                .zip(nulls)
+                .map(|(&code, &null)| if null { (ptr::null(), 0) } else { string_parts(&dict[code as usize]) })
+                .unzip();
+            return Self { strings, lens, coded: None };
+        }
+        let (strings, lens): (Vec<_>, Vec<_>) =
+            dict.iter().zip(&used).filter(|&(_, &used)| used).map(|(s, _)| string_parts(s)).unzip();
+        let codes = codes.iter().zip(nulls).map(|(&code, &null)| if null { 0 } else { rank[code as usize] }).collect();
+        let enc = CDictEnc {
+            n: nused,
+            _pad: 0,
+            p: strings.as_ptr(),
+            len: lens.as_ptr(),
+            row_codes: ptr::null(),
+            _tail: ptr::null(),
+        };
+        Self { strings, lens, coded: Some(CodedStrings { codes, dict: vec![enc], nvalues }) }
     }
 }
-pub unsafe fn sift_dict_merge_finish(m: *const CDictMerge, rb: *const CSiftRowBuf, cols: *mut u8, res: *mut u8) {
-    unsafe {
-        let (mr, rbr) = (&*m, &*rb.cast::<CSiftRowBuf>());
-        let rb_i = rbr.i.cast::<*const i64>();
-        let rb_null = rbr.isnull.cast::<*const bool>();
-        for (c, d) in sift_pg_base::guard::opt_slice(mr.dict, mr.ncols.max(0) as usize).iter().enumerate() {
-            if d.n == 0 {
-                continue;
-            }
-            let dn = d.n as usize;
-            let nvals = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
-            let (code, isnull) = (*rb_i.add(c), *rb_null.add(c));
-            let mut used = vec![false; dn];
-            let mut nn = 0u32;
-            for i in 0..nvals {
-                if !*isnull.add(i) {
-                    used[(*code.add(i)) as usize] = true;
-                    nn += 1;
-                }
-            }
-            let mut rank = vec![0u32; dn];
-            let mut nd = 0u32;
-            for u in 0..dn {
-                if used[u] {
-                    rank[u] = nd;
-                    nd += 1;
-                }
-            }
-            let col = cols.add(c * COL_IN_SIZE);
-            ptr::write_unaligned(col.cast::<i32>(), SIFT_CELL_STR as i32);
-            ptr::write_unaligned(col.add(8).cast::<*const i64>(), ptr::null());
-            if nd > 0 && nd <= sift_f2d_part_dict_max(nn) {
-                let pd = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true).cast::<CDictEnc>();
-                let dcode = pg_alloc(ptr::null_mut(), nvals.max(1) * 4, true).cast::<u32>();
-                let pp = pg_alloc(ptr::null_mut(), (nd as usize) * core::mem::size_of::<*const c_char>(), false)
-                    .cast::<*const c_char>();
-                let plen = pg_alloc(ptr::null_mut(), (nd as usize) * 4, false).cast::<u32>();
-                let pdr = &mut *pd;
-                pdr.n = nd;
-                pdr.p = pp;
-                pdr.len = plen;
-                let mut k = 0usize;
-                for (u, &is_u) in used.iter().enumerate() {
-                    if is_u {
-                        let (o0, o1) = (*d.off.add(u), *d.off.add(u + 1));
-                        *pp.add(k) = d.bytes.add(o0 as usize);
-                        *plen.add(k) = o1 - o0;
-                        k += 1;
-                    }
-                }
-                for i in 0..nvals {
-                    if !*isnull.add(i) {
-                        *dcode.add(i) = rank[*code.add(i) as usize];
-                    }
-                }
-                ptr::write_unaligned(col.add(88).cast::<*const u32>(), dcode);
-                ptr::write_unaligned(col.add(96).cast::<*const CDictEnc>(), pd);
-                let dc = ptr::read_unaligned(res.add(88).cast::<u64>());
-                ptr::write_unaligned(res.add(88).cast::<u64>(), dc + 1);
-                let cc = ptr::read_unaligned(res.add(96).cast::<u64>());
-                ptr::write_unaligned(res.add(96).cast::<u64>(), cc + u64::from(nn));
-            } else {
-                let sp = pg_alloc(ptr::null_mut(), nvals.max(1) * core::mem::size_of::<*const c_char>(), true)
-                    .cast::<*const c_char>();
-                let slen = pg_alloc(ptr::null_mut(), nvals.max(1) * 4, true).cast::<u32>();
-                for i in 0..nvals {
-                    if !*isnull.add(i) {
-                        let idx = (*code.add(i)) as usize;
-                        let (o0, o1) = (*d.off.add(idx), *d.off.add(idx + 1));
-                        *sp.add(i) = d.bytes.add(o0 as usize);
-                        *slen.add(i) = o1 - o0;
-                    }
-                }
-                ptr::write_unaligned(col.add(24).cast::<*const *const c_char>(), sp);
-                ptr::write_unaligned(col.add(32).cast::<*const u32>(), slen);
-            }
-        }
-    }
+
+fn string_parts(s: &[u8]) -> (*const c_char, u32) {
+    (s.as_ptr().cast(), s.len() as u32)
 }

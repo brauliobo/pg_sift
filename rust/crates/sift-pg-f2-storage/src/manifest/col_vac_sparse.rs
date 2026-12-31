@@ -90,7 +90,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
     out_hdr: *mut CSiftTidHashHdr,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let se = crate::f2::storage::part::base::read::sift_part_section(part, 0x0103);
+        let se = crate::f2::storage::part::base::api::sift_part_section(part, 0x0103);
         let p = &*part;
         (*out_se_off, *out_se_flags, *out_inline_payload) =
             ((*se).off, u32::from((*se).flags), p.inline_payload_ptr().cast());
@@ -105,7 +105,7 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
+        crate::f2::storage::part::base::api::sift_r3_part_read_ranges(
             rel.as_ptr(),
             part,
             ranges.cast(),

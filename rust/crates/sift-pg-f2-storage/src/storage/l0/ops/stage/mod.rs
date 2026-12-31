@@ -16,7 +16,8 @@ use std::rc::Rc;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
-use sift_f2_l0::staged::{StagedPart, StagedRows};
+use sift_f2_l0::staged::StagedPart;
+use sift_f2_l0::staged_deletes::StagedDelete;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::rows::{HostRow, new_rows};
@@ -28,18 +29,19 @@ use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::col_delta::srv_stage::{
     sift_cdi_cache_free, sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted,
 };
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete, scope_alloc, scope_free};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete, scope_alloc};
 use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageBy, CStageDel, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL,
-    sift_r3_l0_mem_release_os, sift_vis_deleted,
+    CL0Bounds, CStageBy, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL, sift_r3_l0_mem_release_os,
+    sift_vis_deleted,
 };
 use crate::f2::storage::l0::rows::{has_wide, has_wide_of};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
 use crate::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 
 use crate::f2::storage::l0::ops::pg::calls::{
     check_serializable, note_sub_scan, pop_snapshot, push_transaction_snapshot, work_mem_bytes,
@@ -52,10 +54,7 @@ pub use crate::f2::storage::l0::ops::pg::stage::{
 };
 pub use stage_exports::*;
 
-use self::del::{
-    dels_of, sift_r3_stage_del_end_sub, sift_r3_stage_del_index_reset, sift_r3_stage_del_stream,
-    sift_stage_del_index_add,
-};
+use self::del::{add_delete, sift_r3_stage_del_stream};
 use self::flush::{
     bulk_check, sift_r3_stage_conflict_in, sift_r3_stage_del_pages, sift_r3_stage_flush_deletes,
     sift_r3_stage_flush_rows,
@@ -70,22 +69,13 @@ static STAGE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
 
 sift_pg_base::pg_backend_local! {
+    static STAGES_END: Cell<bool> = const { Cell::new(false) };
     static STAGES: RefCell<Vec<*mut CTxnStage>> = const { RefCell::new(Vec::new()) };
     static HELD: Rc<Cell<u64>> = Rc::default();
-    static STAGES_END: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     Ok(unsafe { sift_f2d_alloc_huge(cx, count * size_of::<T>(), zero)? }.cast::<T>())
-}
-
-/// The rows a stage holds back.
-///
-/// # Safety
-/// No other borrow of them is live, and the stage outlives this one.
-#[inline]
-pub(crate) unsafe fn rows_of<'a>(st: *const CTxnStage) -> &'a mut StagedRows {
-    unsafe { &mut *(*st).rows.cast::<StagedRows>() }
 }
 
 /// The bytes all stages of this process hold back.
@@ -94,14 +84,8 @@ pub(crate) fn held_bytes() -> Rc<Cell<u64>> {
 }
 
 /// An empty buffer for the rows of a stage; heap references have no columns.
-pub(crate) unsafe fn stage_rows(st: *const CTxnStage) -> Result<Rows, SiftError> {
-    unsafe {
-        if (*st).row_source == SIFT_STAGE_HEAP_REFS {
-            new_rows(&CSiftPartSpec::new_zeroed())
-        } else {
-            new_rows(&(*st).spec)
-        }
-    }
+fn stage_rows(source: c_int, spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
+    if source == SIFT_STAGE_HEAP_REFS { new_rows(&CSiftPartSpec::new_zeroed()) } else { new_rows(spec) }
 }
 
 /// Frees rows and gives their memory back to the system.
@@ -154,20 +138,16 @@ pub fn sift_r3_stg_bulk_budget() -> u64 {
         .max(crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 4) as u64)
 }
 
-unsafe fn stage_mem(st: *const CTxnStage) -> u64 {
-    unsafe {
-        let rows = rows_of(st);
-        let dels = (*st).capdels.max(0) as usize * size_of::<CStageDel>() + (*st).del_htab_cap as usize * 4;
-        (rows.mem_bytes() + rows.index_bytes() + dels) as u64
-    }
+fn stage_mem(st: &CTxnStage) -> u64 {
+    (st.rows.mem_bytes() + st.rows.index_bytes() + st.dels.mem_bytes()) as u64
 }
 
-unsafe fn stage_holds(st: *const CTxnStage) -> bool {
-    unsafe { !(*st).updates.is_null() || (*st).ndels > 0 || (*st).host_pending > 0 || !rows_of(st).is_empty() }
+fn stage_holds(st: &CTxnStage) -> bool {
+    !st.updates.is_empty() || !st.dels.is_empty() || st.host_pending > 0 || !st.rows.is_empty()
 }
 
-unsafe fn host_mem_set(st: *mut CTxnStage, bytes: u64) {
-    let before = core::mem::replace(unsafe { &mut (*st).host_mem }, bytes);
+fn host_mem_set(st: &mut CTxnStage, bytes: u64) {
+    let before = core::mem::replace(&mut st.host_mem, bytes);
     HELD.with(|held| held.set(held.get() + bytes - before));
 }
 
@@ -176,11 +156,11 @@ fn stage_find(loc: &CRelFileLocator) -> *mut CTxnStage {
     STAGES.with(|stages| stages.borrow().iter().find(is_of).copied().unwrap_or(ptr::null_mut()))
 }
 
-unsafe fn stage_of(rel: *mut HostRel) -> *mut CTxnStage {
+unsafe fn stage_of(rel: &HostRel) -> *mut CTxnStage {
     unsafe {
-        let st = stage_find(&sift_r3_uniq_rel_locator(rel));
+        let st = stage_find(&rel.locator());
         if !st.is_null() {
-            (*st).relid = crate::pg::externs::sift_r3_host_rel_oid(rel);
+            (*st).relid = rel.oid();
         }
         st
     }
@@ -190,45 +170,45 @@ fn stages() -> Vec<*mut CTxnStage> {
     STAGES.with(|stages| stages.borrow().clone())
 }
 
-unsafe fn flush_stage_rows_impl(rel: *mut HostRel, st: *mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+unsafe fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
-        if !rows_of(st).is_empty() {
-            check_serializable(&*rel, None)?;
+        if !st.rows.is_empty() {
+            check_serializable(rel, None)?;
         }
-        rows_of(st).settle()?;
+        st.rows.settle()?;
         sift_r3_stage_flush_rows(rel, st, at_end)?;
         host_mem_set(st, 0);
-        sift_uniq_shm_release(&sift_r3_uniq_rel_locator(rel));
+        sift_uniq_shm_release(&rel.locator());
         Ok(())
     }
 }
 
 unsafe fn flush_rows_and_deletes_impl(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    st: &mut CTxnStage,
     at_end: bool,
     drain: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let pages = sift_r3_stage_del_pages(st)?;
         if drain {
-            sift_r3_stage_drain_updates(rel, st)?;
+            sift_r3_stage_drain_updates(Some(rel), st)?;
         }
         flush_stage_rows_impl(rel, st, at_end)?;
         sift_r3_stage_flush_deletes(rel, st, at_end)?;
-        sift_r3_stage_conflict_in(rel, &pages)
+        sift_r3_stage_conflict_in(rel.as_ptr(), &pages)
     }
 }
 
 unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_stage_drain_updates(ptr::null_mut(), st)?;
+        sift_r3_stage_drain_updates(None, &mut *st)?;
         if !(*st).host_stage.is_null() {
-            sift_r3_stg_host_event_try(ptr::null_mut(), st, SIFT_STAGE_FREE, 0, 0)?;
+            sift_r3_stg_host_event_try(None, &mut *st, SIFT_STAGE_FREE, 0, 0)?;
         }
-        host_mem_set(st, 0);
+        host_mem_set(&mut *st, 0);
         sift_cdi_cache_free(st);
-        free_parts(rows_of(st).take());
+        free_parts((*st).rows.take());
         STAGES.with(|stages| stages.borrow_mut().retain(|&other| other != st));
         pg_mcxt_delete((*st).cx);
     }
@@ -247,27 +227,25 @@ unsafe fn bound_stages(keep: *const CTxnStage) -> Result<(), SiftError> {
         let mut before = u64::MAX;
         while held() > budget / 2 && held() < before {
             before = held();
-            let candidates = stages().into_iter().rev().filter(|&st| st.cast_const() != keep && stage_holds(st));
-            let Some(st) = candidates.max_by_key(|&st| rows_of(st).mem_bytes() as u64 + (*st).host_mem) else {
+            let candidates = stages().into_iter().rev().filter(|&st| st.cast_const() != keep && stage_holds(&*st));
+            let Some(st) = candidates.max_by_key(|&st| (*st).rows.mem_bytes() as u64 + (*st).host_mem) else {
                 break;
             };
-            with_stage_rel(st, |rel| flush_stage_rows_impl(rel.as_ptr(), st, false), || drop_stage(st))?;
+            with_stage_rel(st, |rel| flush_stage_rows_impl(rel, &mut *st, false), || drop_stage(st))?;
         }
         Ok(())
     }
 }
 
 /// The number of the part that a row with `key` goes to.
-pub(crate) unsafe fn part_of(rel: *mut HostRel, st: *mut CTxnStage, key: &RowKey) -> Result<usize, SiftError> {
-    unsafe {
-        let range = route_key(&*rel, &mut (*st).routing, key)?;
-        rows_of(st).open(range, || stage_rows(st))
-    }
+fn part_of(rel: &HostRel, st: &mut CTxnStage, key: &RowKey) -> Result<usize, SiftError> {
+    let range = route_key(rel, &mut st.routing, key)?;
+    st.rows.open(range, || stage_rows(st.row_source, &st.spec))
 }
 
 unsafe fn stage_row_impl(
-    rel: *mut HostRel,
-    st: *mut CTxnStage,
+    rel: &HostRel,
+    st: &mut CTxnStage,
     key: &RowKey,
     head: RowHead,
     cells: *const CSiftCell,
@@ -276,69 +254,34 @@ unsafe fn stage_row_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let at = part_of(rel, st, key)?;
-        let part = rows_of(st).part_mut(at);
+        let part = st.rows.part_mut(at);
         let (is_ref, has_rows, no_columns) =
-            ((*st).row_source == SIFT_STAGE_HEAP_REFS, !part.rows.is_empty(), CSiftPartSpec::new_zeroed());
-        let of_cells = (!is_ref).then(|| sift_l0_bounds_from_cells(&(*st).spec, key.as_ptr(), cells.cast()));
+            (st.row_source == SIFT_STAGE_HEAP_REFS, !part.rows.is_empty(), CSiftPartSpec::new_zeroed());
+        let of_cells = (!is_ref).then(|| sift_l0_bounds_from_cells(&st.spec, key.as_ptr(), cells.cast()));
         let added = of_cells.as_ref().map_or(ref_bounds, ptr::from_ref);
         part.bounds = sift_l0_bounds_widen(has_rows, &part.bounds, added);
-        let row = HostRow::new(if is_ref { &no_columns } else { &(*st).spec }, cells, elems);
-        rows_of(st).push(at, head, *key, &row)?;
-        (*st).sub_max = (*st).sub_max.max(head.subxid);
+        let row = HostRow::new(if is_ref { &no_columns } else { &st.spec }, cells, elems);
+        st.rows.push(at, head, *key, &row)?;
+        st.sub_max = st.sub_max.max(head.subxid);
         sift_r3_stg_bulk_when_loading_try(rel, st)?;
-        if (*st).bulk_rows > 0 {
-            rows_of(st).settle()?;
+        if st.bulk_rows > 0 {
+            st.rows.settle()?;
             bulk_check(rel, st, at)?;
         } else if stage_mem(st) >= work_mem_bytes() {
             flush_stage_rows_impl(rel, st, false)?;
         }
-        bound_stages(ptr::null())
+        Ok(())
     }
 }
 
-unsafe fn add_delete_impl(
-    st: *mut CTxnStage,
-    key: *const u8,
-    tid: u64,
-    succ_tid: u64,
-    by: CStageBy,
-    is_update: bool,
-) -> Result<(), SiftError> {
+unsafe fn add_delete_impl(st: &mut CTxnStage, del: StagedDelete) -> Result<(), SiftError> {
     unsafe {
-        if (*st).ndels == (*st).capdels {
-            let cap = ((*st).capdels * 2).max(64);
-            let grown: *mut CStageDel = rb_alloc_typed((*st).cx, cap as usize, false)?;
-            if !(*st).dels.is_null() {
-                sift_pg_base::guard::copy_opt((*st).dels, grown, dels_of(st).len());
-                scope_free((*st).dels);
-            }
-            ((*st).dels, (*st).capdels) = (grown, cap);
-        }
-        let at = dels_of(st).len();
-        (*st).dels_disordered |= dels_of(st).last().is_some_and(|before| by.sub < before.subxid);
-        let mut del = CStageDel {
-            tid,
-            succ_tid,
-            xmax: by.xid,
-            cmax: by.cid,
-            subxid: by.sub,
-            is_update,
-            ..CStageDel::new_zeroed()
-        };
-        sift_pg_base::guard::copy_opt(key, del._head.as_mut_ptr(), SIFT_BOUND_BYTES);
-        (*st).dels.add(at).write(del);
-        (*st).ndels += 1;
-        (*st).sub_max = (*st).sub_max.max(by.sub);
-        let count = at as u32 + 1;
-        if (*st).del_htab.is_null() || count * 4 > (*st).del_htab_cap * 3 {
-            sift_r3_stage_del_index_reset(st)?;
-        } else {
-            sift_stage_del_index_add(st, at);
-        }
-        let bytes = 2 * size_of::<CStageDel>() as u64;
-        let most = (work_mem_bytes() / bytes).max(4096).min(MAX_ALLOC_SIZE as u64 / bytes) as u32;
-        if count >= most {
-            with_rel((*st).relid, |rel| flush_rows_and_deletes_impl(rel.as_ptr(), st, false, false))?;
+        add_delete(&mut st.dels, del)?;
+        st.sub_max = st.sub_max.max(del.subxid);
+        let bytes = 2 * size_of::<StagedDelete>() as u64;
+        let most = (work_mem_bytes() / bytes).max(4096).min(MAX_ALLOC_SIZE as u64 / bytes) as usize;
+        if st.dels.len() >= most {
+            with_rel(st.relid, |rel| flush_rows_and_deletes_impl(rel, st, false, false))?;
         }
         Ok(())
     }

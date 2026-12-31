@@ -40,31 +40,26 @@ pub unsafe fn sift_rs_granule_strs_range(
 pub(crate) unsafe fn sift_rs_granule_dict_codes(
     v: *const CGranuleView,
     col: c_int,
-    map: *const u32,
-    nmap: u32,
+    map: &[u32],
     out: *mut i64,
     isnull: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let map = opt_slice(map, nmap as usize);
-            decode_column(v, col, out, isnull, |cr, values| {
-                if cr.enc == SIFT_CENC_ALL_NULL {
-                    return Ok(());
+        decode_column(v, col, out, isnull, |cr, values| {
+            if cr.enc == SIFT_CENC_ALL_NULL {
+                return Ok(());
+            }
+            if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
+                return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
+            }
+            if !values.is_empty() {
+                let mut codes = vec![0; cc_cap32(values.len())];
+                sift_rs_cc_blob_u32(cr.body, cr.body_len, cr.nnonnull as u32, map.len() as u32, codes.as_mut_ptr())?;
+                for (value, code) in values.iter_mut().zip(codes) {
+                    *value = i64::from(map[code as usize]);
                 }
-                if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
-                    return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
-                }
-                if !values.is_empty() {
-                    let mut codes = vec![0; cc_cap32(values.len())];
-                    sift_rs_cc_blob_u32(cr.body, cr.body_len, cr.nnonnull as u32, nmap, codes.as_mut_ptr())?;
-                    for (value, code) in values.iter_mut().zip(codes) {
-                        *value = i64::from(map[code as usize]);
-                    }
-                }
-                Ok(())
-            })
+            }
+            Ok(())
         })
     }
 }

@@ -108,39 +108,16 @@ pub unsafe fn sift_compact_join_outputs(
     }
 }
 
-pub unsafe fn sift_compact_drop_dead_outputs(out: *mut u8, nout: *mut c_int, from: c_int, es: *mut CSiftEpochSink) {
-    unsafe {
-        let (n, esr) = (*nout, &*es.cast::<CSiftEpochSink>());
-        let (nbuckets, mut live) = (esr.nbuckets, from);
-        let mut map = if nbuckets > 1 { vec![0i32; (n - from).max(0) as usize] } else { Vec::new() };
-        let out_p = out.cast::<CSiftPartDesc>();
-        for i in from..n {
-            let nr = (*out_p.add(i as usize)).nrows;
-            if nr == 0 {
-                continue;
-            }
-            if !map.is_empty() {
-                map[(i - from) as usize] = live;
-            }
-            if live != i {
-                sift_pg_base::guard::copy_opt(out_p.add(i as usize), out_p.add(live as usize), 1);
-            }
+/// Moves the outputs from `from` on that have rows together and returns how many outputs are left.
+pub(crate) fn drop_empty_outputs(out: &mut [CSiftPartDesc], from: usize) -> usize {
+    let mut live = from;
+    for i in from..out.len() {
+        if out[i].nrows != 0 {
+            out[live] = out[i];
             live += 1;
         }
-        if !map.is_empty() {
-            let items = esr.items;
-            for k in 0..(nbuckets as usize) {
-                let ok = &mut *items.add(k);
-                let jc = ok.join_count.max(0) as usize;
-                for s in ok.join_slots.iter_mut().take(jc) {
-                    if *s >= from {
-                        *s = map[(*s - from) as usize];
-                    }
-                }
-            }
-        }
-        *nout = live;
     }
+    live
 }
 /* ---- 6. compact/neighbours.c ---- */
 unsafe fn can_join_entries(a: *const u8, b: *const u8) -> bool {

@@ -15,7 +15,7 @@ use crate::f2::storage::build::scan::{
 use crate::f2::storage::col_delta::srv_scan::sift_cdi_map_granule;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::host::{sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_window};
 use core::ffi::{c_int, c_void};

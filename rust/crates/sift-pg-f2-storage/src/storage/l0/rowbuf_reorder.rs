@@ -1,77 +1,23 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
-use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
+use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-pub type SiftRowDrop = unsafe fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
-#[inline]
-fn is_child(rb: &SiftRowBuf, c: usize) -> bool {
-    if rb.parent.is_null() {
-        return false;
-    }
-    unsafe { *rb.parent.add(c) >= 0 }
-}
-#[inline]
-unsafe fn release_ptr<T>(p: *mut T) {
-    if !p.is_null() {
-        unsafe { sift_host_free(p) };
-    }
-}
-fn alloc_array_in<T>(rb: &SiftRowBuf, count: usize, zero: bool) -> *mut T {
-    let bytes = count.max(1) * core::mem::size_of::<T>();
+pub type SiftRowDrop = unsafe fn(rb: *mut CRowBuf, r: c_int, arg: *mut c_void) -> bool;
+unsafe fn gather_array_in<T: Copy>(rb: &RowBufArrays, slot: *mut *mut T, src_start: &[u32], cnt: &[u32], total: usize) {
+    let bytes = total.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
-    unsafe { host_alloc_raw(rb.cx, bytes, align, zero).cast::<T>() }
-}
-unsafe fn gather_array_in<T: Copy>(rb: &SiftRowBuf, slot: *mut *mut T, src_start: &[u32], cnt: &[u32], total: usize) {
-    let cap = total.max(1);
     unsafe {
-        let dst_ptr = alloc_array_in::<T>(rb, cap, true);
+        let dst_ptr = host_alloc_raw(rb.cx, bytes, align, true).cast::<T>();
         let old = *slot;
         gather_elem_spans(raw_slice(old, total), src_start, cnt, raw_slice_mut(dst_ptr, total));
-        release_ptr(old);
+        if !old.is_null() {
+            sift_host_free(old);
+        }
         *slot = dst_ptr;
-    }
-}
-fn gather_column(rb: &mut SiftRowBuf, c: usize, src_start: &[u32], cnt: &[u32], total: u32) {
-    let cap = total.max(1);
-    let tot = total as usize;
-    unsafe {
-        gather_array_in(rb, rb.isnull.add(c), src_start, cnt, tot);
-        gather_array_in(rb, rb.tag.add(c), src_start, cnt, tot);
-        let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT {
-            gather_array_in(rb, rb.i.add(c), src_start, cnt, tot);
-        } else if kind == SIFT_CELL_F8 {
-            gather_array_in(rb, rb.f.add(c), src_start, cnt, tot);
-        } else {
-            gather_array_in(rb, rb.s.add(c), src_start, cnt, tot);
-            gather_array_in(rb, rb.slen.add(c), src_start, cnt, tot);
-        }
-        if !(*rb.xpay.add(c)).is_null() {
-            gather_array_in(rb, rb.xpay.add(c), src_start, cnt, tot);
-            gather_array_in(rb, rb.xplen.add(c), src_start, cnt, tot);
-        }
-        *rb.ecap.add(c) = cap;
-    }
-}
-fn reorder_elements(rb: &mut SiftRowBuf, perm: &[c_int]) {
-    let n = rb.n as usize;
-    let ngroups = rb.ngroups.max(0) as usize;
-    for gi in 0..ngroups {
-        unsafe {
-            let g = *rb.groups.add(gi) as usize;
-            let c0 = *rb.child_off.add(gi) as usize;
-            let c1 = *rb.child_off.add(gi + 1) as usize;
-            let nelem = *rb.nelem.add(g);
-            let estart = raw_slice_mut(*rb.estart.add(g), n + 1);
-            let (src, cnt) = plan_and_rewrite_estart(estart, &perm[..n]);
-            for k in c0..c1 {
-                let child = *rb.children.add(k) as usize;
-                gather_column(rb, child, &src, &cnt, nelem);
-            }
-        }
     }
 }
 unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
@@ -81,18 +27,19 @@ unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
     unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }.copy_within(src..src + count, dst);
 }
 #[inline]
-fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) {
+unsafe fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count: usize) {
     let n = rb.ncols as usize;
     unsafe {
         shift(raw_slice(rb.isnull, n)[c], src, dst, count);
         shift(raw_slice(rb.tag, n)[c], src, dst, count);
-        match raw_slice(rb.kinds, n)[c] {
-            SIFT_CELL_INT => shift(raw_slice(rb.i, n)[c], src, dst, count),
-            SIFT_CELL_F8 => shift(raw_slice(rb.f, n)[c], src, dst, count),
-            _ => {
-                shift(raw_slice(rb.s, n)[c], src, dst, count);
-                shift(raw_slice(rb.slen, n)[c], src, dst, count);
-            }
+        let kind = raw_slice(rb.kinds, n)[c];
+        if kind == SIFT_CELL_INT as c_int {
+            shift(raw_slice(rb.i, n)[c], src, dst, count);
+        } else if kind == SIFT_CELL_F8 as c_int {
+            shift(raw_slice(rb.f, n)[c], src, dst, count);
+        } else {
+            shift(raw_slice(rb.s, n)[c], src, dst, count);
+            shift(raw_slice(rb.slen, n)[c], src, dst, count);
         }
         let extra = raw_slice(rb.xpay, n)[c];
         if !extra.is_null() {
@@ -101,21 +48,7 @@ fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) 
         }
     }
 }
-fn move_row(rb: &mut SiftRowBuf, dst: usize, src: usize) {
-    unsafe {
-        shift(rb.tid, src, dst, 1);
-        shift(rb.xmin, src, dst, 1);
-        shift(rb.cmin, src, dst, 1);
-        shift(rb.subxid, src, dst, 1);
-        shift(rb.keys, src, dst, 1);
-        for c in 0..rb.ncols.max(0) as usize {
-            if !is_child(rb, c) {
-                move_column(rb, c, src, dst, 1);
-            }
-        }
-    }
-}
-pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftRowDrop>, arg: *mut c_void) -> c_int {
+pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut CRowBuf, drop: Option<SiftRowDrop>, arg: *mut c_void) -> c_int {
     unsafe {
         let Some(drop_fn) = drop else {
             return 0;
@@ -123,18 +56,18 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftR
         if rb.is_null() {
             return 0;
         }
-        let buf = &mut *rb;
-        let n = buf.n.max(0) as usize;
-        let ncols = buf.ncols.max(0) as usize;
-        let ngroups = buf.ngroups.max(0) as usize;
-        let mut total = if buf.estart.is_null() { Vec::new() } else { vec![0u32; ncols] };
+        let n = (&*rb).rows();
+        let ncols = (&*rb).columns();
+        let ngroups = (&*rb).ngroups.max(0) as usize;
+        let mut total = if (&*rb).estart.is_null() { Vec::new() } else { vec![0u32; ncols] };
         let mut keep = 0usize;
         let mut dropped: c_int = 0;
         for r in 0..n {
-            if drop_fn(buf as *mut SiftRowBuf, r as i32, arg) {
+            if drop_fn(rb, r as i32, arg) {
                 dropped += 1;
                 continue;
             }
+            let buf = (&mut *rb).arrays_mut();
             for gi in 0..ngroups {
                 let (g, c0, c1, from, cnt) = {
                     let g = *buf.groups.add(gi) as usize;
@@ -155,17 +88,25 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftR
                 total[g] += cnt;
             }
             if keep != r {
-                move_row(buf, keep, r);
+                shift(buf.tid, r, keep, 1);
+                shift(buf.xmin, r, keep, 1);
+                shift(buf.cmin, r, keep, 1);
+                shift(buf.subxid, r, keep, 1);
+                shift(buf.keys, r, keep, 1);
+                for c in 0..ncols {
+                    if buf.parent.is_null() || *buf.parent.add(c) < 0 {
+                        move_column(buf, c, r, keep, 1);
+                    }
+                }
             }
             keep += 1;
         }
+        let buf = (&mut *rb).arrays_mut();
         buf.n = keep as i32;
         for gi in 0..ngroups {
-            {
-                let g = *buf.groups.add(gi) as usize;
-                *(*buf.estart.add(g)).add(keep) = total[g];
-                *buf.nelem.add(g) = total[g];
-            }
+            let g = *buf.groups.add(gi) as usize;
+            *(*buf.estart.add(g)).add(keep) = total[g];
+            *buf.nelem.add(g) = total[g];
         }
         dropped
     }
@@ -183,22 +124,53 @@ unsafe fn permute_slice<T: Copy>(
         let to = host_alloc_raw(cx, bytes, align, false).cast::<T>();
         let old = *slot;
         apply_perm_copy(raw_slice(old, n), &perm[..n], raw_slice_mut(to, n));
-        release_ptr(old);
+        if !old.is_null() {
+            sift_host_free(old);
+        }
         *slot = to;
     }
 }
-pub unsafe fn sift_rowbuf_permute(rb: *mut SiftRowBuf, perm: *const c_int) {
+pub unsafe fn sift_rowbuf_permute(rb: *mut CRowBuf, perm: *const c_int) {
     unsafe {
         if rb.is_null() || perm.is_null() {
             return;
         }
-        let buf = &mut *rb;
+        let buf = (&mut *rb).arrays_mut();
         let n = buf.n.max(0) as usize;
         let cap = buf.max.max(1) as usize;
         let cx = buf.cx;
         let perm_slice = sift_pg_base::guard::opt_slice(perm, n);
         if !buf.estart.is_null() {
-            reorder_elements(buf, perm_slice);
+            let ngroups = buf.ngroups.max(0) as usize;
+            for gi in 0..ngroups {
+                let g = *buf.groups.add(gi) as usize;
+                let c0 = *buf.child_off.add(gi) as usize;
+                let c1 = *buf.child_off.add(gi + 1) as usize;
+                let nelem = *buf.nelem.add(g);
+                let estart = raw_slice_mut(*buf.estart.add(g), n + 1);
+                let (src, cnt) = plan_and_rewrite_estart(estart, &perm_slice[..n]);
+                let tot = nelem as usize;
+                let ecap = nelem.max(1);
+                for k in c0..c1 {
+                    let c = *buf.children.add(k) as usize;
+                    gather_array_in(buf, buf.isnull.add(c), &src, &cnt, tot);
+                    gather_array_in(buf, buf.tag.add(c), &src, &cnt, tot);
+                    let kind = *buf.kinds.add(c);
+                    if kind == SIFT_CELL_INT as c_int {
+                        gather_array_in(buf, buf.i.add(c), &src, &cnt, tot);
+                    } else if kind == SIFT_CELL_F8 as c_int {
+                        gather_array_in(buf, buf.f.add(c), &src, &cnt, tot);
+                    } else {
+                        gather_array_in(buf, buf.s.add(c), &src, &cnt, tot);
+                        gather_array_in(buf, buf.slen.add(c), &src, &cnt, tot);
+                    }
+                    if !(*buf.xpay.add(c)).is_null() {
+                        gather_array_in(buf, buf.xpay.add(c), &src, &cnt, tot);
+                        gather_array_in(buf, buf.xplen.add(c), &src, &cnt, tot);
+                    }
+                    *buf.ecap.add(c) = ecap;
+                }
+            }
         }
         permute_slice(cx, cap, n, &mut buf.tid, perm_slice);
         permute_slice(cx, cap, n, &mut buf.xmin, perm_slice);
@@ -206,15 +178,15 @@ pub unsafe fn sift_rowbuf_permute(rb: *mut SiftRowBuf, perm: *const c_int) {
         permute_slice(cx, cap, n, &mut buf.subxid, perm_slice);
         permute_slice::<[u8; SIFT_BOUND_BYTES]>(cx, cap, n, &mut buf.keys, perm_slice);
         for c in 0..buf.ncols.max(0) as usize {
-            if is_child(buf, c) {
+            if !buf.parent.is_null() && *buf.parent.add(c) >= 0 {
                 continue;
             }
             permute_slice(cx, cap, n, buf.isnull.add(c), perm_slice);
             permute_slice(cx, cap, n, buf.tag.add(c), perm_slice);
             let kind = *buf.kinds.add(c);
-            if kind == SIFT_CELL_INT {
+            if kind == SIFT_CELL_INT as c_int {
                 permute_slice(cx, cap, n, buf.i.add(c), perm_slice);
-            } else if kind == SIFT_CELL_F8 {
+            } else if kind == SIFT_CELL_F8 as c_int {
                 permute_slice(cx, cap, n, buf.f.add(c), perm_slice);
             } else {
                 permute_slice(cx, cap, n, buf.s.add(c), perm_slice);

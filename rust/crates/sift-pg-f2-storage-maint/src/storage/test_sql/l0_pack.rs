@@ -1,7 +1,6 @@
 use crate::f2::manifest::fsm::rt_lists::queue_extents;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::l0::ops::CStageDel;
 use crate::f2::storage::l0::ops::hot::testing;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, slab_stamp};
 use crate::f2::storage::l0::ops::stage_exports::{
@@ -12,8 +11,8 @@ use crate::f2::storage::test_sql::common::{
     partentry_is_tail_backed, read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    F2T_FROZEN_XID, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage, RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK,
-    arg_bool, arg_i32, arg_i64, datum_record_i64s, err_msg, pg_usage,
+    LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage, RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool,
+    arg_i32, arg_i64, datum_record_i64s, err_msg, pg_usage,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
@@ -134,27 +133,13 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         })?;
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
-        let mut changed = 0i32;
         for i in 0..n {
-            let (array, before) = {
-                let arr = (*stage_ptr).dels;
-                let b = if !arr.is_null() { (*arr.offset(-1)).xmax } else { 0 };
-                (arr, b)
-            };
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(i64::from(i), tid);
-            { sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), tid) }?;
-            let hit = {
-                !array.is_null()
-                    && array == (*stage_ptr).dels
-                    && before != F2T_FROZEN_XID
-                    && (*array.offset(-1)).xmax == F2T_FROZEN_XID
-            };
-            changed += i32::from(hit);
+            sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), tid)?;
         }
-        { sift_r3_stage_flush(rel.raw()) }?;
-        let _ = size_of::<CStageDel>();
-        Ok(SqlRet::i32(changed))
+        sift_r3_stage_flush(rel.raw())?;
+        Ok(SqlRet::Void)
     }
 }
 pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

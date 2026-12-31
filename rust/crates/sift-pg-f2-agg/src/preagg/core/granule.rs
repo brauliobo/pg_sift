@@ -55,7 +55,7 @@ use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggFamilyMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost, sift_preagg_family_meta_synth,
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_r3_part_read_section;
 pub(crate) unsafe fn preagg_matches_inner(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,

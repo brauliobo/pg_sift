@@ -190,7 +190,7 @@ unsafe fn merge_contrib_parts(
         {
             sift_preagg_refresh_stats.contrib_children_merged += i64::from(nm);
         }
-        let dictsec = sift_dicts_section(merge_dicts.base, ncols, 0, ptr::null());
+        let dictsec = sift_dicts_section(merge_dicts.base, ncols, 0);
         if dictsec.len > 0 {
             let idx = *nsections as usize;
             *sec.add(idx) = CSecInput {

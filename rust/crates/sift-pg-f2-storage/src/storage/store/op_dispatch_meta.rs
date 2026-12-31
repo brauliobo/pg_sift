@@ -22,7 +22,7 @@ pub(super) fn read_preagg(
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let sec = crate::f2::storage::part::base::read::sift_part_section(part, SEC_PREAGG);
+            let sec = crate::f2::storage::part::base::api::sift_part_section(part, SEC_PREAGG);
             if !sec.is_null() && !dst.is_null() {
                 crate::f2::storage::part::base::api::sift_part_read_section_bytes(
                     rel.as_ptr(),

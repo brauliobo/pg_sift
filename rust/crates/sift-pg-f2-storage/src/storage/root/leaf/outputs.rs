@@ -92,7 +92,7 @@ pub struct RootBoundsSpec {
 pub struct RootStageRow {
     pub r: *mut c_void,
     pub rowcxt: *mut sift_abi::HostMemCtx,
-    pub stage: *mut sift_pg_table::types::CTxnStage,
+    pub stage: *mut sift_abi::handles::SiftTxnStage,
     pub source: i32,
     pub tid: u64,
 }

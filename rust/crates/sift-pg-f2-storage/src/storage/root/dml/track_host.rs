@@ -211,7 +211,7 @@ unsafe fn stage_for_target(
     let (held, _) = unsafe { extract_leaf_call(t, td, tid_ptr, idx.cast(), key.as_mut_ptr(), ptr::null_mut(), false)? };
     let mut staged = false;
     if is_update {
-        let queued = unsafe { take_update(t.stage, Some(next_tid_u64))? };
+        let queued = unsafe { take_update(&mut *t.stage, Some(next_tid_u64))? };
         let kept = queued.map_or_else(
             || unsafe { sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), next_ip) },
             |(_, by)| by.unchanged,
@@ -234,7 +234,7 @@ unsafe fn stage_for_target(
                 leaf::f2r_stage_update(
                     td,
                     idx.cast(),
-                    t.stage,
+                    t.stage.cast(),
                     if has_range { (&raw mut range).cast() } else { ptr::null_mut() },
                     diff_cx,
                     t.info,
@@ -281,7 +281,7 @@ unsafe fn stage_for_target(
     }
     if !staged && held {
         let mut fc = leaf::RootFlushDelete::default();
-        unsafe { sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage, tid_u64, &mut fc)) }?;
+        unsafe { sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage.cast(), tid_u64, &mut fc)) }?;
         let cur_xid = fc.xid;
         let sub_id = fc.subid;
         let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };

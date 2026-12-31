@@ -1,7 +1,7 @@
 use super::maint::sift_f2_part_chunk_refs;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::pg_mcxt_delete;
-use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::tail::prims::{
@@ -186,7 +186,7 @@ unsafe fn scope_bytes(rel: &HostRel, part: *const CSiftPart, mut stored: u64, c:
 }
 unsafe fn stream_bytes(rel: *mut HostRel, part: *const CSiftPart, c: &mut Census) -> Result<u64, SiftError> {
     unsafe {
-        let pv = crate::f2::storage::abi::PartViewRef::from_ref(&*part);
+        let pv = crate::f2::storage::part::base::api::open_part(part)?;
         let hdr = pv.hdr();
         let (stream_len, ncols) = (hdr.stream_bytes, c_int::from(hdr.ncols));
         let mut pages = payload_pages(stream_len);

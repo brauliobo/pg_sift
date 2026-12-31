@@ -228,7 +228,7 @@ pub(crate) unsafe fn part_read_gran_zone(
 ) -> Result<bool, SiftError> {
     unsafe {
         use sift_pg_f2_storage::consts::SEC_ZONES;
-        let zs = sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
+        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES);
         read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, or.g, zv_out)
     }
 }
@@ -236,7 +236,7 @@ pub(crate) unsafe fn part_read_gran_zone(
 pub(crate) unsafe fn residual_has_zones_sec(or: &elem_month::CSiftF2GranOffer) -> bool {
     unsafe {
         use sift_pg_f2_storage::consts::SEC_ZONES;
-        let zs = sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
+        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES);
         if zs.is_null() {
             return false;
         }

@@ -414,7 +414,7 @@ typedef struct SiftJournalIdentity
 	Oid			unique_oid;
 	AttrNumber	bound_attnum;
 } SiftJournalIdentity;
-#define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[111])
+#define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[105])
 extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation index, AttrNumber referenced_key, const char *context);
 #define sift_check_alter_table_deps ((void (*)(Node *parse, Oid named, LOCKMODE lock)) sift_vtbl_table_host_pg[6])
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);

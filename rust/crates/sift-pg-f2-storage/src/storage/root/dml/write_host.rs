@@ -7,9 +7,9 @@ use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::ops::shard_dir::walk::slab_rows;
 use crate::f2::storage::l0::ops::slab::slab_entry_tids;
+use crate::f2::storage::part::base::api::sift_part_section;
+use crate::f2::storage::part::base::api::sift_r3_part_read_section;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
-use crate::f2::storage::part::base::read::sift_r3_part_read_section;
-use crate::f2::storage::part::base::sift_part_section;
 use crate::f2::storage::root::dml::heap_probe::HeapVisibilityProbe;
 use crate::f2::storage::root::dml::prims::sift_f2s3_wr_apply_del_bulk_try;
 use crate::f2::storage::root::dml::write::{

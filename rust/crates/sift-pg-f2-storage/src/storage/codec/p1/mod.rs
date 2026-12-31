@@ -47,7 +47,7 @@ pub fn fmix64(mut k: u64) -> u64 {
 #[inline]
 pub(crate) fn rowbuf_values(rb: &CRowBuf, c: usize) -> u32 {
     unsafe {
-        if crate::f2::storage::l0::rowbuf::rowbuf_is_child(rb, c) {
+        if rb.group_of(c).is_some() {
             let p = (*rb.parent.add(c)) as usize;
             *rb.nelem.add(p)
         } else {

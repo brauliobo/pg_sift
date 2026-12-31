@@ -3,6 +3,7 @@ pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
 use crate::host::sift_mem_delete_release;
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
@@ -87,7 +88,7 @@ pub struct CSiftCompactChunk {
     pub out: *mut CSiftPartDesc,
     pub nout: c_int,
     pub _pad: u32,
-    pub derived: [u8; 280],
+    pub derived: CDerivedListBuildView,
 }
 /// C-ABI mirror of `SiftCompactFold` (`src/col/f2/f2.h`, 88 bytes).
 #[repr(C)]
@@ -140,10 +141,6 @@ pub struct CCompactFoldCallbacks {
     pub finish: Option<unsafe extern "C" fn(*mut c_void, bool, u32)>,
 }
 const _: () = assert!(core::mem::size_of::<CCompactFoldCallbacks>() == 88);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedBuildViewBuf(pub [u64; 35]);
-const _: () = assert!(core::mem::size_of::<CDerivedBuildViewBuf>() == 280);
 const _: () = assert!(core::mem::size_of::<CSiftCompactChain>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDead>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
@@ -166,7 +163,7 @@ use crate::storage::compact::runner::rust_deps::sift_part_tail_read;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE};
 const SIFT_PARTENTRY_HAS_COL_DELTA_U32: u32 = 1 << 5;
 pub(crate) unsafe fn compact_filter_row_tramp(
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf,
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
@@ -184,15 +181,11 @@ pub(crate) fn rowbuf_elem_cap() -> u32 {
     unsafe { sift_f2c_rowbuf_caps(&mut rows, &mut elems) };
     elems
 }
-pub(crate) unsafe fn rowbuf_at_cap(
-    rb: *const crate::f2::storage::abi::structs::CSiftRowBuf,
-    extra_rows: c_int,
-) -> bool {
+pub(crate) unsafe fn rowbuf_at_cap(r: &crate::f2::storage::abi::structs::CSiftRowBuf, extra_rows: c_int) -> bool {
     let (mut max_rows, mut max_elems) = (0, 0u32);
     unsafe {
         sift_f2c_rowbuf_caps(&mut max_rows, &mut max_elems);
         let headroom = (max_elems / 16).min(1 << 20);
-        let r = &*rb;
         if i64::from(r.n) + i64::from(extra_rows) >= i64::from(max_rows) {
             return true;
         }
@@ -277,17 +270,13 @@ pub unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntr
         read_tail(rel, e).has_col_delta
     }
 }
-pub unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
+pub fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const {
         assert!(!needs_drop::<F>());
     }
     unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
 }
-pub fn pg_try<R, F>(f: F) -> Result<R, SiftError>
-where
-    R: Copy,
-    F: Copy + FnOnce() -> R,
-{
+pub fn pg_try<R, F: FnOnce() -> R>(f: F) -> Result<R, SiftError> {
     const {
         assert!(!needs_drop::<F>());
         assert!(!needs_drop::<R>());
@@ -296,7 +285,7 @@ where
     unsafe { sift_pg_base::pg::pg_try_call(f) }
 }
 #[inline]
-pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
+pub fn pg_try_void<F: FnOnce()>(f: F) -> Result<(), SiftError> {
     pg_try(f)
 }
 #[inline]
@@ -316,12 +305,15 @@ pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel:
 pub(crate) use sift_pg_base::pg::PgMcxtGuard as McxtSwitchGuard;
 #[derive(Debug)]
 pub struct McxtOwnedGuard {
-    pub(crate) cx: *mut HostMemCtx,
+    cx: *mut HostMemCtx,
     release_os: bool,
 }
 impl McxtOwnedGuard {
-    pub fn new(cx: *mut HostMemCtx, release_os: bool) -> Self {
+    pub unsafe fn new(cx: *mut HostMemCtx, release_os: bool) -> Self {
         Self { cx, release_os }
+    }
+    pub(crate) const fn cx(&self) -> *mut HostMemCtx {
+        self.cx
     }
 }
 impl Drop for McxtOwnedGuard {
@@ -356,7 +348,7 @@ pub(crate) struct CommitLockGuard {
     holdoff: u32,
 }
 impl CommitLockGuard {
-    pub(crate) unsafe fn acquire() -> Option<Self> {
+    pub(crate) fn acquire() -> Option<Self> {
         unsafe {
             let holdoff = xact::interrupt_holdoff_count();
             if sift_maint_par_commit_lock() { Some(Self { holdoff }) } else { None }

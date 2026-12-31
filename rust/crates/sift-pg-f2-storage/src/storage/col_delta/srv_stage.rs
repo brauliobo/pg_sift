@@ -4,7 +4,7 @@ use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
 use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
 use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
 use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
+    CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaStage, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
     SIFT_COL_DELTA_MAX_REC_BYTES,
 };
 use crate::f2::storage::abi::consts::SIFT_PRED_BOTH;
@@ -14,8 +14,7 @@ use crate::f2::storage::col_delta::{
     CD_MAX_PAGES, CD_PAGE_ROOM, CD_STAGE_BYTES, CF2KeyRange, CPlanSnapshotPrefix, CSiftF2GranuleBufPrefix, CSiftF2Loc,
     cd_anchor_of, check_interrupts, run_pg, run_pg_out, sift_cd_pg_col_info, sift_cd_pg_diff_env_info,
     sift_cd_pg_horizon_pinned_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try, sift_cd_pg_mcxt_op,
-    sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try, sift_cd_pg_stage_fields,
-    sift_cd_pg_stage_upd_prep_try,
+    sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try, sift_cd_pg_stage_upd_prep_try,
 };
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
@@ -49,8 +48,7 @@ struct StageCacheBox {
 }
 unsafe fn stage_cache_box_of(st: *mut CTxnStage) -> Result<*mut StageCacheBox, SiftError> {
     unsafe {
-        let mut existing = ptr::null_mut();
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
+        let existing = (*st).cd_cache;
         if !existing.is_null() {
             return Ok(existing.cast::<StageCacheBox>());
         }
@@ -63,7 +61,7 @@ unsafe fn stage_cache_box_of(st: *mut CTxnStage) -> Result<*mut StageCacheBox, S
         drop(_mcxt);
         let (inner, own) = sift_pg_base::pg::mcxt::pg_own_box(top_cx, CdTxnStageCache::new())?;
         b.write(StageCacheBox { inner, own, visit_cx: vcx });
-        sift_cd_pg_stage_fields(st, true, b.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        (*st).cd_cache = b.cast();
         Ok(b)
     }
 }
@@ -72,8 +70,7 @@ unsafe fn stage_cache_of(st: *mut CTxnStage) -> Result<*mut CdTxnStageCache, Sif
 }
 pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut CTxnStage) {
     unsafe {
-        let mut existing = ptr::null_mut();
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
+        let existing = (*st).cd_cache;
         if !existing.is_null() {
             let inner = (*existing.cast::<StageCacheBox>()).inner;
             if !inner.is_null() {
@@ -87,8 +84,7 @@ pub(crate) fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
 }
 pub(crate) unsafe fn sift_cdi_cache_free(st: *mut CTxnStage) {
     unsafe {
-        let mut existing = ptr::null_mut();
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
+        let existing = (*st).cd_cache;
         if !existing.is_null() {
             let b = &mut *existing.cast::<StageCacheBox>();
             if !b.own.is_null() {
@@ -98,14 +94,16 @@ pub(crate) unsafe fn sift_cdi_cache_free(st: *mut CTxnStage) {
                 crate::pg::externs::sift_rs_owned_drop(own);
             }
             b.visit_cx = ptr::null_mut();
-            sift_cd_pg_stage_fields(st, true, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            (*st).cd_cache = ptr::null_mut();
         }
     }
 }
+unsafe fn host_stage_of(st: *const CTxnStage) -> *const CSiftColDeltaStage {
+    unsafe { (*st).host_stage.cast_const().cast() }
+}
 unsafe fn staged_move_find(st: *mut CTxnStage, tid: u64, anchor_out: &mut u64) -> Result<bool, SiftError> {
     unsafe {
-        let mut cd = ptr::null();
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), ptr::null_mut(), &mut cd, ptr::null_mut());
+        let cd = host_stage_of(st);
         if cd.is_null() || (*cd).n == 0 {
             return Ok(false);
         }
@@ -415,9 +413,7 @@ unsafe fn stage_update_impl(
             range,
             (*cache_box).visit_cx.cast(),
         )? {
-            let mut rpid = 0u64;
-            sift_cd_pg_stage_fields(st, false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut rpid);
-            if rpid == 0 {
+            if (*st).routing.entry.part_id == 0 {
                 let lo = if range.is_null() { ptr::null() } else { (*range).lo.as_ptr() };
                 sift_cd_pg_stage_action_try(index.cast(), st, 0, lo, 0, 0, ptr::null(), 0)?;
             }
@@ -436,8 +432,7 @@ unsafe fn stage_update_impl(
             sift_col_delta_encode(rec.as_mut_ptr(), rec.len() as u32, &target, xid, cmax, flags, cols.as_ptr(), ncols);
         let anchor = cd_anchor_of(&tv);
         let chain_pages = if tv.has_col_delta { anchor.npages as u32 } else { 0 };
-        let mut host_stage = ptr::null();
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), ptr::null_mut(), &mut host_stage, ptr::null_mut());
+        let host_stage = host_stage_of(st);
         let staged_bytes = if host_stage.is_null() {
             0u64
         } else {
@@ -502,7 +497,7 @@ unsafe fn stage_update_impl(
         if ent.staged_valid {
             ent.staged_bytes = ent.staged_bytes.wrapping_add(len as u64);
         }
-        sift_cd_pg_stage_fields(st, false, ptr::null_mut(), ptr::null_mut(), &mut host_stage, ptr::null_mut());
+        let host_stage = host_stage_of(st);
         if !host_stage.is_null() && (*host_stage).bytes >= CD_STAGE_BYTES {
             sift_cd_pg_stage_action_try(index.cast(), st, 1, ptr::null(), SIFT_STAGE_PRESSURE, 0, ptr::null(), 0)?;
             sift_cdi_cache_staged_changed(st);

@@ -1,7 +1,9 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_ORDER_MAX};
 use sift_pg_base::string_info;
 pub mod api;
+pub mod arrays;
 pub mod buf;
 pub mod buf_granule;
 pub mod cluster;
@@ -9,52 +11,12 @@ pub mod cluster_run;
 use crate::f2::storage::abi::base::CColIn;
 pub use crate::f2::storage::abi::consts::{FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, SIFT_MANIFEST_TIME_COLS};
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
+pub use arrays::*;
 pub(crate) use buf::*;
 pub use buf_granule::*;
 pub use cluster_run::*;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::guard::opt_slice;
-/// C-ABI mirror of `SiftRowBuf` (272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRowBuf {
-    pub ncols: c_int,
-    pub _pad0: c_int,
-    pub kinds: *mut c_int,
-    pub n: c_int,
-    pub max: c_int,
-    pub tid: *mut u64,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub subxid: *mut u32,
-    pub keys: *mut [u8; SIFT_BOUND_BYTES],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub groups: *mut i16,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub dropped_refs: bool,
-    pub _pad2: [u8; 7],
-    pub mem_bytes: u64,
-    pub row_slot_bytes: u32,
-    pub _pad3: u32,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub strs: [u64; 6],
-}
-sift_pg_base::from_zeros!(CRowBuf);
-const _: () = assert!(core::mem::size_of::<CRowBuf>() == 272);
 /// C-ABI mirror of `SiftClusterGate` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -76,7 +38,6 @@ pub struct CGranuleKeyRange {
 pub use crate::f2::storage::abi::base::CRowVer;
 /// C-ABI mirror of `SiftColRemap` (40 bytes).
 pub use crate::f2::storage::abi::structs::CSiftColRemap;
-pub use crate::f2::storage::compact::dict::CCodeMap;
 /// C-ABI mirror of `SiftRows` (320 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -138,16 +99,7 @@ pub struct CRows {
 sift_pg_base::from_zeros!(CRows);
 const _: () = assert!(core::mem::size_of::<CClusterGate>() == 12);
 const _: () = assert!(core::mem::size_of::<CGranuleKeyRange>() == 160);
-const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
 const _: () = assert!(core::mem::size_of::<CRows>() == 320);
-#[inline]
-pub(crate) fn rowbuf_is_child(rb: &CRowBuf, c: usize) -> bool {
-    !rb.parent.is_null() && unsafe { *rb.parent.add(c) } >= 0
-}
-#[inline]
-pub(crate) fn rowbuf_is_group(rb: &CRowBuf, c: usize) -> bool {
-    !rb.estart.is_null() && !unsafe { *rb.estart.add(c) }.is_null()
-}
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
     unsafe {
@@ -168,21 +120,6 @@ pub unsafe fn sift_r3_rb_ctx_create_exact(
         let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
         sift_r3_host_alloc_exact_cx(cur, name, cx, err)
     })
-}
-#[inline]
-pub unsafe fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx) };
-}
-#[inline]
-pub unsafe fn sift_r3_rb_str_arena_copy(
-    arena: *mut c_void,
-    s: *const c_char,
-    len: u32,
-    out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let p = unsafe { crate::f2::storage::root::entry::sift_str_arena_copy(arena.cast(), s, len) };
-    *out = p;
-    Ok(())
 }
 #[inline]
 pub fn sift_r3_rb_row_cap() -> i64 {

@@ -327,6 +327,10 @@ impl RelGuard {
     pub fn open_raw(fcinfo: *mut HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
         Self::open(arg_oid(fcinfo, 0)?, lock, REL_OPEN_RAW, REL_CLOSE_REL, close_lock)
     }
+    pub fn host(&self) -> &HostRel {
+        // SAFETY: the relation is open until the guard is dropped.
+        unsafe { &*self.rel }
+    }
     #[inline]
     pub fn raw(&self) -> *mut HostRel {
         self.rel

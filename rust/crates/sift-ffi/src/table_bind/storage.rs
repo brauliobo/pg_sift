@@ -83,7 +83,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_granule_state_digest_finish: crate::f2::storage::part::granule_state::sift_granule_state_digest_finish,
     sift_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_part_open,
     sift_part_read_section: crate::f2::storage::part::base::api::sift_part_read_section,
-    sift_part_section: crate::f2::storage::part::base::read::sift_part_section,
+    sift_part_section: crate::f2::storage::part::base::api::sift_part_section,
     sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| unsafe {
         crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
             crate::f2::storage::build::core::validate::SiftR3F2ValidateConcurrentArgs {
@@ -105,8 +105,8 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_r3_mcxt_switch: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch,
     sift_r3_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_r3_part_open,
     sift_r3_part_open_desc: crate::f2::storage::part::base::format::format_exports::tail::sift_r3_part_open_desc,
-    sift_r3_part_read_section: crate::f2::storage::part::base::read::sift_r3_part_read_section,
-    sift_r3_part_read_section_bytes: crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes,
+    sift_r3_part_read_section: crate::f2::storage::part::base::api::sift_r3_part_read_section,
+    sift_r3_part_read_section_bytes: crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes,
     exc_payload_one: crate::f2::storage::granule::core::exc_payload_one,
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out| unsafe {

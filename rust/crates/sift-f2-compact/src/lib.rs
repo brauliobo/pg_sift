@@ -23,6 +23,7 @@ pub mod hybrid_emit;
 pub mod hybrid_ops;
 pub mod hybrid_splice;
 pub mod lineage_codec;
+pub mod merge_order;
 pub mod plan;
 pub mod resolved_chain;
 pub mod root_cache;
@@ -114,26 +115,27 @@ pub use compact_exec::{
     group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction, plan_write_outputs,
     run_adopt_deletes,
 };
-pub use dict::is_code_map_identity;
+pub use dict::{CodeMap, SourceCodeMaps, StringDict, merge_dicts};
 pub use digest::{
     CompactLineageDict, CompactLineageGran, CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT,
     SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_WHOLE_PARTS,
 };
 pub use drop::drop_cutoff_units;
 pub use epoch::{
-    CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of, parse_epoch_spec, part_flag,
+    CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of, epoch_of_part,
+    parse_epoch_spec, part_flag,
 };
-pub use hybrid::{HybClassItem, SIFT_KEY_BYTES_MAX, hyb_class_close};
+pub use hybrid::{HybClassItem, SIFT_KEY_BYTES_MAX, hyb_class_close, sort_class_items};
 pub use hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, UnionDictOutcome, build_union_str_dict, hyb_granule_codec_bad,
-    sort_hyb_class_order, splice_key_marks_bytes,
+    splice_key_marks_bytes,
 };
 pub use hybrid_ops::{
-    EmitGranSummary, HybLineageItem, RemapChunkRef, assemble_point_dir_wire, build_remap_granule_layout,
-    choose_subrange_splits, classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
-    compute_zone_int, cubes_read_str_codes, hybrid_granule_xid_passable, hybrid_parts_disjoint,
-    hybrid_pass_should_freeze, match_interleave_rew_lineage, merge_derived_dicts, pack_str_dict_flat,
-    plan_hyb_fill_chunks, serialize_derived_dict,
+    EmitGranSummary, RemapChunkRef, assemble_point_dir_wire, build_remap_granule_layout, choose_subrange_splits,
+    classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8, compute_zone_int,
+    cubes_read_str_codes, hybrid_granule_xid_passable, hybrid_parts_disjoint, hybrid_pass_should_freeze,
+    match_interleave_rew_lineage, merge_derived_dicts, pack_str_dict_flat, plan_hyb_fill_chunks,
+    serialize_derived_dict,
 };
 pub use lineage_codec::{
     DictMapLookup, HybridRunGran, LineageBlobCheck, SourceGenMatch, lineage_dict_map_lookup, lineage_gmap_is_concat,

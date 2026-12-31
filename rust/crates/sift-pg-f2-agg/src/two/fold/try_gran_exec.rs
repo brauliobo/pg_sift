@@ -38,7 +38,7 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_tak
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 unsafe fn prep_partial_months(
     ctx: &mut CTwoPreaggCtx,

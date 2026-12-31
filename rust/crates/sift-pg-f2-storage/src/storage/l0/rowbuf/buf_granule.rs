@@ -2,296 +2,312 @@ use super::buf::*;
 use super::*;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
-use crate::f2::storage::abi::granule_gp::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST, sift_r3_mcxt_current,
-};
+use crate::f2::storage::abi::granule_gp::{SIFT_CHINT_AUTO, SIFT_CHINT_LIST, sift_r3_mcxt_current};
+use crate::f2::storage::abi::views::GranuleViewRef;
+use crate::f2::storage::codec::p1::wire::rb_ctx_create_pair;
 use crate::f2::storage::common::{invalid_err, pg_mcxt_delete};
 use crate::f2::storage::granule::core::{
     exc_payload_one, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes, sift_rs_granule_f8, sift_rs_granule_ints,
     sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
-use core::ptr;
+use core::ops::{Deref, DerefMut, Range};
+use core::ptr::{self, NonNull};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_compact::dict::CodeMap;
+use sift_f2_l0::rows::RowHead;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, write_slice};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack};
+
+/// The columns to read of a granule, and where its part has them.
+#[derive(Copy, Clone, Debug)]
+struct GranuleColumns<'a> {
+    remap: Option<Remap<'a>>,
+    want: Option<&'a [bool]>,
+}
+
+/// Where a part has the columns of its table, when these changed after it was written.
+#[derive(Copy, Clone, Debug)]
+struct Remap<'a> {
+    places: &'a [i16],
+    missing: &'a [CSiftCell],
+    scales: &'a [i16],
+}
+
+impl<'a> GranuleColumns<'a> {
+    /// # Safety
+    /// `remap` and `want` must be null or readable for `'a`, `want` for `ncols` columns.
+    unsafe fn new(remap: *const CSiftColRemap, want: *const bool, ncols: usize) -> Result<Self, SiftError> {
+        // SAFETY: the caller promises it, and the arrays of a remap have an entry per column.
+        unsafe {
+            let remap = remap.as_ref();
+            if remap.is_some_and(|remap| remap.ncols.max(0) as usize != ncols) {
+                return Err(invalid_err("a part is remapped only for a table, whose columns are those of the rows"));
+            }
+            let remap = remap.map(|remap| Remap {
+                places: opt_slice(remap.phys, ncols),
+                missing: opt_slice(remap.missing.cast(), ncols),
+                scales: opt_slice(remap.num64_scale, ncols),
+            });
+            Ok(Self { remap, want: (!want.is_null()).then(|| opt_slice(want, ncols)) })
+        }
+    }
+    fn wants(&self, c: usize) -> bool {
+        self.want.is_none_or(|want| want[c])
+    }
+    /// The place of column `c` in the part, or the value that all its rows have.
+    fn place(&self, c: usize) -> Result<c_int, &'a CSiftCell> {
+        match self.remap {
+            Some(remap) if remap.places[c] < 0 => Err(&remap.missing[c]),
+            Some(remap) => Ok(remap.places[c].into()),
+            None => Ok(c as c_int),
+        }
+    }
+    /// The scale of column `c` when the part has it as integers and the table as numerics.
+    fn scale(&self, c: usize) -> Option<u8> {
+        self.remap.and_then(|remap| remap.scales.get(c)).filter(|&&scale| scale >= 0).map(|&scale| scale as u8)
+    }
+}
+
+/// Values of a column of a granule: the texts are of the values that were asked for, everything else of all values.
 struct DecodedCol {
-    nv: Vec<bool>,
-    tv: Vec<u8>,
-    iv: Vec<i64>,
-    fv: Vec<f64>,
-    sv: Vec<CStrCell>,
+    nulls: Vec<bool>,
+    tags: Vec<u8>,
+    ints: Vec<i64>,
+    floats: Vec<f64>,
+    texts: Vec<CStrCell>,
 }
 
-fn decode_column(
-    rb: &CRowBuf,
-    v: &CGranuleView,
-    c: usize,
-    pc: c_int,
-    from: c_int,
-    to: c_int,
-    code_map: *const CCodeMap,
-    remap: *const CSiftColRemap,
-) -> Result<DecodedCol, SiftError> {
-    unsafe {
-        let mut len: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        sift_rs_granule_chunk_len(v, pc, &mut len)?;
-        let lcap = len.max(1) as usize;
-        let mut d =
-            DecodedCol { nv: vec![false; lcap], tv: vec![0u8; lcap], iv: Vec::new(), fv: Vec::new(), sv: Vec::new() };
-        let mut ntags = 0;
-        sift_rs_granule_tags(v, pc, d.tv.as_mut_ptr(), &mut ntags)?;
-        let num64_scale = if !remap.is_null() {
-            let ns = (*remap).num64_scale;
-            if !ns.is_null() { *ns.add(c) } else { -1 }
-        } else {
-            -1
-        };
-        let kind = *rb.kinds.add(c);
-        if num64_scale >= 0 {
-            let mut iv = vec![0i64; lcap];
-            (|| sift_rs_granule_ints(v, pc, iv.as_mut_ptr(), d.nv.as_mut_ptr()))()?;
-            let m = (to - from).max(1) as usize;
-            d.sv = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; m];
-            for r in from..to {
-                let ru = r as usize;
-                let (mut p, mut sl) = if d.tv[ru] != 0 { exc_payload_one(v, pc, r)? } else { (ptr::null(), 0) };
-                if p.is_null() && !d.nv[ru] {
-                    sift_r3_rb_num64_datum_try(iv[ru], num64_scale as u8, &mut p, &mut sl)?;
-                }
-                d.sv[(r - from) as usize] = CStrCell { p, len: sl, isnull: p.is_null() };
-                d.tv[ru] = 0;
-            }
-        } else if kind == SIFT_CELL_INT as i32 {
-            d.iv = vec![0i64; lcap];
-            let cm = if !code_map.is_null() {
-                let cm_c = &*code_map.add(c);
-                if !cm_c.to.is_null() { Some(cm_c) } else { None }
-            } else {
-                None
-            };
-            let st = if let Some(cm_c) = cm {
-                sift_rs_granule_dict_codes(v, pc, cm_c.to, cm_c.n, d.iv.as_mut_ptr(), d.nv.as_mut_ptr(), &mut eb)
-            } else {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_granule_ints(v, pc, d.iv.as_mut_ptr(), d.nv.as_mut_ptr())
-                })
-            };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-        } else if kind == SIFT_CELL_F8 as i32 {
-            d.fv = vec![0.0; lcap];
-            (|| sift_rs_granule_f8(v, pc, d.fv.as_mut_ptr(), d.nv.as_mut_ptr()))()?;
-        } else {
-            let m = (to - from).max(1) as usize;
-            d.sv = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; m];
-            sift_rs_granule_strs_range(v, pc, from, to, false, d.sv.as_mut_ptr())?;
-        }
-        Ok(d)
-    }
+/// A granule that is read into a row buffer, and the memory for one of its columns at a time.
+struct GranuleReader<'a> {
+    view: GranuleViewRef<'a>,
+    columns: GranuleColumns<'a>,
+    code_maps: &'a [Option<CodeMap>],
+    column_cx: *mut sift_abi::HostMemCtx,
 }
 
-fn store_decoded(
-    rb: &mut CRowBuf,
-    c: usize,
-    dst: usize,
-    from: c_int,
-    to: c_int,
-    v: &CGranuleView,
-    pc: c_int,
-    d: &DecodedCol,
-) -> Result<(), SiftError> {
-    let kind = unsafe { *rb.kinds.add(c) };
-    for at in from..to {
-        let au = at as usize;
-        let rel = (at - from) as usize;
-        let mut cell = CSiftCell { tag: d.tv[au], ..CSiftCell::default() };
-        if kind == SIFT_CELL_STR as i32 {
-            cell.isnull = d.sv[rel].isnull;
-            cell.s = d.sv[rel].p;
-            cell.slen = d.sv[rel].len;
-        } else {
-            cell.isnull = d.nv[au];
-            cell.i = if !d.iv.is_empty() { d.iv[au] } else { 0 };
-            cell.f = if !d.fv.is_empty() { d.fv[au] } else { 0.0 };
-        }
-        if cell.tag != 0 {
-            let (xp, xpl) = exc_payload_one(v, pc, at)?;
-            cell.xp = xp;
-            cell.xplen = xpl;
-        }
-        set_cell(rb, dst + rel, c, &cell)?;
-    }
-    Ok(())
-}
-
-fn add_granule_rows(
-    rb: &mut CRowBuf,
-    v: &CGranuleView,
-    vers: *const CRowVer,
-    spec: &CSiftPartSpec,
-    code_map: *const CCodeMap,
-    remap: *const CSiftColRemap,
-    r0: c_int,
-    r1: c_int,
-    want: *const bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let null_cell = CSiftCell { isnull: true, ..CSiftCell::default() };
-        if !remap.is_null() && (*remap).ncols != rb.ncols {
-            return Err(invalid_err("a part is remapped only for a table, whose columns are those of the rows"));
-        }
-        let old = sift_r3_mcxt_current();
-        let (tmp, col_cx) = crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
-            old,
-            c"sift granule rows",
-            c"sift granule column",
-            true,
-            |cx| pg_mcxt_delete(cx.cast()),
-        )?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-        let res: Result<(), SiftError> = (|| {
-            let (n, cnt) = (i32::from((*v.hdr).nrows), r1 - r0);
-            let base = rb.n as usize;
-            reserve(rb, cnt)?;
-            let mut tids = vec![0u64; n.max(1) as usize];
-            sift_rs_granule_tids_head(v, n, tids.as_mut_ptr())?;
-            let rows = &tids[r0 as usize..r1 as usize];
-            let (xmin, cmin, subxid) = {
-                write_slice(rb.tid.add(base), rows);
-                let slots = |p: *mut u32| {
-                    sift_pg_base::guard::opt_slice_mut(p.add(base).cast::<MaybeUninit<u32>>(), rows.len())
-                };
-                (slots(rb.xmin), slots(rb.cmin), slots(rb.subxid))
+impl GranuleReader<'_> {
+    /// Values `at` of column `c` of `rb`, at place `pc` in the part. The texts live in the current context.
+    fn decode(&self, rb: &CRowBuf, c: usize, pc: c_int, at: &Range<usize>) -> Result<DecodedCol, SiftError> {
+        let (v, mut len, mut ntags) = (self.view.as_raw(), 0, 0);
+        // SAFETY: each array has room for all values of the column, and that of the texts for those of `at`.
+        unsafe {
+            sift_rs_granule_chunk_len(v, pc, &mut len)?;
+            let room = len.max(1) as usize;
+            let mut d = DecodedCol {
+                nulls: vec![false; room],
+                tags: vec![0; room],
+                ints: Vec::new(),
+                floats: Vec::new(),
+                texts: Vec::new(),
             };
-            subxid.fill(MaybeUninit::new(0));
-            if vers.is_null() {
-                xmin.fill(MaybeUninit::new(FROZEN_TRANSACTION_ID));
-                cmin.fill(MaybeUninit::new(0));
-            } else {
-                let versions = sift_pg_base::guard::opt_slice(vers.add(r0 as usize), rows.len());
-                for ((x, c), version) in xmin.iter_mut().zip(cmin).zip(versions) {
-                    x.write(version.xmin);
-                    c.write(version.cmin);
-                }
-            }
-            drop(tids);
-            let nc = rb.ncols as usize;
-            let mut first: Vec<Option<Vec<u32>>> = vec![None; nc];
-            for (c, first_c) in first.iter_mut().enumerate().take(nc) {
-                if rowbuf_is_child(rb, c) {
-                    continue;
-                }
-                let pc = if !remap.is_null() { i32::from(*(*remap).phys.add(c)) } else { c as i32 };
-                let constant = pc < 0 || (!want.is_null() && !*want.add(c));
-                let _col_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(col_cx.cast());
-                if constant {
-                    let fill_c = if pc < 0 { &*(*remap).missing.cast::<CSiftCell>().add(c) } else { &null_cell };
-                    for i in 0..cnt as usize {
-                        set_cell(rb, base + i, c, fill_c)?;
+            let no_text = CStrCell { p: ptr::null(), len: 0, isnull: true };
+            sift_rs_granule_tags(v, pc, d.tags.as_mut_ptr(), &mut ntags)?;
+            if let Some(scale) = self.columns.scale(c) {
+                let mut ints = vec![0; room];
+                sift_rs_granule_ints(v, pc, ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+                for r in at.clone() {
+                    let (mut p, mut len) =
+                        if d.tags[r] != 0 { exc_payload_one(v, pc, r as c_int)? } else { (ptr::null(), 0) };
+                    if p.is_null() && !d.nulls[r] {
+                        sift_r3_rb_num64_datum_try(ints[r], scale, &mut p, &mut len)?;
                     }
+                    d.texts.push(CStrCell { p, len, isnull: p.is_null() });
+                    d.tags[r] = 0;
+                }
+            } else if rb.is_int(c) {
+                d.ints = vec![0; room];
+                if let Some(Some(map)) = self.code_maps.get(c) {
+                    sift_rs_granule_dict_codes(v, pc, &map.codes, d.ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
                 } else {
-                    let d = decode_column(rb, v, c, pc, r0, r1, code_map, remap)?;
-                    store_decoded(rb, c, base, r0, r1, v, pc, &d)?;
-                    if rowbuf_is_group(rb, c) {
-                        let mut es = vec![0u32; n as usize + 1];
-                        let mut offset = 0;
-                        for ((next, &null), &value) in es.iter_mut().skip(1).zip(&d.nv).zip(&d.iv) {
-                            if !null {
-                                offset += value as u32;
-                            }
-                            *next = offset;
-                        }
-                        *first_c = Some(es);
-                    }
+                    sift_rs_granule_ints(v, pc, d.ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
                 }
-                crate::host::sift_mem_reset_release(col_cx.cast());
+            } else if rb.is_float(c) {
+                d.floats = vec![0.0; room];
+                sift_rs_granule_f8(v, pc, d.floats.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+            } else {
+                d.texts = vec![no_text; at.len().max(1)];
+                let (from, to) = (at.start as c_int, at.end as c_int);
+                sift_rs_granule_strs_range(v, pc, from, to, false, d.texts.as_mut_ptr())?;
             }
-            let ng = rb.ngroups as usize;
-            let (groups, offsets) = (opt_slice(rb.groups, ng), opt_slice(rb.child_off, ng + 1));
-            for (&group, children) in groups.iter().zip(offsets.windows(2)) {
-                let g = group as usize;
-                let (cur_nelem, starts) = {
-                    let start = (*rb.estart.add(g)).add(base).cast::<MaybeUninit<u32>>();
-                    (*rb.nelem.add(g), sift_pg_base::guard::opt_slice_mut(start, cnt.max(0) as usize + 1))
-                };
-                let Some(ref fg) = first[g] else {
-                    starts.fill(MaybeUninit::new(cur_nelem));
-                    continue;
-                };
-                let from = fg[r0 as usize];
-                let total = fg[r1 as usize] - from;
-                for (slot, &offset) in starts.iter_mut().zip(&fg[r0 as usize..]) {
-                    slot.write(cur_nelem + offset - from);
+            Ok(d)
+        }
+    }
+
+    /// Sets the values from `first` on of column `c` to values `at` of the granule, and returns the values read.
+    fn copy_column(
+        &self,
+        rb: &mut CRowBuf,
+        c: usize,
+        first: usize,
+        at: &Range<usize>,
+    ) -> Result<Option<DecodedCol>, SiftError> {
+        let null_cell = CSiftCell { isnull: true, ..CSiftCell::default() };
+        let place = self.columns.place(c);
+        let pc = match place {
+            Ok(pc) if self.columns.wants(c) => pc,
+            _ => {
+                let value = place.err().unwrap_or(&null_cell);
+                for i in 0..at.len() {
+                    // SAFETY: the value of a missing column is readable.
+                    unsafe { rb.set_host_cell(c, first + i, value)? };
                 }
-                let [begin, end] = [children[0] as usize, children[1] as usize];
-                let cols = opt_slice(rb.children.add(begin), end - begin);
-                for &child in cols {
-                    let c = child as usize;
-                    let pc = if !remap.is_null() { i32::from(*(*remap).phys.add(c)) } else { c as i32 };
-                    if !want.is_null() && !*want.add(c) {
-                        continue;
-                    }
-                    reserve_elems(rb, c, cur_nelem as u64 + total as u64)?;
-                    if pc < 0 {
-                        let miss = &*(*remap).missing.cast::<CSiftCell>().add(c);
-                        for i in 0..total as usize {
-                            set_cell(rb, cur_nelem as usize + i, c, miss)?;
-                        }
-                        continue;
-                    }
-                    if total == 0 {
-                        continue;
-                    }
-                    let _col_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(col_cx.cast());
-                    let d = decode_column(rb, v, c, pc, from as i32, (from + total) as i32, code_map, remap)?;
-                    store_decoded(rb, c, cur_nelem as usize, from as i32, (from + total) as i32, v, pc, &d)?;
-                    crate::host::sift_mem_reset_release(col_cx.cast());
-                }
-                *rb.nelem.add(g) += total;
+                return Ok(None);
             }
-            let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-            let mut cells = vec![CSiftCell::default(); nc];
-            let (sort_cols, tids, keys) = (
-                opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
-                opt_slice(rb.tid.add(base), cnt.max(0) as usize),
-                sift_pg_base::guard::opt_slice_mut(
-                    rb.keys.add(base).cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>(),
-                    cnt.max(0) as usize,
-                ),
-            );
-            for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
-                for &col in sort_cols {
-                    let sc = col as usize;
-                    cells[sc] = rowbuf_cell_impl(rb, sc, base + i);
-                }
-                pack_row_key(spec, cells.as_ptr(), Some(tid), key.as_mut_ptr().cast())?;
+        };
+        // SAFETY: the context is that of one column at a time.
+        let cx = unsafe { PgMcxtGuard::switch(self.column_cx.cast()) };
+        let d = self.decode(rb, c, pc, at)?;
+        let as_text = !rb.is_int(c) && !rb.is_float(c);
+        for (i, r) in at.clone().enumerate() {
+            let mut cell = CSiftCell { tag: d.tags[r], isnull: d.nulls[r], ..CSiftCell::default() };
+            if as_text {
+                (cell.isnull, cell.s, cell.slen) = (d.texts[i].isnull, d.texts[i].p, d.texts[i].len);
+            } else {
+                cell.i = d.ints.get(r).copied().unwrap_or(0);
+                cell.f = d.floats.get(r).copied().unwrap_or(0.0);
             }
-            rb.n += cnt;
-            Ok(())
-        })();
-        drop(_mcxt);
-        crate::host::sift_mem_delete_release(tmp.cast());
-        res
+            if cell.tag != 0 {
+                (cell.xp, cell.xplen) = exc_payload_one(self.view.as_raw(), pc, r as c_int)?;
+            }
+            // SAFETY: the text and the payload are in the context of the column or in the granule.
+            unsafe { rb.set_host_cell(c, first + i, &cell)? };
+        }
+        drop(cx);
+        // SAFETY: what the column had in its context was copied.
+        unsafe { crate::host::sift_mem_reset_release(self.column_cx.cast()) };
+        Ok(Some(d))
+    }
+}
+
+/// The first element of each of `n` rows and the number of all elements, from a column of counts.
+fn starts_of(counts: &DecodedCol, n: usize) -> Vec<u32> {
+    let mut next = 0;
+    let counts =
+        counts.nulls.iter().zip(&counts.ints).take(n).map(|(&null, &count)| if null { 0 } else { count as u32 });
+    core::iter::once(0)
+        .chain(counts.map(|count| {
+            next += count;
+            next
+        }))
+        .collect()
+}
+
+impl CRowBuf {
+    /// Adds rows `at` of the granule after the last row, with their versions, or frozen without.
+    fn add_granule(
+        &mut self,
+        from: &GranuleReader<'_>,
+        versions: Option<&[CRowVer]>,
+        spec: &CSiftPartSpec,
+        at: Range<usize>,
+    ) -> Result<(), SiftError> {
+        let (n, base) = (usize::from(from.view.nrows()), self.rows());
+        self.reserve(at.len())?;
+        let mut tids = vec![0u64; n.max(1)];
+        // SAFETY: the array has room for the rows of the granule.
+        unsafe { sift_rs_granule_tids_head(from.view.as_raw(), n as c_int, tids.as_mut_ptr())? };
+        self.set_heads(&tids[at.clone()], versions);
+        let mut starts = vec![None; self.columns()];
+        for (c, starts) in starts.iter_mut().enumerate() {
+            if self.group_of(c).is_none()
+                && let Some(d) = from.copy_column(self, c, base, &at)?
+                && self.is_group(c)
+            {
+                *starts = Some(starts_of(&d, n));
+            }
+        }
+        for group in 0..self.groups().len() {
+            let g = self.groups()[group] as usize;
+            self.add_granule_elems(from, group, starts[g].as_deref(), &at)?;
+        }
+        self.set_keys(spec, &tids[at.clone()])?;
+        self.0.n += at.len() as c_int;
+        Ok(())
+    }
+
+    /// Sets the addresses and versions of the rows after the last one.
+    fn set_heads(&mut self, tids: &[u64], versions: Option<&[CRowVer]>) {
+        let base = self.rows();
+        assert!(base + tids.len() <= self.0.max.max(0) as usize);
+        // SAFETY: the arrays have room for these rows.
+        let [xmins, cmins, subxids] = unsafe {
+            write_slice(self.0.tid.wrapping_add(base), tids);
+            [self.0.xmin, self.0.cmin, self.0.subxid]
+                .map(|array| opt_slice_mut(array.wrapping_add(base).cast::<MaybeUninit<u32>>(), tids.len()))
+        };
+        subxids.fill(MaybeUninit::new(0));
+        let Some(versions) = versions else {
+            xmins.fill(MaybeUninit::new(FROZEN_TRANSACTION_ID));
+            cmins.fill(MaybeUninit::new(0));
+            return;
+        };
+        for ((xmin, cmin), version) in xmins.iter_mut().zip(cmins).zip(versions) {
+            xmin.write(version.xmin);
+            cmin.write(version.cmin);
+        }
+    }
+
+    /// Adds the elements that rows `at` have in the group at place `group`, whose first ones `starts` has per row of
+    /// the granule; without it the rows have none.
+    fn add_granule_elems(
+        &mut self,
+        from: &GranuleReader<'_>,
+        group: usize,
+        starts: Option<&[u32]>,
+        at: &Range<usize>,
+    ) -> Result<(), SiftError> {
+        let g = self.groups()[group] as usize;
+        let (base, first) = (self.rows(), self.elems(g));
+        let begin = starts.map_or(0, |starts| starts[at.start]);
+        let elems = begin as usize..starts.map_or(0, |starts| starts[at.end]) as usize;
+        // SAFETY: the starts of a group have room for each row and for the end.
+        let to = unsafe {
+            let array = self.col_ptr(|a| a.estart, g).wrapping_add(base);
+            opt_slice_mut(array.cast::<MaybeUninit<u32>>(), at.len() + 1)
+        };
+        for (i, to) in to.iter_mut().enumerate() {
+            to.write(first as u32 + starts.map_or(0, |starts| starts[at.start + i] - begin));
+        }
+        for place in 0..self.members(group).len() {
+            let c = self.members(group)[place] as usize;
+            if starts.is_some() && from.columns.wants(c) {
+                self.reserve_elems(c, first as u64 + elems.len() as u64)?;
+                if !elems.is_empty() {
+                    from.copy_column(self, c, first, &elems)?;
+                }
+            }
+        }
+        // SAFETY: a group has a number of elements.
+        unsafe { opt_slice_mut(self.0.nelem, self.columns())[g] += elems.len() as u32 };
+        Ok(())
+    }
+
+    /// Sets the keys of the rows after the last one, whose values and addresses are set.
+    fn set_keys(&mut self, spec: &CSiftPartSpec, tids: &[u64]) -> Result<(), SiftError> {
+        let base = self.rows();
+        let mut cells = vec![CSiftCell::default(); self.columns()];
+        // SAFETY: a spec has a column for each of its sort columns, and the keys have room for these rows.
+        let (sort_cols, keys) = unsafe {
+            let keys = self.0.keys.wrapping_add(base).cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>();
+            (opt_slice(spec.sort_cols, spec.nsort.max(0) as usize), opt_slice_mut(keys, tids.len()))
+        };
+        for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
+            for col in sort_cols.iter().map(|&col| usize::from(col)) {
+                // SAFETY: the values of these rows are set.
+                cells[col] = unsafe { self.written_cell(col, base + i) };
+            }
+            key.write(pack_row_key(spec, &cells, Some(tid))?);
+        }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_int) -> CSiftCell {
-    rowbuf_cell_impl(unsafe { &*rb }, c as usize, idx as usize)
-}
-pub unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
-    unsafe {
-        let rb = &mut *rb;
-        let ru = r as usize;
-        *rb.tid.add(ru) = tid;
-        let mut b: SiftBound = FromZeros::new_zeroed();
-        let kp = (*rb.keys.add(ru)).as_mut_ptr();
-        if sift_bound_unpack(kp.cast_const(), &mut b) && sift_bound_set_tid(&mut b, tid) {
-            sift_bound_pack(&b, kp);
-        }
-    }
+    // SAFETY: the caller hands over a row buffer.
+    unsafe { &*rb }.cell(c as usize, idx as usize)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, spec: *const CSiftPartSpec) -> CRows {
@@ -299,20 +315,20 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
         let (rb, spec) = (&*rb, &*spec);
         for c in 0..rb.ncols as usize {
             let raw_h = if !spec.hints.is_null() { *spec.hints.add(c) } else { SIFT_CHINT_AUTO };
-            let hint = if rowbuf_is_group(rb, c) { SIFT_CHINT_LIST } else { raw_h & !SIFT_CHINT_ASTEXT };
+            let hint = if rb.is_group(c) { SIFT_CHINT_LIST } else { raw_h & !SIFT_CHINT_ASTEXT };
             let key_leaf = !spec.key_leaf.is_null() && *spec.key_leaf.add(c);
             let scale = if !spec.scales.is_null() { *spec.scales.add(c) as i8 } else { 0 };
-            let group1 = if rowbuf_is_child(rb, c) { ((*rb.parent.add(c)) + 1) as u16 } else { 0 };
-            let eoff = if rowbuf_is_group(rb, c) { (*rb.estart.add(c)).cast_const() } else { ptr::null() };
+            let group1 = rb.group_of(c).map_or(0, |group| group as u16 + 1);
+            let eoff = rb.col_ptr(|a| a.estart, c).cast_const();
             *cols.add(c) = CColIn {
-                kind: *rb.kinds.add(c),
+                kind: rb.kind(c),
                 _pad0: 0,
-                i: (*rb.i.add(c)).cast_const(),
-                f: (*rb.f.add(c)).cast_const(),
-                s: (*rb.s.add(c)).cast_const(),
-                slen: (*rb.slen.add(c)).cast_const(),
-                isnull: (*rb.isnull.add(c)).cast_const(),
-                tag: (*rb.tag.add(c)).cast_const(),
+                i: rb.col_ptr(|a| a.i, c).cast_const(),
+                f: rb.col_ptr(|a| a.f, c).cast_const(),
+                s: rb.col_ptr(|a| a.s, c).cast_const(),
+                slen: rb.col_ptr(|a| a.slen, c).cast_const(),
+                isnull: rb.col_ptr(|a| a.isnull, c).cast_const(),
+                tag: rb.col_ptr(|a| a.tag, c).cast_const(),
                 hint,
                 _pad1: u8::from(key_leaf),
                 scale,
@@ -320,8 +336,8 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
                 group1,
                 _pad3: 0,
                 eoff,
-                _res0: (*rb.xpay.add(c)).cast(),
-                _res1: (*rb.xplen.add(c)).cast(),
+                _res0: rb.col_ptr(|a| a.xpay, c).cast(),
+                _res1: rb.col_ptr(|a| a.xplen, c).cast(),
                 dcode: ptr::null(),
                 pdict: ptr::null(),
                 astext: !spec.hints.is_null() && (raw_h & SIFT_CHINT_ASTEXT) != 0,
@@ -358,41 +374,50 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
     if !rb.is_null() {
-        unsafe { pg_mcxt_delete((*rb).cx.cast()) };
+        unsafe { pg_mcxt_delete((&*rb).cx) };
     }
 }
+/// The owner of a row buffer; drop deletes it with the memory context it lives in.
 #[derive(Debug)]
-pub struct RowBufGuard(pub *mut CRowBuf);
+pub struct RowBufGuard(NonNull<CRowBuf>);
+impl RowBufGuard {
+    /// An empty buffer in a child of the current memory context.
+    ///
+    /// # Safety
+    /// The arrays of `spec` have an entry for each of its columns, and the current context outlives the buffer.
+    pub unsafe fn new(spec: &CSiftPartSpec, name: &CStr) -> Result<Self, SiftError> {
+        // SAFETY: the caller promises it.
+        unsafe { CRowBuf::create(spec, name).map(Self) }
+    }
+    pub(crate) fn into_raw(self) -> *mut CRowBuf {
+        core::mem::ManuallyDrop::new(self).as_ptr()
+    }
+
+    pub const fn as_ptr(&self) -> *mut CRowBuf {
+        self.0.as_ptr()
+    }
+}
+impl Deref for RowBufGuard {
+    type Target = CRowBuf;
+    fn deref(&self) -> &CRowBuf {
+        // SAFETY: the guard owns a live buffer.
+        unsafe { self.0.as_ref() }
+    }
+}
+impl DerefMut for RowBufGuard {
+    fn deref_mut(&mut self) -> &mut CRowBuf {
+        // SAFETY: the guard owns the buffer alone.
+        unsafe { self.0.as_mut() }
+    }
+}
 impl Drop for RowBufGuard {
     fn drop(&mut self) {
-        unsafe { sift_rowbuf_free(self.0) };
+        // SAFETY: the guard owns a live buffer.
+        unsafe { sift_rowbuf_free(self.0.as_ptr()) };
     }
 }
-pub unsafe fn sift_r3_rowbuf_new_named(
-    spec: *const CSiftPartSpec,
-    name: *const c_char,
-    out: *mut *mut CRowBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let rb = rowbuf_new_named_impl(&*spec, name)?;
-            *out = rb;
-            Ok(())
-        })
-    }
-}
-pub unsafe fn sift_r3_rowbuf_reserve_child(rb: *mut CRowBuf, c: c_int, extra: u32) -> Result<(), SiftError> {
-    unsafe {
-        let rb = &mut *rb;
-        let parent = (*rb.parent.add(c as usize)) as usize;
-        let cur = *rb.nelem.add(parent);
-        reserve_elems(rb, c as usize, cur as u64 + extra as u64)
-    }
-}
-
 pub unsafe fn sift_r3_rowbuf_add(
-    rb: *mut CRowBuf,
+    rb: &mut CRowBuf,
     tid: u64,
     xmin: u32,
     cmin: u32,
@@ -402,71 +427,9 @@ pub unsafe fn sift_r3_rowbuf_add(
     elem: *const *const CSiftCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rb = &mut *rb;
-        row_begin(rb, tid, xmin, cmin, subxid, key)?;
-        for c in 0..rb.ncols as usize {
-            if !rowbuf_is_child(rb, c) {
-                set_cell(rb, rb.n as usize, c, &*cells.add(c))?;
-            }
-        }
-        for gi in 0..rb.ngroups as usize {
-            let g = (*rb.groups.add(gi)) as usize;
-            let gc = &*cells.add(g);
-            let cnt = if gc.isnull { 0 } else { gc.i as u32 };
-            group_begin(rb, gi, cnt)?;
-            let k0 = (*rb.child_off.add(gi)) as usize;
-            let k1 = (*rb.child_off.add(gi + 1)) as usize;
-            let base_e = (*rb.nelem.add(g)) as usize;
-            for k in k0..k1 {
-                let ch = (*rb.children.add(k)) as usize;
-                let ec = *elem.add(ch);
-                for j in 0..cnt as usize {
-                    set_cell(rb, base_e + j, ch, &*ec.add(j))?;
-                }
-            }
-            group_end(rb, gi, cnt);
-        }
-        rb.n += 1;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_rowbuf_copy_row(
-    dst: *mut CRowBuf,
-    src: *const CRowBuf,
-    r: c_int,
-    xmin: u32,
-    cmin: u32,
-    subxid: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (dst, src) = (&mut *dst, &*src);
-        let ru = r as usize;
-        row_begin(dst, *src.tid.add(ru), xmin, cmin, subxid, (*src.keys.add(ru)).as_ptr())?;
-        for c in 0..dst.ncols as usize {
-            if !rowbuf_is_child(dst, c) {
-                let cell = rowbuf_cell_impl(src, c, ru);
-                set_cell(dst, dst.n as usize, c, &cell)?;
-            }
-        }
-        for gi in 0..dst.ngroups as usize {
-            let g = (*dst.groups.add(gi)) as usize;
-            let first = *(*src.estart.add(g)).add(ru);
-            let cnt = (*(*src.estart.add(g)).add(ru + 1)) - first;
-            group_begin(dst, gi, cnt)?;
-            let k0 = (*dst.child_off.add(gi)) as usize;
-            let k1 = (*dst.child_off.add(gi + 1)) as usize;
-            let base_e = (*dst.nelem.add(g)) as usize;
-            for k in k0..k1 {
-                let ch = (*dst.children.add(k)) as usize;
-                for j in 0..cnt as usize {
-                    let cell = rowbuf_cell_impl(src, ch, first as usize + j);
-                    set_cell(dst, base_e + j, ch, &cell)?;
-                }
-            }
-            group_end(dst, gi, cnt);
-        }
-        dst.n += 1;
-        Ok(())
+        let key = key.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref();
+        let (cells, elem) = (opt_slice(cells, rb.columns()), opt_slice(elem, rb.columns()));
+        rb.add_row(RowHead { tid, xmin, cmin, subxid }, key.unwrap_or(&[0; SIFT_BOUND_BYTES]), cells, elem)
     }
 }
 pub unsafe fn sift_r3_row_key(
@@ -477,24 +440,41 @@ pub unsafe fn sift_r3_row_key(
     key: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: the caller hands over a cell per column and room for a key.
     unsafe {
-        {
-            let _f = || pack_row_key(&*spec, cells, if has_tid { Some(tid) } else { None }, key);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let spec = &*spec;
+            let cells = opt_slice(cells, spec.ncols.max(0) as usize);
+            write_slice(key, &pack_row_key(spec, cells, has_tid.then_some(tid))?);
+            Ok(())
+        })
     }
 }
 
 pub unsafe fn sift_r3_rowbuf_add_granule_ex(
-    rb: *mut CRowBuf,
-    v: *const CGranuleView,
+    rb: &mut CRowBuf,
+    v: &CGranuleView,
     vers: *const CRowVer,
     spec: *const CSiftPartSpec,
-    code_map: *const CCodeMap,
+    code_maps: &[Option<CodeMap>],
     remap: *const CSiftColRemap,
     r0: c_int,
     r1: c_int,
     want: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { add_granule_rows(&mut *rb, &*v, vers, &*spec, code_map, remap, r0, r1, want) }
+    // SAFETY: the caller hands over a row buffer, a granule of the same columns and a version per row of it.
+    unsafe {
+        let at = r0.max(0) as usize..r1.max(r0).max(0) as usize;
+        let columns = GranuleColumns::new(remap, want, rb.columns())?;
+        let versions = (!vers.is_null()).then(|| opt_slice(vers.add(at.start), at.len()));
+        let (names, parent) = ((c"sift granule rows", c"sift granule column"), sift_r3_mcxt_current());
+        let (rows_cx, column_cx) = rb_ctx_create_pair(parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;
+        let cx = PgMcxtGuard::switch(rows_cx.cast());
+        let view = GranuleViewRef::from_ref(v);
+        let from = GranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };
+        let added = rb.add_granule(&from, versions, &*spec, at);
+        drop(cx);
+        crate::host::sift_mem_delete_release(rows_cx.cast());
+        added
+    }
 }

@@ -1,16 +1,13 @@
 use crate::f2::storage::abi::{
-    SIFT_BOUND_BYTES, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL,
-    SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL, SiftColDeltaAnchor, SiftPartDesc,
+    SiftPartitionEntry,
 };
-use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::compact::runner::f2cv_op;
 use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan};
 use core::cmp::Reverse;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_f2_compact::drop::drop_cutoff_units;
-use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
 use sift_f2_compact::tiered::{
     SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX, SIFT_COMPACT_L0_SHARE,
     SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
@@ -105,183 +102,6 @@ pub(crate) unsafe fn sift_drop_plan(
             }
         }
         plan
-    }
-}
-/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/journal.h` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftHybClassItem {
-    pub p: u16,
-    pub g: u32,
-    pub rewrite: bool,
-    pub epoch_ok: bool,
-    pub small: bool,
-    pub has_lineage: bool,
-    pub src_part: u16,
-    pub src_g: u32,
-    pub epoch_id: i64,
-    pub col_diff_bloom: u64,
-    pub lo: [u8; SIFT_BOUND_BYTES],
-    pub hi: [u8; SIFT_BOUND_BYTES],
-}
-const _: () = assert!(core::mem::size_of::<SiftHybClassItem>() == 120);
-const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, epoch_id) == 24);
-const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, lo) == 40);
-const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, hi) == 80);
-pub unsafe extern "C" fn sift_hyb_class_close(items: *mut SiftHybClassItem, n: u32, kb: u8) {
-    let n = n as usize;
-    if n == 0 || items.is_null() {
-        return;
-    }
-    let kb_len = usize::from(kb).min(SIFT_BOUND_BYTES);
-    let c_items = unsafe { sift_pg_base::guard::opt_slice_mut(items, n) };
-    let mut r_items: Vec<HybClassItem> = c_items
-        .iter()
-        .map(|it| HybClassItem {
-            part_idx: it.p,
-            granule: it.g,
-            rewrite: it.rewrite,
-            epoch_ok: it.epoch_ok,
-            small: it.small,
-            live_rows: 0,
-            src_nrows: 0,
-            rows_in_epoch: false,
-            epoch_id: it.epoch_id,
-            src_col_digests: None,
-            lo: it.lo,
-            hi: it.hi,
-        })
-        .collect();
-    hyb_class_close(&mut r_items, kb_len);
-    for (c_it, r_it) in c_items.iter_mut().zip(r_items.iter()) {
-        c_it.rewrite = r_it.rewrite;
-    }
-}
-/// C-ABI mirror of `SiftCompactMerge` in `src/col/f2/compact/merge.h` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCompactMerge {
-    pub n: c_int,
-    pub bound: *mut [u8; SIFT_BOUND_BYTES],
-    pub done: *mut bool,
-    pub sequential: bool,
-}
-const _: () = assert!(core::mem::size_of::<SiftCompactMerge>() == 32);
-/// Minimal prefix of `SiftRowBuf` exposing `n` (offset 16) and `keys` (offset 56).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRowBufKeysView {
-    pub _pad0: [u8; 16],
-    pub n: c_int,
-    pub _pad1: [u8; 36],
-    pub keys: *const [u8; SIFT_BOUND_BYTES],
-}
-const _: () = assert!(core::mem::offset_of!(SiftRowBufKeysView, n) == 16);
-const _: () = assert!(core::mem::offset_of!(SiftRowBufKeysView, keys) == 56);
-pub unsafe fn sift_compact_merge_begin(
-    at: *const *const SiftPartDesc,
-    n: c_int,
-    sequential: bool,
-) -> *mut SiftCompactMerge {
-    unsafe {
-        let cnt = n.max(0) as usize;
-        let alloc_n = cnt.max(1);
-        let m = host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false).cast::<SiftCompactMerge>();
-        let bound = host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false).cast::<[u8; SIFT_BOUND_BYTES]>();
-        let done = host_alloc_bytes(alloc_n, true).cast::<bool>();
-        if m.is_null() || bound.is_null() || done.is_null() {
-            return ptr::null_mut();
-        }
-        if cnt > 0 && !at.is_null() {
-            let (at_s, bound_s) =
-                (sift_pg_base::guard::opt_slice(at, cnt), sift_pg_base::guard::opt_slice_mut(bound, cnt));
-            for i in 0..cnt {
-                bound_s[i] = (*at_s[i]).key_lo;
-            }
-        }
-        *m = SiftCompactMerge { n, bound, done, sequential };
-        m
-    }
-}
-pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
-    unsafe {
-        let Some(mr) = m.as_ref() else {
-            return -1;
-        };
-        let cnt = mr.n.max(0) as usize;
-        if cnt == 0 || mr.done.is_null() || mr.bound.is_null() {
-            return -1;
-        }
-        let (done, bound) =
-            (sift_pg_base::guard::opt_slice(mr.done, cnt), sift_pg_base::guard::opt_slice(mr.bound, cnt));
-        let mut least: Option<usize> = None;
-        for i in 0..cnt {
-            if done[i] {
-                continue;
-            }
-            if mr.sequential {
-                return i as i32;
-            }
-            if least.is_none_or(|l| bound[i] < bound[l]) {
-                least = Some(i);
-            }
-        }
-        least.map_or(-1, |l| l as i32)
-    }
-}
-pub(crate) unsafe fn sift_compact_merge_read(m: *mut SiftCompactMerge, i: c_int, rb: *const SiftRowBufKeysView) {
-    unsafe {
-        let (Some(mr), Some(rbr)) = (m.as_mut(), rb.as_ref()) else {
-            return;
-        };
-        if mr.sequential || i < 0 || i >= mr.n || rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
-            return;
-        }
-        let (b, keys) =
-            (&mut *mr.bound.add(i as usize), sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize));
-        for k in keys {
-            if *k > *b {
-                *b = *k;
-            }
-        }
-    }
-}
-pub(crate) unsafe fn sift_compact_merge_under(m: *const SiftCompactMerge, rb: *const SiftRowBufKeysView) -> bool {
-    unsafe {
-        let next = sift_compact_merge_next(m);
-        if next < 0 {
-            return false;
-        }
-        let (Some(mr), Some(rbr)) = (m.as_ref(), rb.as_ref()) else {
-            return false;
-        };
-        if rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
-            return false;
-        }
-        let (b, keys) =
-            (&*mr.bound.add(next as usize), sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize));
-        keys.iter().any(|k| *k > *b)
-    }
-}
-pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -> *mut c_int {
-    unsafe {
-        let cnt = n.max(0) as usize;
-        let alloc_n = cnt.max(1);
-        let out = host_alloc_bytes(alloc_n * core::mem::size_of::<c_int>(), false).cast::<c_int>();
-        if out.is_null() {
-            return ptr::null_mut();
-        }
-        if cnt > 0 && !at.is_null() {
-            let (at_s, ord) = (sift_pg_base::guard::opt_slice(at, cnt), sift_pg_base::guard::opt_slice_mut(out, cnt));
-            for (i, slot) in ord.iter_mut().enumerate() {
-                *slot = i as i32;
-            }
-            sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
-                let (ka, kb) = (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo);
-                ka.cmp(kb).then_with(|| a.cmp(&b))
-            });
-        }
-        out
     }
 }
 pub use sift_f2_compact::compact_core_wire_types::{SiftCompactCut, SiftCompactL0Pressure};

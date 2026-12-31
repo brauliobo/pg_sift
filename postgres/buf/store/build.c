@@ -55,7 +55,6 @@ static SiftF2Build *bl_active_worker_build;
 static SiftL0Table *bl_hot_table;
 
 /* ---- C callback trampolines ---- */
-static SiftRowBuf *bl_new_rb(void *ctx pg_attribute_unused(), const SiftPartSpec *spec) { return sift_rowbuf_new(spec); }
 static void bl_build_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *nl, bool alive, void *arg) { SIFT_RS_CALL(NULL, sift_r3_build_cb(arg, tid, v, nl, alive, &_sift_eb)); }
 static void bl_cdict_free(void *arg) { if (arg) sift_colz_zstd_free_cdict(arg); }
 static void bl_hot_exit_cb(int c pg_attribute_unused(), Datum a pg_attribute_unused()) { sift_r3_l0_hot_release_held_on_exit(); }
@@ -398,15 +397,9 @@ bl_op_build_par_val(uint32 op, BuildIndex *r) {
 					? (void) (r->rows_estimate = table_index_build_scan(rel, (Relation) r->index, BL_M(IndexInfo, r->info),
 																  true, r->result_code != 0, bl_build_cb, r->state,
 																  (TableScanDesc) r->slot))
-				: s == 3
-					? (sift_epoch_sink_init(BL_M(SiftEpochSink, r->state), (MemoryContext) r->slot, 0),
-					   (void) (r->result_code =
-								   sift_epoch_split_rb(BL_C(SiftCompactCut, r->heap), BL_C(SiftPartSpec, r->index),
-													   BL_M(SiftRowBuf, r->info), BL_M(SiftEpochSink, r->state),
-													   bl_new_rb, NULL, &r->position)))
-					: (sift_plan_cache_forget(&rel->rd_locator), sift_shm_manifest_invalidate(&rel->rd_locator),
-					   sift_f2_invalidate_now(rel), sift_agg_colstat_forget(&rel->rd_locator),
-					   sift_tier_refs_forget(&rel->rd_locator), sift_scope_hot_cache_forget(&rel->rd_locator));
+				: (sift_plan_cache_forget(&rel->rd_locator), sift_shm_manifest_invalidate(&rel->rd_locator),
+				   sift_f2_invalidate_now(rel), sift_agg_colstat_forget(&rel->rd_locator),
+				   sift_tier_refs_forget(&rel->rd_locator), sift_scope_hot_cache_forget(&rel->rd_locator));
 		}
 		else if (k == 3) {
 			Relation	idx = (Relation) r->index;

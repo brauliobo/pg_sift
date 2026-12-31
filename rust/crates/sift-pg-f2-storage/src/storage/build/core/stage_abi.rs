@@ -4,9 +4,11 @@ use crate::f2::storage::abi::base::CPendDelRec;
 pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::SIFT_CELL_INT;
+use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::build::core::{CBuildRange, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr, CStageDelHash};
 use crate::f2::storage::codec::p1::CF2Rel;
+use crate::f2::storage::compact::epoch;
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::uniq::order::SortedKeys;
 use core::ffi::{c_int, c_void};
@@ -249,20 +251,15 @@ pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_cut_splits(cut: *const u8, spec: *const CSiftPartSpec) -> bool {
-    unsafe { crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut.cast(), spec.cast()) }
+    unsafe { epoch::cut_splits(&cut.cast::<CSiftCompactCut>().read_unaligned(), &*spec) }
 }
 #[inline]
-pub unsafe fn sift_r3_st_epoch_of_row(
-    cut: *const u8,
-    spec: *const CSiftPartSpec,
-    rb: *const CRowBuf,
-    row: c_int,
-) -> i64 {
-    unsafe { crate::f2::storage::compact::epoch::sift_epoch_of_row(cut.cast(), spec.cast(), rb.cast(), row) }
+pub unsafe fn sift_r3_st_row_epochs<'a>(cut: *const u8, spec: &CSiftPartSpec, rb: &'a CRowBuf) -> epoch::RowEpochs<'a> {
+    unsafe { epoch::RowEpochs::new(&cut.cast::<CSiftCompactCut>().read_unaligned(), spec, rb) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_part_flag(cut: *const u8, epoch: i64) -> u32 {
-    unsafe { crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut.cast(), epoch) }
+    unsafe { epoch::part_flag(&cut.cast::<CSiftCompactCut>().read_unaligned(), epoch) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_rowbuf_at_cap(rb: *const CRowBuf, extra: c_int) -> bool {

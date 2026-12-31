@@ -312,7 +312,7 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     safe part_flags(p: *const crate::host::types::CSiftPart) -> u32;
     #[cfg(feature = "host-pg")]
-    safe part_remote(p: *const crate::host::types::CSiftPart) -> *const c_void;
+    safe part_remote(p: *const crate::host::types::CSiftPart) -> *mut c_void;
     #[cfg(feature = "host-pg")]
     raw sift_r3_lazy_granule_load(
         rel: *mut sift_abi::HostRel,

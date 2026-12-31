@@ -270,10 +270,9 @@ pub unsafe fn pending_index_head_res(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let ts = sift_stage_peek(rel);
-        let nst = if ts.is_null() { 0 } else { (*ts).ndels };
+        let staged = sift_stage_peek(rel).as_ref().map_or(&[][..], |stage| &stage.dels[..]);
         let stype = snap_type_of(snap);
-        if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
+        if (head == INVALID_BLOCK_NUMBER && staged.is_empty()) || stype == SNAPSHOT_ANY {
             return Ok(ptr::null_mut());
         }
         let mut v: CSiftTblVis = FromZeros::new_zeroed();
@@ -298,17 +297,15 @@ pub unsafe fn pending_index_head_res(
                     &mut recs,
                 )?;
             }
-            let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
+            let mut dead = Vec::with_capacity(n.max(0) as usize + staged.len());
             for &rec in sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) {
                 if (rec.tid & SIFT_PD_TID_SUCC) == 0 && chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
                     dead.push(rec.tid & SIFT_PD_TID_MASK);
                 }
             }
-            if !ts.is_null() && nst > 0 {
-                for rec in sift_pg_base::guard::opt_slice((*ts).dels, nst.max(0) as usize) {
-                    if chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
-                        dead.push(rec.tid);
-                    }
+            for rec in staged {
+                if chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
+                    dead.push(rec.tid);
                 }
             }
             if dead.is_empty() {

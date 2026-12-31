@@ -26,10 +26,10 @@ pub(crate) use crate::shared::CChainStamp;
 pub(crate) use crate::shared::CPlanSnapshot;
 use crate::shared::CSiftPartitionEntry;
 pub(crate) use crate::shared::CSiftZone;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostRel;
-use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
+use sift_abi::ffi::CSiftGranuleDesc;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftScopeRows` (full 2392 bytes).
 #[repr(C)]
@@ -153,22 +153,6 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast()) }
 }
 pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg_w5a_part_section;
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    gs: *const CSiftSecDirEntry,
-    gd: *const CSiftGranuleDesc,
-) -> bool {
-    crate::host::sift_part_granule_fits(part, gs.cast(), gd.cast())
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    rec: *const c_char,
-    gd: *const CSiftGranuleDesc,
-) -> bool {
-    unsafe { crate::host::sift_part_granule_head_ok(part, rec, gd.cast()) }
-}
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };

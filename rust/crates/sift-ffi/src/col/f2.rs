@@ -233,7 +233,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     part_flags: crate::f2::storage::granule::part::part_flags,
     #[cfg(feature = "host-pg")]
-    part_remote: crate::f2::storage::granule::part::part_remote,
+    part_remote: crate::f2::storage::part::base::part_remote,
     #[cfg(feature = "host-pg")]
     sift_r3_lazy_granule_load: crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load,
     #[cfg(feature = "host-pg")]
@@ -371,32 +371,17 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_pin_dv_granule: crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule,
     #[cfg(feature = "host-pg")]
-    sift_part_page_block: crate::f2::storage::part::base::read::sift_part_page_block,
+    sift_part_page_block: crate::f2::storage::part::base::api::sift_part_page_block,
     #[cfg(feature = "host-pg")]
-    sift_part_section: crate::f2::storage::part::base::read::sift_part_section,
+    sift_part_section: crate::f2::storage::part::base::api::sift_part_section,
     #[cfg(feature = "host-pg")]
-    sift_part_slice_ranges: crate::f2::storage::part::base::read::sift_part_slice_ranges,
+    sift_part_slice_ranges: crate::f2::storage::part::base::api::sift_part_slice_ranges,
     #[cfg(feature = "host-pg")]
-    sift_r3_part_read_ranges: crate::f2::storage::part::base::read::sift_r3_part_read_ranges,
+    sift_r3_part_read_ranges: crate::f2::storage::part::base::api::sift_r3_part_read_ranges,
     #[cfg(feature = "host-pg")]
-    sift_r3_part_read_section: crate::f2::storage::part::base::read::sift_r3_part_read_section,
+    sift_r3_part_read_section: crate::f2::storage::part::base::api::sift_r3_part_read_section,
     #[cfg(feature = "host-pg")]
-    sift_r3_wide_prefetch_pages: |rel, part, spans, nspans, want, want_tids, pages_out, max_pages, out, err| unsafe {
-        sift_pg_f2_storage::storage::part::base::sift_r3_wide_prefetch_pages(
-            sift_pg_f2_storage::storage::part::base::SiftR3WidePrefetchPagesArgs {
-                rel,
-                part,
-                spans,
-                nspans,
-                want,
-                want_tids,
-                pages_out,
-                max_pages,
-                out,
-                err,
-            },
-        )
-    },
+    sift_r3_wide_prefetch_pages: crate::f2::storage::part::base::api::sift_r3_wide_prefetch_pages,
     #[cfg(feature = "host-pg")]
     sift_rs_point_dir_build: crate::f2::storage::part::point_dir::sift_rs_point_dir_build,
     #[cfg(feature = "host-pg")]

@@ -8,10 +8,11 @@ use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::invalid_err;
-use crate::f2::storage::compact::dict::{CCodeMap, CDictMerge};
+use crate::f2::storage::compact::dict::DictMerge;
 use crate::f2::storage::compact::digest::CTransformColDigest;
-use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
+use crate::f2::storage::compact::hybrid::dict::HybridDicts;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
+use crate::f2::storage::compact::job::Inputs;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_folded_bloom_cut;
 use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_part_ev, sift_transform_event_free};
@@ -25,7 +26,6 @@ use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
 use sift_f2_compact::skip_splice::{LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire};
 use sift_f2_compact::visit::CompactVisit;
@@ -95,64 +95,58 @@ fn fold_query(
         })
     }
 }
-unsafe fn source_desc_and_ng<'a>(
-    hx_in: *const CSiftHybridIn,
-    at: *const *const CSiftPartDesc,
-    src_ng: *const u32,
-    i: usize,
-) -> (&'a CSiftPartDesc, u32) {
-    unsafe {
-        if !hx_in.is_null() {
-            let hin = &*hx_in.add(i);
-            (&hin.d, hin.ngranules)
-        } else {
-            let (d, ng) = (&**at.add(i), *src_ng.add(i));
-            (d, ng)
+#[derive(Copy, Clone)]
+pub(crate) enum Sources<'a> {
+    Hybrid(&'a [CSiftHybridIn], &'a HybridDicts),
+    Merge(&'a Inputs<'a>, &'a DictMerge),
+}
+
+struct SourceDict<'a> {
+    leaf: u16,
+    identity: bool,
+    codes: Option<&'a [u32]>,
+}
+
+impl<'a> Sources<'a> {
+    pub(crate) fn len(self) -> usize {
+        match self {
+            Self::Hybrid(parts, _) => parts.len(),
+            Self::Merge(inputs, _) => inputs.len(),
         }
     }
-}
-unsafe fn collect_src_dicts<'a>(
-    hx_dp: *const CSiftHybridDictPlan,
-    dm: *const CDictMerge,
-    kinds: &[i32],
-    i: usize,
-    nc: usize,
-) -> Vec<(u16, bool, bool, Option<&'a [u32]>)> {
-    unsafe {
-        let mut out = Vec::new();
-        for (c, &k) in kinds.iter().enumerate().take(nc) {
-            if !hx_dp.is_null() {
-                if k != (SIFT_CELL_STR as i32) {
-                    continue;
-                }
-                let (dp, idx) = (&*hx_dp, i * nc + c);
-                let (id, cp, cn) = (*dp.map_identity.add(idx), *dp.code_map.add(idx), *dp.map_n.add(idx));
-                out.push((c as u16, id, false, Some(opt_slice(cp, cn as usize))));
-            } else if !dm.is_null() {
-                let dmr = &*dm;
-                if (*dmr.dict.add(c)).n > 0 {
-                    let cm: &CCodeMap = &*dmr.map.add(i * (dmr.ncols as usize) + c);
-                    out.push((c as u16, false, true, Some(opt_slice(cm.to, cm.n as usize))));
-                } else if k == (SIFT_CELL_STR as i32) {
-                    out.push((c as u16, false, false, None));
-                }
-            } else if k == (SIFT_CELL_STR as i32) {
-                out.push((c as u16, false, false, None));
-            }
+
+    fn part(self, i: usize) -> (&'a CSiftPartDesc, u32) {
+        match self {
+            Self::Hybrid(parts, _) => (&parts[i].d, parts[i].ngranules),
+            Self::Merge(inputs, _) => (inputs.desc(i), inputs.ngranules(i)),
         }
-        out
+    }
+
+    /// The string columns of source part `i` and how their codes changed; without `codes` they were written anew.
+    fn of_source(self, kinds: &[i32], i: usize) -> Vec<SourceDict<'a>> {
+        let column = |(c, &kind): (usize, &i32)| {
+            let is_string = kind == SIFT_CELL_STR as i32;
+            let (identity, codes) = match self {
+                Self::Hybrid(_, plan) if is_string => {
+                    plan.source(i)[c].as_ref().map_or((false, Some(&[][..])), |map| (map.identity, Some(&map.codes)))
+                }
+                Self::Merge(_, merge) if merge.coded(c).is_some() => {
+                    compact_visit(CompactVisit::CodeMapIsIdentity);
+                    merge.source(i)[c].as_ref().map_or((false, None), |map| (map.identity, Some(&map.codes[..])))
+                }
+                Self::Merge(..) if is_string => (false, None),
+                _ => return None,
+            };
+            Some(SourceDict { leaf: c as u16, identity, codes })
+        };
+        kinds.iter().enumerate().filter_map(column).collect()
     }
 }
 
 pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     rel: &HostRel,
     spec: *const CSiftPartSpec,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    hx_dp: *const CSiftHybridDictPlan,
-    dm: *const CDictMerge,
-    ngens: c_int,
+    sources: Sources<'_>,
     fold: *mut c_void,
     all_settled_ok: bool,
     concat: bool,
@@ -168,7 +162,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         }
         *out_ptr = ptr::null_mut();
         *len_out = 0;
-        let n = ngens.max(0) as usize;
+        let n = sources.len();
         if n == 0 {
             return Ok(());
         }
@@ -176,10 +170,10 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         let nc = sp.ncols.max(0) as usize;
         let kinds = opt_slice(sp.kinds, nc);
         let mut srcs = Vec::with_capacity(n);
-        let mut dicts: Vec<LineageDictInput<'_>> = Vec::new();
+        let mut changed: Vec<LineageDictInput<'_>> = Vec::new();
         let mut any_fold = false;
         for i in 0..n {
-            let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
+            let (sd, sng) = sources.part(i);
             let folded = if !fold.is_null() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
             any_fold |= folded;
             srcs.push(LineageSrcInput {
@@ -192,16 +186,8 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
                 dv_settled: (sd.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
                 folded,
             });
-            let src_dicts = collect_src_dicts(hx_dp, dm, kinds, i, nc);
-            for (leaf, id, chk_id, codes_opt) in src_dicts {
-                let identity = |codes| {
-                    compact_visit(CompactVisit::CodeMapIsIdentity);
-                    is_code_map_identity(codes)
-                };
-                if id || (chk_id && codes_opt.is_some_and(identity)) {
-                    continue;
-                }
-                dicts.push(LineageDictInput { src_idx: i as u16, leaf, codes: codes_opt });
+            for SourceDict { leaf, codes, .. } in sources.of_source(kinds, i).into_iter().filter(|d| !d.identity) {
+                changed.push(LineageDictInput { src_idx: i as u16, leaf, codes });
             }
         }
         let (f_bloom, f_dgen) = if any_fold {
@@ -221,7 +207,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         };
         let wire = build_lineage_section_wire(
             &srcs,
-            &dicts,
+            &changed,
             has_grans.then_some(lgrans.as_slice()),
             all_settled_ok,
             concat,
@@ -237,10 +223,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
 
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
     rel: &HostRel,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    ngens: c_int,
+    sources: Sources<'_>,
     fold: *mut c_void,
     out_ptr: *mut *mut c_void,
     len_out: *mut u64,
@@ -251,7 +234,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         };
         *op = ptr::null_mut();
         *lo = 0;
-        let n = ngens.max(0) as usize;
+        let n = sources.len();
         if n == 0 || fold.is_null() {
             return Ok(());
         }
@@ -260,7 +243,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         let mut slot_base = 0u32;
         for i in 0..n {
             compact_visit(CompactVisit::AppendSource);
-            let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
+            let (sd, sng) = sources.part(i);
             let settled_dv = sd.dv_blk != INVALID_BLOCK_NUMBER
                 && (sd.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
                 && sd.ndead > 0;
@@ -320,12 +303,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     rel: &HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    hx_dp: *const CSiftHybridDictPlan,
-    dm: *const CDictMerge,
-    ngens: c_int,
+    sources: Sources<'_>,
     fold: *mut c_void,
     want_dicts: bool,
     allow_v2: bool,
@@ -334,18 +312,18 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     concat: bool,
     grans: *const CSiftHybridOutGran,
     ng: u32,
-    out_desc: *const CSiftPartDesc,
+    od: &CSiftPartDesc,
     out_nrows: u64,
 ) -> Result<(), SiftError> {
     unsafe {
         if d.is_null() || spec.is_null() {
             return Err(invalid_err("null capture_draft_direct arg"));
         }
-        let n = ngens.max(0) as usize;
-        if n == 0 || out_desc.is_null() {
+        let n = sources.len();
+        if n == 0 {
             return Ok(());
         }
-        let (sp, od) = (&*spec, &*out_desc);
+        let sp = &*spec;
         let nc = sp.ncols.max(0) as usize;
         let kinds = opt_slice(sp.kinds, nc);
         let mut srcs_in = Vec::with_capacity(n);
@@ -353,7 +331,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         let mut gran_folds: Vec<DraftGranFoldInput> = Vec::new();
         let mut any_fold = false;
         for i in 0..n {
-            let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
+            let (sd, sng) = sources.part(i);
             let (folded, delta_digest) = if !fold.is_null() {
                 let f = fold_query(rel, fold, 0, sd.part_gen, 0)?.0;
                 if f { (true, fold_query(rel, fold, 1, sd.part_gen, 0)?.1) } else { (false, 0) }
@@ -375,15 +353,8 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                 delta_digest,
             });
             if want_dicts {
-                let src_dicts = collect_src_dicts(hx_dp, dm, kinds, i, nc);
-                for (leaf, identity, check_identity, codes_opt) in src_dicts {
-                    dicts_in.push(DraftDictInput {
-                        src_idx: i as u32,
-                        leaf,
-                        identity,
-                        check_identity,
-                        codes: codes_opt.unwrap_or(&[]),
-                    });
+                for SourceDict { leaf, identity, codes } in sources.of_source(kinds, i) {
+                    dicts_in.push(DraftDictInput { src_idx: i as u32, leaf, identity, codes: codes.unwrap_or(&[]) });
                 }
             }
             if folded && allow_v2 {
@@ -466,7 +437,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
             od.part_gen,
             out_nrows,
             od.ndead,
-            if !hx_in.is_null() { ng } else { od.ngranules },
+            if matches!(sources, Sources::Hybrid(..)) { ng } else { od.ngranules },
             all_settled_ok,
             aborted_removed,
             concat,

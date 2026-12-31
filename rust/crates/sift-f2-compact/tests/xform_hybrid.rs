@@ -1,3 +1,4 @@
+use sift_f2_compact::dict::CodeMap;
 use sift_f2_compact::hybrid_emit::EmitInPartMeta;
 use sift_f2_compact::hybrid_emit::EmitOutGranMeta;
 use sift_f2_compact::hybrid_emit::ExcRaw;
@@ -235,7 +236,7 @@ fn xform_draft_ops_core_and_corrections() {
         folded: false,
         delta_digest: 0,
     }];
-    let dicts = [DraftDictInput { src_idx: 0, leaf: 1, identity: false, check_identity: false, codes: &[2, 0, 1] }];
+    let dicts = [DraftDictInput { src_idx: 0, leaf: 1, identity: false, codes: &[2, 0, 1] }];
     let mut visits = Vec::new();
     let built = build_draft_core(
         &srcs,
@@ -372,8 +373,10 @@ fn hybrid_ops_layout_zones_dicts_and_splice() {
         dist_leaf: &[],
     };
     let cmap = [10u32, 20u32];
-    let rctx =
-        SpliceRemapCtx { ncols: 1, code_maps: &[Some(&cmap)], map_identity: &[false], derived_codes: [None, None] };
+    let rctx = SpliceRemapCtx {
+        maps: &[Some(CodeMap { codes: cmap.to_vec(), identity: false })],
+        derived_codes: [None, None],
+    };
     let mut dist_append = Vec::new();
     splice_cells_in_place(&mut cell, 1, &cube, &[], 0, 0, &mut dist_append, Some(&rctx)).expect("remap ok");
     assert_eq!(u64::from_le_bytes(cell[16..24].try_into().unwrap()), 20);

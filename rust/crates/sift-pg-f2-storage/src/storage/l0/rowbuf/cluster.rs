@@ -6,9 +6,7 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::common::col_f8_key;
 use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_chunk_put_tids_try,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, Texts, sift_r3_rb_chunk_put_tids_try};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
@@ -39,15 +37,10 @@ pub(super) struct ClusterPlan<'a> {
     pub(super) morton: &'a [u64],
 }
 
-#[inline]
-unsafe fn column<T>(rb: &CRowBuf, cols: *const *mut T, c: usize) -> &[T] {
-    unsafe { opt_slice(opt_slice(cols, rb.ncols as usize)[c], rb.n as usize) }
-}
-
 enum ColSlice<'a> {
     Int(&'a [bool], &'a [i64]),
     Float(&'a [bool], &'a [f64]),
-    Str(&'a [bool], &'a [*const c_char], &'a [u32]),
+    Str(&'a [bool], Texts<'a>),
 }
 
 impl ColSlice<'_> {
@@ -63,15 +56,9 @@ impl ColSlice<'_> {
                 let (n1, n2) = (nu[a], nu[b]);
                 if n1 | n2 { n1.cmp(&n2) } else { cmp_f8(v[a], v[b]) }
             }
-            ColSlice::Str(nu, s, l) => {
+            ColSlice::Str(nu, texts) => {
                 let (n1, n2) = (nu[a], nu[b]);
-                if n1 | n2 {
-                    n1.cmp(&n2)
-                } else {
-                    unsafe {
-                        opt_slice(s[a].cast::<u8>(), l[a] as usize).cmp(opt_slice(s[b].cast::<u8>(), l[b] as usize))
-                    }
-                }
+                if n1 | n2 { n1.cmp(&n2) } else { texts.get(a).cmp(texts.get(b)) }
             }
         }
     }
@@ -85,26 +72,19 @@ struct RowBufView<'a> {
 
 impl<'a> RowBufView<'a> {
     fn new(rb: &'a CRowBuf, spec: &'a CSiftPartSpec) -> Self {
-        unsafe {
-            let ncols = rb.ncols as usize;
-            let kinds = opt_slice(rb.kinds, ncols);
-            let mut cols = Vec::with_capacity(ncols);
-            for (c, &kind) in kinds.iter().enumerate() {
-                let nu = column(rb, rb.isnull, c);
-                cols.push(if kind == SIFT_CELL_INT as i32 {
-                    ColSlice::Int(nu, column(rb, rb.i, c))
-                } else if kind == SIFT_CELL_F8 as i32 {
-                    ColSlice::Float(nu, column(rb, rb.f, c))
-                } else {
-                    ColSlice::Str(nu, column(rb, rb.s, c), column(rb, rb.slen, c))
-                });
-            }
-            Self {
-                cols,
-                sort_cols: opt_slice(spec.sort_cols, spec.nsort as usize),
-                tids: opt_slice(rb.tid, rb.n as usize),
-            }
+        let kinds = rb.kinds();
+        let mut cols = Vec::with_capacity(kinds.len());
+        for (c, &kind) in kinds.iter().enumerate() {
+            let nu = rb.nulls(c);
+            cols.push(if kind == SIFT_CELL_INT as i32 {
+                ColSlice::Int(nu, rb.ints(c))
+            } else if kind == SIFT_CELL_F8 as i32 {
+                ColSlice::Float(nu, rb.floats(c))
+            } else {
+                ColSlice::Str(nu, rb.texts(c))
+            });
         }
+        Self { cols, sort_cols: unsafe { opt_slice(spec.sort_cols, spec.nsort as usize) }, tids: rb.tids() }
     }
 }
 
@@ -143,24 +123,20 @@ pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) 
 }
 
 fn cell_hash(rb: &CRowBuf, c: usize, r: usize) -> u64 {
-    unsafe {
-        if column(rb, rb.isnull, c)[r] {
-            return 0x9E37_79B9_7F4A_7C15u64;
-        }
-        let kind = opt_slice(rb.kinds, rb.ncols as usize)[c];
-        if kind == SIFT_CELL_INT as i32 {
-            let v = column(rb, rb.i, c)[r];
-            let seed = (v >> 32) as u64;
-            return hash_u32_seeded(v as u32, seed) | 1;
-        }
-        if kind == SIFT_CELL_F8 as i32 {
-            let v = (column(rb, rb.f, c)[r]).to_bits();
-            return hash_u32_seeded(v as u32, v >> 32) | 1;
-        }
-        let s = column(rb, rb.s, c)[r];
-        let sl = (column(rb, rb.slen, c)[r]) as usize;
-        ((hash_bytes(opt_slice(s.cast::<u8>(), sl)) as u64) << 1) | 1
+    if rb.nulls(c)[r] {
+        return 0x9E37_79B9_7F4A_7C15u64;
     }
+    let kind = rb.kind(c);
+    if kind == SIFT_CELL_INT as i32 {
+        let v = rb.ints(c)[r];
+        let seed = (v >> 32) as u64;
+        return hash_u32_seeded(v as u32, seed) | 1;
+    }
+    if kind == SIFT_CELL_F8 as i32 {
+        let v = rb.floats(c)[r].to_bits();
+        return hash_u32_seeded(v as u32, v >> 32) | 1;
+    }
+    ((hash_bytes(rb.texts(c).get(r)) as u64) << 1) | 1
 }
 
 fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
@@ -187,10 +163,10 @@ fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
 
 fn clusterable(rb: &CRowBuf, spec: &CSiftPartSpec, c: usize) -> bool {
     unsafe {
-        if rowbuf_is_child(rb, c)
-            || rowbuf_is_group(rb, c)
+        if rb.group_of(c).is_some()
+            || rb.is_group(c)
             || (!spec.hints.is_null()
-                && (opt_slice(spec.hints, rb.ncols as usize)[c] & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
+                && (opt_slice(spec.hints, rb.columns())[c] & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
         {
             return false;
         }
@@ -234,15 +210,13 @@ pub(super) fn low_cardinality_cols(
 
 #[inline]
 fn numeric_col(rb: &CRowBuf, c: usize) -> AxisValues<'_> {
-    unsafe {
-        let kind = opt_slice(rb.kinds, rb.ncols as usize)[c];
-        if kind == SIFT_CELL_INT as i32 {
-            AxisValues::Int { nulls: column(rb, rb.isnull, c), vals: column(rb, rb.i, c) }
-        } else if kind == SIFT_CELL_F8 as i32 {
-            AxisValues::Float { nulls: column(rb, rb.isnull, c), vals: column(rb, rb.f, c) }
-        } else {
-            AxisValues::Other
-        }
+    let kind = rb.kind(c);
+    if kind == SIFT_CELL_INT as i32 {
+        AxisValues::Int { nulls: rb.nulls(c), vals: rb.ints(c) }
+    } else if kind == SIFT_CELL_F8 as i32 {
+        AxisValues::Float { nulls: rb.nulls(c), vals: rb.floats(c) }
+    } else {
+        AxisValues::Other
     }
 }
 
@@ -299,7 +273,7 @@ pub(super) fn curve_cols(rb: &CRowBuf, spec: &CSiftPartSpec, cols: &mut [usize; 
                 break;
             }
             let first = spec.time_col > 0 && c == (spec.time_col - 1) as usize;
-            let kind = unsafe { opt_slice(rb.kinds, rb.ncols as usize)[c] };
+            let kind = rb.kind(c);
             if (kind != SIFT_CELL_INT as i32 && kind != SIFT_CELL_F8 as i32)
                 || !clusterable(rb, spec, c)
                 || first != (pass == 0)
@@ -337,57 +311,51 @@ pub(super) fn curve_positions(rb: &CRowBuf, cols: &[usize]) -> Vec<u32> {
 pub(super) fn morton_cols(
     rb: &CRowBuf,
     spec: &CSiftPartSpec,
-    orig_kinds: *const c_int,
+    orig_kinds: Option<&[c_int]>,
     cols: &mut [usize; SIFT_CLUSTER_MAX_COLS],
 ) -> usize {
-    unsafe {
-        let mut ndv = [0i32; SIFT_CLUSTER_MAX_COLS];
-        let mut is_time = [false; SIFT_CLUSTER_MAX_COLS];
-        let mut k = 0usize;
-        for c in 0..rb.ncols as usize {
-            let ok = if !orig_kinds.is_null() {
-                opt_slice(orig_kinds, rb.ncols as usize)[c]
-            } else {
-                opt_slice(rb.kinds, rb.ncols as usize)[c]
-            };
-            let rk = opt_slice(rb.kinds, rb.ncols as usize)[c];
-            if (ok != SIFT_CELL_INT as i32 && ok != SIFT_CELL_F8 as i32)
-                || (rk != SIFT_CELL_INT as i32 && rk != SIFT_CELL_F8 as i32)
-                || !clusterable(rb, spec, c)
-            {
-                continue;
-            }
-            let d = sample_ndv(rb, c);
-            if d < SIFT_CLUSTER_MORTON_MIN_NDV {
-                continue;
-            }
-            let tm = spec.time_col > 0 && c == (spec.time_col - 1) as usize;
-            if k == SIFT_CLUSTER_MAX_COLS && !tm && (is_time[k - 1] || d <= ndv[k - 1]) {
-                continue;
-            }
-            let mut j = if k < SIFT_CLUSTER_MAX_COLS {
-                let cur = k;
-                k += 1;
-                cur
-            } else {
-                k - 1
-            };
-            while j > 0 {
-                let better = if tm { !is_time[j - 1] } else { !is_time[j - 1] && d > ndv[j - 1] };
-                if !better {
-                    break;
-                }
-                ndv[j] = ndv[j - 1];
-                is_time[j] = is_time[j - 1];
-                cols[j] = cols[j - 1];
-                j -= 1;
-            }
-            ndv[j] = d;
-            is_time[j] = tm;
-            cols[j] = c;
+    let mut ndv = [0i32; SIFT_CLUSTER_MAX_COLS];
+    let mut is_time = [false; SIFT_CLUSTER_MAX_COLS];
+    let mut k = 0usize;
+    for c in 0..rb.columns() {
+        let ok = orig_kinds.map_or_else(|| rb.kind(c), |ks| ks[c]);
+        let rk = rb.kind(c);
+        if (ok != SIFT_CELL_INT as i32 && ok != SIFT_CELL_F8 as i32)
+            || (rk != SIFT_CELL_INT as i32 && rk != SIFT_CELL_F8 as i32)
+            || !clusterable(rb, spec, c)
+        {
+            continue;
         }
-        k
+        let d = sample_ndv(rb, c);
+        if d < SIFT_CLUSTER_MORTON_MIN_NDV {
+            continue;
+        }
+        let tm = spec.time_col > 0 && c == (spec.time_col - 1) as usize;
+        if k == SIFT_CLUSTER_MAX_COLS && !tm && (is_time[k - 1] || d <= ndv[k - 1]) {
+            continue;
+        }
+        let mut j = if k < SIFT_CLUSTER_MAX_COLS {
+            let cur = k;
+            k += 1;
+            cur
+        } else {
+            k - 1
+        };
+        while j > 0 {
+            let better = if tm { !is_time[j - 1] } else { !is_time[j - 1] && d > ndv[j - 1] };
+            if !better {
+                break;
+            }
+            ndv[j] = ndv[j - 1];
+            is_time[j] = is_time[j - 1];
+            cols[j] = cols[j - 1];
+            j -= 1;
+        }
+        ndv[j] = d;
+        is_time[j] = tm;
+        cols[j] = c;
     }
+    k
 }
 
 pub(super) fn morton_positions(rb: &CRowBuf, cols: &[usize], max_rank: u32) -> (Vec<u64>, Vec<u32>) {
@@ -419,7 +387,7 @@ pub(super) fn measure_pruning(
     }
     let mut sum = 0.0f64;
     for (k, &c) in cols.iter().enumerate() {
-        let nulls = unsafe { column(rb, rb.isnull, c) };
+        let nulls = rb.nulls(c);
         let rk = &ranks[k * n..(k + 1) * n];
         for g in 0..ng {
             let lo = g * g0;
@@ -473,13 +441,14 @@ pub(super) fn measure_cols(
         let mut s = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         sb_init(&mut s)?;
         let res: Result<u64, SiftError> = (|| {
+            let tids = rb.tids();
             let mut tid = vec![0u64; n];
             for (i, slot) in tid.iter_mut().enumerate() {
                 let r = match perm {
                     Some(pm) => pm[off + i] as usize,
                     None => off + i,
                 };
-                *slot = opt_slice(rb.tid, rb.n as usize)[r];
+                *slot = tids[r];
             }
             let mut rf = CChunkRef::default();
             sift_r3_rb_chunk_put_tids_try(&mut s, tid.as_ptr(), n as i32, &mut rf, &opt)?;
@@ -489,20 +458,30 @@ pub(super) fn measure_cols(
             let mut slen = vec![0u32; n];
             let mut isnull = vec![false; n];
             for &c in cols {
-                let kind = opt_slice(rb.kinds, rb.ncols as usize)[c];
-                for i in 0..n {
-                    let r = match perm {
-                        Some(pm) => pm[off + i] as usize,
-                        None => off + i,
-                    };
-                    isnull[i] = column(rb, rb.isnull, c)[r];
-                    if kind == SIFT_CELL_INT as i32 {
-                        iv[i] = column(rb, rb.i, c)[r];
-                    } else if kind == SIFT_CELL_F8 as i32 {
-                        fv[i] = column(rb, rb.f, c)[r];
-                    } else {
-                        sv[i] = column(rb, rb.s, c)[r];
-                        slen[i] = column(rb, rb.slen, c)[r];
+                let kind = rb.kind(c);
+                let nulls = rb.nulls(c);
+                if kind == SIFT_CELL_INT as i32 {
+                    let vals = rb.ints(c);
+                    for i in 0..n {
+                        let r = perm.map_or(off + i, |pm| pm[off + i] as usize);
+                        isnull[i] = nulls[r];
+                        iv[i] = vals[r];
+                    }
+                } else if kind == SIFT_CELL_F8 as i32 {
+                    let vals = rb.floats(c);
+                    for i in 0..n {
+                        let r = perm.map_or(off + i, |pm| pm[off + i] as usize);
+                        isnull[i] = nulls[r];
+                        fv[i] = vals[r];
+                    }
+                } else {
+                    let texts = rb.texts(c);
+                    for i in 0..n {
+                        let r = perm.map_or(off + i, |pm| pm[off + i] as usize);
+                        isnull[i] = nulls[r];
+                        let t = texts.get(r);
+                        sv[i] = t.as_ptr().cast();
+                        slen[i] = t.len() as u32;
                     }
                 }
                 let raw_h =
@@ -546,13 +525,13 @@ pub(super) fn group_stats(rb: &CRowBuf, spec: &CSiftPartSpec) -> (usize, usize, 
     compute_group_stats(rb.n as usize, |a, b| view.same_group(a, b))
 }
 
-pub(super) fn perm_apply(rb: &mut CRowBuf, perm: &[c_int], g0: usize, cross_out: *mut bool) -> bool {
+pub(super) fn perm_apply(rb: &mut CRowBuf, perm: &[c_int], g0: usize, cross_out: Option<&mut bool>) -> bool {
     let (any_moved, cross) = perm_change_flags(perm, g0);
-    unsafe {
-        if any_moved {
-            sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr());
-        }
-        sift_pg_base::guard::write_opt(cross_out, cross);
+    if any_moved {
+        unsafe { sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr()) };
+    }
+    if let Some(out) = cross_out {
+        *out = cross;
     }
     any_moved
 }

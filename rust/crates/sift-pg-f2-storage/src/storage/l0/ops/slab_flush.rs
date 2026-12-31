@@ -11,6 +11,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 use sift_pg_table::rows::new_rows;
 
+use crate::abi::sift_types::CSiftCell;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::manifest::mf::rt_tail::widen_l0_bounds;
@@ -25,8 +26,7 @@ use crate::f2::storage::l0::ops::slab::{read_slab, slab_publish};
 use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1,
-    SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig, sift_r3_l0_bound_set_tid,
-    spec_kinds, spec_ncols, spec_nsort, spec_time_cols,
+    SIFT_L0B_NONEMPTY, sift_f2_spec_key_sig, sift_r3_l0_bound_set_tid,
 };
 
 pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *const u8, hi: *const u8) {
@@ -44,11 +44,12 @@ pub unsafe fn sift_l0_bounds_empty_known(spec: *const sift_pg_base::abi::CSiftPa
     if spec.is_null() {
         return b;
     }
-    if spec_nsort(spec) > 0 {
+    let sp = unsafe { &*spec };
+    if sp.nsort > 0 {
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = unsafe { sift_f2_spec_key_sig(spec) };
     }
-    let tc = spec_time_cols(spec);
+    let tc = sp.time_cols;
     for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
         if tc[s] > 0 {
             b.flags |= bit;
@@ -69,29 +70,30 @@ pub unsafe fn sift_l0_bounds_from_cells(
             return b;
         }
         b.flags = SIFT_L0B_NONEMPTY;
-        if spec_nsort(spec) > 0 && !key.is_null() {
+        let sp = &*spec;
+        if sp.nsort > 0 && !key.is_null() {
             sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key, key);
         }
-        let nc = spec_ncols(&*spec);
-        let kinds = spec_kinds(&*spec);
-        let tc = spec_time_cols(spec);
+        let nc = sp.ncols;
+        let kinds = sp.kinds;
+        let tc = sp.time_cols;
+        let cells = cells.cast::<CSiftCell>();
         for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
             let c = tc[s] - 1;
             if c < 0 || c >= nc || *kinds.add(c as usize) != (SIFT_CELL_INT as i32) {
                 continue;
             }
-            let cell = cells.add((c as usize) * SIZEOF_SIFT_CELL);
-            if cell_tag(cell) != 0 {
+            let cell = &*cells.add(c as usize);
+            if cell.tag != 0 {
                 continue;
             }
             b.flags |= bit;
-            if cell_isnull(cell) {
+            if cell.isnull {
                 b.time_min[s] = i64::MAX;
                 b.time_max[s] = i64::MIN;
             } else {
-                let v = cell_i(cell);
-                b.time_min[s] = v;
-                b.time_max[s] = v;
+                b.time_min[s] = cell.i;
+                b.time_max[s] = cell.i;
             }
         }
         b

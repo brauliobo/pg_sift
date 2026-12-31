@@ -71,38 +71,10 @@ pub struct CXlL0Append {
 }
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
 pub use crate::f2::storage::l0::gc_retire::CL0Totals;
-pub use sift_pg_table::types::{CL0Bounds, CStageBy, CStageDel};
+pub use sift_pg_table::types::{CL0Bounds, CStageBy};
 const _: () = assert!(core::mem::size_of::<CXlL0Append>() == 40);
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
-#[inline]
-pub(crate) fn spec_ncols(s: &sift_pg_base::abi::CSiftPartSpec) -> c_int {
-    s.ncols
-}
-#[inline]
-pub(crate) fn spec_kinds(s: &sift_pg_base::abi::CSiftPartSpec) -> *const c_int {
-    s.kinds
-}
-#[inline]
-pub(crate) fn spec_nsort(s: *const sift_pg_base::abi::CSiftPartSpec) -> c_int {
-    unsafe { (*s).nsort }
-}
-#[inline]
-pub(crate) fn spec_time_cols(s: *const sift_pg_base::abi::CSiftPartSpec) -> [c_int; 2] {
-    unsafe { (*s).time_cols }
-}
 pub const SIZEOF_SIFT_CELL: usize = 56;
-#[inline]
-pub(crate) fn cell_isnull(c: *const u8) -> bool {
-    unsafe { *c != 0 }
-}
-#[inline]
-pub(crate) fn cell_tag(c: *const u8) -> u8 {
-    unsafe { *c.add(1) }
-}
-#[inline]
-pub(crate) fn cell_i(c: *const u8) -> i64 {
-    unsafe { *c.add(8).cast() }
-}
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 /// The rows at which a slab is flushed.
 pub(crate) fn slab_flush_rows() -> u32 {

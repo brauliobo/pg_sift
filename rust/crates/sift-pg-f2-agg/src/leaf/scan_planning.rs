@@ -13,7 +13,7 @@ use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_view;
 
 use sift_pg_f2_storage::storage::store::scan_rows::sift_store_pred_likely_selective;
