@@ -17,14 +17,15 @@ use sift_pg_base::pg::borrow::PgRef;
 /// Adds the paths of a summary that answers a join of three relations, one of them a list of periods.
 pub fn try_periods(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let semi = tc.semi;
-    let [joins, outer, ..] = scope_pg::join_summary(tc.root.as_ptr().cast())?;
+    let [joins, outer, ..] = scope_pg::join_summary(tc.query.root().as_ptr().cast())?;
     let rels: Vec<i32> = relids(semi.rels.cast()).collect();
     if rels.len() != 3 || joins > 1 + u64::from(semi.folded != 0) || outer != 0 {
         return Ok(false);
     }
     let mut period_rel = None;
     for (at, &rti) in rels.iter().enumerate() {
-        let rel = PlannedRel { root: tc.root.as_ptr().cast(), rel: rel_at(tc.root.as_ptr().cast(), rti)? };
+        let rel =
+            PlannedRel { root: tc.query.root().as_ptr().cast(), rel: rel_at(tc.query.root().as_ptr().cast(), rti)? };
         if !rel.rel.is_null() && rel.values_rows()?.is_some() {
             period_rel = Some((at, rel));
             break;
@@ -46,7 +47,7 @@ fn try_pair(tc: &TryAuxCtx<'_>, period_rel: PlannedRel, fact: i32, pairs: i32) -
     };
     // SAFETY: the relation is one of the query of `tc`.
     plan.period_rel = unsafe { PgRef::from_raw(period_rel.rel.cast()) };
-    if !fact_ok(tc.root.as_ptr().cast(), plan.fact.as_ptr().cast())? {
+    if !fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())? {
         return Ok(false);
     }
     let conditions = scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2;

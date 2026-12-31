@@ -61,8 +61,7 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     if !ok {
         return Ok(false);
     }
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-    crate::plan::scope::scan_shell::shape_of_impl(x, d as usize, budget, &raw mut sh)?;
+    let sh = crate::plan::scope::scan_shell::star_shape(x, d as usize, budget)?;
     unsafe { sift_star_dim_init(&mut r.dim[d as usize], &sh) };
     let mut kept = 0u32;
     for i in 0..nm {

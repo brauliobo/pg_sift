@@ -13,6 +13,7 @@ use crate::plan::host::fields::{FD_NL_NESTPARAMS, FD_PLANSTATE_PLAN};
 use crate::plan::node::{pg_gucs, pg_mcxt_create};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
+use crate::plan::scope::scan_shell::star_read;
 use crate::plan::star::lazy_probe;
 use core::ffi::c_void;
 use core::ptr;
@@ -340,7 +341,7 @@ pub unsafe fn star_lazy_try(
         let mcxt_lz = sift_pg_base::pg::PgMcxtGuard::switch(lzcx.cast());
         let lz = star_lazy::allocate(lzcx)?;
         let m1 = star_lazy::starlazy_spec_fields(lz)?;
-        let _ = star_lazy::star_read_of(x_u64.cast_mut(), budget, m1.2, i64::from(d))?;
+        star_read(x, d as usize, budget, &mut *m1.2.cast())?;
         let mut kcls = [0u32; STAR_MAX_KEYS];
         let mut knat = [false; STAR_MAX_KEYS];
         for k in 0..nk {

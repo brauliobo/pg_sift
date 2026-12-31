@@ -45,7 +45,7 @@ fn attach_dim_rels_and_check_ji(
     require_nonzero: bool,
 ) -> Result<bool, SiftError> {
     let (root, fact, period_rel) = (
-        tc.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
+        tc.query.root().as_ptr().cast::<sift_abi::HostPlannerInfo>(),
         plan.fact.as_ptr().cast::<PgNode>(),
         raw::<_, PgNode>(plan.period_rel),
     );
@@ -106,23 +106,31 @@ fn try_each_pair(
 }
 pub fn try_dim_compose(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
-    if !dim_compose_setup(tc.root.as_ptr().cast(), tc.input_rel.as_ptr().cast(), &mut period_rel, &mut rtis, &mut nr)? {
+    if !dim_compose_setup(
+        tc.query.root().as_ptr().cast(),
+        tc.input_rel.as_ptr().cast(),
+        &mut period_rel,
+        &mut rtis,
+        &mut nr,
+    )? {
         return Ok(false);
     }
     // SAFETY: the setup gives relations of the query and `nr` positions.
     let (rtis, period_rel) = unsafe { (opt_slice(rtis, nr.max(0) as usize), PgRef::from_raw(period_rel.cast())) };
     try_each_pair(
-        tc.root.as_ptr().cast(),
+        tc.query.root().as_ptr().cast(),
         rtis,
         |_| Ok(true),
         |fact, pairs| {
-            let (Some(fact_rel), Some(pairs_rel)) = (tc.root.rel(fact as u32), tc.root.rel(pairs as u32)) else {
+            let (Some(fact_rel), Some(pairs_rel)) =
+                (tc.query.root().rel(fact as u32), tc.query.root().rel(pairs as u32))
+            else {
                 return Ok(false);
             };
             if !rel_joininfo_empty(pairs_rel.as_ptr().cast())? {
                 return Ok(false);
             }
-            let mut plan = Box::new(ScopePlan::new(tc.scope, tc.root, fact_rel));
+            let mut plan = Box::new(ScopePlan::new(tc.scope, tc.query.root(), fact_rel));
             plan.pairs = Some(pairs_rel);
             plan.period_rel = period_rel;
             Ok(joined_pairs(&mut plan)?
@@ -148,26 +156,31 @@ fn mapped_plan<'p>(
 }
 pub fn try_map_each(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let (mut map_rel, mut period_rel, mut rtis) = (ptr::null_mut(), ptr::null_mut(), Vec::new());
-    if !map_each_setup(tc.root.as_ptr().cast(), tc.semi, &mut map_rel, &mut period_rel, &mut rtis)? {
+    if !map_each_setup(tc.query.root().as_ptr().cast(), tc.semi, &mut map_rel, &mut period_rel, &mut rtis)? {
         return Ok(false);
     }
     try_each_pair(
-        tc.root.as_ptr().cast(),
+        tc.query.root().as_ptr().cast(),
         &rtis,
         |fact| map_fact_lateral_ok(fact, map_rel),
         |fact, pairs| {
-            let pairs_rel = rel_at(tc.root.as_ptr().cast(), pairs)?;
+            let pairs_rel = rel_at(tc.query.root().as_ptr().cast(), pairs)?;
             if pairs_rel.is_null() || !rel_joininfo_empty(pairs_rel)? {
                 return Ok(false);
             }
-            let outer = rtis.len() == 2 && outer_join(tc.root.as_ptr().cast())?;
+            let outer = rtis.len() == 2 && outer_join(tc.query.root().as_ptr().cast())?;
             let Some(mut plan) = mapped_plan(tc, (fact, pairs), outer, map_rel, period_rel)? else {
                 return Ok(false);
             };
             let joined = if rtis.len() > 2 {
                 attach_dim_rels_and_check_ji(tc, &mut plan, &rtis, (fact, pairs), false)?
             } else {
-                map_fact_ji_check(tc.root.as_ptr().cast(), plan.fact.as_ptr().cast(), raw(plan.pairs), period_rel)?
+                map_fact_ji_check(
+                    tc.query.root().as_ptr().cast(),
+                    plan.fact.as_ptr().cast(),
+                    raw(plan.pairs),
+                    period_rel,
+                )?
             };
             Ok(joined && add_summary_path(tc, &mut plan)?)
         },
@@ -175,14 +188,14 @@ pub fn try_map_each(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
 }
 pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let (mut map_rel, mut period_rel, mut rtis, mut joins) = (ptr::null_mut(), ptr::null_mut(), Vec::new(), None);
-    if !lookup_setup(tc.root.as_ptr().cast(), tc.semi, &mut map_rel, &mut period_rel, &mut rtis, &mut joins)? {
+    if !lookup_setup(tc.query.root().as_ptr().cast(), tc.semi, &mut map_rel, &mut period_rel, &mut rtis, &mut joins)? {
         return Ok(false);
     }
     let Some(joins) = joins else {
         return Ok(false);
     };
     let is_fact = |fact: *mut PgNode| Ok(map_rel.is_null() || map_fact_lateral_ok(fact, map_rel)?);
-    try_each_pair(tc.root.as_ptr().cast(), &rtis, is_fact, |fact, pairs| {
+    try_each_pair(tc.query.root().as_ptr().cast(), &rtis, is_fact, |fact, pairs| {
         let Some(mut plan) = mapped_plan(tc, (fact, pairs), false, map_rel, period_rel)? else {
             return Ok(false);
         };

@@ -316,7 +316,7 @@ pub(super) fn emit_two_level_cand<'p>(
     close_scope: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        cand.root = tc.root;
+        cand.root = tc.query.root();
         sift_rs_scope_plan_order_target_plan(cand, addr_ptr(out_exprs))?;
         add_path_parts(slice::from_mut(cand), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
         if close_scope {
@@ -518,8 +518,8 @@ pub(super) unsafe fn init_base_scope_plan<'p>(
 ) -> Result<Box<ScopePlan<'p>>, SiftError> {
     // SAFETY: the caller passes relations of `subroot`, which live as long as the query of `tc`.
     let (root, rels) = unsafe {
-        let rels = [fact, pairs, lc_rel.cast(), period_rel].map(|rel| PgRef::<RelOptInfo>::from_raw(rel.cast()));
-        (PgRef::from_raw(subroot.cast()), rels)
+        let rels = [fact, pairs, lc_rel.cast(), period_rel].map(|rel| tc.query.given::<RelOptInfo>(rel.cast()));
+        (tc.query.given(subroot.cast()), rels)
     };
     let ([Some(fact), pairs, lc_rel, period_rel], Some(root)) = (rels, root) else {
         return Err(SiftError::invariant("a scope plan has no table"));
@@ -622,7 +622,7 @@ unsafe fn try_two_level_pair<'p>(
                     continue;
                 }
                 // `member_cover_path` belongs to `subroot` and cannot be attached
-                // as a child path of `tc.root`. `has_cover_probe` needs no child path.
+                // as a child path of `tc.query.root()`. `has_cover_probe` needs no child path.
                 if !cand.member_cover_path.is_null() {
                     continue;
                 }
@@ -650,8 +650,8 @@ unsafe fn try_two_level_pair<'p>(
                     continue;
                 }
 
-                // Compile outer GROUP BY and targetList against `tc.root`.
-                let outer_r6 = scope_pg::planner_query(tc.root.as_ptr().cast())?;
+                // Compile outer GROUP BY and targetList against `tc.query.root()`.
+                let outer_r6 = scope_pg::planner_query(tc.query.root().as_ptr().cast())?;
                 let outer_tl = scope_pg::query_shape(outer_r6.0)?[3];
                 let ong = list_len(ptr_addr(outer_r6.2))?;
                 let mut outer_mask = 0u8;
@@ -739,15 +739,15 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
         if bms_count(rels)? != 1 {
             return Ok(false);
         }
-        if !query_plain_agg_shape(tc.root.as_ptr().cast())? {
+        if !query_plain_agg_shape(tc.query.root().as_ptr().cast())? {
             return Ok(false);
         }
         let sub_rti = sift_pg_base::pg::ast::bms_iter(rels as *const _).next().unwrap_or(-1);
-        let sub_rel = rel_at(tc.root.as_ptr().cast(), sub_rti)?;
+        let sub_rel = rel_at(tc.query.root().as_ptr().cast(), sub_rti)?;
         if sub_rel.is_null() {
             return Ok(false);
         }
-        let sub_rte = rte_fetch(tc.root.as_ptr().cast(), sub_rti as u32)?;
+        let sub_rte = rte_fetch(tc.query.root().as_ptr().cast(), sub_rti as u32)?;
         if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
             return Ok(false);
         }

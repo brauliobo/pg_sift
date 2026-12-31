@@ -2,10 +2,12 @@ use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::PgInterval;
 use sift_pg_sys::pg;
@@ -555,18 +557,14 @@ pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, 
         *cap = new_cap;
     }
 }
-pub unsafe fn pg_palloc_map<S, T>(items: &[S], f: impl Fn(&S) -> T) -> *mut T {
-    unsafe {
-        if items.is_empty() {
-            return core::ptr::null_mut();
-        }
-        let raw: *mut T = (sift_pg_base::palloc(items.len() * core::mem::size_of::<T>())).cast();
-        let dst = crate::guard::opt_slice_mut(raw, items.len());
-        for (d, s) in dst.iter_mut().zip(items.iter()) {
-            *d = f(s);
-        }
-        raw
+pub fn pg_palloc_map<S, T: Copy>(items: &[S], f: impl Fn(&S) -> T) -> Result<*mut T, SiftError> {
+    if items.is_empty() {
+        return Ok(core::ptr::null_mut());
     }
+    let made = items.iter().map(f).collect::<Vec<_>>();
+    // SAFETY: the caller frees the copy with the current memory.
+    let memory = unsafe { <McxtRef<'_>>::from_raw(ptr::null_mut()) };
+    Ok(memory.alloc_slice(&made)?.as_mut_ptr())
 }
 #[inline]
 pub const fn plain_agg_col(attno: i32, typid: u32, scale: i32) -> CSiftAggCol {

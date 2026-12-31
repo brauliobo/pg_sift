@@ -14,7 +14,7 @@ use crate::plan::cost::scope::{
 };
 use crate::plan::cte::trial::sift_rs_rank_sort_eligible;
 use crate::plan::ir::emit::*;
-use crate::plan::scope::scan_shell::{sift_star_cls_of_type, sift_star_shape_of};
+use crate::plan::scope::scan_shell::{sift_star_cls_of_type, star_shape};
 use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
 use crate::plan::star::run_exports::sift_agg_star_budget;
@@ -304,13 +304,12 @@ fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) 
     let mut max_u = 0;
     planner::call_host(|e| unsafe { planner::sift_pg_plan_limit(&raw mut max_u, e) })?;
     let maxparts = max_u as f64;
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-    let (budget, strs, mut bytes) = unsafe {
-        let budget = sift_agg_star_budget(ndims);
-        sift_star_shape_of(ext, d, budget, &mut sh);
+    let budget = unsafe { sift_agg_star_budget(ndims) };
+    let sh = star_shape(ext, d as usize, budget)?;
+    let (strs, mut bytes) = unsafe {
         let strs = star_str_bytes(&sh, width);
         let bytes = if span > 0.0 { sift_star_dense_est(&sh, rows, span, strs) } else { -1.0 };
-        (budget, strs, bytes)
+        (strs, bytes)
     };
     if bytes < 0.0 {
         bytes = sift_star_table_est(&sh, rows, strs);

@@ -31,7 +31,10 @@ pub(crate) fn periods(
     }
     let mm = fd_ptr(s, FD_SCOPESPEC_MAP_MEAS);
     let pl = fd_ptr(s, FD_SCOPESPEC_PERIOD_LABELS);
-    let dp = crate::plan::host::invoke::ptr_ptr(sift_agg_scope_dim_pack as *mut sift_abi::PgNode, s)?;
+    let dp = {
+        // SAFETY: the caller gives a complete scope spec.
+        pack_dimensions(unsafe { &*s.cast() })?
+    };
     pg::list5(keys, mm, dp, pl, ex)
 }
 pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
@@ -39,7 +42,8 @@ pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNod
     fd_set_ptr(sp, FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1).cast::<c_void>());
     fd_set_ptr(sp, FD_SCOPESPEC_PERIOD_LABELS, list_ptr(pk, 3).cast::<c_void>());
     let d = if list_length(pk) >= 3 { list_ptr(pk, 2).cast::<c_void>() } else { core::ptr::null_mut() };
-    crate::plan::host::invoke::void_ptr_ptr(sift_agg_scope_dim_unpack as *mut sift_abi::PgNode, d.cast(), sp)?;
+    // SAFETY: the list is null or part of the plan, and the spec is new.
+    unsafe { unpack_dimensions(PgListRef::from_raw(d.cast()), &mut *sp.cast())? };
     Ok(sp)
 }
 pub(crate) fn set_periods(s: *mut sift_abi::PgNode, ex: *mut sift_abi::PgNode) -> i64 {

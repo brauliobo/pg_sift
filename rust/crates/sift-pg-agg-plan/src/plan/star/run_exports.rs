@@ -2,6 +2,7 @@ use crate::plan::abi::star::SAGG_J_LEFT_EQUI;
 use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::host::s1_pg_call;
+use crate::plan::scope::scan_shell::star_shape;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
 use crate::plan::star::radix::StarRadix;
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
@@ -225,7 +226,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
             for d in 0..ndims {
                 if (last || star_dim_split(r, d)) && star_streams_nulls(r, d)? {
                     let b = star_dim_budget_impl(r, d)?;
-                    let sh = crate::plan::star::run::star_fill_shape(r.ext_ptr(), d, b)?;
+                    let sh = star_shape(r.ext(), d, b)?;
                     let cx = r.cx();
                     if let Some(nulls) = r.radix[d].get().and_then(StarRadix::nulls) {
                         star_leaves::stream_null_keys(nulls, cx.cast(), &sh, d, p.cast())?;

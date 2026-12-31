@@ -1,6 +1,6 @@
 use crate::plan::bridge::support::host_free_ptr;
 use core::cell::RefCell;
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use core::ptr;
 pub use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 struct SharedRouteEntry {
@@ -89,11 +89,11 @@ pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool
         true
     }
 }
-pub fn scope_route_placed_msg(is_array_sublink: bool) -> *const c_char {
+pub fn scope_route_placed_msg(is_array_sublink: bool) -> &'static CStr {
     if is_array_sublink {
-        c"ARRAY(SELECT ..) over the scope relation is an InitPlan the planner runs before the scan, so this plan joins as written; the statement is also planned with IN (SELECT ..) in its place where the sub-select has no ORDER BY, LIMIT, DISTINCT or aggregate, and the cheaper plan runs (sift.explain_why of the IN form says why it is not read from the units)".as_ptr()
+        c"ARRAY(SELECT ..) over the scope relation is an InitPlan the planner runs before the scan, so this plan joins as written; the statement is also planned with IN (SELECT ..) in its place where the sub-select has no ORDER BY, LIMIT, DISTINCT or aggregate, and the cheaper plan runs (sift.explain_why of the IN form says why it is not read from the units)"
     } else {
-        c"a sub-select over the scope relation is a plan of its own (NOT IN, OR, a scalar sub-select, a MATERIALIZED CTE, the select list): only a join, IN or EXISTS that PostgreSQL pulls up into the join is read from the units".as_ptr()
+        c"a sub-select over the scope relation is a plan of its own (NOT IN, OR, a scalar sub-select, a MATERIALIZED CTE, the select list): only a join, IN or EXISTS that PostgreSQL pulls up into the join is read from the units"
     }
 }
 pub fn scope_route_unread_msg(agg_scope: bool, enable_agg: bool, has_scan: bool, has_rls: bool) -> *const c_char {

@@ -16,38 +16,10 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_afilt_skipped: sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_skipped,
     sift_cost_class_ns: sift_pg_agg_plan::plan::qual::adaptive::sift_cost_class_ns,
     sift_scope_key_code: sift_pg_agg_plan::plan::scope::keymap::sift_scope_key_code,
-    sift_agg_scope_route_member: |scope, root, fact, dim, ix, fact_att, ord, summary| unsafe {
-        sift_pg_agg_plan::plan::scope::keys_cube::keys::sift_agg_scope_route_member(
-            sift_pg_agg_plan::plan::scope::keys_cube::keys::SiftAggScopeRouteMemberArgs {
-                scope,
-                root,
-                fact,
-                dim,
-                ix,
-                fact_att,
-                ord,
-                summary,
-            },
-        )
-    },
-    sift_agg_scope_upper_paths: sift_pg_agg_plan::plan::scope::plan_driver::sift_agg_scope_upper_paths,
-    sift_agg_scope_route_key: |scope, root, fact, pairs, ix, fact_att, pairs_att, ord, keys, summary| unsafe {
-        sift_pg_agg_plan::plan::scope::topk_route::sift_agg_scope_route_key(
-            sift_pg_agg_plan::plan::scope::topk_route::SiftAggScopeRouteKeyArgs {
-                scope,
-                root,
-                fact,
-                pairs,
-                ix,
-                fact_att,
-                pairs_att,
-                ord: &mut *ord,
-                keys: &mut *keys,
-                summary,
-            },
-        )
-    },
-    sift_agg_scope_topk_paths: sift_pg_agg_plan::plan::scope::topk_route::sift_agg_scope_topk_paths,
+    scope_route_member: sift_pg_agg_plan::plan::scope::keys_cube::keys::scope_route_member,
+    scope_upper_paths: sift_pg_agg_plan::plan::scope::plan_driver::scope_upper_paths,
+    scope_route_key: sift_pg_agg_plan::plan::scope::topk_route::scope_route_key,
+    scope_topk_paths: sift_pg_agg_plan::plan::scope::topk_route::scope_topk_paths,
     sift_agg_elem_cells_ok_f2: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_cells_ok_f2,
     sift_agg_elem_filter_only: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only,
     sift_unnest_any: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_any,

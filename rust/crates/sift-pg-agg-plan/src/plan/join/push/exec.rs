@@ -12,6 +12,7 @@ use crate::plan::join::pg::{
 };
 use crate::plan::join::search::exports::child_resno;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
+use crate::plan::scope::route_plan::{build_route, explain_route};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -333,7 +334,7 @@ fn push_run(
             };
             if has_keys {
                 let ecxt = join_host::structs::tail::plan_state(node)?.3;
-                let router = crate::plan::scope::route_plan::sift_agg_scope_route_build(
+                let router = build_route(
                     &*st.ops.cast(),
                     st.index.cast::<sift_abi::HostRel>().as_ref(),
                     summary_oid,
@@ -536,9 +537,9 @@ fn push_explain(node_r: PgRef<'_, sys::Node>, es_r: PgRef<'_, sys::Node>) -> Res
         if let Some(es_ref) = PgRef::from_raw(es.cast()) {
             explain_lookup_reads(PgListRef::from_raw(cps.cast()), es_ref)?;
         }
-        sift_pg_base::pg::pg_try_call(|| {
-            join_host::ext::sift_agg_scope_route_explain(route_ptr.cast(), relid, es.cast())
-        })?;
+        if let Some(route) = route_ptr.cast::<CSiftAggScopeRoute>().as_ref() {
+            explain_route(route, relid, &*es.cast::<sift_abi::PgExplainState>())?;
+        }
         if join_host::explainstate_analyze(es)? != 0 && st.ran {
             let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
             sift_agg_explain_scan_stats(&raw const st.stats, &raw mut ex);

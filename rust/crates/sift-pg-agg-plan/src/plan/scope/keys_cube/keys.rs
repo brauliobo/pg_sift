@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::pb::backend::query::catalog_oids;
 use crate::plan::scope::match_driver::{match_two_paths, open_legs, single_pairs};
 use crate::plan::scope::pg as scope_pg;
@@ -6,7 +7,10 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf;
 use crate::plan::scope::pg_leaf::raw;
 use core::ffi::c_void;
+use sift_abi::handles::SiftScopeOps;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planning::planning;
 use sift_pg_sys::pg::IndexOptInfo;
 use sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs;
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
@@ -629,33 +633,27 @@ pub fn route_members(
     }
     Ok(routes)
 }
-#[derive(Debug)]
-pub struct SiftAggScopeRouteMemberArgs {
-    pub scope: *const sift_abi::handles::SiftScopeOps,
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub fact: *mut sift_abi::HostRelOptInfo,
-    pub dim: *mut sift_abi::HostRelOptInfo,
-    pub ix: *mut sift_abi::HostIndexOptInfo,
-    pub fact_att: i16,
-    pub ord: *mut c_int,
-    pub summary: *mut u32,
-}
-pub unsafe fn sift_agg_scope_route_member(
-    SiftAggScopeRouteMemberArgs { scope, root, fact, dim, ix, fact_att, ord, summary }: SiftAggScopeRouteMemberArgs,
-) -> bool {
-    // SAFETY: the caller passes a query of the planner, its relations and where the route goes.
+/// The first scope, with its summary index or 0, that lists the rows of `fact` by `fact_att`.
+///
+/// # Safety
+/// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
+pub unsafe fn scope_route_member(
+    scope: *const SiftScopeOps,
+    root: *mut HostPlannerInfo,
+    [fact, dim]: [*mut HostRelOptInfo; 2],
+    index: *mut HostIndexOptInfo,
+    fact_att: i16,
+) -> Result<Option<(c_int, u32)>, SiftError> {
+    // SAFETY: as the caller answers; the operations of a store are static.
     unsafe {
-        scope_pg_call(false, || {
-            let Some(mut plan) = ScopePlan::from_host(scope, root, fact) else {
-                return Ok(false);
+        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
+        planning(root.cast(), |query| {
+            let Some(fact) = query.given(fact.cast()) else {
+                return Ok(None);
             };
-            plan.index = PgRef::from_raw(ix.cast());
-            let routes = route_members(&plan, dim.cast(), fact_att, 1)?;
-            if let Some(&(found, index)) = routes.first() {
-                *ord = found;
-                *summary = index;
-            }
-            Ok(!routes.is_empty())
+            let mut plan = ScopePlan::new(ops, query.root(), fact);
+            plan.index = query.given(index.cast());
+            Ok(route_members(&plan, dim.cast(), fact_att, 1)?.first().copied())
         })
     }
 }

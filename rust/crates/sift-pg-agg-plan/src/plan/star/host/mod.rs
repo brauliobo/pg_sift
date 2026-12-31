@@ -26,7 +26,7 @@ use core::ptr;
 pub use key_filters as ext;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_DIMS;
-use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;

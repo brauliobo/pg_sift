@@ -8,13 +8,11 @@ use crate::plan::scope::dim_compose::{add_dim_str, dim_build_join_path, dim_extr
 use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
-use crate::plan::scope::pg_leaf::{
-    expr_eq, expr_type_mod_coll, lappend, lappend_int, list_first, list_len, list_nth, scope_pg_call, tag, u2p,
-};
-use core::ffi::{CStr, c_int, c_void};
+use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, tag, u2p};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::{Node, ScalarArrayOpExpr};
 use sift_scope_plan::dim::{
     DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc, LayoutRollupDesc,
@@ -204,91 +202,79 @@ where
 {
     p.iter().map(Into::into).collect()
 }
-pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c_void {
-    unsafe {
-        scope_pg_call(ptr::null_mut(), || {
-            let Some(spec) = s.as_ref() else {
-                return Ok(ptr::null_mut());
-            };
-            let fs: Vec<DimFilterPack> = map_opt_vec(spec.dim_filters());
-            let gs: Vec<DimGroupPack> = map_opt_vec(spec.dim_groups());
-            let js: Vec<DimJoinPack> = map_opt_vec(spec.dim_joins());
-            let hdr = DimPackHdr {
-                group_dim: spec.group_dim,
-                group_dim_type: spec.group_dim_type,
-                use_rollup: spec.use_rollup,
-                ndim_filters: spec.ndim_filters,
-                ndim_joins: spec.ndim_joins,
-                dim_mask: spec.dim_mask,
-                has_dim_usage: spec.has_dim_usage,
-                ngroup_dims: spec.ngroup_dims,
-                ngroup_key_dims: spec.ngroup_key_dims,
-            };
-            let mut ints_list = ptr::null_mut::<sift_abi::PgNode>();
-            for v in pack_dims(&hdr, &fs, &gs, &js) {
-                ints_list = lappend_int(ints_list.cast(), v)?.cast();
-            }
-            let l1 = lappend(0, (ints_list) as usize as u64)?;
-            Ok(u2p(lappend(lappend(l1, (spec.dim_strs) as usize as u64)?, (spec.join_filter_refs) as usize as u64)?))
-        })
+/// The dimensions of `spec` as a list that a plan can keep.
+pub fn pack_dimensions(spec: &CScopeSpec) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let fs: Vec<DimFilterPack> = map_opt_vec(spec.dim_filters());
+    let gs: Vec<DimGroupPack> = map_opt_vec(spec.dim_groups());
+    let js: Vec<DimJoinPack> = map_opt_vec(spec.dim_joins());
+    let hdr = DimPackHdr {
+        group_dim: spec.group_dim,
+        group_dim_type: spec.group_dim_type,
+        use_rollup: spec.use_rollup,
+        ndim_filters: spec.ndim_filters,
+        ndim_joins: spec.ndim_joins,
+        dim_mask: spec.dim_mask,
+        has_dim_usage: spec.has_dim_usage,
+        ngroup_dims: spec.ngroup_dims,
+        ngroup_key_dims: spec.ngroup_key_dims,
+    };
+    let mut ints_list = ptr::null_mut::<sift_abi::PgNode>();
+    for v in pack_dims(&hdr, &fs, &gs, &js) {
+        ints_list = lappend_int(ints_list.cast(), v)?.cast();
     }
+    let l1 = lappend(0, (ints_list) as usize as u64)?;
+    Ok(u2p(lappend(lappend(l1, (spec.dim_strs) as usize as u64)?, (spec.join_filter_refs) as usize as u64)?))
 }
-pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mut CScopeSpec) {
-    unsafe {
-        scope_pg_call((), || {
-            let Some(spec) = s.as_mut() else {
-                return Ok(());
-            };
-            spec.group_dim = -1;
-            spec.use_rollup = -1;
-            if packed.is_null() {
-                return Ok(());
-            }
-            let ints_list = list_first((packed.cast_mut()) as usize as u64)?;
-            spec.dim_strs = u2p(list_nth((packed.cast_mut()) as usize as u64, 1)?);
-            spec.join_filter_refs = u2p(list_nth((packed.cast_mut()) as usize as u64, 2)?);
-            let buf: Vec<i32> = crate::plan::scope::pg_leaf::list_ints(ints_list).collect();
-            let Some((hdr, fs, gs, js)) = unpack_dims(&buf) else {
-                return Err(SiftError::invariant("corrupt packed scope dimensions"));
-            };
-            spec.group_dim = hdr.group_dim;
-            spec.group_dim_type = hdr.group_dim_type;
-            spec.use_rollup = hdr.use_rollup;
-            spec.ndim_filters = hdr.ndim_filters;
-            spec.ndim_joins = hdr.ndim_joins;
-            spec.dim_mask = hdr.dim_mask;
-            spec.has_dim_usage = hdr.has_dim_usage;
-            spec.ngroup_dims = hdr.ngroup_dims;
-            spec.ngroup_key_dims = hdr.ngroup_key_dims;
-            spec.dim_filters = pg_palloc_map(&fs, |src| CScopeDimFilter {
-                dim: src.dim,
-                op: src.op,
-                neg: src.neg,
-                ival: src.ival,
-                str_idx: src.str_idx,
-                funcid: src.funcid,
-                collid: src.collid,
-            });
-            spec.dim_groups = pg_palloc_map(&gs, |src| CScopeDimGroup {
-                expr: ptr::null_mut(),
-                dim: src.dim,
-                r#type: src.ty,
-                coll: src.coll,
-                join: src.join,
-                attr: src.attr,
-            });
-            spec.dim_joins = pg_palloc_map(&js, |src| CScopeDimJoin {
-                dim: src.dim,
-                nout: src.nout,
-                nfilters: src.nfilters,
-                left: src.left,
-                check_dup: src.check_dup,
-                out_exprs: ptr::null_mut(),
-                filter_exprs: ptr::null_mut(),
-            });
-            Ok(())
-        });
+/// Gives `spec` the dimensions that [`pack_dimensions`] made; an empty list says that there are none.
+pub fn unpack_dimensions(packed: PgListRef<'_, Node>, spec: &mut CScopeSpec) -> Result<(), SiftError> {
+    spec.group_dim = -1;
+    spec.use_rollup = -1;
+    if packed.is_empty() {
+        return Ok(());
     }
+    spec.dim_strs = packed.get(1).as_ptr().cast();
+    spec.join_filter_refs = packed.get(2).as_ptr().cast();
+    let ints = packed.get(0).and_then(|ints| ints.cells::<c_int>());
+    let buf: Vec<i32> = ints.map_or_else(Vec::new, |ints| ints.iter().collect());
+    let Some((hdr, fs, gs, js)) = unpack_dims(&buf) else {
+        return Err(SiftError::invariant("corrupt packed scope dimensions"));
+    };
+    spec.group_dim = hdr.group_dim;
+    spec.group_dim_type = hdr.group_dim_type;
+    spec.use_rollup = hdr.use_rollup;
+    spec.ndim_filters = hdr.ndim_filters;
+    spec.ndim_joins = hdr.ndim_joins;
+    spec.dim_mask = hdr.dim_mask;
+    spec.has_dim_usage = hdr.has_dim_usage;
+    spec.ngroup_dims = hdr.ngroup_dims;
+    spec.ngroup_key_dims = hdr.ngroup_key_dims;
+    spec.dim_filters = pg_palloc_map(&fs, |src| CScopeDimFilter {
+        dim: src.dim,
+        op: src.op,
+        neg: src.neg,
+        ival: src.ival,
+        str_idx: src.str_idx,
+        funcid: src.funcid,
+        collid: src.collid,
+    })?;
+    spec.dim_groups = pg_palloc_map(&gs, |src| CScopeDimGroup {
+        expr: ptr::null_mut(),
+        dim: src.dim,
+        r#type: src.ty,
+        coll: src.coll,
+        join: src.join,
+        attr: src.attr,
+    })?;
+    spec.dim_joins = pg_palloc_map(&js, |src| CScopeDimJoin {
+        dim: src.dim,
+        nout: src.nout,
+        nfilters: src.nfilters,
+        left: src.left,
+        check_dup: src.check_dup,
+        out_exprs: ptr::null_mut(),
+        filter_exprs: ptr::null_mut(),
+    })?;
+    Ok(())
 }
 pub unsafe fn sift_agg_scope_compile_dim_filter(
     plan: &mut ScopePlan<'_>,

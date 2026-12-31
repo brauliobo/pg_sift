@@ -130,11 +130,11 @@ fn match_var_eq_pair(clause: u64, r1: i32, r2: i32) -> Result<Option<(i16, i16)>
 }
 
 pub(super) fn is_plain_subquery_rel(tc: &TryAuxCtx<'_>, rti: i32) -> Result<bool, SiftError> {
-    let sub_rel = rel_at(tc.root.as_ptr().cast(), rti)?;
+    let sub_rel = rel_at(tc.query.root().as_ptr().cast(), rti)?;
     if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
         return Ok(false);
     }
-    let rte = rte_fetch(tc.root.as_ptr().cast(), rti as u32)?;
+    let rte = rte_fetch(tc.query.root().as_ptr().cast(), rti as u32)?;
     Ok((scope_pg::range_entry(rte)?.0 & 0xF) == RTE_KIND_SUBQUERY)
 }
 
@@ -143,7 +143,7 @@ pub(super) fn detect_outer_ad_shape(
     ad_rti: i32,
     sub_rti: i32,
 ) -> Result<Option<OuterAdShape>, SiftError> {
-    let root = tc.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
+    let root = tc.query.root().as_ptr().cast::<sift_abi::HostPlannerInfo>();
     let ad_rel = rel_at(root.cast(), ad_rti)?;
     let sub_rel = rel_at(root.cast(), sub_rti)?;
     if ad_rel.is_null() || !is_plain_subquery_rel(tc, sub_rti)? {

@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::handles::SiftScopeLayout;
+use sift_abi::handles::{SiftScopeLayout, SiftScopeOps};
 use sift_f2_part::store::ops::{ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost};
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, OpenRel, xact};
@@ -225,14 +225,18 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
         });
     }
 }
+fn scope_ops() -> *const SiftScopeOps {
+    (&raw const super::op_dispatch::sift_f2_scope_ops).cast()
+}
 pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) {
+    // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(ptr::null_mut(), (), || unsafe {
-        super::op_dispatch_meta::upper_paths(root.cast(), input_rel.cast(), output_rel.cast(), extra)
+        crate::host::scope_upper_paths(scope_ops(), root, input_rel, output_rel, extra)
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
@@ -240,8 +244,9 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
+    // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(ptr::null_mut(), (), || unsafe {
-        super::op_dispatch_meta::topk_paths(root.cast(), input_rel.cast(), output_rel.cast())
+        crate::host::scope_topk_paths(scope_ops(), root, input_rel, output_rel)
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_route_key(
@@ -255,18 +260,15 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     keys: *mut *mut sift_pg_sys::pg::Expr,
     summary: *mut u32,
 ) -> bool {
+    // SAFETY: the planner gives relations of its query, and where the route goes; `summary` may be null.
     run_store(ptr::null_mut(), false, || unsafe {
-        super::op_dispatch_meta::route_key(
-            root,
-            fact.cast(),
-            pairs.cast(),
-            ix,
-            ord.cast(),
-            keys.cast(),
-            fact_att.into(),
-            pairs_att.into(),
-            summary,
-        )
+        let atts = [fact_att, pairs_att];
+        let route = crate::host::scope_route_key(scope_ops(), root, [fact, pairs], ix, atts, !summary.is_null())?;
+        if let Some((found, given, index)) = route {
+            (*ord, *keys) = (found, given);
+            sift_pg_base::guard::write_opt(summary, index);
+        }
+        Ok(route.is_some())
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_route_member(
@@ -278,16 +280,13 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
     ord: *mut c_int,
     summary: *mut u32,
 ) -> bool {
+    // SAFETY: the planner gives relations of its query, and where the route goes.
     run_store(ptr::null_mut(), false, || unsafe {
-        super::op_dispatch_meta::route_member(
-            root,
-            fact.cast(),
-            dim.cast(),
-            ix,
-            ord.cast(),
-            summary.cast(),
-            fact_att.into(),
-        )
+        let route = crate::host::scope_route_member(scope_ops(), root, [fact, dim], ix, fact_att)?;
+        if let Some(found) = route {
+            (*ord, *summary) = found;
+        }
+        Ok(route.is_some())
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_key_rows(

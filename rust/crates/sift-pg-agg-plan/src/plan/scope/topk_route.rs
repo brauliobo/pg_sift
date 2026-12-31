@@ -5,7 +5,6 @@ use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, rout
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
-use crate::plan::scope::pg_leaf::scope_pg_call;
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
@@ -15,10 +14,11 @@ use crate::plan::scope::refusals::sift_rs_scope_plan_topk_why;
 use core::ffi::{c_char, c_int};
 use core::{iter, ptr};
 use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
+use sift_pg_base::pg::planning::planning;
+use sift_pg_sys::pg::{Expr, IndexOptInfo, PlannerInfo};
 use sift_scope_plan::plan_core::is_int_oid;
 fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
     plan.open()?;
@@ -54,17 +54,13 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, off
     Ok(found)
 }
 fn add_topk_paths(
-    scope: *const SiftScopeOps,
-    root: *mut HostPlannerInfo,
+    ops: &'static CSiftScopeOpsPrefix,
+    query: PgRef<'_, PlannerInfo>,
     input_rel: *mut HostRelOptInfo,
     out: *mut PgNode,
 ) -> Result<(), SiftError> {
+    let root = query.as_ptr().cast();
     let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.cast())? else {
-        return Ok(());
-    };
-    // SAFETY: PostgreSQL passes the query that it plans.
-    let given = unsafe { (scope.cast::<CSiftScopeOpsPrefix>().as_ref(), PgRef::<PlannerInfo>::from_raw(root.cast())) };
-    let (Some(ops), Some(query)) = given else {
         return Ok(());
     };
     let mut why = ptr::null::<c_char>();
@@ -103,13 +99,21 @@ fn add_topk_paths(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_scope_topk_paths(
+/// Adds the paths that read the first rows of a query from a scope.
+///
+/// # Safety
+/// Call in the hook for upper paths, with what PostgreSQL gave to it.
+pub unsafe fn scope_topk_paths(
     scope: *const SiftScopeOps,
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
     output_rel: *mut HostRelOptInfo,
-) {
-    unsafe { scope_pg_call((), || add_topk_paths(scope, root, input_rel, output_rel.cast())) }
+) -> Result<(), SiftError> {
+    // SAFETY: as the caller answers; the operations of a store are static.
+    unsafe {
+        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
+        planning(root.cast(), |plan| add_topk_paths(ops, plan.root(), input_rel, output_rel.cast()))
+    }
 }
 /// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.
 fn routed_scope(
@@ -137,54 +141,36 @@ fn routed_scope(
     plan.close()?;
     Ok(routed)
 }
-#[derive(Debug)]
-pub struct SiftAggScopeRouteKeyArgs<'a> {
-    pub scope: *const sift_abi::handles::SiftScopeOps,
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub fact: *mut sift_abi::HostRelOptInfo,
-    pub pairs: *mut sift_abi::HostRelOptInfo,
-    pub ix: *mut sift_abi::HostIndexOptInfo,
-    pub fact_att: i16,
-    pub pairs_att: i16,
-    pub ord: &'a mut c_int,
-    pub keys: &'a mut *mut sift_pg_sys::pg::Expr,
-    pub summary: *mut u32,
-}
-pub unsafe fn sift_agg_scope_route_key(
-    SiftAggScopeRouteKeyArgs {
-        scope,
-        root,
-        fact,
-        pairs,
-        ix,
-        fact_att,
-        pairs_att,
-        ord,
-        keys,
-        summary,
-    }: SiftAggScopeRouteKeyArgs<'_>,
-) -> bool {
+/// The scope, the keys and the summary index, or 0, that list the rows of `fact_att` by the column `pairs_att` of `pairs`.
+///
+/// # Safety
+/// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
+pub unsafe fn scope_route_key(
+    scope: *const SiftScopeOps,
+    root: *mut HostPlannerInfo,
+    [fact, pairs]: [*mut HostRelOptInfo; 2],
+    index: *mut HostIndexOptInfo,
+    [fact_att, pairs_att]: [i16; 2],
+    summaries: bool,
+) -> Result<Option<(c_int, *mut Expr, u32)>, SiftError> {
+    if !plan_route_fact_ok(root, fact.cast())? {
+        return Ok(None);
+    }
+    // SAFETY: as the caller answers; the operations of a store are static.
     unsafe {
-        scope_pg_call(false, || {
-            if !plan_route_fact_ok(root, fact.cast())? {
-                return Ok(false);
-            }
-            let Some(mut plan) = ScopePlan::from_host(scope, root, fact) else {
-                return Ok(false);
+        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
+        planning(root.cast(), |query| {
+            let Some(fact) = query.given(fact.cast()) else {
+                return Ok(None);
             };
-            (plan.pairs, plan.index) = (PgRef::from_raw(pairs.cast()), PgRef::from_raw(ix.cast()));
+            let mut plan = ScopePlan::new(ops, query.root(), fact);
+            (plan.pairs, plan.index) = (query.given(pairs.cast()), query.given(index.cast()));
             plan.route = true;
             if !readable_pairs(&mut plan)? {
-                return Ok(false);
+                return Ok(None);
             }
-            let routed =
-                route_find(&mut plan, fact_att, !summary.is_null(), |plan| routed_scope(plan, fact_att, pairs_att))?;
-            let Some(((scope, routed_keys), index)) = routed else {
-                return Ok(false);
-            };
-            (*ord, *keys) = (scope, routed_keys.cast());
-            sift_pg_base::guard::write_opt(summary, index);
-            Ok(true)
+            let routed = route_find(&mut plan, fact_att, summaries, |plan| routed_scope(plan, fact_att, pairs_att))?;
+            Ok(routed.map(|((ord, keys), summary)| (ord, keys.cast(), summary)))
         })
     }
 }

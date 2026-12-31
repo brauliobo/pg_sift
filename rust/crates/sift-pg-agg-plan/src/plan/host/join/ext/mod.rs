@@ -80,7 +80,6 @@ pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};
 pub use crate::plan::rewrites::plan::sift_agg_index_owned;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
-pub use crate::plan::scope::route_plan::sift_agg_scope_route_explain;
 pub use crate::plan::scope::scan_shell::{
     sift_jpar_buf_append, sift_jpar_dsm_estimate, sift_jpar_dsm_init, sift_jpar_dsm_reinit, sift_jpar_finish_stats,
     sift_jpar_read_stats, sift_jpar_record_stats, sift_jpar_run_build, sift_jpar_worker_attach,

@@ -42,7 +42,7 @@ struct KeyColumn {
 pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let &TryAuxCtx { out: out_rel, extra, .. } = tc;
     let (root, input_rel): (*mut HostPlannerInfo, *mut HostRelOptInfo) =
-        (tc.root.as_ptr().cast(), tc.input_rel.as_ptr().cast());
+        (tc.query.root().as_ptr().cast(), tc.input_rel.as_ptr().cast());
     let rels = bms_intersect(scope_pg::relation_shape(input_rel.cast())?.1, scope_pg::planner_query(root.cast())?.1)?;
     if scope_pg::join_summary(root.cast())?[0] != 0 || bms_count(rels)? < 3 {
         return Ok(false);
@@ -60,11 +60,12 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
             if pairs.is_null() || scope_pg::relation_shape(pairs)?.2 != 0 {
                 continue;
             }
-            let (Some(fact_rel), Some(pairs_rel)) = (tc.root.rel(fact_rti as u32), tc.root.rel(pairs_rti as u32))
+            let (Some(fact_rel), Some(pairs_rel)) =
+                (tc.query.root().rel(fact_rti as u32), tc.query.root().rel(pairs_rti as u32))
             else {
                 continue;
             };
-            let mut plan = ScopePlan::new(tc.scope, tc.root, fact_rel);
+            let mut plan = ScopePlan::new(tc.scope, tc.query.root(), fact_rel);
             plan.pairs = Some(pairs_rel);
             if joined_pairs(&mut plan)?
                 && let Some(side) = key_side(root, others(rels, [fact_rti, pairs_rti])?, pairs_rti, &outputs)?

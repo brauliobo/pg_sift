@@ -3,9 +3,10 @@
 //! `SiftScopeOps`) moved from `core_f1_pg.c` / `f1_pg_parallel_build.c` into
 //! Rust so their callback implementations need not be `#[unsafe(no_mangle)]`.
 
-use crate::host::sift_agg_scope_upper_paths;
+use crate::host::scope_upper_paths;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::entry;
 
 unsafe extern "C" {
     fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;
@@ -18,15 +19,12 @@ unsafe extern "C" fn f1a2_scope_upper_paths(
     output: *mut c_void,
     extra: *mut c_void,
 ) {
-    // SAFETY: delegates to PG planner scope hook with our static `sift_f1_scope_ops`.
+    // SAFETY: PostgreSQL gives the relations of the query that it plans, and the frame holds only plain values.
     unsafe {
-        sift_agg_scope_upper_paths(
-            (&raw const sift_f1_scope_ops).cast(),
-            root.cast(),
-            input.cast(),
-            output.cast(),
-            extra.cast(),
-        );
+        entry::run(ptr::null_mut(), || {
+            let ops = (&raw const sift_f1_scope_ops).cast();
+            Ok(scope_upper_paths(ops, root.cast(), input.cast(), output.cast(), extra.cast())?)
+        });
     }
 }
 

@@ -10,6 +10,7 @@ use crate::plan::join::shared_dim::{
     sift_agg_shared_dim_publish,
 };
 use crate::plan::s1::exec::{star_lazy, star_leaves};
+use crate::plan::scope::scan_shell::{star_read, star_take_row};
 use crate::plan::star::exec::star_dim_add_key;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<(), SiftError> {
@@ -81,9 +82,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         r.pass[d].dirty = false;
         return Ok(());
     }
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     if pass == 0 {
-        crate::plan::scope::scan_shell::shape_of_impl(x, d, budget, &raw mut sh)?;
+        sh = star_shape(x, d, budget)?;
         r.dc[d] = star_leaves::dimcache_try(
             r.ps[d].cast(),
             (&raw const x.dim[d]).cast(),
@@ -102,7 +102,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     let mut share: *mut CSiftAggSharedDim = core::ptr::null_mut();
     let mut hit = false;
     if pass == 0 && (gm_any & (1u32 << d)) == 0 {
-        sh = unsafe { star_fill_shape(x_ptr, d, budget) }?;
+        sh = star_shape(x, d, budget)?;
         if let Some(ps) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.ps[d].cast()) } {
             share = sift_agg_shared_dim_open(ps, &x.dim[d], &sh, &mut r.dim[d], &mut hit)?;
         }
@@ -129,7 +129,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         r.keyed_read = unsafe { keyed_open::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast()) }?.cast();
     }
     let mut rd_buf = [0u64; 256];
-    let _ = star_lazy::star_read_of(x_ptr as *mut sift_abi::PgNode, budget, rd_buf.as_mut_ptr().cast(), d as i64)?;
+    // SAFETY: the buffer is larger than the record, and zero bytes are a valid one.
+    star_read(x, d, budget, unsafe { &mut *rd_buf.as_mut_ptr().cast() })?;
     let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
     let dim_cx = if keep {
         dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?
@@ -162,14 +163,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         let mut row: CSiftStarRow = FromZeros::new_zeroed();
         let anynull = {
             let _mcxt_row = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.rowcx.cast()) };
-            star_leaves::star_take_row(
-                x_ptr as *mut sift_abi::PgNode,
-                d as u64,
-                rd_buf.as_ptr() as *mut sift_abi::PgNode,
-                slot.cast(),
-                u64::from(pres),
-                (&raw mut row).cast(),
-            )? != 0
+            // SAFETY: the slot holds a row of this dimension, and `star_read` has filled the buffer.
+            unsafe { star_take_row(&x.dim[d], &*rd_buf.as_ptr().cast(), slot, pres, &mut row)? }
         };
         if anynull {
             r.nulls[d] += 1;

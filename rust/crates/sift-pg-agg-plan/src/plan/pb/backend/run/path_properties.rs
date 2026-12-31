@@ -10,7 +10,9 @@ use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::guard;
 use sift_pg_base::pg::{exprs, pg_try_call};
+use sift_pg_sys::pg::PlannedStmt;
 use sift_pg_sys::pg::{get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
     pub(crate) store: *mut sift_abi::PgNode,
@@ -128,17 +130,14 @@ pub(crate) fn scope_context(previous: *mut sift_abi::PgNode) -> Result<*mut sift
     }
     Ok(cur.cast())
 }
-pub(crate) fn scope_placed(plan: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let rt = fd_ptr(plan, FD_PLANNEDSTMT_RTABLE);
-    let pi = fd_ptr(plan, FD_PLANNEDSTMT_PERMINFOS);
-    unsafe { pg_try_call(|| u64::from(ExecCheckPermissions(rt.cast(), pi.cast(), true))) }?;
-    crate::plan::host::invoke::ptr_ptr(sift_agg_scope_placed as *mut sift_abi::PgNode, plan.cast_mut())
-}
-pub(crate) fn scope_unread(plan: *const sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
-    let p = plan.cast_mut();
-    let planned = crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
-    let unread = crate::plan::host::invoke::ptr_ptr(sift_agg_scope_unread as *mut sift_abi::PgNode, p)?;
-    Ok((unread, planned != 0))
+/// Checks that the user may read what the statement reads.
+pub(crate) fn check_permissions(statement: PgRef<'_, PlannedStmt>) -> Result<(), SiftError> {
+    // SAFETY: the lists are those of a complete statement.
+    guard(|| unsafe {
+        let statement = statement.as_ptr();
+        ExecCheckPermissions((*statement).rtable.cast(), (*statement).permInfos.cast(), true)
+    })?;
+    Ok(())
 }
 pub(crate) fn begin_explain(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -151,15 +150,6 @@ pub(crate) fn note_candidate(note: *mut sift_abi::PgNode) -> Result<(*mut sift_a
     let sl = fd_ptr(note, FD_SIFTREFUSALNOTE_SLUG);
     let co = fd_get(note, FD_SIFTREFUSALNOTE_CANDIDATE_OID);
     Ok((sl, co as u32))
-}
-pub(crate) fn scope_planned(plan: *const sift_abi::PgNode, whole: bool) -> Result<bool, SiftError> {
-    let p = plan.cast_mut();
-    let planned = if whole {
-        crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?
-    } else {
-        crate::plan::host::invoke::bool_ptr(sift_agg_scope_scan_planned as *mut sift_abi::PgNode, p)?
-    };
-    Ok(planned != 0)
 }
 pub(crate) fn explain_row(
     store: *mut sift_abi::PgNode,

@@ -1,9 +1,10 @@
 use super::*;
 use crate::guard;
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planning::planning;
 /* ---- Route plan (`agg_plan_scope_route_plan.c`) ---- */
 pub fn rescan_param(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
@@ -563,13 +564,18 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                         let sc_ptr =
                             exec::host_operation(exec::HostOperation::Scope, crate::pg::node_ptr(ap0.1), 6, [])?[0];
                         // SAFETY: the scope, the query and the relation are those that PostgreSQL plans now.
-                        let fact = unsafe { ScopePlan::from_host(u2p(sc_ptr), u2p(ap0.3), u2p(ap1[0])) };
-                        let Some(mut fact) = fact else {
-                            continue;
+                        let route = unsafe {
+                            planning(u2p(ap0.3), |query| {
+                                let Some(table) = query.given(u2p(ap1[0])) else {
+                                    return Ok(Vec::new());
+                                };
+                                let mut fact =
+                                    ScopePlan::new(&*u2p::<CSiftScopeOpsPrefix>(sc_ptr), query.root(), table);
+                                fact.index = query.given(u2p(ap1[1]));
+                                route_members(&fact, dim, fa, SIFT_AGG_SCOPE_ROUTES_MAX)
+                            })
                         };
-                        // SAFETY: the index is null or one of that relation.
-                        fact.index = unsafe { PgRef::from_raw(u2p(ap1[1])) };
-                        let routes = route_members(&fact, dim, fa, SIFT_AGG_SCOPE_ROUTES_MAX)?;
+                        let routes = route?;
                         if !routes.is_empty() {
                             let d0 = scope_pg::relation_base(dim)?;
                             let d3 = scope_pg::relation_shape(dim)?;

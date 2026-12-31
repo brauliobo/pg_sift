@@ -17,10 +17,9 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
+use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
@@ -463,7 +462,7 @@ fn arm_has_list_cube_index(tc: &TryAuxCtx<'_>, arm: &MappedArm) -> Result<bool, 
             continue;
         }
         // SAFETY: the table and its query belong to an arm of the query of `tc`.
-        let given = unsafe { (PgRef::from_raw(subroot.cast()), PgRef::<RelOptInfo>::from_raw(fact.cast())) };
+        let given = unsafe { (tc.query.given(subroot.cast()), tc.query.given::<RelOptInfo>(fact.cast())) };
         let (Some(query), Some(fact)) = given else {
             continue;
         };
@@ -494,17 +493,17 @@ fn has_list_cube(plan: &mut ScopePlan<'_>, scopes: i32) -> Result<bool, SiftErro
 }
 
 fn prepare_outer_union(tc: &TryAuxCtx<'_>) -> Result<Option<OuterUnionCtx>, SiftError> {
-    if !query_plain_agg_shape(tc.root.as_ptr().cast())? {
+    if !query_plain_agg_shape(tc.query.root().as_ptr().cast())? {
         return Ok(None);
     }
-    let rels = strip_oj_relids(tc.root.as_ptr().cast(), ptr_addr(tc.semi.rels))?;
+    let rels = strip_oj_relids(tc.query.root().as_ptr().cast(), ptr_addr(tc.semi.rels))?;
     let n = bms_count(rels)?;
     if n == 1 {
         let sub_rti = bms_iter_u64(rels).next().unwrap_or(-1);
         if !is_plain_subquery_rel(tc, sub_rti)? {
             return Ok(None);
         }
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root.as_ptr().cast(), sub_rti)? else {
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.query.root().as_ptr().cast(), sub_rti)? else {
             return Ok(None);
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -523,7 +522,7 @@ fn prepare_outer_union(tc: &TryAuxCtx<'_>) -> Result<Option<OuterUnionCtx>, Sift
         let Some(shape) = detect_outer_ad_shape(tc, ad_rti, sub_rti)? else {
             continue;
         };
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root.as_ptr().cast(), sub_rti)? else {
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.query.root().as_ptr().cast(), sub_rti)? else {
             continue;
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -643,7 +642,7 @@ fn try_two_level_union_list_cube_ex(
 
     let member_subq_path: *mut sift_abi::PgNode = if let Some(ref meta) = compiled[0].member_meta {
         let scan_rti = arms[0].outer_rti;
-        let scan_rel = if scan_rti > 0 { rel_at(tc.root.as_ptr().cast(), scan_rti)? } else { ptr::null_mut() };
+        let scan_rel = if scan_rti > 0 { rel_at(tc.query.root().as_ptr().cast(), scan_rti)? } else { ptr::null_mut() };
         if scan_rel.is_null()
             || addr_ptr::<sift_abi::HostPlannerInfo>(scope_pg::relation_size(scan_rel)?[3]) != meta.subroot
         {
@@ -666,9 +665,9 @@ fn try_two_level_union_list_cube_ex(
         return Ok(false);
     }
 
-    // Compile outer GROUP BY and targetList against `tc.root`.
+    // Compile outer GROUP BY and targetList against `tc.query.root()`.
     let mut labels = LabelTable::new(nperiods);
-    let outer_r6 = scope_pg::planner_query(tc.root.as_ptr().cast())?;
+    let outer_r6 = scope_pg::planner_query(tc.query.root().as_ptr().cast())?;
     let outer_tl = scope_pg::query_shape(outer_r6.0)?[3];
     let ong = list_len(ptr_addr(outer_r6.2))?;
     let mut outer_mask = 0u8;

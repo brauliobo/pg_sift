@@ -1,5 +1,7 @@
-use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Explain;
+use sift_pg_sys::pg::PlannedStmt;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -16,8 +18,8 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
-    list_append_unique_oid, list_first, list_len, list_make1, list_member_oid, list_nth, p2u, pg_alloc_typed, pg_free,
-    rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    list_append_unique_oid, list_first, list_len, list_make1, list_member_oid, list_nth, list_oids, p2u,
+    pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -35,6 +37,7 @@ use sift_vec::scope_plan::route_engine::{
     run_route_attach,
 };
 use sift_vec::scope_plan::route_share::run_route_same;
+use std::ffi::CString;
 const SIFT_AGG_SCOPE_ROUTES_MAX: usize = 8;
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 sift_pg_base::pg_backend_local! {
@@ -118,7 +121,7 @@ fn route_build_one(
     }
     Ok(router)
 }
-pub(crate) fn sift_agg_scope_route_build(
+pub(crate) fn build_route(
     ops: &sift_abi::handles::SiftStoreOps,
     index: Option<&sift_abi::HostRel>,
     summary_oid: u32,
@@ -404,42 +407,34 @@ fn scope_router_inner(spec: *const sift_abi::PgNode) -> Result<*mut sift_abi::Pg
 pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_void {
     unsafe { scope_pg_call(ptr::null(), || Ok(scope_router_inner(spec.cast())?.cast_const().cast())) }
 }
-pub unsafe extern "C" fn sift_agg_scope_route_explain(
-    r: *const CSiftAggScopeRoute,
-    indexoid: u32,
-    es: *mut sift_abi::PgExplainState,
-) {
-    unsafe {
-        scope_pg_call((), || {
-            if r.is_null() {
-                return Ok(());
-            }
-            let rt = &*r;
-            let analyze = exec::explainstate_analyze(es.cast())? != 0;
-            if rt.keys.is_null() && (!analyze || rt.router.is_null()) {
-                return Ok(());
-            }
-            let soid = if rt.active_summary_oid != 0 { rt.active_summary_oid } else { rt.summary_oid };
-            let ord = if rt.active_summary_oid != 0 { rt.active_ord } else { rt.ord };
-            let open_oid = if soid != 0 { soid } else { indexoid };
-            let index = cat::index_open(u64::from(open_oid))?;
-            let rname = crate::guard::cstr_or_empty(u2p::<c_char>(tail::open_relation_name(index)?));
-            let kname = crate::guard::cstr_or_empty(u2p::<c_char>(crate::plan::host::scope::summary::spec_key_name(
-                index, ord as u64,
-            )?));
-            let label = cstr_to_pg(&format!("{rname} ({kname})"))?;
-            let _ = exec::explain_text(es.cast(), c"Scope Route".as_ptr().cast(), label.cast())?;
-            let _ = cat::index_close(index, PG_LOCK_ACCESS_SHARE)?;
-            let match_str =
-                if rt.once { c"Once per member".as_ptr() } else { c"Once per matching key and member".as_ptr() };
-            let _ = exec::explain_text(es.cast(), c"Scope Row Matching".as_ptr().cast(), match_str.cast())?;
-            if analyze && !rt.router.is_null() {
-                let _ = exec::explain_integer(es.cast(), c"Scope Granules Kept".as_ptr().cast(), rt.kept as u64)?;
-                let _ = exec::explain_integer(es.cast(), c"Scope Granules Total".as_ptr().cast(), rt.total as u64)?;
-            }
-            Ok(())
-        })
+/// Shows which scope the route `rt` of the relation `indexoid` reads.
+pub fn explain_route(rt: &CSiftAggScopeRoute, indexoid: u32, out: &impl Explain) -> Result<(), SiftError> {
+    let analyze = out.analyze();
+    if rt.keys.is_null() && (!analyze || rt.router.is_null()) {
+        return Ok(());
     }
+    let soid = if rt.active_summary_oid != 0 { rt.active_summary_oid } else { rt.summary_oid };
+    let ord = if rt.active_summary_oid != 0 { rt.active_ord } else { rt.ord };
+    let open_oid = if soid != 0 { soid } else { indexoid };
+    let index = cat::index_open(u64::from(open_oid))?;
+    // SAFETY: the names of the open index and of its scope end with a zero byte.
+    let (rname, kname) = unsafe {
+        (
+            crate::guard::cstr_or_empty(u2p::<c_char>(tail::open_relation_name(index)?)),
+            crate::guard::cstr_or_empty(u2p::<c_char>(crate::plan::host::scope::summary::spec_key_name(
+                index, ord as u64,
+            )?)),
+        )
+    };
+    let label = CString::new(format!("{rname} ({kname})"));
+    out.text(c"Scope Route", &label.map_err(|_| SiftError::invariant("a scope name holds a zero byte"))?)?;
+    let _ = cat::index_close(index, PG_LOCK_ACCESS_SHARE)?;
+    out.text(c"Scope Row Matching", if rt.once { c"Once per member" } else { c"Once per matching key and member" })?;
+    if analyze && !rt.router.is_null() {
+        out.integer(c"Scope Granules Kept", rt.kept.into())?;
+        out.integer(c"Scope Granules Total", rt.total.into())?;
+    }
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
@@ -597,38 +592,27 @@ pub unsafe extern "C" fn sift_agg_scope_route_same(a: *const CSiftAggScopeRoute,
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let h = PgScopeHost::new(&host_ext);
-            run_stmt_has(&h, p2u(ps), 0)
-        })
-    }
+fn statement_has(statement: PgRef<'_, PlannedStmt>, what: i32) -> Result<bool, SiftError> {
+    run_stmt_has(&PgScopeHost::new(&host_ext), p2u(statement.as_ptr()), what)
 }
-pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let h = PgScopeHost::new(&host_ext);
-            run_stmt_has(&h, p2u(ps), 1)
-        })
-    }
+/// Whether the statement reads a scope.
+pub fn scope_planned(statement: PgRef<'_, PlannedStmt>) -> Result<bool, SiftError> {
+    statement_has(statement, 0)
 }
-pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_char {
-    unsafe {
-        scope_pg_call(ptr::null(), || {
-            let col_am = tail::catalog_state()?.1 as u32;
-            if col_am == 0 {
-                return Ok(ptr::null());
-            }
-            let h = PgScopeHost::new(&host_ext);
-            let r = run_scope_placed(&h, p2u(ps))?;
-            Ok(match r {
-                1 => c"a lateral (correlated) sub-select reads the scope relation".as_ptr(),
-                2 | 3 => scope_route_placed_msg(r == 2),
-                _ => ptr::null(),
-            })
-        })
+/// Whether a scan of the statement answers from a scope alone.
+pub fn scope_scan_planned(statement: PgRef<'_, PlannedStmt>) -> Result<bool, SiftError> {
+    statement_has(statement, 1)
+}
+/// Why no scope can answer where the statement reads the scope relation.
+pub fn scope_placed(statement: PgRef<'_, PlannedStmt>) -> Result<Option<&'static CStr>, SiftError> {
+    if tail::catalog_state()?.1 as u32 == 0 {
+        return Ok(None);
     }
+    Ok(match run_scope_placed(&PgScopeHost::new(&host_ext), p2u(statement.as_ptr()))? {
+        1 => Some(c"a lateral (correlated) sub-select reads the scope relation"),
+        kind @ (2 | 3) => Some(scope_route_placed_msg(kind == 2)),
+        _ => None,
+    })
 }
 fn unread_plain_rel_oid(rte: *mut sift_abi::PgNode) -> Result<Option<u64>, SiftError> {
     let r0 = scope_pg::range_entry(rte)?;
@@ -638,82 +622,84 @@ fn unread_plain_rel_oid(rte: *mut sift_abi::PgNode) -> Result<Option<u64>, SiftE
     }
     Ok(Some(r1.0))
 }
-pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_char {
-    unsafe {
-        scope_pg_call(ptr::null(), || {
-            let col_am = tail::catalog_state()?.1 as u32;
-            if col_am == 0 || sift_agg_scope_planned(ps) {
-                return Ok(ptr::null());
-            }
-            let rtab = crate::pg::u64_const::<sift_pg_sys::List>(
-                nodes::plannedstmt_plantree_fields((ps.cast_mut()) as usize as u64)?.2,
-            );
-            let guc = guc_snapshot()?.0;
-            for rtab_item in list_iter_ptr::<sift_abi::PgNode>(rtab) {
-                let Some(rel_oid) = unread_plain_rel_oid(rtab_item)? else {
-                    continue;
-                };
-                let oid = tail::relation_must_exist(rel_oid)?;
-                let heap = cat::relation_open(oid)?;
-                let ixs = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-                let mut why: *const c_char = ptr::null();
-                for j_item in list_iter_oid(crate::pg::u64_const(ixs)) {
-                    if !why.is_null() {
-                        continue;
-                    }
-                    let ixoid = j_item;
-                    let index = cat::index_open(u64::from(ixoid))?;
-                    let ixrels = collect_index_scope_rels(index, core::ptr::null_mut())?;
-                    let mut holds = false;
-                    for rr in list_iter_ptr::<sift_abi::PgNode>(rtab) {
-                        let rr0 = scope_pg::range_entry(rr)?;
-                        let rr1 = scope_pg::range_relation(rr)?;
-                        if (rr0.0 & 0xF) == 5
-                            && rr1.0 != rel_oid
-                            && list_member_oid((ixrels) as usize as u64, rr1.0 as u32)?
-                        {
-                            holds = true;
-                        }
-                    }
-                    if holds {
-                        let h = PgScopeHost::new(&host_ext);
-                        let hs = run_stmt_has(&h, p2u(ps), 2)?;
-                        let mut rls = false;
-                        if !hs {
-                            for rr in list_iter_ptr::<sift_abi::PgNode>(rtab) {
-                                if (scope_pg::range_entry(rr)?.0 & 0xF) == 5
-                                    && nodes::relid_has_rls(scope_pg::range_relation(rr)?.0)? != 0
-                                {
-                                    rls = true;
-                                }
-                            }
-                        }
-                        why = scope_route_unread_msg((guc & 1) != 0, (guc & 2) != 0, hs, rls);
-                        if why.is_null() {
-                            let rn = crate::guard::cstr_or_empty(tail::relation_name_of(rel_oid)?.cast::<c_char>());
-                            let msg = if !hs {
-                                format!(
-                                    "no SiftAgg scan of \"{rn}\" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)"
-                                )
-                            } else {
-                                let iname = crate::guard::cstr_or_empty(
-                                    tail::relation_name_of(u64::from(ixoid))?.cast::<c_char>(),
-                                );
-                                format!(
-                                    "the SiftAgg scan of \"{rn}\" does not take its join to the scope relation of index {iname} as a scope read"
-                                )
-                            };
-                            why = cstr_to_pg(&msg)?;
-                        }
-                    }
-                    let _ = cat::index_close(index, PG_LOCK_ACCESS_SHARE)?;
-                }
-                let _ = cat::relation_close(heap)?;
-                if !why.is_null() {
-                    return Ok(why);
-                }
-            }
-            Ok(ptr::null())
-        })
+fn relation_label(oid: u64) -> Result<String, SiftError> {
+    let name = tail::relation_name_of(oid)?.cast::<c_char>();
+    // SAFETY: the name of a relation is null or ends with a zero byte.
+    Ok(unsafe { crate::guard::cstr_or_empty(name) }.to_owned())
+}
+/// Whether `index` holds a scope of another table of the statement than `table`.
+fn joins_scope_of(index: u32, table: u64, relations: &[u64]) -> Result<bool, SiftError> {
+    let open = cat::index_open(u64::from(index))?;
+    let scoped = collect_index_scope_rels(open, ptr::null_mut())? as usize as u64;
+    let _ = cat::index_close(open, PG_LOCK_ACCESS_SHARE)?;
+    for &other in relations {
+        if other != table && list_member_oid(scoped, other as u32)? {
+            return Ok(true);
+        }
     }
+    Ok(false)
+}
+/// The first index of `heap` that holds a scope of another table of the statement.
+fn index_with_scope_of(heap: *mut sift_abi::PgNode, table: u64, relations: &[u64]) -> Result<Option<u32>, SiftError> {
+    let indexes = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
+    for index in list_oids(indexes) {
+        if joins_scope_of(index, table, relations)? {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+fn unread_why(
+    statement: PgRef<'_, PlannedStmt>,
+    table: u64,
+    index: u32,
+    relations: &[u64],
+) -> Result<*const c_char, SiftError> {
+    let settings = guc_snapshot()?.0;
+    let scanned = statement_has(statement, 2)?;
+    let mut secured = false;
+    for &relation in relations.iter().filter(|_| !scanned) {
+        secured |= nodes::relid_has_rls(relation)? != 0;
+    }
+    let why = scope_route_unread_msg((settings & 1) != 0, (settings & 2) != 0, scanned, secured);
+    if !why.is_null() {
+        return Ok(why);
+    }
+    let table = relation_label(table)?;
+    let text = if scanned {
+        let index = relation_label(u64::from(index))?;
+        format!(
+            "the SiftAgg scan of \"{table}\" does not take its join to the scope relation of index {index} as a scope read"
+        )
+    } else {
+        format!(
+            "no SiftAgg scan of \"{table}\" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)"
+        )
+    };
+    Ok(cstr_to_pg(&text)?.cast_const())
+}
+/// Why the statement does not read a scope that one of its indexes holds; null when there is nothing to say.
+pub fn scope_unread(statement: PgRef<'_, PlannedStmt>) -> Result<*const c_char, SiftError> {
+    if tail::catalog_state()?.1 as u32 == 0 || scope_planned(statement)? {
+        return Ok(ptr::null());
+    }
+    let range_table = nodes::plannedstmt_plantree_fields(p2u(statement.as_ptr()))?.2;
+    let (mut relations, mut tables) = (Vec::new(), Vec::new());
+    for entry in crate::plan::scope::pg_leaf::list_ptrs(range_table) {
+        let entry = crate::pg::node_ptr(entry);
+        if (scope_pg::range_entry(entry)?.0 & 0xF) == 5 {
+            relations.push(scope_pg::range_relation(entry)?.0);
+        }
+        tables.extend(unread_plain_rel_oid(entry)?);
+    }
+    for table in tables {
+        let heap = cat::relation_open(tail::relation_must_exist(table)?)?;
+        let index = index_with_scope_of(heap, table, &relations)?;
+        let why = index.map(|index| unread_why(statement, table, index, &relations)).transpose()?;
+        let _ = cat::relation_close(heap)?;
+        if let Some(why) = why {
+            return Ok(why);
+        }
+    }
+    Ok(ptr::null())
 }

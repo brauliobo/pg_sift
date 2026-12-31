@@ -30,7 +30,7 @@ pg_services! {
     crate::agg::plan::qual::exports => [sift_agg_bq_text],
     crate::agg::plan::quarantine::orch => [sift_index_known_out],
     crate::agg::plan::scope::col_keys => [sift_keymap_type, sift_member_hash_bytes],
-    crate::agg::plan::scope::plan_driver => [sift_agg_scope_upper_paths],
+    crate::agg::plan::scope::plan_driver => [scope_upper_paths],
     crate::agg::plan::scope::keymap => [
         sift_keymap_column_refusal, sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release,
         sift_member_hash, sift_scope_key_code, sift_scope_key_datum,

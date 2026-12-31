@@ -26,11 +26,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{FLOAT4OID, NUMERICOID};
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::CSiftAggExt;
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg as pg_sys;
+use sift_pg_base::zero::FromZeros;
 pub use sift_scope_plan::scope_scan_shell_wire_types::{
     CStarCell, F_DATE_EQ, F_TIMESTAMP_EQ, F_TIMESTAMPTZ_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED,
     SJPAR_LOCAL_FALLBACK, SJPAR_SHARED_READY,
@@ -407,7 +408,25 @@ pub fn put_cell_impl(
         Ok(())
     }
 }
-pub fn shape_of_impl(x: &CSiftAggExt, d: usize, budget: u64, sh: *mut CSiftStarShape) -> Result<(), SiftError> {
+pub unsafe extern "C" fn sift_star_put_cell(
+    c: *const CStarCell,
+    v: usize,
+    isnull: bool,
+    is_key: bool,
+    date_to_ts: bool,
+    i_out: *mut i64,
+    p_out: *mut *const c_char,
+    len_out: *mut u32,
+    null_out: *mut bool,
+) {
+    crate::plan::bridge::support::pg_call(|| {
+        let cell = unsafe { &*c };
+        put_cell_impl(cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out)
+    });
+}
+/// The layout of the rows that dimension `d` keeps in memory.
+pub fn star_shape(x: &CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {
+    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     let xd = &x.dim[d];
     let mut kcls = [0u32; SIFT_STAR_MAX_KEYS];
     let mut pcls = [0u32; SIFT_STAR_MAX_PAY];
@@ -435,142 +454,132 @@ pub fn shape_of_impl(x: &CSiftAggExt, d: usize, budget: u64, sh: *mut CSiftStarS
             kcls.as_ptr(),
             xd.ptype.as_ptr(),
             pcls.as_ptr(),
-            sh,
+            &mut sh,
         );
+    }
+    Ok(sh)
+}
+/// How the rows of dimension `d` are read.
+pub fn star_read(ext: &CSiftAggExt, d: usize, budget: u64, r: &mut CStarRead) -> Result<(), SiftError> {
+    let xd = &ext.dim[d];
+    r.shape = star_shape(ext, d, budget)?;
+    for k in 0..(xd.nkeys as usize) {
+        let (nat, _, _, tl) = star_type_info(xd.ktype[k])?;
+        r.key[k] = CStarCell { cls: r.shape.kcls[k], typid: xd.ktype[k], native: nat, _pad0: 0, typlen: tl };
+    }
+    for c in 0..(xd.npay as usize) {
+        let (nat, _, _, tl) = star_type_info(xd.ptype[c])?;
+        r.pay[c] = CStarCell { cls: r.shape.pcls[c], typid: xd.ptype[c], native: nat, _pad0: 0, typlen: tl };
+    }
+    if star_period(xd.mode) {
+        r.range_tc = planner::pg_try(|| unsafe {
+            sift_pg_base::pg::externs::lookup_type_cache(xd.ktype[0], crate::plan::abi::rewrite::TYPECACHE_RANGE_INFO)
+        })?
+        .cast();
+    } else {
+        r.range_tc = ptr::null_mut();
     }
     Ok(())
 }
-pub unsafe fn sift_star_shape_of(x: *const CSiftAggExt, d: c_int, budget: u64, sh: *mut CSiftStarShape) {
-    crate::plan::bridge::support::pg_call(|| shape_of_impl(unsafe { &*x }, d as usize, budget, sh));
-}
-pub unsafe extern "C" fn sift_star_read_of(x: *const CSiftAggExt, d: c_int, budget: u64, rd: *mut CStarRead) {
-    crate::plan::bridge::support::pg_call(|| {
-        let (ext, r) = unsafe { (&*x, &mut *rd) };
-        let xd = &ext.dim[d as usize];
-        shape_of_impl(ext, d as usize, budget, &mut r.shape)?;
-        for k in 0..(xd.nkeys as usize) {
-            let (nat, _, _, tl) = star_type_info(xd.ktype[k])?;
-            r.key[k] = CStarCell { cls: r.shape.kcls[k], typid: xd.ktype[k], native: nat, _pad0: 0, typlen: tl };
-        }
-        for c in 0..(xd.npay as usize) {
-            let (nat, _, _, tl) = star_type_info(xd.ptype[c])?;
-            r.pay[c] = CStarCell { cls: r.shape.pcls[c], typid: xd.ptype[c], native: nat, _pad0: 0, typlen: tl };
-        }
-        if star_period(xd.mode) {
-            r.range_tc = planner::pg_try(|| unsafe {
-                sift_pg_base::pg::externs::lookup_type_cache(
-                    xd.ktype[0],
-                    crate::plan::abi::rewrite::TYPECACHE_RANGE_INFO,
-                )
-            })?
-            .cast();
-        } else {
-            r.range_tc = ptr::null_mut();
-        }
-        Ok(())
-    });
-}
-pub unsafe extern "C" fn sift_star_take_row(
-    x: *const CSiftAggExt,
-    d: c_int,
-    rd: *const CStarRead,
+/// Reads the keys and values of dimension `xd` from `slot` into `rw`. True when a key is null.
+///
+/// # Safety
+/// The slot holds a row of the plan that `r` describes.
+pub unsafe fn star_take_row(
+    xd: &CSiftAggXDim,
+    r: &CStarRead,
     slot: *mut sift_abi::HostSlot,
     preserve_nulls: bool,
-    row: *mut CSiftStarRow,
-) -> bool {
-    unsafe {
-        let mut anynull = false;
-        crate::plan::bridge::support::pg_call(|| {
-            let (xd, r, rw) = (&(*x).dim[d as usize], &*rd, &mut *row);
-            let is_per = star_period(xd.mode);
-            for k in 0..(xd.nkeys as usize) {
-                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.kcol[k]))?;
-                let (v, isnull) = (v_raw as usize, nl != 0);
-                if is_per {
-                    let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
-                        (isnull, false, false, false, false);
-                    let (mut lo_k, mut hi_k) = (0i64, 0i64);
-                    if !isnull {
-                        let mut f = 0u64;
-                        call_host(|e| {
-                            planner::sift_pg_plan_int_key_9_7(
-                                r.range_tc.cast(),
-                                &raw mut lo_k,
-                                &raw mut hi_k,
-                                v as u64,
-                                u64::from(xd.ftype[0]),
-                                &raw mut f,
-                                e,
-                            )
-                        })?;
-                        empty = (f & 1) != 0;
-                        lo_inf = (f & 2) != 0;
-                        lo_inc = (f & 4) != 0;
-                        hi_inf = (f & 8) != 0;
-                        hi_inc = (f & 16) != 0;
-                    }
-                    rw.key_null[0] = isnull;
-                    if empty
-                        || !sift_rs_star_norm_period(SiftRsStarNormPeriodArgs {
-                            lo_inf,
-                            lo_inc,
-                            lo_val: lo_k,
-                            hi_inf,
-                            hi_inc,
-                            hi_val: hi_k,
-                            lo_out: &mut rw.lo,
-                            hi_out: &mut rw.hi,
-                        })
-                    {
-                        rw.lo_null = true;
-                        rw.hi_null = true;
-                    } else {
-                        rw.lo_null = false;
-                        rw.hi_null = false;
-                        rw.key_i[0] = rw.lo;
-                    }
-                } else {
-                    put_cell_impl(
-                        &r.key[k],
-                        v,
-                        isnull,
-                        true,
-                        ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
-                        &mut rw.key_i[k],
-                        &mut rw.key_p[k],
-                        &mut rw.key_len[k],
-                        &mut rw.key_null[k],
-                    )?;
-                }
-                anynull |= isnull && (is_per || ((xd.null_safe >> k) & 1) == 0);
+    rw: &mut CSiftStarRow,
+) -> Result<bool, SiftError> {
+    let mut anynull = false;
+    let is_per = star_period(xd.mode);
+    for k in 0..(xd.nkeys as usize) {
+        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.kcol[k]))?;
+        let (v, isnull) = (v_raw as usize, nl != 0);
+        if is_per {
+            let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) = (isnull, false, false, false, false);
+            let (mut lo_k, mut hi_k) = (0i64, 0i64);
+            if !isnull {
+                let mut f = 0u64;
+                // SAFETY: the value is of the range type whose cache entry is `range_tc`.
+                call_host(|e| unsafe {
+                    planner::sift_pg_plan_int_key_9_7(
+                        r.range_tc.cast(),
+                        &raw mut lo_k,
+                        &raw mut hi_k,
+                        v as u64,
+                        u64::from(xd.ftype[0]),
+                        &raw mut f,
+                        e,
+                    )
+                })?;
+                empty = (f & 1) != 0;
+                lo_inf = (f & 2) != 0;
+                lo_inc = (f & 4) != 0;
+                hi_inf = (f & 8) != 0;
+                hi_inc = (f & 16) != 0;
             }
-            if anynull && !preserve_nulls {
-                return Ok(());
+            rw.key_null[0] = isnull;
+            if empty
+                || !sift_rs_star_norm_period(SiftRsStarNormPeriodArgs {
+                    lo_inf,
+                    lo_inc,
+                    lo_val: lo_k,
+                    hi_inf,
+                    hi_inc,
+                    hi_val: hi_k,
+                    lo_out: &mut rw.lo,
+                    hi_out: &mut rw.hi,
+                })
+            {
+                rw.lo_null = true;
+                rw.hi_null = true;
+            } else {
+                rw.lo_null = false;
+                rw.hi_null = false;
+                rw.key_i[0] = rw.lo;
             }
-            for c in 0..(xd.npay as usize) {
-                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.pcol[c]))?;
-                let (v, isnull) = (v_raw as usize, nl != 0);
-                if (xd.prow_ref & (1u32 << c)) != 0 {
-                    rw.pay_null[c] = isnull;
-                    rw.pay_i[c] = if isnull { 0 } else { (sift_f2_tid(v as *const sift_abi::PgNode)) as i64 };
-                    continue;
-                }
-                put_cell_impl(
-                    &r.pay[c],
-                    v,
-                    isnull,
-                    false,
-                    false,
-                    &mut rw.pay_i[c],
-                    &mut rw.pay_p[c],
-                    &mut rw.pay_len[c],
-                    &mut rw.pay_null[c],
-                )?;
-            }
-            Ok(())
-        });
-        anynull
+        } else {
+            put_cell_impl(
+                &r.key[k],
+                v,
+                isnull,
+                true,
+                ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
+                &mut rw.key_i[k],
+                &mut rw.key_p[k],
+                &mut rw.key_len[k],
+                &mut rw.key_null[k],
+            )?;
+        }
+        anynull |= isnull && (is_per || ((xd.null_safe >> k) & 1) == 0);
     }
+    if anynull && !preserve_nulls {
+        return Ok(true);
+    }
+    for c in 0..(xd.npay as usize) {
+        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.pcol[c]))?;
+        let (v, isnull) = (v_raw as usize, nl != 0);
+        if (xd.prow_ref & (1u32 << c)) != 0 {
+            rw.pay_null[c] = isnull;
+            // SAFETY: a column that refers to a row holds a tuple id.
+            rw.pay_i[c] = if isnull { 0 } else { unsafe { sift_f2_tid(v as *const sift_abi::PgNode) as i64 } };
+            continue;
+        }
+        put_cell_impl(
+            &r.pay[c],
+            v,
+            isnull,
+            false,
+            false,
+            &mut rw.pay_i[c],
+            &mut rw.pay_p[c],
+            &mut rw.pay_len[c],
+            &mut rw.pay_null[c],
+        )?;
+    }
+    Ok(anynull)
 }
 pub use crate::plan::scope::keymap::*;
 pub fn sift_jpar_try_claim_build(dsm: PgRef<'_, SiftJoinParDsm>) -> bool {

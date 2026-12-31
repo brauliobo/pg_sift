@@ -18,9 +18,12 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
+use crate::plan::scope::route_plan::{scope_placed, scope_planned, scope_scan_planned, scope_unread};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::PlannedStmt;
 use sift_plan_ir::plan_arm_from_name;
 pub fn plan_has_rs(
     p: *const sift_abi::PgNode,
@@ -85,8 +88,10 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
         let subplans = psi.subplans;
         for a in &mut top {
             if a.name == "scope" {
-                let planned = backend::run::path_properties::scope_planned(ps.cast(), a.scan.is_infinite())?;
-                a.used = planned;
+                // SAFETY: the statement is complete, and not null.
+                let statement = unsafe { PgRef::from_raw(ps.cast::<PlannedStmt>()) };
+                let planned = if a.scan.is_infinite() { scope_planned } else { scope_scan_planned };
+                a.used = statement.map_or(Ok(false), planned)?;
             } else if a.candidate_oid != 0 || a.name.starts_with("sift_") {
                 if !derived_done {
                     let (oids, ams) = stmt_collect_derived_rs(ps.cast())?;
@@ -238,10 +243,11 @@ fn why_select(
     nparams: i32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
-    let placed = backend::run::path_properties::scope_placed(ps.cast())?;
-    let placed_why = placed.cast::<c_char>();
-    if !placed_why.is_null() {
-        let why_s = unsafe { cstr_opt(placed_why) }.unwrap_or("").to_string();
+    // SAFETY: the planner made the statement.
+    let statement = unsafe { PgRef::from_raw(ps) }.ok_or_else(|| SiftError::invariant("the statement has no plan"))?;
+    backend::run::path_properties::check_permissions(statement)?;
+    if let Some(why) = scope_placed(statement)? {
+        let why_s = why.to_string_lossy().into_owned();
         REFUSE.with(|r| {
             let mut st = r.borrow_mut();
             let idx = find_or_add_arm(&mut st, "scope", 0);
@@ -258,12 +264,11 @@ fn why_select(
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let (unread_ptr, planned) = backend::run::path_properties::scope_unread(ps.cast())?;
-        let unread_p = unread_ptr.cast::<c_char>();
+        let unread_p = scope_unread(statement)?;
         if !unread_p.is_null() {
             let unread = unsafe { cstr_opt(unread_p) };
             report_arm("scope", AGG_REFUSE_SCOPE, unread, false, 0.0, -1.0, None, None)?;
-        } else if planned {
+        } else if scope_planned(statement)? {
             report_arm("scope", AGG_REFUSE_NONE, None, true, 0.0, -1.0, None, None)?;
         }
     }

@@ -37,41 +37,34 @@ rs_unsafe fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool;
 rs_unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int);
 rs_safe fn sift_cost_class_ns(c: c_int) -> f64;
 c_unsafe fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64;
-rs_unsafe fn sift_agg_scope_route_member(
-    scope: *const sift_abi::handles::SiftScopeOps,
+rs_unsafe fn scope_route_member(
+    scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::HostRelOptInfo,
-    dim: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
+    rels: [*mut sift_abi::HostRelOptInfo; 2],
+    index: *mut sift_abi::HostIndexOptInfo,
     fact_att: i16,
-    ord: *mut c_int,
-    summary: *mut u32,
-) -> bool;
-c_unsafe fn sift_agg_scope_upper_paths(
+) -> Result<Option<(c_int, u32)>, sift_host::SiftError>;
+rs_unsafe fn scope_upper_paths(
     scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
-);
-rs_unsafe fn sift_agg_scope_route_key(
-    scope: *const sift_abi::handles::SiftScopeOps,
+) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn scope_route_key(
+    scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::HostRelOptInfo,
-    pairs: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    fact_att: i16,
-    pairs_att: i16,
-    ord: *mut c_int,
-    keys: *mut *mut sift_pg_sys::pg::Expr,
-    summary: *mut u32,
-) -> bool;
-rs_unsafe fn sift_agg_scope_topk_paths(
-    scope: *const sift_abi::handles::SiftScopeOps,
+    rels: [*mut sift_abi::HostRelOptInfo; 2],
+    index: *mut sift_abi::HostIndexOptInfo,
+    atts: [i16; 2],
+    summaries: bool,
+) -> Result<Option<(c_int, *mut sift_pg_sys::pg::Expr, u32)>, sift_host::SiftError>;
+rs_unsafe fn scope_topk_paths(
+    scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-);
+) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
     ee: *const SiftAggElemEval,

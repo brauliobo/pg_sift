@@ -20,7 +20,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, list_nth, pg_alloc_typed, relids, scope_pg_call, u2p,
+    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, list_nth, pg_alloc_typed, relids, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
@@ -31,6 +31,7 @@ use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::plan_core::validate_summary_target;
 pub unsafe fn sift_rs_scope_plan_add_col(
@@ -316,11 +317,11 @@ fn pair_plan<'p>(
     fact: c_int,
     pairs: c_int,
 ) -> Result<Option<(Box<ScopePlan<'p>>, bool)>, SiftError> {
-    let Some(mut plan) = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.root.as_ptr().cast())?) else {
+    let Some(mut plan) = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.query.root().as_ptr().cast())?) else {
         return Ok(None);
     };
-    let partitioned = partitioned_rel_ok_impl(Some(tc.root), Some(plan.fact))?;
-    let ok = (partitioned || fact_ok(tc.root.as_ptr().cast(), plan.fact.as_ptr().cast())?) && joined_pairs(&mut plan)?;
+    let partitioned = partitioned_rel_ok_impl(Some(tc.query.root()), Some(plan.fact))?;
+    let ok = (partitioned || fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())?) && joined_pairs(&mut plan)?;
     Ok(ok.then_some((plan, partitioned)))
 }
 fn compile_partitions<'p>(
@@ -330,7 +331,7 @@ fn compile_partitions<'p>(
 ) -> Result<Vec<ScopePlan<'p>>, SiftError> {
     // SAFETY: the function gives a list of the partitions of the table.
     let leaves: PgListRef<'p, RelOptInfo> =
-        unsafe { PgListRef::from_raw(sift_agg_live_leaves(Some(tc.root), Some(plan.fact)).cast()) };
+        unsafe { PgListRef::from_raw(sift_agg_live_leaves(Some(tc.query.root()), Some(plan.fact)).cast()) };
     let count = leaves.len() as c_int;
     let mut parts = Vec::with_capacity(leaves.len());
     for leaf in leaves.iter().flatten() {
@@ -359,25 +360,16 @@ fn add_first_path(tc: &TryAuxCtx<'_>, plan: &mut ScopePlan<'_>, partitioned: boo
     Ok(false)
 }
 fn add_upper_paths(
-    scope: *const PgNode,
-    root: *mut HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
+    ops: &'static CSiftScopeOpsPrefix,
+    query: Planning<'_>,
+    input: PgRef<'_, RelOptInfo>,
     out: *mut PgNode,
     extra: *mut PgGroupPathExtra,
 ) -> Result<(), SiftError> {
-    if !plan_upper_precheck(root, input_rel.cast(), out)? || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
-    {
-        return Ok(());
-    }
-    // SAFETY: PostgreSQL passes the relations of the query that it plans.
-    let given = unsafe {
-        (scope.cast::<CSiftScopeOpsPrefix>().as_ref(), PgRef::from_raw(root.cast()), PgRef::from_raw(input_rel.cast()))
-    };
-    let (Some(ops), Some(query), Some(input)) = given else {
-        return Ok(());
-    };
+    let (scope, root) = (ptr::from_ref(ops).cast(), query.root().as_ptr().cast::<HostPlannerInfo>());
+    let input_rel = input.as_ptr().cast::<HostRelOptInfo>();
     let semi = resolve_semi(scope, root, input_rel)?;
-    let tc = TryAuxCtx { scope: ops, root: query, input_rel: input, out, extra, semi: &semi };
+    let tc = TryAuxCtx { scope: ops, query, input_rel: input, out, extra, semi: &semi };
     let joins = scope_pg::join_summary(root.cast())?[0] as c_int;
     let rels: Vec<c_int> = relids(semi.rels.cast()).collect();
     let &[first, second] = rels.as_slice() else {
@@ -405,20 +397,34 @@ fn add_upper_paths(
 }
 fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftError> {
     if !try_joined_relations(tc)? {
-        let why = scope_shape_why_rs(tc.root.as_ptr().cast(), semi.base)?;
+        let why = scope_shape_why_rs(tc.query.root().as_ptr().cast(), semi.base)?;
         if !why.is_null() {
             refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, true);
         }
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_upper_paths(
+/// Adds the paths that answer an aggregate from a scope.
+///
+/// # Safety
+/// Call in the hook for upper paths, with what PostgreSQL gave to it.
+pub unsafe fn scope_upper_paths(
     scope: *const SiftScopeOps,
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
     output_rel: *mut HostRelOptInfo,
     extra: *mut PgGroupPathExtra,
-) {
-    unsafe { scope_pg_call((), || add_upper_paths(scope.cast(), root, input_rel, output_rel.cast(), extra)) }
+) -> Result<(), SiftError> {
+    let out = output_rel.cast();
+    if !plan_upper_precheck(root, input_rel.cast(), out)? || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
+    {
+        return Ok(());
+    }
+    // SAFETY: as the caller answers; the operations of a store are static.
+    unsafe {
+        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
+        planning(root.cast(), |query| {
+            query.given(input_rel.cast()).map_or(Ok(()), |input| add_upper_paths(ops, query, input, out, extra))
+        })
+    }
 }

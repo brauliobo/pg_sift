@@ -199,11 +199,6 @@ pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError>
     Ok(())
 }
 #[inline]
-pub unsafe fn star_fill_shape(x: *const CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-    unsafe { crate::plan::scope::scan_shell::shape_of_impl(&*x, d as usize, budget, &raw mut sh) }?;
-    Ok(sh)
-}
 unsafe fn star_radix_load_checked(
     r: &mut CSiftAggStarRun,
     d: usize,
@@ -229,7 +224,7 @@ pub fn star_skip_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError>
     r.dc[d] = ptr::null_mut();
     r.found[d] = ptr::null_mut();
     let b = star_dim_budget_impl(r, d)?;
-    let sh = unsafe { star_fill_shape(r.x, d, b) }?;
+    let sh = crate::plan::scope::scan_shell::star_shape(r.ext(), d, b)?;
     unsafe { sift_star_dim_init(&mut r.dim[d], &sh) };
     let _ = star_leaves::star_dim_finish((&raw mut r.dim[d]).cast())?;
     r.have[d] = true;
@@ -246,16 +241,15 @@ pub fn star_dim_budget_impl(r: &CSiftAggStarRun, d: usize) -> Result<u64, SiftEr
     let mut has_found = [false; SIFT_STAR_MAX_DIMS];
     let mut dim_bytes = [0u64; SIFT_STAR_MAX_DIMS];
     let mut min_hash = [0u64; SIFT_STAR_MAX_DIMS];
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     for e in 0..ndims {
         has_found[e] = !r.found[e].is_null();
         dim_bytes[e] = r.dim[e].bytes;
         if !r.have[e] && r.found[e].is_null() && e != d {
-            crate::plan::scope::scan_shell::shape_of_impl(x, e, 0, &raw mut sh)?;
+            let sh = crate::plan::scope::scan_shell::star_shape(x, e, 0)?;
             min_hash[e] = sift_star_min_hash_bytes(&sh);
         }
     }
-    crate::plan::scope::scan_shell::shape_of_impl(x, d, 0, &raw mut sh)?;
+    let sh = crate::plan::scope::scan_shell::star_shape(x, d, 0)?;
     let dense_shape = star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
     let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
     Ok(star_dim_budget(
@@ -355,7 +349,7 @@ pub fn star_filters_fact_impl(r: &CSiftAggStarRun, d: usize) -> Result<bool, Sif
 fn star_load_radix(r: &mut CSiftAggStarRun, d: usize, budget: u64, pass: u32) -> Result<(), SiftError> {
     unsafe {
         let x = &*r.x;
-        let mut sh = star_fill_shape(r.x, d, budget)?;
+        let mut sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;
         if r.pass[d].chunk > 0 || r.pass[d].in_keys {
             if r.pass[d].in_keys {
                 sh.budget = star_in_keys_budget_impl(r, d)?;

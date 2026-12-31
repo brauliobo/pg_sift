@@ -123,13 +123,13 @@ c_unsafe fn sift_index_known_out(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_keymap_type(typid: u32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_scope_upper_paths(
+rs_unsafe fn scope_upper_paths(
     scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
-);
+) -> Result<(), sift_host::SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_member_hash_bytes(s: *const c_char, len: u32) -> u64;
 #[cfg(feature = "host-pg")]

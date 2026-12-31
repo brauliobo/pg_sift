@@ -9,6 +9,7 @@ use crate::plan::fuse::scope;
 use crate::plan::order::bsort::{bsort_begin_raw_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl};
 use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl};
 use crate::plan::pb::exports::join::sift_agg_marker_explain;
+use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::scope::route_plan;
 use crate::plan::star::host::key_filters;
 use core::ffi::c_void;
@@ -88,10 +89,9 @@ pub(crate) fn fn_call2_coll(finfo: Ptr, coll: u32, a: u64, b: u64) -> Result<boo
 #[inline]
 pub(crate) fn explain_marker(marker: Ptr, route: Ptr, es: Ptr, relid: u32) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| {
-            sift_agg_marker_explain(marker.cast(), relid, es.cast());
-            route_plan::sift_agg_scope_route_explain(route.cast(), relid, es.cast());
-        })
+        c_try(|| sift_agg_marker_explain(marker.cast(), relid, es.cast()))?;
+        let route = route.cast::<CSiftAggScopeRoute>().as_ref();
+        route.map_or(Ok(()), |route| route_plan::explain_route(route, relid, &*es.cast::<sift_abi::PgExplainState>()))
     }
 }
 

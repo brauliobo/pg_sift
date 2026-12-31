@@ -34,7 +34,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, init_aux_scope_plan,
-    lappend, lcons, list_first, list_len, list_make1, list_nth, p2u, raw, rte_fetch, scope_pg_call, strip_relabel, tag,
+    lappend, lcons, list_first, list_len, list_make1, list_nth, p2u, raw, rte_fetch, strip_relabel, tag,
     text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::compile_summary;
@@ -451,7 +451,7 @@ pub(super) fn lc_ext(
             }
             101 => {
                 let tc = tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
-                let outer = outer_join(tc.root.as_ptr().cast())?;
+                let outer = outer_join(tc.query.root().as_ptr().cast())?;
                 let Some(mut p) = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer) else {
                     return Ok(out);
                 };
@@ -459,7 +459,7 @@ pub(super) fn lc_ext(
                 let lc_lat = scope_pg::relation_base(a)?.2;
                 if !p.outer
                     && bms_is_member(scope_pg::relation_base(p.fact.as_ptr().cast())?.0 as i32, lc_lat)?
-                    && fact_ok(tc.root.as_ptr().cast(), p.fact.as_ptr().cast())?
+                    && fact_ok(tc.query.root().as_ptr().cast(), p.fact.as_ptr().cast())?
                     && scope_pg::relation_shape(raw(p.pairs))?.2 == 0
                     && joined_pairs(&mut p)?
                     && compile_summary(&mut p, tc.extra, tc.out)?
@@ -534,7 +534,7 @@ pub fn try_list_cube(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
         lc_ext(Some(tc), None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     let h = PgScopeHost::new(&_ext);
-    if run_try_list_cube(&h, p2u(tc.root.as_ptr()), rels, folded)? {
+    if run_try_list_cube(&h, p2u(tc.query.root().as_ptr()), rels, folded)? {
         return Ok(true);
     }
     two_level::try_two_level_list_cube(tc)

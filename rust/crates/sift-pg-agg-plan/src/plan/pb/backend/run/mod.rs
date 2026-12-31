@@ -24,10 +24,7 @@ use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
 use crate::plan::pb::backend::{op_d, pb_cb, u2p};
 use crate::plan::pb::{sift_rs_pb_mut_step, sift_rs_pb_walk_step};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
-use crate::plan::scope::route_plan::{
-    sift_agg_scope_placed, sift_agg_scope_planned, sift_agg_scope_scan_planned, sift_agg_scope_unread,
-    sift_plan_extra_children,
-};
+use crate::plan::scope::route_plan::sift_plan_extra_children;
 use crate::plan::tail::key_push::sift_agg_mark_join_unnest;
 use crate::plan::tail::key_push_filter::sift_agg_key_push;
 use crate::plan::tail::lateral_arms::sift_agg_lateral_union;

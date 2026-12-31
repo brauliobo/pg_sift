@@ -351,10 +351,6 @@ pub fn star_lazy_resolve_ios_var(
 pub fn allocate(a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(lazy::allocate(a1).map(|ptr| ptr)?)
 }
-pub fn star_read_of(a0: *mut sift_abi::PgNode, a1: u64, a2: *mut sift_abi::PgNode, i1: i64) -> Result<(), SiftError> {
-    invoke::void_ptr_int_u64_ptr(sift_star_read_of as *mut sift_abi::PgNode, a0, i1 as u64, a1, a2)?;
-    Ok(())
-}
 pub fn set_starlazy_npay(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
     fd_set(a0, FD_SIFTSTARLAZY_NPAY, a1);
     Ok(())

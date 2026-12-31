@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod cte_dependencies;
@@ -26,7 +27,7 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
-use crate::plan::scope::route_plan::sift_agg_scope_planned;
+use crate::plan::scope::route_plan::scope_planned;
 use crate::plan::tail::key_push::sift_agg_union_buckets_rewrite;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -133,7 +134,8 @@ pub(crate) fn statement_flags(
     let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
     let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
-    let b2 = crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
+    // SAFETY: the caller gives a complete planned statement.
+    let b2 = u64::from(unsafe { PgRef::from_raw(p.cast()) }.map_or(Ok(false), scope_planned)?);
     let b3 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(14), 0, true)?);
     Ok(b0 | (b1 << 1) | (b2 << 2) | (b3 << 3))
 }

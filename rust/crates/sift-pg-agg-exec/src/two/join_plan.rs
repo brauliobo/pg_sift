@@ -342,7 +342,7 @@ pub unsafe fn two_explain_routes(
         if let Some(&first) = sel.first() {
             let emit_one = |idx: usize| {
                 let (route, relid) = routes[idx];
-                crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_scope_route_explain(route, relid, es))
+                crate::host::sift_agg_scope_route_explain(route, relid, &*es)
             };
             emit_one(first)?;
             if sel.len() > 1 {

@@ -1,6 +1,6 @@
 //! The store and the open relations that a scope plan reads.
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
-use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::consts::{AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE};
 use crate::plan::cost::scope::sift_rs_scope_readiness_refusal;
 use crate::plan::host::pg as host;
@@ -9,8 +9,7 @@ use crate::plan::pb::refuse::{arm_candidate_refused_rs, arms_noted};
 use crate::plan::rewrites::partition::index_as_parent;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, PgNode};
+use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::PgRef;
@@ -59,25 +58,6 @@ impl<'p> ScopePlan<'p> {
     /// The table that is read: one partition, or the table of the query.
     pub fn table(&self) -> PgRef<'p, RelOptInfo> {
         self.leaf.unwrap_or(self.fact)
-    }
-
-    /// A plan of the table `fact` of the query `root`, when the caller gives all three.
-    ///
-    /// # Safety
-    /// The pointers are null or live for the whole plan.
-    pub unsafe fn from_host(
-        scope: *const SiftScopeOps,
-        root: *mut HostPlannerInfo,
-        fact: *mut HostRelOptInfo,
-    ) -> Option<Self> {
-        // SAFETY: as the caller answers.
-        unsafe {
-            Some(Self::new(
-                scope.cast::<CSiftScopeOpsPrefix>().as_ref()?,
-                PgRef::from_raw(root.cast())?,
-                PgRef::from_raw(fact.cast())?,
-            ))
-        }
     }
 
     pub fn has_exec(&self) -> bool {

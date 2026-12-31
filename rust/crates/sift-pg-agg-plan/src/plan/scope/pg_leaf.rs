@@ -8,7 +8,8 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
+use sift_pg_base::pg::planning::Planning;
+use sift_pg_sys::pg::RelOptInfo;
 use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::NO_LOCK;
 pub const PG_LOCK_ACCESS_SHARE: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::ACCESS_SHARE;
@@ -299,7 +300,7 @@ pub fn extract_plain_var_op2(op_node: u64) -> Result<Option<([u64; 4], u64, u64,
 #[derive(Debug)]
 pub struct TryAuxCtx<'p> {
     pub scope: &'p CSiftScopeOpsPrefix,
-    pub root: PgRef<'p, PlannerInfo>,
+    pub query: Planning<'p>,
     pub input_rel: PgRef<'p, RelOptInfo>,
     pub out: *mut sift_abi::PgNode,
     pub extra: *mut sift_abi::PgGroupPathExtra,
@@ -307,8 +308,8 @@ pub struct TryAuxCtx<'p> {
 }
 /// A plan of the facts and the pairs of these positions, when the query has both.
 pub fn init_aux_scope_plan<'p>(tc: &TryAuxCtx<'p>, fact: i32, pairs: i32, outer: bool) -> Option<Box<ScopePlan<'p>>> {
-    let mut plan = Box::new(ScopePlan::new(tc.scope, tc.root, tc.root.rel(fact as u32)?));
-    plan.pairs = Some(tc.root.rel(pairs as u32)?);
+    let mut plan = Box::new(ScopePlan::new(tc.scope, tc.query.root(), tc.query.root().rel(fact as u32)?));
+    plan.pairs = Some(tc.query.root().rel(pairs as u32)?);
     plan.outer = outer;
     plan.folded = tc.semi.folded;
     plan.folded_member_att = tc.semi.folded_att;

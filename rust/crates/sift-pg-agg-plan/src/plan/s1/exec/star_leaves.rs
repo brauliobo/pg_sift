@@ -419,24 +419,6 @@ pub fn dimcache_try(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { sift_dimcache_try(a0.cast(), a1.cast(), a2.cast(), a3.cast()) }?.cast())
 }
-pub fn star_take_row(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    a5: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_int_ptr_ptr_bool_ptr(
-        sift_star_take_row as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-        u64::from(a4 != 0),
-        a5,
-    )?)
-}
 pub fn add_dimension_row(dim: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, dim, row)? != 0)
 }
