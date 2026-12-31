@@ -1,6 +1,6 @@
 use super::{maint, step, wbuf, wbuf_open, wread};
 use crate::SiftSegEntry;
-use crate::bm25::RowIsDead;
+use crate::bm25::{DeadRows, RowIsDead};
 use crate::guard::run_ffi;
 use crate::pg::frame::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_int, c_void};
@@ -70,7 +70,7 @@ bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 => val(index, 0, wbuf::wbuf_seal_vacuum(index));
     pub unsafe extern "C" fn sift_aminsert(index: *mut sift_abi::HostRel, values: *mut usize, isnull: *mut bool, ht_ctid: *mut CItemPointerData, heap: *mut sift_abi::HostRel, check_unique: c_int, _index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo) -> bool => val(index, false, { wbuf::aminsert( index, values.cast(), isnull.cast(), ht_ctid.cast(), heap, index_info.cast(), i64::from(check_unique), ) });
     pub unsafe extern "C" fn sift_wbuf_has_docs(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry) -> bool => val(index, false, wread::wbuf_has_docs(index, &*entry));
-    pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_abi::handles::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(index, &*entry, cb, cbstate, stats.cast()) });
+    pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_abi::handles::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(index, &*entry, DeadRows(cb, cbstate), stats.cast()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool => val(index, false, step::claim(index, seg_gen, wait));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn promote_next(index: *mut sift_abi::HostRel, propagate: bool, busy: *mut u64) -> c_int => val(index, 0, { let mut b = 0u64; let rc = step::promote_next(index, propagate, &mut b)?; if !busy.is_null() && b != 0 { *busy = b; } Ok(rc) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn merge_locked(index: *mut sift_abi::HostRel, force: bool) -> c_int => val(index, 0, step::merge_locked(index, force));

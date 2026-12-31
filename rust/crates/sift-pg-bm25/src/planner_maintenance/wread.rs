@@ -1,13 +1,12 @@
 use super::host;
 use crate::SiftSegEntry;
-use crate::bm25::{RowIsDead, sift_lane_bulkdelete, sift_lane_next, sift_lane_open, sift_lane_verify};
+use crate::bm25::{DeadRows, sift_lane_bulkdelete, sift_lane_next, sift_lane_open, sift_lane_verify};
 use crate::consts::{
     SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_DELETED,
 };
 use crate::dispatch::pg_check_interrupts;
 use crate::seg_abi::CItemPointerData;
 use core::cell::Cell;
-use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
 use sift_abi::pg::BLCKSZ;
@@ -195,18 +194,17 @@ fn flag_deleted(page: &mut PageBytes, doc: usize) {
     }
 }
 /// # Safety
-/// `index` is an open relation, `dead` can be called with `state`, and `stats` is null or valid.
+/// `index` is an open relation, `dead` can be called with its state, and `stats` is null or valid.
 pub(crate) unsafe fn wbuf_bulkdelete(
     index: *mut HostRel,
     entry: &SiftSegEntry,
-    dead: RowIsDead,
-    state: *mut c_void,
+    dead: DeadRows,
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<i64, SiftError> {
     let hs = hdr_size(u16::from(entry.format));
     let mut records = |page: &PageBytes, docs: &mut Vec<_>| live_docs(page, hs, docs);
     // SAFETY: the caller's.
-    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, state, stats) }
+    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
 }
 /// Checks every page and returns the number of live documents.
 pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u64, SiftError> {

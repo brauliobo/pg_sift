@@ -31,6 +31,10 @@ pub type LaneCheck<'a> = &'a mut dyn FnMut(&PageBytes, u32) -> Result<(), SiftEr
 /// PostgreSQL's `IndexBulkDeleteCallback`: whether VACUUM removes the row.
 #[cfg(feature = "host-pg")]
 pub type RowIsDead = unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool;
+/// How VACUUM asks whether a row is dead: its callback and the state it takes.
+#[cfg(feature = "host-pg")]
+#[derive(Copy, Clone, Debug)]
+pub struct DeadRows(pub RowIsDead, pub *mut c_void);
 static HOST: OnceLock<&'static Bm25Host> = OnceLock::new();
 pub fn register_host(table: &'static Bm25Host) {
     HOST.get_or_init(|| table);
@@ -288,8 +292,7 @@ rs_unsafe fn sift_lane_bulkdelete(
     hdrsize: usize,
     records: LaneRecords<'_>,
     flag: fn(&mut PageBytes, usize),
-    dead: RowIsDead,
-    state: *mut c_void,
+    dead: DeadRows,
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<i64, SiftError>;
 #[cfg(feature = "host-pg")]

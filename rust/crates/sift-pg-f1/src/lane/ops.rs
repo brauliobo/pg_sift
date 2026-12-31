@@ -29,7 +29,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
 use self::prelude::*;
-use crate::bm25::bm25::{LaneRecords, LaneSkip, RowIsDead};
+use crate::bm25::bm25::{DeadRows, LaneRecords, LaneSkip};
 use crate::lane::lane::lane_block_list;
 pub(crate) use crate::lane::write::{lane_grow_rs, lane_lock_tail_rs};
 use crate::store::shims::sift_f1lt_stats_add;
@@ -167,16 +167,14 @@ pub(crate) fn f1lt_read_next_blk_rs(
 /// Flags the records of dead rows in the write buffer `entry`, adds to `stats`, and returns how many.
 ///
 /// # Safety
-/// `index` is an open relation, `dead` can be called with `state`, and `stats` is null or valid.
-#[allow(clippy::too_many_arguments)]
+/// `index` is an open relation, the callback of the dead rows can be called with its state, and `stats` is null or valid.
 pub unsafe fn sift_lane_bulkdelete(
     index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
     hdrsize: usize,
     records: LaneRecords<'_>,
     flag: fn(&mut PageBytes, usize),
-    dead: RowIsDead,
-    state: *mut c_void,
+    DeadRows(is_dead, state): DeadRows,
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<i64, SiftError> {
     let (mut live, mut removed, mut found) = (0i64, 0i64, Vec::new());
@@ -188,11 +186,11 @@ pub unsafe fn sift_lane_bulkdelete(
         records(&page, &mut found)?;
         let all = found.len();
         let rows = &mut found[..];
-        // SAFETY: the callback is valid for `state`, and takes the address of a row that lives here.
+        // SAFETY: the callback is valid for its state, and takes the address of a row that lives here.
         let ndead = guard(|| unsafe {
             let mut n = 0;
             for i in 0..rows.len() {
-                if dead(&raw mut rows[i].1, state) {
+                if is_dead(&raw mut rows[i].1, state) {
                     rows[n] = rows[i];
                     n += 1;
                 }

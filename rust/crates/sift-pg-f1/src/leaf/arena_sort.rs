@@ -1,4 +1,4 @@
-use crate::bm25::bm25::RowIsDead;
+use crate::bm25::bm25::{DeadRows, RowIsDead};
 use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_rel_close};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -114,7 +114,8 @@ pub(crate) unsafe fn lane_bulkdelete_try(
     // SAFETY: the caller's.
     unsafe {
         let mut records = |page: &PageBytes, rows: &mut Vec<_>| sift_rs_wbuf_collect_rows(index, hs, page, rows);
-        sift_lane_bulkdelete(index, &*entry.cast(), hs, &mut records, sift_rs_wbuf_flag_row, cb, cbstate, stats)
+        let dead = DeadRows(cb, cbstate);
+        sift_lane_bulkdelete(index, &*entry.cast(), hs, &mut records, sift_rs_wbuf_flag_row, dead, stats)
     }
 }
 pub(crate) unsafe fn lane_extents_try(

@@ -1,6 +1,6 @@
 # rust interface baseline v1
 sift-abi out_param 3
-sift-abi raw_ptr 1
+sift-abi raw_ptr 2
 sift-agg-exec many_args 43
 sift-agg-exec out_param 13
 sift-agg-group many_args 1
@@ -88,7 +88,7 @@ sift-pg-core many_args 16
 sift-pg-core out_param 113
 sift-pg-core raw_ptr 856
 sift-pg-f1 extern_c 689
-sift-pg-f1 many_args 266
+sift-pg-f1 many_args 265
 sift-pg-f1 out_param 831
 sift-pg-f1 raw_ptr 4364
 sift-pg-f2-agg extern_c 247
