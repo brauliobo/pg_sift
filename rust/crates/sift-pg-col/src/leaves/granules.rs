@@ -23,7 +23,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_fold_columns(p0: *mut SiftSrcFold, p1: *const sift_abi::handles::SiftAggBatch) -> CmFoldColumns;
     pub fn sift_cm_fold_count(p0: *mut SiftSrcFold, u0: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_counts(p0: *mut SiftSrcFold, p1: *mut SiftAggSource, has_raise: bool, rcol: i64, rtag: u64, p2: *mut u64, cur: *mut u64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_fold_create(args: *const SiftSrcFoldArgs, p1: *mut sift_abi::HostMemCtx, p2: *mut SiftSrcFoldState, drop_state: unsafe extern "C" fn(*mut SiftSrcFoldState), out_p4: *mut *mut SiftSrcFold, out_p5: *mut *mut sift_abi::HostMemCtx, out_b0: *mut bool, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_fold_create(args: *const SiftSrcFoldArgs, p1: *mut sift_abi::HostMemCtx, p2: *mut SiftSrcFoldState, own: *mut sift_abi::handles::SiftRsOwned, out_p4: *mut *mut SiftSrcFold, out_p5: *mut *mut sift_abi::HostMemCtx, out_b0: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_derive(p0: *mut SiftSrcFold, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_drain(p0: *mut SiftSrcFold, p1: *mut SiftAggSource, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_drain_info(p0: *mut SiftSrcFold) -> CmFoldDrainInfo;

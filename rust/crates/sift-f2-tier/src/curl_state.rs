@@ -29,12 +29,12 @@ pub const fn curl_is_transient_error(rc: i32) -> bool {
 
 /// One active or completed async transfer slot in [`CurlMultiState`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct CurlXferSlot {
+pub struct CurlXferSlot<T = usize> {
     pub id: u64,
     pub owner: usize,
     pub ud: usize,
     pub req: usize,
-    pub xfer_box: usize,
+    pub xfer_box: T,
     pub easy: usize,
     pub headers: usize,
     pub result: i32,
@@ -43,14 +43,20 @@ pub struct CurlXferSlot {
 }
 
 /// Pure-Rust easy-handle pool and active transfer registry (`SiftCurl` in `curl.c`).
-#[derive(Clone, Debug, Default)]
-pub struct CurlMultiState {
+#[derive(Clone, Debug)]
+pub struct CurlMultiState<T = usize> {
     easy_pool: Vec<usize>,
-    xfers: Vec<CurlXferSlot>,
+    xfers: Vec<CurlXferSlot<T>>,
     next_id: u64,
 }
 
-impl CurlMultiState {
+impl<T> Default for CurlMultiState<T> {
+    fn default() -> Self {
+        Self { easy_pool: Vec::new(), xfers: Vec::new(), next_id: 0 }
+    }
+}
+
+impl<T> CurlMultiState<T> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -73,15 +79,7 @@ impl CurlMultiState {
         core::mem::take(&mut self.easy_pool)
     }
 
-    pub fn add_xfer(
-        &mut self,
-        owner: usize,
-        ud: usize,
-        req: usize,
-        xfer_box: usize,
-        easy: usize,
-        headers: usize,
-    ) -> u64 {
+    pub fn add_xfer(&mut self, owner: usize, ud: usize, req: usize, xfer_box: T, easy: usize, headers: usize) -> u64 {
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let id = self.next_id;
         self.xfers.push(CurlXferSlot {
@@ -132,19 +130,19 @@ impl CurlMultiState {
     }
 
     /// Pops the first completed transfer belonging to `owner`.
-    pub fn pop_done(&mut self, owner: usize) -> Option<CurlXferSlot> {
+    pub fn pop_done(&mut self, owner: usize) -> Option<CurlXferSlot<T>> {
         let pos = self.xfers.iter().position(|x| x.owner == owner && x.done)?;
         Some(self.xfers.remove(pos))
     }
 
     /// Cancels and removes a transfer by `id`.
-    pub fn remove_by_id(&mut self, id: u64) -> Option<CurlXferSlot> {
+    pub fn remove_by_id(&mut self, id: u64) -> Option<CurlXferSlot<T>> {
         let pos = self.xfers.iter().position(|x| x.id == id)?;
         Some(self.xfers.remove(pos))
     }
 
     /// Removes all remaining transfers (used on `sift_curl_close`).
-    pub fn drain_all(&mut self) -> Vec<CurlXferSlot> {
+    pub fn drain_all(&mut self) -> Vec<CurlXferSlot<T>> {
         core::mem::take(&mut self.xfers)
     }
 }

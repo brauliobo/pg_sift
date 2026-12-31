@@ -419,13 +419,13 @@ SiftStatus sift_cm_fold_counts(void *p0, void *p1, bool has_raise, int64 rcol, u
 	memcpy(p2, st, sizeof(st)), memcpy(cur, cu, sizeof(cu));
 	});
 }
-SiftStatus sift_cm_fold_create(void *args, void *p1, void *p2, void (*drop_state)(void *), void **out_p4, void **out_p5, bool *out_b0, SiftErrBuf *eb) {
+SiftStatus sift_cm_fold_create(void *args, void *p1, void *p2, void *own, void **out_p4, void **out_p5, bool *out_b0, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftSrcFold * f;
 	const SiftSrcFoldArgs *a = args;
 		   MemoryContext cx = p1, old = MemoryContextSwitchTo(cx);
 		   f = sift_palloc0_aligned(SiftSrcFold, 1);
 		   (f->a = *a), (f->cx = cx), (f->rs = p2),
-		   (f->own = sift_rs_own(cx, f->rs, drop_state)), fold_setup_quals(f),
+		   (f->own = own), fold_setup_quals(f),
 		   (f->count_only = !a->gate && !a->spec->scope_weights && !a->emit && !a->spec->rows && !a->spec->ext &&
 							a->spec->vqual == NIL && f->residual == NIL && sift_agg_spec_count_only(a->spec)),
 		   /* check-memory: allow one pointer per grouping key in the aggregate plan */

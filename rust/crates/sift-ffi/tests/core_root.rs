@@ -383,8 +383,7 @@ fn pg_only_pure_algorithms() {
     use sift_pg_runtime::root::col::dictcache_api::sift_cdict_parsed_bytes;
     use sift_pg_runtime::root::col::source_fold::sift_rs_srcfold_and_gate;
     use sift_pg_runtime::root::col::suggest::{
-        sift_rs_suggest_begin_doc, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_hit,
-        sift_rs_suggest_kid, sift_rs_suggest_new,
+        sift_rs_suggest_begin_doc, sift_rs_suggest_emit, sift_rs_suggest_hit, sift_rs_suggest_kid, sift_rs_suggest_new,
     };
 
     assert_eq!(sift_cache_auto_cap_kb(4096, 1024 * 1024 * 1024, 100), 2621);
@@ -417,19 +416,18 @@ fn pg_only_pure_algorithms() {
 
     // SAFETY: valid pointers.
     unsafe {
-        let tree = sift_rs_suggest_new(0, 0);
+        let mut tree = sift_rs_suggest_new(0, 0);
         for _ in 0..10 {
-            let r = sift_rs_suggest_begin_doc(&mut *tree, true);
-            let k = sift_rs_suggest_kid(&mut *tree, r, c"id".as_ptr(), 2, false);
-            sift_rs_suggest_hit(&mut *tree, k, 3, 0, c"42".as_ptr());
+            let r = sift_rs_suggest_begin_doc(&mut tree, true);
+            let k = sift_rs_suggest_kid(&mut tree, r, c"id".as_ptr(), 2, false);
+            sift_rs_suggest_hit(&mut tree, k, 3, 0, c"42".as_ptr());
         }
         let mut nc = 0;
         let mut ng = 0;
-        let spec = sift_rs_suggest_emit(&mut *tree, c"doc".as_ptr(), &mut nc, &mut ng);
+        let spec = sift_rs_suggest_emit(&mut tree, c"doc".as_ptr(), &mut nc, &mut ng);
         assert!(!spec.is_null());
         assert_eq!(CStr::from_ptr(spec).to_str().unwrap(), "doc.id int4");
         sift_host_free(spec.cast());
-        sift_rs_suggest_free(tree);
     }
 
     let mut mask = [u64::MAX, 0x3Fu64];

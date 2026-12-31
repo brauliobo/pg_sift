@@ -16,7 +16,8 @@ use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_f2_tier::wire::key_ok;
 use sift_pg_base::guard::cstr_or_empty;
-struct S3AsyncReq {
+#[derive(Debug)]
+pub(crate) struct S3AsyncReq {
     curl_req: CCurlReq,
     _prep: PreparedReq,
     xfer: *mut c_void,
@@ -86,7 +87,7 @@ pub(crate) unsafe fn sift_r3_s3_async_submit(
 ) -> c_int {
     unsafe {
         out.write(ptr::null_mut());
-        let (b, len) = (&*be.cast::<CS3Be>(), dst.len() as u64);
+        let (b, len) = (&mut *be.cast::<CS3Be>(), dst.len() as u64);
         if !key_ok(ks) {
             return write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name"));
         }
@@ -107,17 +108,22 @@ pub(crate) unsafe fn sift_r3_s3_async_submit(
             dst,
         });
         boxed._prep.apply_to(&mut boxed.curl_req);
-        let raw = Box::into_raw(boxed);
-        let raw_ref = &mut *raw;
-        let (rc, xfer) = sift_curl_multi_submit(b.curl, owner, (&raw mut raw_ref.curl_req).cast(), raw.cast(), err);
-        raw_ref.xfer = xfer;
+        let key = (&raw mut *boxed) as usize;
+        let (rc, xfer) = sift_curl_multi_submit(
+            b.curl,
+            owner,
+            (&raw mut boxed.curl_req).cast(),
+            core::ptr::with_exposed_provenance_mut(key),
+            err,
+        );
         if rc != SIFT_TIER_OK {
-            sift_pg_base::guard::drop_raw_box(raw);
             return rc;
         }
+        boxed.xfer = xfer;
+        b.inflight.insert(key, boxed);
         let mut inflight: c_int = 0;
         let _ = sift_curl_multi_step(b.curl, owner, 0, &mut inflight, err);
-        out.write(raw.cast());
+        out.write(core::ptr::with_exposed_provenance_mut(key));
         SIFT_TIER_OK
     }
 }
@@ -143,7 +149,7 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
         let Some((_creq, ud, mut st_tier)) = sift_curl_multi_pop(b.curl, owner, &mut terr) else {
             return Ok(None);
         };
-        let Some(req) = sift_pg_base::guard::take_raw_box(ud.cast::<S3AsyncReq>()) else {
+        let Some(req) = b.inflight.remove(&(ud as usize)) else {
             return Ok(None);
         };
         if st_tier == SIFT_TIER_OK {
@@ -168,10 +174,10 @@ pub(crate) unsafe fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_
         if req.is_null() {
             return;
         }
-        let Some(r) = sift_pg_base::guard::take_raw_box(req.cast::<S3AsyncReq>()) else {
+        let b = &mut *be.cast::<CS3Be>();
+        let Some(r) = b.inflight.remove(&(req as usize)) else {
             return;
         };
-        let b = &*be.cast::<CS3Be>();
         sift_curl_multi_cancel(b.curl, r.xfer.cast());
     });
 }
@@ -257,6 +263,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             access,
             secret,
             token,
+            inflight: std::collections::HashMap::new(),
         });
         Box::into_raw(boxed).cast::<CTierBackend>()
     }

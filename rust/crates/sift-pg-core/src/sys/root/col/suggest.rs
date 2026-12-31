@@ -4,11 +4,8 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_shred::suggest::SUGGEST_MAX_SPEC_BYTES;
 pub use sift_shred::suggest::SuggestTree;
-pub fn sift_rs_suggest_new(ncols: c_int, ngroups: c_int) -> *mut SuggestTree {
-    Box::into_raw(Box::new(SuggestTree::new(ncols, ngroups)))
-}
-pub unsafe fn sift_rs_suggest_free(tree: *mut SuggestTree) {
-    unsafe { sift_pg_base::guard::drop_raw_box(tree) };
+pub fn sift_rs_suggest_new(ncols: c_int, ngroups: c_int) -> SuggestTree {
+    SuggestTree::new(ncols, ngroups)
 }
 pub fn sift_rs_suggest_begin_doc(tree: &mut SuggestTree, is_obj: bool) -> usize {
     (&mut *tree).begin_doc(is_obj)

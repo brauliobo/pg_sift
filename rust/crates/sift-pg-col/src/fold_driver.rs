@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::handles::{
     SiftAggBq, SiftAggFuseCohort, SiftAggInput, SiftAggScanArm, SiftAggSource, SiftAggVexpr, SiftSrcFold,
-    SiftSrcFoldArgs, SiftSrcFoldState, SiftSrcOpenArg,
+    SiftSrcFoldArgs, SiftSrcOpenArg,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
@@ -22,9 +22,6 @@ pub type SiftSrcOpen = unsafe extern "C" fn(
     *const SiftAggVexpr,
     *const SiftAggBq,
 ) -> *mut SiftAggSource;
-unsafe extern "C" fn drop_fold_state(state: *mut SiftSrcFoldState) {
-    unsafe { sift_pg_base::guard::drop_raw_box(state.cast::<SrcFoldState>()) };
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     st: *mut SrcFoldState,
@@ -143,7 +140,7 @@ unsafe fn srcfold_new_driver(
 ) -> Result<*mut SiftSrcFold, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let rs = Box::into_raw(Box::new(SrcFoldState::new()));
+        let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(cx, SrcFoldState::new())?;
         let (fold, old_cx, count_only) = {
             let mut fold = Default::default();
             let mut old_cx = Default::default();
@@ -152,7 +149,7 @@ unsafe fn srcfold_new_driver(
                 args,
                 cx,
                 rs.cast(),
-                drop_fold_state,
+                own,
                 &mut fold,
                 &mut old_cx,
                 &mut count_only

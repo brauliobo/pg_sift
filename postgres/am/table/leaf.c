@@ -656,7 +656,6 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 		else if (op == 207)
 			io->p1 = io->a == 0	  ? (void *) sift_relation_get(io->b)
 					 : io->a == 2 ? (void *) GlobalVisTestFor(rel)
-					 : io->a == 3 ? (void *) GetMemoryChunkContext(io->p2)
 					 : io->a == 5 ? (void *) SnapshotSelf
 								  : (void *) SnapshotAny;
 		else if (op == 219)

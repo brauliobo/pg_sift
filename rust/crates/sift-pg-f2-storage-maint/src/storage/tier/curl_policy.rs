@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErr
         }
         cr.easy = easy;
         cr.multi = multi;
-        cr.rs = Box::into_raw(Box::new(CurlMultiState::new())).cast();
+        cr.rs = Box::into_raw(Box::new(CurlState::new())).cast();
         Ok(c)
     }
 }
@@ -237,7 +237,7 @@ fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<*mut c_void, *mut c_v
         Ok(list)
     }
 }
-fn easy_acquire(c: &CSiftCurl, st: &mut CurlMultiState) -> *mut c_void {
+fn easy_acquire(c: &CSiftCurl, st: &mut CurlState) -> *mut c_void {
     unsafe {
         if let Some(h) = st.pop_pooled_easy() {
             let p = h as *mut u8;
@@ -247,7 +247,7 @@ fn easy_acquire(c: &CSiftCurl, st: &mut CurlMultiState) -> *mut c_void {
         (c.easy_init)()
     }
 }
-unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlMultiState, h: *mut c_void, reuse: bool) {
+unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, h: *mut c_void, reuse: bool) {
     unsafe {
         if h.is_null() {
             return;
@@ -259,7 +259,7 @@ unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlMultiState, h: *mut c_void, r
         }
     }
 }
-unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
+unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlState) {
     unsafe {
         let cr = &*c;
         let mut left: c_int = 0;
@@ -288,14 +288,15 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
         }
     }
 }
-unsafe fn curl_st<'a>(c: &CSiftCurl) -> &'a mut CurlMultiState {
-    unsafe { &mut *c.rs.cast::<CurlMultiState>() }
+type CurlState = CurlMultiState<Box<CCurlXferData>>;
+unsafe fn curl_st<'a>(c: &CSiftCurl) -> &'a mut CurlState {
+    unsafe { &mut *c.rs.cast::<CurlState>() }
 }
 unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
     unsafe {
         let raw = cr.rs;
         cr.rs = ptr::null_mut();
-        let Some(mut st) = sift_pg_base::guard::take_raw_box(raw.cast::<CurlMultiState>()) else {
+        let Some(mut st) = sift_pg_base::guard::take_raw_box(raw.cast::<CurlState>()) else {
             return;
         };
         for xf in st.drain_all() {
@@ -308,10 +309,8 @@ unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
             if xf.headers != 0 {
                 (cr.slist_free_all)((xf.headers as *mut u8).cast());
             }
-            if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
-                if !bx.held.is_null() {
-                    sift_curl_c_free_err(bx.held.cast());
-                }
+            if !xf.xfer_box.held.is_null() {
+                sift_curl_c_free_err(xf.xfer_box.held.cast());
             }
         }
         for easy in st.drain_pool() {
@@ -345,7 +344,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
                 return Ok((SIFT_TIER_E_IO, ptr::null_mut()));
             }
         };
-        let xfer_box = Box::into_raw(Box::new(CCurlXferData {
+        let mut xfer_box = Box::new(CCurlXferData {
             r,
             sent: 0,
             held: ptr::null_mut(),
@@ -354,8 +353,8 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
             grow_cap: 0,
             overflow: false,
             _pad: [0; 7],
-        }));
-        let mut crc = curl_set_options(c, easy, r, xfer_box, hdrs);
+        });
+        let mut crc = curl_set_options(c, easy, r, &raw mut *xfer_box, hdrs);
         if crc == SC_OK {
             crc = (cr.multi_add)(cr.multi, easy);
         }
@@ -364,11 +363,10 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
             if !hdrs.is_null() {
                 (cr.slist_free_all)(hdrs);
             }
-            sift_pg_base::guard::drop_raw_box(xfer_box);
             let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "cannot add transfer to persistent multi handle");
             return Ok((SIFT_TIER_E_IO, ptr::null_mut()));
         }
-        let id = st.add_xfer(owner as usize, ud as usize, r as usize, xfer_box as usize, easy as usize, hdrs as usize);
+        let id = st.add_xfer(owner as usize, ud as usize, r as usize, xfer_box, easy as usize, hdrs as usize);
         Ok((SIFT_TIER_OK, core::ptr::with_exposed_provenance_mut(id as usize)))
     }
 }
@@ -423,9 +421,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
         let Some(xf) = st.pop_done(owner as usize) else {
             return Ok(None);
         };
-        let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) else {
-            return Ok(None);
-        };
+        let bx = xf.xfer_box;
         if !bx.held.is_null() {
             return Ok(Some(CurlPop {
                 req: ptr::null_mut(),
@@ -469,10 +465,8 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
         if xf.headers != 0 {
             (cr.slist_free_all)((xf.headers as *mut u8).cast());
         }
-        if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
-            if !bx.held.is_null() {
-                sift_curl_c_free_err(bx.held.cast());
-            }
+        if !xf.xfer_box.held.is_null() {
+            sift_curl_c_free_err(xf.xfer_box.held.cast());
         }
         Ok(())
     }

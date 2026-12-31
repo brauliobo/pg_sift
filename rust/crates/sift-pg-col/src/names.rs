@@ -35,10 +35,7 @@ use sift_pg_core::sys::crt::col_names_orch::{
     SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect, sift_rs_names_rewrite_list_lookup,
     sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
 };
-use sift_pg_core::sys::root::col::suggest::{
-    sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_new,
-};
-
+use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
     // SAFETY: caller guarantees `ident` is a valid C string.
     unsafe { sift_r3_proj_quote_ident(ident) }.unwrap_or(ident)
@@ -299,25 +296,24 @@ pub unsafe fn suggest_spec_try(
     let (ncols, ngroups) = counts;
     // SAFETY: `rel` is an open relation; caller guarantees `col`, `ncols`, `ngroups`, and nullable `sample` are valid.
     unsafe {
-        let tree = sift_rs_suggest_new(*ncols, *ngroups);
+        let mut tree = sift_rs_suggest_new(*ncols, *ngroups);
         let res = (|| -> Result<*mut c_char, SiftError> {
             host_result!(access::sift_cm_names_sample(
                 rel.as_ptr().cast(),
                 sample.cast_mut().cast(),
-                tree.cast(),
+                (&raw mut tree).cast(),
                 (sift_rs_suggest_walk_doc as *mut u8).cast(),
                 (sift_rs_suggest_docs as *mut u8).cast(),
                 i64::from(attno),
                 i64::from(count),
             ))?;
-            let result = sift_rs_suggest_emit(&mut *tree, col, ncols, ngroups);
+            let result = sift_rs_suggest_emit(&mut tree, col, ncols, ngroups);
             if !result.is_null() {
                 let mut spec = ptr::null_mut();
                 host_result!(sift_rs_shred_spec_parse(result, false, &mut spec))?;
             }
             Ok(result)
         })();
-        sift_rs_suggest_free(tree);
         res
     }
 }

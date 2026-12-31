@@ -90,7 +90,9 @@ pub struct CS3Be {
     pub access: String,
     pub secret: String,
     pub token: String,
+    pub(crate) inflight: std::collections::HashMap<usize, Box<crate::f2::storage::tier::s3_open::S3AsyncReq>>,
 }
+#[derive(Debug)]
 pub(crate) struct PreparedReq {
     _method: CString,
     _url: CString,
