@@ -1,4 +1,3 @@
-use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::unnest::dict_map::dict_reset_inner;
 use crate::f2::scope::unnest::dict_map::emit::dict_elem_keep;
 use crate::f2::scope::unnest::emit::heap_flush_inner;
@@ -7,30 +6,23 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::presence_column;
 use crate::f2::scope::unnest::run::rows::{restrict_pre_vet, restrict_where, star_filter, vet_rows};
 use crate::f2::scope::unnest::run::{elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner};
-use crate::host::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next};
+use crate::host::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::agg::SVEC_DICT32;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 
+/// The next batch with a row to unnest, and in `mask` the rows whose elements the workers read.
 pub(crate) unsafe fn par_next_batch(
     u: &mut CUnRun,
-    bp: &mut *const CSiftF2ExtBatch,
-    cols: &mut *const CSiftVec,
     mask: &mut [u64; VEC_WORDS],
-) -> Result<bool, SiftError> {
+) -> Result<Option<NonNull<CSiftF2ExtBatch>>, SiftError> {
     unsafe {
         loop {
-            let mut b_ptr = ptr::null();
-            crate::call_host_ptr(|err| sift_r3_rs_pull_next(u.pull, &mut b_ptr, err))?;
-            *bp = b_ptr;
-            if b_ptr.is_null() {
-                return Ok(false);
-            }
-            check_interrupts_rs()?;
-            let b = &*b_ptr;
+            let Some(batch) = u.next_batch()? else { return Ok(None) };
+            let b = batch.as_ref();
             let words = (b.n as usize).div_ceil(64);
             u.pulled += 1;
             if u.pulled > u.seen {
@@ -72,7 +64,6 @@ pub(crate) unsafe fn par_next_batch(
                     *u.fv.add(i) = *b.col.add(i);
                 }
             }
-            *cols = u.fv;
             let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
             let mut hm = [0u64; VEC_WORDS];
             for w in 0..words {
@@ -85,7 +76,7 @@ pub(crate) unsafe fn par_next_batch(
                 heap_flush_inner(u, u.fv)?;
             }
             if mask.iter().any(|&w| w != 0) {
-                return Ok(true);
+                return Ok(Some(batch));
             }
         }
     }

@@ -149,6 +149,10 @@ pub struct CSiftF2PullGroup {
     pub leaf: c_int,
     pub image: u32,
     pub absent_empty: bool,
+    /// Format 1 only: the elements must be objects.
+    pub objects: bool,
+    /// Format 1 only: the array itself can be NULL.
+    pub null_arrays: bool,
     pub nchild: c_int,
     pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
 }
@@ -191,6 +195,7 @@ pub struct CSiftF2ExtBatch {
     pub part: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
     pub granule: u32,
 }
+sift_pg_base::from_zeros!(CSiftF2ExtBatch);
 /// C-ABI mirror of `SiftF2PullCol` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

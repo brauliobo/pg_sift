@@ -69,18 +69,13 @@ typedef struct UGateRun {
 	SiftStatus	(*fn) (void *, SiftErrBuf *);
 	void	   *arg;
 } UGateRun;
-#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[155])
+#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[154])
 extern void sift_rs_scope_begin(CustomScanState *, EState *, int);
 extern TupleTableSlot *sift_rs_scope_exec(CustomScanState *);
 extern void sift_rs_scope_end(CustomScanState *);
 extern void sift_rs_scope_rescan(CustomScanState *);
 extern void sift_rs_scope_explain(CustomScanState *, List *, ExplainState *);
 #define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[74])
-#define sift_rs_unnest_morsel_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, struct SiftAggStarRun *, void **, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[160])
-#define sift_rs_unnest_morsel_plan ((SiftStatus (*)(void *, const struct SiftScopeRouter *, Size, SiftPlanEmit, void *, SiftParPlan *, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[162])
-#define sift_rs_unnest_morsel_start ((SiftStatus (*)(void *, bool (*) (void *, uint64), void *, const uint64 *, uint32, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[164])
-#define sift_rs_unnest_morsel_run ((SiftStatus (*)(void *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[163])
-#define sift_rs_unnest_morsel_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[161])
 #define F2C_PROJ_MAX_COLS 32
 #define F2C_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
 static bool leaf_c_recheck(ScanState *s pg_attribute_unused(), TupleTableSlot *t pg_attribute_unused()) { return true; }
@@ -92,21 +87,6 @@ static const CustomExecMethods scope_exec_methods = {.CustomName = "Sift Scope S
 													 .ExplainCustomScan = sift_rs_scope_explain};
 SIFT_CSCAN_CREATE_STATE(scope_create_state, ScopeState, scope_exec_methods, NULL)
 const CustomScanMethods sift_agg_scope_plan_methods = {"Sift Scope Summary", scope_create_state};
-static struct SiftAggScan * um_begin(const SiftAggSpec *sp, Relation h, Relation idx, ScanKey k, int nk,
-		 const struct SiftStoreQuals *q pg_attribute_unused(), Snapshot sn, SiftAggScanStats *st,
-		 struct SiftAggStarRun *star, struct SiftAggRows *r pg_attribute_unused(),
-		 SiftAggBatchFn e pg_attribute_unused(), void *ea pg_attribute_unused())
-{
-	F2C_PTR_TRAMP(struct SiftAggScan *, idx,
-				  sift_rs_unnest_morsel_begin(sp, h, idx, k, nk, sn, st, star, (void **) &_r, &_sift_eb));
-}
-static void um_ps(struct SiftAggScan *s, const struct SiftScopeRouter *r, Size b, SiftPlanEmit e, void *a) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_plan(s, r, b, e, a, NULL, true, &_sift_eb)); }
-static void um_ms(struct SiftAggScan *s, bool (*lk) (void *, uint64), void *a) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_start(s, lk, a, NULL, 0, true, &_sift_eb)); }
-static void um_pl(struct SiftAggScan *s, const struct SiftScopeRouter *r, SiftParPlan *o) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_plan(s, r, 0, NULL, NULL, o, false, &_sift_eb)); }
-static void um_mb(struct SiftAggScan *s, const uint64 *sd, uint32 n) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_start(s, NULL, NULL, sd, n, false, &_sift_eb)); }
-static void um_m(struct SiftAggScan *s, SiftAggGroup *g, const SiftParPartHdr *h, uint32 f, uint32 n) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_run(s, g, h, f, n, &_sift_eb)); }
-static void um_e(struct SiftAggScan *s) { SIFT_RS_CALL(NULL, sift_rs_unnest_morsel_end(s, &_sift_eb)); }
-const SiftStoreParOps sift_f2_unnest_par_ops = {.begin = um_begin, .plan_window = sift_f2_plan_window, .plan_stream = um_ps, .morsel_begin_stream = um_ms, .plan = um_pl, .morsel_begin = um_mb, .morsel = um_m, .end = um_e};
 static bool f2s_find_var_walk(Node *n, F2sVarFind *f)
 {
 	if (!n || f->bad)

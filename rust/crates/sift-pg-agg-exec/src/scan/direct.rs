@@ -206,7 +206,7 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     (*pass.spec).text_indexoid != 0,
                     st.gpu.nskip != 0,
                     !pass.index.is_null(),
-                    !(*pass.ops).jsonb.is_null() && !(*(*pass.ops).jsonb).unnest_run.is_null(),
+                    !(*pass.ops).jsonb.is_null() && (*(*pass.ops).jsonb).unnest_run.is_some(),
                     !(*pass.spec).cpu_rows.is_null(),
                 )
             {
@@ -235,30 +235,19 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 pass.nkeys = 0;
             }
             if use_unnest {
-                let f: unsafe extern "C" fn(
-                    *const CSiftAggSpec,
-                    *mut CSiftAggGroup,
-                    *mut u8,
-                    *mut u8,
-                    *mut u8,
-                    c_int,
-                    *mut u8,
-                    *const u8,
-                    *mut CSiftAggScanStats,
-                    *mut u8,
-                ) = crate::abi::pg_leaves::fn_ptr((*(*pass.ops).jsonb).unnest_run.cast());
+                let unnest_run = sift_pg_base::guard::require_cb((*(*pass.ops).jsonb).unnest_run, "unnest_run")?;
                 let snap = a.p2;
                 c_try(|| {
-                    f(
+                    unnest_run(
                         pass.spec.cast(),
                         st.group.cast(),
-                        pass.heap.cast(),
-                        pass.index.cast(),
-                        pass.keys.cast(),
+                        pass.heap,
+                        pass.index,
+                        pass.keys,
                         pass.nkeys,
                         snap.cast(),
-                        pass.router.cast(),
-                        &raw mut st.stats,
+                        pass.router,
+                        (&raw mut st.stats).cast(),
                         st.star.cast(),
                     );
                 })?;

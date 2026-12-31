@@ -185,25 +185,12 @@ pub static sift_proj_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
 };
 
 unsafe extern "C" {
-    static sift_f2_unnest_par_ops: c_void;
     static sift_f2_delta_ops: c_void;
     static sift_f2_hybrid_ops: c_void;
     static sift_f2_gpu_ops: c_void;
     static sift_f2_zone_ops: c_void;
     static sift_f2_dict_ops: c_void;
     static sift_f2_par_ops: sift_pg_agg_exec::abi::win_topn::CSiftStoreParOps;
-    fn sift_agg_unnest_run(
-        spec: *const sift_abi::handles::SiftAggSpec,
-        g: *mut sift_abi::handles::SiftAggGroup,
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        keys: *mut sift_abi::handles::ScanKeyData,
-        nkeys: i32,
-        snap: *mut sift_abi::HostSnap,
-        router: *const sift_abi::handles::SiftScopeRouter,
-        stats: *mut sift_abi::handles::SiftAggScanStats,
-        star: *mut sift_abi::handles::SiftAggStarRun,
-    );
     fn sift_agg_unnest_two_level(
         outer_spec: *const sift_abi::handles::SiftAggSpec,
         outer_group: *mut sift_abi::handles::SiftAggGroup,
@@ -259,8 +246,8 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
     flags_b: [true; 12],
     tail_fns: [
         sift_pg_f2_storage::storage::store::jsonb::sift_f2_jsonb_path_declared as *const _,
-        sift_agg_unnest_run as *const _,
-        sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms as *const _,
+        sift_pg_f2_scope::scope::unnest::run::sift_agg_unnest_run::<false> as *const _,
+        sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms::<false> as *const _,
         sift_agg_unnest_two_level as *const _,
         sift_agg_unnest_two_level_multi as *const _,
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,
@@ -268,7 +255,29 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible as *const _,
         sift_two_stream_specs as *const _,
         sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const _,
-        (&raw const sift_f2_unnest_par_ops).cast(),
+        (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT2_PARTICIPANTS).cast(),
+    ],
+};
+
+#[unsafe(no_mangle)]
+pub static f1_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
+    key_leaf: sift_pg_f2_scope::scope::unnest::format1::sift_rs_f1_jb_key_leaf as *const _,
+    member_leaf: sift_pg_f2_scope::scope::unnest::format1::sift_rs_f1_jb_member_leaf as *const _,
+    flags_a: [true, true, false, false, true],
+    paths_fns: [ptr::null(); 4],
+    flags_b: [true, true, true, true, true, true, false, false, false, true, true, true],
+    tail_fns: [
+        sift_pg_f2_scope::scope::unnest::format1::sift_rs_f1_jb_path_declared as *const _,
+        sift_pg_f2_scope::scope::unnest::run::sift_agg_unnest_run::<true> as *const _,
+        sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms::<true> as *const _,
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT1_PARTICIPANTS).cast(),
     ],
 };
 

@@ -194,6 +194,19 @@ pub struct CSiftStoreParOps {
     >,
 }
 const _: () = assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
+/// Aggregates a relation joined with the elements of its rows into a group.
+pub type UnnestRun = unsafe extern "C" fn(
+    *const sift_abi::handles::SiftAggSpec,
+    *mut sift_abi::handles::SiftAggGroup,
+    *mut HostRel,
+    *mut HostRel,
+    *mut sift_abi::handles::ScanKeyData,
+    c_int,
+    *mut sift_abi::HostSnap,
+    *const sift_abi::handles::SiftScopeRouter,
+    *mut sift_abi::handles::SiftAggScanStats,
+    *mut sift_abi::handles::SiftAggStarRun,
+);
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 #[derive(Debug)]
@@ -207,7 +220,7 @@ pub struct CSiftJsonbOps {
     pub float8_paths_bounded: *const c_void,
     _flags1: [u8; 16],
     pub path_declared: *const c_void,
-    pub unnest_run: *const c_void,
+    pub unnest_run: Option<UnnestRun>,
     pub unnest_arms: *const c_void,
     pub unnest_two_level: *const c_void,
     pub unnest_two_level_multi: *const c_void,

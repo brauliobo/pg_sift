@@ -61,15 +61,13 @@ static inline void sift_batch_iter_init(SiftBatchIter *it, const SiftBatchSel *b
 #define sift_rs_two_shared_try_whole_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[73])
 #define sift_rs_two_shared_try_gran_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[72])
 #define sift_rs_two_shared_flush_all_cb ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[71])
-#define sift_rs_agg_unnest_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int32, Snapshot, const struct SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[131])
-#define sift_rs_unnest_open_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, SiftAggRows *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[165])
-#define sift_rs_unnest_batch ((SiftStatus (*)(UnRun *, const SiftF2ExtBatch *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[159])
-#define sift_rs_two_stream_specs ((SiftStatus (*)(const SiftAggSpec *const *, int32, bool *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[158])
-#define sift_rs_two_stream_can_add ((SiftStatus (*)(List *, List *, PlanState *, int32, MemoryContext, bool *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[156])
-#define sift_rs_two_stream_cov ((SiftStatus (*)(const SiftAggSpec *, List *, List *, List *, List *, PlanState *, ExprContext *, ExprContext *, MemoryContext, TupleDesc, TwoHash *, TwoFold *, const SiftTwoCoverage *, int32 *, void **, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[157])
+#define sift_rs_unnest_open_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, SiftAggRows *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[159])
+#define sift_rs_unnest_batch ((SiftStatus (*)(UnRun *, const SiftF2ExtBatch *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[158])
+#define sift_rs_two_stream_specs ((SiftStatus (*)(const SiftAggSpec *const *, int32, bool *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[157])
+#define sift_rs_two_stream_can_add ((SiftStatus (*)(List *, List *, PlanState *, int32, MemoryContext, bool *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[155])
+#define sift_rs_two_stream_cov ((SiftStatus (*)(const SiftAggSpec *, List *, List *, List *, List *, PlanState *, ExprContext *, ExprContext *, MemoryContext, TupleDesc, TwoHash *, TwoFold *, const SiftTwoCoverage *, int32 *, void **, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[156])
 #define F2C_BOOL_TRAMP(rel, call) do { bool _ok = false; SIFT_RS_CALL((rel), (call)); return _ok; } while (0)
 #define F2C_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
-#define F2C_UNRUN_TRAMP(rel, call) do { UnRun run; SIFT_RS_CALL((rel), (call)); } while (0)
 SiftStatus sift_pg_f2exec_agg_json_array_length_raise(void *p_0, void *p_1, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_json_array_length_raise((const char *) p_0, w_1, (MemoryContext) p_1)); }
 SiftStatus sift_pg_f2exec_agg_recfn_open(void *p_0, void *p_1, void *p_2, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_recfn_open((SiftAggRecFn *) p_0, (Datum) u_0, (MemoryContext) p_1, (ErrorData **) p_2)); }
 SiftStatus sift_pg_f2exec_agg_recfn_next(void *p_0, void *p_1, void *p_2, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = sift_agg_recfn_next((SiftAggRecFn *) p_0, (MemoryContext) p_1, (SiftVec *) p_2, SIFT_VEC_LEN))); }
@@ -222,7 +220,7 @@ SiftStatus sift_pg_f2exec_strcmp(void **p_0, void **p_1, void **p_2, bool *b_0, 
 			void *result_p2 = n->plan->targetlist;
 			bool result_b0 = true;
 			bool result_b1 = ((SiftAggState *) n)->nsources == 1 && ((SiftAggState *) n)->sources[0].ops->jsonb &&
-							 ((SiftAggState *) n)->sources[0].ops->jsonb->unnest_run == sift_agg_unnest_run;
+							 ((SiftAggState *) n)->sources[0].ops->jsonb->unnest_two_level != NULL;
 			(*b_0) = result_b0;
 			(*b_1) = result_b1;
 			(*p_0) = result_p0;
@@ -325,10 +323,6 @@ void two_preagg_close_stored(TwoPreaggCtx *c) { SIFT_RS_CALL(NULL, sift_rs_two_p
 void sift_f2pg_two_shared_flush_all_cb(void *a) { SIFT_RS_CALL(NULL, sift_rs_two_shared_flush_all_cb(a, &_sift_eb)); }
 SiftDerivedListPart * sift_derived_list_bind_part(SiftDerivedListBindCtx *l, const SiftF2GranOffer *o, Relation s, const SiftPart *p, const SiftPreaggStored *st, const SiftDerivedRecord *r) {
 	F2C_PTR_TRAMP(SiftDerivedListPart *, NULL, sift_rs_derived_list_bind_part(l, o, s, p, st, r, &_r, &_sift_eb));
-}
-void sift_agg_unnest_run(const SiftAggSpec *sp, SiftAggGroup *g, Relation h, Relation i, ScanKey k, int nk, Snapshot sn, const struct SiftScopeRouter *rt, SiftAggScanStats *st, SiftAggStarRun *star)
-{
-	F2C_UNRUN_TRAMP(i, sift_rs_agg_unnest_run(&run, sp, g, h, i, k, nk, sn, rt, st, star, &_sift_eb));
 }
 void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *sp, SiftAggGroup *g, Relation h, Relation i, ScanKey k, int nk, Snapshot sn, SiftAggScanStats *st, SiftAggStarRun *star) {
 	SIFT_RS_CALL(i, sift_rs_unnest_open_run(u, sp, g, NULL, h, i, k, nk, sn, st, star, &_sift_eb));

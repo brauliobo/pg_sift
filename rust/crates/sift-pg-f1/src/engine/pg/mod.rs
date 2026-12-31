@@ -12,6 +12,3 @@ pub mod src_jsonb;
 pub mod test_sql;
 pub mod topn;
 pub mod unnest;
-pub mod unnest_batch;
-pub mod unnest_open;
-pub mod unnest_par;

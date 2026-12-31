@@ -16,6 +16,5 @@ pub mod sample_sets;
 pub mod scan_cost;
 pub mod scan_filters;
 pub mod spool_driver;
-pub mod unnest;
 pub mod wide_codec;
 pub mod wide_num;

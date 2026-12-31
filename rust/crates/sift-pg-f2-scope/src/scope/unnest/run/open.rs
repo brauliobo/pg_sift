@@ -1,4 +1,5 @@
 use crate::f2::scope::unnest::dict_map::dict_open_inner;
+use crate::f2::scope::unnest::format1::Format1Source;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{col_index, nan_col, setup_cols};
 use crate::f2::scope::unnest::run::rows::setup_bq;
@@ -54,6 +55,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,
+    format1: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *u = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -64,7 +66,13 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.rows = rows;
         u.budget = sift_agg_group_exec_budget(g.cast()).cast();
         u.cov_date_col = -1;
-        let r = u_pg_host_leaves(u.host.cast(), u.table)?;
+        let r = if format1 {
+            u.format1 = Format1Source::new(u.host, u.table, snap)?;
+            CUnLeaves { schema: ptr::null(), first: ptr::null(), key_leaf: ptr::null() }
+        } else {
+            u_pg_host_leaves(u.host.cast(), u.table)?
+        };
+        let format1 = u.format1;
         u.spec = spec_p;
         let spec = &*spec_p;
         let x = &*spec.ext;
@@ -81,7 +89,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
             let ord = elem_ord_slot(el);
             for c in 0..(el.ncols as usize) {
                 let rt = sift_agg_elem_read_type(el, c as c_int);
-                let d32 = s == 0
+                let d32 = format1.is_null()
+                    && s == 0
                     && ((c == 0 && (el.r#fn == UN_E_EACH || el.r#fn == UN_E_EACH_TEXT || el.r#fn == UN_E_OBJECT_KEYS))
                         || (el.r#fn == UN_E_MEMBERS
                             && el.col_leaf[c] >= 0
@@ -233,9 +242,13 @@ pub(crate) unsafe fn unnest_open_run_inner(
         setup_bq(u, &r)?;
         {
             let mut un_cols: Vec<CSiftUnColumn> = Vec::with_capacity(u.ncols.max(1) as usize);
-            for &c in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) {
+            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 un_cols.push(CSiftUnColumn {
-                    r#type: if c.mask > 0 { SVEC_I64 } else { vec_type_of_cls(c.cls) },
+                    r#type: match format1.as_ref() {
+                        Some(source) => source.columns()[i].r#type as u32,
+                        None if c.mask > 0 => SVEC_I64,
+                        None => vec_type_of_cls(c.cls),
+                    },
                     month: c.month,
                     nan_refused: c.nan_refused,
                 });
@@ -272,7 +285,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 (*u.pipe).sink_arg = core::ptr::from_mut(u).cast();
             }
         }
-        dict_open_inner(u)?;
+        if format1.is_null() {
+            dict_open_inner(u)?;
+        }
         let nc = u.ncols.max(1) as usize;
         u.fv = pg_alloc_slice::<CSiftVec>(ptr::null_mut(), nc, true)?;
         u.jdata = pg_alloc_slice::<*mut c_void>(ptr::null_mut(), nc, true)?;
@@ -297,7 +312,11 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
         }
         u_pg_vet_begin((&raw mut u.vet).cast(), heap, snap, stats)?;
-        sift_agg_vis_open(u.vis.as_mut_ptr().cast(), (&raw mut u.vet).cast(), index);
+        sift_agg_vis_open(
+            u.vis.as_mut_ptr().cast(),
+            (&raw mut u.vet).cast(),
+            if format1.is_null() { index } else { ptr::null_mut() },
+        );
         {
             let mut ps: CSiftF2PullSpec = FromZeros::new_zeroed();
             ps.ncols = u.ncols;
@@ -314,7 +333,10 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 ps.group = pg_alloc_slice::<CSiftF2PullGroup>(ptr::null_mut(), tot_g, true)?;
             }
             for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
-                let vt = if !c.member {
+                let input = format1.as_ref().map(|source| source.columns()[i]);
+                let vt = if let Some(input) = input {
+                    input.r#type as u32
+                } else if !c.member {
                     vec_type_of_cls(c.cls)
                 } else if c.map > 0 || c.length || c.ileaf {
                     SVEC_I64
@@ -324,7 +346,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 crate::guard::opt_slice_mut(ps.col, u.ncols as usize)[i] = CSiftF2PullCol {
                     leaf: c.leaf,
                     vec_type: vt,
-                    scale: 0,
+                    scale: input.map_or(0, |input| input.scale),
                     kind: false,
                     null_raises: false,
                     jtype: c.jtype,
@@ -343,6 +365,10 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 grp.leaf = el.group_leaf;
                 grp.image = el.image;
                 grp.absent_empty = el.r#fn != UN_E_PATH;
+                if !format1.is_null() {
+                    grp.objects = matches!(el.r#fn, UN_E_RECORDSET | UN_E_PATH);
+                    grp.null_arrays = el.r#fn == UN_E_UNNEST;
+                }
                 grp.nchild = st.nchild;
                 for pc in 0..(st.nchild as usize) {
                     let c = st.child_slot[pc] as usize;
@@ -373,6 +399,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 crate::guard::opt_slice_mut(ps.group, tot_g)[idx] = grp;
             }
             u.ps = ps;
+        }
+        if !format1.is_null() {
+            return Ok(());
         }
         let (mut qs, mut ps_copy) = (UN_QUALS_PARTIAL, u.ps);
         where_preds_inner(u, &r, keys.cast(), nkeys, &mut ps_copy, &mut qs)?;

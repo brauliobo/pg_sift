@@ -14,7 +14,6 @@ use crate::engine::misc_test_sql::{TestF1OpsInfoC, sift_rs_f1_ext_test_sql};
 use crate::engine::pg::cube::sift_rs_f1_pa_keeps_cubes;
 use crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf;
 use crate::engine::pg::topn::{sift_rs_f1_ord_lead_att, sift_rs_f1_ord_scan_rows, sift_rs_f1_ord_sorted_by};
-use crate::engine::pg::unnest_par::sift_f1_unnest_run;
 use crate::engine::{ELEM_UNNEST, SAGG_COUNT_STAR, SAGG_E_RECORDSET};
 use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
@@ -30,9 +29,10 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{INT4OID, INT8OID, TEXTOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, require_cb};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
@@ -252,7 +252,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
     recordset: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _ = test_ops_of(relid, is_table)?;
+        let ops = &*test_ops_of(relid, is_table)?.cast::<CSiftStoreOps>();
+        let unnest_run = require_cb((*ops.jsonb).unnest_run, "unnest_run")?;
         let (rel, heap) = open_rel_must_exist(relid, is_table)?;
         let res = (|| -> Result<(), SiftError> {
             let heap_att = heap_attribute(rel.cast(), is_table, att)?;
@@ -327,18 +328,20 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             let estate = reb.p1;
             let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
             let snap = active_snap()?;
-            sift_f1_unnest_run(
-                spec_ptr.cast(),
-                g.cast(),
-                heap.cast(),
-                if is_table { ptr::null_mut() } else { rel.cast() },
-                ptr::null_mut(),
-                0,
-                snap.cast(),
-                ptr::null(),
-                ptr::from_mut(&mut stats).cast(),
-                ptr::null_mut(),
-            );
+            sift_pg_base::pg::guard(|| {
+                unnest_run(
+                    spec_ptr.cast(),
+                    g.cast(),
+                    heap.cast(),
+                    if is_table { ptr::null_mut() } else { rel.cast() },
+                    ptr::null_mut(),
+                    0,
+                    snap.cast(),
+                    ptr::null(),
+                    ptr::from_mut(&mut stats).cast(),
+                    ptr::null_mut(),
+                );
+            })?;
             let mut rgf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: g, b1: true);
 
             let _ = pg::scan_free_executor_state(estate.cast());

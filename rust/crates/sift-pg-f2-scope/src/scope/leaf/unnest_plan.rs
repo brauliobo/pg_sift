@@ -6,7 +6,7 @@ use crate::shared::{
     CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, CSiftBatchSel, CSiftUnEmit, CSiftVec,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use leaf::custom_scan as scan;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
@@ -142,21 +142,16 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
     }
 }
 #[inline]
+/// The index of the rows that `lookup` lists as deleted. No row is when it is `None`.
 pub(crate) unsafe fn u_pg_pdel_lookup(
-    lk: unsafe extern "C" fn(*mut c_void, u64) -> bool,
+    lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,
-    out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a = leaf::custom_scan::PdelLookup::new(lk as *mut _, arg);
-            let st = a.call(err);
-            if st == SiftStatus::Ok {
-                *out = a.arg0.cast();
-            }
-            st
-        })
-    }
+) -> Result<Option<NonNull<c_void>>, sift_host::SiftError> {
+    let lookup = lookup.map_or(ptr::null_mut(), |lookup| lookup as *mut c_void);
+    let mut request = leaf::custom_scan::PdelLookup::new(lookup.cast(), arg);
+    // SAFETY: the caller passes a `lookup` that takes `arg`, or none.
+    sift_pg_base::guard::call_host(|err| unsafe { request.call(err) })?;
+    Ok(NonNull::new(request.arg0.cast()))
 }
 pub(crate) fn u_pg_phase_visit(which: c_int) {
     if (0..5).contains(&which) {

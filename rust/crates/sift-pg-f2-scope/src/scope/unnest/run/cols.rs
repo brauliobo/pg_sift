@@ -1,7 +1,8 @@
 use crate::f2::scope::unnest::dict_map::dict_close_inner;
+use crate::f2::scope::unnest::format1::column_index;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::host::{sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
+use crate::host::{sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -111,6 +112,9 @@ pub(crate) unsafe fn col_index(
     month: bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
+        if !u.format1.is_null() {
+            return column_index(u, c, month);
+        }
         if c.jmember > 0 {
             return member_col(u, r, c);
         }
@@ -318,7 +322,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
                 let outer = CSiftAggCol { attno: cmp.outer, typid: cmp.outer_type, ..Default::default() };
                 u.outer_slot[k * UN_XCMPS + c] = col_index(u, r, &outer, false)?;
             }
-            if xt.doc_leaf >= 0 {
+            if xt.doc_leaf >= 0 && u.format1.is_null() {
                 let dc = CSiftAggCol { attno: 1, typid: UN_OID_BOOL, jleaf: xt.doc_leaf + 1, ..Default::default() };
                 let before = u.ncols;
                 let idx = col_index(u, r, &dc, false)?;
@@ -334,7 +338,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
     }
 }
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
-    let (now, st) = unsafe { (&*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(), &mut *u.stats) };
+    let (now, st) = unsafe { (u.source_stats(), &mut *u.stats) };
     st.grans += (now.granules_read - since.granules_read) as u64;
     st.grans_pruned_zone += ((now.granules_key_skipped + now.granules_zone_skipped + now.granules_elem_skipped)
         - (since.granules_key_skipped + since.granules_zone_skipped + since.granules_elem_skipped))

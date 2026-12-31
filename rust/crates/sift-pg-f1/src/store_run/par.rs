@@ -118,7 +118,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         rd_close_try(rd, src.cast())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_par_plan(
+pub unsafe fn sift_rs_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,

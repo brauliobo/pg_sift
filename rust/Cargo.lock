@@ -654,6 +654,7 @@ dependencies = [
  "sift-pg-base",
  "sift-pg-col",
  "sift-pg-core",
+ "sift-pg-f1",
  "sift-pg-f2-scope-maint",
  "sift-pg-f2-storage",
  "sift-pg-sys",

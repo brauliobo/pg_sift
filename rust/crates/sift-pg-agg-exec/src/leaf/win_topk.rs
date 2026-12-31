@@ -178,9 +178,10 @@ pub unsafe fn sift_r3_tf_run_raw(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let src = &*src.cast::<crate::abi::win_topn::CSiftAggScanSrc>();
+        let unnest_run = sift_pg_base::guard::require_cb((*(*src.ops).jsonb).unnest_run, "unnest_run")?;
         super::direct::try_pg(|| {
             let ist = crate::abi::state::agg_state_tail(ist.cast());
-            let src = &*src.cast::<crate::abi::win_topn::CSiftAggScanSrc>();
             let cx = crate::host::sift_mem_allocset_create(
                 crate::pg::externs::CurrentMemoryContext,
                 c"sift agg two raw pass".as_ptr(),
@@ -190,29 +191,17 @@ pub unsafe fn sift_r3_tf_run_raw(
             if !ist.star.is_null() {
                 crate::host::sift_agg_star_open_raw(ist.star.cast());
             }
-            let f: unsafe extern "C" fn(
-                *const crate::abi::spec::CSiftAggSpec,
-                *mut crate::group::abi::CSiftAggGroup,
-                *mut u8,
-                *mut u8,
-                *mut u8,
-                core::ffi::c_int,
-                *mut u8,
-                *const u8,
-                *mut crate::abi::spec::CSiftAggScanStats,
-                *mut u8,
-            ) = crate::abi::pg_leaves::fn_ptr((*(*src.ops).jsonb).unnest_run.cast());
             loop {
-                f(
-                    src.spec,
+                unnest_run(
+                    src.spec.cast(),
                     group.cast(),
-                    src.heap.cast(),
-                    src.index.cast(),
-                    keys,
+                    src.heap,
+                    src.index,
+                    keys.cast(),
                     nkeys,
-                    snap.cast(),
-                    src.router.cast(),
-                    &raw mut ist.stats,
+                    snap,
+                    src.router,
+                    (&raw mut ist.stats).cast(),
                     ist.star.cast(),
                 );
                 crate::pg::externs::MemoryContextReset(cx.cast());

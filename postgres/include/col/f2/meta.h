@@ -11,10 +11,7 @@ extern void (*const sift_vtbl_f2_storage_storage_root_rel[])(void);
 #include "core/store/ops.h"
 struct SiftAggStarRun;
 struct SiftScopeRouter;
-extern void sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
-							   SiftAggScanStats *stats, struct SiftAggStarRun *star);
 struct SiftAggFuseCohort;
-extern const SiftStoreParOps sift_f2_unnest_par_ops;
 extern bool sift_two_stream_specs(const SiftAggSpec *const *specs, int n);
 #include "core/host.h"
 #include "core/f2/meta.h"

@@ -7,29 +7,6 @@ use sift_f1_col::build_choose::{
 use sift_f1_col::key_ranges::{cut_ranges, isolate_ranges, range_of_key};
 use sift_f1_col::maint_pick::{SettledCut, SettledState};
 use sift_f1_col::scan_cost::{combine_scan_cost, range_meets_i64};
-use sift_f1_col::unnest::{apply_need, need_met};
-
-#[test]
-fn unnest_need_met_and_apply_need() {
-    assert!(need_met(0, true, false, false));
-    assert!(need_met(1, true, true, false));
-    assert!(!need_met(1, false, false, true));
-    assert!(need_met(2, true, false, true));
-    assert!(!need_met(2, true, false, false));
-    assert!(need_met(2, false, false, false));
-
-    let held = [0b1111u64];
-    let yes = [0b0101u64];
-    let known = [0b0011u64];
-
-    let mut mask = [0b11111u64];
-    apply_need(1, false, 1, &held, &yes, &known, &mut mask);
-    assert_eq!(mask[0], 0b10101u64);
-
-    let mut mask_neg = [0b11111u64];
-    apply_need(2, true, 1, &held, &yes, &known, &mut mask_neg);
-    assert_eq!(mask_neg[0], 0b10010u64);
-}
 
 #[test]
 fn pick_sim_and_source_selection() {

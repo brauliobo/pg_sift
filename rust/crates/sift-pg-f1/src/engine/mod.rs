@@ -1,6 +1,7 @@
 pub mod cube_abi;
 pub mod cube_orch;
 pub mod cube_sinks;
+pub mod element_scan;
 pub mod gorder;
 pub mod gorder_exec;
 pub mod misc_driver;
@@ -12,9 +13,7 @@ pub mod pg;
 pub mod preagg;
 pub mod preagg_eval;
 pub mod preagg_orch;
-pub mod unnest;
 pub mod unnest_driver;
-pub mod unnest_exec;
 pub mod unnest_orch;
 pub(crate) use crate::abi::ws::{JSON_LEAF_ATTR_BASE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64};
 pub use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
@@ -30,7 +29,7 @@ pub use sift_f1_col::engine_rules::{
     sift_rs_eng_cmp_holds, sift_rs_eng_grain_in, sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range,
     sift_rs_eng_walk_budget_calc, sift_rs_eng_walk_rows_est,
 };
-pub(crate) use sift_pg_base::abi::consts::{SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SIFT_AGG_JHELD_VATT, SVD_PG_EXPR};
+pub(crate) use sift_pg_base::abi::consts::{SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SVD_PG_EXPR};
 pub(crate) use sift_pg_base::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM};
 mod planner;
 pub use planner::*;
@@ -43,13 +42,6 @@ pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
     SIFT_COL_CMP_SUFFIX,
 };
-#[inline]
-pub(crate) fn sift_agg_col_is_flag(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) -> bool {
-    c.src == SAGG_SRC_ATTR
-        && c.derive == 0
-        && c.jleaf == 0
-        && (SIFT_AGG_XFLAG_VATT..SIFT_AGG_XFLAG_VATT + 16).contains(&c.attno)
-}
 #[inline]
 pub(crate) fn sift_agg_col_input_attno(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) -> c_int {
     if c.jmember > 0 {
@@ -84,67 +76,6 @@ pub(crate) fn sift_agg_vatt_col(
     }
 }
 #[inline]
-pub(crate) fn sift_agg_elem_fn_tests_only(fn_kind: u32) -> bool {
-    fn_kind == ELEM_PATH || fn_kind == ELEM_INT_ARRAY
-}
-#[inline]
-pub(crate) fn sift_agg_stream_joined(xr: &crate::execution_kernels::agg_abi::CSiftAggExt, s: c_int) -> bool {
-    let mut any = false;
-    for k in 0..xr.ntests as usize {
-        if xr.test[k].stream == s {
-            if !xr.test[k].joined {
-                return false;
-            }
-            any = true;
-        }
-    }
-    any
-}
-#[inline]
-pub(crate) fn sift_agg_ext_stream(
-    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
-    s: c_int,
-) -> *const crate::execution_kernels::agg_abi::CSiftAggXElem {
-    let xr = x;
-    if s == 0 { core::ptr::addr_of!(xr.elem) } else { core::ptr::addr_of!(xr.streams[(s - 1) as usize]) }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_ext_stream_names(
-    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
-    s: c_int,
-) -> *mut sift_abi::PgList {
-    unsafe {
-        let xr = x;
-        if s == 0 {
-            xr.elem_names.cast()
-        } else {
-            crate::root::pg_callbacks::list_at(xr.stream_names.cast(), s - 1).cast()
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_ext_stream_array(
-    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
-    s: c_int,
-) -> *mut sift_abi::handles::Expr {
-    unsafe {
-        let xr = x;
-        if s == 0 {
-            if xr.elem_array.is_null() {
-                core::ptr::null_mut()
-            } else {
-                crate::root::pg_callbacks::list_at(xr.elem_array.cast(), 0).cast()
-            }
-        } else {
-            crate::root::pg_callbacks::list_at(xr.stream_arrays.cast(), s - 1).cast()
-        }
-    }
-}
-#[inline]
-pub(crate) fn sift_agg_xdim_key_is_col(xd: &crate::execution_kernels::agg_abi::CSiftAggXDim, k: c_int) -> bool {
-    xd.kx[k as usize] == 0
-}
-#[inline]
 pub(crate) fn sift_agg_key_bin_ptr(
     spec: &crate::execution_kernels::agg_abi::CSiftAggSpec,
     key: c_int,
@@ -155,18 +86,6 @@ pub(crate) fn sift_agg_key_bin_ptr(
         }
     }
     core::ptr::null()
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
-    e: *const crate::execution_kernels::agg_abi::CSiftAggXElem,
-    c: &crate::abi::src::SiftAggInColC,
-) -> bool {
-    use sift_abi::pg::INT4OID;
-    let (er, cr) = unsafe { (&*e, c) };
-    er.r#fn == ELEM_UNNEST
-        && er.group_leaf >= 0
-        && cr.typid == INT4OID
-        && i32::from(cr.attno) == SIFT_AGG_JHELD_VATT + er.group_leaf
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([

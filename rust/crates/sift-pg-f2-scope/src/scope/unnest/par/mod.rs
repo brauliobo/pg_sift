@@ -158,9 +158,9 @@ impl UnParState {
     fn read_chunk(&mut self, chunk: &mut UnChunk) -> bool {
         while self.cursor.batch.is_null() || !self.next_chunk(chunk) {
             let u = unsafe { &mut *self.u };
-            match unsafe { par_next_batch(u, &mut self.cursor.batch, &mut self.cursor.cols, &mut self.cursor.mask) } {
-                Ok(true) => {}
-                Ok(false) => return false,
+            match unsafe { par_next_batch(u, &mut self.cursor.mask) } {
+                Ok(Some(batch)) => (self.cursor.batch, self.cursor.cols) = (batch.as_ptr(), u.fv),
+                Ok(None) => return false,
                 Err(e) => {
                     self.cb_err = Some(e);
                     return false;

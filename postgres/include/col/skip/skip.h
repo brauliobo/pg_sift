@@ -232,7 +232,7 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[5];
 };
-#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[166])
+#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[160])
 #ifndef PGSHIM_H
 extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, ScopeChunkExtent **out, uint32 *count);
 extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
@@ -342,7 +342,7 @@ typedef struct ScopeCowDir
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
 extern void sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes);
-#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[167])
+#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[161])
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
 typedef struct SiftScopePlanSynopsisHdr
@@ -607,7 +607,7 @@ typedef struct CProbeEnv
 	bool		is_mvcc;
 	bool		is_serializable;
 } CProbeEnv;
-#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[144])
+#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[143])
 #include "col/f2/preagg/v2.h"
 StaticAssertDecl(sizeof(SiftMeasMask) == 16, "SiftMeasMask Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeShape) == 72, "SiftScopeShape Rust ABI parity");

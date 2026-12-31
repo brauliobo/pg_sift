@@ -1,13 +1,14 @@
 use crate::f2::consts::{SIFT_F2_PULL_MAX_CHILD, SIFT_POINT_MAX_VALUES};
+use crate::f2::scope::unnest::format1::{Format1Source, ScanKeys, restrict_source};
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
+use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
     unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner, unnest_pull_end_inner,
 };
 use crate::host::{
-    desc_part_gen, sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next,
-    sift_rs_map_preagg_cover as sift_rs_mc_cover, sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
+    desc_part_gen, sift_rs_map_preagg_cover as sift_rs_mc_cover,
+    sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
 };
 use crate::shared::{
     CSiftColSchema, CSiftF2ElemStream, CSiftF2GranOffer, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,
@@ -22,6 +23,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SHAPE,
 };
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_pg_base::abi::consts_shared::SIFT_AGG_MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
@@ -62,7 +64,8 @@ fn same_col(a: &CSiftF2PullCol, b: &CSiftF2PullCol) -> bool {
         && a.nan == b.nan
 }
 fn same_group(a: &CSiftF2PullGroup, b: &CSiftF2PullGroup) -> bool {
-    a.leaf == b.leaf && a.image == b.image && a.absent_empty == b.absent_empty
+    (a.leaf, a.image, a.absent_empty, a.objects, a.null_arrays)
+        == (b.leaf, b.image, b.absent_empty, b.objects, b.null_arrays)
 }
 fn union_col(sh: &mut SharedSpec, c: &CSiftF2PullCol) -> usize {
     if let Some(i) = sh.cols.iter().position(|x| same_col(x, c)) {
@@ -109,11 +112,7 @@ fn union_group(sh: &mut SharedSpec, g: &CSiftF2PullGroup) -> (usize, [usize; SIF
     let k = match sh.groups.iter().position(|sg| same_group(sg, g)) {
         Some(idx) => idx,
         None => {
-            let mut ng: CSiftF2PullGroup = FromZeros::new_zeroed();
-            ng.leaf = g.leaf;
-            ng.image = g.image;
-            ng.absent_empty = g.absent_empty;
-            sh.groups.push(ng);
+            sh.groups.push(CSiftF2PullGroup { nchild: 0, child: FromZeros::new_zeroed(), ..*g });
             sh.groups.len() - 1
         }
     };
@@ -257,6 +256,22 @@ unsafe fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: *c
         true
     }
 }
+/// Whether an arm over Format 1 can read from the scan of the other arms.
+fn shares_format1(sh: &SharedSpec, u: &CUnRun) -> bool {
+    // SAFETY: an open run has a specification.
+    let tid_range = unsafe { (*u.spec).tid_range };
+    !tid_range && u.nst == 1 && sh.cols.len() + u.ncols as usize <= SIFT_AGG_MAX_COLS
+}
+/// Adds the columns that the arm brought to the shared scan.
+unsafe fn share_columns(shared: &mut Format1Source, u: &CUnRun) {
+    // SAFETY: an arm over Format 1 owns its source and maps each of its columns.
+    let (columns, places) = unsafe { ((*u.format1).columns(), opt_slice(u.pcol, u.ncols as usize)) };
+    for (column, &place) in columns.iter().zip(places) {
+        if place as usize == shared.columns().len() {
+            shared.push_column(*column);
+        }
+    }
+}
 unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_abi::handles::SiftF2GranOffer) -> bool {
     sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
@@ -309,7 +324,7 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_ab
         }
     })
 }
-unsafe fn agg_unnest_run_arms_impl(
+unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,
     arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
@@ -336,7 +351,10 @@ unsafe fn agg_unnest_run_arms_impl(
             zones: Vec::new(),
         };
         let mut sch: *const CSiftColSchema = ptr::null();
-        if !index.is_null() {
+        let mut shared_source: *mut Format1Source = ptr::null_mut();
+        if FORMAT1 {
+            shared_source = Format1Source::new(if index.is_null() { heap } else { index }, index.is_null(), snap)?;
+        } else if !index.is_null() {
             let lv = u_pg_host_leaves(index.cast(), false)?;
             sch = lv.schema;
         }
@@ -367,13 +385,16 @@ unsafe fn agg_unnest_run_arms_impl(
                 snap,
                 arms_sl[i].stats,
                 arms_sl[i].star.cast(),
+                FORMAT1,
             )?;
             if ui.where_empty {
                 alone_s[i] = true;
                 continue;
             }
-            xtest_open_inner(ui);
-            maps[i] = u_pg_map_begin(ui)?;
+            if !FORMAT1 {
+                xtest_open_inner(ui);
+                maps[i] = u_pg_map_begin(ui)?;
+            }
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
                 let p: *const SiftColPred = ui.ps.pred.cast();
                 sh.preds = opt_slice(p, ui.ps.npred as usize).to_vec();
@@ -381,7 +402,12 @@ unsafe fn agg_unnest_run_arms_impl(
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
                 sh.zones = opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
-            let ok = union_arm(&mut sh, ui, &mut m_arr[i], sch);
+            let ok = (!FORMAT1 || shares_format1(&sh, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch);
+            if FORMAT1 && ok {
+                share_columns(&mut *shared_source, ui);
+            } else if FORMAT1 {
+                restrict_source(ui, ScanKeys { first: keys, n: nkeys }, false)?;
+            }
             alone_s[i] = !ok;
             if ok && first_shared < 0 {
                 first_shared = i as c_int;
@@ -454,28 +480,29 @@ unsafe fn agg_unnest_run_arms_impl(
                 sh.ps.gran_arg = (&raw mut ctx).cast();
             }
             sh.ps.router = sift_agg_scope_router(arms_sl[first_shared as usize].spec);
-            let pull = crate::scope::leaf::call_host_init(ptr::null_mut(), |p, err| {
-                sift_r3_rs_pull_begin(index, snap, &sh.ps, p, err)
-            })?;
+            if let Some(source) = shared_source.as_mut() {
+                source.bind_groups(&sh.ps, false)?;
+            }
+            let first = &mut u_s[first_shared as usize];
+            first.format1 = shared_source;
+            first.begin_source(Some(&sh.ps))?;
+            let pull = first.pull;
             if let Some(e) = ctx.cb_err.take() {
                 return Err(e);
             }
             for (ui, &is_alone) in u_s.iter_mut().zip(alone_s.iter()) {
                 if !is_alone {
                     ui.pull = pull;
+                    ui.format1 = shared_source;
                 }
             }
             loop {
-                let b_ptr =
-                    crate::scope::leaf::call_host_init(ptr::null(), |bp, err| sift_r3_rs_pull_next(pull, bp, err))?;
+                let next = u_s[first_shared as usize].next_batch()?;
                 if let Some(e) = ctx.cb_err.take() {
                     return Err(e);
                 }
-                if b_ptr.is_null() {
-                    break;
-                }
-                crate::f2::scope::common::check_interrupts_rs()?;
-                let b = &*b_ptr;
+                let Some(b) = next else { break };
+                let b = b.as_ref();
                 let has_part = !b.part.is_null();
                 let pgen = b.part.as_ref().map_or(0, |p| p.part_gen);
                 let gran = b.granule;
@@ -523,23 +550,14 @@ unsafe fn agg_unnest_run_arms_impl(
                     unnest_batch_inner(ui, &out_b)?;
                 }
             }
-            let zero = CUnPullStats::default();
-            count_grans(&u_s[first_shared as usize], &zero);
-            crate::call_host_ptr(|err| sift_r3_rs_pull_end(pull, err))?;
+            unnest_pull_end_inner(&mut u_s[first_shared as usize])?;
         }
         for i in 0..n {
             let ui = &mut u_s[i];
             if alone_s[i] && !ui.where_empty {
                 unnest_pull_begin_inner(ui, maps[i], snap)?;
-                loop {
-                    let b_ptr = crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {
-                        sift_r3_rs_pull_next(ui.pull, bp, err)
-                    })?;
-                    if b_ptr.is_null() {
-                        break;
-                    }
-                    crate::f2::scope::common::check_interrupts_rs()?;
-                    unnest_batch_inner(ui, &*b_ptr)?;
+                while let Some(b) = ui.next_batch()? {
+                    unnest_batch_inner(ui, b.as_ref())?;
                 }
                 unnest_pull_end_inner(ui)?;
             }
@@ -551,7 +569,7 @@ unsafe fn agg_unnest_run_arms_impl(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_run_arms(
+pub unsafe extern "C" fn sift_agg_unnest_run_arms<const FORMAT1: bool>(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,
     arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
@@ -560,6 +578,8 @@ pub unsafe extern "C" fn sift_agg_unnest_run_arms(
     alone: *mut bool,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || agg_unnest_run_arms_impl(cohort, arms, heap, index, snap, alone));
+        sift_pg_base::pg::frame::pg_result(index, || {
+            agg_unnest_run_arms_impl::<FORMAT1>(cohort, arms, heap, index, snap, alone)
+        });
     }
 }

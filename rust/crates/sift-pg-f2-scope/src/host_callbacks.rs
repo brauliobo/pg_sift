@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<208> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<202> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const (),
     crate::cube::api::sift_dayblock_pack_month as *const (),
     crate::cube::api::sift_dayblock_unpack_to_table as *const (),
@@ -132,7 +132,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<208> = sift_pg_base
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_measures as *const (),
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_sketches as *const (),
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_unnest as *const (),
-    crate::scope::unnest::run::sift_rs_agg_unnest_run as *const (),
     crate::cube::refresh::dirty::sift_rs_f2a_refresh_touched_fallback as *const (),
     crate::cube::refresh::dirty::sift_rs_f2a_refresh_touched_member as *const (),
     crate::cube::inspect_sql::sift_rs_f2a_remap_gidx as *const (),
@@ -161,11 +160,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<208> = sift_pg_base
     crate::scope::unnest::two::stream_cb::sift_rs_two_stream_cov as *const (),
     crate::scope::unnest::two_plan::sift_rs_two_stream_specs as *const (),
     crate::scope::unnest::run::sift_rs_unnest_batch as *const (),
-    crate::scope::unnest::run::morsel::sift_rs_unnest_morsel_begin as *const (),
-    crate::scope::unnest::run::morsel::sift_rs_unnest_morsel_end as *const (),
-    crate::scope::unnest::run::morsel::sift_rs_unnest_morsel_plan as *const (),
-    crate::scope::unnest::run::morsel::sift_rs_unnest_morsel_run as *const (),
-    crate::scope::unnest::run::morsel::sift_rs_unnest_morsel_start as *const (),
     crate::scope::unnest::run::sift_rs_unnest_open_run as *const (),
     crate::scope::store::chunk::cow::sift_scope_cow_key as *const (),
     crate::scope::store::chunk::cow::sift_scope_cow_size as *const (),

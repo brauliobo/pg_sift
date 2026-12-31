@@ -78,73 +78,27 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
         _ => false,
     }
 }
-pub unsafe fn sift_f1_elem_spec(
-    lay_ref: &SiftSrcLayoutC,
-    group_leaf: c_int,
-    nchild: c_int,
-    child_leaf: *const c_int,
-    child_type: *const c_int,
-    child_kind: *const bool,
-    out: &mut SiftF1ElemSpecC,
-) -> bool {
-    unsafe {
-        if group_leaf < 0 || group_leaf >= lay_ref.nleaves || nchild < 1 || nchild as usize > SIFT_F1_MAX_ELEM_COLS {
-            return false;
-        }
-        let leaves = opt_slice(lay_ref.leaf, lay_ref.nleaves as usize);
-        let g = &leaves[group_leaf as usize];
-        if (g.kind != SCL_ARRAY && g.kind != SCL_OBJECT) || g.parent >= 0 {
-            return false;
-        }
-        sift_pg_base::zero::zero_slice(out, 1);
-        out.group_leaf = group_leaf;
-        out.nchild = nchild;
-        let nc = nchild as usize;
-        let cl_sl = opt_slice(child_leaf, nc);
-        let ct_sl = opt_slice(child_type, nc);
-        let ck_sl = opt_slice(child_kind, nc);
-        for c in 0..nc {
-            let cl = cl_sl[c];
-            let ct = ct_sl[c];
-            let ck = !ck_sl.is_empty() && ck_sl[c];
-            if cl < 0
-                || cl >= lay_ref.nleaves
-                || leaves[cl as usize].parent != group_leaf
-                || !child_holds(&leaves[cl as usize], ct, ck)
-            {
-                return false;
-            }
-            out.child_leaf[c] = cl;
-            out.child_type[c] = ct;
-            out.child_kind[c] = ck;
-        }
-        true
+pub(crate) fn elements_in_layout(lay: &SiftSrcLayoutC, spec: &SiftF1ElemSpecC) -> bool {
+    // SAFETY: a layout holds `nleaves` leaves.
+    let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
+    let leaf_at = |leaf: c_int| usize::try_from(leaf).ok().and_then(|at| leaves.get(at));
+    let Some(group) = leaf_at(spec.group_leaf).filter(|g| g.parent < 0) else {
+        return false;
+    };
+    if spec.image != 0 {
+        let vector = if spec.image == SIFT_ARR_TEXT { SVEC_STRVIEW } else { SVEC_I64 };
+        return group.kind == SCL_SCALAR
+            && group.vtype == SCV_CODE
+            && !group.noimage
+            && spec.child_type[0] as u32 == vector;
     }
-}
-pub unsafe fn sift_f1_image_spec(
-    lay_ref: &SiftSrcLayoutC,
-    leaf: c_int,
-    kind: u32,
-    typ: c_int,
-    out: &mut SiftF1ElemSpecC,
-) -> bool {
-    unsafe {
-        if leaf < 0 || leaf >= lay_ref.nleaves {
-            return false;
-        }
-        let l = &opt_slice(lay_ref.leaf, lay_ref.nleaves as usize)[leaf as usize];
-        let want_type = if kind == SIFT_ARR_TEXT { SVEC_STRVIEW } else { SVEC_I64 };
-        if l.kind != SCL_SCALAR || l.parent >= 0 || l.vtype != SCV_CODE || l.noimage || (typ as u32) != want_type {
-            return false;
-        }
-        sift_pg_base::zero::zero_slice(out, 1);
-        out.image = kind;
-        out.group_leaf = leaf;
-        out.nchild = 1;
-        out.child_leaf[0] = leaf;
-        out.child_type[0] = typ;
-        true
-    }
+    let children = 0..spec.nchild.max(0) as usize;
+    (group.kind == SCL_ARRAY || group.kind == SCL_OBJECT)
+        && !children.is_empty()
+        && children.into_iter().all(|c| {
+            leaf_at(spec.child_leaf[c])
+                .is_some_and(|l| l.parent == spec.group_leaf && child_holds(l, spec.child_type[c], spec.child_kind[c]))
+        })
 }
 pub unsafe fn sift_f1_source_units(base: *const SiftF1SrcC) -> u64 {
     if base.is_null() {

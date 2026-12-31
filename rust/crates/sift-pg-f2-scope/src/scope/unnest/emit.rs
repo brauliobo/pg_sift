@@ -2,8 +2,8 @@ use crate::f2::scope::unnest::dict_map::emit::dict_emit_pairs_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{json_raise_col, member_heap_col};
 use crate::host::{
-    sift_agg_gate_reads, sift_f2_pull_stats, sift_gather_width, sift_mem_used, sift_un_derive_clear,
-    sift_un_emit_derive_ins, sift_un_fn_late,
+    sift_agg_gate_reads, sift_gather_width, sift_mem_used, sift_un_derive_clear, sift_un_emit_derive_ins,
+    sift_un_fn_late,
 };
 use crate::shared::{CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
@@ -71,9 +71,11 @@ pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> 
 unsafe fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut found = false;
-        crate::call_host_ptr(|err| sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err))?;
+        crate::call_host_ptr(|err| {
+            sift_f2agg_unnest_qual(core::ptr::from_mut(u).cast(), tid, &mut found, kept_out, err)
+        })?;
         {
-            let gr = (*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>()).granules_read;
+            let gr = u.source_stats().granules_read;
             (*u.stats).heap_reread_rows += 1;
             (*u.stats).grans_reread += u64::from(gr != u.reread_gran);
             u.reread_gran = gr;

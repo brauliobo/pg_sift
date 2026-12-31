@@ -122,27 +122,6 @@ pub static f1_preagg_ops: F1PreaggOpsC = F1PreaggOpsC([
 
 #[repr(C)]
 #[derive(Debug)]
-pub struct F1StoreParOpsC([*const c_void; 12]);
-unsafe impl Sync for F1StoreParOpsC {}
-
-#[unsafe(no_mangle)]
-pub static sift_f1_unnest_par_ops: F1StoreParOpsC = F1StoreParOpsC([
-    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_begin as *const u8).cast(),
-    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_plan as *const u8).cast(),
-    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel_begin as *const u8).cast(),
-    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel as *const u8).cast(),
-    ptr::null(), // unmatched
-    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_end as *const u8).cast(),
-    ptr::null(), // zones
-    ptr::null(), // source_plan
-    ptr::null(), // plan_window
-    ptr::null(), // plan_stream
-    ptr::null(), // morsel_begin_stream
-    ptr::null(), // morsel_set_cdview
-]);
-
-#[repr(C)]
-#[derive(Debug)]
 pub struct F1ScopeOpsC([*const c_void; 27]);
 unsafe impl Sync for F1ScopeOpsC {}
 
@@ -309,40 +288,6 @@ pub static maint_col_ops: F1MaintOpsC = F1MaintOpsC {
         (sift_f1_maint_dv_switched as *const u8).cast(),
         (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_relocated as *const u8).cast(),
         (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_rewrite_all as *const u8).cast(),
-    ],
-};
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct F1JsonbOpsC {
-    pub key_leaf: *const c_void,
-    pub member_leaf: *const c_void,
-    pub flags_a: [bool; 5],
-    pub paths_fns: [*const c_void; 4],
-    pub flags_b: [bool; 12],
-    pub tail_fns: [*const c_void; 11],
-}
-unsafe impl Sync for F1JsonbOpsC {}
-
-#[unsafe(no_mangle)]
-pub static f1_jsonb_ops: F1JsonbOpsC = F1JsonbOpsC {
-    key_leaf: (crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf as *const u8).cast(),
-    member_leaf: (crate::engine::pg::src_jsonb::sift_rs_f1_jb_member_leaf as *const u8).cast(),
-    flags_a: [true, true, false, false, true],
-    paths_fns: [ptr::null(); 4],
-    flags_b: [true, true, true, true, true, true, false, false, false, true, true, true],
-    tail_fns: [
-        (crate::engine::pg::src_jsonb::sift_rs_f1_jb_path_declared as *const u8).cast(),
-        (crate::engine::pg::unnest_par::sift_f1_unnest_run as *const u8).cast(),
-        (crate::engine::pg::unnest_par::sift_f1_unnest_run_arms as *const u8).cast(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        (&raw const sift_f1_unnest_par_ops).cast(),
     ],
 };
 

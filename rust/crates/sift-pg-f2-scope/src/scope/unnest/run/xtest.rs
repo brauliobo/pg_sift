@@ -6,7 +6,6 @@ use crate::f2::scope::unnest::core::{
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
-use crate::host::sift_f2_pull_stats;
 use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -279,7 +278,7 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
         }
         let xt = &mut *u.xtest.cast::<UnXTestState>();
         if !u.pull.is_null() {
-            let ps = &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>();
+            let ps = u.source_stats();
             xt.dict_grans = ps.child_dict_granules;
             xt.str_grans = ps.child_str_granules;
         }

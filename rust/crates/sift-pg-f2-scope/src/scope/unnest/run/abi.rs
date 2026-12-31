@@ -237,7 +237,8 @@ pub struct CUnRun {
     pub cov_cache_valid: bool,
     pub _pad10: [u8; 3],
     pub cov_cache_entry: *const CSiftTwoGranCov,
-    pub _pad_tail: [u8; 48],
+    pub(crate) format1: *mut crate::f2::scope::unnest::format1::Format1Source,
+    pub _pad_tail: [u8; 40],
 }
 sift_pg_base::from_zeros!(CUnRun, CUnElemMat, CUNodeInfo);
 const _: () = {

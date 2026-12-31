@@ -15,6 +15,7 @@ host-pg = [
     "dep:sift-pg-sys",
     "dep:sift-pg-col",
     "dep:sift-pg-table",
+    "dep:sift-pg-f1",
     "dep:sift-pg-agg-exec",
     "dep:sift-pg-agg-abi",
     "dep:sift-pg-agg-plan",
@@ -44,6 +45,7 @@ host-pg = [
     "sift-pg-core/host-pg",
         "sift-pg-col/host-pg",
     "sift-pg-table/host-pg",
+    "sift-pg-f1/host-pg",
     "sift-pg-agg-exec/host-pg",
     "sift-pg-f2-storage/host-pg",
     "sift-pg-f2-scope-maint/host-pg",
@@ -51,16 +53,17 @@ host-pg = [
     "sift-pg-agg-plan/host-pg",
 ]
 host-embed = ["sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-f2-storage/host-embed", "sift-pg-f2-scope-maint/host-embed"]
-testing = ["sift-pg-sys?/testing", "sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-col?/testing", "sift-pg-table?/testing", "sift-pg-agg-exec?/testing", "sift-pg-f2-storage/testing", "sift-pg-f2-scope-maint/testing", "sift-pg-agg-abi?/testing", "sift-pg-agg-plan?/testing"]
-sb-shift-3 = ["sift-pg-sys?/sb-shift-3", "sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-col?/sb-shift-3", "sift-pg-table?/sb-shift-3", "sift-pg-agg-exec?/sb-shift-3", "sift-pg-f2-storage/sb-shift-3", "sift-pg-f2-scope-maint/sb-shift-3", "sift-pg-agg-abi?/sb-shift-3", "sift-pg-agg-plan?/sb-shift-3"]
-simd-none = ["sift-simd?/simd-none", "sift-pg-sys?/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-col?/simd-none", "sift-pg-table?/simd-none", "sift-pg-agg-exec?/simd-none", "sift-pg-f2-storage/simd-none", "sift-pg-f2-scope-maint/simd-none", "sift-pg-agg-abi?/simd-none", "sift-pg-agg-plan?/simd-none"]
-have-lz4 = ["sift-pg-sys?/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-col?/have-lz4", "sift-pg-table?/have-lz4", "sift-pg-agg-exec?/have-lz4", "sift-pg-f2-storage/have-lz4", "sift-pg-f2-scope-maint/have-lz4", "sift-pg-agg-abi?/have-lz4", "sift-pg-agg-plan?/have-lz4"]
-have-zstd = ["sift-pg-sys?/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-col?/have-zstd", "sift-pg-table?/have-zstd", "sift-pg-agg-exec?/have-zstd", "sift-pg-f2-storage/have-zstd", "sift-pg-f2-scope-maint/have-zstd", "sift-pg-agg-abi?/have-zstd", "sift-pg-agg-plan?/have-zstd"]
+testing = ["sift-pg-sys?/testing", "sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-col?/testing", "sift-pg-table?/testing", "sift-pg-f1?/testing", "sift-pg-agg-exec?/testing", "sift-pg-f2-storage/testing", "sift-pg-f2-scope-maint/testing", "sift-pg-agg-abi?/testing", "sift-pg-agg-plan?/testing"]
+sb-shift-3 = ["sift-pg-sys?/sb-shift-3", "sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-col?/sb-shift-3", "sift-pg-table?/sb-shift-3", "sift-pg-f1?/sb-shift-3", "sift-pg-agg-exec?/sb-shift-3", "sift-pg-f2-storage/sb-shift-3", "sift-pg-f2-scope-maint/sb-shift-3", "sift-pg-agg-abi?/sb-shift-3", "sift-pg-agg-plan?/sb-shift-3"]
+simd-none = ["sift-simd?/simd-none", "sift-pg-sys?/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-col?/simd-none", "sift-pg-table?/simd-none", "sift-pg-f1?/simd-none", "sift-pg-agg-exec?/simd-none", "sift-pg-f2-storage/simd-none", "sift-pg-f2-scope-maint/simd-none", "sift-pg-agg-abi?/simd-none", "sift-pg-agg-plan?/simd-none"]
+have-lz4 = ["sift-pg-sys?/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-col?/have-lz4", "sift-pg-table?/have-lz4", "sift-pg-f1?/have-lz4", "sift-pg-agg-exec?/have-lz4", "sift-pg-f2-storage/have-lz4", "sift-pg-f2-scope-maint/have-lz4", "sift-pg-agg-abi?/have-lz4", "sift-pg-agg-plan?/have-lz4"]
+have-zstd = ["sift-pg-sys?/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-col?/have-zstd", "sift-pg-table?/have-zstd", "sift-pg-f1?/have-zstd", "sift-pg-agg-exec?/have-zstd", "sift-pg-f2-storage/have-zstd", "sift-pg-f2-scope-maint/have-zstd", "sift-pg-agg-abi?/have-zstd", "sift-pg-agg-plan?/have-zstd"]
 
 [dependencies]
 sift-pg-sys = { workspace = true, optional = true }
 sift-pg-col = { workspace = true, optional = true }
 sift-pg-table = { workspace = true, optional = true }
+sift-pg-f1 = { workspace = true, optional = true }
 sift-pg-agg-exec = { workspace = true, optional = true }
 sift-pg-f2-storage.workspace = true
 sift-pg-f2-scope-maint.workspace = true

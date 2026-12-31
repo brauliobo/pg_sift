@@ -128,7 +128,6 @@ bool f1_scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 	*out = (SiftScopeLayout) {.member_col = sift_rs_f1_scp_member_col(rel, ord)};
 	return out->member_col > 0;
 }
-extern void sift_rs_f1_unpar_morsel(struct SiftAggScan *sc, SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 extern const SiftColJournalOps sift_f1_journal_ops;
 const SiftConnOps sift_f1_conn_ops = {.conn = sift_rs_f1_cops_conn, .proof = sift_rs_f1_cops_proof};
 static bool f1a2_keep_all(SiftTomb *e pg_attribute_unused(), void *a pg_attribute_unused()) { return true; }
@@ -153,13 +152,6 @@ static bool f1a2_cube_on_expr(Node *n, Relation host) {
 	if (n != NULL && IsA(n, Var))
 		return ((Var *) n)->varattno < 1 || ((Var *) n)->varattno > RelationGetNumberOfAttributes(host) || (host->rd_index != NULL && host->rd_index->indkey.values[((Var *) n)->varattno - 1] == 0);
 	return expression_tree_walker(n, f1a2_cube_on_expr, host);
-}
-static bool f1a2_un_reads_virtual(Node *n, void *host) {
-	if (n == NULL)
-		return false;
-	if (IsA(n, Var) && ((Var *) n)->varno == INDEX_VAR && ((Var *) n)->varattno > RelationGetNumberOfAttributes((Relation) host))
-		return true;
-	return expression_tree_walker(n, f1a2_un_reads_virtual, host);
 }
 SIFT_PG_LEAF(sift_parallel_pg_worker,
 			 (int32 arg_i320, int32 arg_i321, void **arg_p0, bool *arg_b0, void **arg_p2, void **arg_p1,
@@ -486,7 +478,7 @@ SIFT_PG_LEAF(sift_parallel_pg_planner,
 	if (k == 0) {
 		if (m == 0) {
 			Index		relid = (*arg_u320);
-			(*arg_b0) = (*arg_i322) == 0 ? f1a2_not_heap_row(arg_p0, &relid) : (*arg_i322) == 1 ? f1a2_cal_param_walker(arg_p0, NULL) : (*arg_i322) == 2 ? f1a2_cube_on_expr(arg_p0, (*arg_p1)) : f1a2_un_reads_virtual(arg_p0, (*arg_p1));
+			(*arg_b0) = (*arg_i322) == 0 ? f1a2_not_heap_row(arg_p0, &relid) : (*arg_i322) == 1 ? f1a2_cal_param_walker(arg_p0, NULL) : f1a2_cube_on_expr(arg_p0, (*arg_p1));
 		} else if (m == 1) {
 			Oid			opf, opc;
 			SiftCmpStrategy ct;

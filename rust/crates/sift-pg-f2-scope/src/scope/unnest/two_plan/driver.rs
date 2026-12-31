@@ -496,6 +496,7 @@ pub(crate) unsafe fn ts_scan_driver(
                 snap,
                 &mut ast.stats,
                 ast.star,
+                false,
             )?;
             let cov = cov_raw;
             if !cov.is_null() {

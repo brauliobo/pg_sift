@@ -57,6 +57,7 @@ pub struct CSiftAggVexpr {
     pub zone: *mut c_void,
     pub _pad1: [u8; 632],
 }
+sift_pg_base::from_zeros!(CSiftAggVexpr);
 pub use crate::win::stream_abi::CSiftWinFuncSpec;
 /// C-ABI mirror of `SiftParThreadArenas` (`src/core/scan_types.h`, size 128, align 128).
 #[repr(C, align(128))]

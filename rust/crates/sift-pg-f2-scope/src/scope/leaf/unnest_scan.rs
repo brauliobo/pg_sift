@@ -14,7 +14,7 @@ use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_pg_f2_storage::storage::leaf;
 unsafe extern "C" {
     pub(crate) fn sift_f2agg_unnest_qual(
-        run: *mut CUnRun,
+        run: *mut sift_abi::handles::UnRun,
         tid: u64,
         found: *mut bool,
         kept: *mut bool,
