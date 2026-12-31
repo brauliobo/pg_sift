@@ -15,14 +15,14 @@ use crate::f2::storage::l0::ops::stage::api::sift_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan_free};
 use crate::f2::storage::part::base::api::sift_part_read_section;
-use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
+use crate::f2::storage::root::pg_prims::vac_delay_point;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
 pub use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
     sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules, sift_drop_vm_ranges,
 };
-use crate::storage::compact::runner::pg_try::part_has_col_delta;
+use crate::storage::compact::runner::pg_try::{part_has_col_delta, run_pg_call};
 use crate::storage::compact::runner::rust_deps::{sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -276,8 +276,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             }
             drop(_mcxt);
             sift_f2d_mcxt_reset(part_cx);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = sift_f2_pg_vac_delay_point_try(&mut eb);
+            run_pg_call(rel, vac_delay_point);
         }
         sift_f2d_mcxt_delete(part_cx);
         pg_free(all.entries);

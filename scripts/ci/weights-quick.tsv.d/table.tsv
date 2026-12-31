@@ -20,6 +20,7 @@ tap-shell-table/f2/par_conc_compact	25	25	25	25
 tap-shell-table/f2/rowlock_spill_lifecycle	129	129	129	129
 tap-table/basic	13	25	16	15
 tap-table/cancel_on_block_reuse	4	4	4	4
+tap-table/cancel_between_dropped_parts	5	5	5	5
 tap-table/f2/cancel_on_first_read	5	5	5	5
 tap-table/writepath	25	25	25	25
 tap-shell-table/f2/conc_compact_and_shm_registry	21	21	21	21
