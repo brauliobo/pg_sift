@@ -1,9 +1,9 @@
 #[cfg(feature = "host-pg")]
 pub mod batch;
 #[cfg(feature = "host-pg")]
-pub mod node;
+pub mod explain;
 #[cfg(feature = "host-pg")]
-pub mod node_exec;
+pub mod node;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 #[cfg(feature = "host-pg")]
@@ -17,6 +17,10 @@ pub mod rows_filter;
 #[cfg(feature = "host-pg")]
 pub mod scan;
 #[cfg(feature = "host-pg")]
+pub mod sorted;
+#[cfg(feature = "host-pg")]
 pub mod topk_run;
 #[cfg(feature = "host-pg")]
 pub mod tourn;
+#[cfg(feature = "host-pg")]
+pub mod won;

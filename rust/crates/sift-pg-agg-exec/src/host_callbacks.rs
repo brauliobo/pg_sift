@@ -30,7 +30,7 @@ pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<27> = sift_pg_base::Fn
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<251> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<245> = sift_pg_base::FnTable([
     crate::abi::safety::agg_eflags_rescannable as *const (),
     crate::generic::exports::agg_gen_datum as *const (),
     crate::generic::exports::agg_gen_fold as *const (),
@@ -276,10 +276,4 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<251> = sift_pg_base
     crate::win::node::sift_rs_pwt_win_end as *const (),
     crate::win::node::sift_rs_pwt_win_rescan as *const (),
     crate::win::node::sift_rs_pwt_win_explain as *const (),
-    crate::topn::plan_cost::sift_rs_pwt_topn_plan_path as *const (),
-    crate::topn::node_exec::sift_rs_pwt_topn_begin as *const (),
-    crate::topn::node_exec::sift_rs_pwt_topn_next as *const (),
-    crate::topn::node_exec::sift_rs_pwt_topn_end as *const (),
-    crate::topn::node_exec::sift_rs_pwt_topn_rescan as *const (),
-    crate::topn::node_exec::sift_rs_pwt_topn_explain as *const (),
 ]);

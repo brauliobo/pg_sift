@@ -255,7 +255,7 @@ pub unsafe extern "C" fn exec_agg_explain(
         c_try(|| sift_explain_sources(node.cast(), es))?;
         if s.analyze && st.global_order_reads > 0 {
             explain_text(es, c"Read Order", c"Global index order".as_ptr())?;
-            c_try(|| crate::topn::node_exec::sift_agg_topn_explain_fetches(es, st.global_order_fetches))?;
+            c_try(|| crate::topn::explain::sift_agg_topn_explain_fetches(es, st.global_order_fetches))?;
         }
         if s.analyze && st.run_heads > 0 {
             explain_uint(es, c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;

@@ -1,4 +1,4 @@
-use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS, SIFT_WIN_BATCH_CAP};
+use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::group::abi::CSiftAggGroup;
@@ -370,19 +370,6 @@ pub struct CSiftAggTopNSource {
     pub _pad: [u8; 6],
 }
 sift_pg_base::from_zeros!(CSiftAggTopNSource);
-/// C-ABI mirror of `SiftTopNWinBatch` (`src/agg/two/ffi.h`, size 2080).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftTopNWinBatch {
-    pub mcx: *mut HostMemCtx,
-    pub min_slot: *mut sift_abi::HostSlot,
-    pub tups: [*mut c_void; SIFT_WIN_BATCH_CAP],
-    pub count: c_int,
-    pub at: c_int,
-    pub eof: bool,
-    _pad: [u8; 7],
-}
-sift_pg_base::from_zeros!(CSiftTopNWinBatch);
 pub use crate::gpu::scan_api::CSiftAggGpu;
 /// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/ffi.h`, size 41632).
 #[repr(C)]

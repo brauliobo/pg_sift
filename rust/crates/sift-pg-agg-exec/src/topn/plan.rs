@@ -129,22 +129,22 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
 ) {
     pwt_pg_entry(|| unsafe { topn_explain(es, keys, bound, prefix, ties) });
 }
-pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
-    unsafe {
-        let spec = &*spec;
-        if spec.is_table {
-            let ops = sift_store_ops_for_oid(spec.indexoid, true).cast::<crate::abi::win_topn::CSiftStoreOps>();
-            if ops.is_null() || cstr_from_ptr((*ops).name) != "f2" {
-                return false;
-            }
+pub fn tournament_keys_ok(spec: &CSiftAggTopNSpec) -> bool {
+    if spec.is_table {
+        // SAFETY: `sift_store_ops_for_oid` returns a static ops table or null for any OID.
+        let ops = unsafe { sift_store_ops_for_oid(spec.indexoid, true) }.cast::<crate::abi::win_topn::CSiftStoreOps>();
+        // SAFETY: `ops.name` is a static C string.
+        if ops.is_null() || unsafe { cstr_from_ptr((*ops).name) } != "f2" {
+            return false;
         }
-        for k in 0..(spec.nkeys as usize) {
-            if !spec.keyexpr[k].is_null() || !sift_agg_exec::win::plan::topn_int_order_type(spec.key[k].typid) {
-                return false;
-            }
-        }
-        true
     }
+    let nkeys = (spec.nkeys.max(0) as usize).min(spec.key.len());
+    for k in 0..nkeys {
+        if !spec.keyexpr[k].is_null() || !sift_agg_exec::win::plan::topn_int_order_type(spec.key[k].typid) {
+            return false;
+        }
+    }
+    true
 }
 fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_FUNCEXPR {
@@ -174,36 +174,36 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     let pt = node_fields(2, prm.cast())?[2] as u32;
     Ok(pt == INT8OID || pt == INT4OID || pt == INT2OID)
 }
-pub unsafe fn sift_agg_topn_count_value(params: *mut c_void, n: *const c_void, out: *mut i64) -> bool {
+/// The integer value of a `LIMIT` or `OFFSET` expression, or `None` when it is absent or null.
+///
+/// # Safety
+/// `n` must be null or a valid planned expression from `shape_ok`, and `params` the query's parameters.
+pub unsafe fn count_value(
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
+    n: *const sift_abi::PgNode,
+) -> Result<Option<i64>, SiftError> {
     if n.is_null() {
-        return false;
+        return Ok(None);
     }
-    unsafe {
-        pwt_pg_entry(|| {
-            if node_tag(n.cast()) == PWT_TAG_CONST {
-                let cf = node_fields(1, n.cast())?;
-                let isnull = cf[1] != 0;
-                *out = if isnull { 0 } else { cf[2] as i64 };
-                return Ok(!isnull);
-            }
-            let param = count_param(n)?;
-            let pf = node_fields(2, param.cast())?;
-            let pid = pf[1];
-            let ptype = pf[2] as u32;
-            let prm = plan_param(params.cast(), pid as i32)?;
-            let isnull = prm[1] != 0;
-            *out = if isnull {
-                0
-            } else if ptype == INT8OID {
-                prm[0] as i64
-            } else if ptype == INT4OID {
-                i64::from(prm[0] as i32)
-            } else {
-                i64::from(prm[0] as i16)
-            };
-            Ok(!isnull)
-        })
+    if node_tag(n.cast()) == PWT_TAG_CONST {
+        let cf = node_fields(1, n.cast())?;
+        return Ok((cf[1] == 0).then_some(cf[2] as i64));
     }
+    let param = count_param(n.cast())?;
+    let pf = node_fields(2, param.cast())?;
+    let pid = pf[1];
+    let ptype = pf[2] as u32;
+    let prm = plan_param(params.cast(), pid as i32)?;
+    if prm[1] != 0 {
+        return Ok(None);
+    }
+    Ok(Some(if ptype == INT8OID {
+        prm[0] as i64
+    } else if ptype == INT4OID {
+        i64::from(prm[0] as i32)
+    } else {
+        i64::from(prm[0] as i16)
+    }))
 }
 pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f64, SiftError> {
     let lv = if !limit.is_null() && node_tag(limit.cast()) == PWT_TAG_CONST {
@@ -497,15 +497,11 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
         c_try(|| sift_agg_vexpr_quals(cx, p.quals, relid, ptr::null_mut(), &raw mut p.inp, probe.as_mut_ptr().cast()))
     }
 }
-pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -> bool {
-    unsafe {
-        pwt_pg_entry(|| {
-            let spec = &*spec;
-            let att = i32::from(spec.key[0].attno);
-            Ok(col_order_ok(spec.key[0].typid, spec.collation[0], true)?
-                && c_try(|| sift_agg_rel_sorted_by(spec.indexoid, spec.is_table, &raw const att, 1))?
-                && spec.order[0].desc == spec.order[0].nulls_first)
-        })
-    }
+pub fn leading_key_ordered(spec: &CSiftAggTopNSpec) -> Result<bool, SiftError> {
+    let att = i32::from(spec.key[0].attno);
+    Ok(col_order_ok(spec.key[0].typid, spec.collation[0], true)?
+        // SAFETY: `att` is a valid pointer for the call, and `c_try` catches errors.
+        && unsafe { c_try(|| sift_agg_rel_sorted_by(spec.indexoid, spec.is_table, &raw const att, 1))? }
+        && spec.order[0].desc == spec.order[0].nulls_first)
 }
 pub use crate::topn::plan_cost::*;

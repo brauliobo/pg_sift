@@ -1,6 +1,6 @@
 use crate::abi::spec::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS};
 use crate::common::{agg_class_of_oid, opt_slice};
-use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, SIFT_TOURN_MAX_K};
+use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS};
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::scan::gather::sift_vec_gather;
@@ -17,7 +17,6 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
     rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok,
-    topn_tournament_rows,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
@@ -382,14 +381,6 @@ pub unsafe fn sift_rs_un_non_attr_slot(
         }
         -1
     }
-}
-/* ---- 4. Top-N helpers (`topn/node.c`, `topn/tbl_src.c`) ---- */
-pub unsafe fn sift_rs_topn_tournament_rows(limit: i64, offset: i64, rows_out: *mut u64) -> bool {
-    let Some(r) = topn_tournament_rows(limit, offset, SIFT_TOURN_MAX_K as i64) else {
-        return false;
-    };
-    unsafe { sift_pg_base::guard::write_opt(rows_out, r) };
-    true
 }
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */
 pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(stats: *mut CSiftAggScanStats, ws: *const CSiftAggParWorkerStats) {

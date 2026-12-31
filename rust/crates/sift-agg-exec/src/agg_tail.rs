@@ -261,29 +261,6 @@ pub const fn topn_tournament_rows(limit: i64, offset: i64, max_k: i64) -> Option
     Some(if limit == 0 { 0 } else { sum as u64 })
 }
 
-/// Partitions `attnos` into key columns vs payload columns (`topn_sort_rows` in `topn/node.c`).
-/// Returns `npayload`.
-pub fn topn_partition_payload(
-    attnos: &[i16],
-    key_att: &[i16],
-    keycol_dst: &mut [i32],
-    payload_dst: &mut [i16],
-    payload_pos_dst: &mut [i32],
-) -> usize {
-    let nkeys = key_att.len();
-    let mut npay = 0usize;
-    for (i, &att) in attnos.iter().enumerate() {
-        let k = key_att.iter().position(|&ka| ka == att).unwrap_or(nkeys);
-        keycol_dst[i] = (k + 1) as i32;
-        if k == nkeys {
-            payload_dst[npay] = att;
-            payload_pos_dst[npay] = i as i32;
-            npay += 1;
-        }
-    }
-    npay
-}
-
 /// Computes `part_spec.groups_est` and `scan_spec.groups_est` (`sift_agg_par_engine_make`).
 #[inline]
 pub const fn par_groups_est_split(groups_est: u64, radix_nparts: u32, share: u64, scan_group_bytes: u64) -> (u64, u64) {

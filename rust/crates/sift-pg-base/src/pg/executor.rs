@@ -10,7 +10,8 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    self, CustomScan, CustomScanState, Datum, EState, ExplainState, ExprContext, Oid, PlanState, TupleTableSlot,
+    self, CustomScan, CustomScanState, Datum, EState, ExplainState, ExprContext, Oid, ParamListInfoData, PlanState,
+    TupleTableSlot,
 };
 
 use super::{McxtOps, McxtRef, PgError, guard};
@@ -160,6 +161,10 @@ pub trait Executor {
     /// The memory of the query.
     fn memory(&self) -> McxtRef<'_>;
     fn snapshot(&self) -> Option<&HostSnap>;
+    /// The values of the external parameters, or null when the query has none.
+    fn parameters(&self) -> *mut ParamListInfoData;
+    /// Whether the statement measures its nodes, as `EXPLAIN ANALYZE` does.
+    fn instrumented(&self) -> bool;
 }
 
 #[inline]
@@ -178,6 +183,18 @@ impl Executor for PgExecutorState {
     fn snapshot(&self) -> Option<&HostSnap> {
         // SAFETY: the query keeps its snapshot registered.
         unsafe { handle((*executor(self)).es_snapshot) }
+    }
+
+    #[inline]
+    fn parameters(&self) -> *mut ParamListInfoData {
+        // SAFETY: the executor state is live, and the pointer is only copied.
+        unsafe { (*executor(self)).es_param_list_info }
+    }
+
+    #[inline]
+    fn instrumented(&self) -> bool {
+        // SAFETY: as above.
+        unsafe { (*executor(self)).es_instrument != 0 }
     }
 }
 
@@ -217,6 +234,8 @@ pub trait ScanNode {
     /// The slot for the rows of the scan.
     fn slot(&self) -> Result<&HostSlot, PgError>;
     fn expressions(&self) -> Result<&PgExprContext, PgError>;
+    /// Whether a parameter that the plan reads has a new value since the last scan.
+    fn parameters_changed(&self) -> bool;
     /// The table that the plan scans, or `None` when it scans no single table.
     fn table(&self) -> Option<&HostRel>;
     /// Starts the plan at `index` in `custom_plans`, also after `begin`. EXPLAIN shows it, and it is rescanned
@@ -272,6 +291,12 @@ impl ScanNode for PgCustomScanState {
     #[inline]
     fn expressions(&self) -> Result<&PgExprContext, PgError> {
         parts(self).expressions.ok_or_else(|| missing("expression context"))
+    }
+
+    #[inline]
+    fn parameters_changed(&self) -> bool {
+        // SAFETY: the node is live.
+        unsafe { !(*scan(self)).ss.ps.chgParam.is_null() }
     }
 
     #[inline]

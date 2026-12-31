@@ -64,8 +64,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_fast_size(datum: *mut c_void) -> u64;
     pub fn sift_fast_window_path() -> u64;
     pub fn sift_fast_window_plan() -> u64;
-    pub fn sift_fast_topn_path() -> u64;
-    pub fn sift_fast_topn_plan() -> u64;
     pub fn sift_fast_state(node: *mut SiftRsScanState) -> u64;
     pub fn sift_fast_set_state(node: *mut SiftRsScanState, state: *mut c_void) -> u64;
     pub fn sift_fast_scan(node: *mut sift_abi::PgCustomScanState, out: *mut u64) -> u64;
@@ -142,7 +140,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_plan_array(expr: *mut ScalarArrayOpExpr, var: *mut Var, rhs: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     pub fn sift_plan_eval(state: *mut ExprState, ctx: *mut sift_abi::PgExprContext, r: *mut u64);
     pub fn sift_plan_reset(ctx: *mut sift_abi::PgExprContext);
-    pub fn sift_plan_slot(ctx: *mut sift_abi::PgExprContext, slot: *mut HostSlot);
     pub fn sift_plan_row(node: *mut sift_abi::PgNode, place: *mut c_void, arg: *mut c_void) -> *mut sift_abi::PgNode;
     pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut sift_abi::PgList, source: *const SiftAggRelSource, r: *mut u64);
     pub fn sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64);

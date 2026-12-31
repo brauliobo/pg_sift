@@ -3,19 +3,15 @@ use crate::abi::entry::sift_agg_rows_next;
 use crate::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExecDropSingleTupleTableSlot, ExecStoreMinimalTuple, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, c_try,
-    datum_copy_try, exprType, fast_clear, fast_relation, fast_store, fast_tuple, invariant_check, list_iter_ptr,
-    mcxt_parent, node_fields, pg_type_len_byval, plan_rte, pwt_pg_entry, pwt_release_slot_buf, pwt_slot_getattr,
-    sift_pwt_buffer_fetch, sift_pwt_copy, sift_pwt_fetch, sift_pwt_index_fetch, sift_pwt_minimal, table_open,
-    table_slot_create, u64_p,
+    ExecDropSingleTupleTableSlot, c_try, datum_copy_try, exprType, fast_relation, fast_tuple, invariant_check,
+    list_iter_ptr, node_fields, pg_type_len_byval, plan_rte, pwt_pg_entry, pwt_release_slot_buf, pwt_slot_getattr,
+    sift_pwt_buffer_fetch, sift_pwt_fetch, sift_pwt_index_fetch, table_open, table_slot_create, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
-use crate::abi::win_topn::{CSiftAggScanSrc, CSiftAggTopNSource, CSiftTopNWinBatch, CSiftTopNWinRow};
+use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::host::sift_mem_allocset_create;
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop, table_close};
 use crate::topn::rows::CSiftAggRows;
-use crate::topn::tourn::sift_tourn_next;
-use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftRsOwned;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -24,128 +20,6 @@ use sift_agg_exec::unnest::plan::WinOrdItem;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::pg::mcxt::pg_own_box;
-/* ---- 2. SiftTopNWinBatch ---- */
-pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut HostMemCtx) {
-    unsafe {
-        pwt_pg_entry(|| {
-            sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftTopNWinBatch>()).fill(0);
-            (*b).mcx = c_try(|| sift_mem_allocset_create(parent, c"sift topn win batch".as_ptr()))?.cast();
-            Ok(())
-        });
-    }
-}
-pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let b = &mut *b;
-            if !b.mcx.is_null() {
-                c_try(|| MemoryContextReset(b.mcx))?;
-            }
-            b.count = 0;
-            b.at = 0;
-            b.eof = false;
-            Ok(())
-        });
-    }
-}
-pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let (ms, cx) = ((*b).min_slot, (*b).mcx);
-            if !ms.is_null() {
-                c_try(|| ExecDropSingleTupleTableSlot(ms.cast()))?;
-            }
-            if !cx.is_null() {
-                c_try(|| MemoryContextDelete(cx))?;
-            }
-            sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftTopNWinBatch>()).fill(0);
-            Ok(())
-        });
-    }
-}
-pub unsafe fn sift_topn_win_batch_next(
-    b: *mut CSiftTopNWinBatch,
-    tourn: *mut c_void,
-    src: *const CSiftAggTopNSource,
-    attnos: *const i16,
-    nattrs: c_int,
-    indexoid: u32,
-    slot: *mut sift_abi::HostSlot,
-) -> bool {
-    unsafe {
-        pwt_pg_entry(|| {
-            let (b, src) = (&mut *b, &*src);
-            if b.at >= b.count {
-                if b.eof {
-                    return Ok(false);
-                }
-                c_try(|| MemoryContextReset(b.mcx))?;
-                b.count = 0;
-                b.at = 0;
-                let mut wins = [CSiftTopNWinRow::default(); SIFT_WIN_BATCH_CAP];
-                let mut ord = [WinOrdItem::default(); SIFT_WIN_BATCH_CAP];
-                let mut n = 0usize;
-                for idx in 0..SIFT_WIN_BATCH_CAP {
-                    if !c_try(|| sift_tourn_next(tourn.cast(), (&raw mut wins[idx]).cast()))? {
-                        break;
-                    }
-                    ord[idx] = WinOrdItem { src: 0, tid: wins[idx].tid, pos: idx as i32 };
-                    n = idx + 1;
-                }
-                if n < SIFT_WIN_BATCH_CAP {
-                    b.eof = true;
-                }
-                if n == 0 {
-                    return Ok(false);
-                }
-                let mut tsf = [0u64; 4];
-                fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-                let (vals, nulls, td): (*mut u64, *mut bool, *mut u8) = (u64_p(tsf[0]), u64_p(tsf[1]), u64_p(tsf[2]));
-                let fetch_fn = sift_pg_base::guard::require_cb(src.fetch, "fetch")?;
-                if n == 1 {
-                    let fetched = c_try(|| fetch_fn(src.src.cast(), &raw const wins[0], attnos, nattrs, vals, nulls))?;
-                    invariant_check(fetched, &format!("a winner of the Top-N scan of index {} has no row", indexoid))?;
-                    fast_store(opaque(slot));
-                    return Ok(true);
-                }
-                if b.min_slot.is_null() {
-                    let parent = mcxt_parent(b.mcx);
-                    let _oldp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
-                    let ms = c_try(|| MakeSingleTupleTableSlot(td.cast(), &raw const TTSOpsMinimalTuple));
-                    drop(_oldp_mcxt);
-                    b.min_slot = ms?.cast();
-                }
-                let _ = sift_rs_topn_sort_win_ord(ord.as_mut_ptr(), n as i32);
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.mcx);
-                let fill_res = (|| -> Result<(), SiftError> {
-                    for item in ord.iter().take(n) {
-                        let p = item.pos as usize;
-                        fast_clear(opaque(slot));
-                        let fetched =
-                            c_try(|| fetch_fn(src.src.cast(), &raw const wins[p], attnos, nattrs, vals, nulls))?;
-                        invariant_check(
-                            fetched,
-                            &format!("a winner of the Top-N scan of index {} has no row", indexoid),
-                        )?;
-                        fast_store(opaque(slot));
-                        b.tups[p] = c_try(|| sift_pwt_minimal(slot.cast()))?.cast();
-                    }
-                    Ok(())
-                })();
-                drop(_old_mcxt);
-                fill_res?;
-                b.count = n as i32;
-            }
-            let tup = b.tups[b.at as usize];
-            b.at += 1;
-            c_try(|| {
-                let _ = ExecStoreMinimalTuple(tup.cast(), b.min_slot.cast(), false);
-            })?;
-            c_try(|| sift_pwt_copy(slot.cast(), b.min_slot.cast()))?;
-            Ok(true)
-        })
-    }
-}
 /* ---- 3. SiftAggRowBatch ---- */
 #[derive(Copy, Clone, Debug)]
 struct DimFetchState {

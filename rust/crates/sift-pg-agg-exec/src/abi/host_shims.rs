@@ -52,7 +52,6 @@ pub unsafe extern "C" fn sift_agg_live_register() {
     unsafe extern "C" {
         fn RegisterCustomScanMethods(methods: *const sift_pg_base::sys::pg::CustomScanMethods);
         static sift_agg_two_plan_methods: c_void;
-        static sift_agg_topn_plan_methods: c_void;
         static sift_agg_window_plan_methods: c_void;
         static sift_agg_first_plan_methods: c_void;
         static sift_agg_stream_plan_methods: c_void;
@@ -64,7 +63,7 @@ pub unsafe extern "C" fn sift_agg_live_register() {
     unsafe {
         let ms: [*const c_void; 9] = [
             &raw const sift_agg_two_plan_methods,
-            &raw const sift_agg_topn_plan_methods,
+            (&raw const crate::topn::node::sift_agg_topn_plan_methods).cast(),
             &raw const sift_agg_window_plan_methods,
             &raw const sift_agg_first_plan_methods,
             &raw const sift_agg_stream_plan_methods,

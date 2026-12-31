@@ -4,7 +4,7 @@
 use core::{marker::PhantomData, ops::Deref, ptr, ptr::NonNull};
 use sift_abi::{HostMemCtx, HostRel, HostSlot, PgTupleDesc};
 use sift_host::SiftError;
-use sift_pg_sys::pg::{self, Bitmapset, List, NodeTag, TupleTableSlotOps};
+use sift_pg_sys::pg::{self, Bitmapset, List, NodeTag, TupleTableSlot, TupleTableSlotOps};
 
 use super::borrow::{PgCell, PgCells, PgSet};
 use super::{McxtOps, McxtRef, PgError, guard, owned::in_destructor};
@@ -155,6 +155,15 @@ impl<'a> OwnedTupleSlot<'a> {
         let columns = ptr::from_ref(columns).cast_mut().cast();
         // SAFETY: the descriptor lives as long as the slot.
         Self::made(cx, || unsafe { pg::MakeSingleTupleTableSlot(columns, kind.ops()) }.cast())
+    }
+
+    /// An empty slot for rows with the columns of `other`.
+    pub fn like(cx: McxtRef<'a>, other: &'a HostSlot, kind: SlotKind) -> Result<Self, PgError> {
+        // SAFETY: the other slot is live, and so is its descriptor for as long as this slot lives.
+        Self::made(cx, || unsafe {
+            let other = other.as_ptr().cast::<TupleTableSlot>();
+            pg::MakeSingleTupleTableSlot((*other).tts_tupleDescriptor, kind.ops()).cast()
+        })
     }
 
     /// A slot for the rows of a table, of the kind that its access method reads into.

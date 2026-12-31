@@ -1,626 +1,369 @@
-use crate::abi::par::SIFT_TOURN_MAX_KEYS;
-use crate::abi::pg_leaves::opaque;
-use crate::abi::pg_leaves::void_ptr;
-use crate::abi::pg_leaves::{
-    CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecInitExpr, FreeExprContext,
-    FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual, TupleDescInitEntry,
-    TupleDescInitEntryCollation, c_try, check_interrupts, fast_clear, fast_phase, fast_relation, fast_scan, fast_store,
-    fast_tuple, fmgr_info, get_equality_op_for_ordering_op, get_opcode, invariant_check, node_fields, plan_eval,
-    pull_var_clause, pwt_pg_entry, pwt_slot_getattr, sift_agg_offset_value_try, sift_plan_reset, sift_plan_row,
-    sift_plan_slot, sift_pwt_copy, sift_pwt_progress, sift_tupdesc_finalize, table_open, u64_p,
-};
-use crate::abi::win_topn::{
-    CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinBatch, CSiftTournSpec,
-};
-pub use crate::consts::FMGR_INFO_SIZE;
-use crate::consts::INT8OID;
+//! "Sift Top-N": returns the first rows of an ordered relation by tournament or bounded sort.
+
+use crate::abi::par::SIFT_TOURN_MAX_K;
+use crate::abi::pg_leaves::{fast_phase, invariant_check, sift_agg_offset_value_try, sift_pwt_progress};
+use crate::abi::win_topn::{CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSpec, CSiftOrderOps};
 use crate::gpu::query_api::{sift_agg_gpu_end, sift_agg_gpu_topn};
-use crate::host::sift_tourn_fits;
 use crate::host::{
-    sift_agg_rel_open, sift_agg_source_close, sift_agg_source_enter, sift_agg_source_open, sift_agg_vexpr_quals,
-    sift_bsort_begin_tuple, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_put_slot, sift_bsort_skip,
-    sift_mem_allocset_create, sift_store_order_ops,
+    sift_agg_arm_used, sift_agg_collect_params, sift_agg_input_bind, sift_agg_source_close, sift_agg_source_enter,
+    sift_agg_source_open, sift_agg_vexpr_quals, sift_errctx_pop, sift_errctx_push, sift_progress_finish,
+    sift_progress_value, sift_store_order_ops, sift_tourn_fits,
 };
-use crate::host::{sift_bsort_end, sift_bsort_set_bound, sift_progress_finish, sift_progress_value};
-use crate::pg::externs::{table_close, work_mem};
+use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::topn::batch::{
-    sift_agg_topn_table_open, sift_topn_win_batch_end, sift_topn_win_batch_init, sift_topn_win_batch_reset,
-};
-use crate::topn::plan::{
-    sift_agg_topn_count_value, sift_agg_topn_leading_key_ordered, sift_agg_topn_tournament_keys_ok,
-};
-use crate::topn::tourn::{sift_tourn_create, sift_tourn_finish, sift_tourn_free, sift_tourn_rewind, sift_tourn_run};
-use crate::unnest::tail::sift_rs_topn_tournament_rows;
-use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgExecutorState};
-use sift_agg_exec::agg_tail::topn_partition_payload;
+use crate::topn::batch::sift_agg_topn_table_open;
+use crate::topn::explain::explain_node;
+use crate::topn::plan::{count_value, leading_key_ordered, sift_agg_topn_spec_unpack, tournament_keys_ok};
+use crate::topn::sorted::SortedRows;
+use crate::topn::won::{Source, WonRows};
+use core::ffi::{CStr, c_void};
+use core::ptr::{self, NonNull};
+use sift_abi::{HostSlot, PgCustomScanState, PgExplainState, PgList};
+use sift_agg_exec::agg_tail::topn_tournament_rows;
 use sift_host::SiftError;
-pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
-use sift_pg_base::abi::externs::MemoryContextDelete;
-unsafe fn tournament_rows(params: *mut u8, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
-    let (mut limit, mut offset) = (0i64, 0i64);
-    unsafe {
-        if !sift_agg_topn_count_value(params.cast(), spec.limit.cast(), &raw mut limit) {
-            return false;
-        }
-        let _ = sift_agg_topn_count_value(params.cast(), spec.offset.cast(), &raw mut offset);
-        sift_rs_topn_tournament_rows(limit, offset, rows) && sift_tourn_fits(*rows, (work_mem as u64) * 1024 / 4)
+use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath};
+use sift_pg_base::pg::executor::{Executor, ScanNode, Slot};
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RelFields, TableRel, guard};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{self, CustomScan, ExprState, List, ParamListInfoData};
+
+const NAME: &CStr = c"Sift Top-N";
+
+#[unsafe(no_mangle)]
+pub static sift_agg_topn_plan_methods: NodeScanMethods = NodeScanMethods::new::<TopNState>();
+#[unsafe(no_mangle)]
+pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(NAME);
+
+/// The lists that the planner leaves in `custom_private`: the packed query, the columns to return and the filter.
+struct PlanLists {
+    query: *mut List,
+    columns: *mut List,
+    quals: *mut List,
+}
+
+impl PlanLists {
+    /// # Safety
+    /// `private` must be the list that `topn_add_path` made.
+    unsafe fn of(private: *mut List) -> Self {
+        let nth = |index| unsafe { pg::lfirst::<List>(pg::list_nth_cell(private, index)) };
+        Self { query: nth(0), columns: nth(1), quals: nth(2) }
+    }
+
+    fn unpack(&self) -> Result<NonNull<CSiftAggTopNSpec>, PgError> {
+        // SAFETY: the planner packed the list, and the guard catches an error.
+        let spec = guard(|| unsafe { sift_agg_topn_spec_unpack(self.query.cast()) })?;
+        NonNull::new(spec).ok_or_else(|| SiftError::invariant("a Top-N plan without its query").into())
     }
 }
-unsafe fn topn_tournament(
-    cxt: *mut HostMemCtx,
+
+impl PlanPath for TopNState {
+    fn plan<'a>(path: &ChosenPath<'a>) -> Result<&'a mut CustomScan, PgError> {
+        // SAFETY: the path has the private data of `topn_add_path`.
+        let lists = unsafe { PlanLists::of(path.path().custom_private) };
+        // SAFETY: a new copy that only this function uses.
+        let spec = unsafe { lists.unpack()?.as_ref() };
+        let scan = path.scan(&sift_agg_topn_plan_methods)?;
+        scan.custom_scan_tlist = lists.columns;
+        path.depends_on(spec.indexoid)?;
+        // SAFETY: the planner passed a live root, and the guard catches an error.
+        guard(|| unsafe { sift_agg_arm_used((*path.root()).query_level as i32, c"topn".as_ptr().cast_mut()) })?;
+        for expr in [spec.limit, spec.offset, lists.quals.cast()] {
+            // SAFETY: `custom_exprs` is a PostgreSQL `List *`, compatible with `*mut PgNode`.
+            let out = unsafe { &mut *(&raw mut scan.custom_exprs).cast() };
+            sift_agg_collect_params(expr, out)?;
+        }
+        Ok(scan)
+    }
+}
+
+#[derive(Debug)]
+enum Rows {
+    Won(WonRows),
+    Sorted(SortedRows),
+}
+
+#[derive(Debug)]
+pub(super) struct Run {
+    memory: McxtRef<'static>,
+    skip: i64,
+    rows: Rows,
+    pub(super) gpu: CSiftAggGpu,
+    pub(super) resources: *mut c_void,
+}
+
+impl Run {
+    pub(super) const fn won(&self) -> Option<&WonRows> {
+        match &self.rows {
+            Rows::Won(won) => Some(won),
+            Rows::Sorted(_) => None,
+        }
+    }
+
+    fn rescan(&mut self) -> Result<(), SiftError> {
+        match &mut self.rows {
+            Rows::Won(won) => won.rewind(self.skip as u64),
+            Rows::Sorted(sorted) => {
+                sorted.rescan()?;
+                sorted.skip(self.skip)
+            }
+        }
+    }
+
+    fn end(mut self) -> Result<(), SiftError> {
+        // SAFETY: `gpu` belongs to this run; end it before closing the source.
+        guard(|| unsafe { sift_agg_gpu_end(&raw mut self.gpu) })?;
+        match self.rows {
+            Rows::Won(won) => won.end()?,
+            Rows::Sorted(sorted) => sorted.end()?,
+        }
+        // SAFETY: this run was the only user of its memory.
+        unsafe { host_mcxt_delete(self.memory.as_ptr()) }
+    }
+}
+
+fn tournament_rows(
+    params: *mut ParamListInfoData,
     spec: &CSiftAggTopNSpec,
-    src: *mut CSiftAggTopNSource,
-) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let ts = CSiftTournSpec {
-            nkeys: spec.nkeys as u8,
-            keys: spec.order,
-            _pad0: [0; 7],
-            offset: 0,
-            limit: spec.rows,
-            with_ties: spec.with_ties,
-            _pad1: [0; 7],
-        };
-        let bgt = (work_mem as u64) * 1024 / 4;
-        let t = sift_tourn_create(cxt.cast(), (&raw const ts).cast(), bgt);
-        if spec.rows != 0 {
-            let src = &*src;
-            let seed_fn = sift_pg_base::guard::require_cb(src.seed, "seed")?;
-            let s = src.src;
-            let ops = &raw const src.ops;
-            c_try(|| {
-                seed_fn(s.cast(), t.cast());
-                sift_tourn_run(t, ops.cast(), s);
-            })?;
-        }
-        c_try(|| sift_tourn_finish(t))?;
-        Ok(t.cast())
-    }
+    budget: u64,
+) -> Result<Option<u64>, SiftError> {
+    // SAFETY: the plan keeps `limit` and `offset`, and the query its parameters.
+    let Some(limit) = (unsafe { count_value(params, spec.limit)? }) else {
+        return Ok(None);
+    };
+    // SAFETY: as above.
+    let offset = unsafe { count_value(params, spec.offset)? }.unwrap_or(0);
+    let Some(rows) = topn_tournament_rows(limit, offset, SIFT_TOURN_MAX_K as i64) else {
+        return Ok(None);
+    };
+    Ok(sift_tourn_fits(rows, budget).then_some(rows))
 }
+
 #[derive(Debug)]
 pub struct TopNState {
-    pub node: *mut u8,
-    pub spec: *mut CSiftAggTopNSpec,
-    pub attnos: Vec<i16>,
-    pub quals: *mut sift_abi::PgList,
-    pub cx: *mut HostMemCtx,
-    pub src: CSiftAggTopNSource,
-    pub tourn: *mut u8,
-    pub win_batch: CSiftTopNWinBatch,
-    pub resources: *mut u8,
-    pub sort_src: *mut CSiftAggSource,
-    pub sort_in: *mut u8,
-    pub payload: Vec<i16>,
-    pub npayload: usize,
-    pub payload_pos: Vec<i32>,
-    pub payload_values: Vec<u64>,
-    pub payload_nulls: Vec<bool>,
-    pub skip: i64,
-    pub offset: *mut u8,
-    pub gpu: CSiftAggGpu,
-    pub ran: bool,
-    pub sort: *mut u8,
-    pub sorted: *mut u8,
-    pub ties_at: i64,
-    pub given: i64,
-    pub last: *mut u8,
-    pub row: *mut u8,
-    pub row_att: Vec<i16>,
-    pub key_from: [i32; SIFT_TOURN_MAX_KEYS],
-    pub key_state: [*mut u8; SIFT_TOURN_MAX_KEYS],
-    pub keycx: *mut u8,
-    pub keycol: Vec<i32>,
-    pub eq: [[u8; FMGR_INFO_SIZE]; SIFT_TOURN_MAX_KEYS],
+    /// Fixed address in query memory: the C test source keeps a pointer to it.
+    spec: NonNull<CSiftAggTopNSpec>,
+    attnos: Vec<i16>,
+    quals: *mut PgList,
+    offset: *mut ExprState,
+    run: Option<Run>,
 }
-pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
-    unsafe {
-        if !st.tourn.is_null() {
-            let t = st.tourn;
-            st.tourn = ptr::null_mut();
-            c_try(|| sift_tourn_free(t.cast()))?;
-        }
-        c_try(|| sift_topn_win_batch_end(&raw mut st.win_batch))?;
-        if !st.keycx.is_null() {
-            let kc = st.keycx;
-            st.keycx = ptr::null_mut();
-            c_try(|| FreeExprContext(kc.cast(), true))?;
-        }
-        if !st.sort.is_null() {
-            sift_bsort_end(st.sort.cast());
-            c_try(|| {
-                ExecDropSingleTupleTableSlot(st.sort_in.cast());
-                ExecDropSingleTupleTableSlot(st.sorted.cast());
-                ExecDropSingleTupleTableSlot(st.last.cast());
-                ExecDropSingleTupleTableSlot(st.row.cast());
-            })?;
-            let ss = st.sort_src;
-            let close_fn = sift_pg_base::guard::require_cb((*ss).close, "close")?;
-            c_try(|| close_fn(ss))?;
-        } else if !st.row.is_null() {
-            let r = st.row;
-            c_try(|| ExecDropSingleTupleTableSlot(r.cast()))?;
-        }
-        st.last = ptr::null_mut();
-        st.row = ptr::null_mut();
-        st.sort = ptr::null_mut();
-        st.sorted = ptr::null_mut();
-        c_try(|| sift_agg_gpu_end(&raw mut st.gpu))?;
-        st.gpu = CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() };
-        if let Some(close_fn) = st.src.close {
-            let s = st.src.src;
-            c_try(|| close_fn(s.cast()))?;
-        }
-        if !st.cx.is_null() {
-            let cx = st.cx;
-            st.cx = ptr::null_mut();
-            c_try(|| MemoryContextDelete(cx))?;
-        }
-        st.resources = ptr::null_mut();
-        st.src = sift_pg_base::zero::FromZeros::new_zeroed();
-        st.ran = false;
-        st.npayload = 0;
-        Ok(())
-    }
-}
-struct RowVarsCtx {
-    row_att: Vec<i16>,
-    typ: Vec<u32>,
-    tmod: Vec<i32>,
-    coll: Vec<u32>,
-}
-unsafe extern "C" fn row_place_cb(ctx: *mut c_void, v: *const c_void) -> c_int {
-    unsafe {
-        pwt_pg_entry(|| {
-            let rv = &mut *ctx.cast::<RowVarsCtx>();
-            let vf = node_fields(0, v.cast())?;
-            let vatt = vf[1] as i64 as i16;
-            if let Some(pos) = rv.row_att.iter().position(|&a| a == vatt) {
-                return Ok(pos as i32);
-            }
-            let idx = rv.row_att.len() as i32;
-            rv.row_att.push(vatt);
-            rv.typ.push(vf[3] as u32);
-            rv.tmod.push(vf[4] as i64 as i32);
-            rv.coll.push(vf[5] as u32);
-            Ok(idx)
-        })
-    }
-}
-unsafe fn key_row_init(
-    st: &mut TopNState,
-    estate: *mut PgExecutorState,
-    inp: *const CSiftAggInput,
-    key_att: &mut [i16; SIFT_TOURN_MAX_KEYS],
-) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*st.spec;
-        let mut rv = RowVarsCtx { row_att: Vec::new(), typ: Vec::new(), tmod: Vec::new(), coll: Vec::new() };
-        for k in 0..(spec.nkeys as usize) {
-            key_att[k] = if !spec.keyexpr[k].is_null() {
-                0
-            } else {
-                crate::host::sift_agg_input_attno(inp, i32::from(spec.key[k].attno)) as i16
-            };
-            if key_att[k] == 0 {
-                continue;
-            }
-            st.key_from[k] = rv.row_att.len() as i32;
-            rv.typ.push(spec.key[k].typid);
-            rv.tmod.push(-1);
-            rv.coll.push(spec.collation[k]);
-            rv.row_att.push(key_att[k]);
-        }
-        for k in 0..(spec.nkeys as usize) {
-            if spec.keyexpr[k].is_null() {
-                st.key_state[k] = ptr::null_mut();
-            } else {
-                let mut_e = c_try(|| {
-                    sift_plan_row(spec.keyexpr[k].cast(), void_ptr(row_place_cb as *const ()), (&raw mut rv).cast())
-                })?;
-                st.key_state[k] = c_try(|| ExecInitExpr(mut_e.cast(), ptr::null_mut()))?.cast();
-            }
-        }
-        let nrow = rv.row_att.len();
-        let td = c_try(|| CreateTemplateTupleDesc(nrow as i32))?;
-        for i in 0..nrow {
-            let att = (i + 1) as i16;
-            let ty = rv.typ[i];
-            let tm = rv.tmod[i];
-            let co = rv.coll[i];
-            c_try(|| {
-                TupleDescInitEntry(td, att, ptr::null(), ty, tm, 0);
-                TupleDescInitEntryCollation(td, att, co);
-            })?;
-        }
-        c_try(|| sift_tupdesc_finalize(td))?;
-        st.row_att = rv.row_att;
-        st.row = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
-        st.keycx = c_try(|| CreateExprContext(estate))?.cast();
-        sift_plan_slot(st.keycx.cast(), st.row.cast());
-        let _ = pull_var_clause;
-        Ok(())
-    }
-}
-unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut u8) -> Result<bool, SiftError> {
-    unsafe {
-        let row = st.row;
-        fast_clear(opaque(row));
-        let mut rsf = [0u64; 4];
-        fast_tuple(opaque(row), opaque(rsf.as_mut_ptr()));
-        let rvals: *mut u64 = u64_p(rsf[0]);
-        let rnulls: *mut bool = u64_p(rsf[1]);
-        let fetch_fn = sift_pg_base::guard::require_cb((*st.sort_src).fetch, "fetch")?;
-        let (ss, ra, nr) = (st.sort_src, st.row_att.as_ptr(), st.row_att.len() as i32);
-        if !c_try(|| fetch_fn(ss, tag, ra, nr, rvals, rnulls))? {
-            return Ok(false);
-        }
-        fast_store(opaque(row));
-        c_try(|| sift_plan_reset(st.keycx.cast()))?;
-        let mut isf = [0u64; 4];
-        fast_tuple(opaque(input), opaque(isf.as_mut_ptr()));
-        let ivals: *mut u64 = u64_p(isf[0]);
-        let inulls: *mut bool = u64_p(isf[1]);
-        let nkeys = (*st.spec).nkeys as usize;
-        for k in 0..nkeys {
-            if st.key_state[k].is_null() {
-                let from = st.key_from[k] as usize;
-                *ivals.add(k) = *rvals.add(from);
-                *inulls.add(k) = *rnulls.add(from);
-            } else {
-                let ev = plan_eval(st.key_state[k].cast(), st.keycx.cast())?;
-                *ivals.add(k) = ev[0];
-                *inulls.add(k) = ev[1] != 0;
-            }
-        }
-        Ok(true)
-    }
-}
-unsafe fn topn_sort_rows(
-    st: &mut TopNState,
-    estate: *mut PgExecutorState,
-    inp: *const CSiftAggInput,
-    quals: *const u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut csf = [0u64; 9];
-        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let params: *mut u8 = u64_p(csf[7]);
-        let spec = &*st.spec;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-        let setup_res = (|| -> Result<(), SiftError> {
-            st.sort_src = c_try(|| sift_agg_rel_open(estate, inp.cast(), quals.cast(), false))?.cast();
-            let nattrs = st.attnos.len();
-            st.payload = vec![0i16; nattrs];
-            st.payload_pos = vec![0i32; nattrs];
-            st.payload_values = vec![0u64; nattrs];
-            st.payload_nulls = vec![false; nattrs];
-            st.keycol = vec![0i32; nattrs];
-            let mut key_att = [0i16; SIFT_TOURN_MAX_KEYS];
-            key_row_init(st, estate, inp, &mut key_att)?;
-            let mut keys = [0i16; SIFT_TOURN_MAX_KEYS];
-            let mut nf = [false; SIFT_TOURN_MAX_KEYS];
-            for k in 0..(spec.nkeys as usize) {
-                keys[k] = (k + 1) as i16;
-                nf[k] = spec.order[k].nulls_first;
-                let sop = spec.sortop[k];
-                let eqp = st.eq[k].as_mut_ptr().cast::<c_void>();
-                c_try(|| {
-                    let eq_op = get_equality_op_for_ordering_op(sop, ptr::null_mut());
-                    fmgr_info(get_opcode(eq_op), eqp.cast());
-                })?;
-            }
-            st.npayload = topn_partition_payload(
-                &st.attnos,
-                &key_att[..spec.nkeys.max(0) as usize],
-                &mut st.keycol,
-                &mut st.payload,
-                &mut st.payload_pos,
-            );
-            let td = c_try(|| CreateTemplateTupleDesc(spec.nkeys + i32::from(st.npayload > 0)))?;
-            for k in 0..(spec.nkeys as usize) {
-                let att = keys[k];
-                let ty = spec.key[k].typid;
-                c_try(|| TupleDescInitEntry(td, att, ptr::null(), ty, -1, 0))?;
-            }
-            if st.npayload > 0 {
-                c_try(|| TupleDescInitEntry(td, (spec.nkeys + 1) as i16, ptr::null(), INT8OID, -1, 0))?;
-            }
-            c_try(|| sift_tupdesc_finalize(td))?;
-            let (cx, nkeys) = (st.cx, spec.nkeys);
-            let wm = (work_mem as u64) * 1024;
-            st.sort = c_try(|| {
-                sift_bsort_begin_tuple(
-                    cx.cast(),
-                    td.cast(),
-                    nkeys,
-                    keys.as_ptr(),
-                    spec.sortop.as_ptr(),
-                    spec.collation.as_ptr(),
-                    nf.as_ptr(),
-                    wm,
-                    -1,
-                    false,
-                )
-            })?
-            .cast();
-            st.sort_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
-            st.sorted = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?.cast();
-            st.last = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?.cast();
-            Ok(())
-        })();
-        drop(_old_mcxt);
-        setup_res?;
-        let (mut limit, mut offset) = (0i64, 0i64);
-        let _ = sift_agg_topn_count_value(params.cast(), spec.offset.cast(), &raw mut offset);
-        st.ties_at = -1;
-        if sift_agg_topn_count_value(params.cast(), spec.limit.cast(), &raw mut limit)
-            && let Some(bound) = limit.checked_add(offset)
-        {
-            if spec.with_ties {
-                st.ties_at = if limit == 0 { 0 } else { bound };
-            } else if (0..=i64::from(i32::MAX)).contains(&bound) {
-                sift_bsort_set_bound(st.sort.cast(), bound);
-            }
-        }
-        let mut b: CSiftAggBatch = sift_pg_base::zero::FromZeros::new_zeroed();
-        let next_fn = sift_pg_base::guard::require_cb((*st.sort_src).next, "next")?;
-        let ss = st.sort_src;
-        let mut isf = [0u64; 4];
-        fast_tuple(opaque(st.sort_in), opaque(isf.as_mut_ptr()));
-        let ivals: *mut u64 = u64_p(isf[0]);
-        let inulls: *mut bool = u64_p(isf[1]);
-        while c_try(|| next_fn(ss, &raw mut b))? {
-            check_interrupts()?;
-            let nwords = (usize::from(b.n)).div_ceil(64);
-            for w in 0..nwords {
-                let mut bits = if !b.mask.is_null() { *b.mask.add(w) } else { u64::MAX };
-                while bits != 0 {
-                    let r = w * 64 + (bits.trailing_zeros() as usize);
-                    bits &= bits - 1;
-                    if r >= usize::from(b.n) {
-                        break;
-                    }
-                    let input = st.sort_in;
-                    fast_clear(opaque(input));
-                    let tag = *b.tag.add(r);
-                    if !row_keys(st, tag, input)? {
-                        continue;
-                    }
-                    if st.npayload > 0 {
-                        *ivals.add(spec.nkeys as usize) = tag;
-                        *inulls.add(spec.nkeys as usize) = false;
-                    }
-                    fast_store(opaque(input));
-                    let srt = st.sort;
-                    c_try(|| sift_bsort_put_slot(srt.cast(), input.cast()))?;
-                }
-            }
-        }
-        let srt = st.sort;
-        c_try(|| sift_bsort_finish(srt.cast()))
-    }
-}
-fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
-    unsafe {
-        let spec = &*st.spec;
-        for k in 0..(spec.nkeys as usize) {
-            let att = (k + 1) as i32;
-            let (va, na) = pwt_slot_getattr(st.last.cast(), att)?;
-            let (vb, nb) = pwt_slot_getattr(st.sorted.cast(), att)?;
-            if na != nb {
-                return Ok(false);
-            }
-            if !na {
-                let eqp = st.eq[k].as_mut_ptr().cast::<c_void>();
-                let coll = spec.collation[k];
-                let eq = c_try(|| FunctionCall2Coll(eqp.cast(), coll, va, vb))?;
-                if (eq & 0xff) == 0 {
-                    return Ok(false);
-                }
-            }
-        }
-        Ok(true)
-    }
-}
-pub unsafe fn topn_sorted_next(st: &mut TopNState, slot: *mut u8) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let nkeys = (*st.spec).nkeys as usize;
-        if st.ties_at == 0
-            || !c_try(|| sift_bsort_get_slot(st.sort.cast(), true, st.sorted.cast()))?
-            || (st.ties_at >= 0 && st.given >= st.ties_at && !topn_tie(st)?)
-        {
-            return Ok(ptr::null_mut());
-        }
-        st.given += 1;
-        if st.given == st.ties_at {
-            c_try(|| sift_pwt_copy(st.last.cast(), st.sorted.cast()))?;
-        }
-        let mut tsf = [0u64; 4];
-        fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-        let vals: *mut u64 = u64_p(tsf[0]);
-        let nulls: *mut bool = u64_p(tsf[1]);
-        if st.npayload > 0 {
-            let (tag, _) = pwt_slot_getattr(st.sorted.cast(), (nkeys + 1) as i32)?;
-            let ss = st.sort_src;
-            let fetch_fn = sift_pg_base::guard::require_cb((*ss).fetch, "fetch")?;
-            let fetched = c_try(|| {
-                fetch_fn(
-                    ss,
-                    tag,
-                    st.payload.as_ptr(),
-                    st.npayload as i32,
-                    st.payload_values.as_mut_ptr(),
-                    st.payload_nulls.as_mut_ptr(),
-                )
-            })?;
-            invariant_check(fetched, "a row of the Top-N sort could not be fetched")?;
-            for i in 0..st.npayload {
-                let pos = st.payload_pos[i] as usize;
-                *vals.add(pos) = st.payload_values[i];
-                *nulls.add(pos) = st.payload_nulls[i];
-            }
-        }
-        for i in 0..st.attnos.len() {
-            if (st.keycol[i] as usize) <= nkeys {
-                let (v, n) = pwt_slot_getattr(st.sorted.cast(), i32::from(st.keycol[i]))?;
-                *vals.add(i) = v;
-                *nulls.add(i) = n;
-            }
-        }
-        fast_store(opaque(slot));
-        Ok(slot)
-    }
-}
-unsafe fn topn_device(
-    st: &mut TopNState,
-    snap: *mut HostSnap,
-    index: *mut HostRel,
-    inp: *mut CSiftAggInput,
-) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*st.spec;
-        if spec.is_table || spec.with_ties || st.src.device.is_none() || spec.nkeys != 1 {
-            return Ok(());
-        }
-        let mut rinfo = [0u64; 4];
-        fast_relation(opaque(index), opaque(rinfo.as_mut_ptr()));
-        let heap = c_try(|| table_open(rinfo[0] as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
-        let mut dev =
-            CSiftAggTopNDevice { cand: ptr::null(), ncand: 0, skip: ptr::null(), nskip: 0, plan: ptr::null() };
-        let ordered = sift_agg_topn_leading_key_ordered(st.spec);
-        let taken = c_try(|| {
-            sift_agg_gpu_topn(
-                st.spec.cast(),
-                inp,
-                st.quals,
-                heap,
-                index,
-                snap,
-                ordered,
-                st.cx,
-                &raw mut st.gpu,
-                &mut dev,
-            )
-        });
-        let _ = c_try(|| table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()));
-        if taken? {
-            let dev_fn = sift_pg_base::guard::require_cb(st.src.device, "device")?;
-            let s = st.src.src;
-            c_try(|| dev_fn(s.cast(), &raw const dev))?;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn topn_rewind(st: &mut TopNState) -> Result<(), SiftError> {
-    unsafe {
-        st.given = st.skip;
-        if !st.sort.is_null() {
-            let (srt, sk) = (st.sort, st.skip);
-            let _ = c_try(|| sift_bsort_skip(srt.cast(), sk))?;
-            Ok(())
+
+impl TopNState {
+    fn start(&mut self, node: &PgCustomScanState) -> Result<Run, SiftError> {
+        fast_phase(16);
+        let (executor, exprs, slot) = (node.executor()?, node.expressions()?, node.slot()?);
+        let snap = executor.snapshot().map_or(ptr::null_mut(), |s| s.as_ptr());
+        let (params, instr) = (executor.parameters(), executor.instrumented());
+        // SAFETY: `self.spec` is owned by this state for the lifetime of the node.
+        let spec = unsafe { self.spec.as_mut() };
+        let mut inp = CSiftAggInput::new_zeroed();
+        // SAFETY: `spec.indexoid` is locked by the plan.
+        let source = guard(|| unsafe { sift_agg_source_open(spec.indexoid, spec.is_table, 1, (&raw mut inp).cast()) })?;
+        let order = if spec.is_table {
+            ptr::null()
         } else {
-            c_try(|| {
-                sift_topn_win_batch_reset(&raw mut st.win_batch);
-                sift_tourn_rewind(st.tourn.cast(), st.skip as u64);
-            })
-        }
-    }
-}
-unsafe fn topn_open_with_quals(
-    st: &mut TopNState,
-    estate: *mut PgExecutorState,
-    source: *mut HostRel,
-    params: *mut u8,
-    order: *const crate::abi::win_topn::CSiftOrderOps,
-    inp: &mut CSiftAggInput,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let spec = st.spec;
+            // SAFETY: returns a static table or null.
+            unsafe { sift_store_order_ops(spec.indexoid, false) }.cast::<CSiftOrderOps>()
+        };
+        let mut skip = sift_pg_base::guard::host_out(0i64, |out, eb| unsafe {
+            sift_agg_offset_value_try(self.offset.cast(), exprs.as_ptr().cast(), out, eb)
+        })?;
+        spec.skip = skip as u64;
+        // SAFETY: `source` is open and `snap` is the query's snapshot.
+        guard(|| unsafe { sift_agg_source_enter(source, spec.is_table, snap) })?;
+        let memory = executor.memory().child(c"sift agg topn")?;
+        // SAFETY: `Run::end` deletes `memory` before PostgreSQL frees the query memory.
+        let memory: McxtRef<'static> = unsafe { McxtRef::from_raw(memory.as_ptr()) };
+        // SAFETY: `inp` and `executor` are live.
+        unsafe { sift_agg_input_bind(&raw mut inp, executor.as_ptr()) };
         let mut quals_buf = vec![0u8; 41616];
-        let compiled = c_try(|| {
+        // SAFETY: `quals_buf` has the size of `SiftAggVexpr`, and `inp` matches `spec.rti`.
+        let compiled = guard(|| unsafe {
             sift_agg_vexpr_quals(
-                st.cx,
-                st.quals,
-                (*spec).rti,
+                memory.as_ptr(),
+                self.quals,
+                spec.rti,
                 params.cast(),
-                &raw mut *inp,
+                &raw mut inp,
                 quals_buf.as_mut_ptr().cast(),
             )
         })?;
         invariant_check(
             compiled,
-            &format!("the quals of the Top-N scan of relation {} are not compiled", (*spec).indexoid),
+            &format!("the quals of the Top-N scan of relation {} are not compiled", spec.indexoid),
         )?;
-        st.ran = true;
-        let topn_open_fn = if !sift_agg_topn_tournament_keys_ok(spec) {
+        let qptr = if self.quals.is_null() { ptr::null() } else { quals_buf.as_ptr().cast::<c_void>() };
+        let open_fn = if !tournament_keys_ok(spec) {
             None
-        } else if (*spec).is_table {
+        } else if spec.is_table {
             Some(sift_agg_topn_table_open as _)
         } else if !order.is_null() {
-            (*order).topn_open
+            // SAFETY: `order` is a static ops table.
+            unsafe { (*order).topn_open }
         } else {
             None
         };
-        let qptr = if st.quals.is_null() { ptr::null() } else { quals_buf.as_ptr().cast::<c_void>() };
-        let opened = if let Some(open_fn) = topn_open_fn {
-            tournament_rows(params, &*(spec), &raw mut (*spec).rows)
-                && c_try(|| open_fn(estate, spec, &raw const *inp, qptr, st.quals, &raw mut st.src))?
+        // SAFETY: `work_mem` is a PostgreSQL GUC integer in KiB.
+        let budget = unsafe { work_mem as u64 } * 1024;
+        let opened = if let Some(open_fn) = open_fn {
+            if let Some(rows) = tournament_rows(params, spec, budget / 4)? {
+                spec.rows = rows;
+                // SAFETY: `open_fn` fills `CSiftAggTopNSource` with valid callbacks when it returns true.
+                unsafe {
+                    Source::open(spec.indexoid, |dst| {
+                        Ok(guard(|| {
+                            open_fn(executor.as_ptr(), self.spec.as_ptr(), &raw const inp, qptr, self.quals, dst)
+                        })?)
+                    })?
+                }
+            } else {
+                None
+            }
         } else {
-            false
+            None
         };
-        if !opened {
-            c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
-            topn_sort_rows(st, estate, &raw const *inp, qptr.cast())?;
+        let Some(won_source) = opened else {
+            // SAFETY: `source` was opened above; close it with NoLock.
+            guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
+            // SAFETY: `qptr` is null or the compiled filter for `inp`.
+            let mut sorted =
+                unsafe { SortedRows::read(memory, spec, executor, &inp, qptr.cast(), &self.attnos, budget)? };
+            sorted.skip(skip)?;
+            return Ok(Run {
+                memory,
+                skip,
+                rows: Rows::Sorted(sorted),
+                gpu: CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() },
+                resources: ptr::null_mut(),
+            });
+        };
+        let mut gpu = CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() };
+        if !spec.is_table && !spec.with_ties && won_source.takes_device() && spec.nkeys == 1 {
+            // SAFETY: `source` is open for this call.
+            let index = unsafe { &*source };
+            if let Some(heap_oid) = index.indexed_table() {
+                let heap = OpenRel::<TableRel>::open(heap_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+                let mut dev =
+                    CSiftAggTopNDevice { cand: ptr::null(), ncand: 0, skip: ptr::null(), nskip: 0, plan: ptr::null() };
+                let ordered = leading_key_ordered(spec)?;
+                // SAFETY: `heap`, `source`, `snap`, `memory`, and `self.spec` are live.
+                let taken = guard(|| unsafe {
+                    sift_agg_gpu_topn(
+                        self.spec.as_ptr().cast(),
+                        &raw mut inp,
+                        self.quals,
+                        heap.as_ptr(),
+                        source,
+                        snap,
+                        ordered,
+                        memory.as_ptr(),
+                        &raw mut gpu,
+                        &mut dev,
+                    )
+                });
+                drop(heap);
+                if taken? {
+                    // SAFETY: `dev` was filled in `memory` and lives until the source closes.
+                    unsafe { won_source.take_device(&dev)? };
+                }
+            }
         }
-        Ok(opened)
+        let report = won_source.unsorted() && gpu.run.is_null();
+        if report {
+            // SAFETY: `source` is open.
+            guard(|| unsafe { sift_pwt_progress(source, spec.rows) })?;
+        }
+        // SAFETY: `source` was opened above; close it with NoLock.
+        guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
+        // SAFETY: `Run::end` drops `WonRows` before PostgreSQL frees the node's slot.
+        let static_slot: &'static HostSlot = unsafe { &*slot.as_ptr() };
+        let mut won = WonRows::new(memory, spec, won_source, static_slot, budget / 4)?;
+        let resources = if report {
+            let phase = fast_phase(17) as i32;
+            // SAFETY: `sift_pwt_progress` started progress reporting above.
+            unsafe {
+                sift_progress_value(phase, 0);
+                sift_progress_finish(if instr { memory.as_ptr() } else { ptr::null_mut() }).cast()
+            }
+        } else {
+            ptr::null_mut()
+        };
+        skip -= won.source().skipped() as i64;
+        won.rewind(skip as u64)?;
+        Ok(Run { memory, skip, rows: Rows::Won(won), gpu, resources })
     }
 }
-pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
-    unsafe {
-        fast_phase(16);
-        let mut csf = [0u64; 9];
-        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let ec: *mut u8 = u64_p(csf[3]);
-        let qcx: *mut HostMemCtx = u64_p(csf[5]);
-        let snap: *mut HostSnap = u64_p(csf[6]);
-        let params: *mut u8 = u64_p(csf[7]);
-        let instr = csf[8] != 0;
-        let spec = st.spec;
-        let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
-        let source = c_try(|| sift_agg_source_open((*spec).indexoid, (*spec).is_table, 1, (&raw mut inp).cast()))?;
-        let order = if (*spec).is_table {
-            ptr::null()
+
+impl CustomNode for TopNState {
+    const NODE_NAME: &'static CStr = NAME;
+
+    fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
+        #[cfg(feature = "testing")]
+        // SAFETY: test wait hook.
+        guard(|| unsafe { crate::abi::pg_leaves::sift_agg_test_wait() })?;
+        // SAFETY: the plan has the private data of `topn_add_path`.
+        let lists = unsafe { PlanLists::of(node.plan().custom_private) };
+        let spec = lists.unpack()?;
+        // SAFETY: `node` is a live `CustomScanState`.
+        let parent = unsafe { &raw mut (*node.as_ptr().cast::<pg::CustomScanState>()).ss.ps };
+        // SAFETY: `spec` is live and `offset` is a planned expression or null.
+        let offset = if unsafe { spec.as_ref().skips_offset } {
+            guard(|| unsafe { pg::ExecInitExpr(spec.as_ref().offset.cast(), parent) })?
         } else {
-            sift_store_order_ops((*spec).indexoid, false).cast::<crate::abi::win_topn::CSiftOrderOps>()
+            ptr::null_mut()
         };
-        st.skip = sift_pg_base::guard::host_out(0i64, |out, eb| {
-            sift_agg_offset_value_try(st.offset.cast(), ec.cast(), out, eb)
-        })?;
-        (*spec).skip = st.skip as u64;
-        c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
-        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();
-        crate::host::sift_agg_input_bind(&raw mut inp, estate);
-        if !topn_open_with_quals(st, estate, source, params, order, &mut inp)? {
-            return topn_rewind(st);
+        // SAFETY: the planner put one column of the relation in each entry.
+        let attnos = unsafe {
+            pg::foreach::<pg::TargetEntry>(lists.columns).map(|te| (*(*te).expr.cast::<pg::Var>()).varattno).collect()
+        };
+        Ok(Self { spec, attnos, quals: lists.quals.cast(), offset, run: None })
+    }
+
+    fn next<'n>(&'n mut self, node: &'n PgCustomScanState) -> Result<Option<&'n HostSlot>, PgError> {
+        if self.run.is_none() {
+            let mut ectx = [0u64; 25];
+            // SAFETY: `spec` is owned by this state, and `ectx` lives until `sift_errctx_pop`.
+            unsafe { sift_errctx_push(ectx.as_mut_ptr().cast(), self.spec.as_ref().indexoid) };
+            let started = self.start(node);
+            // SAFETY: matches `sift_errctx_push`.
+            unsafe { sift_errctx_pop(ectx.as_mut_ptr().cast()) };
+            self.run = Some(started?);
         }
-        topn_device(st, snap, source.cast(), &raw mut inp)?;
-        let report = st.src.unsorted_f2 && st.gpu.run.is_null();
-        if report {
-            c_try(|| sift_pwt_progress(source, (*spec).rows))?;
+        let slot = node.slot()?;
+        slot.clear()?;
+        let Some(run) = &mut self.run else {
+            return Ok(None);
+        };
+        let filled = match &mut run.rows {
+            Rows::Won(won) => won.next(&self.attnos, slot)?,
+            Rows::Sorted(sorted) => sorted.next(slot)?,
+        };
+        Ok(filled.then_some(slot))
+    }
+
+    fn rescan(&mut self, node: &PgCustomScanState) -> Result<(), PgError> {
+        if node.parameters_changed() {
+            if let Some(run) = self.run.take() {
+                run.end()?;
+            }
+            return Ok(());
         }
-        c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
-        st.tourn = topn_tournament(st.cx, &*(spec), &raw mut st.src)?;
-        c_try(|| sift_topn_win_batch_init(&raw mut st.win_batch, st.cx))?;
-        if report {
-            let ft_res = fast_phase(17) as i32;
-            sift_progress_value(ft_res, 0);
-            st.resources = sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() }).cast();
+        if let Some(run) = &mut self.run {
+            run.rescan()?;
         }
-        st.skip -= st.src.skipped as i64;
-        topn_rewind(st)
+        Ok(())
+    }
+
+    fn end(mut self, _node: &PgCustomScanState) -> Result<(), PgError> {
+        if let Some(run) = self.run.take() {
+            run.end()?;
+        }
+        Ok(())
+    }
+
+    fn explain(&mut self, _node: &PgCustomScanState, out: &PgExplainState) -> Result<(), PgError> {
+        // SAFETY: `spec` is owned by this state.
+        explain_node(unsafe { self.spec.as_ref() }, self.run.as_ref(), out)
     }
 }

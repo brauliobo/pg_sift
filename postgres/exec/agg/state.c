@@ -155,12 +155,6 @@ const uint32_t * sift_vk_spv_shader(int idx, size_t *bytes_out) {
 #define sift_rs_pwt_win_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[242])
 #define sift_rs_pwt_win_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[243])
 #define sift_rs_pwt_win_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[244])
-#define sift_rs_pwt_topn_plan_path ((SiftStatus (*)(void *, void *, void *, void *, void *, void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[245])
-#define sift_rs_pwt_topn_begin ((SiftStatus (*)(void *, void *, int, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[246])
-#define sift_rs_pwt_topn_next ((SiftStatus (*)(void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[247])
-#define sift_rs_pwt_topn_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[248])
-#define sift_rs_pwt_topn_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[249])
-#define sift_rs_pwt_topn_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[250])
 #include "postgres/callbacks/exec.h"
 extern Plan *sift_col_scan_plan_path_rs(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c,
 										List *p),
@@ -169,7 +163,7 @@ extern Plan *sift_col_scan_plan_path_rs(PlannerInfo *r, RelOptInfo *l, CustomPat
 extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
 extern const CustomScanMethods sift_agg_rank_plan_methods, sift_agg_two_plan_methods,
 	sift_agg_sip_plan_methods, sift_agg_col_scan_plan_methods, sift_agg_stream_plan_methods,
-	sift_agg_topn_plan_methods, sift_agg_window_plan_methods;
+	sift_agg_window_plan_methods;
 typedef struct RankPgState {
 	CustomScanState css;
 	void *rs;
@@ -224,8 +218,6 @@ PGDLLEXPORT void sift_gpu_worker_main(pg_attribute_unused() Datum main_arg) { si
 	const CustomScanMethods plan_sym = {nm, p##_cs};
 AE_PWT_CSCAN(pwt_win, sift_rs_pwt_win, "Sift Window", &TTSOpsVirtual, sift_agg_window_path_methods,
 			 sift_agg_window_plan_methods)
-AE_PWT_CSCAN(pwt_topn, sift_rs_pwt_topn, "Sift Top-N", NULL, sift_agg_topn_path_methods,
-			 sift_agg_topn_plan_methods)
 SIFT_CSCAN_CREATE_STATE(sip_cs, FirstWrapState, sift_pg_scan_methods.sip.methods, &TTSOpsVirtual)
 SIFT_CSCAN_CREATE_STATE(col_scan_cs, FirstWrapState, sift_pg_scan_methods.column.methods, &TTSOpsVirtual)
 SIFT_CSCAN_CREATE_STATE(stream_cs, FirstWrapState, sift_pg_scan_methods.stream.methods, &TTSOpsMinimalTuple)

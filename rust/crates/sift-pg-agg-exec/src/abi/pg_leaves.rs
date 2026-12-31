@@ -503,14 +503,6 @@ pub fn window_plan_methods() -> *const u8 {
     u64_p(unsafe { sift_fast_window_plan() })
 }
 #[inline]
-pub fn topn_path_methods() -> *const u8 {
-    u64_p(unsafe { sift_fast_topn_path() })
-}
-#[inline]
-pub fn topn_plan_methods() -> *const u8 {
-    u64_p(unsafe { sift_fast_topn_plan() })
-}
-#[inline]
 pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {
     let (mut tl, mut bv) = (0i16, false);
     unsafe { c_try(|| get_typlenbyval(typid, &raw mut tl, &raw mut bv)) }?;

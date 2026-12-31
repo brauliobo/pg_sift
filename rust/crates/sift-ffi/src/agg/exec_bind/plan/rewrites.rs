@@ -11,6 +11,8 @@ pub const PLAN_REWRITES: PlanRewritesHooks = PlanRewritesHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_make_path: crate::agg::plan::rewrites::path_build::sift_agg_make_path,
     #[cfg(feature = "host-pg")]
+    sift_agg_collect_params: crate::agg::plan::rewrites::path_build::collect_params_impl,
+    #[cfg(feature = "host-pg")]
     sift_agg_plan_scan: crate::agg::plan::rewrites::path_build::sift_agg_plan_scan,
     #[cfg(feature = "host-pg")]
     sift_agg_postgres_serial_path: |a0, a1, a2, a3, a4, a5| unsafe {

@@ -10,32 +10,32 @@ use crate::abi::pg_leaves::{
     get_sortgrouplist_exprs, get_typavgwidth, lappend, lappend_int, lcons, list_copy_tail, list_iter_int,
     list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, makeBoolConst, makeConst, makeFuncExpr, makeString,
     node_fields, node_tag, palloc0, plan_distinct, plan_rte, plan_sort_cost, plan_source_cost, pwt_pg_entry,
-    sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, sift_plan_copy, sift_plan_limit,
-    sift_plan_qual_cost, topn_path_methods, topn_plan_methods, u64_p,
+    sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_refuse, sift_plan_copy, sift_plan_limit,
+    sift_plan_qual_cost, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
 use crate::consts::INT8OID;
 use crate::gpu::query_api::sift_agg_gpu_topn_forced;
 use crate::group::topk::CSiftAggTopKItem;
-use crate::guard::run_ffi;
 use crate::host::sift_agg_input_attno;
 use crate::host::{
     agg_node_alone, agg_node_has_param, sift_agg_add_path, sift_agg_base_lead_att, sift_agg_base_rel_ok,
-    sift_agg_clause_prune, sift_agg_fetch_cost, sift_agg_group_methods, sift_agg_normal_cost, sift_agg_plan_scan,
-    sift_agg_rel_ordered, sift_agg_rel_sorted_by, sift_agg_rel_sources_alloc, sift_agg_source_scan_price,
-    sift_agg_source_usable, sift_agg_spec_pack, sift_agg_spec_unpack, sift_agg_stage_target, sift_agg_topk_offset_cost,
-    sift_agg_var_clustered, sift_store_ops_for_oid, sift_store_order_ops,
+    sift_agg_clause_prune, sift_agg_fetch_cost, sift_agg_group_methods, sift_agg_normal_cost, sift_agg_rel_ordered,
+    sift_agg_rel_sorted_by, sift_agg_rel_sources_alloc, sift_agg_source_scan_price, sift_agg_source_usable,
+    sift_agg_spec_pack, sift_agg_spec_unpack, sift_agg_stage_target, sift_agg_topk_offset_cost, sift_agg_var_clustered,
+    sift_store_ops_for_oid, sift_store_order_ops,
 };
 use crate::par::path_add::rows_serial_why;
 use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::topn::node::sift_agg_topn_path_methods;
 use crate::topn::plan::*;
 use crate::vexpr::host::col_order_ok;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
@@ -106,7 +106,7 @@ fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
         let rel_tups = f64::from_bits(rf[6]);
         let bri: *mut u8 = u64_p(rf[7]);
         let sel = (rel_rows / rel_tups.max(1.0)).max(1e-9);
-        let ordered = sift_agg_topn_leading_key_ordered(&raw const p.spec);
+        let ordered = leading_key_ordered(&p.spec)?;
         let clustered = leading_key_clustered(p)?;
         let walked = index_walk_rows(p, k, false)?;
         let read = clustered * rel_tups.min(k / sel + 4.0 * (VEC_LEN as f64)) + (1.0 - clustered) * rel_tups;
@@ -263,7 +263,7 @@ fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
         let k = plan_rows(p.spec.limit.cast(), p.spec.offset.cast())?;
         let limit = plan_rows(p.spec.limit.cast(), ptr::null())?;
         let page = if p.spec.with_ties { k.min(rel_rows) } else { limit.min((rel_rows - (k - limit)).max(0.0)) };
-        let tournament = k <= (SIFT_TOURN_MAX_K as f64) && sift_agg_topn_tournament_keys_ok(&raw const p.spec);
+        let tournament = k <= (SIFT_TOURN_MAX_K as f64) && tournament_keys_ok(&p.spec);
         let total = if tournament { index_total(p, k, limit)? } else { rows_total(p, k, page)? };
         let emit = if tournament { k.min(rel_rows) } else { page };
         let norm = c_try(|| sift_agg_normal_cost(p.out, k))?;
@@ -279,7 +279,7 @@ fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
         let priv_ =
             c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed.cast()), p.scan_tlist.cast()), p.quals.cast()))?;
         let sort_pk: *mut u8 = u64_p(node_fields(19, p.root.cast())?[5]);
-        let mth = topn_path_methods();
+        let mth = sift_agg_topn_path_methods.as_ptr().cast::<u8>();
         let st = sift_agg_forced(total - cpu_tuple_cost * emit);
         let tot = sift_agg_forced(total);
         c_try(|| sift_agg_add_path(p.out, mth.cast(), st, tot, k.min(rel_rows), sort_pk.cast(), priv_, ptr::null_mut()))
@@ -294,14 +294,18 @@ unsafe fn topn_under(mut p: *mut u8) -> Result<*mut u8, SiftError> {
     }
     let mth: *const u8 = u64_p(node_fields(16, p)?[3]);
     let grp_mth = unsafe { sift_agg_group_methods() };
-    Ok(if ptr::eq(mth, topn_path_methods()) || ptr::eq(mth, grp_mth.cast()) { p } else { ptr::null_mut() })
+    Ok(if ptr::eq(mth, sift_agg_topn_path_methods.as_ptr().cast::<u8>()) || ptr::eq(mth, grp_mth.cast()) {
+        p
+    } else {
+        ptr::null_mut()
+    })
 }
 unsafe fn offset_spec(cp: *const u8, offset: *mut u8) -> Result<*mut PgList, SiftError> {
     let pe = node_fields(16, cp)?;
     let mth: *const u8 = u64_p(pe[3]);
     let priv_: *const PgList = u64_p(pe[5]);
     unsafe {
-        if ptr::eq(mth, topn_path_methods()) {
+        if ptr::eq(mth, sift_agg_topn_path_methods.as_ptr().cast::<u8>()) {
             let topn = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
             let topn = &mut *topn;
             topn.skips_offset = true;
@@ -423,33 +427,5 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             }
             Ok(())
         });
-    }
-}
-pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
-    root: *mut HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    _clauses: *mut c_void,
-    _custom_plans: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        run_ffi(err, || {
-            let priv_: *const PgList = u64_p(node_fields(16, best.cast_const().cast())?[5]);
-            let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
-            let qlevel = node_fields(19, root.cast())?[4] as i32;
-            c_try(|| sift_agg_arm_used(qlevel, c"topn".as_ptr()))?;
-            let exprs = c_try(|| {
-                lappend(
-                    lappend(lappend(ptr::null_mut(), (*spec).limit.cast()), (*spec).offset.cast()),
-                    list_nth_ptr(priv_, 2).cast(),
-                )
-            })?;
-            let mth = topn_plan_methods();
-            *out = c_try(|| sift_agg_plan_scan(root, best, tlist.cast(), mth.cast(), (*spec).indexoid, exprs))?;
-            Ok(())
-        })
     }
 }

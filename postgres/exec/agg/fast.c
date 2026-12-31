@@ -382,8 +382,6 @@ uint64 sift_fast_disabled(const Path *path) { return sift_path_disabled(path); }
 uint64 sift_fast_size(const void *datum) { return VARSIZE(datum); }
 uint64 sift_fast_window_path(void) { return U(&sift_agg_window_path_methods); }
 uint64 sift_fast_window_plan(void) { return U(&sift_agg_window_plan_methods); }
-uint64 sift_fast_topn_path(void) { return U(&sift_agg_topn_path_methods); }
-uint64 sift_fast_topn_plan(void) { return U(&sift_agg_topn_plan_methods); }
 uint64 sift_fast_state(const SiftRsScanState *node) { return U(node->rs); }
 uint64 sift_fast_set_state(SiftRsScanState *node, void *state) {
 	node->rs = state;

@@ -727,7 +727,6 @@ void sift_plan_eval(ExprState *state, ExprContext *ctx, uint64 *r) {
 	r[1] = isnull;
 }
 void sift_plan_reset(ExprContext *ctx) { ResetExprContext(ctx); }
-void sift_plan_slot(ExprContext *ctx, TupleTableSlot *slot) { ctx->ecxt_scantuple = slot; }
 Node * sift_plan_row(Node *node, void *place, void *arg) {
 	PwtRowMutCtx ctx = {(int (*) (void *, const Var *)) place, arg};
 	return pwt_row_var_mut(node, &ctx);

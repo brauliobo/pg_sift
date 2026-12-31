@@ -6,7 +6,7 @@ use sift_abi::hash::splitmix64;
 use sift_agg_exec::agg_tail::{
     CellsKeyAction, array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
     is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn,
-    test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows, two_key_input_dim_ok,
+    test_dim_rcol_attr_ok, topn_tournament_rows, two_key_input_dim_ok,
 };
 use sift_agg_exec::par::exec::RadixOutRec;
 use sift_agg_exec::par::exec::UnitZoneEntry;
@@ -189,9 +189,5 @@ fn unnest_leaf_and_agg_tail_helpers() {
     assert!(test_dim_rcol_attr_ok(0, 0, false, 0, false, false, 23));
     assert_eq!(topn_tournament_rows(10, 5, 100_000), Some(15));
     assert_eq!(topn_tournament_rows(0, 5, 100_000), Some(0));
-    let mut kc = [0i32; 3];
-    let mut po = [0i16; 3];
-    let mut pp = [0i32; 3];
-    assert_eq!(topn_partition_payload(&[1, 2, 3], &[2], &mut kc, &mut po, &mut pp), 2);
     assert_eq!(par_groups_est_split(1000, 4, 1024, 64), (250, 16));
 }
