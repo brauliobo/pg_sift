@@ -296,18 +296,20 @@ pub(super) unsafe fn compile_direct_arm(
                         continue;
                     }
                     if let Some(res) = compile_arm_body(
-                        subroot,
-                        arm,
                         &mut cand,
-                        f_rti,
-                        lc_rel,
-                        lmap,
-                        period_rel,
-                        period_rel_rti,
-                        period_rows.clone(),
-                        union_rows.as_deref(),
-                        sub_ncols,
-                        None,
+                        ArmBody {
+                            subroot,
+                            arm,
+                            f_rti,
+                            lc_rel,
+                            lmap,
+                            period_rel,
+                            period_rel_rti,
+                            period_rows: period_rows.clone(),
+                            union_rows: union_rows.as_deref(),
+                            sub_ncols,
+                            member_ctx: None,
+                        },
                     )? {
                         return Ok(Some(res));
                     }
@@ -319,21 +321,34 @@ pub(super) unsafe fn compile_direct_arm(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn compile_arm_body(
-    subroot: *mut sift_abi::HostPlannerInfo,
-    arm: &MappedArm,
-    cand: &mut CScopePlan,
-    f_rti: i32,
-    lc_rel: *mut sift_abi::PgNode,
-    lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
-    period_rel: *mut sift_abi::PgNode,
-    period_rel_rti: u64,
-    period_rows: Vec<Vec<u64>>,
-    union_rows: Option<&[Vec<u64>]>,
-    sub_ncols: usize,
-    member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
-) -> Result<Option<DirectArmResult>, SiftError> {
+pub(super) struct ArmBody<'a> {
+    pub(super) subroot: *mut sift_abi::HostPlannerInfo,
+    pub(super) arm: &'a MappedArm,
+    pub(super) f_rti: i32,
+    pub(super) lc_rel: *mut sift_abi::PgNode,
+    pub(super) lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
+    pub(super) period_rel: *mut sift_abi::PgNode,
+    pub(super) period_rel_rti: u64,
+    pub(super) period_rows: Vec<Vec<u64>>,
+    pub(super) union_rows: Option<&'a [Vec<u64>]>,
+    pub(super) sub_ncols: usize,
+    pub(super) member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
+}
+
+pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Result<Option<DirectArmResult>, SiftError> {
+    let ArmBody {
+        subroot,
+        arm,
+        f_rti,
+        lc_rel,
+        lmap,
+        period_rel,
+        period_rel_rti,
+        period_rows,
+        union_rows,
+        sub_ncols,
+        member_ctx,
+    } = body;
     unsafe {
         periods_begin(cand)?;
         let fid = f_rti as u64;

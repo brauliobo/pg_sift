@@ -1,7 +1,7 @@
 use super::two_level::{
     ST_VAR, addr_ptr, init_base_scope_plan, open_scope_candidate, ptr_addr, resolve_inner_folded, strip_oj_relids,
 };
-use super::two_level_arm::{DirectArmResult, compile_arm_body};
+use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_periods::{extract_const_rows, find_period_rel};
@@ -345,18 +345,20 @@ pub(super) fn compile_member_arm(
                 let meta =
                     MemberArmMeta { subroot, p_rti, cand_d_att, member_id_type, member_rel, dim_exprs: Vec::new() };
                 if let Some(res) = compile_arm_body(
-                    subroot,
-                    arm,
                     &mut cand,
-                    f_rti,
-                    lc_rel,
-                    lmap,
-                    period_rel,
-                    period_rel_rti,
-                    period_rows.clone(),
-                    union_rows.as_deref(),
-                    sub_ncols,
-                    Some((meta, member_relids, nmem_rels)),
+                    ArmBody {
+                        subroot,
+                        arm,
+                        f_rti,
+                        lc_rel,
+                        lmap,
+                        period_rel,
+                        period_rel_rti,
+                        period_rows: period_rows.clone(),
+                        union_rows: union_rows.as_deref(),
+                        sub_ncols,
+                        member_ctx: Some((meta, member_relids, nmem_rels)),
+                    },
                 )? {
                     return Ok(Some(res));
                 }
