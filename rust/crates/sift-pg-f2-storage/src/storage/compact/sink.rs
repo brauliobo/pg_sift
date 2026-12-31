@@ -21,7 +21,6 @@ use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_cluster_compact;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::guard::opt_slice;
-pub use crate::host::sift_part_lock_acquire;
 pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{CSiftLineageFoldBuf, CXidHorizonCache};
 pub use crate::host::{sift_maint_objects, sift_maint_step_active};

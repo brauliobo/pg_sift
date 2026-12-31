@@ -4,6 +4,8 @@
 1	const	RELOPT_JOINREL
 1	const	RELOPT_OTHER_MEMBER_REL
 1	const	RING_KB
+1	const	SEEK_CUR
+1	const	SEEK_SET
 1	const	SIFT_AGG_ELSE_BYTES
 1	const	SIFT_AGG_MAX_CASE
 1	const	SIFT_AGG_MAX_DCOLS
@@ -32,6 +34,7 @@
 3	fn	overlaps
 5	fn	pg_try_eb_or
 6	fn	pg_try_out
+3	fn	read_in
 7	fn	shape
 6	fn	wide
 2	fn	write_error
@@ -77,3 +80,4 @@
 1	text	Reduce requested element count.
 1	text	Reduce requested element count.
 1	text	array too long for its count
+1	text	elation with OID % does not exist

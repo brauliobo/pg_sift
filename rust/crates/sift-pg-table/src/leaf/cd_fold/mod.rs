@@ -30,17 +30,15 @@ use crate::cd::trail::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
-    SIFT_PART_CHANGE, SIFT_PART_COMPACT, SNAPSHOT_MVCC,
+    INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE, SNAPSHOT_MVCC,
 };
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
     sift_cdi_walk_group, sift_col_delta_collect_record, sift_col_delta_patches_of, sift_f2_fold_due,
     sift_f2_pg_check_interrupts_try, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
-    sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_lock_acquire, sift_part_lock_release,
-    sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current,
-    sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
+    sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_open, sift_part_read_section, sift_part_section,
+    sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -70,7 +68,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
+use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};

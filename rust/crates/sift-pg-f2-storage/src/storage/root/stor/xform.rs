@@ -87,14 +87,6 @@ pub fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
     unsafe { r.inspect() };
     r.result_code != 0
 }
-pub unsafe fn sift_r3_uniq_lock_page_try(index: *mut HostRel, blk: u32) -> Result<(), SiftError> {
-    let mut r = StorageAccess { oid: blk, ..StorageAccess::new(5, 0, index) };
-    unsafe { r.open_result() }
-}
-pub unsafe fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
-    let mut r = StoreLayout { oid: blk, ..StoreLayout::new(6, 0, index) };
-    unsafe { r.inspect() };
-}
 #[cfg(feature = "testing")]
 fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
     let mut k = CUniqKey::default();

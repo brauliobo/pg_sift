@@ -1,4 +1,5 @@
 use crate::common::CSiftTblF2Bulk;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 mod ops;
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
@@ -13,9 +14,9 @@ use crate::f2::vac_dml_scan::{
 };
 use crate::host::{
     manifest_invalidate, sift_del_route, sift_del_route_finish, sift_f2_forget_file, sift_fsm_cache_discard_rel,
-    sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_part_lock_release, sift_r3_stage_discard,
-    sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_tbl_vm_fractions, sift_tbl_vm_lease_release,
-    sift_xact_touch, sift_xact_track_file, store_open_impl,
+    sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_r3_stage_discard, sift_r3_stage_flush,
+    sift_r3_stage_flush_with_deletes, sift_tbl_vm_fractions, sift_tbl_vm_lease_release, sift_xact_touch,
+    sift_xact_track_file, store_open_impl,
 };
 pub use crate::leaf::am::ops::*;
 use crate::leaf::{
@@ -35,14 +36,13 @@ use sift_abi::pg::{BLCKSZ, FROZEN_XID};
 use sift_host::SiftError;
 use sift_pg_base::c::sift_host_free;
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
-use crate::common::SIFT_PART_CHANGE;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::scan::{
     sift_tbl_f2_scan_judge_alive, sift_tbl_f2_scan_location, sift_tbl_f2_scan_row_alive, sift_tbl_f2_scan_saw_col_delta,
 };
 use crate::types::RELPERSISTENCE_TEMP;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
+use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -199,7 +199,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
                 sift_l0_lock_range(rel, mr[m].part_id, mr[m].key_lo.as_ptr(), next_lo, ptr::from_mut(&mut e).cast());
             let spec = ptr::from_ref(&(*r.bulk.store).spec);
             let bsl = sift_del_route(rel, e.part_id, e.key_lo.as_ptr(), recs.as_ptr(), recs.len() as i32, spec);
-            sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
+            PartLock::Change.of(&*rel, e.part_id).release(LockMode::EXCLUSIVE);
             sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
             rest = &rest[split..];
         }

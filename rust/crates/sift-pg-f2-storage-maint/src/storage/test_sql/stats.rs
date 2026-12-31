@@ -7,13 +7,12 @@ use crate::f2::storage::test_sql::common::{
     read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE, REL_CLOSE_INDEX,
-    REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64,
-    arg_oid, d_bool, d_i32, d_i64, datum_record, datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx,
-    rel_info,
+    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_INDEX, REL_CLOSE_TABLE,
+    REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64, arg_oid, d_bool,
+    d_i32, d_i64, datum_record, datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx, rel_info,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{sift_rs_r3_cache_discard_all, sift_rs_r3_part_lock_acquire};
+use crate::host::sift_rs_r3_cache_discard_all;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,6 +23,7 @@ use sift_f2_tier::test_sql_stats_records::{
     BuildStats, CPendDelPageHead, CPlanSnapshotHead, CompactTotals, L0_NEVENTS,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use std::sync::Mutex;
 use std::time::Instant;
 const STATS_BLOCK_BYTES: i32 = sift_abi::pg::BLCKSZ as i32;
@@ -241,17 +241,8 @@ pub fn sql_partition_lock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let second = arg_i64(fcinfo, 2)? as u64;
     if second == 0 {
-        crate::guard::call_host(|eb| unsafe {
-            sift_rs_r3_part_lock_acquire(
-                rel.raw(),
-                part_id as u32,
-                SIFT_PART_CHANGE,
-                LOCK_SHARE as i32,
-                false,
-                ptr::null_mut(),
-                eb,
-            )
-        })?;
+        // SAFETY: `rel` keeps the index open.
+        PartLock::Change.of(unsafe { &*rel.raw() }, part_id).acquire(LockMode::SHARE)?;
     } else {
         requests::Lock {
             relation: (rel.raw()).cast(),

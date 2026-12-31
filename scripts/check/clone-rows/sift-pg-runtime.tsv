@@ -2,7 +2,6 @@
 1	const	CIDROID
 1	const	EXTENT_TARGET
 1	const	FG_IDLE_US
-1	const	HOR_CBS_DONE
 1	const	INETOID
 1	const	INT4_LESS_OPERATOR
 1	const	PG_PD_LOWER_OFF
@@ -71,7 +70,6 @@
 4	fn	put
 15	fn	qual_saop_inspect
 8	fn	reads_paid_oid
-8	fn	reg_hor_cbs
 9	fn	rescan_begin_scan
 7	fn	resource
 4	fn	run_want
@@ -100,6 +98,7 @@
 8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
 7	fn	sift_f2_pace_fg_leave
+2	fn	sift_horizon_vacuum_read_end
 6	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime
 5	fn	sift_maint_clean_set
@@ -130,8 +129,6 @@
 10	fn	sift_rs_r3_cache_discard_all
 8	fn	sift_rs_r3_cache_free
 7	fn	sift_rs_r3_meta_resolve_minor
-7	fn	sift_rs_r3_part_unlock
-7	fn	sift_rs_r3_part_unlock_pair
 2	fn	sift_rs_r3_progress_set_waiting
 3	fn	sift_rs_r3_worker_get_main
 15	fn	sift_rs_store_caps_intersect
@@ -150,7 +147,6 @@
 3	fn	slot_disc_val
 7	fn	strip_relabel
 3	fn	table_const_type
-10	fn	vac_lock_held
 10	fn	with_scan_leader
 6	fn	write_out_res
 3	fn	zero_shm_err

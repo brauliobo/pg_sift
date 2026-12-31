@@ -3,7 +3,7 @@ pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::host::{sift_mem_delete_release, sift_part_lock_release};
+use crate::host::sift_mem_delete_release;
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
@@ -348,24 +348,6 @@ impl PageLockGuard {
 impl Drop for PageLockGuard {
     fn drop(&mut self) {
         unsafe { sift_f2c_page_unlock(self.rel, self.blkno) };
-    }
-}
-#[derive(Debug)]
-pub struct PartLockGuard {
-    rel: *mut HostRel,
-    part_id: u64,
-    kind: c_int,
-}
-impl PartLockGuard {
-    pub fn adopt(rel: *mut HostRel, part_id: u64, kind: c_int) -> Self {
-        Self { rel, part_id, kind }
-    }
-}
-impl Drop for PartLockGuard {
-    fn drop(&mut self) {
-        unsafe {
-            sift_part_lock_release(self.rel, self.part_id as u32, self.kind, PG_EXCLUSIVE_LOCK);
-        }
     }
 }
 pub(crate) struct CommitLockGuard {

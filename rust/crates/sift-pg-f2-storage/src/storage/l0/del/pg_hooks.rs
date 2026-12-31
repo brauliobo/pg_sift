@@ -13,8 +13,7 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::build::du::{
-    DeleteMetadata, WriteDeletes, mf_find_entry_inner, mf_part_tail_read_res, part_change_lock_res, part_change_unlock,
-    unit_to_status,
+    DeleteMetadata, WriteDeletes, mf_find_entry_inner, mf_part_tail_read_res, unit_to_status,
 };
 use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
@@ -250,20 +249,6 @@ pub(crate) unsafe fn sift_r3_del_guard_finish(guard: *mut c_void, committed: boo
     unsafe {
         sift_uncommitted_guard_finish(guard.cast(), committed);
         sift_host_free(guard);
-    }
-}
-pub(crate) unsafe fn sift_r3_del_lock_pair_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    acquire: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if acquire {
-            part_change_lock_res(rel, part_id)
-        } else {
-            part_change_unlock(rel, part_id);
-            Ok(())
-        }
     }
 }
 pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(

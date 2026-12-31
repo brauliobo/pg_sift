@@ -369,8 +369,6 @@ sift_pg_f2_bl_fast2(BuildRuntime *r) {
 					 : r->result_code == 1
 						 ? sift_uncommitted_guard_disarm(BL_M(SiftUncommittedGuard, r->state))
 						 : sift_uncommitted_guard_finish(BL_M(SiftUncommittedGuard, r->state), r->count != 0))
-		: s == 10 ? sift_part_lock_release((Relation) r->state, r->value,
-										   r->result_code == 0 ? SIFT_PART_CHANGE : SIFT_PART_FLUSH, ExclusiveLock)
 		: s == 11 ? (void) (r->result_code = sift_comb_queue_hot(BL_M(SiftCombQueue, r->state)))
 		: s == 12 ? sift_comb_queue_cool(BL_M(SiftCombQueue, r->state))
 		: s == 13 ? (void) SIFT_L0_NOTE_IF(r->result_code, SIFT_L0_EV_STORM_DEFER)

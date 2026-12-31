@@ -12,9 +12,9 @@ use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1, SIFT_META_INLINE_MAX_PARTS,
     SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, owner_root_mut, owner_root_ref,
     sift_mf_pg_bump_appends, sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try,
-    sift_mf_pg_limit, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try, sift_mf_pg_phase_visit,
-    sift_mf_pg_rel_unshared, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock, sift_mf_pg_test_fault_try,
-    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, write_pages_inner,
+    sift_mf_pg_limit, sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared, sift_mf_pg_test_fault_try,
+    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, split_lock,
+    write_pages_inner,
 };
 use crate::manifest::mf::rt_edit::apply_edit_inner;
 use crate::manifest::mf::rt_owners::{commit_combined_inner, prepare_owners_inner};
@@ -37,6 +37,7 @@ use sift_f2_manifest::partlist_stream::stamp_manifest_meta_change;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 const SIFT_B0_PUBLISH: c_int = 3;
 pub(crate) use crate::manifest::mf::rt_edit::build_scopes_inner;
 /* ---- Leaf & entry helpers ---- */
@@ -412,33 +413,11 @@ where
         } else {
             lock_ids.to_vec()
         };
-        struct ChangeLocks {
-            rel: *mut sift_abi::HostRel,
-            ids: Vec<u64>,
-            locked: usize,
-            topology: bool,
-        }
-        impl Drop for ChangeLocks {
-            fn drop(&mut self) {
-                unsafe {
-                    for i in (0..self.locked).rev() {
-                        sift_mf_pg_part_lock_release(self.rel, self.ids[i], true);
-                    }
-                    if self.topology {
-                        sift_mf_pg_split_unlock(self.rel, true);
-                    }
-                }
-            }
-        }
-        if topology {
-            sift_mf_pg_split_lock_try(rel, true)?;
-        }
-        let mut locks = ChangeLocks { rel, ids: ordered, locked: 0, topology };
-        for i in 0..locks.ids.len() {
-            let id = locks.ids[i];
-            sift_mf_pg_part_lock_try(rel, id, true)?;
-            locks.locked += 1;
-        }
+        let _split = topology.then(|| split_lock(&*rel).hold(LockMode::EXCLUSIVE)).transpose()?;
+        let _parts = ordered
+            .iter()
+            .map(|&id| PartLock::Change.of(&*rel, id).hold(LockMode::EXCLUSIVE))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut created = MfCreated::new();
         let (mut combined_committed, mut version) = (false, 0u64);
         let res = retry_publish_loop(
@@ -517,14 +496,7 @@ pub unsafe fn sift_manifest_commit_directory(rel: *mut sift_abi::HostRel, ed: &m
     pg_call_res(rel, || {
         let (_, e0) = find_key_ver_inner(rel, Some(&ZERO_BOUND), false)?;
         let mut locked = e0.part_id;
-        let ent = lock_part_inner(rel, &mut locked, &ZERO_BOUND)?;
-        struct UnlockPart(*mut c_void, u64);
-        impl Drop for UnlockPart {
-            fn drop(&mut self) {
-                unsafe { sift_mf_pg_part_lock_release(self.0.cast(), self.1, true) };
-            }
-        }
-        let _ul = UnlockPart(rel.cast(), locked);
+        let (ent, _lock) = lock_part_inner(rel, &mut locked, &ZERO_BOUND)?;
         ed.part_id = ent.part_id;
         ed.key_lo = ent.key_lo.as_ptr();
         manifest_commit_inner(rel, ed)

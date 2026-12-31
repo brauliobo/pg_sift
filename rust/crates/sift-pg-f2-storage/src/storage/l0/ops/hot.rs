@@ -8,8 +8,7 @@ use crate::f2::storage::l0::ops::{
     sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
     sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
     sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try, sift_r3_l0_manifest_route_check_try,
-    sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk,
-    sift_r3_l0_shm_heapref,
+    sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk, sift_r3_l0_shm_heapref,
 };
 use crate::f2::storage::l0::uniq::{pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator};
 use crate::f2::storage::part::base::format_abi::pd_level_mut;
@@ -19,8 +18,8 @@ use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 const HELD_MAX: usize = 8;
-use crate::f2::consts::PART_LOCK_CHANGE;
 sift_pg_base::pg_backend_local! {
 static HELD: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
 }
@@ -121,16 +120,16 @@ pub(crate) fn lock_range_impl(
     entry_out: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_CHANGE, false)?;
+        PartLock::Change.of(&*rel, part_id).acquire(LockMode::EXCLUSIVE)?;
         let ok = match sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry_out) {
             Ok(v) => v,
             Err(e) => {
-                sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                 return Err(e);
             }
         };
         if !ok {
-            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
         }
         Ok(ok)
     }
@@ -257,9 +256,9 @@ pub(crate) unsafe fn hot_write(
 }
 pub unsafe fn sift_r3_l0_lock_busy(rel: *mut HostRel, part_id: u64, out: &mut bool) -> Result<(), SiftError> {
     unsafe {
-        let got = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_CHANGE, true)?;
+        let got = PartLock::Change.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE)?;
         if got {
-            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
         }
         *out = !got;
         Ok(())
@@ -319,12 +318,12 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
             route = match sift_r3_l0_settle(rel, epid, pe_key_lo(ep), e.as_ptr().cast(), href, true) {
                 Ok(v) => v,
                 Err(err) => {
-                    sift_r3_l0_part_lock_release(rel, epid, PART_LOCK_CHANGE);
+                    PartLock::Change.of(&*rel, epid).release(LockMode::EXCLUSIVE);
                     return Err(err);
                 }
             };
         }
-        sift_r3_l0_part_lock_release(rel, epid, PART_LOCK_CHANGE);
+        PartLock::Change.of(&*rel, epid).release(LockMode::EXCLUSIVE);
         *out = route == SIFT_L0_HOT;
         Ok(())
     }

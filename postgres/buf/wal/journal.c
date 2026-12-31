@@ -587,7 +587,7 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 				sift_col_meta_maybe_upgrade_24(rel);
 				r->size = sift_maint_step_bytes();
 				r->count = sift_maint_step_active();
-				r->result_code = sift_part_lock_mode_held(rel, r->value, SIFT_PART_CHANGE, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget());
+				r->result_code = sift_maint_step_spent(sift_f2_step_budget());
 			}
 			else if (s == 3) {
 #ifdef SIFT_TESTING

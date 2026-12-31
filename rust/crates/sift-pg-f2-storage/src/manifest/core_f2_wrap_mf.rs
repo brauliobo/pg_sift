@@ -1,9 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
-use crate::f2::manifest::common::{
-    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE,
-};
+use crate::f2::manifest::common::{SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO};
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
@@ -17,6 +15,7 @@ use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, Sift
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartitionEntry};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
+use sift_pg_base::pg::{HeavyLock, LockMode, PartLock, RelFields};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::{InterruptHoldoffCount, hash_bytes_extended};
 #[inline]
@@ -28,47 +27,15 @@ pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) ->
 }
 /* ---- `mf_io` wrappers (`sift_mf_pg_*`) ---- */
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_part_lock_try(rel: *mut HostRel, part_id: u64, excl: bool) -> Result<(), SiftError> {
-    let mode = if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK };
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_part_lock_acquire(rel, part_id as u32, SIFT_PART_CHANGE, mode, false);
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut HostRel, part_id: u64, excl: bool) {
-    unsafe {
-        crate::host::sift_part_lock_release(
-            rel,
-            part_id as u32,
-            SIFT_PART_CHANGE,
-            if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK },
-        );
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
     unsafe {
-        crate::host::sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK)
-            || crate::host::sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, SHARE_LOCK)
+        PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE)
+            || PartLock::Change.of(&*rel, part_id).held(LockMode::SHARE)
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_split_lock_try(rel: *mut HostRel, excl: bool) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::compact::runner::f2cv_op::LockPage(
-                rel,
-                SIFT_F2_SPLIT_LOCK_BLKNO,
-                if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK },
-            );
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
-    unsafe { UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK }) };
+/// Held while partitions split or join, and shared by those who must find the same partition twice.
+pub(crate) fn split_lock(rel: &HostRel) -> HeavyLock {
+    HeavyLock::page(rel.lock_id(), SIFT_F2_SPLIT_LOCK_BLKNO)
 }
 #[inline]
 pub(crate) fn sift_mf_pg_usage() -> (u64, u64) {

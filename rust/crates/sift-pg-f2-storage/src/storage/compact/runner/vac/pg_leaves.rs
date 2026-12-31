@@ -256,17 +256,16 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             ))?;
             let unit = (*store).time_unit[slot as usize];
             let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
-            let r = pg_try(move || {
-                let res = crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(
-                    rel, store, slot, cut, horizon,
-                );
+            let res = sift_pg_base::pg::guard(move || {
+                crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(rel, store, slot, cut, horizon)
+            })??;
+            pg_try(move || {
                 if res.parts_dropped > 0 {
                     sift_derived_request_for_base(rel);
                 }
                 sift_vac_rel_close_nolock(rel);
-                res
             })?;
-            *out = r;
+            *out = res;
             Ok(())
         });
     }

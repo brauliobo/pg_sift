@@ -1,4 +1,5 @@
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
+use sift_pg_base::pg::{LockMode, PartLock};
 mod cb;
 mod writer;
 use crate::cd::api::{
@@ -27,7 +28,7 @@ use crate::cd::watch::CSiftColDeltaWatchRead;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_CHAIN_MASK, SIFT_COL_DELTA_PAGE_ROOM,
-    SIFT_PAGE_HDR_SIZE, SIFT_PART_CHANGE, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR,
+    SIFT_PAGE_HDR_SIZE, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR,
 };
 use crate::host::{
     part_tail_read_inner, partentry_disk_tail_blk, sift_col_delta_batch_add, sift_col_delta_batch_free,
@@ -35,9 +36,9 @@ use crate::host::{
     sift_col_delta_decode_move, sift_col_delta_page_append, sift_col_delta_page_init, sift_col_delta_run_feed,
     sift_col_delta_run_init, sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try,
     sift_f2d_read_next_fxid, sift_fsm_alloc, sift_fsm_alloc_meta_page, sift_fsm_meta_has_spare, sift_fsm_note_orphans,
-    sift_fsm_release_quiet, sift_manifest_read_col_delta, sift_mem_budget_bytes, sift_part_lock_mode_held,
-    sift_part_tail_commit_heads, sift_part_tail_page_check, sift_part_tail_read_chain, sift_part_tail_read_current,
-    sift_standby_recycled, sift_xid_horizon_status,
+    sift_fsm_release_quiet, sift_manifest_read_col_delta, sift_mem_budget_bytes, sift_part_tail_commit_heads,
+    sift_part_tail_page_check, sift_part_tail_read_chain, sift_part_tail_read_current, sift_standby_recycled,
+    sift_xid_horizon_status,
 };
 use crate::leaf::CSiftF2PgIo;
 pub use crate::leaf::cd_disk::cb::*;
@@ -59,8 +60,7 @@ use sift_f2_l0::rows::{Cell, Kind, Value};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK, SIFT_BUDGET_MAINT_MEM,
-    SIFT_CDCOL_IS_NULL,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, MAX_ALLOC_SIZE, SIFT_BUDGET_MAINT_MEM, SIFT_CDCOL_IS_NULL,
 };
 use sift_pg_base::abi::consts_shared::{SIFT_CDCOL_HAS_TAG, SIFT_CDDIR_FLAT_PAGES};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -374,8 +374,8 @@ pub unsafe fn sift_col_delta_view_tail(
 }
 fn part_change_held(rel: *mut HostRel, pid: u64) -> bool {
     unsafe {
-        sift_part_lock_mode_held(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK)
-            || sift_part_lock_mode_held(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK)
+        PartLock::Change.of(&*rel, pid).held(LockMode::EXCLUSIVE)
+            || PartLock::Change.of(&*rel, pid).held(LockMode::SHARE)
     }
 }
 pub unsafe fn sift_col_delta_safe_cddir_entries(

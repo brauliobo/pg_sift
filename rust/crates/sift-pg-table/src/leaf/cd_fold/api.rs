@@ -2,18 +2,6 @@ use crate::leaf::cd_fold::*;
 pub unsafe fn cd_manifest_read_parts(rel: *mut sift_abi::HostRel, e: *const c_void, np: *mut c_int) -> *mut c_void {
     unsafe { sift_manifest_read_parts(rel, e.cast(), np).cast() }
 }
-#[inline]
-const fn part_lock_args(kind: c_int, excl: bool) -> (c_int, c_int) {
-    (if kind == 1 { SIFT_PART_COMPACT } else { SIFT_PART_CHANGE }, if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK })
-}
-pub unsafe fn cd_part_lock(rel: *mut sift_abi::HostRel, pid: u64, kind: c_int, excl: bool, cond: bool) -> bool {
-    let (lk, lm) = part_lock_args(kind, excl);
-    unsafe { sift_part_lock_acquire(rel, pid as u32, lk, lm, cond) }
-}
-pub unsafe fn cd_part_unlock(rel: *mut sift_abi::HostRel, pid: u64, kind: c_int, excl: bool) {
-    let (lk, lm) = part_lock_args(kind, excl);
-    unsafe { sift_part_lock_release(rel, pid as u32, lk, lm) };
-}
 pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     let rfl = crate::leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0

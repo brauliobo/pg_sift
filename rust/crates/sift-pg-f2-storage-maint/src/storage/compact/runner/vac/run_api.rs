@@ -23,7 +23,7 @@ use crate::host::{
 };
 pub use crate::host::{
     sift_f2_pace_pay, sift_f2_pace_reset, sift_f2_step_budget, sift_horizon_vacuum_read_begin,
-    sift_maint_standby_blocks_tail, sift_part_lock_acquire, sift_standby_safe_horizon,
+    sift_maint_standby_blocks_tail, sift_standby_safe_horizon,
 };
 pub(crate) use crate::host::{sift_maint_clean_get, sift_maint_clean_set};
 pub use crate::host::{

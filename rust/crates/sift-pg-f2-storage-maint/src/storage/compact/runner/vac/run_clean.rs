@@ -12,9 +12,7 @@ use crate::f2::storage::part::prune::{sift_f2_hot_cut, sift_f2_rel_cut};
 use crate::f2::storage::root::pg_prims::{VacReadGuard, vac_delay_point};
 use crate::f2::storage::tier::vac::sift_rs_vac_fsm_reusable;
 use crate::host::sift_worker_paced;
-use crate::storage::compact::runner::pg_try::{
-    PG_EXCLUSIVE_LOCK, PartLockGuard, SIFT_PART_COMPACT, part_pd_head, pg_try, pg_try_void, run_pg_call_out,
-};
+use crate::storage::compact::runner::pg_try::{part_pd_head, pg_try, pg_try_void, run_pg_call_out};
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
 use crate::storage::compact::runner::vac::run::{run_fold_high_cd_host, run_hand_off_host};
 use crate::storage::compact::runner::vac::run_api::*;
@@ -27,6 +25,7 @@ use sift_f2_compact::vac::orch::{CleanStampCheck, clean_stamp_matches};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn settle_due(rel: *mut HostRel, spec: *const CSiftPartSpec, horizon: u64, backpressure: bool) {
     unsafe {
@@ -375,10 +374,7 @@ pub unsafe fn sift_compact_foreground(
             let init_ref = &*initial;
             let part_id = init_ref.part_id;
             let key_lo = init_ref.key_lo.as_ptr();
-            pg_try_void(move || {
-                let _ = sift_part_lock_acquire(rel, part_id as u32, SIFT_PART_COMPACT, PG_EXCLUSIVE_LOCK, false);
-            })?;
-            let _part_lock = PartLockGuard::adopt(rel, part_id, SIFT_PART_COMPACT);
+            let _part_lock = PartLock::Compact.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
             let _vac = VacReadGuard::begin(rel)?;
             let mut step = SIFT_MSTEP_DONE;
             if !cd_written.is_null() {

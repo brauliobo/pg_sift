@@ -8,11 +8,9 @@ use super::{
     Partitions, RewriteRule, VacuumTable, has_column_updates, maintenance_memory, pace_pay, rewrite_memory, step_spent,
 };
 use crate::cd::fold::sift_rs_col_delta_fold_gens;
-use crate::common::SIFT_PART_COMPACT;
 use crate::host::{
     sift_compact_plan_rewrites_cut, sift_f2_vac_can_rewrite, sift_f2_vac_compact_group, sift_f2_vac_output_budget,
-    sift_f2_vac_settle_or_seal_parts, sift_f2d_read_next_fxid, sift_part_lock_acquire, sift_part_lock_release,
-    sift_r3_host_maint_is_autovacuum,
+    sift_f2_vac_settle_or_seal_parts, sift_f2d_read_next_fxid, sift_r3_host_maint_is_autovacuum,
 };
 use crate::leaf::cd_fold::cd_phase_visit;
 use crate::leaf::ddl::ddl_flush_all_slabs_try;
@@ -24,10 +22,9 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::vacuum::{VacuumRel, vacuum_delay};
-use sift_pg_base::pg::{PgError, check_interrupts, guard};
+use sift_pg_base::pg::{HeavyLock, LockMode, PartLock, PgError, check_interrupts, guard};
 use sift_table_am::ddl_vac_engine::{VacPartInput, plan_compact_chunks};
 use sift_table_am::f2_vac_orch::{F2VacSettleHost, SettlePartsList, run_vac_settle, run_vac_stage};
 
@@ -63,6 +60,11 @@ struct Settle<'a, 's> {
 }
 
 impl Settle<'_, '_> {
+    fn compaction_lock(&self) -> HeavyLock {
+        // SAFETY: the table is open.
+        PartLock::Compact.of(unsafe { &*self.table.raw() }, self.candidate.part_id)
+    }
+
     /// Seals all parts, or only settles and seals the ones named.
     fn seal(&self, entry: &SiftPartitionEntry, only: Option<&[u64]>, seal: &mut HorizonCache) -> Result<(), PgError> {
         let gens = only.unwrap_or_default();
@@ -121,16 +123,12 @@ impl F2VacSettleHost for Settle<'_, '_> {
     }
 
     fn settle_lock(&mut self) -> Result<(), PgError> {
-        let (table, part_id) = (self.table, self.candidate.part_id as u32);
-        // SAFETY: the table is open.
-        guard(|| unsafe { sift_part_lock_acquire(table.raw(), part_id, SIFT_PART_COMPACT, EXCLUSIVE_LOCK, false) })?;
-        Ok(())
+        self.compaction_lock().acquire(LockMode::EXCLUSIVE)
     }
 
     fn settle_unlock(&mut self) -> Result<(), PgError> {
-        let (table, part_id) = (self.table, self.candidate.part_id as u32);
-        // SAFETY: the table is open, and this backend holds the lock.
-        guard(|| unsafe { sift_part_lock_release(table.raw(), part_id, SIFT_PART_COMPACT, EXCLUSIVE_LOCK) })
+        self.compaction_lock().release(LockMode::EXCLUSIVE);
+        Ok(())
     }
 
     fn settle_cmp_planned(&mut self, left: &mut u64) -> Result<(), PgError> {

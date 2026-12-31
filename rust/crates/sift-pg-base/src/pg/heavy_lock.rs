@@ -1,9 +1,27 @@
 //! PostgreSQL's heavy locks: a transaction holds them, and other sessions see them in `pg_locks`.
 
-use super::{LockMode, PgError, guard};
+use super::{LockMode, PgError, RelFields, guard};
+use sift_abi::HostRel;
 use sift_pg_sys::pg::{self, LOCKTAG, LockRelId};
 
 const DEFAULT_METHOD: u8 = 1;
+const ADVISORY_METHOD: u8 = 2;
+
+/// The locks that our own code takes on one part of a relation. Other sessions see the numbers.
+#[derive(Clone, Copy, Debug)]
+#[repr(u16)]
+pub enum PartLock {
+    Change = 0x51FA,
+    Flush,
+    Compact,
+}
+
+impl PartLock {
+    pub fn of(self, rel: &HostRel, part_id: u64) -> HeavyLock {
+        let name = HeavyLock::named(rel.lock_id(), part_id as u32, pg::LOCKTAG_ADVISORY).0;
+        HeavyLock(LOCKTAG { locktag_field4: self as u16, locktag_lockmethodid: ADVISORY_METHOD, ..name })
+    }
+}
 
 /// The name of what a heavy lock protects. It stays valid when the relation is closed.
 #[derive(Clone, Copy, Debug)]
@@ -34,9 +52,24 @@ impl HeavyLock {
         self.request(mode, false).map(drop)
     }
 
+    /// `false` when another session is in the way.
+    pub fn try_acquire(&self, mode: LockMode) -> Result<bool, PgError> {
+        self.request(mode, true)
+    }
+
+    /// Waits for the lock, and holds it until the result is dropped.
+    pub fn hold(self, mode: LockMode) -> Result<HeldLock, PgError> {
+        self.acquire(mode).map(|()| self.adopt(mode))
+    }
+
+    /// Takes over a lock that this transaction holds already: drop gives it back.
+    pub const fn adopt(self, mode: LockMode) -> HeldLock {
+        HeldLock { lock: self, mode }
+    }
+
     /// Holds the lock until the result is dropped, or `None` when another session is in the way.
     pub fn try_hold(self, mode: LockMode) -> Result<Option<HeldLock>, PgError> {
-        Ok(self.request(mode, true)?.then(|| HeldLock { lock: self, mode }))
+        Ok(self.try_acquire(mode)?.then(|| self.adopt(mode)))
     }
 
     fn request(&self, mode: LockMode, no_wait: bool) -> Result<bool, PgError> {
@@ -63,6 +96,13 @@ impl HeavyLock {
 pub struct HeldLock {
     lock: HeavyLock,
     mode: LockMode,
+}
+
+impl HeldLock {
+    /// Leaves the lock with the transaction, for a caller that releases it by name.
+    pub fn keep(self) {
+        core::mem::forget(self);
+    }
 }
 
 impl Drop for HeldLock {

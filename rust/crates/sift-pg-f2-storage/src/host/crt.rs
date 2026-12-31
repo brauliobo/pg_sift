@@ -65,7 +65,6 @@ c_unsafe fn sift_part_cd_append_counter(
     part_id: u32,
 ) -> *mut core::sync::atomic::AtomicU64;
 rs_unsafe fn sift_part_cd_appends(loc: *const sift_abi::ffi::CRelFileLocator, part_id: u32) -> u64;
-c_unsafe fn sift_part_lock_acquire(rel: *mut sift_abi::HostRel, part_id: u32, kind: c_int, mode: c_int, nowait: bool) -> bool;
 c_unsafe fn sift_index_ident(index: *mut sift_abi::HostRel) -> *const c_char;
 c_unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
@@ -141,18 +140,7 @@ rs_unsafe fn sift_rs_r3_meta_resolve_minor(
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_pg_sys::pg::ParallelContext);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
-c_unsafe fn sift_part_lock_mode_held(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32) -> bool;
-c_unsafe fn sift_part_lock_release(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32);
 c_unsafe fn sift_part_shard_stripe(locator: *const sift_abi::ffi::CRelFileLocator, part_id: u64, shard: u32) -> u32;
-rs_unsafe fn sift_rs_r3_part_lock_acquire(
-    rel: *mut sift_abi::HostRel,
-    part_id: u32,
-    kind: i32,
-    mode: i32,
-    nowait: bool,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
 c_unsafe fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool;
 c_safe fn sift_progress_build_count(done: u64, total: u64);
 c_safe fn sift_progress_build_mem(mem_bytes: u64, mem_budget: u64, spills: u64);

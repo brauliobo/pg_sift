@@ -117,20 +117,6 @@ c_unsafe fn sift_part_cd_append_counter(
     loc: *const CRelFileLocator,
     part_id: u32,
 ) -> *mut AtomicU64;
-c_unsafe fn sift_part_lock_acquire(
-    rel: *mut HostRel,
-    part_id: u32,
-    kind: c_int,
-    mode: c_int,
-    nowait: bool,
-) -> bool;
-c_unsafe fn sift_part_lock_mode_held(
-    rel: *mut HostRel,
-    part_id: u32,
-    kind: i32,
-    mode: i32,
-) -> bool;
-c_unsafe fn sift_part_lock_release(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32);
 rs_unsafe fn sift_r3_host_guc_work_mem() -> i32;
 rs_try fn sift_r3_host_horizon_removable(
     index: *mut HostRel,

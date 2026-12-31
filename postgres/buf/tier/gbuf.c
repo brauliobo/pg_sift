@@ -340,15 +340,7 @@ sift_pg_f2_stor_fast2(StoreLayout *r) {
 														 : 0);
 		}
 		else if (k == 6) {
-			if (r->mode == 0)
-				UnlockPage((Relation) r->store, r->oid, ExclusiveLock);
-			else if (r->mode == 1 || r->mode == 2)
-				r->result_code = r->mode == 1
-								 ? ConditionalLockPage((Relation) r->store, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock)
-								 : sift_part_lock_acquire((Relation) r->store, r->value,
-														  r->result_code == 0 ? SIFT_PART_COMPACT : SIFT_PART_CHANGE,
-														  ExclusiveLock, r->count != 0);
-			else if (r->mode == 3)
+			if (r->mode == 3)
 				SIFT_F2_GATE(SIFT_F2_GATE_UNIQ_ABORT);
 			else if (r->mode == 4)
 				SIFT_STEP(UNIQUE_BUCKET_UNLINK);
@@ -538,12 +530,11 @@ st_op_core(uint32 op, StorageAccess *r) {
 			}
 			r->result_code = n;
 		}
-		else if (k == 1 || k == 3 || k == 4 || k == 5)
+		else if (k == 1 || k == 3 || k == 4)
 			k == 1	 ? ((SiftSparseRecordFn) r->relation)(
 						   r->context, (SiftPendDelRec){.tid = r->value, .xmax = InvalidTransactionId})
 			: k == 3 ? ResetExprContext(GetPerTupleExprContext(ST_M(EState, r->relation)))
-			: k == 4 ? (void) (r->oid = GetCurrentTransactionId())
-					 : LockPage(rel, r->oid, ExclusiveLock);
+			: (void) (r->oid = GetCurrentTransactionId());
 		else if (k == 2) {
 			const SiftF2DiffEnv *env = ST_C(SiftF2DiffEnv, r->relation);
 			if (env->direct) {

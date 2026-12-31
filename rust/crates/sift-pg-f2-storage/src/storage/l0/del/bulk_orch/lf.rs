@@ -6,6 +6,7 @@ use crate::f2::storage::l0::delvec::{CDvAppend, sift_r3_dv_extents_push, sift_r3
 use crate::f2::storage::root::pg_prims::{VacReadGuard, mf_read_parts};
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
+use sift_pg_base::pg::{LockMode, PartLock};
 struct LfWork {
     out: CPartDesc,
     append: *mut CDvAppend,
@@ -155,8 +156,7 @@ pub(super) unsafe fn lf_attempt(
         let wait = sift_pend_del_wait_reason(rel, false);
         let (waiting, nwaiting) = collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
         drop(vac_guard);
-        sift_r3_del_lock_pair_try(rel, part_id, true)?;
-        let lock_guard = PartLockRelease { rel, part_id, active: true, is_pair: true };
+        let lock_guard = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
         let mut now_entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut now_tv = CPartTailViewBuf([0; 264]);
         let mut raced = false;

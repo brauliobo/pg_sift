@@ -17,7 +17,7 @@ use crate::f2::storage::l0::del::pend::{
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, del_manifest_find_entry, sift_r3_del_manifest_find_key_try,
-    sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
+    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
 };
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge, sift_r3_dv_prepare_delta,
@@ -32,6 +32,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use std::collections::HashSet;
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
 use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL};
@@ -427,7 +428,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let nested = sift_r3_del_part_lock_held(rel, part_id);
+        let nested = PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE);
         let max_retries = sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as c_int;
         if n_in == 0 {
             let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();

@@ -10,7 +10,6 @@ use crate::f2::storage::compact::runner::part_io::{
 use crate::f2::storage::compact::xform::batch::sift_transform_draft_free;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-pub use crate::host::sift_part_lock_acquire;
 pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
     CSiftLineageFoldBuf, sift_derived_request_for_base, sift_maint_step_active, sift_maint_worker_budget_bytes,
@@ -20,9 +19,8 @@ use crate::manifest::batch::{ManifestBatchHandle, batch_committed};
 use crate::storage::compact::runner::compact_api::sift_compact_batch_write;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard, McxtSwitchGuard,
-    PG_EXCLUSIVE_LOCK, PageLockGuard, PartLockGuard, SIFT_BLCKSZ, SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO,
-    SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE, pg_try, pg_try_void, run_pg_call, sift_f2c_compact_visit,
-    sift_f2c_interrupts_hold,
+    PageLockGuard, SIFT_BLCKSZ, SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_MAX_PART_LEVEL, pg_try,
+    pg_try_void, run_pg_call, sift_f2c_compact_visit, sift_f2c_interrupts_hold,
 };
 use crate::storage::compact::runner::rust_deps::{
     sift_col_meta_maybe_upgrade_24, sift_fsm_meta_pool_drain, sift_manifest_batch_begin, sift_manifest_batch_end,
@@ -43,6 +41,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::pg::{LockMode, PartLock};
 #[inline]
 pub unsafe fn sift_derived_list_view_end(view: *mut sift_abi::handles::SiftDerivedListBuildView) {
     unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
@@ -269,12 +268,10 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
         };
         let part_id = (*br.entry).part_id;
         let _part_lock = if bg {
-            let got =
-                pg_try(move || sift_part_lock_acquire(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK, true))?;
-            if !got {
+            let Some(held) = PartLock::Change.of(&*rel, part_id).try_hold(LockMode::EXCLUSIVE)? else {
                 return Ok(false);
-            }
-            Some(PartLockGuard::adopt(rel, part_id, SIFT_PART_CHANGE))
+            };
+            Some(held)
         } else {
             None
         };

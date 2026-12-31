@@ -24,15 +24,15 @@ const _: () = assert!(core::mem::size_of::<CLoserNode>() == 32);
 const _: () = assert!(core::mem::size_of::<CLoserTree>() == 40);
 const _: () = assert!(core::mem::size_of::<CColDeltaAnchor>() == 32);
 use crate::f2::storage::build::hooks::{
-    sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release, sift_f2d_stage_cursor_advance_try,
-    sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
+    sift_f2d_mf_read_parts_try, sift_f2d_stage_cursor_advance_try, sift_f2d_stage_cursor_cmp_tail,
+    sift_f2d_tier_refs_find,
 };
 use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
 use crate::f2::storage::root::stor::{
-    sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put, sift_f2d_part_lock_acquire,
-    sift_f2d_stage_check_unique_try, sift_f2d_tier_check_one_try, sift_f2d_tier_host_open_try,
-    sift_f2d_tier_host_pf_open_try, sift_f2d_tier_host_prime_try, sift_f2d_tier_host_read_ranges_try,
-    sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try, sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
+    sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put, sift_f2d_stage_check_unique_try,
+    sift_f2d_tier_check_one_try, sift_f2d_tier_host_open_try, sift_f2d_tier_host_pf_open_try,
+    sift_f2d_tier_host_prime_try, sift_f2d_tier_host_read_ranges_try, sift_f2d_tier_host_read_try,
+    sift_f2d_tier_raise_try, sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
 };
 /* ---- 1. build/loser.c ---- */
 fn exhausted_node() -> CLoserNode {
@@ -318,18 +318,6 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
     }
     unsafe { sift_f2d_tier_host_read_ranges_try(rel, remote, ranges, n, dst_base) }?;
     Ok(())
-}
-pub fn sift_tier_lock_compaction(rel: *mut HostRel, part_id: u64) -> bool {
-    sift_f2d_part_lock_acquire(rel, part_id, 0, true)
-}
-pub unsafe fn sift_tier_unlock_compaction(rel: *mut HostRel, part_id: u64) {
-    unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
-}
-pub fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
-    let _ = sift_f2d_part_lock_acquire(rel, part_id, 1, false);
-}
-pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
-    unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
 }
 
 pub unsafe fn sift_tier_release_extents(

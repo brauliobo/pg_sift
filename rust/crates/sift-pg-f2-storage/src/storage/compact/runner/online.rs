@@ -8,8 +8,8 @@ use crate::f2::storage::compact::runner::adopt_api::{
 };
 use crate::f2::storage::compact::runner::part_io::{sift_compact_preagg_slack, sift_compact_release_outputs};
 use crate::f2::storage::compact::runner::pg_try::{
-    CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, pg_try,
-    pg_try_void, sift_f2c_compact_visit, sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
+    CSiftCompactIn, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, sift_f2c_compact_visit,
+    sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
 };
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -28,6 +28,7 @@ use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{Deletes, OnlineHost, OnlinePlan};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::common::CFullTransactionId;
 impl PgCompact<'_> {
     fn collect_dead_rows(&mut self, input: usize, settled: &SettledRows, unsettled: bool) -> Result<(), SiftError> {
@@ -241,20 +242,16 @@ impl OnlineHost for PgCompact<'_> {
     }
     fn lock_partition(&mut self) -> Result<bool, SiftError> {
         let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
-        unsafe {
-            pg_try(move || {
-                let run = &mut *run_ptr;
-                let bg = sift_maint_step_active();
-                run.part_locked = sift_part_lock_acquire(
-                    run.job.rel,
-                    run.job.part_id as u32,
-                    SIFT_PART_CHANGE,
-                    PG_EXCLUSIVE_LOCK,
-                    bg,
-                );
-                run.part_locked
-            })
-        }
+        // SAFETY: the online state and its relation outlive the compaction.
+        let run = unsafe { &mut *run_ptr };
+        let lock = PartLock::Change.of(unsafe { &*run.job.rel }, run.job.part_id);
+        run.part_locked = if sift_maint_step_active() {
+            lock.try_acquire(LockMode::EXCLUSIVE)?
+        } else {
+            lock.acquire(LockMode::EXCLUSIVE)?;
+            true
+        };
+        Ok(run.part_locked)
     }
     fn begin_commit(&mut self) -> Result<(), SiftError> {
         let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;

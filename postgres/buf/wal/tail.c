@@ -469,10 +469,6 @@ SiftStatus sift_f2s3_tail_compact_pref_try(Relation rel, const SiftF2Store *stor
 		sift_tail_write_preferred(rel, ext, next, tail_pref_compact_cb, &a);
 		*rewritten_out = a.rewritten;
 	); }
-SiftStatus sift_f2s3_tail_compact_lock_try(Relation rel, uint64 part_id, bool *got_out, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*got_out = sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true));
-}
 SiftStatus sift_f2s3_tail_write_pref_cb_try(Relation rel, const SiftExtent *ext, int n, SiftUncommittedGuard *guard, void (*write_fn)(void *), void *arg, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (n > 0 && guard)
 			sift_uncommitted_guard_track_extents(guard, ext, n);

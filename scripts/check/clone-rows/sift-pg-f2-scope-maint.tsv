@@ -167,14 +167,11 @@
 2	fn	has_key_index
 3	fn	has_u16
 5	fn	hash_u32
-6	fn	host_try_bool
 5	fn	hot_finish_commit
 9	fn	images_free_cb
 5	fn	is_native_v3
 5	fn	is_native_v3
 5	fn	is_part_aligned
-11	fn	ixscan_key_code
-11	fn	ixscan_key_datum
 3	fn	join_sec_within
 8	fn	kept_gen_cb
 5	fn	l1_can_serve
@@ -207,6 +204,8 @@
 7	fn	preagg_cond_parse_raw_rs
 2	fn	preagg_part_delta_ok
 10	fn	prebuild_one
+12	fn	probe_pairs
+6	fn	put_hops
 13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
 4	fn	read_page
@@ -232,7 +231,6 @@
 3	fn	shape_needs_pcontrib
 10	fn	sift_derived_bind
 12	fn	sift_derived_bound
-9	fn	sift_derived_lock_inputs
 8	fn	sift_derived_next_record
 4	fn	sift_derived_predicate_end
 13	fn	sift_em_begin
@@ -309,7 +307,6 @@
 12	fn	sift_f2s_mem_slab
 14	fn	sift_f2s_mem_translate
 16	fn	sift_f2s_mem_translate_transient
-10	fn	sift_f2s_member_add
 12	fn	sift_f2s_member_mask
 13	fn	sift_f2s_members_cubes
 8	fn	sift_f2s_object_pairs
@@ -375,7 +372,6 @@
 16	fn	sift_pg_split_ident
 21	fn	sift_pg_transform_find_lineage_ref
 13	fn	sift_pg_v3_all_pair_edits
-16	fn	sift_pg_v3_load_pairs
 13	fn	sift_pg_v3_prebuilt_open
 15	fn	sift_pg_v3_range_resume_start
 10	fn	sift_pg_w4_try_index_open
@@ -450,6 +446,7 @@
 14	fn	try_mark_opt_reused
 9	fn	try_with_gone
 9	fn	try_with_hot
+3	fn	u32_at
 13	fn	v3_excl_month_range_inner
 10	fn	vcube_cb
 10	fn	view_read_cube_from_block
@@ -526,7 +523,6 @@
 5	struct	F2aRemapSrcC
 5	struct	KeyExclAccC
 6	struct	ManifestReadC
-15	struct	MemberReadFull
 32	struct	RustRefreshJob
 8	struct	ScopeAggAccC
 7	struct	ScopeRelFull

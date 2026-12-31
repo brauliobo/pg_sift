@@ -13,8 +13,8 @@ use crate::f2::storage::tier::policy::{
     tier_refs_impl,
 };
 use crate::f2::storage::tier::step::{
-    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner, TierPartLockGuard,
-    TierRun, TtlRunner, crash_or_gate, current_ts, my_db_oid, unlock_op, warn_store,
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner, TierRun, TtlRunner,
+    crash_or_gate, current_ts, my_db_oid, unlock_op, warn_store,
 };
 use crate::f2::storage::tier::store::Store;
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
@@ -26,12 +26,13 @@ use sift_f2_tier::fc_shm::estimate_tier_backlog;
 use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_step};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut op = CTierPgOp { rel, ..Default::default() };
     tier_op(10, &mut op)?;
     if op.b0 {
-        unlock_op(rel, 0, 0);
+        unlock_op(rel, 0);
         return Ok(false);
     }
     Ok(true)
@@ -49,9 +50,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
             let all = mf_read_range(s.rel, ptr::null(), ptr::null())?;
             if all.n > 0 {
                 let e0 = *all.entries;
-                let mut lop = CTierPgOp { rel: s.rel, n0: 0, u0: e0.part_id, ..Default::default() };
-                tier_op(11, &mut lop)?;
-                let _plg = TierPartLockGuard(s.rel, e0.part_id);
+                let _lock = PartLock::Change.of(&*s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
                 let mut cop = CTierPgOp {
                     rel: s.rel,
                     u0: e0.part_id,
@@ -143,7 +142,7 @@ impl SweepListing for SweepRunner<'_> {
         Ok(self.st == SIFT_TIER_OK)
     }
     fn unlock(&mut self) -> Result<(), SiftError> {
-        unlock_op(self.s.rel, 3, 0);
+        unlock_op(self.s.rel, 3);
         Ok(())
     }
     fn has_more(&mut self) -> Result<bool, SiftError> {
@@ -305,7 +304,7 @@ pub unsafe fn sift_f2_tier_maintain(
                         struct MaintLockGuard(*mut sift_abi::HostRel);
                         impl Drop for MaintLockGuard {
                             fn drop(&mut self) {
-                                unlock_op(self.0, 3, 0);
+                                unlock_op(self.0, 3);
                             }
                         }
                         let _mlg = MaintLockGuard(rel);

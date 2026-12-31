@@ -827,6 +827,7 @@
 1	text	an aggregate, or its FILTER, DISTINCT or ORDER BY, is not on
 1	text	an arm of the union does not bind the scope key
 1	text	an arm of the union does not bind the scope key
+1	text	an external sort has no files
 1	text	aw key interner missing
 1	text	distinct values cannot be repaired
 1	text	hybrid agg_par missing

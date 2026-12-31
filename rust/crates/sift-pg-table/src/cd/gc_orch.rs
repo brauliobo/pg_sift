@@ -15,9 +15,9 @@ use crate::cd::fold_orch::{
     FoldState, Trail, dummy_hz, fo_carry_plan, sift_pg_cd_corrupt_why, sift_pg_cd_entry_part_id,
     sift_pg_cd_fill_density_in, sift_pg_cd_fo_commit_edit, sift_pg_cd_fo_hz_reinit, sift_pg_cd_fo_prepare_check,
     sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty, sift_pg_cd_gc_replace_segment, sift_pg_cd_hc_new_on_stack,
-    sift_pg_cd_holdoff, sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts, sift_pg_cd_part_lock,
-    sift_pg_cd_part_unlock, sift_pg_cd_read_next_fxid, sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written,
-    sift_tbl_cd_fo_finish, trail_free, trail_open, trail_open_anchor, trail_page_cb, trail_read_blk_cb,
+    sift_pg_cd_holdoff, sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts, sift_pg_cd_read_next_fxid,
+    sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written, sift_tbl_cd_fo_finish, trail_free, trail_open,
+    trail_open_anchor, trail_page_cb, trail_read_blk_cb,
 };
 #[cfg(feature = "testing")]
 use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
@@ -38,6 +38,7 @@ use sift_f2_l0::wire::xid_is_valid;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */
 struct GcHostCtx {
@@ -73,12 +74,12 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                 let g = &mut *ctx.cast::<GcHostCtx>();
                 let arg = &mut *a;
                 if op == 1 {
-                    arg.flag = sift_pg_cd_part_lock(g.rel, g.pid, 1, true, true);
+                    arg.flag = PartLock::Compact.of(&*g.rel, g.pid).try_acquire(LockMode::EXCLUSIVE)?;
                 } else if op == 2 {
-                    let _ = sift_pg_cd_part_lock(g.rel, g.pid, 0, true, false);
+                    PartLock::Change.of(&*g.rel, g.pid).acquire(LockMode::EXCLUSIVE)?;
                 } else if op == 3 {
-                    sift_pg_cd_part_unlock(g.rel, g.pid, 0, true);
-                    sift_pg_cd_part_unlock(g.rel, g.pid, 1, true);
+                    PartLock::Change.of(&*g.rel, g.pid).release(LockMode::EXCLUSIVE);
+                    PartLock::Compact.of(&*g.rel, g.pid).release(LockMode::EXCLUSIVE);
                 } else if op == 4 {
                     sift_tbl_cd_fresh_entry_into(g.rel.cast(), g.pid, g.klo, g.e.as_mut_ptr().cast());
                     arg.flag = trail_open(&mut g.t, g.rel, g.e.as_ptr().cast(), None);

@@ -11,7 +11,6 @@ use crate::f2::storage::build::bl::{StageRows, bl_blk_open, bl_xlog_cmd, l0_batc
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok;
-use crate::f2::storage::l0::ops::PartLock;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::href::{SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM};
 use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_tail_widen_bounds_try;
@@ -42,6 +41,7 @@ use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
@@ -346,7 +346,7 @@ pub(crate) unsafe fn slab_append_deleting(
         if !lock_range_impl(rel, part_id, key_lo, range.key_hi.as_ptr(), (&raw mut entry).cast())? {
             return Ok(SIFT_L0_MOVED);
         }
-        let lock = PartLock { rel, part_id };
+        let lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
         let mut tail = CSiftPartTailView::new_zeroed();
         part_tail_read_inner(rel, &entry, &mut tail)?;
         let chain = chain_to_append(&*rel, part_id as u32, tail.l0_head)?;

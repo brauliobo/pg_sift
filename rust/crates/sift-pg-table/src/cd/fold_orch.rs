@@ -111,8 +111,6 @@ pub use crate::leaf::cd_fold::cd_holdoff as sift_pg_cd_holdoff;
 pub use crate::leaf::cd_fold::cd_manifest_read_cd as sift_pg_cd_manifest_read_cd;
 pub use crate::leaf::cd_fold::cd_manifest_read_parts as sift_pg_cd_manifest_read_parts;
 pub use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
-pub use crate::leaf::cd_fold::cd_part_lock as sift_pg_cd_part_lock;
-pub use crate::leaf::cd_fold::cd_part_unlock as sift_pg_cd_part_unlock;
 pub use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 pub use crate::leaf::cd_fold::cd_read_next_fxid as sift_pg_cd_read_next_fxid;
 pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;

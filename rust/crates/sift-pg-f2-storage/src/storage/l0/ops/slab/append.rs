@@ -5,13 +5,13 @@ use sift_f2_l0::rows::Rows;
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
 use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::{HeldLock, LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 
 use super::*;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
-use crate::f2::storage::l0::ops::PartLock;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::pg::slab::{batch_rows, slab_commit_batches};
 use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
@@ -55,7 +55,7 @@ pub(crate) unsafe fn slab_write_part(
 }
 /// A slab that takes more batches, with the partition it belongs to held.
 struct OpenSlab {
-    _lock: PartLock,
+    _lock: HeldLock,
     entry: SiftPartitionEntry,
     tail: CSiftPartTailView,
     chain: SlabChain,
@@ -88,7 +88,7 @@ unsafe fn open_slab(
         if !lock_range_impl(rel, part_id, lo, range.key_hi.as_ptr(), (&raw mut entry).cast())? {
             return Ok(Opened::No(SIFT_L0_MOVED));
         }
-        let lock = PartLock { rel, part_id };
+        let lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
         if shards {
             match sift_r3_l0_settle(rel, part_id, lo, (&raw const entry).cast(), false, busy)? {
                 SIFT_L0_HOT => return Ok(Opened::Hot),

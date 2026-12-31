@@ -17,10 +17,7 @@ use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan_free};
 use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
-use crate::f2::storage::tier::build_anchor::{
-    sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents, sift_tier_unlock_compaction,
-    sift_tier_unlock_part,
-};
+use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
 pub use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
     sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules, sift_drop_vm_ranges,
@@ -32,6 +29,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 unsafe extern "C" {
@@ -232,7 +231,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
     slot: c_int,
     cutoff: i64,
     horizon: u64,
-) -> SiftDropResult {
+) -> Result<SiftDropResult, SiftError> {
     unsafe {
         let mut res: SiftDropResult = FromZeros::new_zeroed();
         if sift_stage_has_pending(rel) {
@@ -255,7 +254,8 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 pg_free(ps);
             }
             if !skippable || flagged {
-                if !sift_tier_lock_compaction(rel, (*listed).part_id) {
+                let settled = PartLock::Compact.of(&*rel, (*listed).part_id).try_hold(LockMode::EXCLUSIVE)?;
+                if settled.is_none() {
                     let mut np: c_int = 0;
                     let ps = sift_manifest_read_parts(rel, listed, &mut np);
                     let mut exp = 0;
@@ -267,13 +267,11 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                     pg_free(ps);
                     res.parts_unsettled += exp;
                 } else {
-                    sift_tier_lock_part(rel, (*listed).part_id);
+                    let _change = PartLock::Change.of(&*rel, (*listed).part_id).hold(LockMode::EXCLUSIVE)?;
                     let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
                     if sift_manifest_find_entry(rel, (*listed).part_id, (*listed).key_lo.as_ptr(), &mut entry) {
                         commit_partition(rel, store, slot, cutoff, horizon, &mut res, &entry);
                     }
-                    sift_tier_unlock_part(rel, (*listed).part_id);
-                    sift_tier_unlock_compaction(rel, (*listed).part_id);
                 }
             }
             drop(_mcxt);
@@ -284,14 +282,14 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
         sift_f2d_mcxt_delete(part_cx);
         pg_free(all.entries);
         if res.parts_dropped == 0 {
-            return res;
+            return Ok(res);
         }
         if (*store).nscopes > 0 {
             let _ = sift_f2_scope_refresh(rel);
         }
         let _ = sift_fsm_reclaim(rel);
         sift_f2v_drop_finish_stats(rel, store);
-        res
+        Ok(res)
     }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

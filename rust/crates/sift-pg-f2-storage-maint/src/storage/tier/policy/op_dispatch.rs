@@ -75,8 +75,7 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
 pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     unsafe {
         match op {
-            1..=5 | 7 | 8 | 10 | 22 | 24 | 25 | 27 => tier_op_c(op, a),
-            11 if a.n0 != 0 && a.n0 != 1 => tier_op_c(op, a),
+            1..=5 | 7 | 8 | 10 | 11 | 22 | 24 | 25 | 27 => tier_op_c(op, a),
             6 => {
                 let parent = a.p1;
                 a.p0 = pg_try(move || sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr()))?
@@ -106,13 +105,6 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
         pg_try(move || {
             let a = &mut *ap;
             match op {
-                11 => {
-                    if a.n0 == 0 {
-                        crate::f2::storage::tier::build_anchor::sift_tier_lock_part(a.rel, a.u0);
-                    } else {
-                        a.b0 = crate::f2::storage::tier::build_anchor::sift_tier_lock_compaction(a.rel, a.u0);
-                    }
-                }
                 12 => {
                     let e_ref = &*a.e;
                     let anc = if (e_ref.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {

@@ -8,9 +8,9 @@ use crate::manifest::mf::io::{
     CSiftManifestRead, CSiftManifestRoute, CSiftManifestWalk, CSiftStructRead, MfTree, SIFT_PARTDIR_MAGIC,
     SIFT_PT_PARTDIR, ZERO_BOUND, entry_pack_count, free_opt, palloc_copy, read_image_inner, sift_mf_pg_bump_meta_locks,
     sift_mf_pg_col_meta_copy_inline_try, sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try,
-    sift_mf_pg_holdoff, sift_mf_pg_match_cb_try, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try,
-    sift_mf_pg_phase_visit, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock, sift_mf_pg_struct_epoch_enter,
+    sift_mf_pg_holdoff, sift_mf_pg_match_cb_try, sift_mf_pg_phase_visit, sift_mf_pg_struct_epoch_enter,
     sift_mf_pg_struct_epoch_leave, sift_mf_pg_visit_part_cb_try, sift_mf_pg_xlog_catch_release_buf, sift_route_stats,
+    split_lock,
 };
 use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::mf::rt_tail::part_tail_read_captured_inner;
@@ -30,6 +30,7 @@ use sift_f2_manifest::tree_tail::{PartDirTreeState, match_partdir_range};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftManifestScopeRef, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{BlockNo, SiftError};
+use sift_pg_base::pg::{HeldLock, LockMode, PartLock};
 sift_pg_base::pg_backend_local! {
     static CURRENT_READ: Cell<*mut CSiftStructRead> = const { Cell::new(ptr::null_mut()) };
 }
@@ -480,44 +481,19 @@ pub fn lock_part_inner(
     rel: *mut sift_abi::HostRel,
     part_id: &mut u64,
     key: &BoundBytes,
-) -> Result<SiftPartitionEntry, SiftError> {
-    struct MfReadPartLockGuard {
-        rel: *mut sift_abi::HostRel,
-        part_id: u64,
-        held: bool,
-        pinned: bool,
-    }
-    impl Drop for MfReadPartLockGuard {
-        fn drop(&mut self) {
-            if self.held {
-                unsafe { sift_mf_pg_part_lock_release(self.rel, self.part_id, true) };
-            }
-            if self.pinned {
-                unsafe { sift_mf_pg_split_unlock(self.rel, false) };
-            }
-        }
-    }
-    let mut g = MfReadPartLockGuard { rel, part_id: *part_id, held: false, pinned: false };
-    unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true) }?;
-    g.held = true;
+) -> Result<(SiftPartitionEntry, HeldLock), SiftError> {
+    // SAFETY: the relation is open.
+    let of = unsafe { &*rel };
+    let mut lock = PartLock::Change.of(of, *part_id).hold(LockMode::EXCLUSIVE)?;
     let (_, mut ent) = find_key_ver_inner(rel, Some(key), false)?;
-    if ent.part_id != g.part_id {
-        unsafe { sift_mf_pg_part_lock_release(rel, g.part_id, true) };
-        g.held = false;
-        unsafe { sift_mf_pg_split_lock_try(rel, false) }?;
-        g.pinned = true;
-        let (_, e2) = find_key_ver_inner(rel, Some(key), false)?;
-        g.part_id = e2.part_id;
-        *part_id = e2.part_id;
-        unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true) }?;
-        g.held = true;
-        let (_, e3) = find_key_ver_inner(rel, Some(key), false)?;
-        ent = e3;
-        unsafe { sift_mf_pg_split_unlock(rel, false) };
-        g.pinned = false;
+    if ent.part_id != *part_id {
+        drop(lock);
+        let _split = split_lock(of).hold(LockMode::SHARE)?;
+        *part_id = find_key_ver_inner(rel, Some(key), false)?.1.part_id;
+        lock = PartLock::Change.of(of, *part_id).hold(LockMode::EXCLUSIVE)?;
+        ent = find_key_ver_inner(rel, Some(key), false)?.1;
     }
-    g.held = false;
-    Ok(ent)
+    Ok((ent, lock))
 }
 pub unsafe extern "C" fn sift_manifest_lock_part(
     rel: *mut sift_abi::HostRel,
@@ -527,7 +503,8 @@ pub unsafe extern "C" fn sift_manifest_lock_part(
 ) {
     pg_call_res(rel, || {
         let key = unsafe { *(*key_lo).cast::<BoundBytes>() };
-        let ent = lock_part_inner(rel, unsafe { &mut *part_id }, &key)?;
+        let (ent, lock) = lock_part_inner(rel, unsafe { &mut *part_id }, &key)?;
+        lock.keep();
         unsafe {
             *entry = ent;
             *key_lo = (*entry).key_lo.as_ptr();
@@ -542,11 +519,11 @@ pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut sift_abi::HostRel, a:
         let ids: &[u64] = if lo == hi { &[lo] } else { &[lo, hi] };
         if acquire {
             for &id in ids {
-                unsafe { sift_mf_pg_part_lock_try(rel, id, true) }?;
+                unsafe { PartLock::Change.of(&*rel, id).acquire(LockMode::EXCLUSIVE) }?;
             }
         } else {
             for &id in ids.iter().rev() {
-                unsafe { sift_mf_pg_part_lock_release(rel, id, true) };
+                unsafe { PartLock::Change.of(&*rel, id).release(LockMode::EXCLUSIVE) };
             }
         }
         Ok(())

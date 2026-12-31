@@ -2,8 +2,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 pub use crate::f2::storage::l0::del::pg_hooks::{del_manifest_find_entry, sift_r3_del_manifest_find_entry_try};
-pub use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
-use crate::host::{sift_horizon_vacuum_read_end, sift_part_lock_release};
+use crate::host::sift_horizon_vacuum_read_end;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -37,24 +36,6 @@ impl VacReadGuard {
 impl Drop for VacReadGuard {
     fn drop(&mut self) {
         unsafe { sift_horizon_vacuum_read_end(self.rel) };
-    }
-}
-#[derive(Debug)]
-pub struct PartChangeLockGuard {
-    rel: *mut HostRel,
-    part_id: u64,
-}
-impl PartChangeLockGuard {
-    pub unsafe fn acquire(rel: *mut HostRel, part_id: u64) -> Result<Self, SiftError> {
-        let _got = unsafe { sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)? };
-        Ok(Self { rel, part_id })
-    }
-}
-impl Drop for PartChangeLockGuard {
-    fn drop(&mut self) {
-        unsafe {
-            sift_part_lock_release(self.rel, self.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
-        }
     }
 }
 pub unsafe fn mf_read_parts(

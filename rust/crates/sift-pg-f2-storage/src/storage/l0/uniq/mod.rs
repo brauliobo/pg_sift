@@ -396,10 +396,9 @@ unsafe fn sift_f2_last_overlapping(
 use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;
 pub use crate::f2::storage::root::stor::{
     sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try, sift_r3_uniq_dsm_try,
-    sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_lock_page_try, sift_r3_uniq_lwlock_acq,
-    sift_r3_uniq_lwlock_init, sift_r3_uniq_lwlock_rel, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink,
-    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_unlock_page,
-    sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
+    sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
+    sift_r3_uniq_lwlock_rel, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink, sift_r3_uniq_test_dsm_fail_owned,
+    sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
 };
 sift_pg_base::ptr_field_accessors! {
     pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int = @84;

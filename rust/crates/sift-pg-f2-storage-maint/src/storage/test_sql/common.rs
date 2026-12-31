@@ -18,12 +18,12 @@ use crate::f2::storage::granule::part::write_abi::CPartIn;
 use crate::f2::storage::part::base::format_exports::{sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write};
 use crate::f2::storage::part::base::read::{part_read_bytes_impl, part_read_phys_bytes_impl, sift_r3_part_blocks};
 use crate::f2::storage::root::entry::sift_rs_f2_pending_dead;
-use crate::f2::storage::root::pg_prims::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE, mf_read_parts, mf_read_range};
+use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, d_i64, err_msg, pg_xact_ctx, rel_info,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
+use crate::host::SiftPreaggDecl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -31,6 +31,7 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 static F2_KINDS: [i32; F2_NCOLS] =
     [SIFT_CELL_INT as i32, SIFT_CELL_STR as i32, SIFT_CELL_INT as i32, SIFT_CELL_INT as i32];
 static F2_SORT: [u16; 1] = [0];
@@ -195,9 +196,10 @@ pub fn check_compact_locks_rs(rel: *mut HostRel, part_id: u64) -> Result<(), Sif
         ..Default::default()
     }
     .run()?;
-    let held_compact = unsafe { sift_part_lock_mode_held(rel, part_id as u32, F2T_PART_COMPACT, PG_EXCLUSIVE_LOCK) };
-    let held_change = unsafe { sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK) };
-    if c.held || held_compact || held_change {
+    // SAFETY: the caller keeps the relation open.
+    let rel = unsafe { &*rel };
+    let held = |lock: PartLock| lock.of(rel, part_id).held(LockMode::EXCLUSIVE);
+    if c.held || held(PartLock::Compact) || held(PartLock::Change) {
         return Err(err_msg("compaction left a heavyweight lock held"));
     }
     Ok(())

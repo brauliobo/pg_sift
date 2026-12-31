@@ -7,7 +7,6 @@ use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
-use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -28,10 +27,9 @@ pub(crate) struct CDelCommitEdit {
 pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
     sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish, sift_r3_del_guard_new_try,
-    sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try, sift_r3_del_lock_pair_try,
-    sift_r3_del_maint_step_active, sift_r3_del_mem_begin_try, sift_r3_del_mem_end, sift_r3_del_mem_used,
-    sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
-    sift_r3_del_rel_is_index_appends,
+    sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try, sift_r3_del_maint_step_active,
+    sift_r3_del_mem_begin_try, sift_r3_del_mem_end, sift_r3_del_mem_used, sift_r3_del_pend_chain_try,
+    sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try, sift_r3_del_rel_is_index_appends,
 };
 #[inline]
 pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
@@ -133,24 +131,6 @@ impl Drop for RemapGuard {
         if !self.0.is_null() {
             unsafe { sift_r3_del_cdi_remap_free(self.0) };
             self.0 = ptr::null_mut();
-        }
-    }
-}
-pub(super) struct PartLockRelease {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub active: bool,
-    pub is_pair: bool,
-}
-impl Drop for PartLockRelease {
-    fn drop(&mut self) {
-        if self.active {
-            if self.is_pair {
-                let _ = unsafe { sift_r3_del_lock_pair_try(self.rel, self.part_id, false) };
-            } else {
-                unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, 0) };
-            }
-            self.active = false;
         }
     }
 }

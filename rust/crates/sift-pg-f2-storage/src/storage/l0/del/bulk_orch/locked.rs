@@ -6,6 +6,7 @@ use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
+use sift_pg_base::pg::{LockMode, PartLock};
 
 pub(super) unsafe fn del_bulk_locked(
     rel: *mut sift_abi::HostRel,
@@ -32,7 +33,7 @@ pub(super) unsafe fn del_bulk_locked(
         } else {
             sift_r3_l0_manifest_lock_part_try(rel, &mut part_id, &mut key_lo, (&raw mut entry).cast())?;
         }
-        let _lock = PartLockRelease { rel, part_id, active: true, is_pair: false };
+        let _lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
         let mut pend_rb = PendRollbackGuard {
             rel,
             part_id,

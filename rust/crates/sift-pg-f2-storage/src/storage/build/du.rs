@@ -1,7 +1,6 @@
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::guard::call_host;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -209,25 +208,6 @@ pub(crate) unsafe fn mf_part_tail_read_res(rel: *mut HostRel, entry: *const u8, 
         let ent = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
         let view = &mut *tv.cast::<crate::f2::manifest::common::CSiftPartTailView>();
         part_tail_read_inner(rel, ent, view)
-    }
-}
-pub(crate) unsafe fn part_change_lock_res(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
-    let mut ok = false;
-    call_host(|eb| unsafe {
-        crate::host::sift_rs_r3_part_lock_acquire(
-            rel,
-            part_id as u32,
-            20986,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-            false,
-            &mut ok,
-            eb,
-        )
-    })
-}
-pub(crate) unsafe fn part_change_unlock(rel: *mut HostRel, part_id: u64) {
-    unsafe {
-        crate::host::sift_part_lock_release(rel, part_id as u32, 20986, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw());
     }
 }
 pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {

@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
@@ -42,8 +43,8 @@ use crate::f2::storage::l0::ops::pg::stage::{
 };
 use crate::f2::storage::l0::ops::slab::{slab_append, slab_append_deleting};
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageDel, PartLock, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS,
-    SIFT_STAGE_VALUES, sift_r3_l0_mem_release_os,
+    CL0Bounds, CStageDel, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
+    sift_r3_l0_mem_release_os,
 };
 use crate::f2::storage::l0::rows::{note_orphans, release_wide, spill_wide, write_l0_part};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
@@ -178,7 +179,7 @@ unsafe fn write_part(
                 sift_f2d_compact_release_outputs_try(rel, range.part_id, ptr::from_mut(part).cast(), 1)?;
                 return Ok(None);
             }
-            let _lock = PartLock { rel, part_id: range.part_id };
+            let _lock = PartLock::Change.of(&*rel, range.part_id).adopt(LockMode::EXCLUSIVE);
             sift_r3_sf_manifest_commit_add_try(rel, range.part_id, lo, part, sift_f2_spec_key_sig(spec), committed)
                 .map(Some)
         };

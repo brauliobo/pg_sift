@@ -274,7 +274,7 @@
 11	fn	default
 13	fn	default
 22	fn	default
-105	fn	del_bulk_locked
+106	fn	del_bulk_locked
 3	fn	desc_u32
 10	fn	dict_intern
 12	fn	dirty_next
@@ -538,8 +538,8 @@
 6	fn	sift_r3_kll_sql_can_sketch
 8	fn	sift_r3_kll_sql_heap_qualname
 4	fn	sift_r3_l0_hot_test_fatal_try
+4	fn	sift_r3_l0_lock_busy
 4	fn	sift_r3_l0_note_slab_flush
-6	fn	sift_r3_l0_part_lock_release
 7	fn	sift_r3_l0_spool_write_top_try
 3	fn	sift_r3_l0h_io_rdunlock
 14	fn	sift_r3_l0h_spare_release_try
@@ -583,7 +583,6 @@
 4	fn	sift_r3_stg_update_pool_set_budget
 14	fn	sift_r3_uniq_stage_row_try
 4	fn	sift_r3_uniq_tranche_reg
-4	fn	sift_r3_uniq_unlock_page
 11	fn	sift_r3_vac_part_read_ranges_try
 11	fn	sift_r3_val_cands_insert_end_try
 5	fn	sift_r3_val_est_snap_space

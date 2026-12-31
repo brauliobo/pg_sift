@@ -7,14 +7,15 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_build_end_try, sift_r3_uniq_check_live_self_try, sift_r3_uniq_cur_xid_try,
     sift_r3_uniq_find_conflict_try, sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
     sift_r3_uniq_insert_prep_try, sift_r3_uniq_insert_state_try, sift_r3_uniq_key_exact,
-    sift_r3_uniq_key_violation_try, sift_r3_uniq_lock_page_try, sift_r3_uniq_lookup_try,
-    sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try, sift_r3_uniq_rel_locator,
-    sift_r3_uniq_reset_probe_cx, sift_r3_uniq_stage_flush_try, sift_r3_uniq_stage_has_pending,
-    sift_r3_uniq_stage_row_try, sift_r3_uniq_unlock_page, sift_r3_uniq_wait_conflict_try, sift_r3_uniq_warm_probe_try,
+    sift_r3_uniq_key_violation_try, sift_r3_uniq_lookup_try, sift_r3_uniq_order_matches_try,
+    sift_r3_uniq_order_violation_try, sift_r3_uniq_rel_locator, sift_r3_uniq_reset_probe_cx,
+    sift_r3_uniq_stage_flush_try, sift_r3_uniq_stage_has_pending, sift_r3_uniq_stage_row_try,
+    sift_r3_uniq_wait_conflict_try, sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::pg::{HeavyLock, LockMode, RelFields};
 const FOUND_NONE: c_int = 0;
 const FOUND_LIVE: c_int = 1;
 const FOUND_RUNNING: c_int = 2;
@@ -185,7 +186,8 @@ pub unsafe fn sift_r3_f2_unique_insert(
             *out = true;
             return Ok(());
         }
-        let lock = SIFT_UNIQUE_LOCK_BASE.wrapping_add(hash % SIFT_UNIQUE_LOCK_SLOTS);
+        let page = SIFT_UNIQUE_LOCK_BASE.wrapping_add(hash % SIFT_UNIQUE_LOCK_SLOTS);
+        let lock = HeavyLock::page((&*index).lock_id(), page);
         let mut spilled = false;
         let mut published = false;
         let mut warm_buf = [0u64; 24];
@@ -193,7 +195,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
         let tries = (sift_r3_retry_tries()).max(0) as usize;
         for _ in 0..tries {
             sift_r3_uniq_warm_probe_try(u, heap, &rk, values, isnull, true, warm_buf.as_mut_ptr().cast())?;
-            sift_r3_uniq_lock_page_try(index, lock)?;
+            let held = lock.hold(LockMode::EXCLUSIVE)?;
             let mut c = CUniqConflict::default();
             let find_res = sift_r3_uniq_find_conflict_try(
                 u,
@@ -206,45 +208,26 @@ pub unsafe fn sift_r3_f2_unique_insert(
                 &mut c,
             );
             sift_r3_uniq_reset_probe_cx(u);
-            if let Err(e) = find_res {
-                sift_r3_uniq_unlock_page(index, lock);
-                return Err(e);
-            }
+            find_res?;
             let deferred =
                 c.found != FOUND_NONE && check == UNIQUE_CHECK_PARTIAL && !(c.found == FOUND_RUNNING && c.in_stage);
             if write && !published && (c.found == FOUND_NONE || deferred) {
-                let cur_xid = match sift_r3_uniq_cur_xid_try() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        sift_r3_uniq_unlock_page(index, lock);
-                        return Err(e);
-                    }
-                };
-                let reserved = match uniq_shm_reserve_impl(&rk, cur_xid, *heap_tid) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        sift_r3_uniq_unlock_page(index, lock);
-                        return Err(e);
-                    }
-                };
+                let reserved = uniq_shm_reserve_impl(&rk, sift_r3_uniq_cur_xid_try()?, *heap_tid)?;
                 if !reserved && !spilled && sift_r3_uniq_stage_has_pending(index) {
-                    sift_r3_uniq_unlock_page(index, lock);
+                    drop(held);
                     spill(index)?;
                     spilled = true;
                     continue;
                 }
-                if let Err(e) = sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid) {
-                    sift_r3_uniq_unlock_page(index, lock);
-                    return Err(e);
-                }
+                sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid)?;
                 if !reserved {
-                    sift_r3_uniq_unlock_page(index, lock);
+                    drop(held);
                     sift_r3_uniq_stage_flush_try(index)?;
                     published = true;
                     continue;
                 }
             }
-            sift_r3_uniq_unlock_page(index, lock);
+            drop(held);
             if c.found == FOUND_NONE || deferred {
                 *out = c.found == FOUND_NONE;
                 return Ok(());

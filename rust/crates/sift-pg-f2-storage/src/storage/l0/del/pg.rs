@@ -11,9 +11,7 @@ use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::storage::abi::base::CPendDelRec;
 pub(super) use crate::f2::storage::abi::consts::{MAX_GENERIC_XLOG_PAGES, WALK_MAX};
 use crate::f2::storage::build::bl::page_mut;
-use crate::f2::storage::build::du::{
-    WriteDeletes, buf_page_and_blk, mf_part_tail_read_res, part_change_unlock, unlock_release_buf,
-};
+use crate::f2::storage::build::du::{WriteDeletes, buf_page_and_blk, mf_part_tail_read_res, unlock_release_buf};
 use crate::f2::storage::l0::del::pend::{CMetaNew, sift_r3_pend_del_stamp};
 use crate::f2::storage::l0::del::pend_xlog::{pd_append, sift_pd_encode, sift_pd_range_meta};
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
@@ -521,15 +519,8 @@ pub(super) unsafe fn pend_del_append_inner(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let key = &*key_lo.cast::<[u8; 40]>();
-        let entry_wire = lock_part_inner(rel, &mut part_id, key)?;
+        let (entry_wire, _lock) = lock_part_inner(rel, &mut part_id, key)?;
         let entry_buf: CPartitionEntryBuf = ptr::read((&raw const entry_wire).cast());
-        struct UnlockGuard(*mut c_void, u64);
-        impl Drop for UnlockGuard {
-            fn drop(&mut self) {
-                unsafe { part_change_unlock(self.0.cast(), self.1) };
-            }
-        }
-        let _ul = UnlockGuard(rel.cast(), part_id);
         let mut tv_buf = CPartTailViewBuf([0u8; 264]);
         mf_part_tail_read_res(rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())?;
         let mut head = tv_buf.pd_head();

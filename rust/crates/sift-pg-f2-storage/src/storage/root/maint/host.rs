@@ -1,5 +1,6 @@
 use crate::f2::consts::{SIFT_PACKED_MAX_SLOTS, SIFT_PART_PACK_SLOT_SHIFT};
 use crate::f2::manifest::common::CSiftExtent;
+use crate::f2::manifest::mf::io::split_lock;
 use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_owner_stats};
 use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
@@ -17,32 +18,18 @@ use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
-struct PackLocksGuard {
-    rel: *mut HostRel,
-    groups: Vec<u64>,
-    cl: [bool; SIFT_PACKED_MAX_SLOTS],
-    pl: [bool; SIFT_PACKED_MAX_SLOTS],
-    sl: bool,
+/// Blocks that a pack wrote. They are freed again unless the pack is committed.
+struct PackOutput {
     guard: *mut c_void,
-    comm: bool,
+    committed: bool,
 }
-impl Drop for PackLocksGuard {
+impl Drop for PackOutput {
     fn drop(&mut self) {
-        for g in (0..self.groups.len()).rev() {
-            if self.pl[g] {
-                unsafe { f2e_pack_unlock(self.rel, self.groups[g], true) };
-            }
-            if self.cl[g] {
-                unsafe { f2e_pack_unlock(self.rel, self.groups[g], false) };
-            }
-        }
-        if self.sl {
-            unsafe { f2e_pack_split_unlock(self.rel) };
-        }
         if !self.guard.is_null() {
-            unsafe { f2e_pack_end(self.guard.cast(), self.comm) };
+            unsafe { f2e_pack_end(self.guard.cast(), self.committed) };
         }
     }
 }
@@ -67,34 +54,25 @@ pub(super) unsafe fn pack_commit_batch_rs(
             items.push(it);
         }
         crate::f2::manifest::mf::rt_owners::require_owners_inner(rel)?;
-        let mut guard_ptr = ptr::null_mut();
-        let sl =
-            sift_pg_base::guard::host_out(false, |output, eb| f2e_pack_begin(rel, fp, &mut guard_ptr, output, eb))?;
-        let mut lg = PackLocksGuard {
-            rel,
-            groups: groups.iter().map(|g| g.part_id).collect(),
-            cl: [false; SIFT_PACKED_MAX_SLOTS],
-            pl: [false; SIFT_PACKED_MAX_SLOTS],
-            sl,
-            guard: guard_ptr,
-            comm: false,
+        let mut output = PackOutput { guard: ptr::null_mut(), committed: false };
+        host_result!(f2e_pack_begin(rel, &mut output.guard))?;
+        let _split = if fp {
+            let Some(held) = split_lock(&*rel).try_hold(LockMode::EXCLUSIVE)? else { return Ok(0) };
+            Some(held)
+        } else {
+            None
         };
-        if fp && !sl {
-            return Ok(0);
-        }
-        for g in 0..ngu {
-            let acquired_out =
-                sift_pg_base::guard::host_out(false, |output, eb| f2e_pack_lock(rel, lg.groups[g], false, output, eb))?;
-            lg.cl[g] = acquired_out;
-        }
-        for g in 0..ngu {
-            if lg.cl[g] {
-                let _acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
-                    f2e_pack_lock(rel, lg.groups[g], true, output, eb)
-                })?;
-                lg.pl[g] = true;
-            }
-        }
+        let settled = groups
+            .iter()
+            .map(|group| PartLock::Compact.of(&*rel, group.part_id).try_hold(LockMode::EXCLUSIVE))
+            .collect::<Result<Vec<_>, _>>()?;
+        let changing = groups
+            .iter()
+            .zip(&settled)
+            .map(|(group, held)| {
+                held.as_ref().map(|_| PartLock::Change.of(&*rel, group.part_id).hold(LockMode::EXCLUSIVE)).transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut ents = [SiftPartitionEntry::default(); SIFT_PACKED_MAX_SLOTS];
         let mut upd = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
         let mut exp = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
@@ -104,7 +82,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
         let mut nupd = 0usize;
         let mut nrel = 0usize;
         for g in 0..ngu {
-            if !lg.pl[g] {
+            if changing[g].is_none() {
                 continue;
             }
             let grp = &groups[g];
@@ -163,7 +141,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                         (end - i) as i32,
                         &mut blk,
                     )?;
-                    host_result!(f2e_pack_track(guard_ptr, blk))?;
+                    host_result!(f2e_pack_track(output.guard, blk))?;
                     for k in i..end {
                         if let Some(ui) = tgts[k] {
                             upd[ui].header_blk = blk;
@@ -192,7 +170,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 });
             }
             manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as i32)?;
-            lg.comm = true;
+            output.committed = true;
             host_result!(f2e_pack_publish(
                 rel,
                 nupd as u64,
@@ -327,12 +305,9 @@ pub(super) unsafe fn insp_gran_exact_rs(
 }
 unsafe extern "C" {
     fn f2e_pack_end(guard: *mut sift_abi::handles::SiftUncommittedGuard, committed: bool);
-    fn f2e_pack_split_unlock(rel: *mut HostRel);
-    fn f2e_pack_unlock(rel: *mut HostRel, group: u64, change: bool);
 }
 sift_pg_base::pg_status! {
     fn f2e_pack_publish(rel: *mut HostRel, updated: u64, retired: u64);
     fn f2e_pack_track(guard: *mut c_void, block: u32);
-    fn f2e_pack_lock(rel: *mut HostRel, group: u64, change: bool, acquired: *mut bool);
-    fn f2e_pack_begin(rel: *mut HostRel, split: bool, guard: *mut *mut c_void, locked: *mut bool);
+    fn f2e_pack_begin(rel: *mut HostRel, guard: *mut *mut c_void);
 }

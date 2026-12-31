@@ -1,7 +1,7 @@
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
-use crate::storage::l0::ops::PartLock;
 use crate::storage::l0::ops::href::*;
 use crate::storage::l0::ops::slab_flush::read_part_tail;
+use sift_pg_base::pg::{LockMode, PartLock};
 /// Adds references to the slab of a partition; `out` says whether they were, or why not. `stored` counts those that
 /// are there, also when an error follows.
 pub unsafe fn sift_r3_l0_href_append(
@@ -48,7 +48,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 *out = SIFT_L0_MOVED;
                 return Ok(());
             }
-            let lock = PartLock { rel, part_id };
+            let lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
             let mut cur_b = CL0Bounds::ZERO;
             let tail_view = tv.as_mut_ptr().cast();
             read_part_tail(rel, entry.as_ptr().cast(), &mut head, &mut cur_b, tail_view)?;

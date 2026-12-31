@@ -119,17 +119,6 @@ pub use crate::f2::storage::granule::core::sift_xid_to_fxid as sift_r3_del_xid_t
 pub unsafe fn sift_r3_del_page_get_used(page: *const u8) -> u32 {
     unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(page.cast()) }
 }
-#[inline]
-pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
-    unsafe {
-        crate::host::sift_part_lock_mode_held(
-            rel,
-            part_id as u32,
-            20986,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-        )
-    }
-}
 pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, enc: *const CPendDelRec) {
     unsafe {
         pg_global::result(|| crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc));

@@ -37,7 +37,7 @@ use crate::f2::storage::root::stor::{
     CL0GcReq, PartitionTier, sift_f2d_l0_gc_submit_try, stor_globals, stor_rel_info, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
-use crate::storage::l0::ops::pg::l0::{sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try};
+use crate::storage::l0::ops::pg::l0::sift_r3_l0_hot_table_try_c;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -50,6 +50,7 @@ use sift_f2_l0::l0_wire::slab_page_lsn;
 use sift_f2_wire::page::page_used;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{LockMode, PartLock};
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
 pub(super) fn hot_xid_floor() -> u64 {
     let mut r = BuildRuntime { mode: 5, ..Default::default() };
@@ -194,7 +195,6 @@ unsafe fn flush_if_wanted(
         Ok(())
     }
 }
-pub use crate::f2::storage::l0::ops::pg::href_append::part_change_unlock_l0 as hot_part_lock_release;
 pub(super) fn hot_gate(which: i32) -> Result<(), SiftError> {
     let mut r = StageRows { kind: 2, mode: 7, result_code: which, ..Default::default() };
     unsafe { r.append_result() }
@@ -272,7 +272,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(rel: *mut HostRel, bytes: u64,
             } else {
                 0
             };
-            let _got = sift_r3_l0_part_lock_acquire_try(rel, hf.part_id, 0, false)?;
+            PartLock::Change.of(&*rel, hf.part_id).acquire(LockMode::EXCLUSIVE)?;
             let (found, _, cur) = mf_find_entry_inner(rel, hf.part_id, hf.key_lo)?;
             let mut tv = <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
             if found {
@@ -306,7 +306,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(rel: *mut HostRel, bytes: u64,
                     if !f.shm.is_null() {
                         { sift_r3_l0_flush_seal(f, rs_flush_anchor, arg) }?;
 
-                        hot_part_lock_release(rel, hf.part_id);
+                        PartLock::Change.of(&*rel, hf.part_id).release(LockMode::EXCLUSIVE);
                     }
                     return Ok(true);
                 }
@@ -315,7 +315,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(rel: *mut HostRel, bytes: u64,
                 }
             }
 
-            hot_part_lock_release(rel, hf.part_id);
+            PartLock::Change.of(&*rel, hf.part_id).release(LockMode::EXCLUSIVE);
             Ok(false)
         })();
         match res {

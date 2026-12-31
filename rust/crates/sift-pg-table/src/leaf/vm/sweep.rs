@@ -1,5 +1,6 @@
 use crate::leaf::vm::*;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use sift_table_f2::vm::state::VmDesiredMeta;
 fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
@@ -212,8 +213,8 @@ pub unsafe fn vm_io_try(
                 let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
                 let mut found = false;
                 let mut parts: Vec<CSiftPartDesc> = Vec::new();
-                sift_part_lock_acquire(c.rel, ent.part_id as u32, SIFT_PART_CHANGE, PG_SHARE_LOCK, false);
                 let lock_res = (|| -> Result<(), SiftError> {
+                    let _lock = PartLock::Change.of(&*c.rel, ent.part_id).hold(LockMode::SHARE)?;
                     sift_r3_del_manifest_find_entry_try(
                         c.rel,
                         ent.part_id,
@@ -229,7 +230,6 @@ pub unsafe fn vm_io_try(
                     }
                     Ok(())
                 })();
-                sift_part_lock_release(c.rel, ent.part_id as u32, SIFT_PART_CHANGE, PG_SHARE_LOCK);
                 lock_res?;
                 out.found = found;
                 if found {

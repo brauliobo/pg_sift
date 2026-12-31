@@ -15,6 +15,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::RowKey;
 use sift_f2_l0::staged::PartRange;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_table::types::CSiftManifestRoute;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug, PartialEq)]
@@ -148,32 +149,14 @@ pub unsafe fn sift_r3_l0_part_tail_read_try(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_l0_part_lock_acquire_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    kind: c_int,
-    nowait: bool,
-) -> Result<bool, SiftError> {
-    let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
-    sift_pg_base::guard::host_out(false, |got_out, err| unsafe {
-        crate::host::sift_rs_r3_part_lock_acquire(
-            rel,
-            part_id as u32,
-            k,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-            nowait,
-            got_out,
-            err,
-        )
-    })
-}
 pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
     rel: *mut HostRel,
     part_id: u64,
 ) -> Result<(bool, u64, bool), SiftError> {
     let mut r = StageRows { value: part_id, ..StageRows::new(2, 0, rel) };
     unsafe { r.append_result()? };
-    let skip = r.result_code != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
+    let locked = PartLock::Change.of(unsafe { &*rel }, part_id).held(LockMode::EXCLUSIVE);
+    let skip = locked || r.result_code != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
     Ok((skip, r.size, r.count != 0))
 }
 pub unsafe fn sift_r3_l0_manifest_lock_part_try(

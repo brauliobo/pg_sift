@@ -16,7 +16,6 @@
 4	fn	sift_preagg_record_covers_offer
 3	fn	sift_rec_table_init
 10	fn	sift_seg_set_xstamp
-7	fn	sift_spill_get
 3	fn	sift_sql_pg_miss
 2	fn	sift_sql_pg_row
 3	fn	sift_sql_pg_text

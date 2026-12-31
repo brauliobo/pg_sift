@@ -135,7 +135,6 @@
 24	fn	exec_arith_i64
 3	fn	f32_at
 12	fn	find_map_group
-6	fn	flush
 7	fn	fmix64
 2	fn	fmt
 3	fn	from
@@ -222,7 +221,6 @@
 2	fn	sift_rs_dictseen_bytes
 8	fn	sift_rs_dictseen_drain
 8	fn	sift_rs_dictseen_part
-7	fn	sift_rs_distinct_drop_mem
 7	fn	sift_rs_gj_bits_get
 3	fn	sift_rs_hash_combine64
 22	fn	sift_rs_par_summary_to_explain
@@ -243,7 +241,6 @@
 2	fn	sketch_reference
 7	fn	slot_is_text
 8	fn	slot_new
-5	fn	spill_flush
 6	fn	spill_row
 6	fn	state_mut
 4	fn	stats_prepare
@@ -418,7 +415,6 @@
 5	struct	VkSemaphoreCreateInfo
 11	struct	ZoneOff
 1	text	% needs % kB, more than one allocation holds (% kB)
-1	text	Check the free space of the temporary tablespace.
 1	text	Group by or count a shorter value.
 1	text	Group by or count a shorter value.
 1	text	Rows Reread From Heap
@@ -492,6 +488,7 @@
 1	text	sift.parallel_scan is off
 1	text	sift.stats(local => true) returns the counters of this sessi
 1	text	smallint out of range
+1	text	spilled window rows have no file
 1	text	the GPU worker is gone
 1	text	the aggregate scan of relation % reads more columns than a b
 1	text	the aggregate scan of relation % reads more columns than a b

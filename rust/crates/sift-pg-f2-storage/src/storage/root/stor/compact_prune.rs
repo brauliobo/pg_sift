@@ -1,17 +1,14 @@
 use crate::c::sift_host_free;
+use crate::f2::manifest::mf::io::split_lock;
 use crate::f2::manifest::mf::rt_owners::require_owners_inner;
 use crate::f2::manifest::mf::rt_parts::read_col_delta_inner;
 use crate::f2::manifest::mf::rt_read::collect_range_inner;
 use crate::f2::storage::abi::base::{CColPred, CExtent, CPartDesc, CRelFileLocator, CSecDirEntry, CVariantExcSummary};
-use crate::f2::storage::abi::consts::{
-    SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES,
-};
+use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftCompactIn, CSiftF2Rel, CSiftPartDesc};
 use crate::f2::storage::build::core::CBuildPtr;
-use crate::f2::storage::build::du::{
-    UniqueIndex, WriteDeletes, mf_find_entry_inner, part_change_lock_res, part_change_unlock, res_to_status, reset_mcxt,
-};
+use crate::f2::storage::build::du::{UniqueIndex, WriteDeletes, mf_find_entry_inner, res_to_status, reset_mcxt};
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::runner::vac::maint_api::{
     sift_f2_step_budget, sift_maint_stage, sift_maint_step_spent,
@@ -43,6 +40,7 @@ use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::root::extent::sift_ext_append;
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
@@ -200,17 +198,11 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: *mut HostRel) -> Result
     let Some(first) = first else {
         return Ok(0);
     };
-    if unsafe { StoreLayout::run_store(6, 1, rel).result_code == 0 } {
+    // SAFETY: the relation is open.
+    let of = unsafe { &*rel };
+    let Some(_split) = split_lock(of).try_hold(LockMode::EXCLUSIVE)? else {
         return Ok(0);
-    }
-    struct SplitLockG(*mut c_void);
-    impl Drop for SplitLockG {
-        fn drop(&mut self) {
-            let mut ur = StoreLayout { oid: SIFT_F2_SPLIT_LOCK_BLKNO, ..StoreLayout::new(6, 0, self.0) };
-            unsafe { ur.inspect() };
-        }
-    }
-    let _slg = SplitLockG(rel.cast());
+    };
     let mut next: Vec<isize> = (0..n).map(|k| if k + 1 < n { (k + 1) as isize } else { -1 }).collect();
     let mut i = first;
     let mut merged: c_int = 0;
@@ -227,13 +219,10 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: *mut HostRel) -> Result
         let pid_b = entries[j].part_id;
         let lo = pid_a.min(pid_b);
         let hi = pid_a.max(pid_b);
-        unsafe { part_change_lock_res(rel, lo)? };
-        if hi != lo {
-            if let Err(e) = unsafe { part_change_lock_res(rel, hi) } {
-                unsafe { part_change_unlock(rel, lo) };
-                return Err(e);
-            }
-        }
+        let locks = (
+            PartLock::Change.of(of, lo).hold(LockMode::EXCLUSIVE)?,
+            (hi != lo).then(|| PartLock::Change.of(of, hi).hold(LockMode::EXCLUSIVE)).transpose()?,
+        );
         let step_res = (|| -> Result<bool, SiftError> {
             let key_a = entries[i].key_lo;
             let key_b = entries[j].key_lo;
@@ -256,10 +245,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: *mut HostRel) -> Result
             }
             Ok(join)
         })();
-        if hi != lo {
-            unsafe { part_change_unlock(rel, hi) };
-        }
-        unsafe { part_change_unlock(rel, lo) };
+        drop(locks);
         if step_res? {
             let mut dr = PartitionTier::new(6, 0, rel);
             unsafe { dr.partition_result()? };
@@ -604,12 +590,6 @@ pub unsafe fn sift_f2d_tier_host_read_ranges_try(
         ..PartitionTier::new(4, 2, rel)
     };
     unsafe { r.tier_result() }
-}
-pub fn sift_f2d_part_lock_acquire(rel: *mut HostRel, part_id: u64, kind: c_int, conditional: bool) -> bool {
-    let mut r =
-        StoreLayout { result_code: kind, count: i32::from(conditional), value: part_id, ..StoreLayout::new(6, 2, rel) };
-    unsafe { r.inspect() };
-    r.result_code != 0
 }
 pub unsafe fn sift_f2d_tier_release_one_try(
     rel: *mut HostRel,

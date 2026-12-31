@@ -6,7 +6,7 @@ use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
 use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
 use crate::f2::storage::root::pg_prims::{
-    PartChangeLockGuard, VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts, mf_read_range, pace_pay,
+    VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts, mf_read_range, pace_pay,
     sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -21,6 +21,7 @@ use sift_f2_compact::vac::request::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::{LockMode, PartLock};
 /// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -169,7 +170,7 @@ fn settle_or_seal_parts_impl(
         if !all && gens.is_empty() {
             return Ok(());
         }
-        let _lock = PartChangeLockGuard::acquire(rel, cand.part_id)?;
+        let _lock = PartLock::Change.of(&*rel, cand.part_id).hold(LockMode::EXCLUSIVE)?;
         let Some(e) = mf_find_entry(rel, cand.part_id, cand.key_lo.as_ptr())? else {
             return Ok(());
         };

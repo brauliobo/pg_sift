@@ -380,18 +380,6 @@ pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u
     unsafe { crate::f2::storage::tier::page::sift_tier_refs_find(refs.cast(), nrefs, part_gen).cast() }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
-    let lock_kind = if kind == 0 { 0x51FC } else { 0x51FA };
-    unsafe {
-        crate::host::sift_part_lock_release(
-            rel,
-            part_id as u32,
-            lock_kind,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-        )
-    };
-}
-#[inline]
 pub unsafe fn sift_f2d_mf_read_parts_try(
     rel: *mut HostRel,
     entry: *const c_void,

@@ -15,10 +15,9 @@ use crate::f2::storage::l0::ops::shard_dir::{
 use crate::f2::storage::l0::ops::slab::{read_slab, slab_write_part};
 use crate::f2::storage::l0::ops::{SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig};
 use crate::f2::storage::root::stor::stor_rel_info;
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
 use crate::storage::l0::ops::pg::l0_hot::{
-    DirFlushStamp, HotFlushCtx, dir_flush_stamp, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
-    requeue_draining_flush, rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
+    DirFlushStamp, HotFlushCtx, dir_flush_stamp, hot_gate, hot_shm_load_sync, hot_xid_floor, requeue_draining_flush,
+    rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -27,6 +26,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::rows::new_rows;
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 } else {
                     sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
                 }
-                hot_part_lock_release(rel, part_id);
+                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                 if !budgeted {
                     hot_gate(0)?;
                 }
@@ -161,19 +161,19 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         ));
                     }
                     if !shm.is_null() {
-                        let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)?;
+                        PartLock::Change.of(&*rel, part_id).acquire(LockMode::EXCLUSIVE)?;
                         f.flush_now_pages = if crate::host::sift_maint_here_available() {
                             SIFT_L0_SLAB_ADAPT_MAX_PAGES
                         } else {
                             SIFT_L0_SLAB_WATCHDOG_PAGES
                         };
                         let pr = sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast());
-                        hot_part_lock_release(rel, part_id);
+                        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                         pr?;
                         flush_retire(&*rel, part_id as u32, &f)?;
                     } else {
                         let pr = hot_flush_commit_clear(rel, &mut hf);
-                        hot_part_lock_release(rel, part_id);
+                        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                         pr?;
                         dir_release(&*rel, part_id as u32, anchor, true)?;
                     }

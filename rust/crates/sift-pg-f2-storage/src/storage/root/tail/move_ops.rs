@@ -1,25 +1,21 @@
 use super::prims::{
     CTailItem, CTailPart, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED, SIFT_FSM_MAX_EXTENT,
     SIFT_FSM_NCLASSES, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_SCOPE_LINEAGE_ORD, SIFT_TAIL_LIST_PAGES,
-    SIFT_TAIL_MAX_PIECES, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_tail_compact_lock_try,
-    sift_f2s3_tail_compact_pref_try, sift_f2s3_tail_dv_copy_try, sift_f2s3_tail_fsm_alloc_below_try,
-    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_fsm_release_try, sift_f2s3_tail_mf_parts_bounded_try,
-    sift_f2s3_tail_note_orphans, sift_f2s3_tail_part_move_try, sift_f2s3_tail_part_open_desc_try,
-    sift_f2s3_tail_rel_snap_try, sift_tail_invalidate, sift_tail_request_derived, tail_blocks_from,
+    SIFT_TAIL_MAX_PIECES, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_tail_compact_pref_try, sift_f2s3_tail_dv_copy_try,
+    sift_f2s3_tail_fsm_alloc_below_try, sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_fsm_release_try,
+    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_note_orphans, sift_f2s3_tail_part_move_try,
+    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_rel_snap_try, sift_tail_invalidate, sift_tail_request_derived,
+    tail_blocks_from,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
-use crate::f2::storage::abi::consts::SIFT_PART_COMPACT;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{check_eb, err_from_buf};
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
 use crate::f2::storage::l0::delvec::{CChainStamp, sift_r3_dv_extents};
 use crate::f2::storage::part::base::format_abi::CPartMove;
-use crate::f2::storage::root::pg_prims::{
-    PG_EXCLUSIVE_LOCK, PartChangeLockGuard, mf_find_entry, sift_f2_pg_mf_commit_update_try,
-};
+use crate::f2::storage::root::pg_prims::{mf_find_entry, sift_f2_pg_mf_commit_update_try};
 use crate::guard::opt_slice;
-use crate::host::sift_part_lock_release;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -30,23 +26,13 @@ use sift_f2_manifest::{SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP};
 use sift_f2_part::SIFT_EXTLIST_CAP;
 use sift_f2_wire::tail_plan::{Pick, Span};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 struct MetaMoveGuard(*mut c_void);
 impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
         unsafe {
             let _ = sift_fsm_meta_move_set(self.0.cast());
-        }
-    }
-}
-struct PartCompactLockGuard {
-    rel: *mut HostRel,
-    part_id: u64,
-}
-impl Drop for PartCompactLockGuard {
-    fn drop(&mut self) {
-        unsafe {
-            sift_part_lock_release(self.rel, self.part_id as u32, SIFT_PART_COMPACT, PG_EXCLUSIVE_LOCK);
         }
     }
 }
@@ -203,7 +189,7 @@ unsafe fn publish_move(
         freed.extend_from_slice(opt_slice(mv.freed, nfreed));
         freed.extend_from_slice(&dv.from);
         let matches = {
-            let _lock = PartChangeLockGuard::acquire(rel, part_id)?;
+            let _lock = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
             if let Some((entry, cur)) = find_part(rel, it)? {
                 let stamp_ok = if dv.to.is_empty() {
                     true
@@ -430,13 +416,8 @@ pub(super) unsafe fn tail_move_pieces(
         let res = if kind == TAIL_SCOPE || kind == TAIL_SCOPE_CHUNK {
             move_scope(rel, kind, it, part, cut, whole)
         } else {
-            let (part_id, mut got) = ((*it.entry).part_id, false);
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2s3_tail_compact_lock_try(rel, part_id, &mut got, &mut eb);
-            if st != SiftStatus::Ok {
-                Err(err_from_buf(st, &eb))
-            } else if got {
-                let _plock = PartCompactLockGuard { rel, part_id };
+            let lock = PartLock::Compact.of(&*rel, (*it.entry).part_id);
+            if let Some(_lock) = lock.try_hold(LockMode::EXCLUSIVE)? {
                 move_pieces_locked(rel, it, cut, whole)
             } else {
                 Ok(PIECES_SKIPPED)

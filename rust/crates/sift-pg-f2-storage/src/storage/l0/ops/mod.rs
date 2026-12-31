@@ -1,5 +1,4 @@
 pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
-use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
 pub use crate::f2::storage::part::vis::sift_vis_deleted;
 pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
@@ -120,13 +119,6 @@ pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut crate::f2::storage::l0::rowbuf_sor
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
-#[inline]
-pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
-    let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe {
-        crate::host::sift_part_lock_release(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
-    };
-}
 /// The rows at which a slab is flushed.
 pub(crate) fn slab_flush_rows() -> u32 {
     // SAFETY: the name is a string constant.
@@ -134,26 +126,6 @@ pub(crate) fn slab_flush_rows() -> u32 {
     rows as u32
 }
 
-/// The lock on the parts and slabs of a partition, which someone else took.
-pub(crate) struct PartLock {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-}
-
-impl Drop for PartLock {
-    fn drop(&mut self) {
-        // SAFETY: whoever makes a `PartLock` holds the lock, and keeps the relation open longer.
-        unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, PART_LOCK_CHANGE) };
-    }
-}
-
-#[inline]
-pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut HostRel, part_id: u64, kind: c_int) -> bool {
-    let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe {
-        crate::host::sift_part_lock_mode_held(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
-    }
-}
 #[inline]
 pub unsafe fn sift_r3_l0_manifest_find_key_try(
     rel: *mut HostRel,
@@ -168,11 +140,11 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
     sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
     sift_r3_l0_hot_test_fatal_try, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try,
-    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try,
-    sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit,
-    sift_r3_l0_post_flush_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
-    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
-    sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try,
+    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush, sift_r3_l0_part_tail_read_try,
+    sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
+    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try,
+    sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try,
+    sift_r3_l0_xlog_append_try,
 };
 pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
     let mut sb = sift_pg_core::sys::root::range::SiftBound::default();

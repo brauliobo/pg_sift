@@ -11,8 +11,8 @@ use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{
-    DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner, part_change_lock_res,
-    part_change_unlock, res_to_status, reset_mcxt,
+    DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner, res_to_status,
+    reset_mcxt,
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::runner::vac::maint_api::{
@@ -44,6 +44,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{LockMode, PartLock};
 const SIFT_DV_CONSOLIDATE_TAIL_BYTES: u32 = 1024;
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::storage::abi::consts::{
@@ -207,15 +208,6 @@ impl Drop for DvVacReadGuard {
         unsafe { sift_horizon_vacuum_read_end(self.0.cast()) };
     }
 }
-struct DvPartLockGuard {
-    rel: *mut HostRel,
-    part_id: u64,
-}
-impl Drop for DvPartLockGuard {
-    fn drop(&mut self) {
-        unsafe { part_change_unlock(self.rel, self.part_id) };
-    }
-}
 struct DvMemGuard(CMemTracker);
 impl Drop for DvMemGuard {
     fn drop(&mut self) {
@@ -303,8 +295,7 @@ unsafe fn dv_folds_flush(
             return Ok(0);
         }
         let res = (|| -> Result<c_int, SiftError> {
-            part_change_lock_res(rel, part_id)?;
-            let _lock = DvPartLockGuard { rel, part_id };
+            let _lock = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
             let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
             if !found {
                 return Ok(0);

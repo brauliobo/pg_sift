@@ -36,11 +36,10 @@ use crate::host::{
     sift_col_delta_stage_free, sift_col_delta_stage_holds_in, sift_col_delta_stage_normalize_top,
     sift_col_delta_stage_promote_sub, sift_col_delta_stage_release, sift_f2_fold_due, sift_f2_gbuf_unref,
     sift_f2_maint_request_tier, sift_f2_store_pack_row, sift_f2d_read_next_fxid, sift_fsm_note_orphans,
-    sift_manifest_read_col_delta, sift_mem_release_os, sift_mem_trim_if_free, sift_part_lock_acquire,
-    sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_stage_conflict_in,
-    sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_delete_sub, sift_stage_has_pending,
-    sift_stage_host_dropped, sift_stage_host_staged, sift_subxact_callback, sift_xact_callback, sift_xid_cache_status,
-    store_open_impl,
+    sift_manifest_read_col_delta, sift_mem_release_os, sift_mem_trim_if_free, sift_r3_del_manifest_find_entry_try,
+    sift_r3_mcxt_current, sift_r3_stage_conflict_in, sift_r3_stage_delete_update, sift_r3_stage_get,
+    sift_stage_delete_sub, sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged,
+    sift_subxact_callback, sift_xact_callback, sift_xid_cache_status, store_open_impl,
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
@@ -75,10 +74,8 @@ use sift_pg_base::zero::FromZeros;
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
-use crate::common::{SIFT_CDCOL_KIND_MASK, SIFT_PART_CHANGE};
-use sift_pg_base::abi::consts::{
-    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, SIFT_TIER_P2,
-};
+use crate::common::SIFT_CDCOL_KIND_MASK;
+use sift_pg_base::abi::consts::{SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, SIFT_TIER_P2};
 use sift_pg_base::abi::consts_shared::{SIFT_MK_COMPACT_L2, SIFT_RETRY_TRIES};
 #[repr(C)]
 struct McNewsPrefix {

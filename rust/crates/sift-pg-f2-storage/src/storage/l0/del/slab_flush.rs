@@ -1,8 +1,7 @@
-use crate::f2::consts::PART_LOCK_FLUSH;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::{
-    PART_LOCK_CHANGE, SIFT_DEL_SLAB_BUSY, SIFT_H_COMMITTED_OLD, SIFT_PD_CHAIN_UNSETTLED, SIFT_SLAB_ABSENT,
-    SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
+    SIFT_DEL_SLAB_BUSY, SIFT_H_COMMITTED_OLD, SIFT_PD_CHAIN_UNSETTLED, SIFT_SLAB_ABSENT, SIFT_SLAB_DUE,
+    SIFT_SLAB_WAITING,
 };
 use crate::f2::storage::l0::del::pend::{
     CPendDelIndex, sift_pdel_idx_free, sift_r3_pdel_idx_build, sift_r3_pend_del_stamp,
@@ -15,10 +14,8 @@ use crate::f2::storage::l0::del::{
 use crate::f2::storage::l0::delvec::{CXidHorizonCacheBuf, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try};
 use crate::f2::storage::l0::ops::pg::href::href_rows;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabPage, SlabRefs, slab_heads};
+use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
 use crate::f2::storage::l0::ops::slab::{slab_entry_tids, slab_publish};
-use crate::f2::storage::l0::ops::{
-    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_release,
-};
 use crate::f2::storage::l0::uniq::CChainStamp;
 use core::ffi::c_int;
 use core::ptr;
@@ -27,24 +24,13 @@ use sift_f2_l0::del_route::del_slab_hits;
 use sift_f2_l0::pend_del::{PendDelRec, SIFT_PD_TID_MASK, SIFT_PEND_DEL_FOLD_PAGES};
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, SIFT_BOUND_BYTES, xid_is_normal};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_table::rows::new_rows;
 struct PdelIdxGuard(*mut CPendDelIndex);
 impl Drop for PdelIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe { sift_pdel_idx_free(self.0) };
-        }
-    }
-}
-struct FlushLockGuard {
-    rel: *mut HostRel,
-    part_id: u64,
-    held: bool,
-}
-impl Drop for FlushLockGuard {
-    fn drop(&mut self) {
-        if self.held {
-            unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, PART_LOCK_FLUSH) };
         }
     }
 }
@@ -108,11 +94,9 @@ pub(crate) unsafe fn del_slab_flush_impl(
         if nhit == 0 {
             return Ok(-1);
         }
-        let got_lock = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_FLUSH, true)?;
-        if !got_lock {
+        let Some(lock_guard) = PartLock::Flush.of(&*rel, part_id).try_hold(LockMode::EXCLUSIVE)? else {
             return Ok(SIFT_DEL_SLAB_BUSY);
-        }
-        let lock_guard = FlushLockGuard { rel, part_id, held: true };
+        };
         let mut settled = vec![false; nu];
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
         let (rel_ref, spec) = (&*rel, &*spec);
@@ -187,7 +171,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
             }
             Ok(*blocked_slab != INVALID_BLOCK_NO || foldable)
         })();
-        sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_CHANGE);
+        PartLock::Change.of(&*rel, pid).release(LockMode::EXCLUSIVE);
         res
     }
 }

@@ -35,6 +35,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{href_eff_limits, href_page_takes};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -482,17 +483,6 @@ pub(crate) unsafe fn alloc_head_pages(
         xr.flush_result()
     }
 }
-pub unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
-    let mut r = BuildRuntime {
-        kind: 2,
-        mode: 10,
-        state: rel.cast(),
-        value: part_id,
-        result_code: 0,
-        ..BuildRuntime::default()
-    };
-    unsafe { r.inspect() };
-}
 
 pub unsafe fn sift_r3_l0h_append_deleting_try(
     rel: *mut HostRel,
@@ -545,14 +535,14 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     if !page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n)? {
                         bl_unlock_rel_buf(lb);
                         bl_unlock_rel_buf(pd_buf);
-                        part_change_unlock_l0(rel, part_id);
+                        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                         *out = SIFT_L0_NO_ROOM;
 
                         return Ok(());
                     }
                     l0_buf = lb;
                 } else if !legacy_fwd {
-                    part_change_unlock_l0(rel, part_id);
+                    PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                     *out = SIFT_L0_NO_ROOM;
 
                     return Ok(());
@@ -571,7 +561,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 }
                 let can_pd = slab_pdel_can_place(rel, &e, &tv, dels, ndel)?;
                 if !room || !can_pd {
-                    part_change_unlock_l0(rel, part_id);
+                    PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                     *out = SIFT_L0_NO_ROOM;
 
                     return Ok(());
@@ -686,7 +676,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 rr.flush_result()?;
             }
 
-            part_change_unlock_l0(rel, part_id);
+            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             if edit.set_l0_slab {
                 sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)?;
             }

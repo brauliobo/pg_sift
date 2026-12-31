@@ -30,6 +30,7 @@
 13	fn	fold_high_cd
 4	fn	get
 10	fn	list
+4	fn	lock
 5	fn	lock_compact
 8	fn	pack_tails
 10	fn	part_read_tids_rs
@@ -59,7 +60,6 @@
 8	fn	sql_part_versions
 11	fn	sql_plan_cache
 2	fn	track_seal_step
-2	fn	try_lock
 9	fn	write_dirs
 5	struct	BufTierSrc
 24	struct	CCurlReq

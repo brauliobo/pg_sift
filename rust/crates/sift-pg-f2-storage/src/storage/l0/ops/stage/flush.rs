@@ -1,5 +1,6 @@
 use core::cell::RefCell;
 use core::ffi::c_int;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 
 use sift_abi::HostRel;
@@ -21,7 +22,7 @@ use crate::f2::storage::l0::ops::pg::stage::{
     count_deletes, forget_route, sift_r3_sf_note_stage_flush, sift_r3_sf_phase_visit,
 };
 use crate::f2::storage::l0::ops::{
-    CStageDel, PartLock, SIFT_L0_MOVED, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
+    CStageDel, SIFT_L0_MOVED, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_mem_release_os,
 };
 use crate::f2::storage::l0::rows::host_of;
@@ -160,7 +161,7 @@ unsafe fn write_run(
         let part = PartRange { part_id: entry.part_id, key_lo: entry.key_lo, key_hi: entry.key_hi };
         let (run, mut full_slab) = (DelRun::find(dels, Some(0), &part), 0);
         {
-            let _lock = PartLock { rel, part_id: part.part_id };
+            let _lock = PartLock::Change.of(&*rel, part.part_id).adopt(LockMode::EXCLUSIVE);
             let recs = run.records(dels, top, budget)?;
             let (lo, count) = (part.key_lo.as_ptr(), recs.len() as i32);
             sift_r3_del_route(rel, part.part_id, lo, recs.as_ptr(), count, spec, &mut full_slab)?;

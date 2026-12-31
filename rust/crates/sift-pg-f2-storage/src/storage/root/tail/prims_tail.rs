@@ -81,7 +81,6 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2s3_tail_scope_extent_open_try(rel: *mut HostRel, ce: *const CScopeChunkExtent, out: *mut *mut CSiftPart);
-    pub fn sift_f2s3_tail_compact_lock_try(rel: *mut HostRel, part_id: u64, got_out: *mut bool);
     pub fn sift_tail_invalidate(rel: *mut HostRel);
     pub fn sift_tail_request_derived(rel: *mut HostRel, compressed: bool);
     pub fn sift_tail_refresh(rel: *mut HostRel);

@@ -7,17 +7,15 @@ use crate::f2::storage::compact::runner::{sift_compact_read_inputs, sift_rs_comp
 use crate::f2::storage::compact::sink::{CompactJobState, CompactOnlineState, PgCompact, sift_f2c_fold_finish};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
-pub use crate::host::sift_part_lock_acquire;
-use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh, sift_part_lock_release};
+use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh};
 use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
 use crate::host::{sift_derived_request_for_base, sift_maint_worker_budget_bytes};
 use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
-    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, PG_EXCLUSIVE_LOCK,
-    SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT, pg_try, pg_try_void,
-    run_pg_call_out, sift_f2c_compact_visit, sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_unlock,
-    sift_maint_par_commit_unlock,
+    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, SIFT_F2_LINEAGE_LOCK_BLKNO,
+    SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_holdoff_count,
+    sift_f2c_interrupts_hold, sift_f2c_page_unlock, sift_maint_par_commit_unlock,
 };
 use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
@@ -28,6 +26,7 @@ use sift_abi::HostRel;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
@@ -315,7 +314,7 @@ impl Drop for OnlineLocksGuard {
             }
             sift_f2s_bridge_finish(run.bridge_slot, run.committed);
             if run.part_locked {
-                sift_part_lock_release(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
+                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             }
             if run.lineage_locked {
                 sift_f2c_page_unlock(rel, SIFT_F2_LINEAGE_LOCK_BLKNO);
@@ -323,7 +322,7 @@ impl Drop for OnlineLocksGuard {
             if run.split_locked {
                 sift_f2c_page_unlock(rel, SIFT_F2_SPLIT_LOCK_BLKNO);
             }
-            sift_part_lock_release(rel, part_id as u32, SIFT_PART_COMPACT, PG_EXCLUSIVE_LOCK);
+            PartLock::Compact.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             self.mcxt.take();
             sift_derived_list_view_end(run.derived.as_mut_ptr().cast());
         }
@@ -420,9 +419,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             (*run_ptr).job.rel_ext = &raw mut (*run_ptr).rel_ext;
             (*run_ptr).job.nrel = &raw mut (*run_ptr).nrel;
             let body_res: Result<bool, sift_host::SiftError> = (|| {
-                let got_compact = pg_try(move || {
-                    sift_part_lock_acquire(rel, part_id as u32, SIFT_PART_COMPACT, PG_EXCLUSIVE_LOCK, true)
-                })?;
+                let got_compact = PartLock::Compact.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE)?;
                 if !got_compact {
                     (*res).fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;
                     return Ok(false);

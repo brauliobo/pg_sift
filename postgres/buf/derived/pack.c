@@ -792,19 +792,12 @@ uint64 sift_pdl_target(const void *p0, const void *p1) {
 	memcpy(o, (uint64[2]){(uintptr_t) ((const ResTarget *) n)->name, (uintptr_t) ((const ResTarget *) n)->val}, 16);
 	return 1;
 }
-SiftStatus f2e_pack_begin(Relation rel, bool split, SiftUncommittedGuard **guard, bool *locked, SiftErrBuf *err)
+SiftStatus f2e_pack_begin(Relation rel, SiftUncommittedGuard **guard, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		*guard = palloc(sizeof(**guard));
 		sift_uncommitted_guard_init(*guard, rel);
 		sift_phase_visit(sift_resource_id(col_pack_publish, swap_to_slots_visits, count));
-		*locked = split && ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	); }
-SiftStatus f2e_pack_lock(Relation rel, uint64 group, bool change, bool *acquired, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		*acquired = sift_part_lock_acquire(
-			rel, group, change ? SIFT_PART_CHANGE : SIFT_PART_COMPACT, ExclusiveLock, !change);
 	); }
 SiftStatus f2e_pack_track(SiftUncommittedGuard *guard, BlockNumber block, SiftErrBuf *err)
 {
@@ -812,8 +805,6 @@ SiftStatus f2e_pack_track(SiftUncommittedGuard *guard, BlockNumber block, SiftEr
 		sift_phase_visit(sift_resource_id(col_pack_publish, write_bins_visits, count));
 		sift_uncommitted_guard_track_blocks(guard, &block, 1);
 	); }
-void f2e_pack_unlock(Relation rel, uint64 group, bool change) { sift_part_lock_release(rel, group, change ? SIFT_PART_CHANGE : SIFT_PART_COMPACT, ExclusiveLock); }
-void f2e_pack_split_unlock(Relation rel) { UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock); }
 void f2e_pack_end(SiftUncommittedGuard *guard, bool committed) {
 	if (committed)
 		sift_uncommitted_guard_disarm(guard);

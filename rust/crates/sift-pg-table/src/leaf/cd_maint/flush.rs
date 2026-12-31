@@ -1,5 +1,6 @@
 use crate::leaf::cd_maint::*;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock};
 /* ---- Flush / Relocate / Fallback (`cd_flush.rs` + `sift_delta_writer`) ---- */
 pub unsafe fn cdf_item_part_id(cd_p: *const CSiftColDeltaStage, ord: *const c_int, idx: c_int) -> u64 {
     let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
@@ -437,8 +438,8 @@ pub unsafe fn cdf_flush_part_try(
             let mut stable = false;
             {
                 let mut done = false;
-                sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK, false);
                 let share_res = (|| -> Result<(), SiftError> {
+                    let _lock = PartLock::Change.of(&*rel, pid).hold(LockMode::SHARE)?;
                     if b.nentries > 0 {
                         stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
                         if stable {
@@ -462,7 +463,6 @@ pub unsafe fn cdf_flush_part_try(
                     }
                     Ok(())
                 })();
-                sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK);
                 if let Err(err) = share_res {
                     let cap = b.cap as usize;
                     sift_col_delta_batch_free(ptr::from_mut(&mut b));
@@ -477,9 +477,9 @@ pub unsafe fn cdf_flush_part_try(
                 }
             }
             if stable {
-                sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK, false);
                 let mut fallback_lo: Option<c_int> = None;
                 let excl_res = (|| -> Result<(), SiftError> {
+                    let _lock = PartLock::Change.of(&*rel, pid).hold(LockMode::EXCLUSIVE)?;
                     stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
                     if stable {
                         let rem = if b.nentries == 0 {
@@ -497,7 +497,6 @@ pub unsafe fn cdf_flush_part_try(
                     }
                     Ok(())
                 })();
-                sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK);
                 let cap = b.cap as usize;
                 sift_col_delta_batch_free(ptr::from_mut(&mut b));
                 sift_mem_release_os(cap);

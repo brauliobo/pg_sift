@@ -27,6 +27,7 @@ use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image
 use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
 const SIFT_PART_DESC_F21_WIDE: u32 = 512;
@@ -57,6 +58,12 @@ pub(crate) struct Step {
     pub(crate) now: i64,
     pub(crate) keep_dead: bool,
 }
+impl Step {
+    fn table(&self) -> &sift_abi::HostRel {
+        // SAFETY: a step runs while its relation is open.
+        unsafe { &*self.rel }
+    }
+}
 pub(crate) struct TierRun {
     pub(crate) pol: CSiftTierPolicy,
     pub(crate) be: *mut CTierBackend,
@@ -80,19 +87,9 @@ pub(crate) fn crash_or_gate(kind: c_int) {
     let mut op = CTierPgOp { n0: kind, ..Default::default() };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(4, &mut op) };
 }
-pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int, part_id: u64) {
-    unsafe {
-        if kind == 1 {
-            crate::f2::storage::tier::build_anchor::sift_tier_unlock_part(rel, part_id);
-            return;
-        }
-        if kind == 2 {
-            crate::f2::storage::tier::build_anchor::sift_tier_unlock_compaction(rel, part_id);
-            return;
-        }
-        let mut op = CTierPgOp { rel, n0: kind, u0: part_id, ..Default::default() };
-        crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op);
-    }
+pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int) {
+    let mut op = CTierPgOp { rel, n0: kind, ..Default::default() };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 pub(crate) struct TierManifestWalk {
     pub(crate) all: CSiftManifestRead,
@@ -167,18 +164,6 @@ fn time_dirty(rel: *mut sift_abi::HostRel, e: &CSiftPartitionEntry, slot: c_int)
     tier_op(12, &mut op)?;
     Ok(op.b0)
 }
-pub(crate) struct TierPartLockGuard(pub(crate) *mut sift_abi::HostRel, pub(crate) u64);
-impl Drop for TierPartLockGuard {
-    fn drop(&mut self) {
-        unlock_op(self.0, 1, self.1);
-    }
-}
-struct CompLockGuard(*mut sift_abi::HostRel, u64);
-impl Drop for CompLockGuard {
-    fn drop(&mut self) {
-        unlock_op(self.0, 2, self.1);
-    }
-}
 fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
     unsafe {
         let (parts_raw, np) = mf_read_parts(s.rel, e)?;
@@ -210,7 +195,7 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
         impl Drop for RelExclGuard {
             fn drop(&mut self) {
                 if self.1 {
-                    unlock_op(self.0, 0, 0);
+                    unlock_op(self.0, 0);
                 }
             }
         }
@@ -291,9 +276,7 @@ pub(crate) fn ttl_cut(s: &Step, slot: c_int, cutoff: i64, listed: &CSiftPartitio
     unsafe {
         let mut gens = Vec::new();
         let entry_opt = {
-            let mut lop = CTierPgOp { rel: s.rel, n0: 0, u0: listed.part_id, ..Default::default() };
-            tier_op(11, &mut lop)?;
-            let _plg = TierPartLockGuard(s.rel, listed.part_id);
+            let _lock = PartLock::Change.of(&*s.rel, listed.part_id).hold(LockMode::EXCLUSIVE)?;
             let eopt = entry_locked(s.rel, listed)?;
             if let Some(ref e) = eopt
                 && !time_dirty(s.rel, e, slot)?
@@ -348,15 +331,11 @@ impl TtlPartitions for TtlRunner {
     }
     fn lock(&mut self, partition: usize) -> Result<bool, SiftError> {
         let pid = self.walk.entries()[partition].part_id;
-        let mut op = CTierPgOp { rel: self.s.rel, n0: 1, u0: pid, ..Default::default() };
-        tier_op(11, &mut op)?;
-        Ok(op.b0)
+        Ok(PartLock::Compact.of(self.s.table(), pid).try_acquire(LockMode::EXCLUSIVE)?)
     }
     fn expire(&mut self, partition: usize) -> Result<(), SiftError> {
         let listed = self.walk.entries()[partition];
-        let mut lop = CTierPgOp { rel: self.s.rel, n0: 0, u0: listed.part_id, ..Default::default() };
-        tier_op(11, &mut lop)?;
-        let _plg = TierPartLockGuard(self.s.rel, listed.part_id);
+        let _lock = PartLock::Change.of(self.s.table(), listed.part_id).hold(LockMode::EXCLUSIVE)?;
         if let Some(e) = entry_locked(self.s.rel, &listed)? {
             ttl_commit(&self.s, self.slot, self.cutoff, &e)?;
         }
@@ -364,7 +343,7 @@ impl TtlPartitions for TtlRunner {
     }
     fn unlock(&mut self, partition: usize) -> Result<(), SiftError> {
         let pid = self.walk.entries()[partition].part_id;
-        unlock_op(self.s.rel, 2, pid);
+        PartLock::Compact.of(self.s.table(), pid).release(LockMode::EXCLUSIVE);
         Ok(())
     }
     fn leave(&mut self) -> Result<(), SiftError> {
@@ -386,15 +365,11 @@ fn commit_tiered(
         if uploaded.is_empty() {
             return Ok(());
         }
-        let mut lop = CTierPgOp { rel: s.rel, n0: 1, u0: listed.part_id, ..Default::default() };
-        tier_op(11, &mut lop)?;
-        if !lop.b0 {
+        let compaction = PartLock::Compact.of(&*s.rel, listed.part_id);
+        let Some(_compaction) = compaction.try_hold(LockMode::EXCLUSIVE)? else {
             return Ok(());
-        }
-        let _clg = CompLockGuard(s.rel, listed.part_id);
-        let mut plop = CTierPgOp { rel: s.rel, n0: 0, u0: listed.part_id, ..Default::default() };
-        tier_op(11, &mut plop)?;
-        let _plg = TierPartLockGuard(s.rel, listed.part_id);
+        };
+        let _change = PartLock::Change.of(&*s.rel, listed.part_id).hold(LockMode::EXCLUSIVE)?;
         let Some(e) = mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
             return Ok(());
         };

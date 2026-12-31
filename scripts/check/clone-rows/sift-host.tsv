@@ -211,6 +211,7 @@
 1	const	TAG_NULLTEST_WORD
 1	const	TEXTARRAYOID
 5	enum	SiftLikeVerdict
+3	fn	add_inner_context
 6	fn	as_mut_slice
 11	fn	check_sift_page_layout
 7	fn	entry_mut

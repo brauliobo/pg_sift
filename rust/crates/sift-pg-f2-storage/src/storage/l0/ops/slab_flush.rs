@@ -1,4 +1,3 @@
-use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
@@ -7,7 +6,6 @@ use crate::f2::storage::l0::ops::{
     SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig,
     sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_manifest_find_key_try,
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush,
-    sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_held, sift_r3_l0_part_lock_release,
     sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_post_flush_try,
     sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try, spec_kinds, spec_ncols, spec_nsort,
     spec_time_cols,
@@ -17,6 +15,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, PartLock};
 pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *const u8, hi: *const u8) {
     unsafe {
         b.flags |= SIFT_L0B_HAS_KEYS;
@@ -99,9 +98,9 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
             return Ok(());
         }
         let pid = pe_part_id(entry.cast());
-        let got = sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true)?;
+        let got = PartLock::Flush.of(&*rel, pid).try_acquire(LockMode::EXCLUSIVE)?;
         if got {
-            sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH);
+            PartLock::Flush.of(&*rel, pid).release(LockMode::EXCLUSIVE);
         }
         *out = got;
         Ok(())
@@ -153,15 +152,15 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             if let Err(e) =
                 read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())
             {
-                sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
                 return Err(e);
             }
             if l0_head != INVALID_BLOCK_NUMBER && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen) {
-                let got_flush = match sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_FLUSH, true) {
+                let got_flush = match PartLock::Flush.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE) {
                     Ok(v) => v,
                     Err(e) => {
-                        sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                        return Err(e);
+                        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
+                        return Err(e.into());
                     }
                 };
                 if got_flush {
@@ -169,14 +168,14 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                     break;
                 }
             }
-            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             if l0_head == INVALID_BLOCK_NUMBER || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen) {
                 *out = false;
                 return Ok(());
             }
             first_seen = l0_head;
-            let _ = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_FLUSH, false)?;
-            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
+            PartLock::Flush.of(&*rel, part_id).acquire(LockMode::EXCLUSIVE)?;
+            PartLock::Flush.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             key_lo = start_lo;
             part_id = requested;
         }
@@ -193,10 +192,10 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             }
             Ok(flushed)
         })();
-        if sift_r3_l0_part_lock_held(rel, part_id, PART_LOCK_CHANGE) {
-            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+        if PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE) {
+            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
         }
-        sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
+        PartLock::Flush.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
         let flushed = body_res?;
         crate::storage::root::pg_prims::pace_pay()?;
         if !flushed {
@@ -240,7 +239,7 @@ pub(crate) fn hot_widen_bounds_impl(
             }
             Ok(l0_head == dir)
         })();
-        sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
         res
     }
 }
