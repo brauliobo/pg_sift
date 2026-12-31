@@ -1,7 +1,5 @@
 pub use crate::f2::storage::abi::ESRCH;
-pub(crate) use crate::f2::storage::abi::{
-    AcquireExternalFD, LOCK_EX, LOCK_NB, ReleaseExternalFD, flock, sift_tier_phase_visit,
-};
+pub(crate) use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, LOCK_NB, flock, sift_tier_phase_visit};
 pub use crate::f2::storage::common::check_interrupts;
 pub(crate) use crate::f2::storage::tier::cache_api::{
     sift_tier_cache_quota_add, sift_tier_quota_recalibrate, sift_tier_quota_total,
@@ -21,6 +19,7 @@ use sift_f2_tier::cache_engine::{
 use sift_f2_tier::crypto::fnv1a_dir_hash;
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
 use sift_host::SiftError;
+use sift_pg_sys::pg::ReleaseExternalFD;
 use std::fs::{self, DirBuilder, File};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::io::AsRawFd;

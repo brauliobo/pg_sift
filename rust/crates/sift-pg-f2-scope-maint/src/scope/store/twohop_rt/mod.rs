@@ -25,6 +25,8 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_OID;
 use sift_pg_base::pg::frame::global as pg_global;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::GetMemoryChunkSpace;
 mod pair_merge;
 pub use self::pair_merge::*;
 pub(super) const SIFT_RUN_READ: i32 = 0;
@@ -84,7 +86,6 @@ unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
     use super::pair_pages_rt::CPairProbe;
     use super::pg_leaf::sift_pg_mcxt_allocated;
     use crate::scope::store::delta::rt::sift_pg_mcxt_of;
-    use sift_pg_agg_abi::externs::GetMemoryChunkSpace;
     unsafe {
         let map = &*pm;
         let held = if map.probe.is_null() {

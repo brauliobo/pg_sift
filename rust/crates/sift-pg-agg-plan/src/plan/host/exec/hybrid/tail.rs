@@ -5,6 +5,7 @@ use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::{GetMemoryChunkSpace, ReleaseBuffer, get_hash_memory_limit};
 
 fn handle_col_view_datum(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
     let cv = unsafe { &*a.input.cast::<ColView>() };

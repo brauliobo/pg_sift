@@ -68,7 +68,6 @@ unsafe extern "C" {
     fn IncrementVarSublevelsUp(node: Ptr, delta: c_int, min_sublevels_up: c_int);
     fn OffsetVarNodes(node: Ptr, offset: c_int, sublevels_up: c_int);
     fn fix_opfuncids(node: Ptr);
-    fn format_type_be(type_oid: u32) -> *mut core::ffi::c_char;
 }
 
 #[inline]

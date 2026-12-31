@@ -16,12 +16,13 @@ use crate::host::{
 use crate::par::exec_bridges::{sift_rs_par_scan_ms, sift_rs_par_unnest_threads_ok};
 use crate::par::pin_workers::sift_agg_pin_wanted;
 use crate::par::threads_run::sift_agg_par_wanted;
-use crate::pg::externs::{bms_is_member, max_parallel_workers_per_gather, parallel_leader_participation};
+use crate::pg::externs::bms_is_member;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_sys::pg::{max_parallel_workers_per_gather, parallel_leader_participation};
 const DICT_MAX: f64 = 65_536.0;
 pub const COLD_GROUPS: f64 = 400_000.0;
 #[inline]

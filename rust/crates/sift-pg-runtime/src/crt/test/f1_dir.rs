@@ -1,4 +1,5 @@
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::test::CtResult;
@@ -30,8 +31,7 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::dirchain::{SiftRsF1DirchainReadArgs, sift_rs_f1_dirchain_read};
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
     pub(crate) use crate::f1::store::host::{
-        FIRST_DATA_BLKNO, MarkBufferDirty, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK,
-        ReleaseBuffer, UnlockReleaseBuffer, rel_name_string,
+        FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
     };
     pub(crate) use crate::f1::store::ops::{
         CSiftDirChange, dir_read_rs, dir_update_rs, freelist_walk_rs, lock_meta_rs, sift_dir_free,

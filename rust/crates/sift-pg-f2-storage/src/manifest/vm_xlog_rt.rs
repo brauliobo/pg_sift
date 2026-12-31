@@ -28,6 +28,7 @@ use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPE
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 const SIFT_RMGR_ID: u8 = 142;
 const SIFT_XLOG_VM_SET: u8 = 0x10;
 const SIFT_XLOG_VM_CLEAR: u8 = 0x20;

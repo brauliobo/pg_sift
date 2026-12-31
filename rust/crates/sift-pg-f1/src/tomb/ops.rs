@@ -13,10 +13,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
         PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
-        UnlockReleaseBuffer, buf_page_info, page_set_used, read_next_xid, rel_name_string, try_check_page,
-        try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf,
-        try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
-        try_xlog_register, try_xlog_start, unlock_page, visit_phase,
+        buf_page_info, page_set_used, read_next_xid, rel_name_string, try_check_page, try_check_page_loop_bound,
+        try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf, try_read_checked_buf, try_rel_nblocks,
+        try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
+        visit_phase,
     };
     pub(crate) use crate::store::ops::{CSiftDirChange, CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;
@@ -262,14 +262,14 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
         if let Err(err) = try_check_page(rel, b, SIFT_PT_WBUFHEADER, seg.generation) {
-            crate::store::host::ReleaseBuffer(b);
+            sift_pg_sys::pg::ReleaseBuffer(b);
             return Err(err);
         }
         let val = {
             let ptr_n = ptr::addr_of!((*tomb_hdr_ptr(page)).nentries).cast::<A64>();
             (*ptr_n).load(AOrd::Acquire)
         };
-        crate::store::host::ReleaseBuffer(b);
+        sift_pg_sys::pg::ReleaseBuffer(b);
         Ok(Some(val))
     }
 }
@@ -324,7 +324,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             if !published {
                 crate::store::host::LockBuffer(b, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
             }
-            crate::store::host::ReleaseBuffer(b);
+            sift_pg_sys::pg::ReleaseBuffer(b);
         };
         if let Err(e) = try_check_page(rel, buf, SIFT_PT_WBUFDATA, generation) {
             release(buf);

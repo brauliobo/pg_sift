@@ -1,7 +1,5 @@
 use crate::common::{TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err};
-use crate::f2::leaf::{
-    TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
-};
+use crate::f2::leaf::{TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress};
 use crate::host::sift_mem_budget_bytes;
 use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, ptr_at, sift_key_from_tid};
 use crate::host::{key_order_check_rs, key_order_notice_rs};
@@ -16,10 +14,11 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::{
-    CacheMemoryContext, GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free, bms_is_member,
+    CacheMemoryContext, GetCurrentSubTransactionId, IsInParallelMode, bms_free, bms_is_member,
 };
 pub use sift_pg_base::pg::server::ActiveSnapshotSet;
 use sift_pg_base::sys::{self, pg_layout};
+use sift_pg_sys::pg::{GetOldestMultiXactId, GetOuterUserId, SetCurrentStatementStartTimestamp, TransactionIdDidAbort};
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 = ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
@@ -62,9 +61,7 @@ unsafe extern "C" {
     static sift_test_bitmap_bulk_rows: c_int;
     #[cfg(feature = "testing")]
     static sift_test_vacuum_batch_bytes: c_int;
-    fn GetOldestMultiXactId() -> u32;
     fn CheckForSerializableConflictOut(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut sift_abi::HostSnap);
-    fn SetCurrentStatementStartTimestamp();
     fn GlobalVisCheckRemovableXid(rel: *mut sift_abi::HostRel, xid: u32) -> bool;
 }
 use sift_pg_base::pg::externs::{GetCurrentTimestamp, RecoveryInProgress};

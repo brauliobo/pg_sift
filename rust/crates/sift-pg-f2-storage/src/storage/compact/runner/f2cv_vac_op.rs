@@ -54,9 +54,9 @@ sift_pg_base::pg_extern! {
 #[cfg(feature = "testing")]
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
-#[cfg(feature = "testing")]
-use crate::pg::externs::GetCurrentTransactionId;
 pub use crate::pg::externs::list_free;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::GetCurrentTransactionId;
 #[inline]
 pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };

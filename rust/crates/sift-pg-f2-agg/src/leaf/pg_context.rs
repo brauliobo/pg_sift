@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_pg_bms_copy(
 pub unsafe fn sift_r3_pg_unlock_rel_oid(oid: u32, err: *mut SiftErrBuf) {
     let _ = unsafe {
         crate::leaf::pg_req::try_pg_err(err, || {
-            sift_pg_base::pg::externs::UnlockRelationOid(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
+            sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
         })
     };
 }

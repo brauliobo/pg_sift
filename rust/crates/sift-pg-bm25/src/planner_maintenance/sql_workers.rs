@@ -14,17 +14,18 @@ use crate::index_access::doc::sift_doctext_open;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand, ConditionalLockPage,
-    EXCLUSIVE_LOCK, GetAccessStrategy, GetCurrentTimestamp, IndexGetRelation, InitMaterializedSRF, MemoryContextDelete,
-    ROW_EXCLUSIVE_LOCK, RecoveryInProgress, RelationGetNumberOfBlocksInFork, SIFT_SEG_WBUF_SEALED,
-    bm25_pg_start_xact_cmd, get_rel_name, index_close, index_open, pg_try, pg_verifymbstr, relation_close,
-    sift_rel_must_exist, sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
+    ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, ConditionalLockPage, EXCLUSIVE_LOCK,
+    GetAccessStrategy, GetCurrentTimestamp, InitMaterializedSRF, MemoryContextDelete, ROW_EXCLUSIVE_LOCK,
+    RecoveryInProgress, RelationGetNumberOfBlocksInFork, SIFT_SEG_WBUF_SEALED, bm25_pg_start_xact_cmd, get_rel_name,
+    index_close, index_open, pg_try, relation_close, sift_rel_must_exist, sift_vacuum_delay_point, table_close,
+    table_open, try_relation_open, unpack_sql_state,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{RELKIND_INDEX, SIFT_BUDGET_MAINT_MEM, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::engine::CSiftMaintInputs;
+use sift_pg_sys::pg::{CommitTransactionCommand, IndexGetRelation, pg_verifymbstr};
 const ALLOCSET_SMALL_MIN: usize = 0;
 const ALLOCSET_SMALL_INIT: usize = 1024;
 const ALLOCSET_SMALL_MAX: usize = 8192;

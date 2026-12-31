@@ -10,6 +10,7 @@ use crate::store::space_relocation::{
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockRelationOid;
 pub(crate) unsafe fn insp_fill_f1_rs(
     row_p: *mut StoreStatusRow,
     r: *const InspectRelation,

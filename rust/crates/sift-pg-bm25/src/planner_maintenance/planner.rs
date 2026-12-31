@@ -2,13 +2,12 @@ use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::index_access::host::system::bm25a_ereport_try;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, clamp_row_est, clauselist_selectivity,
-    contain_leaked_vars, contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array,
-    estimate_array_length, estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type,
-    get_negator, get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name,
-    get_tablespace_page_costs, index_close, index_open, lappend, list_copy, makeTargetEntry, palloc0,
-    pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum,
-    sift_relid_is_sift_table, tlist_member,
+    ACCESS_SHARE_LOCK, add_partial_path, add_path, clamp_row_est, clauselist_selectivity, contain_leaked_vars,
+    contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array, estimate_array_length,
+    estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator,
+    get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name, index_close, index_open, lappend,
+    list_copy, makeTargetEntry, palloc0, pg_detoast_datum_packed, pg_try, pull_varnos,
+    restriction_is_securely_promotable, sift_attr_datum, sift_relid_is_sift_table, tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_iter, list_len, node_inspect};
 use core::ffi::{c_char, c_int, c_void};
@@ -17,6 +16,7 @@ use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
     pg_try(|| unsafe {

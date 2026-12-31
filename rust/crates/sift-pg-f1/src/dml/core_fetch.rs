@@ -1,6 +1,6 @@
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 use crate::dml::am_slot::{slot_store_group_rs, slot_store_tuple_rs};
-use crate::dml::c_prims::{UnlockReleaseBuffer, dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at};
+use crate::dml::c_prims::{dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at};
 use crate::dml::common::{OVF_PAYLOAD, active_lock_reload_dir, active_unlock};
 use crate::dml::core::{
     extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb, st_opts, wbuf_page_rs,
@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{F1OverflowPlan, check_minimal_tuple, overflow_piece, plan_overflow_write};
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,

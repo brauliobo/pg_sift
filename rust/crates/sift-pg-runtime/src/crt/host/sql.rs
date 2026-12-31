@@ -4,7 +4,7 @@ use crate::crt::host::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, pg_err, sift_par_host_pfree,
     sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
-use crate::crt::host::{pg, pg_syms, sql_inspect};
+use crate::crt::host::{pg, sql_inspect};
 use crate::crt::misc::sift_shrink_block_name;
 use crate::csys::sql_api::{
     CApiRel, CApiSpace, CMaintainResult, sift_rs_api_check_desc, sift_rs_api_percent_str, sift_rs_api_ratio_str,
@@ -96,7 +96,7 @@ pub(super) const STATUS_TYPES: [u32; ST_NCOLS + 1] = [
 ];
 #[inline]
 pub(crate) fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
-    unsafe { pg_syms::get_am_name(amoid) }
+    unsafe { sift_pg_sys::pg::get_am_name(amoid) }
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut HostRel) -> u32 {

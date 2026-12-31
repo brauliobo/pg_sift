@@ -489,7 +489,7 @@ pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<u
             }
         }
         if vmbuf != 0 {
-            unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::ReleaseBuffer(vmbuf)) }?;
+            unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::ReleaseBuffer(vmbuf)) }?;
         }
         Ok([vis, cln, ov, oc])
     })();

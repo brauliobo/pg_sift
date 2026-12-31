@@ -11,11 +11,10 @@ use crate::dispatch::live::pg_analyzer_cfg_from_index;
 use crate::dispatch::pos_text_slice;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
-    create_empty_pathtarget, exprCollation, get_atttypetypmodcoll, get_func_name, get_func_namespace,
-    get_namespace_oid, get_opfamily_member, get_tablespace_page_costs, get_typlenbyval, index_close, index_open,
-    lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const, make_opclause, makeTargetEntry,
-    makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
-    set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
+    create_empty_pathtarget, exprCollation, get_func_namespace, get_opfamily_member, get_typlenbyval, index_close,
+    index_open, lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const, make_opclause,
+    makeTargetEntry, makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause,
+    set_opfuncid, set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
 };
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_iter, list_len, list_ptr_at, node_inspect,
@@ -26,6 +25,7 @@ use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::{get_atttypetypmodcoll, get_func_name, get_namespace_oid, get_tablespace_page_costs};
 const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;
 sift_pg_base::pg_extern! {
     fn index_pages_fetched(tuples_fetched: f64, pages: u32, index_pages: f64, root: *mut HostPlannerInfo) -> f64;

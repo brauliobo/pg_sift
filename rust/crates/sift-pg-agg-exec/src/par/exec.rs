@@ -18,7 +18,7 @@ use crate::par::radix::{
     sift_radix_local_abort, sift_radix_local_finish, sift_radix_spill_reader_free, sift_radix_spill_reader_new,
 };
 use crate::par::shared::{ParCoord, ParHdr};
-use crate::pg::externs::{BarrierAttach, BarrierDetach, BufFileClose, WaitEventExtensionNew, pfree};
+use crate::pg::externs::{BarrierAttach, BarrierDetach, BufFileClose, pfree};
 use crate::topn::topk_run::{sift_agg_topk_run_dropped, sift_agg_topk_run_end};
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -27,6 +27,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_sys::pg::WaitEventExtensionNew;
 static PAR_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
 thread_local! {
     static GUARDED_RUNS: RefCell<Vec<*mut CSiftAggParRun>> = const { RefCell::new(Vec::new()) };

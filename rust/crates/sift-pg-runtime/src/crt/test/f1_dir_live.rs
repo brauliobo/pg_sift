@@ -4,6 +4,7 @@ use crate::crt::test::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRI
 use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::{MarkBufferDirty, ReleaseBuffer, UnlockReleaseBuffer};
 pub(super) fn legacy_dirty_bit_rs(l: &CSiftLiveBridge, sbidx: u32) -> CtResult<()> {
     unsafe {
         let b = 8u64 + u64::from(sbidx / 8);

@@ -6,8 +6,8 @@ use crate::crt::host::pg;
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_err;
 use crate::crt::host::pg_syms::{
-    CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, ReleaseBuffer, UnlockReleaseBuffer,
-    read_stream_end, sift_maint_ring, sift_page_init_data, sift_page_set_used,
+    CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, read_stream_end, sift_maint_ring,
+    sift_page_init_data, sift_page_set_used,
 };
 use crate::crt::progress_ops;
 use crate::crt::reader::CSrRange;
@@ -23,6 +23,7 @@ use sift_f1_store::wire;
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::entry;
+use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 unsafe fn wt_push_extent(
     owner: *mut sift_abi::HostWriteTarget,
     arr: &mut *mut CSiftExtent,

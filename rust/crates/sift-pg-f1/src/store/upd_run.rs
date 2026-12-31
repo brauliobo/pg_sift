@@ -26,7 +26,7 @@ pub(crate) fn try_store_update(
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
         let peek_chained = dir_is_chained(dir_ptr(pin_p));
-        crate::store::host::ReleaseBuffer(pin);
+        sift_pg_sys::pg::ReleaseBuffer(pin);
         let sp_excl = SPACE_EXCLUSIVE.load(Ordering::Relaxed);
         let pending = publish && !chg.immediate && !sp_excl && (chg.nrelease > 0 || peek_chained);
         let mut qa = InspectLimits::default();

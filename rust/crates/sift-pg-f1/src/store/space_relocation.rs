@@ -1,3 +1,4 @@
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) mod prelude {
 
     pub(crate) use crate::consts::SIFT_BLCKSZ;
@@ -17,10 +18,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_ACTIVE_LOCK_BLKNO,
-        SIFT_LOAD_LOCK_BLKNO, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnlockRelationOid, UnlockReleaseBuffer,
-        UnregisterSnapshot, bms_free, current_mcxt, raise_ereport, rel_info, rel_name_string, sift_cseg_close,
-        sift_cseg_live_rows, sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info, sift_maint_unlock,
-        sift_maintenance_busy, sift_tbl_seg_unfrozen, switch_mcxt, unlock_page,
+        SIFT_LOAD_LOCK_BLKNO, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnregisterSnapshot, bms_free, current_mcxt,
+        raise_ereport, rel_info, rel_name_string, sift_cseg_close, sift_cseg_live_rows, sift_cseg_preagg_bytes,
+        sift_cseg_ver_range, sift_maint_standby_info, sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen,
+        switch_mcxt, unlock_page,
     };
     pub(crate) use crate::store::host::{
         try_check_interrupts, try_cond_lock_page, try_lock_page, try_raise_ereport, try_rel_nblocks,

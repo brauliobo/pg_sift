@@ -37,6 +37,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::UnlockRelationOid;
 const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
 const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
 use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
@@ -99,7 +100,7 @@ use sift_pg_base::pg::externs::sift_format_version;
 unsafe fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const core::ffi::c_char {
     unsafe { crate::host::sift_col_options_preagg(index).cast() }
 }
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, UnlockRelationOid, UnregisterSnapshot};
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, UnregisterSnapshot};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_meta_is_f2;

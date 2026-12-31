@@ -12,11 +12,12 @@ use crate::abi::pg_leaves::{
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
 use crate::host::sift_agg_doc_chain;
-use crate::pg::externs::{bms_is_member, get_func_name};
+use crate::pg::externs::bms_is_member;
 use crate::two::plan_exports::{sift_rs_two_format_agg_label, sift_rs_two_reduce_cell_read};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_sys::pg::get_func_name;
 fn stripped(mut e: *mut u8) -> Result<*mut u8, SiftError> {
     while !e.is_null() && matches!(node_tag(e.cast()), PWT_TAG_RELABEL | PWT_TAG_PHV) {
         e = u64_p(node_fields(22, e)?[0]);

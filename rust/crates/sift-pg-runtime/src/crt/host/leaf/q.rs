@@ -5,7 +5,7 @@ use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    BufFileClose, GetSessionUserId, GetUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete, ResourceOwnerRelease,
+    BufFileClose, GetSessionUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete, ResourceOwnerRelease,
     TopMemoryContext, read_stream_end, sift_catalog, sift_directory_inspect_ops, sift_dsm_try,
     sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, work_mem,
 };
@@ -25,6 +25,7 @@ use sift_f1_store::wire;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::upd;
 use sift_pg_f2_storage::storage::meta::plan;
+use sift_pg_sys::pg::GetUserId;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 sift_pg_base::pg_backend_local! {
     static PROG_HOOKS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -200,7 +201,7 @@ pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *mut u8) -> u64 {
         out.heap = raw[1];
         out.file = raw[2];
         out.leader = MyProcPid;
-        out.proc_num = crate::crt::host::pg_syms::MyProcNumber;
+        out.proc_num = sift_pg_sys::pg::MyProcNumber;
         out.leader_start = crate::crt::host::pg_syms::MyStartTimestamp;
         out.am = raw[3];
         sift_pg_base::guard::copy_opt(raw.as_ptr().cast::<u8>().add(16).cast(), out.name.as_mut_ptr(), 64);
@@ -235,7 +236,7 @@ pub(crate) fn prog_test_gate() -> u64 {
     }
 }
 pub(crate) fn may_read_stats() -> u64 {
-    unsafe { u64::from(crate::crt::host::pg_syms::has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS)) }
+    unsafe { u64::from(sift_pg_sys::pg::has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS)) }
 }
 pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {

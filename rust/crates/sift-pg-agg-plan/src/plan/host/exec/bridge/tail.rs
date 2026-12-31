@@ -5,6 +5,7 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::node::datum;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::get_array_type;
 pub fn bind_marker(
     spec: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,

@@ -1,4 +1,4 @@
-use crate::common::{bms_is_subset, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable};
+use crate::common::{bms_is_subset, sift_agg_arms_noted, sift_derived_proj_orderable};
 use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_PROJLINK_HAS_WHERE_EXC,
 };
@@ -23,6 +23,7 @@ use sift_pg_f2_scope::{scope::store::abi::CDerivedLedger, shared::CSiftDerivedBa
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
+use sift_pg_sys::pg::get_rel_relam;
 use std::ffi::CString;
 unsafe extern "C" {
     static sift_enable_scan: bool;

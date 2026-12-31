@@ -35,10 +35,7 @@ use crate::par::node::{
 };
 use crate::par::radix::{radix_local_new_raw, sift_par_worker_attach_custom};
 use crate::par::shared::ParHdr;
-use crate::pg::externs::{
-    UnregisterSnapshot, index_close, max_parallel_workers, max_parallel_workers_per_gather,
-    parallel_leader_participation, table_close,
-};
+use crate::pg::externs::{UnregisterSnapshot, index_close, table_close};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::unnest::tail::sift_rs_par_accum_worker_to_scan_stats;
 use core::ffi::{c_char, c_int, c_void};
@@ -49,6 +46,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{max_parallel_workers, max_parallel_workers_per_gather, parallel_leader_participation};
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7

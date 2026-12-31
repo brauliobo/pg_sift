@@ -1,8 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use core::ffi::c_char;
 use sift_abi::handles::{ConditionVariable, SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
 use sift_pg_base::abi::consts::{PGC_S_OVERRIDE, PGC_SUSET};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_sys::pg::{PreventCommandDuringRecovery, PreventCommandIfReadOnly, StartTransactionCommand};
 
 unsafe extern "C" {
     fn RelationTruncate(rel: *mut sift_abi::HostRel, nblocks: u32);
@@ -12,13 +12,10 @@ unsafe extern "C" {
         buffer: u32,
     );
     fn GetOldestNonRemovableTransactionId(rel: *mut sift_abi::HostRel) -> u32;
-    fn StartTransactionCommand();
     fn pgstat_count_heap_insert(rel: *mut sift_abi::HostRel, n: i64);
     fn pgstat_count_heap_delete(rel: *mut sift_abi::HostRel);
     fn pgstat_count_heap_update(rel: *mut sift_abi::HostRel, hot_update: bool, newpage_update: bool);
     fn ConditionVariableSleep(cv: *mut ConditionVariable, wait_event_info: u32);
-    fn PreventCommandIfReadOnly(cmdname: *const c_char);
-    fn PreventCommandDuringRecovery(cmdname: *const c_char);
 }
 
 sift_pg_base::pg_extern! {
@@ -34,7 +31,7 @@ pg_try! {
     try_lock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32) -> bool => pg_externs::ConditionalLockPage(in_relation, in_block, in_mode);
     predicate_lock(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap) => pg_server::PredicateLockRelation(in_relation, in_snapshot);
     check_conflict(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_block: u32) => CheckForSerializableConflictIn(in_relation, in_tid, in_block);
-    current_xid() -> u32 => pg_externs::GetCurrentTransactionId();
+    current_xid() -> u32 => sift_pg_sys::pg::GetCurrentTransactionId();
     oldest_xid(in_relation: *mut sift_abi::HostRel) -> u32 => GetOldestNonRemovableTransactionId(in_relation);
     start_transaction() => StartTransactionCommand();
     set_config(in_str: *mut core::ffi::c_char, in_str2: *mut core::ffi::c_char) => pg_externs::SetConfigOption(in_str, in_str2, PGC_SUSET, PGC_S_OVERRIDE);
@@ -114,7 +111,7 @@ pub fn cv_prepare(in_condition: *mut c_void) -> Result<(), SiftError> {
 #[inline]
 pub fn cv_cancel() -> Result<(), SiftError> {
     // SAFETY: cancels any pending condition variable sleep on this backend.
-    unsafe { pg_externs::ConditionVariableCancelSleep() };
+    unsafe { sift_pg_sys::pg::ConditionVariableCancelSleep() };
     Ok(())
 }
 #[inline]

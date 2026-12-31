@@ -3,8 +3,8 @@ pub use crate::host::{
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_base::pg::externs::{
-    GetTopTransactionIdIfAny, TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
-    TransactionIdIsInProgress, pfree,
+    GetTopTransactionIdIfAny, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
+    pfree,
 };
 unsafe extern "C" {
     pub fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;

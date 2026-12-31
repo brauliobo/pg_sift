@@ -8,7 +8,6 @@ use crate::common::{TM_DELETED, TM_OK};
 use crate::common::{pg_strdup_in, tbl_pg_ptr};
 use crate::f2::api_cache::{sift_tbl_f2_delta_visible, sift_tbl_f2_vis_begin};
 use crate::f2::chain_cache::sift_rs_pend_del_log;
-use crate::f2::leaf::TransactionIdDidAbort;
 #[cfg(feature = "testing")]
 use crate::host::sift_r3_part_open;
 use crate::host::{
@@ -44,6 +43,7 @@ use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::TransactionIdDidAbort;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CRowVerEntry {

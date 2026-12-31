@@ -372,7 +372,7 @@ pub(crate) fn settings() -> Settings {
         Settings {
             filter_pushdown: sift_filter_pushdown,
             work_mem: sift_pg_base::pg::externs::work_mem,
-            max_parallel_workers_per_gather: sift_pg_base::pg::externs::max_parallel_workers_per_gather,
+            max_parallel_workers_per_gather: sift_pg_sys::pg::max_parallel_workers_per_gather,
             cpu_operator_cost,
             cpu_tuple_cost,
             random_page_cost,

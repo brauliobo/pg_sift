@@ -3,6 +3,7 @@ use crate::crt::test::store::prelude::*;
 use crate::crt::test::store::truncate_tail_rs;
 use crate::crt::test::store::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn open_shared_writer(idx: *mut sift_abi::HostRel) -> CtResult<*mut c_void> {
     wt_open_ct(idx, SIFT_WRITE_SHARED as u32).inspect_err(|_| {
         maint_unlock(idx, false);

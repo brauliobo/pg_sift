@@ -19,7 +19,7 @@ pg_try! {
     detoast(in_datum: usize) -> usize => detoast_attr(in_datum as *mut Varlena) as usize;
     data_size(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> usize => heap_compute_data_size(in_descriptor, in_values, in_nulls);
     is_domain(in_oid: u32) -> bool => get_typtype(in_oid) == b'd' as c_char;
-    base_type(in_oid: u32) -> u32 => { let mut tm = -1; pg_externs::getBaseTypeAndTypmod(in_oid, &mut tm) };
+    base_type(in_oid: u32) -> u32 => { let mut tm = -1; sift_pg_sys::pg::getBaseTypeAndTypmod(in_oid, &mut tm) };
     invalidate_relation(in_relation: *mut sift_abi::HostRel) => pg_externs::CacheInvalidateRelcache(in_relation);
 }
 pg_call!(#[link_name = "sift_pg_exec_clear_tuple"] clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);

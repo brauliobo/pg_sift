@@ -32,6 +32,7 @@ sift-gpu = { workspace = true, optional = true }
 sift-host.workspace = true
 sift-keystore = { workspace = true, optional = true }
 sift-pg-base.workspace = true
+sift-pg-sys.workspace = true
 sift-pg-core.workspace = true
 sift-scope-plan.workspace = true
 sift-shm.workspace = true

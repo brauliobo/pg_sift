@@ -10,6 +10,7 @@ use crate::tomb::ops::{
     tomb_hdr_ptr, tomb_page_ptr,
 };
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn read_jdir_locked(rel: *mut sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
     let (b, p) = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
     let guard = LockedBuf::new(b, p);

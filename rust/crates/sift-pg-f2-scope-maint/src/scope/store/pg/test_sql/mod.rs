@@ -1,4 +1,5 @@
 #![cfg(feature = "testing")]
+use sift_pg_sys::pg::LockRelationOid;
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
 #[cfg(feature = "testing")]
@@ -127,7 +128,7 @@ pub(super) unsafe fn open_column_index(fcinfo: *mut sift_abi::HostCallInfo, lock
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(super) index_heap(rel: *mut HostRel, oid: u32, missing_ok: bool) -> u64 => u64::from(sql_try(rel, || { sift_pg_base::pg::externs::IndexGetRelation(oid, missing_ok) }));
+    pub(super) index_heap(rel: *mut HostRel, oid: u32, missing_ok: bool) -> u64 => u64::from(sql_try(rel, || { sift_pg_sys::pg::IndexGetRelation(oid, missing_ok) }));
     pub(super) open_share(rel: *mut HostRel, oid: u64) -> *mut c_void => sql_try(rel, || { sift_pg_base::pg::server::table_open(oid as u32, sift_pg_base::abi::consts::SHARE_LOCK) .cast() });
     pub(super) nargs(fcinfo: *mut sift_abi::HostCallInfo) -> u64 => sift_pg_base::sys::pg_fcinfo_nargs(fcinfo.cast()) as u64;
     pub(super) arg_is_null(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => sift_pg_col::pg_prim::sift_cpg_arg_isnull(fcinfo, idx);

@@ -370,9 +370,9 @@ pub(crate) fn sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx {
 pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
     unsafe {
         if hold {
-            sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+            sift_pg_sys::pg::InterruptHoldoffCount += 1;
         } else {
-            sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+            sift_pg_sys::pg::InterruptHoldoffCount -= 1;
         }
     }
 }
@@ -385,14 +385,14 @@ pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     if e != 0 {
         return e;
     }
-    let e = unsafe { sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr()) };
+    let e = unsafe { sift_pg_sys::pg::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr()) };
     EV.store(e, core::sync::atomic::Ordering::Relaxed);
     e
 }
 pub(crate) fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
         *pid_out = sift_pg_base::pg::externs::MyProcPid;
-        *procno_out = sift_pg_base::pg::externs::MyProcNumber;
+        *procno_out = sift_pg_sys::pg::MyProcNumber;
     }
 }
 pub(crate) fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {

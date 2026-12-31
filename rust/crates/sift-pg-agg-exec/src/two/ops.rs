@@ -23,11 +23,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::{func_parallel, get_op_hash_functions};
 unsafe extern "C" {
     pub fn ExecStoreAllNullTuple(slot: *mut sift_abi::HostSlot) -> *mut sift_abi::HostSlot;
     pub fn get_collation_isdeterministic(collid: u32) -> bool;
-    pub fn func_parallel(funcid: u32) -> core::ffi::c_char;
-    fn get_op_hash_functions(opno: u32, lhs: *mut u32, rhs: *mut u32) -> bool;
     fn create_subqueryscan_path(
         root: *mut sift_abi::HostPlannerInfo,
         rel: *mut sift_abi::HostRelOptInfo,

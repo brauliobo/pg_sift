@@ -20,6 +20,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_sys::pg::TimestampDifferenceExceeds;
 pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
 ) -> Result<*mut sift_abi::handles::Tuplesortstate, SiftError> {

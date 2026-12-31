@@ -15,6 +15,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::{ReleaseBuffer, dsm_unpin_segment};
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt, DsmDynBytes,
 };
@@ -30,7 +31,7 @@ sift_pg_base::pg_backend_local! {
     static DIR_MADE: Cell<(bool, *mut AtomicU32)> = const { Cell::new((false, ptr::null_mut())) };
 }
 use crate::crt::host::shm::sift_shm_host_dsa_detach;
-use crate::pg::externs::{IsInParallelMode, IsTransactionState, ReleaseBuffer, read_stream_end, sift_library_build};
+use crate::pg::externs::{IsInParallelMode, IsTransactionState, read_stream_end, sift_library_build};
 unsafe extern "C" {
     pub(crate) fn sift_vis_host_relid(heap: *mut HostRel) -> u32;
     #[link_name = "BufferGetBlockNumber"]
@@ -63,7 +64,6 @@ unsafe extern "C" {
     fn dsm_segment_address(seg: *mut DsmSegment) -> *mut c_void;
     fn dsm_segment_handle(seg: *mut DsmSegment) -> u32;
     fn dsm_detach(seg: *mut DsmSegment);
-    fn dsm_unpin_segment(handle: u32);
 }
 use crate::f1::root::am::sift_col_writing;
 use crate::pg::externs::sift_shm_first;

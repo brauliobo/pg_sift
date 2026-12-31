@@ -15,7 +15,8 @@ pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 use sift_pg_base::c::sift_host_hash_bytes;
-pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny};
+pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
+use sift_pg_sys::pg::GetCurrentTransactionNestLevel;
 use sift_shm::RelFileLocator;
 pub use sift_table_f2::lock::esc::{SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_F2_ROW_2PC_LOCK_BLKNO};
 pub use sift_table_f2::lock::esc_state::{
@@ -58,9 +59,6 @@ pub use crate::leaf::lock::{
     esc_temp_file_limit as sift_r3_esc_temp_file_limit, esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax,
     esc_xact_wait_try as sift_r3_esc_xact_wait_try, lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
 };
-unsafe extern "C" {
-    pub fn GetCurrentTransactionNestLevel() -> c_int;
-}
 #[inline]
 pub const fn intent_modes(mode: c_int) -> CSiftEscModes {
     match mode {

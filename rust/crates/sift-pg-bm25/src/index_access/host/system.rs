@@ -12,6 +12,7 @@ pub(crate) use sift_bm25::index_access_host_system_records::{
     Bm25aDirMeta, Bm25aDocTextState, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut, Bm25aScanKey,
 };
 use sift_host::SiftError;
+use sift_pg_sys::pg::GetDatabaseEncoding;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aFuncArgs {
@@ -55,7 +56,6 @@ unsafe extern "C" {
         bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     );
     static work_mem: c_int;
-    fn GetDatabaseEncoding() -> c_int;
     fn tbm_add_page(tbm: *mut sift_abi::handles::TIDBitmap, pageno: u32);
     fn RelationGetIndexScan(
         index: *mut HostRel,

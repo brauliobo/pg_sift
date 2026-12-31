@@ -3,15 +3,11 @@ use crate::f2::ops_vtable::SiftTableFormatOps;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{AlterTableStmt, DefElem, RangeVar, SiftCheck};
-use sift_pg_base::pg::externs::{
-    LockRelationOid, RelationGetIndexList, find_inheritance_children, get_relname_relid, try_table_open,
-};
+use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, try_table_open};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_sys::pg::{LockRelationOid, get_index_am_oid, get_relname_relid, get_table_am_oid, object_ownercheck};
 
 unsafe extern "C" {
-    fn get_table_am_oid(amname: *const c_char, missing_ok: bool) -> u32;
-    fn get_index_am_oid(amname: *const c_char, missing_ok: bool) -> u32;
-    fn object_ownercheck(classid: u32, objectid: u32, roleid: u32) -> bool;
     fn pg_class_aclmask(table_oid: u32, roleid: u32, mask: u32, how: c_int) -> u32;
     fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
     fn RangeVarGetRelidExtended(
@@ -31,12 +27,12 @@ unsafe extern "C" {
 }
 
 pg_try! {
-    rel_namespace(in_oid: u32) -> u32 => pg_externs::get_rel_namespace(in_oid);
+    rel_namespace(in_oid: u32) -> u32 => sift_pg_sys::pg::get_rel_namespace(in_oid);
     rel_kind(in_oid: u32) -> u8 => pg_externs::get_rel_relkind(in_oid) as u8;
-    rel_am(in_oid: u32) -> u32 => pg_server::get_rel_relam(in_oid);
-    try_index_relation(in_oid: u32) -> u32 => pg_externs::IndexGetRelation(in_oid, true);
-    index_relation(in_oid: u32) -> u32 => pg_externs::IndexGetRelation(in_oid, false);
-    attnum(in_str: *const core::ffi::c_char, in_oid: u32) -> i16 => pg_externs::get_attnum(in_oid, in_str);
+    rel_am(in_oid: u32) -> u32 => sift_pg_sys::pg::get_rel_relam(in_oid);
+    try_index_relation(in_oid: u32) -> u32 => sift_pg_sys::pg::IndexGetRelation(in_oid, true);
+    index_relation(in_oid: u32) -> u32 => sift_pg_sys::pg::IndexGetRelation(in_oid, false);
+    attnum(in_str: *const core::ffi::c_char, in_oid: u32) -> i16 => sift_pg_sys::pg::get_attnum(in_oid, in_str);
     open_relation(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::relation_open(in_oid, in_mode);
     open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::table_open(in_oid, in_mode);
     open_index(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::index_open(in_oid, in_mode);
@@ -44,9 +40,9 @@ pg_try! {
     relname_oid(in_str: *const core::ffi::c_char, in_oid: u32) -> u32 => get_relname_relid(in_str, in_oid);
     table_am_oid(in_str: *const core::ffi::c_char) -> u32 => get_table_am_oid(in_str, true);
     index_am_oid(in_str: *const core::ffi::c_char) -> u32 => get_index_am_oid(in_str, true);
-    owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => object_ownercheck(in_oid2, in_oid, if in_oid2b != 0 { in_oid2b } else { pg_externs::GetUserId() });
+    owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => object_ownercheck(in_oid2, in_oid, if in_oid2b != 0 { in_oid2b } else { sift_pg_sys::pg::GetUserId() });
     index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => RelationGetIndexList(in_relation);
-    acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, pg_externs::GetUserId(), in_mask as u32, 1) as u64;
+    acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, sift_pg_sys::pg::GetUserId(), in_mask as u32, 1) as u64;
     format_ops(in_relation: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps => sift_tbl_ops(in_relation);
     lock_relation(in_oid: u32, in_mode: i32) => LockRelationOid(in_oid, in_mode);
     children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => find_inheritance_children(in_oid, in_mode);

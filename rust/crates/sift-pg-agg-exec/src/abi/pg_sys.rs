@@ -1,6 +1,6 @@
 pub use crate::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, bms_is_member,
-    get_func_name, get_hash_memory_limit, index_close, table_close, work_mem,
+    index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
@@ -11,6 +11,7 @@ use sift_abi::handles::{
 };
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
+pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
 pub use sift_pg_base::pg::server::{
     AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes, CreateExprContext,
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger,
@@ -22,7 +23,6 @@ pub use sift_pg_base::pg::server::{
     list_copy, list_copy_head, list_member, makeConst, makeFuncExpr, pull_var_clause, relation_open, shm_mq_attach,
     shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
-pub use sift_pg_base::pg::server::{GetMemoryChunkSpace, WaitForParallelWorkersToAttach};
 unsafe extern "C" {
     #[link_name = "sift_pg_try_call"]
     pub fn sift_pwt_try_call(

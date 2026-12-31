@@ -175,6 +175,7 @@ CHECKS+=(
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
 	'rust-iface	python3 -I scripts/check/rust-iface.py --selftest && python3 -I scripts/check/rust-iface.py'
+	'pg-own	python3 -I scripts/check/pg-own.py --selftest && python3 -I scripts/check/pg-own.py'
 	'pg-ports	python3 -I scripts/check/pg-ports.py --selftest && python3 -I scripts/check/pg-ports.py'
 	'no-pattern-kill	! git grep -nE "\\b(pkil[l]|killal[l])\\b" -- scripts test bench packaging .github Makefile ":!scripts/test/land.sh"'
 	'compat-calls	scripts/check/compat-calls.sh && scripts/check/compat-calls.sh --selftest'

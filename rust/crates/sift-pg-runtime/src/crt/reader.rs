@@ -94,7 +94,7 @@ fn sr_unpin(sr: &mut CStreamReader) {
             break;
         }
         sr.pin[i] = 0;
-        unsafe { pg_syms::ReleaseBuffer(b) };
+        unsafe { sift_pg_sys::pg::ReleaseBuffer(b) };
     }
     sr.pin = [0; SIFT_SR_PINS];
 }
@@ -117,7 +117,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
             if sr.pf_buf_page > lpage {
                 break;
             }
-            pg_syms::ReleaseBuffer(sr.pf_buf);
+            sift_pg_sys::pg::ReleaseBuffer(sr.pf_buf);
             sr.pf_buf = 0;
             if sr.pf_buf_page == lpage {
                 break;
@@ -163,7 +163,7 @@ fn sr_pinned(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftEr
         let b = sr_fetch(sr, lpage, blk)?;
         if i == SIFT_SR_PINS {
             i -= 1;
-            unsafe { pg_syms::ReleaseBuffer(sr.pin[i]) };
+            unsafe { sift_pg_sys::pg::ReleaseBuffer(sr.pin[i]) };
         }
         b
     };
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAhea
             return;
         }
         q::sr_stream_end(sr_ptr.cast());
-        sr.ahead = if pg_syms::effective_io_concurrency > 0 { next } else { None };
+        sr.ahead = if sift_pg_sys::pg::effective_io_concurrency > 0 { next } else { None };
         sr.ahead_arg = arg;
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
     }

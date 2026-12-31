@@ -14,6 +14,7 @@ use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
 use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;

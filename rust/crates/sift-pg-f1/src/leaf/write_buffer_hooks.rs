@@ -52,12 +52,10 @@ pub(crate) struct B3RefFetchEnvC {
 }
 pub(crate) use crate::host::sift_dsm_unmap;
 pub(crate) use crate::pg::externs::{
-    ConditionVariableBroadcast, ConditionVariableCancelSleep, ConditionVariablePrepareToSleep,
-    GetCurrentStatementStartTimestamp, MemoryContextMemAllocated, MemoryContextSetParent,
+    ConditionVariableBroadcast, ConditionVariablePrepareToSleep, MemoryContextMemAllocated, MemoryContextSetParent,
 };
 unsafe extern "C" {
     pub(crate) fn HistoricSnapshotActive() -> bool;
-    pub(crate) fn TimestampDifferenceExceeds(start: i64, stop: i64, msec: i32) -> bool;
     pub(crate) fn sift_col_maint_make_room(index: *mut HostRel) -> bool;
 }
 pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut OvfArgC) {

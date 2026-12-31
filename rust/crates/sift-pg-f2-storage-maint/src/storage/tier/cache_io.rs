@@ -1,7 +1,7 @@
 use crate::f2::storage::tier::cache::{
-    AcquireExternalFD, CSiftTierCache, ReleaseExternalFD, TierCacheHost, adopt_peer, c_dir_str, check_interrupts,
-    drop_entry, evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut, publish_entry, record_fetched,
-    sift_fc_shm_pin_loc, sift_fc_shm_remove, sift_tier_cache_quota_add, sync_stats,
+    AcquireExternalFD, CSiftTierCache, TierCacheHost, adopt_peer, c_dir_str, check_interrupts, drop_entry,
+    evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut, publish_entry, record_fetched, sift_fc_shm_pin_loc,
+    sift_fc_shm_remove, sift_tier_cache_quota_add, sync_stats,
 };
 use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
@@ -18,6 +18,7 @@ use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::nvmeseg::{CHUNK_MAGIC, ChunkTrailer};
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
+use sift_pg_sys::pg::ReleaseExternalFD;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};

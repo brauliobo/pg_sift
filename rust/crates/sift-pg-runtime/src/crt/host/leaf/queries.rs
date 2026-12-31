@@ -9,8 +9,8 @@ use crate::crt::host::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    LWLockInitialize, MemoryContextDelete, MyProcNumber, before_shmem_exit, dsa_detach, dsa_get_total_size,
-    shm_layouts, sift_dsm_try, sift_pg_tranche_new, sift_pg_tranche_register,
+    LWLockInitialize, MemoryContextDelete, before_shmem_exit, dsa_detach, dsa_get_total_size, shm_layouts,
+    sift_dsm_try, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
@@ -30,6 +30,7 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr};
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::pg::externs;
+use sift_pg_sys::pg::MyProcNumber;
 #[inline]
 pub(crate) fn type_align(align: usize, ptr: *mut u8) -> *mut u8 {
     let a = align.max(1);

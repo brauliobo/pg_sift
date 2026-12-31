@@ -90,7 +90,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_xtime_bound(number1: *mut i64, number2: *mut i64, number3: *mut i64, value0: u64, value1: u64, value2: u64);
 }
 pub(crate) fn hash_part(part: &mut [u64; 3], seed: u64) -> Result<(), SiftError> {
-    part[0] = unsafe { externs::hash_bytes_extended(part.as_ptr().cast(), 16, seed) };
+    part[0] = unsafe { sift_pg_sys::pg::hash_bytes_extended(part.as_ptr().cast(), 16, seed) };
     Ok(())
 }
 pub(crate) fn copy_object(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {

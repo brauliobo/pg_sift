@@ -3,6 +3,7 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::IndexGetRelation;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
@@ -18,10 +19,9 @@ use crate::hooks::{
     sift_rank_feedback, sift_rank_next, sift_rank_ties, sift_shared_dir, sift_state_close, sift_state_open,
     sift_state_open_dir, sift_state_open_shared, sift_store_ops_require, sift_vis_fetch,
 };
-use crate::pg::externs::ReleaseBuffer;
 use crate::plan::bridge::shells::hybrid_b_loop;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size};
-use crate::plan::host::externs::{ExecIndexBuildScanKeys, IndexGetRelation, deparse_expression, sift_ap_s1_cb};
+use crate::plan::host::externs::{ExecIndexBuildScanKeys, deparse_expression, sift_ap_s1_cb};
 use crate::plan::host::fields::*;
 use crate::plan::node::direct::tuplestore_gettupleslot;
 use core::ffi::{c_int, c_void};
@@ -29,11 +29,10 @@ use core::ptr;
 use sift_col_am::preds::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
-    BuildIndexInfo, CreateExprContext, GetMemoryChunkSpace, MemoryContextDelete, MemoryContextReset,
-    PredicateLockRelation, TupleDescCopyEntry, clauselist_selectivity, cstring_to_text_with_len, dsa_free,
-    dsa_get_address, dsm_find_mapping, get_hash_memory_limit, sift_agg_par_dsm_init, sift_agg_par_dsm_reinit,
-    sift_rs_own, sift_rs_owned_drop, sift_vis_nblocks, table_slot_create, tuplestore_begin_heap, tuplestore_end,
-    tuplestore_puttupleslot,
+    BuildIndexInfo, CreateExprContext, MemoryContextDelete, MemoryContextReset, PredicateLockRelation,
+    TupleDescCopyEntry, clauselist_selectivity, cstring_to_text_with_len, dsa_free, dsa_get_address, dsm_find_mapping,
+    sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own, sift_rs_owned_drop, sift_vis_nblocks,
+    table_slot_create, tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot,
 };
 use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 unsafe extern "C" {

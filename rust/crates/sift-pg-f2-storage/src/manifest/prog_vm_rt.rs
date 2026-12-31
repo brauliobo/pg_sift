@@ -15,8 +15,7 @@ use crate::host::{
 use crate::manifest::core_f2::{Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport};
 use crate::manifest::core_f2::{
     GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
-    pgstat_progress_end_command, pgstat_progress_parallel_incr_param, pgstat_progress_start_command,
-    pgstat_progress_update_multi_param, pgstat_progress_update_param, sift_build_heap_total,
+    pgstat_progress_start_command, sift_build_heap_total,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
@@ -36,6 +35,10 @@ use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::format_ux::{
     sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build, sift_ux_should_emit_timing,
     sift_ux_vacuum_line,
+};
+use sift_pg_sys::pg::{
+    pgstat_progress_end_command, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
+    pgstat_progress_update_param,
 };
 /* PG commands/progress.h constants */
 use crate::abi::consts::{

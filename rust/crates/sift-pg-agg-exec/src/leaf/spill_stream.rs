@@ -640,7 +640,7 @@ pub unsafe fn sift_r3_gpu_now_us() -> u64 {
 pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
         *pid_out = crate::pg::externs::MyProcPid;
-        *procno_out = crate::pg::externs::MyProcNumber;
+        *procno_out = sift_pg_sys::pg::MyProcNumber;
     }
 }
 pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {

@@ -8,6 +8,7 @@ use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
 use core::mem;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::{GetDefaultOpClass, func_parallel, func_volatile, get_func_name};
 pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bool, SiftError> {
     match a.action {
         1 if fd_get(a.plan.cast_const().cast(), FD_PARAM_PARAMKIND) != 1 => {

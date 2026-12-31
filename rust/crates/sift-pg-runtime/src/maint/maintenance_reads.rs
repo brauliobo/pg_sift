@@ -13,7 +13,7 @@ macro_rules! safe_reads {
 safe_reads! {
     my_database_id() -> u64 => u64::from(externs::MyDatabaseId);
     my_proc_pid() -> u64 => externs::MyProcPid as i64 as u64;
-    my_proc_number() -> u64 => externs::MyProcNumber as i64 as u64;
+    my_proc_number() -> u64 => sift_pg_sys::pg::MyProcNumber as i64 as u64;
     my_backend_type() -> u64 => externs::MyBackendType as i64 as u64;
     is_under_postmaster() -> u64 => u64::from(externs::IsUnderPostmaster);
     am_auto_vacuum_worker_process() -> u64 => u64::from(externs::MyBackendType == B_AUTOVAC_WORKER);
@@ -21,9 +21,9 @@ safe_reads! {
     max_worker_processes() -> u64 => externs::max_worker_processes as i64 as u64;
     pg_wal_usage() -> u64 => externs::pgWalUsage.wal_bytes;
     transaction_in_progress(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdIsInProgress(p0));
-    transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdDidAbort(p0));
+    transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && sift_pg_sys::pg::TransactionIdDidAbort(p0));
     kill(p0: i32) -> u64 => { externs::kill(p0 as c_int, 15); 1 };
-    shm_my_procno() -> u64 => externs::MyProcNumber as i64 as u64;
+    shm_my_procno() -> u64 => sift_pg_sys::pg::MyProcNumber as i64 as u64;
     max_wal_senders() -> u64 => raw::max_wal_senders as i64 as u64;
     data_directory() -> *const c_char => raw::DataDir;
     config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const raw::ConfigReloadPending) != 0);
@@ -38,9 +38,9 @@ safe_reads! {
     standby_conflicts() -> u64 => u64::from(crate::crt::entry::sift_standby_conflicts);
     vacuum_rewrite_limit() -> u64 => crate::crt::entry::sift_vacuum_rewrite_limit as i64 as u64;
     max_derived_workers() -> u64 => crate::crt::entry::sift_max_derived_workers as i64 as u64;
-    get_xlog_insert_rec_ptr() -> u64 => raw::GetXLogInsertRecPtr();
-    get_top_transaction_id() -> u64 => u64::from(raw::GetTopTransactionId());
-    get_background_worker_type_by_pid(p0: i32) -> *const c_char => raw::GetBackgroundWorkerTypeByPid(p0);
+    get_xlog_insert_rec_ptr() -> u64 => sift_pg_sys::pg::GetXLogInsertRecPtr();
+    get_top_transaction_id() -> u64 => u64::from(sift_pg_sys::pg::GetTopTransactionId());
+    get_background_worker_type_by_pid(p0: i32) -> *const c_char => sift_pg_sys::pg::GetBackgroundWorkerTypeByPid(p0);
     proc_exit(p0: i32) -> u64 => { raw::proc_exit(p0); 1 };
     reset_latch() -> u64 => { sift_pg_agg_exec::abi::pg_sys::ResetLatch(sift_pg_agg_exec::abi::pg_sys::MyLatch); 1 };
 }
@@ -57,9 +57,6 @@ mod raw {
         pub(super) static MyBEEntry: *mut u8;
         pub(super) static MaxBackends: c_int;
         pub(super) static sift_maint_server_host: types::CMaintHost;
-        pub(super) fn GetXLogInsertRecPtr() -> u64;
-        pub(super) fn GetTopTransactionId() -> u32;
-        pub(super) fn GetBackgroundWorkerTypeByPid(pid: c_int) -> *const c_char;
         pub(super) fn proc_exit(code: c_int);
     }
 }

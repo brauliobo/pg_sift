@@ -1,6 +1,8 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use sift_pg_base::zero::FromZeros;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::GetMemoryChunkSpace;
 pub(super) unsafe fn build_summary_parts(
     storage: &CScopeStorageFull,
     scan: &mut CScopeCursor,
@@ -90,7 +92,6 @@ pub(super) unsafe fn build_summary_parts(
         #[cfg(feature = "testing")]
         if cfg.report_progress {
             use super::super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
-            use sift_pg_agg_abi::externs::GetMemoryChunkSpace;
             {
                 let pid = sift_pg_base::pg::externs::MyProcPid;
                 let input = GetMemoryChunkSpace(scan.input.cast());

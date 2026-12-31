@@ -3,7 +3,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut sift_abi::HostBufFile, fileno: *mut core::ffi::c_int, offset: *mut i64);
-    pub fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
     pub fn index_endscan(scan: *mut sift_abi::HostIndexScan);
     pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
     pub fn sift_tgv_store_min_tuple(slot: *mut sift_abi::HostSlot, row: *const u8);
@@ -25,31 +24,31 @@ sift_pg_base::pg_status! {
 pub use sift_pg_agg_exec::abi::externs::{sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own};
 pub use sift_pg_agg_exec::abi::pg_sys::{
     DirectFunctionCall1Coll, ExecInitExpr, ExecStoreMinimalTuple, ExplainPropertyUInteger, FunctionCall1Coll,
-    FunctionCall2Coll, GetMemoryChunkSpace, TupleDescInitEntryCollation, create_gather_path, datum_copy_try,
-    datumEstimateSpace, datumGetSize, datumRestore, datumSerialize, dsm_find_mapping, float_overflow_error,
-    get_attname, getBaseType, numeric_int8, sift_pwt_try_call,
+    FunctionCall2Coll, TupleDescInitEntryCollation, create_gather_path, datum_copy_try, datumEstimateSpace,
+    datumGetSize, datumRestore, datumSerialize, dsm_find_mapping, float_overflow_error, get_attname, getBaseType,
+    numeric_int8, sift_pwt_try_call,
 };
 pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;
 pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use sift_pg_agg_exec::shared::externs::{sift_apc_rank_cxt_new, sift_gpu_pg_cursor};
-pub use sift_pg_agg_exec::two::ops::{ExecStoreAllNullTuple, func_parallel, get_collation_isdeterministic};
+pub use sift_pg_agg_exec::two::ops::{ExecStoreAllNullTuple, get_collation_isdeterministic};
 pub use sift_pg_agg_exec::two::ops_exec::{ExecGetResultType, ExecIndexEvalRuntimeKeys, TupleDescCopyEntry};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::externs::{
-    BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, get_func_name,
-    get_hash_memory_limit, index_close, sift_rs_owned_drop, table_close, work_mem,
+    BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, index_close,
+    sift_rs_owned_drop, table_close, work_mem,
 };
 pub use sift_pg_base::pg::server::{
     ActiveSnapshotSet, AllocSetContextCreateInternal, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileWrite,
     BuildIndexInfo, CreateExecutorState, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot,
     ExecEndNode, ExplainPropertyBool, ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList,
-    ExplainPropertyText, FreeExprContext, GetActiveSnapshot, GetDefaultOpClass, InitMaterializedSRF,
-    MemoryContextAllocAligned, PredicateLockRelation, RelationGetNumberOfBlocksInFork, TupleDescInitEntry,
-    aclcheck_error, check_enable_rls, clauselist_selectivity, compute_parallel_worker, cstring_to_text_with_len,
-    dsa_free, dsa_get_address, estimate_num_groups, fmgr_info, fmgr_info_cxt, get_func_namespace, index_open,
-    pg_detoast_datum_packed, sift_host_mcxt_register_cb, sift_vis_nblocks, table_open, table_slot_create,
-    try_index_open, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort,
-    tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
+    ExplainPropertyText, FreeExprContext, GetActiveSnapshot, InitMaterializedSRF, MemoryContextAllocAligned,
+    PredicateLockRelation, RelationGetNumberOfBlocksInFork, TupleDescInitEntry, aclcheck_error, clauselist_selectivity,
+    compute_parallel_worker, cstring_to_text_with_len, dsa_free, dsa_get_address, estimate_num_groups, fmgr_info,
+    fmgr_info_cxt, get_func_namespace, index_open, pg_detoast_datum_packed, sift_host_mcxt_register_cb,
+    sift_vis_nblocks, table_open, table_slot_create, try_index_open, tuplesort_begin_heap, tuplesort_end,
+    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_puttupleslot, tuplestore_putvalues,
 };
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
 sift_pg_base::pg_status! {

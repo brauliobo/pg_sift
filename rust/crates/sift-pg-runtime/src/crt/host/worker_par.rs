@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_worker_ok(index: *mut HostRel, job: c_int, start: 
 pub(crate) use crate::crt::host::leaf::op_par::init_workers as sift_worker_init;
 #[inline]
 pub(crate) fn sift_r3_host_par_leader_participation() -> bool {
-    unsafe { super::pg_syms::parallel_leader_participation }
+    unsafe { sift_pg_sys::pg::parallel_leader_participation }
 }
 pub(crate) use crate::crt::host::leaf::q_rt::par_reg_exit as sift_r3_host_par_register_exit;
 pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
 }
 #[inline]
 pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {
-    unsafe { (super::pg_syms::GetCurrentStatementStartTimestamp() as u64) as i64 }
+    unsafe { (sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64) as i64 }
 }
 #[inline]
 pub(crate) fn sift_r3_host_is_xact_state() -> bool {

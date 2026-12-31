@@ -130,7 +130,7 @@ pub unsafe fn sift_f2c_page_unlock(rel: *mut HostRel, blkno: u32) {
 pub use self::sift_xform_pg_rel_id as sift_f2v_rel_id;
 #[inline]
 pub unsafe fn sift_f2c_holdoff_count() -> u32 {
-    unsafe { sift_pg_base::pg::externs::InterruptHoldoffCount }
+    unsafe { sift_pg_sys::pg::InterruptHoldoffCount }
 }
 #[inline]
 pub unsafe fn sift_r3_temp_file_limit() -> c_int {
@@ -149,9 +149,9 @@ pub unsafe fn sift_f2c_adopt_limit() -> c_int {
 pub unsafe fn sift_f2c_interrupts_hold(hold: bool) {
     unsafe {
         if hold {
-            sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+            sift_pg_sys::pg::InterruptHoldoffCount += 1;
         } else {
-            sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+            sift_pg_sys::pg::InterruptHoldoffCount -= 1;
         }
     }
 }

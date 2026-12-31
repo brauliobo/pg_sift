@@ -20,7 +20,7 @@ use crate::par::node::*;
 use crate::par::radix::sift_par_worker_attach_custom;
 use crate::par::shared::ParHdr;
 use crate::par::units::{par_begin_unit, par_read_unit, par_reader, par_reader_close, par_unit_excluded};
-use crate::pg::externs::{MemoryContextMemAllocated, parallel_leader_participation};
+use crate::pg::externs::MemoryContextMemAllocated;
 use crate::scan::stats::{
     CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats, sift_rs_par_summary_to_explain,
 };
@@ -34,6 +34,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::parallel_leader_participation;
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,

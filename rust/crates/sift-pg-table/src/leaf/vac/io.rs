@@ -231,13 +231,13 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
             9 => {
                 vs.mcxt_guard = None;
                 unsafe {
-                    sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+                    sift_pg_sys::pg::InterruptHoldoffCount += 1;
                 }
                 let bp: *mut CSiftCompactBatch =
                     &mut **vs.b.as_mut().ok_or_else(|| SiftError::invariant("vacuum batch not initialized"))?;
                 unsafe {
                     sift_compact_batch_end(bp);
-                    sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+                    sift_pg_sys::pg::InterruptHoldoffCount -= 1;
                 }
                 let batch = unsafe { &*bp };
                 if !batch.committed {

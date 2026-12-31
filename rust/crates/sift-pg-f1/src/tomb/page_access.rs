@@ -8,6 +8,7 @@ use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
     cxt: *mut sift_abi::HostMemCtx,

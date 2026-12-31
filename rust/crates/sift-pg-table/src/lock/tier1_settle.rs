@@ -26,9 +26,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::xid_precedes;
-pub use sift_pg_base::pg::externs::{
-    GetCurrentSubTransactionId, GetCurrentTransactionId, TransactionIdIsCurrentTransactionId,
-};
+pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,
@@ -101,9 +99,6 @@ pub use crate::lock::api::{
     sift_rowlock_spill_consume_batches, sift_rowlock_spill_merge_batches, sift_rowlock_spill_reset, sift_touched_add,
     sift_touched_add_by,
 };
-unsafe extern "C" {
-    pub fn MultiXactIdPrecedes(a: u32, b: u32) -> bool;
-}
 #[inline]
 pub fn sift_hold_mode(e: &RowLockEntry, idx: c_int) -> c_int {
     (((e.holder_modes) >> (2 * (idx as u32))) & 3) as i32

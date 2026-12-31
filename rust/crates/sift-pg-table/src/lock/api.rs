@@ -13,13 +13,14 @@ use crate::lock::spill::{
     sift_rowlock_spill_can_write, sift_rs_rowlock_spill_consume_batches, sift_rs_rowlock_spill_merge_batches,
     sift_rs_rowlock_spill_reset, sift_rs_rowlock_spill_write_run,
 };
-use crate::lock::tier1_settle::{GetCurrentTransactionId, sift_pg_mxid_precedes};
+use crate::lock::tier1_settle::sift_pg_mxid_precedes;
 use crate::lock::touched::sift_rs_touched_add_by;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 unsafe fn touched_spill_cb(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus {

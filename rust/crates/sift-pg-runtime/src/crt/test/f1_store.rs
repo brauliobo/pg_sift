@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::pg_rs_call;
@@ -22,9 +23,9 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK,
-        ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, UnlockReleaseBuffer,
-        bms_free, check_page_rs, lock_page, page_init_img, page_set_used, raise_damage_index, read_buf_op,
-        rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
+        ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free,
+        check_page_rs, lock_page, page_init_img, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
+        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,

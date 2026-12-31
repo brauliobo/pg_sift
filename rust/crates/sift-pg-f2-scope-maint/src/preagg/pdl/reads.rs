@@ -67,7 +67,7 @@ pg_read_fn!(sift_pdl_parallel_mode() -> u64 => u64::from(pge::IsInParallelMode()
 pg_read_fn!(sift_pdl_parallel_worker() -> u64 => u64::from(pge::sift_pg_is_parallel_worker()));
 pg_read_fn!(sift_pdl_worker_number() -> i32 => pge::ParallelWorkerNumber);
 pg_read_fn!(sift_pdl_current_context() -> *mut HostMemCtx => sift_pg_base::pg::mcxt::mcxt_current());
-pg_read_fn!(sift_pdl_invalidations() -> u64 => pge::SharedInvalidMessageCounter);
+pg_read_fn!(sift_pdl_invalidations() -> u64 => sift_pg_sys::pg::SharedInvalidMessageCounter);
 pg_read_fn!(sift_pdl_command_id() -> u32 => pge::GetCurrentCommandId(false));
 pg_read_fn!(sift_pdl_subxid() -> u32 => pge::GetCurrentSubTransactionId());
 pg_read_fn!(sift_pdl_wal_bytes() -> u64 => pge::pgWalUsage.wal_bytes);
@@ -76,7 +76,7 @@ read!(sift_pdl_refresh_scale() -> u64);
 read!(sift_pdl_refresh_delay() -> i32);
 read!(sift_pdl_async_maintenance() -> u64);
 read!(sift_pdl_maintenance_flags() -> u64);
-pg_read_fn!(sift_pdl_max_workers() -> i32 => pge::max_parallel_workers);
+pg_read_fn!(sift_pdl_max_workers() -> i32 => sift_pg_sys::pg::max_parallel_workers);
 read!(sift_pdl_max_maintenance_workers() -> i32);
 read!(sift_pdl_max_dims() -> c_int);
 read!(sift_pdl_max_measures() -> c_int);

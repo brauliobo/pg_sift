@@ -1,3 +1,4 @@
+use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
@@ -8,10 +9,10 @@ pub(crate) mod prelude {
         sift_rs_f1_recycle, sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate,
     };
     pub(crate) use crate::store::host::{
-        GetTopTransactionIdIfAny, PG_BUF_SHARE, ReleaseBuffer, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO,
-        TransactionIdIsCurrentTransactionId, UnlockRelation, UnlockReleaseBuffer, check_interrupts, hash_destroy,
-        lock_page, page_init_img, page_set_used, rel_info, rel_locator, rel_name_into, sift_cache_limit_bytes,
-        sift_maint_standby_info, sift_mem_maint_kb, sift_srun_active, unlock_page, visit_phase,
+        GetTopTransactionIdIfAny, PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO,
+        TransactionIdIsCurrentTransactionId, UnlockRelation, check_interrupts, hash_destroy, lock_page, page_init_img,
+        page_set_used, rel_info, rel_locator, rel_name_into, sift_cache_limit_bytes, sift_maint_standby_info,
+        sift_mem_maint_kb, sift_srun_active, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,

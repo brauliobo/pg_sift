@@ -132,7 +132,7 @@ fn repack_copy_impl(heap: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
         {
             return crate::pg::pg_try_call(|| {
                 crate::pg::externs::get_rel_relkind(oid) == b'r' as c_char
-                    && crate::pg::externs::get_rel_namespace(oid) == meta.nsp
+                    && sift_pg_sys::pg::get_rel_namespace(oid) == meta.nsp
             });
         }
         Ok(false)

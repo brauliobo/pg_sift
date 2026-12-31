@@ -1,7 +1,6 @@
 use super::{ErrorBuf, Handle, Status};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 unsafe extern "C" {
-    pub fn float8out_internal(num: f64) -> *mut c_char;
     pub fn visibilitymap_get_status(rel: *mut sift_abi::HostRel, heap_blk: u32, vmbuf: *mut c_int) -> u8;
     pub fn sift_cm_test_wait(i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_clear_floor(idx: Handle, eb: ErrorBuf) -> Status;

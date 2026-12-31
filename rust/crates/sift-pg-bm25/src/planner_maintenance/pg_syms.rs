@@ -1,16 +1,13 @@
 pub(crate) use crate::bm25::{sift_agg_adaptive_branch, sift_agg_refuse, sift_agg_semi_paths};
 pub(crate) use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::index_access::guarded_call;
-pub(crate) use crate::pg::externs::GetCurrentTransactionId;
 #[cfg(feature = "testing")]
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub(crate) use crate::pg::externs::{
     BufferGetBlockNumber, ConditionalLockPage, FreeErrorData, FreeExecutorState, GetCurrentSubTransactionId,
-    GetCurrentTimestamp, GetUserId, IndexGetRelation, MemoryContextDelete, RecoveryInProgress, UnlockPage,
-    UnlockReleaseBuffer, bms_is_member, bms_is_subset, clamp_row_est, construct_array, get_element_type, get_func_name,
-    get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree,
-    pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
-    relation_close, table_close, try_relation_open,
+    GetCurrentTimestamp, MemoryContextDelete, RecoveryInProgress, UnlockPage, bms_is_member, bms_is_subset,
+    clamp_row_est, construct_array, get_element_type, get_op_opfamily_strategy, get_opclass_family, get_rel_name,
+    get_rel_relkind, index_close, pfree, relation_close, table_close, try_relation_open,
 };
 pub(crate) use crate::pg::server::{
     BufFileReadExact, BufFileSeek, ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc,
@@ -19,8 +16,8 @@ pub(crate) use crate::pg::server::{
     add_path, bms_add_member, contain_subplans, contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len,
     equal, estimate_num_groups, exprCollation, exprType, fmgr_info, get_commutator, get_func_namespace,
     get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int, list_concat, list_concat_copy,
-    list_copy, list_copy_head, list_member, pg_verifymbstr, pull_var_clause, relation_open, shm_mq_attach,
-    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+    list_copy, list_copy_head, list_member, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create,
+    shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;
@@ -29,18 +26,18 @@ pub(crate) use sift_pg_base::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, TIDOID,
 };
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
+use sift_pg_sys::pg::{SPI_connect, SPI_finish};
 pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
 pub(crate) const BYTEA_LESS_OP: u32 = 1957;
 pub(crate) const TUPLESORT_RANDOMACCESS: c_int = 1;
 pub use crate::pg::server::{
-    BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot, GetDefaultOpClass,
-    InitMaterializedSRF, PredicateLockRelation, RelationGetNumberOfBlocksInFork, aclcheck_error,
-    add_column_to_pathtarget, check_enable_rls, clauselist_selectivity, compute_parallel_worker,
-    create_empty_pathtarget, fmgr_info_cxt, get_atttypetypmodcoll, get_opfamily_proc, lappend_oid, makeTargetEntry,
-    pg_detoast_datum_packed, set_pathtarget_cost_width, try_index_open, tuplesort_begin_heap, tuplesort_end,
-    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
-    tuplestore_puttupleslot, tuplestore_putvalues,
+    BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot, InitMaterializedSRF,
+    PredicateLockRelation, RelationGetNumberOfBlocksInFork, aclcheck_error, add_column_to_pathtarget,
+    clauselist_selectivity, compute_parallel_worker, create_empty_pathtarget, fmgr_info_cxt, get_opfamily_proc,
+    lappend_oid, makeTargetEntry, pg_detoast_datum_packed, set_pathtarget_cost_width, try_index_open,
+    tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
+    tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
 };
 unsafe extern "C" {
     /* Lists & nodes */
@@ -85,8 +82,6 @@ unsafe extern "C" {
         pseudoconstant: bool,
     ) -> *mut sift_abi::PgList;
     pub(crate) fn add_partial_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_abi::handles::Path);
-    pub(crate) fn get_tablespace_page_costs(spcid: u32, spc_random_page_cost: *mut f64, spc_seq_page_cost: *mut f64);
-    pub(crate) fn get_namespace_oid(nspname: *const c_char, missing_ok: bool) -> u32;
     pub(crate) fn makeVar(
         varno: c_int,
         varattno: i16,
@@ -126,20 +121,13 @@ unsafe extern "C" {
     );
     /* Storage / Relations / Locks / Xact / Memory / Sort */
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
-    pub fn CommitTransactionCommand();
-    pub fn PopActiveSnapshot();
     pub(crate) fn CopyErrorData() -> *mut sift_abi::PgErrorData;
-    pub(crate) fn FlushErrorState();
-    pub(crate) fn AbortCurrentTransaction();
     pub(crate) fn LockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn UnlockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
-    pub(crate) fn SpeculativeInsertionWait(xid: u32, token: u32);
     pub(crate) fn XactLockTableWait(xid: u32, rel: *mut sift_abi::HostRel, ctid: *mut c_void, oper: c_int);
-    pub(crate) fn getTypeOutputInfo(typid: u32, typ_output: *mut u32, typ_is_varlena: *mut bool);
     pub(crate) fn OutputFunctionCall(flinfo: *mut sift_abi::HostMemCtx, val: usize) -> *mut c_char;
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
     pub fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
-    pub(crate) fn pg_mbcliplen(mbstr: *const c_char, len: c_int, limit: c_int) -> c_int;
     pub(crate) fn shm_mq_detach(mqh: *mut sift_abi::handles::ShmMqHandle);
     pub(crate) fn vacuum_delay_point(is_analyze: bool);
     pub(crate) fn find_all_inheritors(
@@ -151,7 +139,6 @@ unsafe extern "C" {
     pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
     pub(crate) fn tuplesort_set_bound(state: *mut sift_abi::handles::Tuplesortstate, bound: i64);
     pub(crate) fn tuplestore_rescan(state: *mut sift_abi::handles::Tuplestorestate);
-    fn SPI_connect() -> c_int;
     fn SPI_execute_with_args(
         src: *const c_char,
         nargs: c_int,
@@ -161,7 +148,6 @@ unsafe extern "C" {
         read_only: bool,
         tcount: i64,
     ) -> c_int;
-    fn SPI_finish() -> c_int;
     pub fn get_relkind_objtype(relkind: c_char) -> c_int;
     pub(crate) fn tuplesort_begin_datum(
         datum_type: u32,

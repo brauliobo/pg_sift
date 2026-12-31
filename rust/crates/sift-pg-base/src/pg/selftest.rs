@@ -8,6 +8,7 @@ use core::{
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_sys::pg::{InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHoldoffCount};
 use std::time::Instant;
 
 use super::{
@@ -20,13 +21,10 @@ use super::{
 use crate::kept;
 
 unsafe extern "C-unwind" {
-    fn OidFunctionCall4Coll(function: u32, collation: u32, a: u64, b: u64, c: u64, d: u64) -> u64;
     static TopMemoryContext: *mut HostMemCtx;
     static TopTransactionResourceOwner: *mut u8;
     static mut CurrentResourceOwner: *mut u8;
     static mut CurrentMemoryContext: *mut HostMemCtx;
-    static mut InterruptHoldoffCount: u32;
-    static mut QueryCancelHoldoffCount: u32;
 }
 
 /// The arguments of `sift._test_guard`: a function to call, its argument, and one that raises.
@@ -39,9 +37,9 @@ struct Calls {
 
 impl Calls {
     fn invoke(self, function: u32) -> i64 {
-        let raiser = u64::from(self.raiser);
+        let raiser = self.raiser as usize;
         // SAFETY: the function manager runs the function that SQL passed, on the backend thread.
-        unsafe { OidFunctionCall4Coll(function, 0, self.arg as u64, 0, 0, raiser) as i64 }
+        unsafe { OidFunctionCall4Coll(function, 0, self.arg as usize, 0, 0, raiser) as i64 }
     }
 
     fn nested(self) -> Result<i64, PgError> {

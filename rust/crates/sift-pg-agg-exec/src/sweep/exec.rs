@@ -18,7 +18,7 @@ use crate::host::{
     sift_agg_group_update, sift_agg_key_generic, sift_explain_begin, sift_explain_end, sift_explain_int,
     sift_mem_allocset_create,
 };
-use crate::pg::externs::{MemoryContextMemAllocated, get_hash_memory_limit, pfree, sift_rs_owned_drop};
+use crate::pg::externs::{MemoryContextMemAllocated, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::f2::scan_unit_zones::CSiftUnitZone;
 use crate::shared::plan::group_order::SWEEP_GROUP_BYTES;
@@ -38,6 +38,7 @@ use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CExplainLine;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_sys::pg::get_hash_memory_limit;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_PAIR_BYTES: f64 = 32.0;
 #[repr(C)]

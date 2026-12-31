@@ -18,7 +18,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cpg_set_fn_extra(fcinfo: *mut HostCallInfo, p: *mut c_void) -> () => pg_sys::pg_set_fmgr_extra(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()), p.cast());
     pub sift_cpg_fn_mcxt(fcinfo: *mut HostCallInfo) -> *mut HostMemCtx => pg_sys::pg_fmgr_mcxt(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()));
     pub sift_cpg_get_atttype(relid: u32, att: i16) -> u32 => pg_externs::get_atttype(relid, att);
-    pub sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16 => pg_externs::get_attnum(relid, name);
+    pub sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16 => sift_pg_sys::pg::get_attnum(relid, name);
     pub sift_cpg_arg_type(fcinfo: *mut HostCallInfo, i: c_int) -> u32 => get_fn_expr_argtype(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()), i);
     pub sift_cpg_slot_drop(slot: *mut sift_abi::HostSlot) -> () => { if !slot.is_null() { pg_server::ExecDropSingleTupleTableSlot(slot); } };
 }
@@ -53,7 +53,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cpg_index_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::index_open(oid, mode);
     pub sift_cpg_rel_nblocks(rel: *mut HostRel, out: *mut u32) => *out = pg_server::RelationGetNumberOfBlocksInFork(rel, 0);
     pub sift_cpg_active_snap(out: *mut *mut sift_abi::HostSnap) => *out = if pg_server::ActiveSnapshotSet() { pg_server::GetActiveSnapshot() } else { core::ptr::null_mut() };
-    pub sift_cpg_cur_xid(out: *mut u32) => *out = pg_externs::GetCurrentTransactionId();
+    pub sift_cpg_cur_xid(out: *mut u32) => *out = sift_pg_sys::pg::GetCurrentTransactionId();
     pub sift_cpg_cur_cid(used: bool, out: *mut u32) => *out = pg_externs::GetCurrentCommandId(used);
     pub sift_cpg_slot_create(heap: *mut HostRel, out: *mut *mut sift_abi::HostSlot) => *out = pg_server::table_slot_create(heap, core::ptr::null_mut());
 }

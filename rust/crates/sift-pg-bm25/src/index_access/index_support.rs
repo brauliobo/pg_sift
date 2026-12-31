@@ -10,11 +10,11 @@ use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState, MemoryContextDelete,
-    OutputFunctionCall, PopActiveSnapshot, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt,
-    get_rel_relkind, getTypeOutputInfo, index_close, index_open, lappend, list_copy, make_func_expr, make_opclause,
-    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
-    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender,
-    sift_spool_arena_init, table_close, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
+    OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind,
+    index_close, index_open, lappend, list_copy, make_func_expr, make_opclause, memory_context_alloc_zero,
+    pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open, set_opfuncid, shm_mq_attach,
+    shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init,
+    table_close, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
+use sift_pg_sys::pg::{PopActiveSnapshot, getTypeOutputInfo};
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
     mcxt: *mut HostMemCtx,
@@ -540,7 +541,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             let s = OutputFunctionCall(a.output.cast(), val as usize);
             drop(_old_mcxt);
             *out_cstr = s;
-            *space_out = crate::pg::server::GetMemoryChunkSpace(s.cast());
+            *space_out = sift_pg_sys::pg::GetMemoryChunkSpace(s.cast());
             *scratch_out = sc;
         })
     }

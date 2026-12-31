@@ -213,7 +213,7 @@ pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader) {
         let s = rl.pub_ldr.snapshot;
         let pushed = rl.pushed_active;
         rl.pushed_active = false;
-        let _ = crate::crt::host::pg_syms::ConditionVariableCancelSleep();
+        let _ = sift_pg_sys::pg::ConditionVariableCancelSleep();
         if rl.pub_ldr.aux_workers > 0 {
             sift_maint_aux_workers(-rl.pub_ldr.aux_workers);
             rl.pub_ldr.aux_workers = 0;

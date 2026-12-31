@@ -50,7 +50,7 @@ impl BufferPin {
 impl Drop for BufferPin {
     fn drop(&mut self) {
         // SAFETY: this value owns one pin, and no lock outlives its borrow.
-        unsafe { pg::ReleaseBuffer(self.0) }
+        unsafe { sift_pg_sys::pg::ReleaseBuffer(self.0) }
     }
 }
 

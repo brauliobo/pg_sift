@@ -5,8 +5,8 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker, mcxt_alloc, mcxt_alloc0,
-    palloc, palloc0, phase_visit, pwt_pg_entry, sift_f2_granule_rows, sift_mem_fits,
+    ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker, mcxt_alloc, mcxt_alloc0, palloc, palloc0,
+    phase_visit, pwt_pg_entry, sift_f2_granule_rows, sift_mem_fits,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps, CSiftStoreParOps};
@@ -20,7 +20,7 @@ use crate::par::dist::sift_agg_par_dist_lean;
 use crate::par::dsm::{sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts};
 use crate::par::shared::ParHdr;
 use crate::par::units::{par_stream_rebalance, sift_agg_par_stream_units};
-use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation, pfree};
+use crate::pg::externs::pfree;
 use crate::scan::stats::{CSiftAggParSummary, sift_rs_par_worker_to_summary};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -32,6 +32,7 @@ use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{GetMemoryChunkSpace, get_hash_memory_limit, parallel_leader_participation};
 use sift_shm::morsel::MorselLanePlan;
 #[inline]
 const fn maxalign(n: usize) -> usize {

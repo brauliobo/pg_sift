@@ -1,12 +1,11 @@
 use super::{ErrorBuf, Handle, Status};
 use core::ffi::c_int;
-use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_base::pg::externs as pg_externs;
 use sift_pg_base::sys as pg_sys;
+use sift_pg_sys::pg::{CheckRelationOidLockedByMe, ReindexIsProcessingIndex};
 
 unsafe extern "C" {
     fn index_can_return(ix: *mut sift_abi::HostRel, attno: c_int) -> bool;
-    fn ReindexIsProcessingIndex(index_oid: u32) -> bool;
-    fn CheckRelationOidLockedByMe(relid: u32, mode: c_int, or_stronger: bool) -> bool;
 }
 
 sift_pg_base::pg_plain_fns! {
@@ -17,13 +16,13 @@ sift_pg_base::pg_plain_fns! {
 sift_pg_base::pg_try_status_fns! {
     pub sift_cm_close_relation(oc: Handle) => pg_externs::RelationClose(oc.cast());
     pub sift_cm_is_table(rel: Handle, out: *mut bool) => *out = pg_externs::sift_tbl_is_table(rel.cast());
-    pub sift_cm_relation_am(oid: u64, out: *mut u64) => *out = pg_server::get_rel_relam(oid as u32) as u64;
-    pub sift_cm_text_length(p0: Handle, i1: i64, out: *mut i64) => *out = pg_externs::pg_mbstrlen_with_len(p0.cast(), i1 as c_int) as i64;
+    pub sift_cm_relation_am(oid: u64, out: *mut u64) => *out = sift_pg_sys::pg::get_rel_relam(oid as u32) as u64;
+    pub sift_cm_text_length(p0: Handle, i1: i64, out: *mut i64) => *out = sift_pg_sys::pg::pg_mbstrlen_with_len(p0.cast(), i1 as c_int) as i64;
     pub sift_cm_try_open(relid: u64, lockmode: i64, out: *mut Handle) => *out = pg_externs::try_relation_open(relid as u32, lockmode as c_int).cast();
-    pub sift_cm_base_type(aq: u64, out: *mut u64) => { let mut tm = -1; *out = pg_externs::getBaseTypeAndTypmod(aq as u32, &mut tm) as u64; };
+    pub sift_cm_base_type(aq: u64, out: *mut u64) => { let mut tm = -1; *out = sift_pg_sys::pg::getBaseTypeAndTypmod(aq as u32, &mut tm) as u64; };
     pub sift_cm_invalidate(p0: Handle) => pg_externs::CacheInvalidateRelcache(p0.cast());
     pub sift_cm_ix_att_pos_pg(ix: Handle, i0: i64, out: *mut bool) => *out = index_can_return(ix.cast(), i0 as c_int);
-    pub sift_cm_lock_oid(relid: u64, mode: i64) => pg_externs::LockRelationOid(relid as u32, mode as c_int);
+    pub sift_cm_lock_oid(relid: u64, mode: i64) => sift_pg_sys::pg::LockRelationOid(relid as u32, mode as c_int);
 }
 
 sift_pg_base::pg_extern! {

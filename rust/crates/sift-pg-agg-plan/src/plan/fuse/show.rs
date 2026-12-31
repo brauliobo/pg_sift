@@ -57,7 +57,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *cons
                 return Ok(());
             }
             if !planner::pg_try(|| unsafe {
-                crate::plan::host::scope::run::func_volatile(fi[0] as u32) == b'i' as c_char
+                sift_pg_sys::pg::func_volatile(fi[0] as u32) == b'i' as c_char
                     && sift_pg_base::pg::externs::func_strict(fi[0] as u32)
             })? {
                 return Ok(());

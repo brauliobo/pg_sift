@@ -31,7 +31,6 @@ use crate::par::path::*;
 use crate::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
 use crate::par::threads::sift_rs_par_distinct_why;
 use crate::par::units::sift_agg_par_stream_size;
-use crate::pg::externs::{get_hash_memory_limit, max_parallel_workers_per_gather};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -39,6 +38,7 @@ use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_OSA;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
+use sift_pg_sys::pg::{get_hash_memory_limit, max_parallel_workers_per_gather};
 unsafe fn unsafe_wk(
     r: *mut sift_abi::HostPlannerInfo,
     sp: &CSiftAggSpec,

@@ -2,6 +2,7 @@ use crate::plan::host::client::{field_pointer, list_node, read};
 use crate::plan::host::inlines;
 use crate::plan::host::operations;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
 use super::p2u;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, node_tags, struct_size};
@@ -35,8 +36,7 @@ use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
     CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext, FunctionCall2Coll, GetActiveSnapshot,
     MemoryContextDelete, RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation,
-    check_enable_rls, cstring_to_text_with_len, fmgr_info_cxt, index_close, index_endscan, table_slot_create,
-    try_index_open,
+    cstring_to_text_with_len, fmgr_info_cxt, index_close, index_endscan, table_slot_create, try_index_open,
 };
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;

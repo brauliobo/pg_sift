@@ -1,3 +1,4 @@
+use sift_pg_sys::pg::{MarkBufferDirty, UnlockReleaseBuffer};
 pub(super) mod prelude {
     pub(crate) use crate::crt::test::CtResult;
     pub(crate) use crate::crt::test::ct_ereport;
@@ -39,11 +40,10 @@ pub(super) mod prelude {
     };
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_recycle;
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL,
-        PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_METAPAGE_BLKNO,
-        SIFT_PT_LIVE, UnlockReleaseBuffer, bms_free, buf_page_info, page_set_used, rel_nblocks, sift_page_edit_begin,
-        sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
+        CSiftXlog, GetCurrentTimestamp, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
+        PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+        PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, bms_free, buf_page_info,
+        page_set_used, rel_nblocks, sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted, store_free_stats_rs,

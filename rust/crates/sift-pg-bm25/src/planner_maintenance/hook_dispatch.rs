@@ -10,12 +10,11 @@ use crate::host::rs_register_drop;
 use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId, GetTransactionSnapshot,
-    PopActiveSnapshot, PushActiveSnapshot, UnlockReleaseBuffer, adjust_appendrel_attrs_multilevel,
-    bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member, bms_membership, clamp_row_est,
-    compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node, deconstruct_array, fmgr_info,
-    get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend,
-    list_member, pg_try,
+    ACCESS_SHARE_LOCK, BufferGetBlockNumber, GetTransactionSnapshot, PushActiveSnapshot,
+    adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member,
+    bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
+    deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr,
+    get_typlenbyvalalign, index_close, lappend, list_member, pg_try,
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{
@@ -32,6 +31,7 @@ use sift_pg_base::abi::consts::{SIFT_META_BM25_64BIT, SIFT_WRITE_SHARED};
 use sift_pg_base::pg::SysCacheId;
 use sift_pg_base::pg::catalog::{release_syscache, search_syscache3};
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::{CommitTransactionCommand, GetCurrentTransactionId, PopActiveSnapshot, UnlockReleaseBuffer};
 use std::cell::RefCell;
 #[derive(Copy, Clone)]
 struct JoinSourcesCache {

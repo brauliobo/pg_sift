@@ -4,9 +4,7 @@ pub(crate) use crate::pg::externs::{
     GetCurrentCommandId, GetTopFullTransactionIdIfAny, GetTopTransactionIdIfAny, IsInParallelMode, MemoryContextDelete,
     MemoryContextReset, TransactionIdIsCurrentTransactionId, UnlockPage,
 };
-pub use crate::pg::externs::{
-    GetCurrentTimestamp, RecoveryInProgress, ReleaseBuffer, UnlockReleaseBuffer, bms_free, hash_destroy,
-};
+pub use crate::pg::externs::{GetCurrentTimestamp, RecoveryInProgress, bms_free, hash_destroy};
 pub(crate) use crate::pg::pages::lock_buffer as LockBuffer;
 use core::ffi::c_void;
 use sift_abi::handles::SiftColSegment;

@@ -12,12 +12,11 @@ use sift_pg_base::pg::{externs, server};
 use sift_pg_base::{host_result, pg_try_res_fns, sys};
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
 use sift_pg_f1::store::ops::CSiftDirChange;
+use sift_pg_sys::pg::{BackgroundWorkerInitializeConnection, GetConfigOptionResetString};
 
 unsafe extern "C" {
     pub(crate) fn guc_malloc(elevel: c_int, size: usize) -> *mut u8;
     fn GetLatestSnapshot() -> *mut HostSnap;
-    fn BackgroundWorkerInitializeConnection(dbname: *const c_char, username: *const c_char, flags: u32);
-    fn GetConfigOptionResetString(name: *const c_char) -> *const c_char;
 }
 
 macro_rules! maint_c_void {
@@ -298,7 +297,7 @@ pub(super) unsafe fn dir_read_raw(index: *mut HostRel) -> DirReadOut {
 pg_try_res_fns! {
     pub(super) api_am_by_oid(in_xact: bool, oid: u32) -> (bool, i32) => {
         let mut am = 0u32;
-        let ok = (in_xact || externs::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(server::get_rel_relam(oid), &mut am);
+        let ok = (in_xact || externs::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(sift_pg_sys::pg::get_rel_relam(oid), &mut am);
         (ok, am as i32)
     };
     pub(super) result_row(fc: *mut u8, vals: *mut u64, nulls: *mut bool) -> u64 =>
@@ -371,8 +370,8 @@ pg_try_res_fns! {
         crate::crt::host::shm_budget::sift_shm_exit_after_connect();
     };
     pub(super) push_active_snapshot() -> () => bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
-    pub(super) pop_active_snapshot() -> () => bm25_pg::PopActiveSnapshot();
-    pub(super) commit_transaction() -> () => bm25_pg::CommitTransactionCommand();
+    pub(super) pop_active_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
+    pub(super) commit_transaction() -> () => sift_pg_sys::pg::CommitTransactionCommand();
     pub(super) rel_must_exist_open(oid: u32) -> *mut HostRel => server::relation_open(bm25_pg::sift_rel_must_exist(oid), ACCESS_SHARE_LOCK);
     pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
     pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";

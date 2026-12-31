@@ -4,6 +4,7 @@ use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::{get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
     pub(crate) store: *mut sift_abi::PgNode,
     pub(crate) desc: *mut sift_abi::PgNode,

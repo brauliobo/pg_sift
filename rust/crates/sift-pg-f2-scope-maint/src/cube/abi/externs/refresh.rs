@@ -1,6 +1,8 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::hash_bytes_extended;
 
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};

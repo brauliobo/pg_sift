@@ -21,7 +21,6 @@ unsafe extern "C" {
     pub static MyProcPid: core::ffi::c_int;
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_refresh_stats: [i64; 24];
-    pub fn hash_bytes_uint32_extended(k: u32, seed: u64) -> u64;
     pub fn SlabContextCreate(
         parent: *mut HostMemCtx,
         name: *const c_char,
@@ -140,8 +139,6 @@ pub struct SiftScopeEntityC {
 const _: () = {
     assert!(size_of::<SiftScopeEntityC>() == 168);
 };
-#[cfg(feature = "testing")]
-pub use crate::pg::externs::hash_bytes_extended;
 pub use crate::pg::externs::{
     BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
 };

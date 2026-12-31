@@ -14,6 +14,7 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::{InterruptHoldoffCount, ReleaseBuffer, UnlockReleaseBuffer};
 use std::collections::HashSet;
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;

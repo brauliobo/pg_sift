@@ -318,7 +318,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
             let si_opt = match si_res {
                 Ok(v) => v,
                 Err(e) => {
-                    crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+                    sift_pg_sys::pg::ConditionVariableCancelSleep();
                     return Err(e);
                 }
             };
@@ -348,11 +348,11 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
             }
             waited = true;
             if let Err(e) = arena_cv_sleep_try(a.cast()) {
-                crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+                sift_pg_sys::pg::ConditionVariableCancelSleep();
                 return Err(e);
             }
         };
-        crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+        sift_pg_sys::pg::ConditionVariableCancelSleep();
         Ok(res)
     }
 }
@@ -383,7 +383,7 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     if a.is_null() {
         return false;
     }
-    unsafe { (*a).gc_wanted && gc_stmt != crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp() }
+    unsafe { (*a).gc_wanted && gc_stmt != sift_pg_sys::pg::GetCurrentStatementStartTimestamp() }
 }
 pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             return Ok(());
         }
         let (squeezed, mydb) = {
-            let stmt = crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp();
+            let stmt = sift_pg_sys::pg::GetCurrentStatementStartTimestamp();
             ALOCAL.with(|c| c.borrow_mut().gc_statement = stmt);
             arena_spin_acquire(a.cast());
             (*a).gc_wanted = false;

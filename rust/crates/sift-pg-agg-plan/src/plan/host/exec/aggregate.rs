@@ -12,6 +12,7 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::{GetUserId, get_func_name, resolve_aggregate_transtype};
 #[repr(C)]
 struct NullableDatum {
     value: u64,
@@ -25,18 +26,16 @@ struct ApHugeBytes {
     cap: usize,
 }
 use crate::hooks::sift_col_nan_numeric;
-use crate::pg::externs::GetUserId;
 use crate::plan::host::externs::{CreateStandaloneExprContext, getTypeInputInfo};
 use crate::plan::node::datum::{integer_datum, native_datum_res};
 use sift_pg_agg_abi::externs::{
-    MemoryContextAllocExtended, aclcheck_error, datumEstimateSpace, datumRestore, datumSerialize, get_func_name,
+    MemoryContextAllocExtended, aclcheck_error, datumEstimateSpace, datumRestore, datumSerialize,
     pg_detoast_datum_packed,
 };
 use sift_pg_agg_exec::generic::eval::CAggGenCol;
 unsafe extern "C" {
     fn object_aclcheck(classid: u32, objid: u32, roleid: u32, mode: u32) -> c_int;
     fn get_aggregate_argtypes(aggref: *mut PgNode, input_types: *mut u32) -> c_int;
-    fn resolve_aggregate_transtype(aggfnoid: u32, aggtranstype: u32, input_types: *mut u32, num_args: c_int) -> u32;
     fn build_aggregate_transfn_expr(
         argtypes: *mut u32,
         nargs: c_int,

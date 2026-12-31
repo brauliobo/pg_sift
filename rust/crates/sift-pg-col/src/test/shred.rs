@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_sys::pg::{double_to_shortest_decimal_buf, float_to_shortest_decimal_buf};
 use std::time::Instant;
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
@@ -43,8 +44,6 @@ unsafe extern "C" {
         mx_f: *mut f64,
     ) -> i64;
     fn sift_cpg_errdata_msg(edata: *const sift_abi::PgErrorData) -> *const c_char;
-    fn float_to_shortest_decimal_buf(f: f32, result: *mut c_char) -> c_int;
-    fn double_to_shortest_decimal_buf(f: f64, result: *mut c_char) -> c_int;
 }
 fn fmt_f64_pg(v: f64) -> String {
     unsafe {

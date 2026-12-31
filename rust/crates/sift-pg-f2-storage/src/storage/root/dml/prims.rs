@@ -172,7 +172,7 @@ sift_pg_base::pg_extern! {
 #[inline]
 pub(super) unsafe fn sift_f2s3_hp_release_buf(buf: c_int) {
     if buf != sift_abi::pg::INVALID_BUFFER {
-        unsafe { sift_pg_base::pg::externs::ReleaseBuffer(buf) };
+        unsafe { sift_pg_sys::pg::ReleaseBuffer(buf) };
     }
 }
 sift_pg_base::pg_status! {

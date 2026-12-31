@@ -10,6 +10,7 @@ use sift_abi::bytes::{PageBytes, u16_at, u32_at};
 use sift_maint::pjdir::Pjdir;
 use sift_pg_base::host_result;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) unsafe extern "C" fn add_seg_cb(
     _m: *mut sift_abi::handles::SiftMetaPageData,
     dir: *mut sift_abi::handles::SiftDirectoryData,

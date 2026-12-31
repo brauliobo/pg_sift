@@ -98,9 +98,9 @@ unsafe extern "C" {
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::{
     BufFileCreateTemp, ExecEndNode, InitMaterializedSRF, add_column_to_pathtarget, create_empty_pathtarget,
-    get_atttypetypmodcoll, get_opfamily_proc, lappend_oid, makeTargetEntry, set_pathtarget_cost_width,
-    tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
-    tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot,
+    get_opfamily_proc, lappend_oid, makeTargetEntry, set_pathtarget_cost_width, tuplesort_begin_heap, tuplesort_end,
+    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_puttupleslot,
 };
 #[cfg(feature = "host-pg")]
 pub mod vector;

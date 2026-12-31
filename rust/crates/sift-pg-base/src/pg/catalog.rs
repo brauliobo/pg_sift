@@ -60,7 +60,7 @@ pub unsafe fn op_volatile(opno: u32) -> u8 {
 #[inline]
 pub unsafe fn func_name(funcid: u32) -> Option<String> {
     // SAFETY: `get_func_name` returns null or a `palloc`'d C string.
-    unsafe { take_palloc_string(externs::get_func_name(funcid)) }
+    unsafe { take_palloc_string(sift_pg_sys::pg::get_func_name(funcid)) }
 }
 
 /// Returns the namespace OID of function `funcid`.

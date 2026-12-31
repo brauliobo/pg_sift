@@ -18,7 +18,7 @@ pub(crate) unsafe fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, 
     Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)
 }
 pub(crate) unsafe fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
-    let uid = unsafe { crate::crt::host::pg_syms::GetUserId() };
+    let uid = unsafe { sift_pg_sys::pg::GetUserId() };
     unsafe { may_inspect_as_inner(uid, heap) }
 }
 pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
@@ -192,15 +192,13 @@ pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, us
 }
 pub(crate) unsafe fn sift_crt_may_inspect_sql(isnull: bool, relid: u32, outer: bool) -> Result<bool, SiftError> {
     let oid = if isnull { 0 } else { relid };
-    let uid = unsafe {
-        if outer { crate::crt::host::pg_syms::GetOuterUserId() } else { crate::crt::host::pg_syms::GetUserId() }
-    };
+    let uid = unsafe { if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() } };
     unsafe { may_inspect_as_inner(uid, oid) }
 }
 pub(crate) unsafe fn sift_crt_require_owner(isnull: bool, relid: u32) -> Result<(), SiftError> {
     unsafe {
         let oid = if isnull { 0 } else { relid };
-        let user = crate::crt::host::pg_syms::GetOuterUserId();
+        let user = sift_pg_sys::pg::GetOuterUserId();
         if oid == 0 {
             if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
                 return Err(pg_err(
@@ -234,7 +232,7 @@ pub(crate) unsafe fn sift_crt_require_select(isnull: bool, relid: u32) -> Result
         if oid == 0 {
             return Err(pg_err(ERRCODE_UNDEFINED_TABLE, "the relation does not exist", None, None));
         }
-        let user = crate::crt::host::pg_syms::GetOuterUserId();
+        let user = sift_pg_sys::pg::GetOuterUserId();
         require_rel_acl(
             oid,
             |rel| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1),

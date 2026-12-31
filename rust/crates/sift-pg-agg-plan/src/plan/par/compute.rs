@@ -1,6 +1,5 @@
 use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::pg::externs::get_hash_memory_limit;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -9,6 +8,7 @@ use sift_pg_agg_abi::core_group_cmp::CSiftArena;
 use sift_pg_agg_abi::core_par_tseries::CSiftErr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
+use sift_pg_sys::pg::get_hash_memory_limit;
 use sift_vec::par_compute::{
     ParArenaSizes, ParDistinctSizesArgs, ParGroupSizesArgs, pack_valid_from_isnull, par_affine_holds,
     par_arenas_state_size, par_cmp_commute, par_distinct_sizes, par_group_sizes, par_rows_sizes, pin_arenas_fit,

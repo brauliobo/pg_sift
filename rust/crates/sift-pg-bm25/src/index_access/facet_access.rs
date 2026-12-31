@@ -14,17 +14,18 @@ use crate::index_access::{guarded_call, guarded_status, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExecutorState, FreeTupleDesc, GetActiveSnapshot,
-    GetUserId, InitMaterializedSRF, MakeSingleTupleTableSlot, TIDOID, TupleDescInitEntry, aclcheck_error,
-    construct_array, cstring_to_text_with_len, get_relkind_objtype, index_open, palloc, palloc0, pfree,
-    pg_class_aclcheck, sift_rel_must_exist, spi_connect_try, spi_execute_with_args_try, spi_finish_try, table_open,
-    table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort,
-    tuplesort_puttupleslot, tuplesort_set_bound, tuplestore_puttupleslot,
+    InitMaterializedSRF, MakeSingleTupleTableSlot, TIDOID, TupleDescInitEntry, aclcheck_error, construct_array,
+    cstring_to_text_with_len, get_relkind_objtype, index_open, palloc, palloc0, pfree, pg_class_aclcheck,
+    sift_rel_must_exist, spi_connect_try, spi_execute_with_args_try, spi_finish_try, table_open, table_slot_create,
+    tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
+    tuplesort_set_bound, tuplestore_puttupleslot,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SPI_OK_SELECT;
+use sift_pg_sys::pg::GetUserId;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
 #[cfg(feature = "testing")]

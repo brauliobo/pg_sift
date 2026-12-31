@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     let pt = r.part;
     let sec = unsafe { &*r.sec.cast::<CSiftSecDirEntry>() };
     let x = crate::f2::scope::store::common::host_palloc(80, true)?.cast::<sift_abi::handles::SiftXlog>();
-    let ho = unsafe { sift_pg_base::pg::externs::InterruptHoldoffCount };
+    let ho = unsafe { sift_pg_sys::pg::InterruptHoldoffCount };
     let mut x_n = 0i32;
     let res: Result<(), sift_host::SiftError> = (|| {
         sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_xlog_start(rel.cast(), x.cast(), err) })?;

@@ -5,6 +5,7 @@ use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::get_func_rettype;
 #[cfg(feature = "host-pg")]
 mod join_exec;
 pub mod scope_join;
@@ -62,7 +63,6 @@ unsafe extern "C" {
     fn InstrEndLoop(ins: *mut c_void);
     fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
     fn BlessTupleDesc(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
-    fn get_func_rettype(fnid: u32) -> u32;
     fn construct_empty_array(ty: u32) -> *mut c_void;
     fn pg_detoast_datum(d: *mut c_void) -> *mut c_void;
 }

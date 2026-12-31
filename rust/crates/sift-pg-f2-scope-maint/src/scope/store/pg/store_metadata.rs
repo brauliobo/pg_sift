@@ -373,7 +373,7 @@ pub(crate) fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_cancel() {
     unsafe {
-        let _ = sift_pg_base::pg::externs::ConditionVariableCancelSleep();
+        let _ = sift_pg_sys::pg::ConditionVariableCancelSleep();
     }
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_broadcast(stripe: i32) {
@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: *mut HostRel, 
             sift_pg_base::pg::externs::relation_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
         }
         if locked {
-            sift_pg_base::pg::externs::UnlockRelationOid(heap_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+            sift_pg_sys::pg::UnlockRelationOid(heap_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
     }
 }

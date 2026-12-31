@@ -162,7 +162,7 @@ pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError>
                 if fid >= 10_000 && server::get_func_namespace(fid) != 11 {
                     ptr::null()
                 } else {
-                    externs::get_func_name(fid).cast_const()
+                    sift_pg_sys::pg::get_func_name(fid).cast_const()
                 }
             })?;
             if detail == 1 {

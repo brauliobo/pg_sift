@@ -2,7 +2,7 @@ use crate::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, NO_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_PAGE_DATA_OFFSET, SIFT_WK_TBL_SETTLE,
 };
 use crate::dml::aux_bulk::key_order_vacuum_rs;
-use crate::dml::c_prims::{UnlockReleaseBuffer, dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, wr_at};
+use crate::dml::c_prims::{dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, wr_at};
 use crate::dml::core::{close_wbuf_rs, dir_pressure_rs, maint_lock_rs, refresh_rs, wbuf_page_rs};
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 use crate::dml::leaf::{
@@ -38,6 +38,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick};
 use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
 use std::ffi::CString;

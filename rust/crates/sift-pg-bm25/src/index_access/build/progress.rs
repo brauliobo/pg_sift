@@ -17,12 +17,10 @@ use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek, EXCLUSIVE_LOCK,
-    ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, GetUserId,
-    LockTuple, OidOutputFunctionCall, PopActiveSnapshot, PushActiveSnapshot, RelationGetNumberOfBlocksInFork,
-    SpeculativeInsertionWait, TUPLESORT_RANDOMACCESS, UnlockTuple, XactLockTableWait, check_enable_rls,
-    deconstruct_array, get_typlenbyvalalign, getTypeOutputInfo, pg_class_aclcheck, pg_detoast_datum_packed,
-    pg_mbcliplen, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
+    ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, LockTuple,
+    OidOutputFunctionCall, PushActiveSnapshot, RelationGetNumberOfBlocksInFork, TUPLESORT_RANDOMACCESS, UnlockTuple,
+    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, pg_detoast_datum_packed,
+    sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -35,6 +33,10 @@ use sift_pg_base::abi::consts::{
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::root::format_ux::{
     sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_ux_should_emit_build,
+};
+use sift_pg_sys::pg::{
+    GetUserId, PopActiveSnapshot, SpeculativeInsertionWait, check_enable_rls, getTypeOutputInfo, pg_mbcliplen,
+    pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
 };
 const XLTW_INSERT_INDEX: c_int = 5;
 /* ---- Sys / Doc / Extract Rust implementations ---- */

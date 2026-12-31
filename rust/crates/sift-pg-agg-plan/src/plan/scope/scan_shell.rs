@@ -62,9 +62,7 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     if cur != 0 {
         return Ok(cur);
     }
-    let ev = planner::pg_try(|| unsafe {
-        sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftJoinParBarrier".as_ptr())
-    })?;
+    let ev = planner::pg_try(|| unsafe { sift_pg_sys::pg::WaitEventExtensionNew(c"SiftJoinParBarrier".as_ptr()) })?;
     JPAR_GUARDS.with(|g| g.borrow_mut().ev = ev);
     Ok(ev)
 }

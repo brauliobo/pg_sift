@@ -1,12 +1,11 @@
 #![cfg(feature = "host-pg")]
 pub use crate::hooks::{group_int_datum, sift_col_rel};
-pub use crate::pg::externs::IndexGetRelation;
 pub use crate::plan::node::direct::tuplestore_gettupleslot;
 use core::ffi::c_int;
 pub use sift_pg_agg_abi::externs::{
     CreateExecutorState, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, InitMaterializedSRF,
-    RelationGetNumberOfBlocksInFork, compute_parallel_worker, index_endscan, pnstrdup, sift_vis_nblocks,
-    try_index_open, tuplestore_end,
+    RelationGetNumberOfBlocksInFork, compute_parallel_worker, index_endscan, sift_vis_nblocks, try_index_open,
+    tuplestore_end,
 };
 sift_pg_base::pg_extern! {
     pub fn CreateStandaloneExprContext() -> *mut sift_abi::PgExprContext;

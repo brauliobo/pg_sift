@@ -32,7 +32,7 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_explain_prop_int(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: i64) => { pg_global::result(|| pg::sift_crt_pg_explain_int(es, prop, unit, v)); };
     pub(crate) fn sift_r3_host_explain_prop_float(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: f64, nd: c_int) => { pg_global::result(|| pg::sift_crt_pg_explain_float(es, prop, unit, v.to_bits(), i64::from(nd))); };
     pub(crate) fn sift_r3_host_explain_prop_text(es: *mut PgExplainState, label: *const c_char, text: *const c_char) => { crate::crt::host::crt_pg_void3_explain_prop_text(es, label, text); };
-    pub(crate) fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 => super::pg_syms::WaitEventExtensionNew(name);
+    pub(crate) fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 => sift_pg_sys::pg::WaitEventExtensionNew(name);
     pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
     pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
     pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_default_class(u64::from(type_oid));

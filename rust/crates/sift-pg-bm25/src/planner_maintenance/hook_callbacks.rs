@@ -5,9 +5,8 @@ use crate::bm25::{
     sift_agg_upper_paths, sift_query_touches_sift,
 };
 use crate::planner_maintenance::pg_syms::{
-    AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot, PopActiveSnapshot,
-    PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const, makeTargetEntry, makeVar, palloc, pg_try,
-    sift_agg_adaptive_branch, sift_agg_refuse,
+    CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
+    makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::planner_maintenance::plan::ast::{list_iter, list_len};
 use core::ffi::{c_char, c_int, c_void};
@@ -16,6 +15,7 @@ use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::{AbortCurrentTransaction, FlushErrorState, PopActiveSnapshot};
 const SIFT_ADAPTIVE_SMALL: c_int = 1;
 const SIFT_ADAPTIVE_LARGE: c_int = 2;
 unsafe extern "C" {

@@ -6,6 +6,7 @@ use crate::lane::ops::{
 };
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn lock_active_read_dir(index: *mut sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
     try_lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
     try_dir_read(index, true, ptr::null()).inspect_err(|_| unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
@@ -241,19 +242,19 @@ pub(crate) unsafe fn lane_lock_tail_rs(
             loop {
                 if nl == 1 || i == nl {
                     if let Err(e) = try_lock_buf(buf, PG_BUF_EXCL) {
-                        crate::store::host::ReleaseBuffer(buf);
+                        sift_pg_sys::pg::ReleaseBuffer(buf);
                         return Err(e);
                     }
                 } else {
                     let cond = match try_lock_buf(buf, PG_BUF_COND) {
                         Ok(c) => c,
                         Err(e) => {
-                            crate::store::host::ReleaseBuffer(buf);
+                            sift_pg_sys::pg::ReleaseBuffer(buf);
                             return Err(e);
                         }
                     };
                     if !cond {
-                        crate::store::host::ReleaseBuffer(buf);
+                        sift_pg_sys::pg::ReleaseBuffer(buf);
                         buf = INVALID_BUFFER;
                         break;
                     }
@@ -267,11 +268,11 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                 let mut steps = 0u32;
                 loop {
                     if let Err(e) = lane_step_rs(index, generation, &mut steps) {
-                        crate::store::host::ReleaseBuffer(buf);
+                        sift_pg_sys::pg::ReleaseBuffer(buf);
                         return Err(e);
                     }
                     if let Err(e) = try_lock_buf(buf, PG_BUF_SHARE) {
-                        crate::store::host::ReleaseBuffer(buf);
+                        sift_pg_sys::pg::ReleaseBuffer(buf);
                         return Err(e);
                     }
                     let nx = if open_tail_page(buf, generation) {
@@ -365,7 +366,7 @@ pub(crate) unsafe fn lane_link_rs(
             if counted {
                 UnlockReleaseBuffer(hb);
             } else {
-                crate::store::host::ReleaseBuffer(hb);
+                sift_pg_sys::pg::ReleaseBuffer(hb);
             }
         };
         let step = (|| -> Result<bool, SiftError> {

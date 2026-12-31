@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::server::GetMemoryChunkSpace;
+use sift_pg_sys::pg::GetMemoryChunkSpace;
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_l0_scan_try(
         index: *mut HostRel,

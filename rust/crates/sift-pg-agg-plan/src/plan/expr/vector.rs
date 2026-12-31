@@ -7,7 +7,7 @@ use crate::plan::consts::{
     VEXPR_ADD_ID as VEXPR_ADD, VEXPR_DIV_ID as VEXPR_DIV, VEXPR_MOD_ID as VEXPR_MOD, VEXPR_MUL_ID as VEXPR_MUL,
     VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_agg_vexpr::ext::{
@@ -18,11 +18,9 @@ use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::make_strview;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_sys::pg::pg_mblen;
 use sift_shred::has_high_byte;
 const E_SUBSTR: u8 = 9;
-unsafe extern "C" {
-    fn pg_mblen(mbstr: *const c_char) -> c_int;
-}
 #[inline]
 fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
     if v.all_valid || v.valid.is_null() { None } else { Some(unsafe { opt_slice(v.valid, nw) }) }

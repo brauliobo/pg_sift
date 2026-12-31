@@ -109,7 +109,6 @@ pub(crate) fn dict_lookup_str(dict: &sift_pg_agg_exec::CSiftGranuleDict, key: i6
     }
 }
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
-pub use sift_pg_base::pg::server::get_rel_relam;
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool;

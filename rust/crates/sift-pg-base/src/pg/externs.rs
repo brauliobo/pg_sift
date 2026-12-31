@@ -23,7 +23,6 @@ unsafe extern "C" {
     pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
     pub fn bms_is_member(x: c_int, a: *const PgBitmapset) -> bool;
     pub fn bms_free(a: *mut PgBitmapset);
-    pub fn GetCurrentTransactionId() -> u32;
     pub fn GetTopTransactionIdIfAny() -> u32;
     pub fn heap_free_minimal_tuple(mtup: *mut sift_abi::handles::MinimalTupleData);
     pub fn ResourceOwnerRelease(
@@ -37,11 +36,9 @@ unsafe extern "C" {
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn sift_in_vacuum() -> bool;
     pub fn sift_pg_is_parallel_worker() -> bool;
-    pub fn ReleaseBuffer(buffer: c_int);
     pub(crate) fn sift_progress_requests(count: u64);
     pub(crate) fn sift_progress_page();
     pub(crate) fn sift_f2_pace_pages(npages: u64);
-    pub fn UnlockReleaseBuffer(buffer: c_int);
     pub fn read_stream_end(stream: *mut sift_abi::HostReadStream);
     pub fn try_relation_open(relid: u32, lockmode: c_int) -> *mut HostRel;
     pub fn relation_close(rel: *mut HostRel, lockmode: c_int);
@@ -63,20 +60,16 @@ unsafe extern "C" {
     pub fn ConditionVariableInit(cv: *mut sift_abi::handles::ConditionVariable);
     pub fn ConditionVariableBroadcast(cv: *mut sift_abi::handles::ConditionVariable);
     pub fn ConditionVariablePrepareToSleep(cv: *mut sift_abi::handles::ConditionVariable);
-    pub fn ConditionVariableCancelSleep() -> bool;
     pub fn TerminateBackgroundWorker(handle: *mut sift_abi::handles::BackgroundWorkerHandle);
     pub fn WaitForBackgroundWorkerShutdown(handle: *mut sift_abi::handles::BackgroundWorkerHandle) -> c_int;
-    pub fn WaitEventExtensionNew(name: *const c_char) -> u32;
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
     #[link_name = "pg_usleep"]
     fn pg_usleep_raw(microsec: c_long);
     pub fn UnlockRelation(rel: *mut HostRel, lockmode: c_int);
-    pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
     pub fn UnregisterSnapshot(snap: *mut HostSnap);
     pub fn ReadNextFullTransactionId() -> u64;
     pub fn hash_bytes(k: *const u8, keylen: c_int) -> u32;
-    pub fn hash_bytes_extended(k: *const u8, keylen: c_int, seed: u64) -> u64;
     pub fn list_free(list: *mut sift_abi::PgList);
     pub fn qsort(
         base: *mut c_void,
@@ -85,32 +78,19 @@ unsafe extern "C" {
         compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
     );
     pub fn get_opclass_family(opclass: u32) -> u32;
-    pub fn get_am_name(amoid: u32) -> *mut c_char;
     pub fn get_rel_relkind(relid: u32) -> c_char;
     pub fn get_rel_name(relid: u32) -> *mut c_char;
-    pub fn get_rel_namespace(relid: u32) -> u32;
-    pub fn get_namespace_name(nspid: u32) -> *mut c_char;
     pub fn get_database_name(dbid: u32) -> *mut c_char;
-    pub fn get_func_name(funcid: u32) -> *mut c_char;
     pub fn get_element_type(typid: u32) -> u32;
     pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
-    pub fn IndexGetRelation(index_id: u32, missing_ok: bool) -> u32;
-    pub fn GetUserId() -> u32;
     pub fn GetSessionUserId() -> u32;
-    pub fn GetOuterUserId() -> u32;
-    pub fn has_privs_of_role(member: u32, role: u32) -> bool;
     pub fn GetCurrentSubTransactionId() -> u32;
     pub fn GetCurrentTimestamp() -> i64;
-    pub fn GetCurrentStatementStartTimestamp() -> i64;
     pub fn GetCurrentCommandId(used: bool) -> u32;
     pub fn RecoveryInProgress() -> bool;
-    pub fn pgstat_progress_update_param(index: c_int, val: i64);
-    pub fn pgstat_progress_parallel_incr_param(index: c_int, incr: i64);
-    pub fn pgstat_progress_update_multi_param(num_param: c_int, index: *const c_int, val: *const i64);
     pub fn IsTransactionState() -> bool;
     pub fn IsInParallelMode() -> bool;
     pub fn GetTopFullTransactionIdIfAny() -> u64;
-    pub fn get_hash_memory_limit() -> usize;
     pub fn CacheRegisterSyscacheCallback(cacheid: c_int, func: PgSyscacheCb, arg: usize);
     pub fn pg_prng_uint64_range(state: *mut sift_abi::handles::PgPrngState, rmin: u64, rmax: u64) -> u64;
     pub fn dsa_detach(area: *mut PgDsaArea);
@@ -164,13 +144,9 @@ unsafe extern "C" {
     pub fn standard_ExecutorFinish(qd: *mut sift_abi::handles::QueryDesc);
     pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
-    pub fn TransactionIdDidAbort(xid: u32) -> bool;
     pub fn TransactionIdIsInProgress(xid: u32) -> bool;
     pub fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
     pub fn smgrGetPendingDeletes(for_commit: bool, ptr: *mut *mut CRelFileLocator) -> c_int;
-    pub fn CommandCounterIncrement();
-    pub fn LogAccessExclusiveLock(db_oid: u32, rel_oid: u32);
-    pub fn pg_mbstrlen_with_len(mbstr: *const c_char, limit: c_int) -> c_int;
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn malloc_trim(pad: usize) -> c_int;
@@ -272,15 +248,10 @@ unsafe extern "C" {
     pub static mut MaxConnections: c_int;
     pub static mut MyDatabaseId: u32;
     pub static mut MyProcPid: c_int;
-    pub static mut MyProcNumber: c_int;
     pub static mut MyStartTimestamp: i64;
     pub static mut ParallelWorkerNumber: c_int;
     pub static mut io_combine_limit: c_int;
-    pub static mut effective_io_concurrency: c_int;
     pub static mut max_worker_processes: c_int;
-    pub static mut max_parallel_workers: c_int;
-    pub static mut max_parallel_workers_per_gather: c_int;
-    pub static mut parallel_leader_participation: bool;
     pub static mut CurrentResourceOwner: *mut sift_abi::handles::ResourceOwnerData;
     pub static mut CurrentMemoryContext: *mut HostMemCtx;
     pub static mut TopMemoryContext: *mut HostMemCtx;
@@ -290,14 +261,9 @@ unsafe extern "C" {
     pub static mut TopTransactionContext: *mut HostMemCtx;
     pub static mut CacheMemoryContext: *mut HostMemCtx;
     pub static mut InterruptPending: c_int;
-    pub static mut InterruptHoldoffCount: u32;
-    pub static mut QueryCancelPending: c_int;
-    pub static mut QueryCancelHoldoffCount: u32;
-    pub static mut ProcDiePending: c_int;
     pub static mut error_context_stack: *mut sift_abi::handles::ErrorContextCallback;
     pub static mut IsUnderPostmaster: bool;
     pub static mut MyBackendType: c_int;
-    pub static mut SharedInvalidMessageCounter: u64;
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut pgBufferUsage: CBufferUsageHead;
     pub(crate) static sift_maint_ring: *mut BufferAccessStrategyData;
@@ -327,16 +293,12 @@ unsafe extern "C" {
     // Direct PostgreSQL 17/18/19-portable catalog symbols.
     pub fn get_func_retset(funcid: u32) -> bool;
     pub fn get_base_element_type(typid: u32) -> u32;
-    pub fn getBaseTypeAndTypmod(typid: u32, typmod: *mut i32) -> u32;
     pub fn op_in_opfamily(opno: u32, opfamily: u32) -> bool;
     pub fn get_mergejoin_opfamilies(opno: u32) -> *mut sift_pg_sys::List;
-    pub fn get_typlen(typid: u32) -> i16;
-    pub fn get_typcollation(typid: u32) -> u32;
     pub fn op_strict(opno: u32) -> bool;
     pub fn op_volatile(opno: u32) -> c_char;
     pub fn func_strict(funcid: u32) -> bool;
     pub fn get_rel_tablespace(relid: u32) -> u32;
-    pub fn get_attnum(relid: u32, attname: *const c_char) -> i16;
     pub fn get_atttype(relid: u32, attnum: i16) -> u32;
     pub(crate) fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_abi::handles::HeapTupleData;
     pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_abi::handles::HeapTupleData;
@@ -457,7 +419,6 @@ unsafe extern "C" {
     pub fn systable_getnext(sysscan: *mut sift_abi::handles::SysScanDescData) -> *mut sift_abi::handles::HeapTupleData;
     pub fn systable_endscan(sysscan: *mut sift_abi::handles::SysScanDescData);
     pub fn CacheInvalidateRelcache(rel: *mut sift_abi::HostRel);
-    pub fn LockRelationOid(relid: u32, lockmode: c_int);
     pub fn RelationGetIndexList(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
     pub fn construct_array(
         elems: *mut usize,
@@ -469,7 +430,6 @@ unsafe extern "C" {
     ) -> *mut sift_abi::handles::ArrayType;
     pub fn construct_array_builtin(elems: *mut usize, nelems: c_int, elmtype: u32) -> *mut u8;
     pub fn find_inheritance_children(parentrelid: u32, lockmode: c_int) -> *mut sift_abi::PgList;
-    pub fn get_relname_relid(relname: *const c_char, relnamespace: u32) -> u32;
     pub fn try_table_open(relid: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
     pub fn tbm_add_tuples(
         tbm: *mut sift_abi::handles::TIDBitmap,

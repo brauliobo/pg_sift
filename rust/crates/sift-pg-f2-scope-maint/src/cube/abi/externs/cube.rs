@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use core::ptr;
+use sift_pg_sys::pg::hash_bytes_uint32_extended;
 #[inline]
 pub fn sift_f2a_scope_l1_can_serve(meta: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {
     let m = meta;

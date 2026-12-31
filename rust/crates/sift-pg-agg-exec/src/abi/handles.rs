@@ -36,9 +36,7 @@ use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
 use sift_pg_core::sys::runtime::shm_par::{sift_radix_init, sift_radix_scan};
-unsafe extern "C" {
-    fn ProcessInterrupts();
-}
+use sift_pg_sys::pg::ProcessInterrupts;
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
     unsafe {

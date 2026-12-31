@@ -13,7 +13,7 @@ use crate::host::{
     sift_rs_par_stage_cap,
 };
 use crate::par::shared::ParCoord;
-use crate::pg::externs::{BarrierAttach, BarrierDetach, BarrierInit, WaitEventExtensionNew, get_hash_memory_limit};
+use crate::pg::externs::{BarrierAttach, BarrierDetach, BarrierInit};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -21,6 +21,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_agg_exec::par::chunk_pool::head_word;
 use sift_host::SiftError;
 use sift_pg_core::sys::runtime::shm_morsel::morsel_queue_sized;
+use sift_pg_sys::pg::{WaitEventExtensionNew, get_hash_memory_limit};
 use sift_shm::morsel::{Morsel, MorselHead};
 static RADIX_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
 pub static RADIX_DRAIN_EV: AtomicU32 = AtomicU32::new(0);

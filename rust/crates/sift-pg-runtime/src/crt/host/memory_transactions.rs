@@ -24,7 +24,7 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => unsafe { super::pg_syms::autovacuum_work_mem };
     pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => unsafe { super::pg_syms::sift_maintenance_work_mem };
     pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => unsafe { super::pg_syms::sift_max_server_memory_usage };
-    pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => unsafe { (super::pg_syms::get_hash_memory_limit() as u64) as usize };
+    pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => unsafe { (sift_pg_sys::pg::get_hash_memory_limit() as u64) as usize };
     pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => crate::crt::host::leaf::q_rt::heap_free_bytes() as usize;
     pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => crate::crt::host::leaf::q_rt::have_mallinfo2() != 0;
 }

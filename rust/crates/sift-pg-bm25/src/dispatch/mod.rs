@@ -240,7 +240,7 @@ pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut u8) -> usize {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     // SAFETY: `ptr` is a palloc'd chunk.
     unsafe {
-        sift_pg_base::pg::server::GetMemoryChunkSpace(ptr.cast())
+        sift_pg_sys::pg::GetMemoryChunkSpace(ptr.cast())
     }
     #[cfg(all(feature = "host-pg", not(feature = "testing")))]
     {

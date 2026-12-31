@@ -13,7 +13,7 @@ use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
-use crate::pg::externs::{get_hash_memory_limit, sift_rs_owned_drop};
+use crate::pg::externs::sift_rs_owned_drop;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::group_keys_take;
 use core::ffi::{c_char, c_void};
@@ -21,6 +21,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_pg_sys::pg::get_hash_memory_limit;
 #[derive(Debug)]
 pub struct DistinctWrap {
     cx: *mut HostMemCtx,

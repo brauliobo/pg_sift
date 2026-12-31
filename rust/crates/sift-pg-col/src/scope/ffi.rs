@@ -71,5 +71,5 @@ sift_pg_base::pg_status! {
 }
 #[inline]
 pub(super) unsafe fn sift_sc_index_heap(index: u32, missing_ok: bool) -> Result<u32, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::IndexGetRelation(index, missing_ok)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::IndexGetRelation(index, missing_ok)) }
 }

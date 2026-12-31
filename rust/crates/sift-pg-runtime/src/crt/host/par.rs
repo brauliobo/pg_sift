@@ -22,11 +22,11 @@ pub(crate) fn sift_par_host_usable() -> bool {
 }
 #[inline]
 pub(crate) fn sift_par_host_max_parallel_workers() -> c_int {
-    unsafe { pg_syms::max_parallel_workers }
+    unsafe { sift_pg_sys::pg::max_parallel_workers }
 }
 #[inline]
 pub(crate) fn sift_par_host_max_per_gather() -> c_int {
-    unsafe { pg_syms::max_parallel_workers_per_gather }
+    unsafe { sift_pg_sys::pg::max_parallel_workers_per_gather }
 }
 #[inline]
 pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
@@ -34,7 +34,7 @@ pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
 }
 #[inline]
 pub(crate) fn sift_par_host_my_procno() -> c_int {
-    unsafe { pg_syms::MyProcNumber }
+    unsafe { sift_pg_sys::pg::MyProcNumber }
 }
 #[inline]
 pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {

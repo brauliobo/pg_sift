@@ -2,15 +2,16 @@ use sift_abi::handles::SiftSegHeaderData;
 use sift_f1_store::seg_header::SegHeaderPage;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReleaseBuffer, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, UnlockReleaseBuffer,
-        buf_page_info, page_init_img, page_set_used, sift_spool_close, sift_spool_len, try_check_page, try_lock_buf,
-        try_raise_ereport, try_raise_seg_corrupt, try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish,
-        try_xlog_register, try_xlog_start,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, buf_page_info, page_init_img,
+        page_set_used, sift_spool_close, sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport,
+        try_raise_seg_corrupt, try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register,
+        try_xlog_start,
     };
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;

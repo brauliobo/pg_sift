@@ -235,7 +235,7 @@ sift_pg_base::pg_status! {
 
 #[inline]
 pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::UnlockRelationOid(oid, mode)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::UnlockRelationOid(oid, mode)) }
 }
 
 #[inline]

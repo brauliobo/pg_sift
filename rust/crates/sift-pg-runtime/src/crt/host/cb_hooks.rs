@@ -1,15 +1,14 @@
 use super::cb_sql::PREV_OA_HOOK;
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions, CommandCounterIncrement,
-    DEPENDENCY_NORMAL, INDEX_RELATION_ID, IndexGetRelation, IsTransactionState, LogAccessExclusiveLock, NO_LOCK,
-    OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID,
-    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
-    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, get_rel_relkind,
-    pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog, sift_col_alter_check,
-    sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
-    sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
-    sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
-    sift_maint_table, smgrGetPendingDeletes, table_close,
+    ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions, DEPENDENCY_NORMAL, INDEX_RELATION_ID,
+    IsTransactionState, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY,
+    RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
+    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+    XACT_EVENT_PREPARE, get_rel_relkind, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
+    sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping,
+    sift_db_has_extension, sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
+    sift_keystore_follow_owner, sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin,
+    sift_maint_rel_vacuum_end, sift_maint_table, smgrGetPendingDeletes, table_close,
 };
 use super::worker_par;
 use super::{io_meta, pg};
@@ -25,6 +24,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_sys::pg::{CommandCounterIncrement, IndexGetRelation, LogAccessExclusiveLock};
 fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
     unsafe {
         let Ok(h) = super::open_relation(heapoid, NO_LOCK) else {

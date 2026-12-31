@@ -226,8 +226,7 @@ pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
         for i in 0..(nkey.max(0) as usize) {
             let attr = sift_pg_base::sys::pg_tupdesc_full_attr(desc, i);
             let mut typmod = 0i32;
-            let ty =
-                sift_pg_base::pg::externs::getBaseTypeAndTypmod(sift_pg_base::sys::pg_att_type(attr), &raw mut typmod);
+            let ty = sift_pg_sys::pg::getBaseTypeAndTypmod(sift_pg_base::sys::pg_att_type(attr), &raw mut typmod);
             if ty == 3802 {
                 return 256 * 1024;
             }

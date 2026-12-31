@@ -12,10 +12,9 @@ use crate::crt::entry::sift_scope_test_reloptions;
 use crate::crt::entry::sysconf;
 use crate::crt::entry::{
     CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS, DetermineTimeZoneOffset,
-    ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp, PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm,
-    RELOPT_SAID, core_ereport, core_limits, get_rel_name, get_rel_relam, get_rel_relkind, j2date,
-    pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str,
-    sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
+    ERRCODE_INVALID_PARAM_VAL, PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm, RELOPT_SAID, core_ereport, core_limits,
+    get_rel_name, get_rel_relkind, j2date, pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary, relopt_bool,
+    relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
 };
 use crate::crt::host::pg_syms::sift_catalog_state;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
@@ -31,6 +30,7 @@ use sift_pg_agg_abi::sys::crt_entry::{
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::raw_enum;
+use sift_pg_sys::pg::{GetCurrentStatementStartTimestamp, get_rel_relam};
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
 pub unsafe fn sift_catalog_absent() -> bool {

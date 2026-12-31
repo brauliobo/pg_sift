@@ -16,6 +16,7 @@ use core::ptr;
 use sift_abi::handles::{KsNeed, SiftCDict, SiftCcPolicy, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
+use sift_pg_sys::pg::CreateComments;
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
 #[repr(C)]
 #[derive(Default)]
@@ -87,12 +88,9 @@ sift_pg_base::pg_status! {
     pub fn sift_ks_drop_candidates(stores: *mut *mut u32, n: *mut i32);
     pub(crate) fn sift_ks_relation(oid: u32, out: *mut KsRelation);
 }
-unsafe extern "C" {
-    fn CreateComments(oid: u32, classoid: u32, objsubid: i32, comment: *const c_char);
-}
 #[inline]
 pub unsafe fn sift_ks_advance_command() -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::CommandCounterIncrement()) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CommandCounterIncrement()) }
 }
 #[inline]
 pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char) -> Result<(), sift_host::SiftError> {

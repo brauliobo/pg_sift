@@ -32,9 +32,9 @@ use crate::merge::{SiftMergePolicy, SiftMergeQueue, sift_merge_exclude};
 use crate::planner_maintenance::exports::{bm25_merge_step_cb, bm25_promote_step_cb};
 use crate::planner_maintenance::host;
 use crate::planner_maintenance::pg_syms::{
-    BYTEA_LESS_OP, BYTEAOID, CommitTransactionCommand, FreeErrorData, MemoryContextDelete, PopActiveSnapshot,
-    ROW_EXCLUSIVE_LOCK, SIFT_SEG_WBUF_SEALED, TUPLESORT_RANDOMACCESS, index_close, palloc0, pfree, pg_try,
-    sift_vacuum_delay_point, tuplesort_begin_datum, tuplesort_end, tuplesort_performsort,
+    BYTEA_LESS_OP, BYTEAOID, FreeErrorData, MemoryContextDelete, ROW_EXCLUSIVE_LOCK, SIFT_SEG_WBUF_SEALED,
+    TUPLESORT_RANDOMACCESS, index_close, palloc0, pfree, pg_try, sift_vacuum_delay_point, tuplesort_begin_datum,
+    tuplesort_end, tuplesort_performsort,
 };
 use crate::runs::entry::sift_runs_write;
 use crate::runs::segs_api::{sift_run_from_segment, sift_segs_cuts, sift_segs_write_docs};
@@ -52,6 +52,7 @@ use sift_abi::{HostMemCtx, HostMemTracker, HostRel, HostWriteTarget, PgErrorData
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftMaintInputs};
+use sift_pg_sys::pg::{CommitTransactionCommand, PopActiveSnapshot};
 #[inline]
 unsafe fn mem_assert_within_opt(t: *mut HostMemTracker) {
     #[cfg(feature = "testing")]

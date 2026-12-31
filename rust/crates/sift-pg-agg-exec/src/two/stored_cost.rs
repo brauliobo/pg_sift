@@ -13,12 +13,13 @@ use crate::abi::win_topn::CTwoPlan;
 use crate::consts::SAGG_C_TEXT;
 use crate::generic::exports::sift_agg_gen_fits;
 use crate::host::{sift_agg_key_generic, sift_store_ops_for_oid};
-use crate::pg::externs::{get_hash_memory_limit, relation_close, work_mem};
+use crate::pg::externs::{relation_close, work_mem};
 use crate::two::disjoint::sift_two_arm_read;
 use crate::two::plan_bridges::{CTwoGenKeyMeta, sift_rs_two_gen_fits_generic};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_sys::pg::get_hash_memory_limit;
 #[inline]
 fn is_distinct_kind(kind: u32) -> bool {
     matches!(

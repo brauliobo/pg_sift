@@ -207,7 +207,6 @@ pub(crate) unsafe fn mcxt_register_cb(cx: *mut sift_abi::HostMemCtx, cb: *mut Pg
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn AcquireExternalFD() -> bool;
-    pub fn ReleaseExternalFD();
     pub fn flock(fd: c_int, op: c_int) -> c_int;
     pub fn sift_f2st_phase_visit(which: c_int);
     pub fn sift_tier_phase_visit(which: c_int);

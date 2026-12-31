@@ -5,6 +5,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::{UnlockReleaseBuffer, pgstat_progress_update_param};
 pub type PlanPartMatch =
     unsafe extern "C" fn(*const sift_f2_manifest::wire::SiftPartitionEntry, *mut sift_abi::HostF2Scan) -> bool;
 pub type OwnerVisit = unsafe extern "C" fn(*mut c_void, u32);
@@ -117,12 +118,10 @@ unsafe extern "C" {
     pub static mut TopTransactionContext: *mut HostMemCtx;
     pub static NBuffers: i32;
     pub static max_standby_streaming_delay: c_int;
-    pub static mut InterruptHoldoffCount: u32;
     pub fn CheckRelationLockedByMe(rel: *mut HostRel, lockmode: c_int, orstronger: bool) -> bool;
     pub fn GenericXLogAbort(state: *mut c_void);
     pub fn FreeAccessStrategy(bas: *mut sift_abi::handles::BufferAccessStrategyData);
     pub fn pgstat_progress_start_command(cmdtype: c_int, relid: u32);
-    pub fn pgstat_progress_end_command();
     /* Direct PG symbols (demolished access.c leaves) */
     pub fn GenerationContextCreate(
         parent: *mut HostMemCtx,
@@ -144,10 +143,9 @@ pub use crate::host::{
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny,
     IsInParallelMode, IsTransactionState, MemoryContextMemAllocated, MemoryContextReset, ReadNextFullTransactionId,
-    RecoveryInProgress, ReleaseBuffer, UnlockPage, UnlockRelation, UnlockRelationOid, UnlockReleaseBuffer,
-    hash_bytes_extended, index_close, pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, read_stream_end, relation_close, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
-    sift_cf2_rt_spin_release, sift_fsm_scanned_here, sift_rs_owned_drop, sift_xid_unassignable,
+    RecoveryInProgress, UnlockPage, UnlockRelation, index_close, pfree, read_stream_end, relation_close,
+    sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release, sift_fsm_scanned_here,
+    sift_rs_owned_drop, sift_xid_unassignable,
 };
 pub use crate::pg::pages::lock_buffer as LockBuffer;
 #[inline]

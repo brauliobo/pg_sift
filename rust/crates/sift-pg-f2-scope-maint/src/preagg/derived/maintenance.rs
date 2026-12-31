@@ -51,6 +51,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_sys::pg::{ConditionalLockRelationOid, UnlockRelationOid};
 const HISTORY_HAS_BLOCKS: u32 = 2;
 use crate::f2::preagg::common::{GUARD_ARMED_OFF, UNCOMMITTED_GUARD_BYTES};
 const PROJ_SPEC_BYTES: usize = 268;
@@ -68,10 +69,9 @@ const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 
 use crate::host::sift_derived_proj_spec;
 unsafe extern "C" {
     pub(crate) fn ConditionalLockRelation(rel: *mut sift_abi::HostRel, lockmode: c_int) -> bool;
-    pub(crate) fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
 }
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
-use crate::f2::preagg::common::{UnlockRelationOid, index_close};
+use crate::f2::preagg::common::index_close;
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 use crate::pg::externs::{UnlockRelation, relation_close, sift_fsm_scanned_here, table_close, try_relation_open};
 #[inline]

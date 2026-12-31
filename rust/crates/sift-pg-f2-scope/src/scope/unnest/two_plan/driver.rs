@@ -11,8 +11,8 @@ use crate::f2::scope::unnest::two_plan::spine::{
     fsum_value, outer_datum_word, two_cov_find, two_stream_key, two_stream_word_datum,
 };
 use crate::f2::scope::unnest::two_plan::{
-    STREAM_MAX_AGGS, StreamPlan, get_typbyval, probe_values, sift_agg_genkeys_datum, sift_agg_genkeys_is,
-    sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
+    STREAM_MAX_AGGS, StreamPlan, probe_values, sift_agg_genkeys_datum, sift_agg_genkeys_is, sift_agg_native_datum,
+    t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
 };
 use crate::host::sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
 use crate::host::{
@@ -27,6 +27,7 @@ use sift_abi::acc::Acc;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{ExecClearTuple, ExecStoreVirtualTuple};
+use sift_pg_sys::pg::get_typbyval;
 use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn ts_fold_output(
     plan_raw: *const StreamPlan,

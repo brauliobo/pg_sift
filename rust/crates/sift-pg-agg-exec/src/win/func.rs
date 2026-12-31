@@ -9,7 +9,6 @@ use crate::abi::win_topn::CSiftWinFrameSpec;
 use crate::c::sift_host_limit_get;
 use crate::consts::{BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, PG_CATALOG_NAMESPACE};
 use crate::host::{sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var};
-use crate::pg::externs::get_func_name;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::stream_abi::{
@@ -21,6 +20,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::get_func_name;
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))

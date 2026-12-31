@@ -8,25 +8,26 @@ use crate::lock::ovf::{
 };
 use crate::lock::row::CSiftRowLockResult;
 use crate::lock::tier1_settle::{
-    GetCurrentSubTransactionId, GetCurrentTransactionId, LW_EXCLUSIVE, Outside, ROWS_TBL, SETTLE_WINDOW,
-    SIFT_MOVED_PARTITIONS_TID, SIFT_ROWLOCK_STAGED_CAP, SpillSettleArg, TransactionIdIsCurrentTransactionId,
-    in_database_cb, in_relation_cb, is_idle, key_of, last_locker_in_cb, provide_outside, reap_prepared,
-    resolve_updater, settle_batch, settle_one, sift_ask_committed, sift_ask_gone, sift_ask_must, sift_ask_running,
-    sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire, sift_esc_note_tier1_release,
-    sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask, sift_hold_asks, sift_hold_conflict, sift_hold_done,
-    sift_hold_drop, sift_hold_held_mode, sift_hold_mode, sift_hold_set_mode, sift_mx_free, sift_mx_has,
-    sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock, sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try,
-    sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key, sift_r3_t1_spin_backoff, sift_r3_t1_stripe_empty,
-    sift_r3_t1_stripe_of, sift_r3_t1_top_fxid_at, sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches,
-    sift_rowlock_spill_has_runs, sift_rowlock_stage_range, sift_spec_flushed, sift_spec_stage, sift_touched_add,
-    sift_touched_add_by, sift_touched_at, sift_touched_forget, sift_touched_remove, sift_touched_staged_count,
-    sift_touched_sub_of, sift_touched_trim, sift_xact_touch, slot_for_write, spill_settle_cb, stripe_unlock,
-    tier1_if_exists, tier1_ready, unheld, updater_of,
+    GetCurrentSubTransactionId, LW_EXCLUSIVE, Outside, ROWS_TBL, SETTLE_WINDOW, SIFT_MOVED_PARTITIONS_TID,
+    SIFT_ROWLOCK_STAGED_CAP, SpillSettleArg, TransactionIdIsCurrentTransactionId, in_database_cb, in_relation_cb,
+    is_idle, key_of, last_locker_in_cb, provide_outside, reap_prepared, resolve_updater, settle_batch, settle_one,
+    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel,
+    sift_esc_note_tier1_acquire, sift_esc_note_tier1_release, sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask,
+    sift_hold_asks, sift_hold_conflict, sift_hold_done, sift_hold_drop, sift_hold_held_mode, sift_hold_mode,
+    sift_hold_set_mode, sift_mx_free, sift_mx_has, sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock,
+    sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try, sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key,
+    sift_r3_t1_spin_backoff, sift_r3_t1_stripe_empty, sift_r3_t1_stripe_of, sift_r3_t1_top_fxid_at,
+    sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs,
+    sift_rowlock_stage_range, sift_spec_flushed, sift_spec_stage, sift_touched_add, sift_touched_add_by,
+    sift_touched_at, sift_touched_forget, sift_touched_remove, sift_touched_staged_count, sift_touched_sub_of,
+    sift_touched_trim, sift_xact_touch, slot_for_write, spill_settle_cb, stripe_unlock, tier1_if_exists, tier1_ready,
+    unheld, updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
 use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,

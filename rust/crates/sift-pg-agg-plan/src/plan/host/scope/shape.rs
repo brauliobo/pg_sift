@@ -22,7 +22,6 @@ use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
 use crate::plan::host::client::{fd_addr, fd_get, read, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
-use crate::plan::host::externs::IndexGetRelation;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, invoke, pg};
@@ -60,6 +59,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::IndexGetRelation;
 pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
     let sub = a.action;
     match sub {

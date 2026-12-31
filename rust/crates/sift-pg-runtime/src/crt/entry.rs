@@ -21,7 +21,7 @@ use crate::f1::maint::b2_mrg_exports::{
 use crate::f1::store_run::sift_f1_store_ops_init;
 use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
 use crate::hll::sift_hll_simd_init;
-pub(crate) use crate::pg::externs::{GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind};
+pub(crate) use crate::pg::externs::{get_rel_name, get_rel_relkind};
 use crate::root::nan_fold::sift_nan_init;
 use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
 use crate::runtime::shm_par::sift_radix_simd_init;
@@ -251,7 +251,6 @@ use crate::maint::runtime_loops::sift_maint_launcher_register;
 use crate::maint::step_drain::sift_maint_step;
 use crate::maint::step_drain_ops::sift_maint_drain_install;
 use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
-pub(super) use sift_pg_base::pg::server::get_rel_relam;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 pub unsafe fn core_ereport(level: i32, code: i32, msg: &CStr, hint: Option<&CStr>, detail: Option<&CStr>) {

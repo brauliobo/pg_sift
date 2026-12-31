@@ -1,7 +1,7 @@
 use crate::abi::consts::{PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId, relation_close, sift_catalog,
+    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, MyDatabaseId, relation_close, sift_catalog,
 };
 use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, pg_err};
 use crate::csys::sql_api::CApiRel;
@@ -10,6 +10,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_sys::pg::IndexGetRelation;
 pub(crate) unsafe fn sql_tbl_opts_unapp(a_p0: *mut u8) -> Result<u64, SiftError> {
     unsafe {
         if !crate::crt::host::pg_syms::sift_tbl_is_table(a_p0.cast()) {
@@ -291,8 +292,7 @@ pub(crate) unsafe fn sql_status_emit(a_p0: *mut u8, a_p1: *mut CStatusResult, a_
 pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8) -> Result<(), SiftError> {
     unsafe {
         let relid = crate::crt::host::sift_r3_host_rel_oid(a_p0.cast());
-        let ok =
-            pg::sift_crt_pg_acl_check(u64::from(crate::crt::host::pg_syms::GetUserId()), u64::from(relid), 1 << 14)?;
+        let ok = pg::sift_crt_pg_acl_check(u64::from(sift_pg_sys::pg::GetUserId()), u64::from(relid), 1 << 14)?;
         if !ok {
             pg::sift_crt_pg_access_denied(u64::from(relid))?;
         }

@@ -18,6 +18,7 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartit
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::{InterruptHoldoffCount, hash_bytes_extended};
 #[inline]
 pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     match res {

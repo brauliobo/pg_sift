@@ -9,6 +9,7 @@ use crate::store::ops::{
 use crate::store::upd_run::{try_dir_update, try_store_update};
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) unsafe fn f1c_init_new_pages_rs(
     index: *mut sift_abi::HostRel,
     first: u32,

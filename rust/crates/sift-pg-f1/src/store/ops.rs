@@ -1,3 +1,4 @@
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) mod prelude {
     pub(crate) use crate::c::sift_host_free;
     pub(crate) use crate::common::LockedBuf;
@@ -18,7 +19,7 @@ pub(crate) mod prelude {
         CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES, META_PAGE_TYPE, PG_BUF_EXCL,
         PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO,
         SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        UnlockReleaseBuffer, buf_page_info, page_init_img, page_set_used, rel_info, rel_name_string, switch_mcxt,
+        buf_page_info, page_init_img, page_set_used, rel_info, rel_name_string, switch_mcxt,
     };
     pub(crate) use crate::store::host::{
         try_check_page, try_log_pages, try_raise_damage_index, try_raise_ereport, try_raise_store_corrupt,

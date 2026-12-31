@@ -4,10 +4,10 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgList, PgNode};
 use sift_pg_agg_exec::abi::pg_sys as agg_pg;
 use sift_pg_agg_plan::plan::host::externs as plan_ext;
 use sift_pg_base::pg::{externs as pge, server as pgs};
+use sift_pg_sys::pg::op_input_types;
 unsafe extern "C" {
     fn set_sa_opfuncid(opexpr: *mut PgNode);
     fn attnameAttNum(rd: *mut HostRel, attname: *const c_char, sys_col_ok: bool) -> c_int;
-    fn op_input_types(opno: u32, lefttype: *mut u32, righttype: *mut u32);
     fn toast_raw_datum_size(value: usize) -> usize;
 }
 leaf!(sift_pdl_pg_parse_where(p0: *const c_char) -> (out_p1: *mut PgNode, out_p2: *mut c_void, out_u0: u64));
@@ -30,13 +30,13 @@ leaf!(sift_pdl_pg_equal(p0: *const PgNode, p1: *const PgNode) -> (out_u0: u64));
 leaf!(sift_pdl_pg_sys_cache_get_attr(i1: i64, p0: *mut c_void) -> (out_p1: *mut c_void));
 leaf!(sift_pdl_pg_pg_class_aclcheck(u0: u64, u1: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_attname_att_num(p0: *mut HostRel, p1: *const c_char) -> u64 => i64::from(attnameAttNum(p0, p1, false)) as u64);
-pg_try_fn!(sift_pdl_pg_get_base_type(u0: u64) -> u64 => { let mut tm = -1i32; u64::from(pge::getBaseTypeAndTypmod(u0 as u32, &raw mut tm)) });
+pg_try_fn!(sift_pdl_pg_get_base_type(u0: u64) -> u64 => { let mut tm = -1i32; u64::from(sift_pg_sys::pg::getBaseTypeAndTypmod(u0 as u32, &raw mut tm)) });
 pg_try_fn!(sift_pdl_pg_get_atttype(i2: i64, u0: u64) -> u64 => u64::from(pge::get_atttype(u0 as u32, i2 as i16)));
-pg_try_fn!(sift_pdl_pg_get_typlen(u0: u64) -> u64 => i64::from(pge::get_typlen(u0 as u32)) as u64);
+pg_try_fn!(sift_pdl_pg_get_typlen(u0: u64) -> u64 => i64::from(sift_pg_sys::pg::get_typlen(u0 as u32)) as u64);
 leaf!(sift_pdl_pg_get_typlenbyvalalign(u0: u64) -> (out_i2: i64, out_u1: u64, out_u2: u64));
 pg_try_fn!(sift_pdl_pg_get_collation_isdeterministic(u0: u64) -> u64 => u64::from(sift_pg_agg_exec::two::ops::get_collation_isdeterministic(u0 as u32)));
 pg_try_fn!(sift_pdl_pg_get_attname(i2: i64, u0: u64) -> *const c_char => agg_pg::get_attname(u0 as u32, i2 as i16, false).cast_const());
-pg_try_fn!(sift_pdl_pg_get_attnum(p0: *const c_char, u0: u64) -> u64 => i64::from(pge::get_attnum(u0 as u32, p0)) as u64);
+pg_try_fn!(sift_pdl_pg_get_attnum(p0: *const c_char, u0: u64) -> u64 => i64::from(sift_pg_sys::pg::get_attnum(u0 as u32, p0)) as u64);
 leaf!(sift_pdl_pg_get_opfamily_member(i2: i64, u0: u64, u1: u64, u2: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_get_opcode(u0: u64) -> u64 => u64::from(agg_pg::get_opcode(u0 as u32)));
 pg_try_fn!(sift_pdl_pg_get_commutator(u0: u64) -> u64 => u64::from(pgs::get_commutator(u0 as u32)));
@@ -49,7 +49,7 @@ pg_try_fn!(sift_pdl_pg_op_input_types(u0: u64) -> (u64, u64) => {
 pg_try_fn!(sift_pdl_pg_get_opfamily_proc(i2: i64, u0: u64, u1: u64, u2: u64) -> u64 => u64::from(pgs::get_opfamily_proc(u0 as u32, u1 as u32, u2 as u32, i2 as i16)));
 pg_try_fn!(sift_pdl_pg_get_opname(u0: u64) -> *const c_char => agg_pg::get_opname(u0 as u32).cast_const());
 pg_try_fn!(sift_pdl_pg_get_func_namespace(u0: u64) -> u64 => u64::from(pgs::get_func_namespace(u0 as u32)));
-pg_try_fn!(sift_pdl_pg_get_func_name(u0: u64) -> *const c_char => pge::get_func_name(u0 as u32).cast_const());
+pg_try_fn!(sift_pdl_pg_get_func_name(u0: u64) -> *const c_char => sift_pg_sys::pg::get_func_name(u0 as u32).cast_const());
 leaf!(sift_pdl_pg_builtin_internal(u0: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_attcollation(i2: i64, p0: *mut HostRel) -> u64 => u64::from(sift_pg_sys::pg_att_collation(sift_pg_sys::pg_tupdesc_full_attr(sift_pg_sys::pg_relation_desc(p0.cast()), (i2 - 1) as usize))));
 leaf!(sift_pdl_pg_try_prepare_where(p0: *mut c_void, p1: *mut c_void, p2: *const c_char) -> (out_p3: *mut c_void, out_u0: u64));

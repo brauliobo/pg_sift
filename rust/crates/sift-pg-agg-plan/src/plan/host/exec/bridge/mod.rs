@@ -1,4 +1,5 @@
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
@@ -36,11 +37,10 @@ use crate::plan::star::host::key_filters::sift_agg_star_set_key_filters;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
-    index_close, index_open, numeric_int8, pnstrdup, table_close, table_open,
+    index_close, index_open, numeric_int8, table_close, table_open,
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(sk: *mut c_void, fl: c_int, att: i16, st: u16, sub: u32, col: u32, pr: u32, arg: u64);
-    pub fn get_array_type(ty: u32) -> u32;
     pub fn DirectInputFunctionCallSafe(
         func: *mut c_void,
         s: *mut c_void,

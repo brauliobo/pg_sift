@@ -13,6 +13,7 @@ use sift_f2_manifest::inspect::CSecDirEntry;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockRelationOid;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(rel: *mut HostRel) -> Result<bool, sift_host::SiftError> {

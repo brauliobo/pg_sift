@@ -10,10 +10,9 @@ use crate::crt::host::cb_sql::{
 };
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg_syms::{
-    BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast,
-    ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep, ConditionalLockPage,
-    EXCLUSIVE_LOCK, IndexGetRelation, IsTransactionState, LWLockConditionalAcquire, LockHeldByMe, LockRelease,
-    MemoryContextMemAllocated, MessageContext, MyDatabaseId, MyProcPid, ProcDiePending, QueryCancelPending,
+    BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast, ConditionVariableInit,
+    ConditionVariablePrepareToSleep, ConditionalLockPage, EXCLUSIVE_LOCK, IsTransactionState, LWLockConditionalAcquire,
+    LockHeldByMe, LockRelease, MemoryContextMemAllocated, MessageContext, MyDatabaseId, MyProcPid,
     SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
     TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension,
     XidInMVCCSnapshot, autovacuum_work_mem, error_context_stack, get_database_name, get_rel_name, get_rel_relkind,
@@ -28,6 +27,7 @@ use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
+use sift_pg_sys::pg::{ConditionVariableCancelSleep, IndexGetRelation, ProcDiePending, QueryCancelPending};
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal =
     CWorkerSlotsLocal { claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS] };
 static WORKER_REFUSED_FALLBACK: [AtomicU64; SIFT_NJOBS] = [const { AtomicU64::new(0) }; SIFT_NJOBS];
@@ -355,8 +355,8 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
     unsafe {
         let name = get_rel_name(relid);
         let schema = if !name.is_null() {
-            let ns = crate::crt::host::pg_syms::get_rel_namespace(relid);
-            crate::crt::host::pg_syms::get_namespace_name(ns)
+            let ns = sift_pg_sys::pg::get_rel_namespace(relid);
+            sift_pg_sys::pg::get_namespace_name(ns)
         } else {
             ptr::null_mut()
         };

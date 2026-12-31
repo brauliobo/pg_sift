@@ -20,6 +20,7 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
 use sift_page::{PageAt, PageSource, PinnedPage};
 use sift_pg_col::host::types::CSiftPartReadPage;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 unsafe extern "C" {
     pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> bool;
     pub(super) fn sift_f2_filter_chunks(
@@ -44,7 +45,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }
-use crate::pg::externs::UnlockReleaseBuffer;
 #[inline]
 pub(super) unsafe fn sift_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,

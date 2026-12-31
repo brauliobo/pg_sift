@@ -35,7 +35,7 @@ pub unsafe fn release_buffer(buf: i32) {
         return;
     }
     // SAFETY: Caller owns the buffer pin.
-    unsafe { externs::ReleaseBuffer(buf as c_int) };
+    unsafe { sift_pg_sys::pg::ReleaseBuffer(buf as c_int) };
 }
 
 /// Unlocks and releases a pinned, locked buffer via `UnlockReleaseBuffer()` (no-op for `InvalidBuffer`).
@@ -48,7 +48,7 @@ pub unsafe fn unlock_release_buffer(buf: i32) {
         return;
     }
     // SAFETY: Caller owns the buffer pin and lock.
-    unsafe { externs::UnlockReleaseBuffer(buf as c_int) };
+    unsafe { sift_pg_sys::pg::UnlockReleaseBuffer(buf as c_int) };
 }
 
 /// Returns the number of blocks in `fork` of `rel` via `RelationGetNumberOfBlocksInFork()`.

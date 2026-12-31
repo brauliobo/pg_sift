@@ -40,8 +40,6 @@ unsafe extern "C" {
     pub fn FileSetInit(fs: *mut sift_abi::handles::FileSet);
     pub fn FreeExprContext(ec: *mut PgExprContext, is_commit: bool);
     pub fn GetActiveSnapshot() -> *mut HostSnap;
-    pub fn GetDefaultOpClass(type_id: u32, am_id: u32) -> u32;
-    pub fn GetMemoryChunkSpace(p: *mut c_void) -> usize;
     pub fn InitMaterializedSRF(fcinfo: *mut HostCallInfo, flags: u32);
     pub fn MakeSingleTupleTableSlot(
         td: *mut PgTupleDesc,
@@ -65,7 +63,6 @@ unsafe extern "C" {
     pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut PgNode, sortgroupref: u32);
     pub fn add_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_abi::handles::Path);
     pub fn bms_add_member(a: *mut PgBitmapset, x: c_int) -> *mut PgBitmapset;
-    pub fn check_enable_rls(relid: u32, check_as_user: u32, no_error: bool) -> c_int;
     pub fn clauselist_selectivity(
         root: *mut HostPlannerInfo,
         clauses: *mut PgList,
@@ -98,11 +95,9 @@ unsafe extern "C" {
     pub fn exprType(expr: *const PgNode) -> u32;
     pub fn fmgr_info(fnoid: u32, finfo: *mut sift_abi::handles::FmgrInfo);
     pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut HostMemCtx);
-    pub fn get_atttypetypmodcoll(relid: u32, attnum: i16, typid: *mut u32, typmod: *mut i32, collid: *mut u32);
     pub fn get_commutator(opno: u32) -> u32;
     pub fn get_func_namespace(fnoid: u32) -> u32;
     pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
-    pub fn get_rel_relam(relid: u32) -> u32;
     pub fn get_sortgroupclause_expr(sgc: *mut sift_abi::handles::SortGroupClause, tlist: *mut PgList) -> *mut PgNode;
     pub fn get_typlenbyval(typid: u32, len: *mut i16, byval: *mut bool);
     pub fn index_open(relid: u32, lock: c_int) -> *mut HostRel;
@@ -133,7 +128,6 @@ unsafe extern "C" {
     ) -> *mut sift_abi::handles::FuncExpr;
     pub fn makeTargetEntry(expr: *mut PgNode, resno: i16, resname: *mut c_char, resjunk: bool) -> *mut PgNode;
     pub fn pg_detoast_datum_packed(datum: *mut c_void) -> *mut c_void;
-    pub fn pg_verifymbstr(mbstr: *const c_char, len: c_int, noError: bool) -> bool;
     pub fn pull_var_clause(node: *mut PgNode, flags: c_int) -> *mut PgList;
     pub fn relation_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn set_pathtarget_cost_width(root: *mut HostPlannerInfo, target: *mut c_void);

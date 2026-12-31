@@ -1,6 +1,5 @@
 pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
 use crate::common::host_out;
-pub use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub(crate) use crate::store::abi::sift_dir_version;

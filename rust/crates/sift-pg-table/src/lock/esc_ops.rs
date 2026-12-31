@@ -1,18 +1,19 @@
 use crate::common::{LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE, tbl_pg_void};
 use crate::lock::esc::{
-    CSiftEscModes, ESC, GetCurrentSubTransactionId, GetCurrentTransactionId, LocalLock, NO_LOCK, ROW_SHARE_LOCK,
-    SHARE_LOCK, SIFT_ESC_PART_ALL, SIFT_F2_ROW_2PC_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_ROWLOCK_PART_TO_REL_AT,
-    SIFT_ROWLOCK_REL_ROW_CAP, SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES,
-    attach_shm_impl, block_of, coarse_modes, conflicting_xid, dir_apply, dir_arg_of, ensure_lock, intent_modes,
-    key_block_of, note_transition, sift_cache_limit_bytes, sift_esc_coarse_enter, sift_esc_coarse_leave,
-    sift_esc_dir_cap, sift_esc_stripe_of, sift_fast_intent_conflict, sift_fast_intent_release_all,
-    sift_fast_intent_restore, sift_fast_intent_set, sift_r3_esc_backend_cache_kb, sift_r3_esc_dir_overflow_inc_and_log,
-    sift_r3_esc_max_locks_per_xact, sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock, sift_r3_esc_prepared_epoch_inc,
-    sift_r3_esc_rel_ids, sift_r3_esc_release_cb_try, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit,
-    sift_r3_esc_tmfd_set_xmax, sift_r3_esc_xact_wait_try, sift_xact_touch,
+    CSiftEscModes, ESC, GetCurrentSubTransactionId, LocalLock, NO_LOCK, ROW_SHARE_LOCK, SHARE_LOCK, SIFT_ESC_PART_ALL,
+    SIFT_F2_ROW_2PC_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_REL_ROW_CAP,
+    SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES, attach_shm_impl, block_of, coarse_modes,
+    conflicting_xid, dir_apply, dir_arg_of, ensure_lock, intent_modes, key_block_of, note_transition,
+    sift_cache_limit_bytes, sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_stripe_of,
+    sift_fast_intent_conflict, sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
+    sift_r3_esc_backend_cache_kb, sift_r3_esc_dir_overflow_inc_and_log, sift_r3_esc_max_locks_per_xact,
+    sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock, sift_r3_esc_prepared_epoch_inc, sift_r3_esc_rel_ids,
+    sift_r3_esc_release_cb_try, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
+    sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
 use core::ffi::c_int;
 use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 fn take_page(
     dbid: u32,

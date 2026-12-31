@@ -29,6 +29,7 @@ sift-alloc.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
+sift-pg-sys.workspace = true
 sift-pg-core.workspace = true
 sift-pg-col.workspace = true
 sift-codec.workspace = true

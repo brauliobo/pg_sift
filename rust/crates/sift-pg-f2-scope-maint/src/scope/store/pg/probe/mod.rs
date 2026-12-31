@@ -195,7 +195,7 @@ pub(crate) unsafe fn lock_nowait_push(oid: u32, locks: *mut *mut c_void) -> Resu
     if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err)
     }) {
-        unsafe { sift_pg_base::pg::externs::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK) };
+        unsafe { sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK) };
         return Err(e);
     }
     Ok(true)
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
     unsafe {
         for oid in sift_pg_base::pg::ast::list_iter_oid(locks.cast()) {
-            sift_pg_base::pg::externs::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+            sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
         p_list_free(locks.cast());
     }

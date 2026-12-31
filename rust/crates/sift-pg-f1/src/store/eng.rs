@@ -31,8 +31,8 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, RecoveryInProgress, SIFT_PT_WBUFDATA,
-        STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, UnlockReleaseBuffer, current_mcxt, raise_ereport, rel_info,
-        rel_name_string, relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
+        STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, current_mcxt, raise_ereport, rel_info, rel_name_string,
+        relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::sift_dir_copy;

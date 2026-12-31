@@ -340,7 +340,7 @@ fn emit_sample_rows(
 unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> {
     unsafe {
         let my_db = sift_r3_host_my_db();
-        let uid = super::pg_syms::GetUserId();
+        let uid = sift_pg_sys::pg::GetUserId();
         let suid = super::pg_syms::GetSessionUserId();
         let may_stats = q::may_read_stats() != 0;
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats)) {

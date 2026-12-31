@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_store_blocks(rel: *mut HostRel) -> u64 {
 }
 #[inline]
 pub(crate) unsafe fn sift_store_invalidations() -> i64 {
-    unsafe { sift_pg_base::pg::externs::SharedInvalidMessageCounter as i64 }
+    unsafe { sift_pg_sys::pg::SharedInvalidMessageCounter as i64 }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_command() -> i64 {

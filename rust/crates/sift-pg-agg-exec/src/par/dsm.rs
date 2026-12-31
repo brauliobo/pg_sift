@@ -1,8 +1,8 @@
 use crate::host::sift_mem_raw_bytes;
-use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
 use sift_host::SiftError;
+use sift_pg_sys::pg::{get_hash_memory_limit, parallel_leader_participation};
 use sift_shm::morsel::MorselHead;
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;

@@ -9,6 +9,7 @@ use core::ffi::c_void;
 use sift_abi::handles::{SiftCardStatsView, SiftKeyRange, SiftTblRel, SiftTidBridge};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) fn tbl_seg_load_rs(rel: *mut sift_abi::HostRel, seg: &mut CSiftTblSeg) -> Result<(), sift_host::SiftError> {
     seg.npages = 0;
     unsafe { pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: 0).try_call() }

@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
+use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, flock};
 use crate::f2::storage::tier::cache::{
     CSiftTierCache, c_dir_str, host_mut, lock_cache_dir_ex, next_non_tmp_entry, sift_fc_shm_insert_loc,
 };
@@ -15,6 +15,7 @@ use sift_f2_tier::nvmeseg::{
     NvmeSegFooter, NvmeSegHeader,
 };
 use sift_host::SiftError;
+use sift_pg_sys::pg::ReleaseExternalFD;
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;

@@ -1,7 +1,5 @@
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK};
-use crate::dml::c_prims::{
-    UnlockReleaseBuffer, dir_off, ptr_at, rd_at, rel_off, sift_dir_version, sift_key_from_tid, wr_at,
-};
+use crate::dml::c_prims::{dir_off, ptr_at, rd_at, rel_off, sift_dir_version, sift_key_from_tid, wr_at};
 use crate::dml::common::{OVF_PAYLOAD, REL_TGT_BLK, active_lock_reload_dir, active_unlock};
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 #[cfg(feature = "testing")]
@@ -38,6 +36,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{match_wbuf_gens, plan_append_rec};
 use sift_table_f1::wbuf::{WbufHeader, init_data_page, write_buffer_capacity};
 /// Page offset of the tail of lane 0, the only lane of a table write buffer.

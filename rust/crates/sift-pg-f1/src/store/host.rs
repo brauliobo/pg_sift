@@ -9,6 +9,7 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 use std::ffi::CString;
 pub const STORE_NO_LOCK: i64 = crate::abi::consts::NO_LOCK as i64;
 pub const STORE_ACCESS_SHARE_LOCK: i64 = crate::abi::consts::ACCESS_SHARE_LOCK as i64;
@@ -59,14 +60,12 @@ sift_pg_base::pg_leaf!(InspectCache, sift_inspect_pg_cache, read() -> (), in n0:
 sift_pg_base::pg_leaf!(InspectSnapshot, sift_inspect_pg_snapshot, read() -> (), in p0: *mut sift_abi::HostSnap, in b0: bool, out n0: u32, out i0: i64);
 sift_pg_base::pg_leaf!(InspectRuntime, sift_inspect_pg_runtime, read() -> (), in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out i0: i64, out b0: bool, out n1: u32, out u0: u64, out u1: u64, out i1: i64, out b1: bool, out b2: bool, out p2: *mut c_void, out n2: u32, out n3: u32);
 pub use super::host_syms::*;
-pub(crate) use crate::pg::externs::{ReadNextFullTransactionId, UnlockRelation, UnlockRelationOid, UnregisterSnapshot};
-pub(crate) use sift_pg_base::pg::server::pg_verifymbstr;
+pub(crate) use crate::pg::externs::{ReadNextFullTransactionId, UnlockRelation, UnregisterSnapshot};
 #[cfg(feature = "testing")]
 pub use sift_pg_base::pg::server::sift_page_edit_end;
 pub use sift_pg_table::types::CSiftF1Xlog as CSiftXlog;
 unsafe extern "C" {
     /* Direct non-throwing PostgreSQL server symbols */
-    pub fn MarkBufferDirty(buffer: i32);
     /* Direct non-throwing sift C helpers in other shards */
     pub fn sift_page_edit_begin(e: *mut SiftPageEdit, buf: i32, headlen: usize);
     pub(crate) fn sift_page_edit_extra(e: *mut SiftPageEdit, off: usize, len: usize);

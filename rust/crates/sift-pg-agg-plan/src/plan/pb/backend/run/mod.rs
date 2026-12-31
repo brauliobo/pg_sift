@@ -11,7 +11,7 @@ use crate::hooks::{
 };
 use crate::ile::bounds::agg_append_and_quals;
 use crate::ile::bounds_exists::agg_date_in_range;
-use crate::pg::externs::{appendBinaryStringInfo, get_am_name, get_rel_name};
+use crate::pg::externs::{appendBinaryStringInfo, get_rel_name};
 use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests, sift_cte_folded_query_cached,
     sift_cte_planner_replaces, sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
@@ -42,7 +42,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::{compute_parallel_worker, pnstrdup, sift_scope_am_pairs};
+use sift_pg_agg_abi::externs::{compute_parallel_worker, sift_scope_am_pairs};
 use sift_pg_col::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
 unsafe extern "C" {
     pub fn sift_col_options_scope(rel: *mut c_void) -> *const core::ffi::c_char;

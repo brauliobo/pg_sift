@@ -153,9 +153,6 @@ pub struct StreamOuterPlan {
 unsafe impl Send for StreamOuterPlan {}
 unsafe impl Sync for StreamOuterPlan {}
 /* ---- Guarded leaves in `src/host_pg/f2_agg_pg_unnest_two.c` & non-throwing C ---- */
-unsafe extern "C" {
-    pub fn get_typbyval(typid: u32) -> bool;
-}
 pub use crate::host::{sift_star_lazy_same, sift_star_lazy_same_pay};
 #[inline]
 pub unsafe fn sift_agg_genkeys_is(codes: *const sift_abi::handles::SiftAggGenKeys, k: c_int) -> bool {

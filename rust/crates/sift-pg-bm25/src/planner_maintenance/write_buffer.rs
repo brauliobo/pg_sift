@@ -3,6 +3,7 @@ use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
@@ -41,8 +42,8 @@ use crate::planner_maintenance::exports::{
 };
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId, ROW_EXCLUSIVE_LOCK,
-    SIFT_MAINT_LOCK_BLKNO, UnlockPage, UnlockReleaseBuffer, index_close, memory_context_alloc_zero, pg_try,
-    relation_close, sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote, try_relation_open,
+    SIFT_MAINT_LOCK_BLKNO, UnlockPage, index_close, memory_context_alloc_zero, pg_try, relation_close,
+    sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote, try_relation_open,
 };
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};

@@ -6,7 +6,6 @@ use crate::crt::host::pg_syms::{
 };
 use crate::crt::host::{ERRCODE_TRIGGER_VIOLATED, pg_err};
 use crate::crt::host::{shm, sql_inspect};
-use crate::pg::externs;
 use crate::root::filter;
 use core::ffi::{CStr, c_char, c_void};
 use core::{mem, ptr};
@@ -299,9 +298,9 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
             for i in 0..ntoks {
                 let t = &*toks.add(i);
                 let (start, end) = (t.start as usize, t.end as usize);
-                chr += externs::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as i32);
+                chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as i32);
                 let start_chr = chr;
-                chr += externs::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as i32);
+                chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as i32);
                 byte = end;
                 let td = pg::sift_crt_pg_text_len(t.str.cast(), u64::from(t.len))?;
                 let vals = [td, t.pos as usize, start_chr as usize, chr as usize];

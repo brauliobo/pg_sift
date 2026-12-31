@@ -188,7 +188,7 @@ pub use crate::f2::storage::build::core::pg::par_val::{
 };
 #[inline]
 fn cancel_condition_wait() {
-    let _ = unsafe { crate::pg::externs::ConditionVariableCancelSleep() };
+    let _ = unsafe { sift_pg_sys::pg::ConditionVariableCancelSleep() };
 }
 fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_written: c_int) {
     unsafe {

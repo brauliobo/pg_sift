@@ -130,13 +130,12 @@ use crate::plan::s1::exports::{sift_agg_pgexpr_derive_of, sift_agg_pgexpr_item};
 use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
 use crate::plan::unnest::plan::sift_agg_unnest_match_type;
 use sift_pg_agg_abi::externs::{
-    GetDefaultOpClass, InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, func_parallel,
-    get_attname, get_func_name, get_func_namespace, sift_rs_own, tuplestore_putvalues,
+    InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, get_attname, get_func_namespace,
+    sift_rs_own, tuplestore_putvalues,
 };
 unsafe extern "C" {
     pub fn hash_search(htab: *mut c_void, key: *const c_void, action: c_int, found: *mut bool) -> *mut c_void;
     pub fn sift_cte_scan_memo_table(name: *const core::ffi::c_char, ksz: usize, esz: usize) -> *mut c_void;
-    pub fn func_volatile(oid: u32) -> core::ffi::c_char;
 }
 #[inline]
 pub fn att_align_nom(len: usize, align: u8) -> usize {

@@ -4,9 +4,8 @@ use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState, ProcDiePending,
-    QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter, get_op_opfamily_strategy, on_proc_exit,
-    pgWalUsage, pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version,
+    ACCESS_SHARE_LOCK, GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage,
+    pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version,
     sift_page_init_data, sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
@@ -18,6 +17,9 @@ use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
 use sift_pg_col::host::types;
+use sift_pg_sys::pg::{
+    InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
+};
 sift_pg_base::pg_backend_local! {
     static PAR_LEASE: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };

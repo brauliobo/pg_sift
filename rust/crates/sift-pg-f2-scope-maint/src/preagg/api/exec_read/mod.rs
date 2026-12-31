@@ -2,8 +2,8 @@ use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
-pub use sift_pg_agg_abi::externs::pnstrdup;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::pnstrdup;
 #[inline]
 unsafe fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,

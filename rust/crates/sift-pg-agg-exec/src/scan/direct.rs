@@ -33,7 +33,6 @@ use crate::par::node_exec::{
 use crate::pg::externs::{MemoryContextReset, bms_free};
 use crate::scan::exec::{SSO_DONE, SSO_SCAN};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::get_atttypetypmodcoll;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::CSiftAggSource;
 use core::ffi::{c_int, c_void};
@@ -43,6 +42,7 @@ use sift_f2_agg::map_preagg::contract_emit::single_key_map_bridge_eligible;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_sys::pg::get_atttypetypmodcoll;
 unsafe extern "C" {
     fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
 }
