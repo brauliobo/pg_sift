@@ -27,20 +27,21 @@ unsafe extern "C" {
     fn sift_tourn_note_winners(count: u64);
     fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
-pub unsafe fn sift_tourn_create(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_tourn_create(
     cxt: *mut sift_abi::HostMemCtx,
     spec: *const SiftTournSpec,
     max_bytes: u64,
-) -> Result<*mut CSiftTournament, SiftError> {
-    let mut rs = ptr::null_mut();
-    let mut eb = sift_abi::SiftErrBuf::default();
-    unsafe {
+) -> *mut CSiftTournament {
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        let mut rs = ptr::null_mut();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = sift_rs_tourn_create(spec, max_bytes, &mut rs, &mut eb);
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(cxt, rs, sift_rs_tourn_drop)
-    }
+    })
 }
 pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
     if t.is_null() {

@@ -225,16 +225,6 @@ pub unsafe extern "C" fn sift_rs_selftest_counts(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tourn_create(
-    cxt: *mut sift_abi::HostMemCtx,
-    spec: *const sift_pg_agg_plan::plan::order::tournament::SiftTournSpec,
-    max_bytes: u64,
-) -> *mut sift_pg_agg_exec::topn::tourn::CSiftTournament {
-    sift_pg_agg_exec::common::pg_run(core::ptr::null_mut(), || unsafe {
-        sift_pg_agg_exec::topn::tourn::sift_tourn_create(cxt, spec, max_bytes)
-    })
-}
-#[unsafe(no_mangle)]
 pub static sift_vtbl_sift_ffi_selftest: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_rs_selftest_counts as *const (),
     sift_rs_selftest_handle_new as *const (),
