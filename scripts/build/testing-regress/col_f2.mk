@@ -460,6 +460,7 @@ TESTING_REGRESS += col/f2/topn_tied_first_key
 TESTING_REGRESS += col/f2/track_seal_and_dirty_granules
 TESTING_REGRESS += col/f2/track_xid_frozen
 TESTING_REGRESS += col/f2/trunc_caches
+TESTING_REGRESS += col/f2/ttl_second_time
 TESTING_REGRESS += col/f2/two_level_lagging_preagg_cost
 TESTING_REGRESS += col/f2/two_level_lagging_scope_cost
 TESTING_REGRESS += col/f2/two_level_lateral_lookup_selective

@@ -1,5 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_free};
 pub use crate::f2::storage::abi::SiftZone;
+use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
 use crate::f2::storage::compact::core::SiftCompactCut;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
@@ -13,13 +14,6 @@ use sift_f2_compact::epoch::{
 use sift_f2_wire::tags::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT};
 const SIFT_PREAGG_SHARE_SIZE: usize = 13_544;
 const SIFT_PREAGG_SHARE_SLACK_OFF: usize = 13_528;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPartSpecView {
-    pub _pad0: [u8; 92],
-    pub time_cols: [i16; 2],
-}
-const _: () = assert!(core::mem::offset_of!(SiftPartSpecView, time_cols) == 92);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowBufView {
@@ -89,8 +83,7 @@ pub struct SiftHybEpochs {
 }
 sift_pg_base::from_zeros!(SiftHybEpochs);
 const _: () = assert!(core::mem::size_of::<SiftHybEpochs>() == 32);
-pub type SiftEpochNewRbFn =
-    unsafe extern "C" fn(ctx: *mut c_void, spec: *const SiftPartSpecView) -> *mut SiftRowBufView;
+pub type SiftEpochNewRbFn = unsafe extern "C" fn(ctx: *mut c_void, spec: *const CSiftPartSpec) -> *mut SiftRowBufView;
 #[inline]
 const fn u32_to_epoch_kind(v: u32) -> EpochKind {
     match v {
@@ -165,7 +158,7 @@ pub unsafe extern "C" fn sift_epoch_parse(spec: *const c_char, kind: *mut u32, m
         }
     }
 }
-pub unsafe fn sift_epoch_cut_splits(cut: *const SiftCompactCut, spec: *const SiftPartSpecView) -> bool {
+pub unsafe fn sift_epoch_cut_splits(cut: *const SiftCompactCut, spec: *const CSiftPartSpec) -> bool {
     unsafe {
         let (Some(cr), Some(sr)) = (cut.as_ref(), spec.as_ref()) else {
             return false;
@@ -187,7 +180,7 @@ pub unsafe extern "C" fn sift_epoch_of(cut: *const SiftCompactCut, val: i64) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_row(
     cut: *const SiftCompactCut,
-    spec: *const SiftPartSpecView,
+    spec: *const CSiftPartSpec,
     rb: *const SiftRowBufView,
     r: c_int,
 ) -> i64 {
@@ -199,7 +192,7 @@ pub unsafe extern "C" fn sift_epoch_of_row(
         let Some(&tc) = sr.time_cols.get(s) else {
             return 0;
         };
-        let c = i32::from(tc) - 1;
+        let c = tc - 1;
         if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
             return 0;
         }
@@ -535,7 +528,7 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(es: *mut SiftEpochSink, slot: *mut S
 }
 pub unsafe extern "C" fn sift_epoch_split_rb(
     cut: *const SiftCompactCut,
-    spec: *const SiftPartSpecView,
+    spec: *const CSiftPartSpec,
     src: *mut SiftRowBufView,
     es: *mut SiftEpochSink,
     new_rb: SiftEpochNewRbFn,
