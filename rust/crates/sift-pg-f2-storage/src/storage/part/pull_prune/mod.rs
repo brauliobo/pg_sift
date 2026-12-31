@@ -41,16 +41,15 @@ use crate::f2::storage::root::stor::{
     schema_of, sift_f2d_f2_rel, sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try,
     sift_f2d_prune_exclude_part_try,
 };
-fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
-    if exc.is_null() || n <= 0 {
-        return false;
-    }
-    let s = unsafe { sift_pg_base::guard::opt_slice(exc, n.max(0) as usize) };
-    let key = (g, leaf as u16);
-    s.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
+fn exc_names(exc: &[CVariantExcSummary], g: u32, leaf: c_int) -> bool {
+    exc.binary_search_by_key(&(g, leaf as u16), |e| (e.granule, e.col)).is_ok()
 }
 fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -> bool {
-    if is_key_exists { exc_names(pr.patch, pr.npatch, g, leaf) } else { exc_names(pr.exc, pr.nexc, g, leaf) }
+    let (ptr, n) = if is_key_exists { (pr.patch, pr.npatch) } else { (pr.exc, pr.nexc) };
+    if ptr.is_null() || n <= 0 {
+        return false;
+    }
+    exc_names(unsafe { sift_pg_base::guard::opt_slice(ptr, n as usize) }, g, leaf)
 }
 pub unsafe fn sift_rs_f2_pull_prune_begin(
     pr: *mut CSiftF2PullPrune,

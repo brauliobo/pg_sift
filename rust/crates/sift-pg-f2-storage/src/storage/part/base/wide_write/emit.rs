@@ -1,11 +1,11 @@
 use super::*;
 use sift_pg_base::colz;
 
-pub(crate) fn wide_write_impl(
+pub(crate) unsafe fn wide_write_impl(
     rel: &sift_abi::HostRel,
     pin: &mut CPartIn,
-    secs: *mut CSecInput,
-    dir: *mut CSecDirEntry,
+    secs: &mut [CSecInput],
+    dir: &mut [CSecDirEntry],
     nsec: &mut c_int,
     inline_bytes: &mut u32,
     stream_bytes: u64,
@@ -18,19 +18,16 @@ pub(crate) fn wide_write_impl(
     meta_out: &mut CWideMeta,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (_, gdir_sec) = find_sec_in(secs, *nsec, SEC_GRANULE_DIR)
+        let n_cur = (*nsec).max(0) as usize;
+        let (_, gdir_sec) = find_sec_in(&secs[..n_cur], SEC_GRANULE_DIR)
             .ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULE_DIR"))?;
         let (gran_idx, gran_sec) =
-            find_sec_in(secs, *nsec, SEC_GRANULES).ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULES"))?;
+            find_sec_in(&secs[..n_cur], SEC_GRANULES).ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULES"))?;
         let gdir = gdir_sec.data.cast::<CGranuleDesc>();
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
         let budget = crate::c::sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM as u8, 1, 8);
-        let mut spool =
-            WideSpool { file: ptr::null_mut(), mem: Vec::new(), mem_limit: SIFT_WIDE_MEM_SPOOL_BYTES.min(budget) };
-        if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
-            sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file)))?;
-        }
+        let mut spool = WideSpool::new(stream_bytes, SIFT_WIDE_MEM_SPOOL_BYTES.min(budget))?;
         let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(colz::bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE));
         let mut comp_buf = vec![0u8; comp_cap];
         let holdoff = sift_r3_pf_holdoff_count();
@@ -44,25 +41,25 @@ pub(crate) fn wide_write_impl(
             let mut chunks: Vec<CWideChunkLoc> = Vec::new();
             let mut marks: Vec<CWideAdaptiveMark> = Vec::new();
             let mut fbuf: Vec<u8> = Vec::new();
-            for i in 0..(*nsec as usize) {
-                let s = *secs.add(i);
+            for i in 0..n_cur {
+                let s = secs[i];
                 if s.inline_in_header || i == gran_idx || s.len == 0 {
                     continue;
                 }
-                let d = &mut *dir.add(i);
+                let d = &mut dir[i];
                 nongran.push(CWideNonGranSeg { virt_off: d.off, len: s.len, hdr_raw_off: hdr_w.raw_bytes });
                 if let Some(fill) = s.fill {
                     if fbuf.is_empty() {
                         fbuf.resize(SIFT_WIDE_BLOCK_SIZE, 0);
                     }
-                    let mut scrc = sift_r3_pf_crc_init();
+                    let mut scrc = sift_f2_wire::page::Crc32cHasher::new();
                     for off in (0..s.len).step_by(SIFT_WIDE_BLOCK_SIZE as usize) {
                         let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
                         sift_r3_pf_call_fill_try(fill, s.fill_arg, off, take as u64, fbuf.as_mut_ptr().cast())?;
-                        scrc = sift_r3_pf_crc_comp(scrc, fbuf.as_ptr().cast(), take);
+                        scrc.update(&fbuf[..take]);
                         hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
                     }
-                    let fin = sift_r3_pf_crc_fin(scrc);
+                    let fin = scrc.finalize();
                     d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { fin };
                 } else {
                     let bytes = sift_pg_base::guard::opt_slice(s.data.cast::<u8>(), s.len as usize);
@@ -70,13 +67,13 @@ pub(crate) fn wide_write_impl(
                 }
             }
             sift_host::sort::sort_by_key(&mut nongran[..], |x| x.virt_off);
-            let mut gran_crc = sift_r3_pf_crc_init();
+            let mut gran_crc = sift_f2_wire::page::Crc32cHasher::new();
             let mut gbuf: Vec<u8> = Vec::new();
             let mut cum_bytes = 0u64;
             let mut mark_bytes = 0u64;
             let mut row_cursor = 0u64;
             let mut mark_first_g = 0u32;
-            let gran_sec_off = (*dir.add(gran_idx)).off;
+            let gran_sec_off = dir[gran_idx].off;
             for g in 0..ng {
                 sift_pg_base::host_result!(sift_host_check_interrupts())?;
                 let gd = gdir.add(g as usize);
@@ -88,7 +85,7 @@ pub(crate) fn wide_write_impl(
                     }
                     sift_r3_pf_call_fill_try(fill, gran_sec.fill_arg, doff, dlen as u64, gbuf.as_mut_ptr().cast())?;
                     if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-                        gran_crc = sift_r3_pf_crc_comp(gran_crc, gbuf.as_ptr().cast(), dlen as usize);
+                        gran_crc.update(&gbuf[..dlen as usize]);
                     }
                     &gbuf[..dlen as usize]
                 } else {
@@ -157,8 +154,8 @@ pub(crate) fn wide_write_impl(
                 row_cursor += gd_nrows(gd) as u64;
             }
             if gran_sec.fill.is_some() {
-                let fin = sift_r3_pf_crc_fin(gran_crc);
-                (*dir.add(gran_idx)).crc32c = if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { fin };
+                let fin = gran_crc.finalize();
+                dir[gran_idx].crc32c = if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { fin };
             }
             drop(gbuf);
             let mut shdrs = vec![CWideStreamHdr::default(); nstreams as usize + 1];
@@ -193,20 +190,21 @@ pub(crate) fn wide_write_impl(
                 n_marks: marks.len() as u32,
                 crc32c: 0,
             };
-            let mut icrc = sift_r3_pf_crc_init();
-            icrc = sift_r3_pf_crc_comp(icrc, (&raw const ih).cast(), core::mem::size_of::<CWideIdxHdr>());
-            fn crc_slice<T>(mut crc: u32, items: &[T]) -> u32 {
+            let mut icrc = sift_f2_wire::page::Crc32cHasher::new();
+            icrc.update(sift_pg_base::guard::opt_slice((&raw const ih).cast(), core::mem::size_of::<CWideIdxHdr>()));
+            fn crc_slice<T>(h: &mut sift_f2_wire::page::Crc32cHasher, items: &[T]) {
                 if !items.is_empty() {
-                    crc = unsafe { sift_r3_pf_crc_comp(crc, items.as_ptr().cast(), core::mem::size_of_val(items)) };
+                    h.update(unsafe {
+                        sift_pg_base::guard::opt_slice(items.as_ptr().cast(), core::mem::size_of_val(items))
+                    });
                 }
-                crc
             }
-            icrc = crc_slice(icrc, &slocs);
-            icrc = crc_slice(icrc, &nongran);
-            icrc = crc_slice(icrc, &gidx);
-            icrc = crc_slice(icrc, &chunks);
-            icrc = crc_slice(icrc, &marks);
-            ih.crc32c = sift_r3_pf_crc_fin(icrc);
+            crc_slice(&mut icrc, &slocs);
+            crc_slice(&mut icrc, &nongran);
+            crc_slice(&mut icrc, &gidx);
+            crc_slice(&mut icrc, &chunks);
+            crc_slice(&mut icrc, &marks);
+            ih.crc32c = icrc.finalize();
             *meta_out = CWideMeta {
                 magic: SIFT_WIDE_META_MAGIC,
                 version: SIFT_WIDE_FORMAT_VER,
@@ -224,9 +222,13 @@ pub(crate) fn wide_write_impl(
                 granules_sec_len: gran_sec.len,
                 stream_bytes,
             };
-            meta_out.crc32c =
-                sift_r3_part_crc32c(core::ptr::from_ref(meta_out).cast(), core::mem::size_of::<CWideMeta>());
-            insert_wide_sec(secs, dir, nsec, inline_bytes, meta_out);
+            meta_out.crc32c = sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(
+                core::ptr::from_ref(meta_out).cast(),
+                core::mem::size_of::<CWideMeta>(),
+            ));
+            let mut n_usize = n_cur;
+            insert_wide_sec(secs, dir, &mut n_usize, inline_bytes, meta_out);
+            *nsec = n_usize as c_int;
             let fixed = core::mem::size_of::<CPartHeaderData>() as u32
                 + (*nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
             let npages = payload_pages(phys_bytes);
@@ -266,11 +268,11 @@ pub(crate) fn wide_write_impl(
                 )?;
             }
             (bw, run) = sift_r3_pf_bulk_open_try(rel, *ext_out, *next_out, pre_extended, pin.bulk_tail)?;
+            let ext_slice = sift_pg_base::guard::opt_slice(*ext_out, (*next_out).max(0) as usize);
             let mut wpe = WidePageEmitter {
                 part_gen: pin.part_gen,
                 part_id: pin.part_id,
-                ext: *ext_out,
-                next: *next_out,
+                ext: ext_slice,
                 ext_i: 0,
                 blk_i: 0,
                 bw,
@@ -282,7 +284,7 @@ pub(crate) fn wide_write_impl(
             for c in 0..nstreams as usize {
                 wpe.emit_stream(&spool, &col_w[c], &shdrs[c + 1], &mut comp_buf)?;
             }
-            fn write_pod_slice<T>(wpe: &mut WidePageEmitter, items: &[T]) -> Result<(), SiftError> {
+            fn write_pod_slice<T>(wpe: &mut WidePageEmitter<'_>, items: &[T]) -> Result<(), SiftError> {
                 if !items.is_empty() {
                     let b =
                         unsafe { sift_pg_base::guard::opt_slice(items.as_ptr().cast(), core::mem::size_of_val(items)) };
@@ -307,10 +309,10 @@ pub(crate) fn wide_write_impl(
             if !bw.is_null() {
                 sift_r3_pf_bulk_abort(bw, run, holdoff);
             }
-            crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, true)?;
+            spool.close(true)?;
             return Err(e);
         }
-        crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, false)?;
+        spool.close(false)?;
         let _ = sift_r3_mcxt_current();
         res
     }

@@ -6,17 +6,9 @@ use crate::f2::storage::meta::{
 use sift_abi::handles::SiftMStatsBuilder;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
-fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
+fn same_key_val(kind: i32, a: &CKeyVal, a_str: &[u8], b: &CKeyVal, b_str: &[u8]) -> bool {
     if kind == (SIFT_CELL_STR as i32) {
-        if a.len != b.len {
-            return false;
-        }
-        if a.len == 0 {
-            return true;
-        }
-        let sa = unsafe { sift_pg_base::guard::opt_slice(a.p, a.len as usize) };
-        let sb = unsafe { sift_pg_base::guard::opt_slice(b.p, b.len as usize) };
-        sa == sb
+        a_str == b_str
     } else if kind == (SIFT_CELL_INT as i32) {
         a.i == b.i
     } else {
@@ -40,14 +32,22 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             return;
         }
         let kind = (*col.cast::<CColIn>()).kind;
+        let is_str = kind == (SIFT_CELL_STR as i32);
         let mut last = CKeyVal { isnull: true, ..CKeyVal::default() };
+        let mut last_s: &[u8] = &[];
         for r in 0..nrows {
             let v = sift_f2_marks_cell_val(col.cast(), r);
-            if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
+            let vs = if is_str && !v.isnull && v.len > 0 {
+                sift_pg_base::guard::opt_slice(v.p, v.len as usize)
+            } else {
+                &[]
+            };
+            if v.isnull || (!last.isnull && same_key_val(kind, &last, last_s, &v, vs)) {
                 continue;
             }
             last = v;
-            if kind == (SIFT_CELL_STR as i32) {
+            last_s = vs;
+            if is_str {
                 sift_f2d_ndv_add_bytes(ndv, v.p, v.len);
             } else {
                 let bits = if kind == (SIFT_CELL_INT as i32) { v.i } else { v.f.to_bits() as i64 };
@@ -410,23 +410,17 @@ pub unsafe fn sift_rs_f2_marks_join(
     }
 }
 pub unsafe fn sift_f2_seed_filter(
-    p_0: &sift_abi::HostRel,
-    p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const c_void,
-    p_3: *const CColPred,
-    p_4: c_int,
-    p_5: *mut c_void,
-) {
-    unsafe { pg_result(p_0.as_ptr(), || sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5)) };
-}
-pub unsafe fn sift_rs_f2_seed_filter(
     rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     preds: *const CColPred,
     npreds: c_int,
     af: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_seed_filter_apply_try(rel.as_ptr(), part, d.cast(), preds, npreds, af.cast()) }?;
-    Ok(())
+) {
+    unsafe {
+        pg_result(rel.as_ptr(), || {
+            sift_f2d_seed_filter_apply_try(rel.as_ptr(), part, d.cast(), preds, npreds, af.cast())?;
+            Ok(())
+        });
+    }
 }

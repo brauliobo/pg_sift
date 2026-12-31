@@ -145,9 +145,8 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
         k
     }
 }
-unsafe fn key_ranges(f: *const CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
+fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
     unsafe {
-        let fr = &*f.cast::<CSiftF2Rel>();
         let spec = ptr::from_ref(&fr.spec).cast();
         let nkey = fr.nkey;
         let sort_cols = fr.spec.sort_cols;
@@ -253,7 +252,7 @@ pub unsafe fn sift_rs_f2_key_set(
             } else {
                 sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
             };
-            let ok = key_ranges(f.cast(), pslice, ksr);
+            let ok = key_ranges(&*f.cast::<CSiftF2Rel>(), pslice, ksr);
             if ok && ksr.trusted_gen != 0 {
                 ksr.hull = CF2KeyRange { ilo: i64::MIN, ihi: i64::MAX, ..CF2KeyRange::default() };
             }
@@ -355,31 +354,36 @@ fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
     let ok = unsafe { sift_f2d_pack_prefix(v, false, true, flags, hi.as_mut_ptr()) };
     ok && &hi[..] <= key
 }
-unsafe fn part_meets_list(d: *const u8, ks: &CF2KeySet) -> bool {
-    unsafe {
-        let (vals, d_lo) = (
-            sift_pg_base::guard::opt_slice(ks.extra.in_vals, ks.n_in_vals as usize),
-            sift_pg_base::guard::opt_slice(d.add(80), SIFT_BOUND_BYTES),
-        );
-        let d_hi = sift_pg_base::guard::opt_slice(d.add(120), SIFT_BOUND_BYTES);
-        let lo = vals.partition_point(|&v| prefix_before(v, ks.flags, d_lo));
-        if lo == vals.len() {
-            return false;
-        }
-        let mut key = [0u8; SIFT_BOUND_BYTES];
-        sift_f2d_pack_prefix(vals[lo], false, false, ks.flags, key.as_mut_ptr());
-        &key[..] <= d_hi
+fn part_meets_list(d_lo: &[u8], d_hi: &[u8], vals: &[i64], flags: u32) -> bool {
+    let lo = vals.partition_point(|&v| prefix_before(v, flags, d_lo));
+    if lo == vals.len() {
+        return false;
     }
+    let mut key = [0u8; SIFT_BOUND_BYTES];
+    unsafe { sift_f2d_pack_prefix(vals[lo], false, false, flags, key.as_mut_ptr()) };
+    &key[..] <= d_hi
 }
-fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
+fn key_bounds_overlap(lo: &[u8], hi: &[u8], ks: &CF2KeySet) -> bool {
     if ks.bound_plan.is_null() {
         return true;
     }
     let mut first = [0u8; SIFT_KEY_BYTES_MAX];
     let mut last = [0u8; SIFT_KEY_BYTES_MAX];
     unsafe {
-        sift_f2d_key_bound_image(lo, ks.bound_flags.as_ptr(), c_int::from(ks.nbound_keys), false, first.as_mut_ptr());
-        sift_f2d_key_bound_image(hi, ks.bound_flags.as_ptr(), c_int::from(ks.nbound_keys), true, last.as_mut_ptr());
+        sift_f2d_key_bound_image(
+            lo.as_ptr(),
+            ks.bound_flags.as_ptr(),
+            c_int::from(ks.nbound_keys),
+            false,
+            first.as_mut_ptr(),
+        );
+        sift_f2d_key_bound_image(
+            hi.as_ptr(),
+            ks.bound_flags.as_ptr(),
+            c_int::from(ks.nbound_keys),
+            true,
+            last.as_mut_ptr(),
+        );
         sift_key_plan_overlaps(ks.bound_plan.cast(), &first, &last)
     }
 }
@@ -426,7 +430,13 @@ pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> 
         let ehi = e.cast::<u8>().add(48);
         let (klo, khi) = (ksr.hull.has_lo.then_some(&ksr.hull.lo), ksr.hull.has_hi.then_some(&ksr.hull.hi));
         let overlaps = sift_f2_manifest::bounds::bound_overlaps(&*elo.cast(), &*ehi.cast(), klo, khi);
-        overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
+        overlaps
+            && (ksr.trusted_gen != 0
+                || key_bounds_overlap(
+                    sift_pg_base::guard::opt_slice(elo, SIFT_BOUND_BYTES),
+                    sift_pg_base::guard::opt_slice(ehi, SIFT_BOUND_BYTES),
+                    ksr,
+                ))
     }
 }
 pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const CSiftPartDesc, ks: *const CF2KeySet) -> bool {
@@ -435,15 +445,15 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const CSiftPartDesc, ks: *con
         if dr.part_gen < ksr.trusted_gen {
             return true;
         }
-        let dlo = dr.key_lo.as_ptr();
-        let dhi = dr.key_hi.as_ptr();
         if ksr.n_in_vals > 0 {
-            return part_meets_list(d.cast(), ksr) && key_bounds_overlap(dlo, dhi, ksr);
+            let vals = sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
+            return part_meets_list(&dr.key_lo, &dr.key_hi, vals, ksr.flags)
+                && key_bounds_overlap(&dr.key_lo, &dr.key_hi, ksr);
         }
         for i in 0..(ksr.n.max(0) as usize) {
             let kr = key_range_at(ksr, i);
             if sift_f2_key_range_meets(d.cast(), kr) {
-                return key_bounds_overlap(dlo, dhi, ksr);
+                return key_bounds_overlap(&dr.key_lo, &dr.key_hi, ksr);
             }
         }
         false

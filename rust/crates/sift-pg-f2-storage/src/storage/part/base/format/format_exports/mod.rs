@@ -275,8 +275,8 @@ pub unsafe fn sift_r3_part_write(
                 admitted = wide_write_impl(
                     &*rel,
                     &mut pin,
-                    secs.as_mut_ptr(),
-                    dir.as_mut_ptr(),
+                    &mut secs,
+                    &mut dir,
                     &mut nsec,
                     &mut inline_bytes,
                     stream_bytes,

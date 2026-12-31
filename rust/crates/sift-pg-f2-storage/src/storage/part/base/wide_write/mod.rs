@@ -12,7 +12,7 @@ use crate::f2::storage::part::base::{
     CSecDirEntry, CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg, CWideStreamHdr,
     CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_PAGE_PAYLOAD, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
     SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR,
-    SIFT_WIDE_STREAM_MAGIC, sift_r3_part_crc32c,
+    SIFT_WIDE_STREAM_MAGIC,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -24,6 +24,18 @@ struct WideSpool {
     mem_limit: usize,
 }
 impl WideSpool {
+    fn new(stream_bytes: u64, mem_limit: usize) -> Result<Self, SiftError> {
+        let mut spool = Self { file: ptr::null_mut(), mem: Vec::new(), mem_limit };
+        if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
+            unsafe {
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file)))?;
+            }
+        }
+        Ok(spool)
+    }
+    fn close(&mut self, abort: bool) -> Result<(), sift_host::SiftError> {
+        unsafe { crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut self.file, abort) }
+    }
     fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
         unsafe { sift_r3_pf_buffile_write_try(&*self.file, bytes.as_ptr().cast(), bytes.len()) }
     }
@@ -120,7 +132,7 @@ impl WideStreamWriter {
                 None => &self.raw_buf,
             };
             let (fileno, tmp_off) = tmp.write(src)?;
-            let crc = sift_r3_part_crc32c(src.as_ptr().cast(), src.len());
+            let crc = sift_simd::agg::crc32c(src);
             self.blocks.push(WideTmpBlock {
                 fileno,
                 tmp_off,
@@ -182,42 +194,47 @@ impl WideStreamWriter {
                 raw_bytes: self.raw_bytes,
                 disk_bytes: self.disk_bytes,
             };
-            let mut scrc = sift_r3_pf_crc_init();
-            scrc = sift_r3_pf_crc_comp(scrc, (&raw const hdr).cast(), core::mem::size_of::<CWideStreamHdr>());
+            let mut scrc = sift_f2_wire::page::Crc32cHasher::new();
+            scrc.update(sift_pg_base::guard::opt_slice(
+                (&raw const hdr).cast(),
+                core::mem::size_of::<CWideStreamHdr>(),
+            ));
             for b in &self.blocks {
-                scrc = sift_r3_pf_crc_comp(scrc, (&raw const b.bd).cast(), core::mem::size_of::<CWideBlockDesc>());
+                scrc.update(sift_pg_base::guard::opt_slice(
+                    (&raw const b.bd).cast(),
+                    core::mem::size_of::<CWideBlockDesc>(),
+                ));
             }
-            hdr.crc32c = sift_r3_pf_crc_fin(scrc);
+            hdr.crc32c = scrc.finalize();
             Ok((self.disk_bytes, hdr))
         }
     }
 }
-struct WidePageEmitter {
+struct WidePageEmitter<'a> {
     part_gen: u64,
     part_id: u32,
-    ext: *const CExtent,
-    next: c_int,
-    ext_i: c_int,
+    ext: &'a [CExtent],
+    ext_i: usize,
     blk_i: u32,
     bw: *mut c_void,
     run: *mut c_void,
     buf: [u8; SIFT_PAGE_PAYLOAD],
     used: usize,
 }
-impl WidePageEmitter {
+impl WidePageEmitter<'_> {
     fn flush_page(&mut self) -> Result<(), SiftError> {
         unsafe {
             if self.used == 0 {
                 return Ok(());
             }
-            while self.ext_i < self.next && self.blk_i >= (*self.ext.add(self.ext_i as usize)).nblocks {
+            while self.ext_i < self.ext.len() && self.blk_i >= self.ext[self.ext_i].nblocks {
                 self.ext_i += 1;
                 self.blk_i = 0;
             }
-            if self.ext_i >= self.next {
+            if self.ext_i >= self.ext.len() {
                 return Err(corrupt_err("sift: wide page emitter ran out of allocated extents"));
             }
-            let blk = (*self.ext.add(self.ext_i as usize)).start + self.blk_i;
+            let blk = self.ext[self.ext_i].start + self.blk_i;
             self.blk_i += 1;
             let (fresh, pg) = sift_r3_pf_bulk_page_try(self.bw, self.run, blk)?;
             sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
@@ -278,53 +295,44 @@ impl WidePageEmitter {
         }
     }
 }
-fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, CSecInput)> {
-    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) }.iter().enumerate() {
-        if s.tag == tag {
-            return Some((i, s));
-        }
-    }
-    None
+fn find_sec_in(secs: &[CSecInput], tag: u16) -> Option<(usize, CSecInput)> {
+    secs.iter().copied().enumerate().find(|(_, s)| s.tag == tag)
 }
 fn insert_wide_sec(
-    secs: *mut CSecInput,
-    dir: *mut CSecDirEntry,
-    nsec: &mut c_int,
+    secs: &mut [CSecInput],
+    dir: &mut [CSecDirEntry],
+    nsec: &mut usize,
     inline_bytes: &mut u32,
-    meta: *const CWideMeta,
+    meta: &CWideMeta,
 ) {
-    unsafe {
-        let n = *nsec as usize;
-        let sections = sift_pg_base::guard::opt_slice(secs, n);
-        let pos = sections.partition_point(|s| s.tag <= SEC_WIDE_STREAMS);
-        if pos < n {
-            ptr::copy(secs.add(pos), secs.add(pos + 1), n - pos);
-            ptr::copy(dir.add(pos), dir.add(pos + 1), n - pos);
-        }
-        let msz = core::mem::size_of::<CWideMeta>();
-        {
-            secs.add(pos).write(CSecInput {
-                tag: SEC_WIDE_STREAMS,
-                flags: SIFT_SEC_FLAG_REQUIRED,
-                _pad0: 0,
-                data: meta.cast(),
-                len: msz as u64,
-                inline_in_header: true,
-                _pad1: [0; 7],
-                fill: None,
-                fill_arg: ptr::null_mut(),
-            });
-            dir.add(pos).write(CSecDirEntry {
-                tag: SEC_WIDE_STREAMS,
-                flags: SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_INLINE,
-                crc32c: sift_r3_part_crc32c(meta.cast(), msz),
-                off: *inline_bytes as u64,
-                len: msz as u64,
-            });
-        }
-        *inline_bytes += maxalign_u64(msz as u64) as u32;
-        *nsec = (n + 1) as i32;
+    let n = *nsec;
+    let pos = secs[..n].partition_point(|s| s.tag <= SEC_WIDE_STREAMS);
+    if pos < n {
+        secs.copy_within(pos..n, pos + 1);
+        dir.copy_within(pos..n, pos + 1);
     }
+    let msz = core::mem::size_of::<CWideMeta>();
+    let meta_bytes = unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(meta).cast(), msz) };
+    secs[pos] = CSecInput {
+        tag: SEC_WIDE_STREAMS,
+        flags: SIFT_SEC_FLAG_REQUIRED,
+        _pad0: 0,
+        data: core::ptr::from_ref(meta).cast(),
+        len: msz as u64,
+        inline_in_header: true,
+        _pad1: [0; 7],
+        fill: None,
+        fill_arg: ptr::null_mut(),
+    };
+    dir[pos] = CSecDirEntry {
+        tag: SEC_WIDE_STREAMS,
+        flags: SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_INLINE,
+        crc32c: sift_simd::agg::crc32c(meta_bytes),
+        off: *inline_bytes as u64,
+        len: msz as u64,
+    };
+    *inline_bytes += maxalign_u64(msz as u64) as u32;
+    *nsec = n + 1;
 }
 pub unsafe fn sift_wide_should_write(
     _rel: &sift_abi::HostRel,
@@ -347,10 +355,11 @@ pub unsafe fn sift_wide_should_write(
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0 && (pin.level < 1 || (pin.ncols as i32) < min_cols) {
         return false;
     }
-    let Some((_, gdir)) = find_sec_in(secs, nsec, SEC_GRANULE_DIR) else {
+    let sec_slice = unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) };
+    let Some((_, gdir)) = find_sec_in(sec_slice, SEC_GRANULE_DIR) else {
         return false;
     };
-    let Some((_, grans)) = find_sec_in(secs, nsec, SEC_GRANULES) else {
+    let Some((_, grans)) = find_sec_in(sec_slice, SEC_GRANULES) else {
         return false;
     };
     if gdir.fill.is_some() || grans.inline_in_header {

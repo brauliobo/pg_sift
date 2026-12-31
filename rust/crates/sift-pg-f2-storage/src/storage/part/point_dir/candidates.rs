@@ -154,177 +154,163 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
     }
 }
 pub unsafe fn sift_point_dir_cands(
-    p_0: &sift_abi::HostRel,
-    p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const CPointDir,
-    p_3: *const sift_abi::handles::SiftColSchema,
-    p_4: *const CColPred,
-    p_5: c_int,
-    p_6: *mut HostMemCtx,
-    p_7: *mut CPointCands,
-) -> bool {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), false, |out| {
-            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out)
-        })
-    }
-}
-
-pub unsafe fn sift_rs_point_dir_cands(
     rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     pd: *const CPointDir,
-    schema: *const CSiftColSchema,
+    schema: *const sift_abi::handles::SiftColSchema,
     preds: *const CColPred,
     npreds: c_int,
     cx: *mut HostMemCtx,
     pc: *mut CPointCands,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> bool {
     unsafe {
-        *found_out = false;
-        let pdr = &*pd;
-        let pslice = if npreds <= 0 || preds.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
-        };
-        let mut best_col: Option<&CPointCol> = None;
-        let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
-        let mut best_lookups = 0usize;
-        let sch = &*schema.cast::<CSiftColSchema>();
-        for c in &pdr.cols[..usize::from(pdr.hdr.ncols)] {
-            let mut cur = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
-            let n = key_preds(sch, c, pslice, &mut cur);
-            if n > 0 && (best_col.is_none() || n < best_lookups) {
-                best_col = Some(c);
-                best_lookups = n;
-                best_preds = cur;
-            }
-        }
-        let Some(col) = best_col else {
-            return Ok(());
-        };
-        let scols = sch.cols_ptr();
-        let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
-        let p0 = &*best_preds[0];
-        let pred_idx = best_preds[0].offset_from(preds) as c_int;
-        let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
-        for &v in sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) {
-            if !v.is_null() {
-                vals_vec.push(v);
-            }
-        }
-        sift_host::sort::sort_by(&mut vals_vec[..], &mut |a, b| cmp_col_val(a, b, is_str));
-        let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
-        let mut digit = [0usize; SIFT_POINT_MAX_COMP];
-        let nleaves = usize::from(col.nleaves);
-        for _ in 0..best_lookups {
-            let (mut h, mut ok) = (0u64, true);
-            for i in 0..nleaves {
-                let pr = &*best_preds[i];
-                if pr.nvals <= 0 {
-                    ok = false;
-                    break;
+        pg_result_out(rel.as_ptr(), false, |found_out| {
+            *found_out = false;
+            let pdr = &*pd;
+            let pslice = if npreds <= 0 || preds.is_null() {
+                &[]
+            } else {
+                sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
+            };
+            let mut best_col: Option<&CPointCol> = None;
+            let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
+            let mut best_lookups = 0usize;
+            let sch = &*schema.cast::<CSiftColSchema>();
+            for c in &pdr.cols[..usize::from(pdr.hdr.ncols)] {
+                let mut cur = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
+                let n = key_preds(sch, c, pslice, &mut cur);
+                if n > 0 && (best_col.is_none() || n < best_lookups) {
+                    best_col = Some(c);
+                    best_lookups = n;
+                    best_preds = cur;
                 }
-                let v = *pr.vals.add(digit[i]);
-                if v.is_null() {
-                    ok = false;
-                    break;
+            }
+            let Some(col) = best_col else {
+                return Ok(());
+            };
+            let scols = sch.cols_ptr();
+            let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
+            let p0 = &*best_preds[0];
+            let pred_idx = best_preds[0].offset_from(preds) as c_int;
+            let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
+            for &v in sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) {
+                if !v.is_null() {
+                    vals_vec.push(v);
                 }
-                let store = (*scols.add(usize::from(col.leaves[i]))).store;
-                let x = if store == SIFT_COLS_INT {
-                    point_hash_i64(v.i64_val())
-                } else {
-                    let bytes = if v.len == 0 || v.v_bits == 0 {
-                        &[]
+            }
+            sift_host::sort::sort_by(&mut vals_vec[..], &mut |a, b| cmp_col_val(a, b, is_str));
+            let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
+            let mut digit = [0usize; SIFT_POINT_MAX_COMP];
+            let nleaves = usize::from(col.nleaves);
+            for _ in 0..best_lookups {
+                let (mut h, mut ok) = (0u64, true);
+                for i in 0..nleaves {
+                    let pr = &*best_preds[i];
+                    if pr.nvals <= 0 {
+                        ok = false;
+                        break;
+                    }
+                    let v = *pr.vals.add(digit[i]);
+                    if v.is_null() {
+                        ok = false;
+                        break;
+                    }
+                    let store = (*scols.add(usize::from(col.leaves[i]))).store;
+                    let x = if store == SIFT_COLS_INT {
+                        point_hash_i64(v.i64_val())
                     } else {
-                        sift_pg_base::guard::opt_slice(
-                            core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
-                            v.len as usize,
-                        )
+                        let bytes = if v.len == 0 || v.v_bits == 0 {
+                            &[]
+                        } else {
+                            sift_pg_base::guard::opt_slice(
+                                core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
+                                v.len as usize,
+                            )
+                        };
+                        point_hash_bytes(bytes)
                     };
-                    point_hash_bytes(bytes)
-                };
-                h = if i == 0 { x } else { point_hash_combine(h, x) };
-            }
-            if ok {
-                buckets.push(point_bucket(h, col.log2_buckets));
-            }
-            for i in (0..nleaves).rev() {
-                let lim = (*best_preds[i]).nvals.max(1) as usize;
-                digit[i] += 1;
-                if digit[i] < lim {
-                    break;
+                    h = if i == 0 { x } else { point_hash_combine(h, x) };
                 }
-                digit[i] = 0;
+                if ok {
+                    buckets.push(point_bucket(h, col.log2_buckets));
+                }
+                for i in (0..nleaves).rev() {
+                    let lim = (*best_preds[i]).nvals.max(1) as usize;
+                    digit[i] += 1;
+                    if digit[i] < lim {
+                        break;
+                    }
+                    digit[i] = 0;
+                }
             }
-        }
-        buckets.sort_unstable();
-        buckets.dedup();
-        let max_refs = PG_MAX_ALLOC_SIZE / 4;
-        let mut refs_vec: Vec<u32> = Vec::new();
-        for b in buckets {
-            let mut range = [0u32; 2];
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel.as_ptr(),
-                part,
-                &pdr.sec,
-                u64::from(col.off_buckets) + u64::from(b) * 4,
-                8,
-                range.as_mut_ptr().cast()
-            ))?;
-            if range[0] > range[1] || range[1] > col.nentries {
-                return Err(corrupt_err("sift: a point directory bucket is past its entries"));
-            }
-            let cnt = (range[1] - range[0]) as usize;
-            if refs_vec.len() + cnt > max_refs {
-                return Err(corrupt_err("sift: the buckets of a point directory name more rows than a lookup holds"));
-            }
-            if cnt > 0 {
-                let old_len = refs_vec.len();
-                refs_vec.resize(old_len + cnt, 0);
+            buckets.sort_unstable();
+            buckets.dedup();
+            let max_refs = PG_MAX_ALLOC_SIZE / 4;
+            let mut refs_vec: Vec<u32> = Vec::new();
+            for b in buckets {
+                let mut range = [0u32; 2];
                 sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                     rel.as_ptr(),
                     part,
                     &pdr.sec,
-                    u64::from(col.off_entries) + u64::from(range[0]) * 4,
-                    (cnt as u64) * 4,
-                    refs_vec[old_len..].as_mut_ptr().cast()
+                    u64::from(col.off_buckets) + u64::from(b) * 4,
+                    8,
+                    range.as_mut_ptr().cast()
                 ))?;
+                if range[0] > range[1] || range[1] > col.nentries {
+                    return Err(corrupt_err("sift: a point directory bucket is past its entries"));
+                }
+                let cnt = (range[1] - range[0]) as usize;
+                if refs_vec.len() + cnt > max_refs {
+                    return Err(corrupt_err(
+                        "sift: the buckets of a point directory name more rows than a lookup holds",
+                    ));
+                }
+                if cnt > 0 {
+                    let old_len = refs_vec.len();
+                    refs_vec.resize(old_len + cnt, 0);
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
+                        rel.as_ptr(),
+                        part,
+                        &pdr.sec,
+                        u64::from(col.off_entries) + u64::from(range[0]) * 4,
+                        (cnt as u64) * 4,
+                        refs_vec[old_len..].as_mut_ptr().cast()
+                    ))?;
+                }
             }
-        }
-        refs_vec.sort_unstable();
-        refs_vec.dedup();
-        let vals_buf =
-            pg_alloc(cx, vals_vec.len().max(1) * core::mem::size_of::<CColValue>(), false).cast::<CColValue>();
-        if vals_buf.is_null() {
-            return Err(oom_err());
-        }
-        sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref());
-        let ref_buf = if refs_vec.is_empty() {
-            ptr::null_mut()
-        } else {
-            let buf = pg_alloc(cx, refs_vec.len() * 4, false).cast::<u32>();
-            if buf.is_null() {
+            refs_vec.sort_unstable();
+            refs_vec.dedup();
+            let vals_buf =
+                pg_alloc(cx, vals_vec.len().max(1) * core::mem::size_of::<CColValue>(), false).cast::<CColValue>();
+            if vals_buf.is_null() {
                 return Err(oom_err());
             }
-            sift_pg_base::guard::write_slice(buf, refs_vec.as_ref());
-            buf
-        };
-        *pc = CPointCands {
-            n: refs_vec.len() as u32,
-            _pad0: 0,
-            rref: ref_buf,
-            pred: best_preds[0],
-            vals: vals_buf,
-            nvals: vals_vec.len() as c_int,
-            pred_idx,
-            is_str,
-            _pad1: [0; 7],
-        };
-        *found_out = true;
-        Ok(())
+            sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref());
+            let ref_buf = if refs_vec.is_empty() {
+                ptr::null_mut()
+            } else {
+                let buf = pg_alloc(cx, refs_vec.len() * 4, false).cast::<u32>();
+                if buf.is_null() {
+                    return Err(oom_err());
+                }
+                sift_pg_base::guard::write_slice(buf, refs_vec.as_ref());
+                buf
+            };
+            *pc = CPointCands {
+                n: refs_vec.len() as u32,
+                _pad0: 0,
+                rref: ref_buf,
+                pred: best_preds[0],
+                vals: vals_buf,
+                nvals: vals_vec.len() as c_int,
+                pred_idx,
+                is_str,
+                _pad1: [0; 7],
+            };
+            *found_out = true;
+            Ok(())
+        })
     }
 }
 fn first_at(refs: &[u32], g: u32) -> usize {
@@ -362,48 +348,49 @@ pub unsafe fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
         if i < refs.len() { refs[i] >> SIFT_POINT_ROW_BITS } else { u32::MAX }
     }
 }
-pub unsafe fn sift_point_cands_verify(p_0: *const CPointCands, p_1: *const c_void, p_2: *mut u16, p_3: c_int) -> c_int {
-    unsafe { pg_global::result_out(0, |out| sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)) }
-}
-pub unsafe fn sift_rs_point_cands_verify(
-    pc: *const CPointCands,
-    v: *const c_void,
-    rows: *mut u16,
-    n: c_int,
-    kept_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_point_cands_verify(pc: *const CPointCands, v: *const c_void, rows: *mut u16, n: c_int) -> c_int {
     unsafe {
-        let pcr = &*pc;
-        let n_us = n.max(0) as usize;
-        let mut vals = [0i64; SIFT_POINT_ROWS_MAX];
-        let mut isnull = [false; SIFT_POINT_ROWS_MAX];
-        let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
-        let col = (&*pcr.pred).col;
-        sift_pg_base::guard::call_host(|eb| {
-            if pcr.is_str {
-                sift_f2d_granule_point_strs_try(v, col, rows, n_us as u16, cells.as_mut_ptr().cast(), eb)
+        pg_global::result_out(0, |kept_out| {
+            let pcr = &*pc;
+            let n_us = n.max(0) as usize;
+            let mut vals = [0i64; SIFT_POINT_ROWS_MAX];
+            let mut isnull = [false; SIFT_POINT_ROWS_MAX];
+            let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
+            let col = (&*pcr.pred).col;
+            sift_pg_base::guard::call_host(|eb| {
+                if pcr.is_str {
+                    sift_f2d_granule_point_strs_try(v, col, rows, n_us as u16, cells.as_mut_ptr().cast(), eb)
+                } else {
+                    sift_f2d_granule_point_ints_try(
+                        v,
+                        col,
+                        rows,
+                        n_us as u16,
+                        vals.as_mut_ptr(),
+                        isnull.as_mut_ptr(),
+                        eb,
+                    )
+                }
+            })?;
+            let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
+                &[]
             } else {
-                sift_f2d_granule_point_ints_try(v, col, rows, n_us as u16, vals.as_mut_ptr(), isnull.as_mut_ptr(), eb)
-            }
-        })?;
-        let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(pcr.vals, pcr.nvals.max(0) as usize)
-        };
-        let mut kept = 0usize;
-        for j in 0..n_us {
-            let val = if pcr.is_str {
-                CColValue::from_str_ptr(cells[j].p, cells[j].len, cells[j].isnull)
-            } else {
-                CColValue::from_i64(vals[j], isnull[j])
+                sift_pg_base::guard::opt_slice(pcr.vals, pcr.nvals.max(0) as usize)
             };
-            if !val.is_null() && sorted_vals.binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str)).is_ok() {
-                *rows.add(kept) = *rows.add(j);
-                kept += 1;
+            let mut kept = 0usize;
+            for j in 0..n_us {
+                let val = if pcr.is_str {
+                    CColValue::from_str_ptr(cells[j].p, cells[j].len, cells[j].isnull)
+                } else {
+                    CColValue::from_i64(vals[j], isnull[j])
+                };
+                if !val.is_null() && sorted_vals.binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str)).is_ok() {
+                    *rows.add(kept) = *rows.add(j);
+                    kept += 1;
+                }
             }
-        }
-        *kept_out = kept as c_int;
-        Ok(())
+            *kept_out = kept as c_int;
+            Ok(())
+        })
     }
 }

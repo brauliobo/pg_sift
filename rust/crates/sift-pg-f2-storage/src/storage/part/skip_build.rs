@@ -33,56 +33,100 @@ fn col_eligible(c: &CColIn) -> bool {
         c.kind == (SIFT_CELL_STR as i32) && matches!(c.hint, SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID)
     }
 }
-#[inline]
-fn is_null(c: &CColIn, r: usize) -> bool {
-    !c.isnull.is_null() && unsafe { *c.isnull.add(r) }
+enum SkipColData<'a> {
+    Int(&'a [i64]),
+    Str(Vec<&'a [u8]>),
+    Dict { codes: &'a [u32], strings: Vec<&'a [u8]> },
 }
-#[inline]
-fn str_at(c: &CColIn, r: usize) -> &[u8] {
-    unsafe {
-        if !c.s.is_null() {
-            let p = *c.s.add(r);
-            let len = (*c.slen.add(r)) as usize;
-            if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
-        } else {
-            let code = (*c.dcode.add(r)) as usize;
-            let pd = &*c.pdict;
-            let p = *pd.p.add(code);
-            let len = (*pd.len.add(code)) as usize;
-            if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
+struct ColView<'a> {
+    nulls: &'a [bool],
+    data: SkipColData<'a>,
+    slen: &'a [u32],
+}
+impl<'a> ColView<'a> {
+    unsafe fn from_col(c: &CColIn, nrows: usize) -> Self {
+        unsafe {
+            let str_vec = |p: *const *const c_char, l: *const u32, n: usize| -> Vec<&'a [u8]> {
+                sift_pg_base::guard::opt_slice(p, n)
+                    .iter()
+                    .zip(sift_pg_base::guard::opt_slice(l, n))
+                    .map(|(&s, &len)| {
+                        if len == 0 || s.is_null() {
+                            &[][..]
+                        } else {
+                            sift_pg_base::guard::opt_slice(s.cast(), len as usize)
+                        }
+                    })
+                    .collect()
+            };
+            let nulls = if c.isnull.is_null() { &[] } else { sift_pg_base::guard::opt_slice(c.isnull, nrows) };
+            let slen = if c.slen.is_null() { &[] } else { sift_pg_base::guard::opt_slice(c.slen, nrows) };
+            let data = if c.kind == (SIFT_CELL_INT as i32) {
+                SkipColData::Int(if c.i.is_null() { &[] } else { sift_pg_base::guard::opt_slice(c.i, nrows) })
+            } else if !c.s.is_null() {
+                SkipColData::Str(str_vec(c.s, c.slen, nrows))
+            } else {
+                let codes = if c.dcode.is_null() { &[] } else { sift_pg_base::guard::opt_slice(c.dcode, nrows) };
+                let strings = c.pdict.as_ref().map_or_else(Vec::new, |pd| str_vec(pd.p, pd.len, pd.n as usize));
+                SkipColData::Dict { codes, strings }
+            };
+            Self { nulls, data, slen }
         }
     }
-}
-#[inline]
-unsafe fn row_hash(c: &CColIn, r: usize) -> u64 {
-    if c.kind == (SIFT_CELL_INT as i32) { skip_hash_i64(unsafe { *c.i.add(r) }) } else { skip_hash_bytes(str_at(c, r)) }
-}
-#[inline]
-unsafe fn opt_add<T>(p: *const T, n: usize) -> *const T {
-    if p.is_null() { p } else { unsafe { p.add(n) } }
-}
-fn colin_slice(c: &CColIn, from: usize) -> CColIn {
-    unsafe {
-        CColIn {
-            i: opt_add(c.i, from),
-            f: opt_add(c.f, from),
-            s: opt_add(c.s, from),
-            slen: opt_add(c.slen, from),
-            isnull: opt_add(c.isnull, from),
-            tag: opt_add(c.tag, from),
-            dcode: opt_add(c.dcode, from),
-            ..*c
+    #[inline]
+    fn is_null(&self, r: usize) -> bool {
+        self.nulls.get(r).copied().unwrap_or(false)
+    }
+    #[inline]
+    fn str_at(&self, r: usize) -> &'a [u8] {
+        match &self.data {
+            SkipColData::Str(s) => s[r],
+            SkipColData::Dict { codes, strings } => strings[codes[r] as usize],
+            SkipColData::Int(_) => &[],
         }
     }
+    #[inline]
+    fn row_hash(&self, r: usize) -> u64 {
+        match &self.data {
+            SkipColData::Int(vals) => skip_hash_i64(vals[r]),
+            _ => skip_hash_bytes(self.str_at(r)),
+        }
+    }
+    #[inline]
+    fn int_at(&self, r: usize) -> i64 {
+        match &self.data {
+            SkipColData::Int(vals) => vals[r],
+            _ => 0,
+        }
+    }
+    fn all_null(&self, from: usize, n: usize) -> bool {
+        if self.nulls.is_empty() { n == 0 } else { self.nulls[from..from + n].iter().all(|&is_n| is_n) }
+    }
+    fn avg_len(&self, nrows: usize) -> u64 {
+        if self.slen.is_empty() {
+            return 0;
+        }
+        let (mut bytes, mut cnt) = (0u64, 0u64);
+        for (i, &l) in self.slen.iter().enumerate().take(nrows.min(4096)) {
+            if cnt >= 1024 {
+                break;
+            }
+            if !self.is_null(i) {
+                bytes += u64::from(l);
+                cnt += 1;
+            }
+        }
+        bytes.checked_div(cnt).unwrap_or(0)
+    }
 }
-fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
-    b.distinct_hashes_with(n, cap, |r| if is_null(c, r) { None } else { Some(unsafe { row_hash(c, r) }) })
+fn distinct_hashes(b: &mut Builder, c: &ColView<'_>, from: usize, n: usize, cap: usize) -> usize {
+    b.distinct_hashes_with(n, cap, |r| if c.is_null(from + r) { None } else { Some(c.row_hash(from + r)) })
 }
 fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
     b.table_sorted(out)
 }
-fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (bool, bool) {
-    match build_int_granule_skip(n, |r| if is_null(c, r) { None } else { Some(unsafe { *c.i.add(r) }) }) {
+fn int_granule(b: &mut Builder, col: usize, g: usize, c: &ColView<'_>, from: usize, n: usize) -> (bool, bool) {
+    match build_int_granule_skip(n, |r| if c.is_null(from + r) { None } else { Some(c.int_at(from + r)) }) {
         IntGranuleSkip::AllNull => (false, true),
         IntGranuleSkip::Bitset64(pay) => {
             let si = b.stream_of(col, SkipKind::IntBitset64, 0);
@@ -97,63 +141,62 @@ fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (
         IntGranuleSkip::NeedsBloom => (true, false),
     }
 }
-unsafe fn str_granule(
+fn str_granule(
     b: &mut Builder,
     col: usize,
     g: usize,
-    c: &CColIn,
+    c: &ColView<'_>,
+    from: usize,
     n: usize,
-    dict: *const CDictEnc,
+    dcode: &[u32],
+    dict_lookup: Option<(usize, &dyn Fn(&[u8]) -> u32)>,
 ) -> (bool, bool) {
-    unsafe {
-        let mut nn = 0usize;
-        for r in 0..n {
-            if !is_null(c, r) {
-                nn += 1;
-            }
-        }
-        if nn == 0 {
-            return (false, true);
-        }
-        if !dict.is_null() {
-            let dn = (&*dict).n as usize;
-            if dn <= SKIP_DICT_MAX && b.ng > 1 {
-                let (nwords, pay) = encode_dict_bitset_payload(dn, n, |r| {
-                    if is_null(c, r) {
-                        return None;
-                    }
-                    Some(if !c.dcode.is_null() {
-                        *c.dcode.add(r) as usize
-                    } else {
-                        let s = str_at(c, r);
-                        sift_dict_code(dict.cast(), s.as_ptr().cast::<c_char>(), s.len() as u32) as usize
-                    })
-                });
-                let si = b.stream_of(col, SkipKind::DictBitset, nwords);
-                b.streams[si].put(g, &pay);
-                return (false, false);
-            }
-        }
-        let nd = distinct_hashes(b, c, n, SKIP_EXACT_MAX);
-        if nd > SKIP_EXACT_MAX {
-            return (true, false);
-        }
-        let mut h = [0u64; SKIP_EXACT_MAX];
-        let m = table_sorted(b, &mut h);
-        let pay = encode_exact_hash_payload(&h[..m]);
-        let si = b.stream_of(col, SkipKind::ExactSet, SKIP_EXACT_HASHES);
-        b.streams[si].put(g, &pay);
-        (false, false)
+    if c.all_null(from, n) {
+        return (false, true);
     }
+    if let Some((dn, lookup)) = dict_lookup
+        && dn <= SKIP_DICT_MAX
+        && b.ng > 1
+    {
+        let (nwords, pay) = encode_dict_bitset_payload(dn, n, |r| {
+            let row = from + r;
+            if c.is_null(row) {
+                return None;
+            }
+            Some(if !dcode.is_empty() { dcode[row] as usize } else { lookup(c.str_at(row)) as usize })
+        });
+        let si = b.stream_of(col, SkipKind::DictBitset, nwords);
+        b.streams[si].put(g, &pay);
+        return (false, false);
+    }
+    let nd = distinct_hashes(b, c, from, n, SKIP_EXACT_MAX);
+    if nd > SKIP_EXACT_MAX {
+        return (true, false);
+    }
+    let mut h = [0u64; SKIP_EXACT_MAX];
+    let m = table_sorted(b, &mut h);
+    let pay = encode_exact_hash_payload(&h[..m]);
+    let si = b.stream_of(col, SkipKind::ExactSet, SKIP_EXACT_HASHES);
+    b.streams[si].put(g, &pay);
+    (false, false)
 }
 fn put_unsaturated(s: &mut Stream, g: usize, blocks: &[u8]) {
     s.put_unsaturated(g, blocks);
 }
-fn bloom_granule(b: &mut Builder, s: &mut Stream, g: usize, c: &CColIn, n: usize, bpk: u32, is_explicit: bool) {
+fn bloom_granule(
+    b: &mut Builder,
+    s: &mut Stream,
+    g: usize,
+    c: &ColView<'_>,
+    from: usize,
+    n: usize,
+    bpk: u32,
+    is_explicit: bool,
+) {
     if !is_explicit && n < SKIP_FILTER_MIN_ROWS {
         return;
     }
-    let nd = distinct_hashes(b, c, n, TAB_N);
+    let nd = distinct_hashes(b, c, from, n, TAB_N);
     if nd == 0 {
         return;
     }
@@ -167,62 +210,67 @@ fn bloom_granule(b: &mut Builder, s: &mut Stream, g: usize, c: &CColIn, n: usize
         put_unsaturated(s, g, &sbbf.encode());
     }
 }
-fn distinct_trigrams(b: &mut Builder, c: &CColIn, n: usize) -> Result<Option<usize>, sift_host::SiftError> {
-    unsafe {
-        b.tri_tab.fill(0);
-        let (mut nt, mut bytes_since_check) = (0usize, 0usize);
-        let mut seen_codes = if c.s.is_null() && !c.dcode.is_null() && !c.pdict.is_null() {
-            vec![0u64; ((&*c.pdict).n as usize).div_ceil(64)]
-        } else {
-            Vec::new()
-        };
-        for r in 0..n {
-            if is_null(c, r) {
-                continue;
-            }
-            if !seen_codes.is_empty() {
-                let code = (*c.dcode.add(r)) as usize;
-                let (w, bit) = (code >> 6, 1u64 << (code & 63));
-                if let Some(slot) = seen_codes.get_mut(w) {
-                    if (*slot & bit) != 0 {
-                        continue;
-                    }
-                    *slot |= bit;
+fn distinct_trigrams(
+    b: &mut Builder,
+    c: &ColView<'_>,
+    from: usize,
+    n: usize,
+) -> Result<Option<usize>, sift_host::SiftError> {
+    b.tri_tab.fill(0);
+    let (mut nt, mut bytes_since_check) = (0usize, 0usize);
+    let dict_info = match &c.data {
+        SkipColData::Dict { codes, strings } => Some((*codes, strings.len())),
+        _ => None,
+    };
+    let mut seen_codes = dict_info.map_or_else(Vec::new, |(_, dn)| vec![0u64; dn.div_ceil(64)]);
+    for r in 0..n {
+        let row = from + r;
+        if c.is_null(row) {
+            continue;
+        }
+        if let Some((codes, _)) = dict_info {
+            let code = codes[row] as usize;
+            let (w, bit) = (code >> 6, 1u64 << (code & 63));
+            if let Some(slot) = seen_codes.get_mut(w) {
+                if (*slot & bit) != 0 {
+                    continue;
                 }
-            }
-            let s = str_at(c, r);
-            if s.len() < 3 {
-                continue;
-            }
-            for i in 0..=(s.len() - 3) {
-                bytes_since_check += 1;
-                if bytes_since_check >= TRI_CANCEL_BYTES {
-                    bytes_since_check = 0;
-                    sift_pg_base::pg::check_interrupts()?;
-                }
-                let t = skip_trigram([s[i], s[i + 1], s[i + 2]]) + 1;
-                let mut at = (t.wrapping_mul(0x9E37_79B1) >> 17) as usize;
-                while b.tri_tab[at] != 0 && b.tri_tab[at] != t {
-                    at = (at + 1) & (TRI_TAB_N - 1);
-                }
-                if b.tri_tab[at] == 0 {
-                    if nt == SKIP_TRIGRAM_SATURATE {
-                        return Ok(None);
-                    }
-                    b.tri_tab[at] = t;
-                    b.tris[nt] = t - 1;
-                    nt += 1;
-                }
+                *slot |= bit;
             }
         }
-        Ok(Some(nt))
+        let s = c.str_at(row);
+        if s.len() < 3 {
+            continue;
+        }
+        for i in 0..=(s.len() - 3) {
+            bytes_since_check += 1;
+            if bytes_since_check >= TRI_CANCEL_BYTES {
+                bytes_since_check = 0;
+                sift_pg_base::pg::check_interrupts()?;
+            }
+            let t = skip_trigram([s[i], s[i + 1], s[i + 2]]) + 1;
+            let mut at = (t.wrapping_mul(0x9E37_79B1) >> 17) as usize;
+            while b.tri_tab[at] != 0 && b.tri_tab[at] != t {
+                at = (at + 1) & (TRI_TAB_N - 1);
+            }
+            if b.tri_tab[at] == 0 {
+                if nt == SKIP_TRIGRAM_SATURATE {
+                    return Ok(None);
+                }
+                b.tri_tab[at] = t;
+                b.tris[nt] = t - 1;
+                nt += 1;
+            }
+        }
     }
+    Ok(Some(nt))
 }
 fn trigram_granule(
     b: &mut Builder,
     s: &mut Stream,
     g: usize,
-    c: &CColIn,
+    c: &ColView<'_>,
+    from: usize,
     n: usize,
     bpk: u32,
     is_explicit: bool,
@@ -230,7 +278,7 @@ fn trigram_granule(
     if !is_explicit && n < SKIP_FILTER_MIN_ROWS {
         return Ok(());
     }
-    let Some(nt) = distinct_trigrams(b, c, n)? else {
+    let Some(nt) = distinct_trigrams(b, c, from, n)? else {
         return Ok(());
     };
     if nt == 0 {
@@ -247,33 +295,30 @@ fn trigram_granule(
 }
 fn filter_build(
     b: &mut Builder,
-    cols: &[CColIn],
+    col: &ColView<'_>,
     gstart: &[c_int],
     cd: &Candidate,
     bpk: u32,
 ) -> Result<Stream, sift_host::SiftError> {
-    {
-        let mut s = Stream::new(b.ng, cd.col as u16, cd.kind as u8, bpk as u16);
-        s.is_explicit = cd.is_explicit;
-        for g in 0..b.ng {
-            if !cd.want[g] {
-                continue;
-            }
-            let from = gstart[g] as usize;
-            let n = (gstart[g + 1] - gstart[g]) as usize;
-            let sl = colin_slice(&cols[cd.col], from);
-            if cd.kind == SkipKind::BloomSb {
-                bloom_granule(b, &mut s, g, &sl, n, bpk, cd.is_explicit);
-            } else {
-                trigram_granule(b, &mut s, g, &sl, n, bpk, cd.is_explicit)?;
-            }
+    let mut s = Stream::new(b.ng, cd.col as u16, cd.kind as u8, bpk as u16);
+    s.is_explicit = cd.is_explicit;
+    for g in 0..b.ng {
+        if !cd.want[g] {
+            continue;
         }
-        Ok(s)
+        let from = gstart[g] as usize;
+        let n = (gstart[g + 1] - gstart[g]) as usize;
+        if cd.kind == SkipKind::BloomSb {
+            bloom_granule(b, &mut s, g, col, from, n, bpk, cd.is_explicit);
+        } else {
+            trigram_granule(b, &mut s, g, col, from, n, bpk, cd.is_explicit)?;
+        }
     }
+    Ok(s)
 }
 fn filter_stream(
     b: &mut Builder,
-    cols: &[CColIn],
+    col: &ColView<'_>,
     gstart: &[c_int],
     cd: &Candidate,
     budget: u64,
@@ -283,9 +328,9 @@ fn filter_stream(
     if payload_budget == 0 {
         return Ok(());
     }
-    let mut s = filter_build(b, cols, gstart, cd, SBBF_BPK)?;
+    let mut s = filter_build(b, col, gstart, cd, SBBF_BPK)?;
     if (s.data.len() as u64) > payload_budget {
-        s = filter_build(b, cols, gstart, cd, SBBF_BPK_LEAN)?;
+        s = filter_build(b, col, gstart, cd, SBBF_BPK_LEAN)?;
     }
     if (s.data.len() as u64) <= payload_budget && !s.data.is_empty() {
         if cd.is_explicit {
@@ -296,33 +341,6 @@ fn filter_stream(
         b.streams.push(s);
     }
     Ok(())
-}
-fn avg_len(col: &CColIn, nrows: usize) -> u64 {
-    if col.slen.is_null() {
-        return 0;
-    }
-    let (mut bytes, mut cnt) = (0u64, 0u64);
-    for i in 0..nrows.min(4096) {
-        if cnt >= 1024 {
-            break;
-        }
-        if !is_null(col, i) {
-            bytes += u64::from(unsafe { *col.slen.add(i) });
-            cnt += 1;
-        }
-    }
-    bytes.checked_div(cnt).unwrap_or(0)
-}
-fn granule_all_null(c: &CColIn, n: usize) -> bool {
-    if c.isnull.is_null() {
-        return n == 0;
-    }
-    for r in 0..n {
-        if !unsafe { *c.isnull.add(r) } {
-            return false;
-        }
-    }
-    true
 }
 pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
     unsafe {
@@ -416,6 +434,7 @@ pub unsafe fn sift_rs_skip_build(
             sidx: vec![-1i32; ncols.max(1) * (SKIP_NKINDS + 1)],
         };
         let mut empty: Vec<Option<Vec<bool>>> = vec![None; ncols];
+        let mut views: Vec<Option<ColView<'_>>> = (0..ncols).map(|_| None).collect();
         let mut cands: Vec<Candidate> = Vec::new();
         for c in 0..ncols {
             let col = &cols[c];
@@ -428,30 +447,35 @@ pub unsafe fn sift_rs_skip_build(
             let dict = if dicts.is_null() { core::ptr::null() } else { *dicts.add(c) };
             let dictionary = dict.as_ref();
             let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
-            let mut coded = *col;
-            if coded.dcode.is_null()
-                && coded.pdict.is_null()
-                && let Some(d) = dictionary
-            {
-                coded.dcode = d.row_codes;
-            }
+            let view = ColView::from_col(col, nrows);
+            let dcode_ptr = if !col.dcode.is_null() {
+                col.dcode
+            } else if col.pdict.is_null() {
+                dictionary.map_or(core::ptr::null(), |d| d.row_codes)
+            } else {
+                core::ptr::null()
+            };
+            let dcode = if dcode_ptr.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(dcode_ptr, nrows) };
+            let lookup_fn = |s: &[u8]| sift_dict_code(dict.cast(), s.as_ptr().cast::<c_char>(), s.len() as u32);
+            let dict_lookup: Option<(usize, &dyn Fn(&[u8]) -> u32)> =
+                dictionary.map(|d| (d.n as usize, &lookup_fn as &dyn Fn(&[u8]) -> u32));
             let prev_ns = b.streams.len();
             let mut wide = vec![false; ng];
             let mut text = vec![false; ng];
             let mut col_empty = vec![false; ng];
             for g in 0..ng {
-                let sl = colin_slice(&coded, gs[g] as usize);
+                let from = gs[g] as usize;
                 let n = (gs[g + 1] - gs[g]) as usize;
                 if budget > 0 && exact_used < auto_cap {
                     let (is_wide, is_emp) = if col.kind == (SIFT_CELL_INT as i32) {
-                        int_granule(&mut b, c, g, &sl, n)
+                        int_granule(&mut b, c, g, &view, from, n)
                     } else {
-                        str_granule(&mut b, c, g, &sl, n, dict)
+                        str_granule(&mut b, c, g, &view, from, n, dcode, dict_lookup)
                     };
                     wide[g] = is_wide;
                     col_empty[g] = is_emp;
                 } else {
-                    let is_emp = granule_all_null(&sl, n);
+                    let is_emp = view.all_null(from, n);
                     col_empty[g] = is_emp;
                     wide[g] = !is_emp;
                 }
@@ -479,12 +503,13 @@ pub unsafe fn sift_rs_skip_build(
                 && crate::f2::storage::meta::aux_budget::sift_aux_trigram_ok(
                     aux.cast(),
                     true,
-                    avg_len(col, nrows),
+                    view.avg_len(nrows),
                     promoted,
                 )
             {
                 cands.push(Candidate { col: c, kind: SkipKind::TrigramSb, want: text, weight: 0, is_explicit: false });
             }
+            views[c] = Some(view);
         }
         let mut total_weight = 0u64;
         for cd in &mut cands {
@@ -509,7 +534,9 @@ pub unsafe fn sift_rs_skip_build(
         for cd in &cands {
             if cd.is_explicit && cd.weight > 0 && b.explicit_bytes < exp_cap {
                 let rem = exp_cap - b.explicit_bytes;
-                filter_stream(&mut b, cols, gs, cd, rem)?;
+                if let Some(ref view) = views[cd.col] {
+                    filter_stream(&mut b, view, gs, cd, rem)?;
+                }
             }
         }
         for pass in 0..3 {
@@ -529,7 +556,9 @@ pub unsafe fn sift_rs_skip_build(
                     }
                     if b.bytes < auto_cap && total_weight > 0 {
                         let share = (auto_cap - b.bytes) * u64::from(cd.weight) / total_weight;
-                        filter_stream(&mut b, cols, gs, cd, share)?;
+                        if let Some(ref view) = views[cd.col] {
+                            filter_stream(&mut b, view, gs, cd, share)?;
+                        }
                     }
                     total_weight -= u64::from(cd.weight);
                 }
