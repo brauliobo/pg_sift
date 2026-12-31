@@ -8,6 +8,7 @@ use super::{
 use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::crt::host::memory_transactions::{sift_mem_allocset_create, sift_r3_host_mcxt_reset};
 use crate::crt::progress_ops::sift_progress_end;
 use crate::crt::worker::sift_worker_paced;
 use crate::f1::store::space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
@@ -27,7 +28,7 @@ use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
-use sift_pg_base::pg::{externs, mcxt};
+use sift_pg_base::pg::{PgMcxtGuard, externs, mcxt, pg_try_call};
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -92,17 +93,11 @@ fn quarantine_run<T>(index: *mut HostRel, kind: i64, state: &mut T) -> Result<()
     let _ = unsafe { pg::quarantine_run(index, ptr::from_mut(state).cast(), kind as i32)? };
     Ok(())
 }
-fn vac_alloc_switch_ctx() -> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftError> {
-    let cx = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::crt::host::memory_transactions::sift_mem_allocset_create(
-                mcxt::mcxt_current(),
-                c"sift index vacuum".as_ptr(),
-            )
-        })
-    }?;
-    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    Ok((cx, guard))
+fn vac_alloc_switch_ctx() -> Result<(*mut sift_abi::HostMemCtx, PgMcxtGuard), SiftError> {
+    unsafe {
+        let cx = pg_try_call(|| sift_mem_allocset_create(mcxt::mcxt_current(), c"sift index vacuum".as_ptr()))?;
+        Ok((cx, PgMcxtGuard::switch(cx)))
+    }
 }
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
@@ -122,18 +117,19 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 let d = pg::dir_read(index)?;
                 let (snap, nsegs, segs) = (d.snap.cast::<c_void>(), d.nsegs, d.segs);
                 snap_out = snap;
+                let seg_cx = pg_try_call(|| sift_mem_allocset_create(cx, c"sift index vacuum segment".as_ptr()))?;
                 let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
                 let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
                 for &ord in order.iter().take(n.max(0) as usize) {
+                    let _seg_mcxt = PgMcxtGuard::switch(seg_cx);
                     if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
                         out = true;
                         break;
                     }
                     #[cfg(feature = "testing")]
-                    // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
-                    sift_pg_base::pg::pg_try_call(|| {
-                        crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
-                    })?;
+                    pg_try_call(|| crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast()))?;
+                    drop(_seg_mcxt);
+                    pg_try_call(|| sift_r3_host_mcxt_reset(seg_cx))?;
                 }
                 if !out && !report_prog {
                     for i in 0..nsegs {

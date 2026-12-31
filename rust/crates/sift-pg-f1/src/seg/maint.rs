@@ -1,5 +1,4 @@
 use crate::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
-pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;

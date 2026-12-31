@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_cseg_decode_unit(
@@ -156,7 +156,6 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
         })?
     };
     *out = removed;
-    let _ = SIFT_BUDGET_MAINT_MEM;
     Ok(())
 }
 pub unsafe fn sift_rs_cseg_bulkdelete(
@@ -169,16 +168,17 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
     unsafe {
         let s = &*seg;
         let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
-        let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let sbdir = opt_slice(s.sbdir, s.nsb as usize);
+        let max_rows = sbdir.iter().map(|r| r.nrows).max().unwrap_or(0).min(SIFT_COL_UNIT_MAX_ROWS) as usize;
+        let total = 2 * max_rows + crate::seg::net::col_nwords(max_rows as u32);
+        let p = crate::common::pg_alloc_aligned(ptr::null_mut(), total.max(1) * 8, 8, true)?.cast::<u64>();
+        let (dead, rest) = opt_slice_mut(p, total).split_at_mut(max_rows);
+        let (keys, live) = rest.split_at_mut(max_rows);
         let (mut removed, mut kept_tuples) = (0i64, 0i64);
-        for (u_idx, r) in opt_slice(s.sbdir, s.nsb as usize).iter().enumerate() {
-            let u = u_idx as u32;
-            let mut len = 0u32;
+        for (u_idx, r) in sbdir.iter().enumerate() {
+            let (u, mut len, mut v) = (u_idx as u32, 0u32, SiftCUnitViewC::default());
             let rec = cseg_unit_impl(seg, u, &mut len)?;
-            let mut v = SiftCUnitViewC::default();
-            if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
+            if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows || (r.nrows as usize) > max_rows {
                 return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
             }
             host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))?;

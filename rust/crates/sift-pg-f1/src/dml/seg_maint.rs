@@ -130,10 +130,12 @@ pub(crate) fn group_bulkdelete_rs(
                 if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < sb_lo || e.sb_lo > sb_hi {
                     continue;
                 }
+                let _in_seg = sift_pg_base::pg::PgMcxtGuard::switch(segcx.cast());
                 with_cseg_in(rel, e, segcx.cast(), |seg| {
                     crate::dml::stor_direct::cseg_bulkdelete(seg, cb, state, stats.as_mut_ptr().cast())?;
                     Ok(())
                 })?;
+                drop(_in_seg);
                 mcxt_reset(segcx.cast())?;
             }
             Ok(())
