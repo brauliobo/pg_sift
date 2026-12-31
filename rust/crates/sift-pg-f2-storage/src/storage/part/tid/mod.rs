@@ -152,12 +152,12 @@ unsafe fn push_tid_slot(
         let pos = start[bucket] as usize;
         start[bucket] = (pos + 1) as u32;
         if is_v3 {
-            ptr::write(
+            ptr::write_unaligned(
                 slots_base.cast::<TidHashSlotV3>().add(pos),
                 TidHashSlotV3 { row_idx, granule_id, fp16, pad: 0 },
             );
         } else {
-            ptr::write(
+            ptr::write_unaligned(
                 slots_base.cast::<TidHashSlotV2>().add(pos),
                 TidHashSlotV2 { row_idx, fp16, granule_id: granule_id as u16 },
             );

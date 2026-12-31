@@ -1,3 +1,4 @@
+use super::cube_rt::ListElements;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::host::{
@@ -5,12 +6,11 @@ use crate::host::{
     sift_rs_slc_builder_set_group_bins,
 };
 use crate::scope::store::cfg::structs::{
-    CF2sGranView, CScopeCfgFull, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs,
-    sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct, sift_pg_view_open_project,
+    CF2sGranView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group,
+    sift_pg_slot_phys_direct, sift_pg_view_open_project,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
-use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
@@ -25,7 +25,7 @@ use std::collections::HashSet;
 
 pub(super) const SLC_OVERLAY_MAX_ROWS: usize = 4096;
 
-unsafe fn mark_leaf(
+pub(super) unsafe fn mark_leaf(
     p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     leaf: i32,
@@ -37,23 +37,6 @@ unsafe fn mark_leaf(
         want[phys as usize] = true;
     }
     Ok(phys)
-}
-
-unsafe fn mark_leaf_list(
-    p_ptr: &CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    leaves: &[u16],
-    want: &mut [bool],
-    out: &mut [i32],
-) -> Result<bool, sift_host::SiftError> {
-    for (j, &lf) in leaves.iter().enumerate() {
-        let ph = unsafe { mark_leaf(p_ptr, s_ptr, i32::from(lf), want)? };
-        if ph < 0 {
-            return Ok(false);
-        }
-        out[j] = ph;
-    }
-    Ok(true)
 }
 
 pub(super) unsafe fn replacement_touches_list_cube(
@@ -120,11 +103,19 @@ unsafe fn open_granule_filtered(
         let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
             pp = mark_leaf(p, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
-            if pp < 0
-                || !mark_leaf_list(p, s_ptr, &ginfo.str_leaf[..usize::from(ginfo.nstr)], &mut want, &mut sp)?
-                || !mark_leaf_list(p, s_ptr, &ginfo.val_leaf[..usize::from(ginfo.nval)], &mut want, &mut vp)?
-            {
+            if pp < 0 {
                 return Ok(None);
+            }
+            for (leaves, slots) in [
+                (&ginfo.str_leaf[..usize::from(ginfo.nstr)], &mut sp[..]),
+                (&ginfo.val_leaf[..usize::from(ginfo.nval)], &mut vp[..]),
+            ] {
+                for (j, &leaf) in leaves.iter().enumerate() {
+                    slots[j] = mark_leaf(p, s_ptr, i32::from(leaf), &mut want)?;
+                    if slots[j] < 0 {
+                        return Ok(None);
+                    }
+                }
             }
         }
         let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -315,32 +306,9 @@ impl<'a> GranScanCtx<'a> {
                 if ne == 0 {
                     return Ok(true);
                 }
-                let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
-                for j in 0..usize::from(self.grp.nstr) {
-                    sc_vecs[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ne];
-                    sift_pg_granule_strs(&og.gv.v, og.sp[j], sc_vecs[j].as_mut_ptr())?;
-                    let st_ok = sift_pg_granule_tags_exact(&og.gv.v, og.sp[j], ne as u32)?;
-                    if !st_ok {
-                        return Ok(false);
-                    }
-                }
-                let mut vf_vecs: [Vec<f64>; SIFT_SLC_MAX_VAL] = Default::default();
-                let mut vi_vecs: [Vec<i64>; SIFT_SLC_MAX_VAL] = Default::default();
-                let mut vn_vecs: [Vec<bool>; SIFT_SLC_MAX_VAL] = Default::default();
-                for j in 0..usize::from(self.grp.nval) {
-                    vn_vecs[j] = vec![false; ne];
-                    if self.grp.val_is_float[j] != 0 {
-                        vf_vecs[j] = vec![0.0f64; ne];
-                        sift_pg_granule_f8(&og.gv.v, og.vp[j], vf_vecs[j].as_mut_ptr(), vn_vecs[j].as_mut_ptr())?;
-                    } else {
-                        vi_vecs[j] = vec![0i64; ne];
-                        sift_pg_granule_ints(&og.gv.v, og.vp[j], vi_vecs[j].as_mut_ptr(), vn_vecs[j].as_mut_ptr())?;
-                    }
-                    let vt_ok = sift_pg_granule_tags_exact(&og.gv.v, og.vp[j], ne as u32)?;
-                    if !vt_ok {
-                        return Ok(false);
-                    }
-                }
+                let Some(elements) = ListElements::read(&og.gv.v, self.grp, &og.sp, &og.vp, ne)? else {
+                    return Ok(false);
+                };
                 let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
                 let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
                 for r in matched_rows {
@@ -353,33 +321,7 @@ impl<'a> GranScanCtx<'a> {
                     } else {
                         scope_month_of(scale_time(og.tm[r], t_unit))
                     };
-                    elem_strs.clear();
-                    elem_vals.clear();
-                    for e in e0..e1 {
-                        let mut s_row: [Option<&[u8]>; SIFT_SLC_MAX_STR] = [None; SIFT_SLC_MAX_STR];
-                        for j in 0..usize::from(self.grp.nstr) {
-                            let cell = sc_vecs[j][e];
-                            if !cell.isnull {
-                                s_row[j] = Some(if cell.len == 0 || cell.p.is_null() {
-                                    &[][..]
-                                } else {
-                                    sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize)
-                                });
-                            }
-                        }
-                        let mut v_row: [Option<f64>; SIFT_SLC_MAX_VAL] = [None; SIFT_SLC_MAX_VAL];
-                        for j in 0..usize::from(self.grp.nval) {
-                            if !vn_vecs[j][e] {
-                                v_row[j] = Some(if self.grp.val_is_float[j] != 0 {
-                                    vf_vecs[j][e]
-                                } else {
-                                    vi_vecs[j][e] as f64
-                                });
-                            }
-                        }
-                        elem_strs.push(s_row);
-                        elem_vals.push(v_row);
-                    }
+                    elements.rows(e0..e1, &mut elem_strs, &mut elem_vals);
                     on_fact(og.mem[r], time_b, &elem_strs, &elem_vals);
                 }
                 Ok(true)

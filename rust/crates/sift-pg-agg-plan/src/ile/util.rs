@@ -279,17 +279,12 @@ pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
             }
             Ok(h)
         }
-        TAG_PARAM => {
-            let pv = native_ast::param(n.cast());
-            let kind = pv & 0xff;
-            let id = ((pv >> 8) & 0xffff) as i16 as i64 as u64;
-            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, kind), id))
-        }
-        TAG_VAR => {
-            let vv = pg_fields::var_info(n.cast());
-            let varno = vv & 0xffff;
-            let attno = ((vv >> 16) & 0xffff) as i16 as i64 as u64;
-            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, varno), attno))
+        TAG_PARAM | TAG_VAR => {
+            let (packed, bits) =
+                if tag == TAG_PARAM { (native_ast::param(n.cast()), 8) } else { (pg_fields::var_info(n.cast()), 16) };
+            let key = packed & ((1 << bits) - 1);
+            let id = (packed >> bits) as i16 as i64 as u64;
+            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, key), id))
         }
         TAG_STRING => {
             let sh = leaf::string_hash(n)?;

@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::{CColDef, CColPred, CColValue};
-use crate::f2::storage::abi::granule_gp::CSiftVec;
 use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
@@ -18,6 +17,7 @@ use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
 use sift_f2_tier::test_sql_pull_prune_records::{CF2tPullStats, COL_CMP_NE, COLK_GROUP, TP_MAX, TestPred};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_col::host::types::agg::CSiftVec;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 const VEC_WORDS: usize = VEC_LEN / 64;
 use crate::f2::consts::COL_CMP_EQ;
@@ -260,30 +260,26 @@ impl PullTest {
         self.groups.push(GroupCell { k0, k1, n });
         Ok(())
     }
-    fn parent_mask(&self, b: &CSiftF2ExtBatch) -> [u64; VEC_WORDS] {
+    fn parent_mask(&self, b: &CSiftF2ExtBatch, bcols: &[CSiftVec]) -> [u64; VEC_WORDS] {
         let mut mask = [0u64; VEC_WORDS];
-        let bcols =
-            unsafe { sift_pg_base::guard::opt_slice(b.col.cast::<CSiftVec>(), self.spec.ncols.max(0) as usize) };
         for i in 0..u32::from(b.n) {
             let mut ok = bit_at(b.live, i);
             let mut k = 0;
             while ok && k < self.nrt {
                 let v = &bcols[self.rt[k].slot];
-                ok = (v.all_valid || bit_at(v.valid, i)) && holds(self.rt[k].op, spec_value(v, i), self.rt[k].val);
+                ok = unsafe { v.valid_at(i as usize) && holds(self.rt[k].op, v.int_at(i as usize), self.rt[k].val) };
                 k += 1;
             }
             mask[(i >> 6) as usize] |= u64::from(ok) << (i & 63);
         }
         mask
     }
-    fn first_col(&self, b: &CSiftF2ExtBatch, i: u32) -> i64 {
+    fn first_col(&self, bcols: &[CSiftVec], i: u32) -> i64 {
         if self.nrt == 0 {
             return 0;
         }
-        let bcols =
-            unsafe { sift_pg_base::guard::opt_slice(b.col.cast::<CSiftVec>(), self.spec.ncols.max(0) as usize) };
         let v = &bcols[self.rt[0].slot];
-        if v.all_valid || bit_at(v.valid, i) { spec_value(v, i) } else { 0 }
+        unsafe { if v.valid_at(i as usize) { v.int_at(i as usize) } else { 0 } }
     }
     fn element_hits(&mut self, es: &CSiftF2ElemStream, lo: u32, hi: u32) {
         let w0 = (lo >> 6) as usize;
@@ -345,7 +341,13 @@ impl PullTest {
         }
         Ok(())
     }
-    fn run_group_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch, mask: &[u64; VEC_WORDS]) -> Result<(), SiftError> {
+    fn run_group_batch(
+        &mut self,
+        mode: &str,
+        b: &CSiftF2ExtBatch,
+        bcols: &[CSiftVec],
+        mask: &[u64; VEC_WORDS],
+    ) -> Result<(), SiftError> {
         let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
         let bn = u32::from(b.n);
         let words = ((bn + 63) / 64) as usize;
@@ -375,7 +377,7 @@ impl PullTest {
             check_fallback(&fallback, &answered, bn)?;
             self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
             for i in 0..bn {
-                self.out[3] += i64::from(weight[i as usize]) * self.first_col(b, i);
+                self.out[3] += i64::from(weight[i as usize]) * self.first_col(bcols, i);
             }
             return Ok(());
         }
@@ -440,15 +442,16 @@ impl PullTest {
         Ok(())
     }
     fn run_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
-        let mask = self.parent_mask(b);
+        let bcols = unsafe { sift_pg_base::guard::opt_slice(b.col, self.spec.ncols.max(0) as usize) };
+        let mask = self.parent_mask(b, bcols);
         if mode != "rows" {
-            return self.run_group_batch(mode, b, &mask);
+            return self.run_group_batch(mode, b, bcols, &mask);
         }
         for i in 0..u32::from(b.n) {
             let pass = bit_at(mask.as_ptr(), i);
             self.out[0] += i64::from(pass);
             if pass {
-                self.out[1] += self.first_col(b, i);
+                self.out[1] += self.first_col(bcols, i);
             }
             self.out[2] += i64::from(bit_at(b.live, i));
         }
@@ -474,18 +477,6 @@ impl PullTest {
             s.push_str(&format!("{p0}|{p1}={}", g.n));
         }
         s
-    }
-}
-#[inline]
-fn spec_value(v: &CSiftVec, i: u32) -> i64 {
-    let idx = i as usize;
-    unsafe {
-        if v.vtype as u32 == SVEC_BOOL {
-            let s = sift_pg_base::guard::opt_slice(v.data.cast::<u8>(), idx + 1);
-            i64::from(s[idx])
-        } else {
-            v.data.cast::<u8>().byte_add(idx * 8).cast::<i64>().read_unaligned()
-        }
     }
 }
 #[inline]

@@ -12,7 +12,7 @@ use crate::f2::prefetch::CGranuleDesc;
 use crate::gran::chunk_api::sift_chunk_validity_len;
 use crate::host::agg::sift_gpu_blob_unwrap;
 use crate::host::f2_part::{sift_vis_granule_class, sift_vis_part_class};
-use crate::host::types::{CGranuleHeader, CGranuleView, CPartDesc, CZone};
+use crate::host::types::{CGranuleView, CPartDesc, CZone};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -221,18 +221,14 @@ pub unsafe fn sift_gpu_chunk_fill(
     why: *mut *const c_char,
 ) -> bool {
     unsafe {
-        let view = &*v;
+        let view = v;
         let hdr = &*view.hdr;
         let nrows = u32::from(hdr.nrows);
         if phys < 0 || (phys + 1) >= c_int::from(hdr.nchunks) {
             return refuse(why, c"the column is not in the granule");
         }
         let idx = (phys + 1) as usize;
-        let refs = sift_pg_base::guard::opt_slice(
-            view.hdr.byte_add(core::mem::size_of::<CGranuleHeader>()).cast::<CChunkRef>(),
-            usize::from(hdr.nchunks),
-        );
-        let r = &refs[idx];
+        let r = view.hdr.add(1).cast::<CChunkRef>().add(idx).read_unaligned();
         let enc = u32::from(r.enc & SIFT_ENC_MASK);
         if (r.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS)) != 0
             || (r.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED)) != 0
@@ -250,7 +246,7 @@ pub unsafe fn sift_gpu_chunk_fill(
         if enc == SIFT_VK_ENC_ALP && (zone.flags & SIFT_ZONE_HAS_NAN) != 0 {
             return refuse(why, c"a float chunk may hold NaNs apart from its keys, which the device does not patch in");
         }
-        let mut flags = null_flags(r);
+        let mut flags = null_flags(&r);
         let chunk_ptr = if !view.chunks.is_null() { *view.chunks.add(idx) } else { view.rec.add(r.off as usize) };
         let o = &mut *out;
         o.bytes = chunk_ptr.cast();
@@ -282,7 +278,7 @@ pub unsafe fn sift_gpu_chunk_fill(
         o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
             0
         } else {
-            sift_chunk_validity_len(ptr::from_ref(r).cast(), nrows as i32)
+            sift_chunk_validity_len(ptr::from_ref(&r).cast(), nrows as i32)
         };
         if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
             let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };

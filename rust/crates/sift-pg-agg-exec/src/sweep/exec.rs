@@ -69,6 +69,15 @@ pub(crate) struct SiftAggSweep {
 fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
     unsafe { plan.refs.byte_add(r as usize * plan.ref_bytes).cast() }
 }
+unsafe fn merge_accumulators(group: *mut CSiftAggGroup, dst: *mut Acc, src: *const Acc) -> Result<(), SiftError> {
+    unsafe {
+        let calls = &(&*(*group).spec).calls[..];
+        for (j, call) in calls.iter().enumerate() {
+            c_try(|| group_merge_acc(group, call, dst.add(j), src.add(j)))?;
+        }
+    }
+    Ok(())
+}
 unsafe fn rec_absorb_table(
     into: &mut CSiftAggGroup,
     is: *mut CAggSet,
@@ -81,12 +90,9 @@ unsafe fn rec_absorb_table(
     let mut nulls = 0u64;
     unsafe {
         let (ht_r, is_r) = (&*ht, &mut *is);
-        let aggs = &(&*into.spec).calls[..];
-        let naggs = aggs.len();
         for s in ht_r.groups() {
             group_slot_keys(from, fs.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &raw mut nulls);
             let acc_ptr = (*ht).state_ptr(s).cast::<Acc>();
-            let acc = opt_slice(acc_ptr, naggs);
             let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
                 if (*into.set_ptr(0)).nk > 0 {
                     crate::group::cells::native_group_table_only(into, into.set_ptr(0))?;
@@ -96,20 +102,15 @@ unsafe fn rec_absorb_table(
                 let slot = group_slot_of(into, is_r, &raw mut is_r.ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
                 is_r.ht.state_ptr(slot).cast()
             };
-            let dst = opt_slice_mut(dst_ptr, naggs);
-            for j in 0..naggs {
-                c_try(|| group_merge_acc(into, &aggs[j], &mut dst[j], &acc[j]))?;
-            }
+            merge_accumulators(into, dst_ptr, acc_ptr)?;
         }
     }
     Ok(())
 }
-unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Result<(), SiftError> {
+unsafe fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result<(), SiftError> {
     unsafe {
-        let (into_r, from_r) = (&mut *into, &*from);
         let (g, c) = (into_r.owner, &*from_r.cmp);
         let naggs = (&*(*g).spec).calls.len();
-        let aggs = &(&*(*g).spec).calls[..naggs];
         let acc = mcxt_alloc(mcxt_cur(), naggs.max(1) * size_of::<Acc>())?.cast::<Acc>();
         let mut at = 0u64;
         loop {
@@ -118,12 +119,9 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
                 break;
             }
             let out_s = compact_upsert(g, into_r, c, slot)?;
-            let dst = opt_slice_mut(into_r.ht.state_ptr(out_s).cast::<Acc>(), naggs);
-            group_compact_acc(from_r.owner.cast(), from.cast(), slot, acc);
-            let acc_s = opt_slice(acc, naggs);
-            for j in 0..naggs {
-                c_try(|| group_merge_acc(g, &aggs[j], &mut dst[j], &acc_s[j]))?;
-            }
+            let dst = into_r.ht.state_ptr(out_s).cast::<Acc>();
+            group_compact_acc(from_r.owner.cast(), from_r, slot, acc);
+            merge_accumulators(g, dst, acc)?;
         }
         pfree(acc.cast());
     }
@@ -137,18 +135,12 @@ unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGr
         into.dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs_ptr).nk == 0 {
-                let naggs = (&*into.spec).calls.len();
-                let aggs = &(&*into.spec).calls[..naggs];
-                let dst = opt_slice_mut((*is_ptr).plain, naggs);
-                let src = opt_slice((*fs_ptr).plain, naggs);
-                for j in 0..naggs {
-                    c_try(|| group_merge_acc(into, &aggs[j], &mut dst[j], &src[j]))?;
-                }
+                merge_accumulators(into, (*is_ptr).plain, (*fs_ptr).plain)?;
                 (*is_ptr).plain_row |= (*fs_ptr).plain_row;
             } else {
                 crate::group::cells::native_group_table_only(into, is_ptr)?;
                 if !(*fs_ptr).cmp.is_null() {
-                    compact_absorb_local(is_ptr, fs_ptr)?;
+                    compact_absorb_local(&mut *is_ptr, &*fs_ptr)?;
                 } else if !(*fs_ptr).tlht.is_null() {
                     let tl = &*(*fs_ptr).tlht.cast::<CSiftTwoLevelHT>();
                     for b in 0..SIFT_TWOLEVEL_BUCKETS {
@@ -403,8 +395,8 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut SiftAggSweep, g:
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_agg_sweep_spills(w_raw: *const SiftAggSweep) -> u64 {
-    unsafe { (*w_raw).spills }
+pub(crate) extern "C" fn sift_agg_sweep_spills(sweep: &SiftAggSweep) -> u64 {
+    sweep.spills
 }
 pub(crate) unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut SiftAggSweep) {
     unsafe {

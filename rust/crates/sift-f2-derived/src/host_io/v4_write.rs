@@ -20,7 +20,7 @@ use crate::v4::{Lz4Codec, V4PackScratch};
 
 use plan::{OldLayoutCtx, PlannedV4Leaf, pack_raw_records_scratch, plan_v4_layout};
 
-use super::epochs::{OldEpochTree, write_epoch_tree_io};
+use super::epochs::{EpochTreeWriteOut, OldEpochTree, write_epoch_tree_io};
 use super::{
     DerivedPageHost, DerivedRecReader, DerivedRecStream, append_inline_epochs_bytes, encode_v3_root_wire, flush_batch,
     make_leaf_sep, open_derived_page, rec_key_fields, seal_derived_page,
@@ -268,17 +268,16 @@ fn write_v4_branches<H: DerivedPageHost>(
     offset: &[i32],
     levels: usize,
     old_shape: Option<OldBranchShape<'_>>,
-    pages: &mut [u32],
+    mut pages: Vec<u32>,
     seps: &mut [DerivedBranchEntry],
     hashes: &[u64],
     start_level: usize,
     validated: SiftDerivedWatermark,
-    ep_levels: u16,
-    ep_pages: u32,
+    ep: EpochTreeWriteOut,
     generation: u64,
     below: u32,
-    reused: &mut u64,
-) -> Result<(), SiftError> {
+    mut reused: u64,
+) -> Result<V4DirWriteOut, SiftError> {
     let nleaves = count[0] as usize;
     for level in start_level..levels {
         let mut blks = Vec::with_capacity(64);
@@ -309,9 +308,9 @@ fn write_v4_branches<H: DerivedPageHost>(
                 child_base,
                 below,
                 old_view,
-                pages,
+                &mut pages,
                 seps,
-                reused,
+                &mut reused,
             )?
             else {
                 continue;
@@ -328,8 +327,8 @@ fn write_v4_branches<H: DerivedPageHost>(
                 child_hashes,
                 v4_flags,
                 validated,
-                ep_levels,
-                ep_pages,
+                ep.levels,
+                ep.npages,
                 generation,
             )?);
             if blks.len() == 64 {
@@ -338,7 +337,9 @@ fn write_v4_branches<H: DerivedPageHost>(
         }
         flush_batch(host, &mut blks, &mut imgs)?;
     }
-    Ok(())
+    let root_blk = pages[pages.len() - 1];
+    pages.extend(ep.pages);
+    Ok(V4DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
 }
 
 fn write_single_v4_root_leaf<H: DerivedPageHost, C: Lz4Codec>(
@@ -355,22 +356,16 @@ fn write_single_v4_root_leaf<H: DerivedPageHost, C: Lz4Codec>(
     let mut validated = meta.validated;
     validated.head = INVALID_BLOCK_NUMBER;
     let used = DIR_HEADER + DERIVED_ROOT_V4_BYTES + bytes.len();
-    let mut ep_blocks = Vec::new();
-    let mut ep_levels = 0u16;
-    let mut ep_pages = 0u32;
-    if validated.count > 0 && used + inline_epoch_bytes(&validated) > SIFT_PAGE_PAYLOAD {
-        let ep = write_epoch_tree_io(host, lz4, meta.epochs, old_ep, generation, below, allow_lz4)?;
-        validated.head = ep.root_blk;
-        ep_levels = ep.levels;
-        ep_pages = ep.npages;
-        ep_blocks = ep.pages;
-    }
+    let external = validated.count > 0 && used + inline_epoch_bytes(&validated) > SIFT_PAGE_PAYLOAD;
+    let epochs = if external { meta.epochs } else { &[] };
+    let ep = write_epoch_tree_io(host, lz4, epochs, old_ep, generation, below, allow_lz4)?;
+    validated.head = ep.root_blk;
     let root_blk = host.alloc_meta()?;
-    let img = build_v4_leaf_page(meta, packed, bytes, 0, true, validated, ep_levels, ep_pages, generation)?;
+    let img = build_v4_leaf_page(meta, packed, bytes, 0, true, validated, ep.levels, ep.npages, generation)?;
     host.write_pages(&[root_blk], &[img])?;
-    let mut blocks = Vec::with_capacity(1 + ep_blocks.len());
+    let mut blocks = Vec::with_capacity(1 + ep.pages.len());
     blocks.push(root_blk);
-    blocks.extend_from_slice(&ep_blocks);
+    blocks.extend_from_slice(&ep.pages);
     Ok(V4DirWriteOut { root_blk, blocks, reused_pages: 0 })
 }
 
@@ -452,17 +447,9 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     seps[..nleaves].copy_from_slice(&leaf_seps);
     hashes[..nleaves].copy_from_slice(&leaf_hashes);
 
-    let mut ep_blocks = Vec::new();
-    let mut ep_levels = 0u16;
-    let mut ep_pages = 0u32;
-    if validated.count > 0 {
-        let ep = write_epoch_tree_io(host, lz4, meta.epochs, None, generation, INVALID_BLOCK_NUMBER, allow_lz4)?;
-        validated.head = ep.root_blk;
-        ep_levels = ep.levels;
-        ep_pages = ep.npages;
-        ep_blocks = ep.pages;
-    }
-    let mut reused = 0u64;
+    let epochs = if validated.count > 0 { meta.epochs } else { &[] };
+    let ep = write_epoch_tree_io(host, lz4, epochs, None, generation, INVALID_BLOCK_NUMBER, allow_lz4)?;
+    validated.head = ep.root_blk;
     write_v4_branches(
         host,
         meta,
@@ -472,20 +459,16 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
         &offset,
         levels,
         None,
-        &mut pages,
+        pages,
         &mut seps,
         &hashes,
         1,
         validated,
-        ep_levels,
-        ep_pages,
+        ep,
         generation,
         INVALID_BLOCK_NUMBER,
-        &mut reused,
-    )?;
-    let root_blk = pages[npages - 1];
-    pages.extend_from_slice(&ep_blocks);
-    Ok(V4DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
+        0,
+    )
 }
 
 /// Writes a Format 2.5 V4 derived directory with CoW leaf/branch/EpochTree reuse
@@ -573,16 +556,9 @@ pub fn write_v4_dir_io<H: DerivedPageHost, R: DerivedRecReader, P: DerivedRecRea
         return write_single_v4_root_leaf(host, lz4, meta, packed, &bytes, old_ep, generation, below, allow_lz4);
     }
 
-    let mut ep_blocks = Vec::new();
-    let mut ep_levels = 0u16;
-    let mut ep_pages = 0u32;
-    if validated.count > 0 {
-        let ep = write_epoch_tree_io(host, lz4, meta.epochs, old_ep, generation, below, allow_lz4)?;
-        validated.head = ep.root_blk;
-        ep_levels = ep.levels;
-        ep_pages = ep.npages;
-        ep_blocks = ep.pages;
-    }
+    let epochs = if validated.count > 0 { meta.epochs } else { &[] };
+    let ep = write_epoch_tree_io(host, lz4, epochs, old_ep, generation, below, allow_lz4)?;
+    validated.head = ep.root_blk;
 
     let mut reused = 0u64;
     if let Some((o, om)) = &old_meta
@@ -643,18 +619,14 @@ pub fn write_v4_dir_io<H: DerivedPageHost, R: DerivedRecReader, P: DerivedRecRea
         &offset,
         levels,
         old_branch_arg,
-        &mut pages,
+        pages,
         &mut seps,
         &hashes,
         if validate { levels - 1 } else { 1 },
         validated,
-        ep_levels,
-        ep_pages,
+        ep,
         generation,
         below,
-        &mut reused,
-    )?;
-    let root_blk = pages[npages - 1];
-    pages.extend_from_slice(&ep_blocks);
-    Ok(V4DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
+        reused,
+    )
 }

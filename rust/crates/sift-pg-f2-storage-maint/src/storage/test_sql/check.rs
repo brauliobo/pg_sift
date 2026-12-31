@@ -250,8 +250,8 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             d
         };
-        let sec_entries = sift_pg_base::guard::opt_slice_mut(image.byte_add(secdir_off).cast::<CSecDirEntry>(), nsec);
-        let entry = &mut sec_entries[sec_idx];
+        let entry_ptr = image.byte_add(secdir_off).cast::<CSecDirEntry>().add(sec_idx);
+        let mut entry = entry_ptr.read_unaligned();
         let (dpin, base): (Option<BufPin>, *mut u8) = if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             (None, image.byte_add(entry.off as usize))
         } else {
@@ -289,6 +289,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             entry.crc32c = crc32c(sift_pg_base::guard::opt_slice(base, entry.len as usize));
         }
+        entry_ptr.write_unaligned(entry);
         if let Some(dp) = dpin {
             dp.finish(true, true, None, false)?;
         }

@@ -163,6 +163,19 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         st
     }
 }
+unsafe fn grow_part_column<T>(
+    cx: *mut sift_abi::HostMemCtx,
+    column: &mut *mut T,
+    cap: usize,
+    zero: bool,
+) -> Result<(), sift_host::SiftError> {
+    *column = if column.is_null() {
+        sift_pg_base::pg::alloc_typed_in(cx, cap, zero)?
+    } else {
+        unsafe { sift_pg_base::pg::grow_typed(*column, cap)? }
+    };
+    Ok(())
+}
 pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
@@ -177,26 +190,12 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         sift_f2a_bld_phase_visit(5);
         if *v.nparts == *v.cap_parts {
-            *v.cap_parts = if *v.cap_parts == 0 { 16 } else { *v.cap_parts * 2 };
-            let cap = *v.cap_parts as usize;
-            *v.parts_ptr = if (*v.parts_ptr).is_null() {
-                palloc_in(v.mcxt, size_of::<SiftScopePartMapEntryC>() * cap, false)
-            } else {
-                repalloc_or_alloc((*v.parts_ptr).cast(), size_of::<SiftScopePartMapEntryC>() * cap)
-            }
-            .cast::<SiftScopePartMapEntryC>();
-            *v.part_ids_ptr = if (*v.part_ids_ptr).is_null() {
-                palloc_in(v.mcxt, size_of::<u64>() * cap, true)
-            } else {
-                repalloc_or_alloc((*v.part_ids_ptr).cast(), size_of::<u64>() * cap)
-            }
-            .cast::<u64>();
-            *v.part_phys_first_ptr = if (*v.part_phys_first_ptr).is_null() {
-                palloc_in(v.mcxt, size_of::<u32>() * cap, true)
-            } else {
-                repalloc_or_alloc((*v.part_phys_first_ptr).cast(), size_of::<u32>() * cap)
-            }
-            .cast::<u32>();
+            let old = *v.cap_parts as usize;
+            let cap = sift_pg_base::pg::checked_grow_cap(old, (old + 1).max(16), u32::MAX as usize)?;
+            grow_part_column(v.mcxt, &mut *v.parts_ptr, cap, false)?;
+            grow_part_column(v.mcxt, &mut *v.part_ids_ptr, cap, true)?;
+            grow_part_column(v.mcxt, &mut *v.part_phys_first_ptr, cap, true)?;
+            *v.cap_parts = cap as u32;
         }
         let idx = *v.nparts as usize;
         (*v.parts_ptr).add(idx).write(SiftScopePartMapEntryC { part_gen, base_granule_idx: base, ngranules });

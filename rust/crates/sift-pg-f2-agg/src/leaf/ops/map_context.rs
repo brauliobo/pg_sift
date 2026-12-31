@@ -120,15 +120,8 @@ pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
     af: bool,
 ) -> Result<(), SiftError> {
     let (da_m, bs_m, kv_m, av_m) = (da.cast_mut(), bs.cast_mut(), kv.cast_mut(), av.cast_mut());
-    let mut a = leaf::preaggregate::AggGroupUpdateDistBatch::new(
-        nd,
-        af,
-        g.cast(),
-        da_m.cast(),
-        bs_m.cast(),
-        kv_m.cast(),
-        av_m.cast(),
-    );
+    let mut a =
+        leaf::preaggregate::AggGroupUpdateDistBatch::new(nd, af, g.cast(), da_m, bs_m.cast(), kv_m.cast(), av_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_pg_map_group_update_cells<B>(

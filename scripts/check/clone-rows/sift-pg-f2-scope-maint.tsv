@@ -10,7 +10,6 @@
 10	block	sift_rs_f2a_scube_merge
 11	block	sift_rs_f2a_smonth_get
 13	block	sift_scope_absorbed_set_cells
-22	block	slc_scan_grp
 11	block	stitch_roots_and_topk
 8	block	sub_day_table
 1	const	C_COLD_DERIVED

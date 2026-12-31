@@ -42,9 +42,9 @@ pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
     spec: *const CSiftAggSpec,
     jslot: c_int,
     rdim: c_int,
-    u: *mut u32,
-    rc: *mut c_int,
-    ivp: *mut c_int,
+    u: &mut u32,
+    rc: &mut c_int,
+    ivp: &mut c_int,
     civ: *mut u8,
 ) -> Result<bool, SiftError> {
     let spec_m = spec.cast_mut();
@@ -52,9 +52,9 @@ pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
         jslot,
         rdim,
         spec_m.cast(),
-        u.cast(),
-        rc.cast(),
-        ivp.cast(),
+        core::ptr::from_mut(u).cast(),
+        rc,
+        ivp,
         civ.cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -223,14 +223,7 @@ pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     rec: *const SiftDerivedRecord,
 ) -> Result<*mut O, SiftError> {
     let (o_m, part_m, rec_m) = (o.cast_mut(), part.cast_mut(), rec.cast_mut());
-    let mut a = leaf::preaggregate::DerivedListBindPart::new(
-        lb,
-        o_m.cast(),
-        rel.cast(),
-        part_m.cast(),
-        st.cast(),
-        rec_m.cast(),
-    );
+    let mut a = leaf::preaggregate::DerivedListBindPart::new(lb, o_m.cast(), rel, part_m, st.cast(), rec_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
