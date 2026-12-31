@@ -514,7 +514,12 @@ pub fn jsonb_expr_typeof_checked(
     value1: u64,
     value2: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    crate::ile::jsonb::planned_expr_typeof_checked(a.cast(), b, value0 as u32, value1, value2.cast()).map(u64::from)
+    if value2.is_null() {
+        return Ok(0);
+    }
+    // SAFETY: `value2` is a live NUL-terminated type name string.
+    let want = unsafe { crate::guard::cstr_or_empty(value2.cast()) };
+    crate::ile::jsonb::planned_expr_typeof_checked(a.cast(), b, value0 as u32, value1, want).map(u64::from)
 }
 pub fn strip_safe_json_casts(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     crate::ile::jsonb::strip_safe_json_casts(a, b).map(|n| n as usize as u64)

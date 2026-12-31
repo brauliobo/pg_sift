@@ -29,9 +29,11 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::Node;
 use sift_pg_sys::pg as sys;
 const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
@@ -84,8 +86,8 @@ fn serial_plan(p: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok((pw[0] & 3) == 0)
 }
 fn cheapest_index_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::PgNode,
+    root: PgRef<'_, sys::PlannerInfo>,
+    rel: PgRef<'_, sys::RelOptInfo>,
     best: *mut sift_abi::PgNode,
     extra: f64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -94,12 +96,11 @@ fn cheapest_index_path(
     let mut cost = f64::from_bits(bw[4]);
     let g = pg_globals()?;
     let pg17_all_dis = (bw[0] & 4) != 0 && !g.enable_indexscan && !g.enable_bitmapscan && !g.enable_indexonlyscan;
-    // SAFETY: the planner state and its relation are live.
-    let used_pg17_dis = unsafe { planner::add_index_paths(planner::live(root)?, planner::live(rel)?, pg17_all_dis)? };
+    let used_pg17_dis = planner::add_index_paths(root, rel, pg17_all_dis)?;
     if used_pg17_dis {
         cost = f64::from_bits(bw[2]);
     }
-    let plist = u64_ptr::<c_void>(native::rel_facts_raw(rel)?[2]);
+    let plist = u64_ptr::<c_void>(native::rel_facts_raw(rel.as_ptr())?[2]);
     for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plist).cast()) } {
         let pw = native::path_facts_raw(p)?;
         let p_cost = f64::from_bits(pw[4]);
@@ -266,7 +267,9 @@ pub unsafe fn sift_agg_dim_path(
             return Ok(best);
         }
         let rr = native::copy_index_ptr(dim, 3, conds, root.cast(), 0)?;
-        (cheapest_index_path(root, rr, best.cast(), 0.0)).map(|p| p.cast())
+        // SAFETY: `root` and newly copied `rr` are live planner nodes.
+        let (root_ref, rr_ref) = (planner::live(root)?, planner::live(rr)?);
+        (cheapest_index_path(root_ref, rr_ref, best.cast(), 0.0)).map(|p| p.cast())
     }
 }
 fn foreign_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -303,19 +306,15 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
     Ok((pg_fields::var_info(v.cast()) & 0xffff) as u32 == fact_id)
 }
 fn nloops(
-    root: *mut sift_abi::HostPlannerInfo,
-    jr: *mut sift_abi::PgNode,
-    o: *mut sift_abi::PgNode,
-    i: *mut sift_abi::PgNode,
+    root: PgRef<'_, sys::PlannerInfo>,
+    jr: PgRef<'_, sys::RelOptInfo>,
+    o: PgRef<'_, sys::Path>,
+    i: PgRef<'_, sys::Path>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: the planner state, the relation and its paths are live.
-    let looped = |inner| unsafe {
-        planner::nestloop_path(planner::live(root)?, planner::live(jr)?, planner::live(o)?, planner::live(inner)?)
-    };
-    let mut j = list_append(ptr::null_mut(), looped(i)?.cast())?;
-    let o_par = native::path_facts_raw(o)?[7];
+    let mut j = list_append(ptr::null_mut(), planner::nestloop_path(root, jr, o, i)?.cast())?;
+    let o_par = native::path_facts_raw(o.as_ptr())?[7];
     let o_relids = native::rel_facts_raw(o_par)?[7];
-    let i_par = native::path_facts_raw(i)?[7];
+    let i_par = native::path_facts_raw(i.as_ptr())?[7];
     let i_plist = u64_ptr::<c_void>(native::rel_facts_raw(i_par)?[2]);
     for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((i_plist).cast()) } {
         let pw = native::path_facts_raw(p)?;
@@ -323,7 +322,8 @@ fn nloops(
             && matches!(node_tag(p), TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
             && native::expression_bool(crate::pg::node_ptr(pw[6]), 7, o_relids)?
         {
-            j = list_append(j, looped(p)?.cast())?;
+            let inner = unsafe { planner::live(p)? };
+            j = list_append(j, planner::nestloop_path(root, jr, o, inner)?.cast())?;
         }
     }
     Ok(j.cast())
@@ -342,11 +342,14 @@ pub unsafe fn sift_agg_dim_join_paths(
             ps = list_append(ps, p)?;
         }
     }
-    if !inner || !planner::nestloop_allowed(unsafe { planner::live(jrel)? }) {
+    // SAFETY: caller provides live `root`, `jrel`, `a`, and `b`.
+    let (root_ref, jr_ref, a_ref, b_ref) =
+        unsafe { (planner::live(root)?, planner::live(jrel)?, planner::live(a)?, planner::live(b)?) };
+    if !inner || !planner::nestloop_allowed(jr_ref) {
         return Ok(ps);
     }
-    let ab = nloops(root, jrel.cast(), a.cast(), b.cast())?;
-    let ba = nloops(root, jrel.cast(), b.cast(), a.cast())?;
+    let ab = nloops(root_ref, jr_ref, a_ref, b_ref)?;
+    let ba = nloops(root_ref, jr_ref, b_ref, a_ref)?;
     list_concat(ps, list_concat(ab.cast(), ba.cast())?)
 }
 pub unsafe fn sift_agg_dim_keys_join(
@@ -453,10 +456,10 @@ pub unsafe fn sift_agg_dim_keys_join(
         let rr = native::copy_index_ptr(jd.rel, 3, cond, root.cast(), 0)?;
         let jd_rows = f64::from_bits(native::rel_info_raw(jd.rel as *mut _)?[5]);
         let est = native::clamp_rows(jd_rows.min(kp_rows * jd_rows / ndist));
-        // SAFETY: the relation is a new copy.
-        let keyed = unsafe { planner::live(rr)? };
+        // SAFETY: the planner state and relation copy are live.
+        let (root_ref, keyed) = unsafe { (planner::live(root)?, planner::live(rr)?) };
         planner::set_rows(keyed, est);
-        let p = cheapest_index_path(root, rr, jd.path.cast(), kp_tot)?;
+        let p = cheapest_index_path(root_ref, keyed, jd.path.cast(), kp_tot)?;
         if p != jd.path.cast() {
             planner::set_subroot(keyed, sub);
             s.dim[d].path = p.cast();
@@ -490,9 +493,10 @@ pub unsafe fn sift_agg_dim_keys_plan(
     }
     Ok(())
 }
-fn find_tlist_expr(tl: *const PgList, e: *const sift_abi::PgNode) -> Result<Option<i32>, SiftError> {
-    for (i, te) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }.enumerate() {
-        let te_ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
+fn find_tlist_expr(tl: PgListRef<'_, Node>, e: *const sift_abi::PgNode) -> Result<Option<i32>, SiftError> {
+    for (i, te) in tl.iter().enumerate() {
+        let Some(te) = te else { continue };
+        let te_ex = pg_fields::target_expr(te.as_ptr().cast()).cast::<c_void>();
         if nodes_equal(te_ex.cast_const().cast(), e)? {
             return Ok(Some(i as i32 + 1));
         }
@@ -552,13 +556,17 @@ fn push_key_to_leaves(
             }
             if !lt.is_null() {
                 let ltl = u64_ptr::<sift_abi::PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-                if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex.cast_const().cast())? {
+                if let Some(sp) =
+                    find_tlist_expr(unsafe { PgListRef::from_raw(ltl.cast()) }, tle_ex.cast_const().cast())?
+                {
                     return push_key_to_leaves(lt.cast(), sp, fact, fatt);
                 }
             }
             if !rt.is_null() {
                 let rtl = u64_ptr::<sift_abi::PgNode>(native::state_raw(rt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-                if let Some(sp) = find_tlist_expr(rtl.cast(), tle_ex.cast_const().cast())? {
+                if let Some(sp) =
+                    find_tlist_expr(unsafe { PgListRef::from_raw(rtl.cast()) }, tle_ex.cast_const().cast())?
+                {
                     return push_key_to_leaves(rt.cast(), sp, fact, fatt);
                 }
             }
@@ -629,7 +637,7 @@ fn push_key_to_leaves(
                 return Ok(false);
             }
             let ltl = u64_ptr::<sift_abi::PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-            if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex.cast_const().cast())? {
+            if let Some(sp) = find_tlist_expr(unsafe { PgListRef::from_raw(ltl.cast()) }, tle_ex.cast_const().cast())? {
                 return push_key_to_leaves(lt.cast(), sp, fact, fatt);
             }
             Ok(false)

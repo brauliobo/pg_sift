@@ -217,14 +217,13 @@ pub fn saop_or_binary(n: *const sift_abi::PgNode) -> Option<(*mut sift_abi::PgNo
     Some((list_nth(args.cast_const().cast(), 0), list_nth(args.cast_const().cast(), 1), s0 as u32, coll))
 }
 pub fn make_subquery_dim_rel(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PgRef<'_, sys::PlannerInfo>,
     template: *const sift_abi::PgNode,
     relid: u32,
     target: PgRef<'_, sys::PathTarget>,
     sub: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: the planner state is live.
-    planner::cost_target(unsafe { planner::live(root)? }, target)?;
+    planner::cost_target(root, target)?;
     let target = target.as_ptr().cast::<sift_abi::PgNode>();
     native::make_ptr(8, 6, template.cast_mut(), u64::from(relid), 1, target, sub, 0, core::ptr::null_mut())
 }

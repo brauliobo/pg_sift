@@ -409,7 +409,8 @@ pub fn exists_plain_rel_dim_impl(
         // SAFETY: every column is a new copy.
         planner::add_new_to_target(target, unsafe { planner::live(column)? })?;
     }
-    let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, sub)?;
+    // SAFETY: `root` is a live `PlannerInfo`.
+    let dim = crate::ile::pg::make_subquery_dim_rel(unsafe { planner::live(root)? }, rel, relid, target, sub)?;
     let spw = native::path_facts_raw(subpath)?;
     let g = pg_globals()?;
     let tot = exists_rel_subquery_cost(f64::from_bits(spw[4]), f64::from_bits(spw[5]), g.cpu_tuple_cost);

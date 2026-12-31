@@ -591,7 +591,7 @@ pub fn keys_query(
     root: Root<'_>,
     among: &[Rel<'_>],
     quals: *mut PgList,
-    columns: *mut PgList,
+    columns: PgListRef<'_, Node>,
 ) -> Result<*mut PgNode, SiftError> {
     keys_query_build(raw_root(root), among, quals, columns, &key_map(root, among))
 }

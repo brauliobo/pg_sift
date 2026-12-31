@@ -22,10 +22,6 @@ use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 2. unique_key ---- */
-fn implied_by(predicate: *const sift_pg_sys::List, clauses: *const sift_pg_sys::List) -> Result<bool, SiftError> {
-    // SAFETY: the index and its relation keep both lists.
-    unsafe { planner::implies(PgListRef::from_raw(clauses), PgListRef::from_raw(predicate)) }
-}
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
 }
@@ -132,7 +128,8 @@ pub fn unique_index_on(
             && nkeyatts > 0
             && nkeyatts <= max_keys
             && (fl & 32) != 0
-            && (pred.is_null() || implied_by(pred.cast(), quals.cast())?);
+            && (pred.is_null()
+                || unsafe { planner::implies(PgListRef::from_raw(quals.cast()), PgListRef::from_raw(pred.cast()))? });
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -281,7 +278,9 @@ pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) ->
         if (fl & 1) == 0 || (fl & 2) == 0 || (fl & 4) != 0 || nk == 0 {
             continue;
         }
-        if !pred.is_null() && !implied_by(pred.cast(), clauses.cast())? {
+        if !pred.is_null()
+            && !unsafe { planner::implies(PgListRef::from_raw(clauses.cast()), PgListRef::from_raw(pred.cast()))? }
+        {
             continue;
         }
         let nnd = (fl & 8) != 0;

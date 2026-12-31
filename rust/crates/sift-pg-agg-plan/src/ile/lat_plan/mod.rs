@@ -314,7 +314,7 @@ pub fn keyed_query(
     sub: *const sift_abi::PgNode,
     keys: *mut sift_abi::PgNode,
     t: &Ties,
-    cols: *mut PgList,
+    cols: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
     fl_low: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let s = key_cols_query_impl(sub, cols)?;
@@ -418,7 +418,8 @@ pub fn dimension_rel(
             }
         }
     }
-    let dim = crate::ile::pg::make_subquery_dim_rel(root, lateral, relid, target, sub)?;
+    // SAFETY: `root` is a live `PlannerInfo`.
+    let dim = crate::ile::pg::make_subquery_dim_rel(unsafe { planner::live(root)? }, lateral, relid, target, sub)?;
     let lbr = u64_ptr::<c_void>(native::rel_info_raw(lateral as *mut _)?[6]);
     let mut qok = true;
     for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lbr).cast()) } {
@@ -493,12 +494,14 @@ pub unsafe extern "C" fn keyed_sup_cb(
     arg: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
     ile_pg_entry!(ptr::null_mut(), {
+        // SAFETY: `keyed_sup_cb` is invoked with `&SupArg` holding a live `cols` PG list.
         let c = unsafe { &*arg.cast::<SupArg<'_>>() };
+        let cols = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(c.cols.cast()) };
         let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
         if sub.is_null() {
             return Ok(ptr::null_mut());
         }
-        keyed_query(attrs, sub, c.keys, c.t, c.cols, c.fl_low)
+        keyed_query(attrs, sub, c.keys, c.t, cols, c.fl_low)
     })
 }
 pub use super::lat_run::*;

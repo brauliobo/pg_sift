@@ -19,7 +19,7 @@ use crate::ile::pg::{
 };
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
-use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan};
+use crate::plan::dim::lateral_memo::CLatDimPlan;
 use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
@@ -448,7 +448,7 @@ impl LatPlanHost for IleLatHost<'_> {
                 unique: strat == 2,
                 fl_low: self.fl_low,
             };
-            if !lateral_memo_find_dim_impl(
+            if let Some((hit_ok, hit_plan)) = lateral_memo_find_dim_impl(
                 self.root,
                 dq,
                 ix_oid,
@@ -457,9 +457,12 @@ impl LatPlanHost for IleLatHost<'_> {
                 strat == 1,
                 dim_sup_cb as *const () as *const PgNode,
                 (&raw mut sup).cast(),
-                &mut plan,
-                &mut ok,
             )? {
+                ok = hit_ok;
+                if ok {
+                    plan = hit_plan;
+                }
+            } else {
                 let dqk = copy_object(dq)?;
                 #[cfg(feature = "testing")]
                 crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
@@ -560,12 +563,12 @@ impl LatPlanHost for IleLatHost<'_> {
             return Ok(None);
         }
         let cols = outer_cols_impl(sub)?;
-        if !outer_cols_match(cols.cast(), &self.t.keys) {
-            return Ok(None);
-        }
         // SAFETY: the planner keeps its state, the relations of the shape and the columns.
         let (root, shape, columns) =
             unsafe { (planner::live(self.root)?, KeyShape::read(self.sh)?, PgListRef::from_raw(cols.cast())) };
+        if !outer_cols_match(columns, &self.t.keys) {
+            return Ok(None);
+        }
         let Some(among) = key_rels(root, &shape, self.at, columns)? else {
             return Ok(None);
         };
@@ -583,14 +586,14 @@ impl LatPlanHost for IleLatHost<'_> {
                 kquals = native::change_ptr(kquals, 7, riw[0], 0)?.cast();
             }
         }
-        let keys = keys_query(root, &among, kquals, cols.cast())?;
+        let keys = keys_query(root, &among, kquals, columns)?;
         if keys.is_null() {
             return Ok(None);
         }
         if !self.sh.elem.is_null() {
-            keys_order(keys, cols.cast(), &self.t.keys, native_scan(self.lateral)?)?;
+            keys_order(keys, columns, &self.t.keys, native_scan(self.lateral)?)?;
         }
-        let kq = keyed_query(self.attrs, sub, keys, &self.t, cols.cast(), self.fl_low)?;
+        let kq = keyed_query(self.attrs, sub, keys, &self.t, columns, self.fl_low)?;
         let mut sup = SupArg {
             sub: subq,
             map: self.map,
@@ -601,8 +604,7 @@ impl LatPlanHost for IleLatHost<'_> {
             unique: false,
             fl_low: self.fl_low,
         };
-        let mut kp = CLatKeyedPlan::default();
-        if !lateral_memo_plan_keyed_impl(
+        let Some(kp) = lateral_memo_plan_keyed_impl(
             self.root,
             kq,
             keys,
@@ -610,10 +612,10 @@ impl LatPlanHost for IleLatHost<'_> {
             self.lrte,
             keyed_sup_cb as *const () as *const PgNode,
             (&raw mut sup).cast(),
-            &mut kp,
-        )? {
+        )?
+        else {
             return Ok(None);
-        }
+        };
         let mut kld = self.dims[1];
         kld.rel = build_dim_rel(self, kp.planned.cast(), &mut kld)?;
         self.dims[1] = kld;

@@ -164,14 +164,12 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
     let rel = if lf.is_null() { fact } else { lf };
     let ss = fd_addr(a, FD_SCOPEPLAN_SCAN_SPEC);
     if b == 1 {
-        let (mut bo, mut bs) = (0.0f64, 0.0f64);
-        if !ix.is_null() {
+        let (bo, bs) = if !ix.is_null() {
             let vq = fd_ptr(ss, FD_SIFTAGGSPEC_VQUAL);
-            (bo, bs) = crate::plan::pb::price_bytes::scan_price_rs(rt.cast(), rel.cast(), ix.cast(), 0, vq)?;
+            crate::plan::pb::price_bytes::scan_price_rs(rt.cast(), rel.cast(), ix.cast(), 0, vq)?
         } else {
-            (bo, bs) =
-                unsafe { table_spec_cost_impl(rt.cast(), rel.cast(), relid as u32, ss.cast(), f64::from_bits(g(0)))? };
-        }
+            unsafe { table_spec_cost_impl(rt.cast(), rel.cast(), relid as u32, ss.cast(), f64::from_bits(g(0)))? }
+        };
         let mut nd = 0.0f64;
         let agg_c = if g(2) != 0 {
             f64::from_bits(unsafe { sift_agg_aggs_row_cost((rt).cast(), (ss).cast()) }?.to_bits())

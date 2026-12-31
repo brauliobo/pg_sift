@@ -18,9 +18,13 @@ unsafe extern "C" {
     pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut BsTupleCtx);
     pub fn sift_apc_bsort_par_run(
         nt: c_int,
-        work: Option<unsafe extern "C" fn(tid: c_int, arg: *mut c_void)>,
-        arg: *mut c_void,
-    );
+        worker: unsafe extern "C" fn(c_int, *mut c_void),
+        stop: unsafe extern "C" fn(*mut c_void),
+        ctx: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_slot_drop(slot: *mut HostSlot);
+    pub fn sift_apc_rank_rstat_skip();
 }
 sift_pg_base::pg_status! {
     pub fn sift_apc_bsort_ctx_new(

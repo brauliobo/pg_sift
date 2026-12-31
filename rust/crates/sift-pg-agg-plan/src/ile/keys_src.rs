@@ -196,11 +196,11 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
     })
 }
 fn table_qual_cost_impl(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     relid: u32,
-    vqual: *const PgList,
+    clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
-    if vqual.is_null() {
+    if clauses.is_empty() {
         return Ok(0.0);
     }
     let heap = native::close_ptr(0, u64::from(relid), NO_LOCK as u64)?;
@@ -208,8 +208,6 @@ fn table_qual_cost_impl(
     leaf::init_table((&raw mut inp).cast(), heap)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
-    // SAFETY: the planner state and its clauses are live.
-    let (root, clauses) = unsafe { (planner::live(root)?, PgListRef::<Node>::from_raw(vqual.cast())) };
     for clause in clauses.iter().flatten() {
         // SAFETY: `SiftAggInputC` and `CSiftAggInput` are identical C-ABI layouts of `SiftAggInput`.
         let inp_ref = unsafe { &*(&raw const inp).cast() };
@@ -235,7 +233,7 @@ pub(crate) unsafe fn table_spec_cost_impl(
         let g = pg_globals()?;
         let mut ci = CSiftAggCostIn {
             open: open_cost_rs(root, rel.cast(), spec.cast(), relid, true)?,
-            qual_row: table_qual_cost_impl(root, relid, sp.vqual.cast())?,
+            qual_row: table_qual_cost_impl(planner::live(root)?, relid, PgListRef::from_raw(sp.vqual.cast()))?,
             tuples: f64::from_bits(rw[4]),
             rows: f64::from_bits(rw[5]),
             pages: f64::from(rw[1] as u32),
@@ -519,7 +517,9 @@ pub unsafe fn sift_agg_table_qual_cost(
     relid: u32,
     vqual: *const PgList,
 ) -> Result<f64, sift_host::SiftError> {
-    table_qual_cost_impl(root, relid, vqual)
+    // SAFETY: caller provides live `root` and `vqual`.
+    let (root_ref, clauses) = unsafe { (planner::live(root)?, PgListRef::from_raw(vqual.cast())) };
+    table_qual_cost_impl(root_ref, relid, clauses)
 }
 pub unsafe fn sift_agg_plan_bind(
     p: *mut sift_abi::PgNode,

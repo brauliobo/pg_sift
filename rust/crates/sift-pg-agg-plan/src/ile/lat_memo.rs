@@ -407,9 +407,7 @@ pub fn lateral_memo_find_dim_impl(
     ranked: bool,
     build_sup: *const sift_abi::PgNode,
     sup_arg: *mut sift_abi::PgNode,
-    out: *mut CLatDimPlan,
-    ok_out: &mut bool,
-) -> Result<bool, SiftError> {
+) -> Result<Option<(bool, CLatDimPlan)>, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
         memo_find_dim(
@@ -427,18 +425,7 @@ pub fn lateral_memo_find_dim_impl(
             &mut h,
         )
     })?;
-    match res {
-        Some((ok, plan)) => {
-            unsafe {
-                if ok && !out.is_null() {
-                    *out = CLatDimPlan { sub: u64_ptr(plan.sub), subpath: u64_ptr(plan.subpath) };
-                }
-                *ok_out = ok;
-            }
-            Ok(true)
-        }
-        None => Ok(false),
-    }
+    Ok(res.map(|(ok, plan)| (ok, CLatDimPlan { sub: u64_ptr(plan.sub), subpath: u64_ptr(plan.subpath) })))
 }
 pub fn lateral_memo_put_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -480,10 +467,9 @@ pub fn lateral_memo_plan_keyed_impl(
     entry: *const sift_abi::PgNode,
     build_sup: *const sift_abi::PgNode,
     sup_arg: *mut sift_abi::PgNode,
-    out: *mut CLatKeyedPlan,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CLatKeyedPlan>, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
-    let res = lat_memo_with_reg(|reg| {
+    let (ok, p) = lat_memo_with_reg(|reg| {
         memo_plan_keyed(
             sift_agg_vexpr::lateral_memo::MemoPlanKeyedArgs {
                 reg,
@@ -498,21 +484,12 @@ pub fn lateral_memo_plan_keyed_impl(
             &mut h,
         )
     })?;
-    let (ok, p) = res;
-    if !ok {
-        return Ok(false);
-    }
-    if !out.is_null() {
-        unsafe {
-            *out = CLatKeyedPlan {
-                planned: u64_ptr(p.planned),
-                final_path: u64_ptr(p.final_path),
-                outerjoinpath: u64_ptr(p.outerjoinpath),
-                run_cost: p.run_cost,
-            };
-        }
-    }
-    Ok(true)
+    Ok(ok.then(|| CLatKeyedPlan {
+        planned: u64_ptr(p.planned),
+        final_path: u64_ptr(p.final_path),
+        outerjoinpath: u64_ptr(p.outerjoinpath),
+        run_cost: p.run_cost,
+    }))
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
 fn outer_join_tree(out_from: *mut PgList, out_quals: *mut PgList) -> Result<*mut sift_abi::PgNode, SiftError> {
