@@ -28,7 +28,7 @@ unsafe fn facet_ops(relation: u32, is_table: bool) -> Option<&'static CSiftStore
 
 unsafe fn holds_text(schema: *const SiftColSchema, leaf: c_int) -> bool {
     // SAFETY: the caller passes a column of the schema.
-    unsafe { (*(*schema).cols.add(leaf as usize)).store == SIFT_COLS_STR }
+    unsafe { (*schema).col(leaf as usize).is_some_and(|c| c.store == SIFT_COLS_STR) }
 }
 
 /// The column of a table that stores the texts of `attribute`. Its predicates go to `cx`.
