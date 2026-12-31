@@ -239,29 +239,9 @@ pub unsafe fn sift_l0_bounds_widen(
     cur: *const SiftL0Bounds,
     add: *const SiftL0Bounds,
 ) -> SiftL0Bounds {
-    let (cur_ref, add_ref) = unsafe { (cur.as_ref(), add.as_ref()) };
-    if !has_existing {
-        return add_ref.copied().unwrap_or(SiftL0Bounds::ZERO);
-    }
-    let (Some(c), Some(a)) = (cur_ref, add_ref) else {
-        return SiftL0Bounds::ZERO;
-    };
-    if c.flags == 0 || a.flags == 0 {
-        return SiftL0Bounds::ZERO;
-    }
-    let mut out = l0_bounds_widen(true, c, a);
-    if (out.flags & sift_f2_manifest::wire::SIFT_L0B_HAS_TIME0) == 0 {
-        out.time_min[0] = 0;
-        out.time_max[0] = 0;
-    }
-    if (out.flags & sift_f2_manifest::wire::SIFT_L0B_HAS_TIME1) == 0 {
-        out.time_min[1] = 0;
-        out.time_max[1] = 0;
-    }
-    if (out.flags & sift_f2_manifest::wire::SIFT_L0B_HAS_KEYS) == 0 {
-        out.key_sig = 0;
-    }
-    out
+    let (cur, add) = unsafe { (cur.as_ref(), add.as_ref()) };
+    let bounds = |of: Option<&SiftL0Bounds>| of.copied().unwrap_or(SiftL0Bounds::ZERO);
+    l0_bounds_widen(has_existing, &bounds(cur), &bounds(add))
 }
 pub unsafe fn sift_l0_bounds_contains(cur: *const SiftL0Bounds, add: *const SiftL0Bounds) -> bool {
     match unsafe { (cur.as_ref(), add.as_ref()) } {

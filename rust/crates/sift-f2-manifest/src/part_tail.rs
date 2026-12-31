@@ -8,7 +8,7 @@ use core::cmp::Ordering;
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
-use crate::bounds::{ZERO_BOUND, bound_cmp};
+use crate::bounds::bound_cmp;
 use crate::io::read_checked_page;
 use crate::wire::{
     SIFT_L0B_FLAGS_KNOWN, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
@@ -72,76 +72,43 @@ impl PartTailView {
 // SiftL0Bounds algebra (`sift_l0_bounds_widen`, `sift_l0_bounds_contains`)
 // ---------------------------------------------------------------------------
 
-/// Widens `cur` with `add` (`sift_l0_bounds_widen`).
+/// The bounds of the rows of `cur` and `add` together. Bounds without flags are those of rows that nobody knows, and stay
+/// unknown whatever is added; bounds that are known and lack `SIFT_L0B_NONEMPTY` are those of no rows.
 pub fn l0_bounds_widen(has_existing: bool, cur: &SiftL0Bounds, add: &SiftL0Bounds) -> SiftL0Bounds {
-    if !has_existing || (cur.flags & SIFT_L0B_NONEMPTY) == 0 {
+    if !has_existing {
         return *add;
+    }
+    if cur.flags == 0 || add.flags == 0 {
+        return SiftL0Bounds::ZERO;
     }
     if (add.flags & SIFT_L0B_NONEMPTY) == 0 {
         return *cur;
     }
-    let mut out = *cur;
-    out.flags |= SIFT_L0B_NONEMPTY;
-
-    // Keys: preserve coverage only when both cover keys under the same key_sig.
-    if (cur.flags & SIFT_L0B_HAS_KEYS) != 0 && (add.flags & SIFT_L0B_HAS_KEYS) != 0 && cur.key_sig == add.key_sig {
-        if bound_cmp(&add.key_lo, &out.key_lo) == Ordering::Less {
-            out.key_lo = add.key_lo;
-        }
-        if bound_cmp(&add.key_hi, &out.key_hi) == Ordering::Greater {
-            out.key_hi = add.key_hi;
-        }
-    } else {
-        out.flags &= !SIFT_L0B_HAS_KEYS;
-        out.key_lo = ZERO_BOUND;
-        out.key_hi = ZERO_BOUND;
+    if (cur.flags & SIFT_L0B_NONEMPTY) == 0 {
+        return *add;
     }
-
-    // Time bounds for slots 0 and 1.
+    let both = cur.flags & add.flags;
+    let mut widened = SiftL0Bounds { flags: SIFT_L0B_NONEMPTY, ..SiftL0Bounds::ZERO };
+    if (both & SIFT_L0B_HAS_KEYS) != 0 && cur.key_sig == add.key_sig {
+        let is_less = |a, b| bound_cmp(a, b) == Ordering::Less;
+        widened.flags |= SIFT_L0B_HAS_KEYS;
+        widened.key_sig = cur.key_sig;
+        widened.key_lo = if is_less(&add.key_lo, &cur.key_lo) { add.key_lo } else { cur.key_lo };
+        widened.key_hi = if is_less(&cur.key_hi, &add.key_hi) { add.key_hi } else { cur.key_hi };
+    }
     for (slot, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
-        if (cur.flags & bit) != 0 && (add.flags & bit) != 0 {
-            if add.time_min[slot] <= add.time_max[slot] {
-                out.time_min[slot] = out.time_min[slot].min(add.time_min[slot]);
-                out.time_max[slot] = out.time_max[slot].max(add.time_max[slot]);
-            }
-        } else {
-            out.flags &= !bit;
-            out.time_min[slot] = i64::MAX;
-            out.time_max[slot] = i64::MIN;
+        if (both & bit) != 0 {
+            widened.flags |= bit;
+            widened.time_min[slot] = cur.time_min[slot].min(add.time_min[slot]);
+            widened.time_max[slot] = cur.time_max[slot].max(add.time_max[slot]);
         }
     }
-    out
+    widened
 }
 
-/// Returns `true` when `cur` already encloses `add` (`sift_l0_bounds_contains`).
+/// Whether readers who trust `cur` also find the rows of `add`: nothing changes when it is widened by them.
 pub fn l0_bounds_contains(cur: &SiftL0Bounds, add: &SiftL0Bounds) -> bool {
-    if (add.flags & SIFT_L0B_NONEMPTY) == 0 {
-        return true;
-    }
-    if (cur.flags & SIFT_L0B_NONEMPTY) == 0 {
-        return false;
-    }
-    if (cur.flags & SIFT_L0B_HAS_KEYS) != 0
-        && ((add.flags & SIFT_L0B_HAS_KEYS) == 0
-            || cur.key_sig != add.key_sig
-            || bound_cmp(&add.key_lo, &cur.key_lo) == Ordering::Less
-            || bound_cmp(&add.key_hi, &cur.key_hi) == Ordering::Greater)
-    {
-        return false;
-    }
-    for (slot, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
-        if (cur.flags & bit) != 0 {
-            if (add.flags & bit) == 0 {
-                return false;
-            }
-            if add.time_min[slot] <= add.time_max[slot]
-                && (add.time_min[slot] < cur.time_min[slot] || add.time_max[slot] > cur.time_max[slot])
-            {
-                return false;
-            }
-        }
-    }
-    true
+    l0_bounds_widen(true, cur, add) == *cur
 }
 
 // ---------------------------------------------------------------------------

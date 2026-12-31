@@ -156,9 +156,16 @@ BEGIN
 		OR (SELECT moved FROM pg_temp.routes()) <> 1 THEN
 		RAISE EXCEPTION 'wrong partition after hot promotion (heap references %)', href;
 	END IF;
-	IF (SELECT array_agg(k ORDER BY k) FROM routed WHERE k >= 100) IS DISTINCT FROM ARRAY[100]::bigint[]
-		OR EXISTS (SELECT FROM sift.check('routed_idx', false, 100)) THEN
+	SET LOCAL enable_seqscan = off;
+	IF (SELECT array_agg(k ORDER BY k) FROM routed WHERE k > 0) IS DISTINCT FROM ARRAY[99,100]::bigint[]
+		OR EXISTS (SELECT FROM sift.check('routed_idx', true, 100)) THEN
 		RAISE EXCEPTION 'wrong rows after hot promotion (heap references %)', href;
+	END IF;
+	INSERT INTO routed VALUES (98);
+	COMMIT;
+	SET LOCAL enable_seqscan = off;
+	IF (SELECT array_agg(k ORDER BY k) FROM routed WHERE k > 0) IS DISTINCT FROM ARRAY[98,99,100]::bigint[] THEN
+		RAISE EXCEPTION 'wrong rows after a later write (heap references %)', href;
 	END IF;
 	DROP TABLE routed;
 END $$;
