@@ -1,4 +1,3 @@
-use super::setting::ChoiceValue;
 pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -93,19 +92,6 @@ unsafe extern "C" {
     pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
     pub fn initStringInfo(str: *mut sift_pg_sys::pg::StringInfoData);
     pub fn appendBinaryStringInfo(str: *mut sift_pg_sys::pg::StringInfoData, data: *const c_char, datalen: c_int);
-    pub fn DefineCustomEnumVariable(
-        name: *const c_char,
-        short_desc: *const c_char,
-        long_desc: *const c_char,
-        value_addr: *mut c_int,
-        boot_value: c_int,
-        options: *const ChoiceValue,
-        context: sift_pg_sys::pg::GucContext,
-        flags: c_int,
-        check_hook: sift_pg_sys::pg::GucIntCheckHook,
-        assign_hook: sift_pg_sys::pg::GucIntAssignHook,
-        show_hook: sift_pg_sys::pg::GucShowHook,
-    );
     pub fn SetConfigOption(name: *const c_char, value: *const c_char, context: c_int, source: c_int);
     pub fn RegisterXactCallback(callback: PgXactCb, arg: *mut c_void);
     pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);

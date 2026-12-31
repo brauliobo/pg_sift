@@ -203,6 +203,7 @@ DecodedBkpBlock
 DecodedXLogRecord
 DefElem
 DefineCustomBoolVariable
+DefineCustomEnumVariable
 DefineCustomIntVariable
 DefineCustomRealVariable
 DefineCustomStringVariable
@@ -1222,6 +1223,7 @@ compareJsonbContainers
 compare_path_costs
 compute_bitmap_pages
 compute_parallel_worker
+config_enum_entry
 construct_array
 construct_array_builtin
 construct_empty_array

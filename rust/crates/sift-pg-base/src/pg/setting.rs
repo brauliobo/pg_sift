@@ -4,33 +4,29 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 
 use sift_pg_sys::pg::{
-    DefineCustomBoolVariable, DefineCustomIntVariable, DefineCustomRealVariable, DefineCustomStringVariable,
-    GucBoolAssignHook, GucBoolCheckHook, GucContext, GucIntAssignHook, GucIntCheckHook, GucRealAssignHook,
-    GucRealCheckHook, GucShowHook, GucStringAssignHook, GucStringCheckHook,
+    DefineCustomBoolVariable, DefineCustomEnumVariable, DefineCustomIntVariable, DefineCustomRealVariable,
+    DefineCustomStringVariable, GucBoolAssignHook, GucBoolCheckHook, GucContext, GucEnumAssignHook, GucEnumCheckHook,
+    GucIntAssignHook, GucIntCheckHook, GucRealAssignHook, GucRealCheckHook, GucShowHook, GucStringAssignHook,
+    GucStringCheckHook, config_enum_entry,
 };
 
-use super::externs::DefineCustomEnumVariable;
 use crate::abi::consts::PGC_USERSET;
 
-/// `struct config_enum_entry`: a value of a [`Choice`] setting. The list ends with [`ChoiceValue::END`].
-#[repr(C)]
+/// A value of a [`Choice`] setting. The list ends with [`ChoiceValue::END`].
+#[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
-pub struct ChoiceValue {
-    name: *const c_char,
-    value: c_int,
-    hidden: bool,
-}
+pub struct ChoiceValue(config_enum_entry);
 // SAFETY: `name` is null or a `'static` string that nothing writes.
 unsafe impl Sync for ChoiceValue {}
 
 impl ChoiceValue {
-    pub const END: Self = Self { name: ptr::null(), value: 0, hidden: false };
-    pub const fn new(name: &'static CStr, value: c_int) -> Self {
-        Self { name: name.as_ptr(), value, hidden: false }
+    pub const END: Self = Self(config_enum_entry { name: ptr::null(), val: 0, hidden: false });
+    pub const fn new(name: &'static CStr, val: c_int) -> Self {
+        Self(config_enum_entry { name: name.as_ptr(), val, hidden: false })
     }
     /// A spelling that is accepted but not listed.
-    pub const fn alias(name: &'static CStr, value: c_int) -> Self {
-        Self { name: name.as_ptr(), value, hidden: true }
+    pub const fn alias(name: &'static CStr, val: c_int) -> Self {
+        Self(config_enum_entry { name: name.as_ptr(), val, hidden: true })
     }
 }
 
@@ -135,8 +131,11 @@ kind!(Bool(bool, bool, (), GucBoolCheckHook, GucBoolAssignHook), DefineCustomBoo
 kind!(Int(c_int, c_int, (c_int, c_int), GucIntCheckHook, GucIntAssignHook), DefineCustomIntVariable, |b| b.0, b.1);
 kind!(Real(f64, f64, (f64, f64), GucRealCheckHook, GucRealAssignHook), DefineCustomRealVariable, |b| b.0, b.1);
 kind!(Text(*mut c_char, *const c_char, (), GucStringCheckHook, GucStringAssignHook), DefineCustomStringVariable, |_b|);
-kind!(Choice(c_int, c_int, &'static [ChoiceValue], GucIntCheckHook, GucIntAssignHook), DefineCustomEnumVariable, |b| b
-    .as_ptr());
+kind!(
+    Choice(c_int, c_int, &'static [ChoiceValue], GucEnumCheckHook, GucEnumAssignHook),
+    DefineCustomEnumVariable,
+    |b| b.as_ptr().cast()
+);
 
 /// Defines settings: `Kind(name, text, variable, default, bounds..).option(value);`. Use it under the contract of [`Setting::define`](crate::pg::setting::Setting::define).
 #[macro_export]

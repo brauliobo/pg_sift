@@ -6007,6 +6007,13 @@ impl GucSource {
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct GucSource(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct config_enum_entry {
+    pub name: *const ::core::ffi::c_char,
+    pub val: ::core::ffi::c_int,
+    pub hidden: bool,
+}
 pub type GucBoolCheckHook = ::core::option::Option<
     unsafe extern "C-unwind" fn(newval: *mut bool, extra: *mut *mut ::core::ffi::c_void, source: GucSource) -> bool,
 >;
@@ -6027,6 +6034,13 @@ pub type GucStringCheckHook = ::core::option::Option<
         source: GucSource,
     ) -> bool,
 >;
+pub type GucEnumCheckHook = ::core::option::Option<
+    unsafe extern "C-unwind" fn(
+        newval: *mut ::core::ffi::c_int,
+        extra: *mut *mut ::core::ffi::c_void,
+        source: GucSource,
+    ) -> bool,
+>;
 pub type GucBoolAssignHook =
     ::core::option::Option<unsafe extern "C-unwind" fn(newval: bool, extra: *mut ::core::ffi::c_void)>;
 pub type GucIntAssignHook =
@@ -6036,6 +6050,8 @@ pub type GucRealAssignHook =
 pub type GucStringAssignHook = ::core::option::Option<
     unsafe extern "C-unwind" fn(newval: *const ::core::ffi::c_char, extra: *mut ::core::ffi::c_void),
 >;
+pub type GucEnumAssignHook =
+    ::core::option::Option<unsafe extern "C-unwind" fn(newval: ::core::ffi::c_int, extra: *mut ::core::ffi::c_void)>;
 pub type GucShowHook = ::core::option::Option<unsafe extern "C-unwind" fn() -> *const ::core::ffi::c_char>;
 impl ProcessUtilityContext {}
 #[repr(transparent)]
@@ -7797,6 +7813,19 @@ unsafe extern "C-unwind" {
         assign_hook: GucStringAssignHook,
         show_hook: GucShowHook,
     );
+    pub fn DefineCustomEnumVariable(
+        name: *const ::core::ffi::c_char,
+        short_desc: *const ::core::ffi::c_char,
+        long_desc: *const ::core::ffi::c_char,
+        valueAddr: *mut ::core::ffi::c_int,
+        bootValue: ::core::ffi::c_int,
+        options: *const config_enum_entry,
+        context: GucContext,
+        flags: ::core::ffi::c_int,
+        check_hook: GucEnumCheckHook,
+        assign_hook: GucEnumAssignHook,
+        show_hook: GucShowHook,
+    );
     pub fn GetConfigOptionResetString(name: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
     pub fn guc_malloc(elevel: ::core::ffi::c_int, size: usize) -> *mut ::core::ffi::c_void;
     pub fn pg_analyze_and_rewrite_fixedparams(
@@ -8702,6 +8731,7 @@ layout!(WalSnd, 96, 8, [pid 0, state 4, sentPtr 8, needreload 16, write 24, flus
 layout!(Barrier, 36, 4, [mutex 0, phase 4, participants 8, arrived 12, elected 16, static_party 20, condition_variable 24]);
 layout!(FileSet, 44, 4, [creator_pid 0, number 4, ntablespaces 8, tablespaces 12]);
 layout!(LockData, 16, 8, [nelements 0, locks 8]);
+layout!(config_enum_entry, 16, 8, [name 0, val 8, hidden 12]);
 layout!(JsonbContainer, 4, 4, [header 0, children 4]);
 layout!(Jsonb, 8, 4, [vl_len_ 0, root 4]);
 layout!(JsonbValue__bindgen_ty_1__bindgen_ty_1, 16, 8, [len 0, val 8]);
