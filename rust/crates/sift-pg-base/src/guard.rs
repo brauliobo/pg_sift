@@ -478,17 +478,8 @@ impl HostErrPool {
     }
 }
 
-#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-// SAFETY: Production PostgreSQL call_host callbacks (SIFT_HOST_TRY -> PG C API) run strictly
-// on the single backend thread; `testing` builds (including multi-threaded `test/unit` TSan)
-// use `thread_local!` below.
-unsafe impl Sync for HostErrPool {}
-
-#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-static HOST_ERR_POOL: HostErrPool = HostErrPool::new();
-
-#[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
 thread_local! {
+    /// Pool workers decode granules through [`call_host`] too, so each thread has its own.
     static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
 
@@ -528,9 +519,6 @@ struct ErrBufLease {
 
 #[inline]
 fn with_err_pool<R>(f: impl FnOnce(&HostErrPool) -> R) -> R {
-    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-    return f(&HOST_ERR_POOL);
-    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
     HOST_ERR_POOL.with(f)
 }
 
