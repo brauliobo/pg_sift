@@ -80,8 +80,6 @@ pub(super) struct UniqueBuild {
 struct UniqueSlabKey {
     k: *mut UniqueKey,
     row: *const Row,
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
 }
 struct PartTags {
     tag: *mut u32,
@@ -264,32 +262,17 @@ pub(super) unsafe fn row_has_key(
         Ok(eq)
     }
 }
-unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
+unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
-        let s = &mut *arg.cast::<UniqueSlabKey>();
-        if s.status != SiftStatus::Ok {
-            return 0;
-        }
+        let s = &*arg.cast::<UniqueSlabKey>();
+        let (k, row) = (&*s.k, &*s.row);
         let mut values = [0usize; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
         let mut rk = CUniqKey::default();
-        let res = (|| -> Result<u64, SiftError> {
-            let (k, row) = (&*s.k, &*s.row);
-
-            row_key(row, slot.cast(), values.as_mut_ptr(), isnull.as_mut_ptr())?;
-
-            registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)?;
-
-            reset_estate(row.estate)?;
-            Ok(if { key_has_null(k, isnull.as_ptr()) } && !k.nulls_not_distinct { 0 } else { rk.fp64 })
-        })();
-        match res {
-            Ok(fp) => fp,
-            Err(e) => {
-                s.status = sift_pg_base::guard::write_error(s.err, &e);
-                0
-            }
-        }
+        row_key(row, slot.cast(), values.as_mut_ptr(), isnull.as_mut_ptr())?;
+        registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)?;
+        reset_estate(row.estate)?;
+        Ok(if { key_has_null(k, isnull.as_ptr()) } && !k.nulls_not_distinct { 0 } else { rk.fp64 })
     }
 }
 pub(super) unsafe fn eq_keys(
@@ -354,8 +337,7 @@ pub(super) unsafe fn warm_probe(
         pr.probe_result()?;
         let plan = pr.heap;
         let snap = &*plan.cast::<CSiftPlanSnapshot>();
-        let mut eb = SiftErrBuf::zero();
-        let mut sk = UniqueSlabKey { k, row, err: &mut eb, status: SiftStatus::Ok };
+        let mut sk = UniqueSlabKey { k, row };
         let mut parts = ptr::null();
         {
             sift_r3_uniq_parts_prune(
@@ -371,9 +353,6 @@ pub(super) unsafe fn warm_probe(
                 &mut parts,
             )
         }?;
-        if sk.status != SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
-        }
         Ok(PublishedProbe { parts, range, version: snap.manifest_version, scope_gen: snap.scope_dir_gen })
     }
 }
@@ -385,8 +364,7 @@ pub(super) unsafe fn published_plan(
     probe: &PublishedProbe,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const c_void, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let mut sk = UniqueSlabKey { k, row, err: &mut eb, status: SiftStatus::Ok };
+    let mut sk = UniqueSlabKey { k, row };
     let lo = if probe.range.has_lo { probe.range.lo.as_ptr() } else { ptr::null() };
     let hi = if probe.range.has_hi { probe.range.hi.as_ptr() } else { ptr::null() };
     let mut out = ptr::null();
@@ -404,9 +382,6 @@ pub(super) unsafe fn published_plan(
             &mut out,
         )
     }?;
-    if sk.status != SiftStatus::Ok {
-        return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
-    }
     Ok(out)
 }
 pub(super) unsafe fn probe_staged(
@@ -524,7 +499,7 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
                     UniqueIndex { heap: (&raw mut tid).cast(), slot: slot.cast(), ..UniqueIndex::new(1, 0, fetch) };
                 fr.publish_result()?;
                 if fr.mode != 0 {
-                    let fp = key_fp(arg, slot.cast());
+                    let fp = key_fp(arg, slot.cast())?;
                     room = fp == 0 || put(put_arg, fp);
                 }
             }

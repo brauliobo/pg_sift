@@ -461,6 +461,7 @@ TESTING_REGRESS += col/f2/trunc_caches
 TESTING_REGRESS += col/f2/two_level_lagging_preagg_cost
 TESTING_REGRESS += col/f2/two_level_lagging_scope_cost
 TESTING_REGRESS += col/f2/two_level_lateral_lookup_selective
+TESTING_REGRESS += col/f2/unique_filter_after_error
 TESTING_REGRESS += col/f2/unique_parts_cache_thrash
 TESTING_REGRESS += col/f2/unique_slab_turnover
 TESTING_REGRESS += col/f2/unique_table_concurrent

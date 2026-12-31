@@ -427,6 +427,11 @@ fn refresh_shard(
             if !matched && reset_on_miss && f.stamped {
                 filter_restart(f)?;
             }
+            if ntids > 0 && !tids.is_null() {
+                let fold_res = filter_fold(f, heap, tids, ntids, key_fp, arg);
+                scope_free(tids);
+                fold_res?;
+            }
             let s = shard_tail_mut(f, s_idx);
             s.blk = out_blk;
             s.page_gen = out_pgen;
@@ -434,11 +439,6 @@ fn refresh_shard(
             s.page_used = out_pused;
             s.stamp = out_stamp;
             s.stamped = true;
-            if ntids > 0 && !tids.is_null() {
-                let fold_res = filter_fold(f, heap, tids, ntids, key_fp, arg);
-                scope_free(tids);
-                fold_res?;
-            }
             Ok(())
         }
     }

@@ -199,7 +199,7 @@ pub struct CUniqConflict {
     pub at: CItemPointerData,
     pub _pad1: u16,
 }
-pub type CUniqSlabKeyFn = unsafe fn(*mut c_void, *mut c_void) -> u64;
+pub type CUniqSlabKeyFn = unsafe fn(*mut c_void, *mut c_void) -> Result<u64, sift_host::SiftError>;
 pub type CUniqFpPutFn = unsafe fn(*mut c_void, u64) -> bool;
 const _: () = assert!(core::mem::size_of::<CRelFileLocator>() == 12);
 const _: () = assert!(core::mem::size_of::<CItemPointerData>() == 6);
