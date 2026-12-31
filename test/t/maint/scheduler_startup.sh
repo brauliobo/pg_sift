@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 8
+plan 9
 node_init startup 1 "shared_preload_libraries = ''
 sift.maintenance_naptime = 200
 sift.test_create_format1 = off
@@ -9,6 +9,10 @@ sift.max_maint_workers = 1"
 node_start startup || bail "start failed"
 sql startup "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
 
+# the session that creates the queue also asks for a scan of the database: without a queue there is none
+check "dropping an ordinary table creates no queue" test "$(sql startup "SET sift.async_maintenance = on" \
+	"CREATE TABLE plain (id int PRIMARY KEY)" "DROP TABLE plain" \
+	"SELECT count(*) FROM sift.shared_memory() WHERE name = 'sift_maint'")" = 0
 check "the same backend reattaches the scheduler after a transient DSM miss" test "$(sql startup \
 	"LOAD 'pg_sift'" "SET sift.test_dsm_fail = 'sift_maint'" "SET sift.async_maintenance = on" \
 	"SELECT sift._test_maint_enqueue(4000000000::oid::regclass, 1)" "RESET sift.test_dsm_fail" \

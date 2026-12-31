@@ -233,12 +233,14 @@ pub(crate) unsafe extern "C" fn object_access(
                     sift_drop_stats.owners.fetch_add(1, Ordering::Relaxed);
                     guard(|| sift_col_track_dropping(object_id, IndexGetRelation(object_id, false), concurrent))?;
                 }
-                let maintenance = guard(|| sift_maint_table())?;
-                if stored && !maintenance.is_null() {
-                    guard(|| sift_maint_rel_purge(maintenance, super::pg_syms::MyDatabaseId, object_id))?;
-                }
-                if stored && table {
-                    guard(|| sift_tbl_dropping(object_id, row.temp))?;
+                if stored {
+                    let maintenance = guard(|| sift_maint_table())?;
+                    if !maintenance.is_null() {
+                        guard(|| sift_maint_rel_purge(maintenance, super::pg_syms::MyDatabaseId, object_id))?;
+                    }
+                    if table {
+                        guard(|| sift_tbl_dropping(object_id, row.temp))?;
+                    }
                 }
                 return Ok(());
             }
