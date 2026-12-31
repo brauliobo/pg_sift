@@ -47,12 +47,12 @@
 12	struct	SiftDirChain
 16	struct	SiftDvDeltaKey
 9	struct	SiftDvGran
-45	struct	SiftEmit
+44	struct	SiftEmit
 14	struct	SiftF2MemberRead
 57	struct	SiftF2PartPin
 40	struct	SiftF2PullPrune
 21	struct	SiftF2Rel
-40	struct	SiftF2Scope
+20	struct	SiftF2Scope
 35	struct	SiftF2ScopeCfg
 9	struct	SiftF2ScopeExcl
 26	struct	SiftF2ScopeLayout

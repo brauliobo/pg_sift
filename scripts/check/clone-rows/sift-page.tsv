@@ -7,4 +7,4 @@
 1	text	Block %: expected page type % generation %, found type % gen
 1	text	Read of % bytes at offset % is past the end of segment %.
 1	text	Read past the % written bytes of block % (segment %).
-2	text	a page sink reserved no blocks
+1	text	a page sink reserved no blocks

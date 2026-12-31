@@ -268,6 +268,11 @@
 25	fn	cstr_of_walk_why
 10	fn	decode_column
 13	fn	decode_compact_u32s
+3	fn	default
+3	fn	default
+3	fn	default
+11	fn	default
+13	fn	default
 22	fn	default
 105	fn	del_bulk_locked
 7	fn	del_index_remove
@@ -292,9 +297,16 @@
 3	fn	f8_exact_int
 22	fn	filter_compressed
 11	fn	find_key_at_inner
+7	fn	fmix64
 8	fn	fmix64
 2	fn	fmt
 8	fn	fmt_count
+3	fn	from
+3	fn	from
+8	fn	from
+13	fn	from
+16	fn	from
+16	fn	from
 16	fn	from
 2	fn	from_shape
 7	fn	fsst_hash
@@ -329,7 +341,7 @@
 8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
-20	fn	new
+10	fn	new
 11	fn	next_run
 7	fn	note_min
 9	fn	numeric
@@ -345,7 +357,7 @@
 8	fn	part_buf_reserve_cur
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
-28	fn	pd_append
+14	fn	pd_append
 7	fn	pdel_may_hit
 6	fn	pg_list_nth
 6	fn	pg_list_nth_int
@@ -477,6 +489,7 @@
 8	fn	sift_fsm_release_unpublished_quiet
 10	fn	sift_fsm_tail_blocks_and_slab
 13	fn	sift_granule_open
+10	fn	sift_granule_open_part
 12	fn	sift_granule_open_part
 12	fn	sift_granule_point_f8_a
 12	fn	sift_granule_point_ints_a
@@ -500,6 +513,7 @@
 11	fn	sift_part_codecs_train
 4	fn	sift_part_has_time
 12	fn	sift_part_open
+10	fn	sift_part_read_granule_into
 10	fn	sift_part_read_granule_into
 10	fn	sift_part_read_nonnull_rows
 8	fn	sift_part_read_section
@@ -622,7 +636,7 @@
 14	fn	sift_rs_granule_point_f8
 41	fn	sift_rs_lineage_build_from_inputs
 15	fn	sift_rs_lookup_raw_decode_api
-14	fn	sift_rs_mf_batch_put
+7	fn	sift_rs_mf_batch_put
 13	fn	sift_rs_part_decompress_prefix
 10	fn	sift_rs_plan_cache_replace_card
 17	fn	sift_rs_plan_cache_retire
@@ -660,6 +674,8 @@
 7	fn	slab_seal
 4	fn	slice_prefix_len
 11	fn	slot_to_rs
+4	fn	spec_int_keys
+4	fn	spec_int_keys
 8	fn	spec_int_keys
 3	fn	stor_mcxt_alloc_zero
 5	fn	stor_store_info
@@ -697,6 +713,7 @@
 10	fn	xlog_register_list_page
 9	fn	zone_verdict
 15	fn	zones_rule_out
+1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
 30	struct	BuildIndex
@@ -955,8 +972,12 @@
 1	text	A dictionary code % is past the % strings of its dictionary.
 1	text	A granule does not start with its header.
 1	text	A link names the invalid block number %.
+1	text	A link names the invalid block number %.
 1	text	A lookup preaggregate part has no list header.
 1	text	A read of % bytes at % is past the % bytes of section 0x%.
+1	text	A read of % bytes at % is past the % bytes of section 0x%.
+1	text	A read of % bytes at % is past the % bytes of section 0x%.
+1	text	A release of % blocks at block % is not a range of blocks th
 1	text	A release of % blocks at block % is not a range of blocks th
 1	text	A row without a time would be dropped with the part it is in
 1	text	ALP-RD length overflow
@@ -967,43 +988,68 @@
 1	text	Block %: % (partition %).
 1	text	Block %: batch % of the slab is outside the page.
 1	text	Block %: cycle in the L0 slab chain of partition %.
-2	text	Block %: expected page type % of partition %, found type % o
+1	text	Block %: cycle in the L0 slab chain of partition %.
+1	text	Block %: expected page type % of partition %, found type % o
 1	text	Block %: invalid key journal slot length.
 1	text	Block %: the deletion vector has the wrong magic or a tail o
 1	text	Block %: the key journal page is damaged.
 1	text	Block %: the magic or the checksum of the manifest page is w
+1	text	Block %: the magic or the checksum of the manifest page is w
 1	text	Block %: the pending deletes of partition % are damaged.
+1	text	Block %: the slab of partition % is damaged.
+1	text	Block %: the slab of partition % is damaged.
 1	text	Block %: the slab of partition % is damaged.
 1	text	Block %: the slab of partition % is damaged: %.
 1	text	Build pg_sift with support for the compression library that
+1	text	Build pg_sift with support for the compression library that
+1	text	Build pg_sift with support for the compression library that
+1	text	Chunk % of a granule lies outside it.
 1	text	Chunk % of a granule lies outside it.
 1	text	Compact or rebuild the relation to reduce per-granule state
 1	text	Compressed section 0x% exceeds its size limit.
 1	text	Expected leaf tier directory page.
 1	text	Granule % of the part does not start with its header.
+1	text	Granule % of the part does not start with its header.
+1	text	Granule % of the part does not start with its header.
+1	text	Granule % of the part is outside its section.
+1	text	Granule % of the part is outside its section.
+1	text	Granule % of the part is outside its section.
 1	text	Granule % of the part is outside its section.
 1	text	Increase work_mem or disable parallel aggregation.
+1	text	Increase work_mem or disable parallel aggregation.
+1	text	Keep fewer or smaller values per row.
 1	text	Keep fewer or smaller values per row.
 1	text	Make room for dynamic shared memory (dynamic_shared_memory_t
 1	text	Part % is in object storage and the tier directory has no li
 1	text	REINDEX the index to rebuild it in Format 2.3.
 1	text	Remove the table from logical publications or use DELETE to
 1	text	Reset sift.test_dsm_fail.
+1	text	Reset sift.test_dsm_fail.
 1	text	Run sift.upgrade_table(\"%\").
+1	text	Run the statement again.
+1	text	Run the statement again.
+1	text	Run the statement again.
 1	text	Run the statement again.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off: the heap decid
+1	text	Run the statement with sift.enable_agg = off: the heap decid
 1	text	Section 0x% block % checksum mismatch.
 1	text	Section 0x% could not be decompressed.
+1	text	Section 0x% could not be decompressed.
+1	text	Section 0x% of the part does not match its checksum.
+1	text	Section 0x% of the part does not match its checksum.
 1	text	Section 0x% of the part does not match its checksum.
 1	text	The absent inline summary has a nonzero offset.
 1	text	The allocator has no free extent of class %.
 1	text	The chain of metadata slabs loops.
 1	text	The deletion vector % is damaged: %.
+1	text	The deletion vector % is damaged: %.
 1	text	The deletion vector at block % claims % bytes in % blocks.
 1	text	The derived link ledger anchor is invalid.
 1	text	The derived link ledger anchor is set on a non-derived relat
 1	text	The dictionaries of the part are shorter than their table.
+1	text	The granule state section is invalid.
+1	text	The granule state section is invalid.
 1	text	The granule state section is invalid.
 1	text	The header or the chunk table of a granule does not match it
 1	text	The inline summary of the metapage is damaged (% bytes at %,
@@ -1013,7 +1059,9 @@
 1	text	The metapage anchors are out of range (partition directory %
 1	text	The packed ownership root is invalid.
 1	text	The part has no usable TID index.
+1	text	The part has no usable TID index.
 1	text	The quarantine has a tail without a head.
+1	text	The queue of released extents has no room for %: no room was
 1	text	The queue of released extents has no room for %: no room was
 1	text	The structural queue disagrees with the allocator root.
 1	text	The table of symbols of a column of the part is damaged.
@@ -1037,69 +1085,141 @@
 1	text	\"%\" is not a time column of \"%\
 1	text	a bitset time daymask granule extends past payload
 1	text	a bitset time daymask granule has invalid word count
+1	text	a bitset time daymask granule has invalid word count
+1	text	a chain is a shard directory
 1	text	a chain is a shard directory
 1	text	a chain page is not what its link says, or the chain loops
+1	text	a chain page is not what its link says, or the chain loops
 1	text	a column delta page was read before it was checked
+1	text	a compact row version index is past the palette
 1	text	a compact row version index is past the palette
 1	text	a dimension of a cube
 1	text	a directory page does not match its level or its entry count
 1	text	a distinct column of a cube
 1	text	a granule's first key is above its last
+1	text	a granule's first key is above its last
+1	text	a granule's first key is above its last
+1	text	a granule's first sub-granule key does not match its first k
+1	text	a granule's first sub-granule key does not match its first k
 1	text	a granule's first sub-granule key does not match its first k
 1	text	a granule's last key is above the next one's first
+1	text	a granule's last key is above the next one's first
+1	text	a granule's last key is above the next one's first
+1	text	a granule's last sub-granule key does not match its last key
+1	text	a granule's last sub-granule key does not match its last key
 1	text	a granule's last sub-granule key does not match its last key
 1	text	a name lies past the high-water mark
 1	text	a page is not what its reference says
+1	text	a page is not what its reference says
 1	text	a page of the references was formatted that its writer did n
 1	text	a page reference lies past the end of the file
+1	text	a page reference lies past the end of the file
+1	text	a page reference lies past the end of the file
+1	text	a page reference lies past the end of the file
+1	text	a page reference lies past the end of the file
+1	text	a part list chain loops
 1	text	a part list chain loops
 1	text	a part list page is not the partition's
+1	text	a part list page is not the partition's
+1	text	a partition lists other parts than its entry counts
 1	text	a partition lists other parts than its entry counts
 1	text	a partition tail page carries L0 bounds without an L0 sla
+1	text	a partition tail page carries L0 bounds without an L0 sla
+1	text	a partition tail page counts L0 pages or rows without an L0
 1	text	a partition tail page counts L0 pages or rows without an L0
 1	text	a partition tail page counts pending delete pages or records
+1	text	a partition tail page counts pending delete pages or records
+1	text	a partition tail page has a header this format does not have
+1	text	a partition tail page has a header this format does not have
 1	text	a partition tail page has a header this format does not have
 1	text	a partition tail page has an invalid column delta ancho
+1	text	a partition tail page has an invalid column delta ancho
+1	text	a partition tail page has an unexpected payload length
+1	text	a partition tail page has an unexpected payload length
 1	text	a partition tail page has an unexpected payload length
 1	text	a partition tail page has unknown L0 bounds flags
+1	text	a partition tail page has unknown L0 bounds flags
+1	text	a partition tail page is damaged
 1	text	a partition tail page is damaged
 1	text	a pooled lookup dependencies ref record is truncated
+1	text	a pooled lookup dependencies ref record is truncated
+1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a ref is added twice or a ref that is dropped is not there
+1	text	a ref is added twice or a ref that is dropped is not there
 1	text	a second walk named other extents or orphans
+1	text	a second walk named other extents or orphans
+1	text	a set of distinct values
+1	text	a set of distinct values
 1	text	a set of distinct values
 1	text	a sketch column of a cube
 1	text	a sketch of a preagg cell
 1	text	a sparse time daymask granule extends past payload
 1	text	a sparse time daymask granule has invalid count or span
+1	text	a sparse time daymask granule has invalid count or span
+1	text	a sparse time daymask granule offsets are out of orde
 1	text	a sparse time daymask granule offsets are out of orde
 1	text	a sub-granule's first key is above its last
+1	text	a sub-granule's first key is above its last
+1	text	a sub-granule's first key is above its last
 1	text	a sub-granule's last key is above the next sub-granule's fir
+1	text	a sub-granule's last key is above the next sub-granule's fir
+1	text	a sub-granule's last key is above the next sub-granule's fir
+1	text	a time daymask granule has an unknown mode
 1	text	a time daymask granule has an unknown mode
 1	text	allocation size overflow
 1	text	an enum column of a cube
 1	text	an inline time daymask granule has span >= 64
+1	text	an inline time daymask granule has span >= 64
 1	text	dvb_finish: null builde
 1	text	elation and column resolution
+1	text	elation and column resolution
+1	text	etire not initialized
+1	text	etire not initialized
+1	text	etire not initialized
 1	text	etire not initialized
 1	text	etired structural page
+1	text	etired structural page
+1	text	index \"%\" cannot be connected: it does not track a key col
 1	text	index \"%\" cannot be connected: it does not track a key col
 1	text	index \"%\" cannot be connected: its key column is not an in
 1	text	installing change tracking
+1	text	installing change tracking
 1	text	invalid column chunk: bad header or misaligned blo
+1	text	invalid column chunk: bad string list heade
+1	text	invalid column chunk: bad string list heade
 1	text	invalid column chunk: bad string list heade
 1	text	invalid column chunk: bad string list sizes
 1	text	invalid column chunk: string bytes of a part dictionary are
 1	text	invalid sketches option \"%\": %
+1	text	metadata page of a lost pool
 1	text	metadata page of a lost pool
 1	text	missing sealed paths cx
 1	text	non-null enum counts without a bucketed enum cube
 1	text	olumn \"%\" has a type of no quantile sketch
 1	text	olumn \"%\" of \"%\" allows NULL
 1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	online state required
+1	text	predicate preparation
 1	text	predicate preparation
 1	text	sampling schema and key orde
+1	text	sampling schema and key orde
 1	text	short record of % bytes
+1	text	short record of % bytes
+1	text	short record of % bytes\0
 1	text	short record of % bytes\0
 1	text	sift cache f2 part pin
 1	text	sift cache plan snapshots
@@ -1109,16 +1229,35 @@
 1	text	sift index \"%\": part % is in object storage and the tier d
 1	text	sift index \"%\": partitions % and % are not neighbours
 1	text	sift visibility map record of % bytes where % are expected
+1	text	sift visibility map record of % bytes where % are expected
+1	text	sift: a coded string does not decode
+1	text	sift: a coded string does not decode
 1	text	sift: a coded string does not decode
 1	text	sift: a coded string is past the end of its chunk
+1	text	sift: a coded string is past the end of its chunk
+1	text	sift: a coded string is past the end of its chunk
 1	text	sift: a compact slab batch holds a cell of state %
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
+1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a part holds at least one row
 1	text	sift: a point directory has a header that is not one
 1	text	sift: a stream of % blocks in at most % extents
 1	text	sift: an address hash directory has a bucket past its entrie
 1	text	sift: an address hash directory names a row that its part do
+1	text	sift: an address hash directory names a row that its part do
+1	text	sift: an address hash directory names a row that its part do
 1	text	sift: an address hash entry names a row outside its granule
+1	text	sift: an address hash entry names a row outside its granule
+1	text	sift: column % is not in the granule
+1	text	sift: column % is not in the granule
+1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule
 1	text	sift: expected a newly initialized manifest
 1	text	sift: p1 sample truncated
@@ -1126,44 +1265,87 @@
 1	text	sift: staged build slice header corrupt
 1	text	sift: the % values of a chunk of encoding % need % bytes of
 1	text	sift: the exceptions of a chunk do not fit it
+1	text	sift: the exceptions of a chunk do not fit it
 1	text	sift: the payloads of the exceptions of a chunk do not fit t
 1	text	sift: the string checkpoints of a chunk are damaged
 1	text	sift: the symbol table of a string chunk is damaged
+1	text	sift: the symbol table of a string chunk is damaged
+1	text	sift: the texts of a promoted chunk do not fit it
 1	text	sift: the texts of a promoted chunk do not fit it
 1	text	string list uses zstd dictionary compression, which this bui
+1	text	sub-granule key marks require high bounds
 1	text	sub-granule key marks require high bounds
 1	text	the NULL dimensions of its cubes
 1	text	the blocks that nothing names
 1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the cells of a granule
+1	text	the deletion vector has the wrong magic or size
 1	text	the deletion vector has the wrong magic or size
 1	text	the directory of the partitions has more levels than the for
+1	text	the directory of the partitions has more levels than the for
+1	text	the key journal header is not what the metapage says
 1	text	the key journal header is not what the metapage says
 1	text	the key marks are for another number of granules than the pa
+1	text	the key marks are for another number of granules than the pa
+1	text	the key marks are not the size their header says
 1	text	the key marks are not the size their header says
 1	text	the key marks are of another key than the index's
+1	text	the key marks are of another key than the index's
+1	text	the key marks are of another key than the index's
+1	text	the key marks are shorter than their heade
+1	text	the key marks are shorter than their heade
 1	text	the key marks are shorter than their heade
 1	text	the key marks have another magic or version
+1	text	the key marks have another magic or version
+1	text	the key marks have flags this build does not know
 1	text	the key marks have flags this build does not know
 1	text	the lookup dependencies string pool bounds are invalid
 1	text	the micro-slab of partition % is gone
 1	text	the orphans are over half of the index and no restart or fai
+1	text	the orphans are over half of the index and no restart or fai
 1	text	the page is not laid out as a page of the index
+1	text	the pending deletes chain loops
 1	text	the pending deletes chain loops
 1	text	the start of a cube's cell directory
 1	text	the sub-granule key marks are not the size their header says
+1	text	the sub-granule key marks are not the size their header says
+1	text	the sub-granule key marks are shorter than their heade
 1	text	the sub-granule key marks are shorter than their heade
 1	text	the sub-granule key marks have an unsupported frame size
+1	text	the sub-granule key marks have an unsupported frame size
+1	text	the sub-granule mark offsets do not ascend from 0 to total
 1	text	the sub-granule mark offsets do not ascend from 0 to total
 1	text	the time daymask section has an unknown magic, version, or f
+1	text	the time daymask section has an unknown magic, version, or f
 1	text	the time daymask section header does not match its length or
+1	text	the time daymask section header does not match its length or
+1	text	the time daymask section is shorter than its heade
+1	text	the time daymask section is shorter than its heade
+1	text	the time daymask section is shorter than its heade
 1	text	the time daymask section is shorter than its heade
 1	text	the time strides are not of the granules of the part
 1	text	the time strides are shorter than their heade
 1	text	the time strides of the granules do not ascend from 0 to the
 1	text	the v2 deletion vector is too short for its coverage heade
+1	text	the v2 deletion vector is too short for its coverage heade
+1	text	the v2 deletion vector is too short for its coverage heade
 1	text	time_slice multiplier must be at least 1
 1	text	time_slice multiplier must be between 1 and 10000
 1	text	time_slice must be 'off' or '[N] day|week|month|quarter|year
+1	text	time_slice must be 'off' or '[N] day|week|month|quarter|year
 1	text	two names, or a name and a free list, overlap
+1	text	uilding scope summaries
 1	text	uilding scope summaries
 1	text	width_pct must be between 0 and 100

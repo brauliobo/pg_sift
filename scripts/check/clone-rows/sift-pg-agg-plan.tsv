@@ -1,8 +1,9 @@
-24	block	arm0_period_att_idx
+12	block	arm0_period_att_idx
 11	block	bounded_real_expr
 13	block	check_layout_and_key_codes
 9	block	check_unsafe_union_scan
-34	block	compile_arm_body
+17	block	compile_arm_body
+16	block	compile_inner_spec
 35	block	compile_inner_spec
 12	block	extract_left_key
 8	block	has_extern_param
@@ -15,7 +16,7 @@
 11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
-2	const	BOOL_IS_NOT_TRUE
+1	const	BOOL_IS_NOT_TRUE
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
 1	const	BT_GE_STRATEGY
@@ -39,15 +40,15 @@
 1	const	FIRST_LOW_INVALID_ATTNO
 1	const	FRAMEOPTION_ROWS
 1	const	F_CARDINALITY
-2	const	F_COUNT_ANY
-2	const	F_COUNT_STAR
+1	const	F_COUNT_ANY
+1	const	F_COUNT_STAR
 1	const	F_FLOAT48MUL
 1	const	F_FLOAT4MUL
 1	const	F_FLOAT84MUL
 1	const	F_FLOAT8DIV
 1	const	F_FLOAT8MI
 1	const	F_FLOAT8PL
-2	const	F_GENERATE_SERIES_TIMESTAMP
+1	const	F_GENERATE_SERIES_TIMESTAMP
 1	const	F_GEN_SERIES_I4_2
 1	const	F_GEN_SERIES_I8_2
 1	const	F_GEN_SERIES_I8_3
@@ -117,7 +118,7 @@
 1	const	SIFT_SLDIM_ARR_FLAGS
 1	const	SIFT_SLDIM_KEY_EXISTS
 1	const	SIFT_VEXPR_MAX_IN_ELEMS
-2	const	SIFT_VN_MAX_FACTORS
+1	const	SIFT_VN_MAX_FACTORS
 1	const	SSJ_FULL
 1	const	SSJ_INNER
 1	const	SSJ_LEFT
@@ -142,6 +143,8 @@
 2	fn	aggplan_pair_src
 14	fn	aggregate_final_info
 4	fn	aggregate_kind
+2	fn	and_clauses
+3	fn	and_clauses
 3	fn	and_clauses
 10	fn	any_child
 13	fn	any_rte_security
@@ -174,7 +177,7 @@
 6	fn	bq_clause_stage_impl
 3	fn	btree_strategy_function
 13	fn	build_group_subquery
-10	fn	build_sum_coalesce0
+5	fn	build_sum_coalesce0
 24	fn	build_unnest_projection
 9	fn	builtin_raises
 7	fn	cached_legs
@@ -197,6 +200,7 @@
 13	fn	col_same
 8	fn	col_to_rs
 17	fn	collect_alt_subplan_rewrites
+3	fn	collect_sublinks
 8	fn	collect_sublinks
 14	fn	collect_sublinks_in_query
 9	fn	collect_vatt_tree
@@ -210,7 +214,8 @@
 6	fn	conn_keys_has
 3	fn	conn_stamp_to_c
 5	fn	const_day_int_val
-8	fn	const_info
+3	fn	const_info
+4	fn	const_info
 10	fn	const_text_eq
 5	fn	constant
 18	fn	construct_array
@@ -234,7 +239,7 @@
 18	fn	default
 2	fn	default_operator_strategy
 7	fn	deparse_pushed_quals
-14	fn	derive
+7	fn	derive
 27	fn	derive_pack_rs
 3	fn	derive_src_read
 3	fn	deserialize_state
@@ -255,12 +260,21 @@
 5	fn	end_scan
 5	fn	equivalence_class
 15	fn	eval
-8	fn	eval_to_const
-10	fn	evaluate
+4	fn	eval_to_const
+4	fn	evaluate
+7	fn	evaluate
 10	fn	exec_ap_scope_exec_0_24
 9	fn	exec_ap_scope_exec_1_24
 5	fn	exec_qual
 3	fn	exec_state_callback
+3	fn	execute
+4	fn	execute
+6	fn	execute
+6	fn	execute
+6	fn	execute
+6	fn	execute
+6	fn	execute
+7	fn	execute
 27	fn	execute
 10	fn	exists_has_subplan_param_inner
 4	fn	explain
@@ -279,6 +293,7 @@
 3	fn	ext_stream
 3	fn	ext_stream_mut
 6	fn	extern_param
+4	fn	fact_ok
 8	fn	fact_ok
 7	fn	fetch_visible
 5	fn	field_raises
@@ -293,6 +308,7 @@
 11	fn	forget_arms
 11	fn	free_pending_strings
 18	fn	free_spec
+8	fn	from
 10	fn	from
 3	fn	from_expr
 8	fn	fuse_arm_to_rs
@@ -332,6 +348,7 @@
 8	fn	jexpr_build_obj_rcol
 11	fn	jo_jtype
 3	fn	join_exec
+3	fn	join_exec
 11	fn	join_keys
 8	fn	join_order
 9	fn	json_cast_error
@@ -352,7 +369,7 @@
 14	fn	lateral_memo_put_dim_impl
 8	fn	lateral_raising_ok_rs
 2	fn	lazy_loc_eq
-8	fn	lc_where_str_mask
+4	fn	lc_where_str_mask
 5	fn	leaf_holds
 5	fn	lens
 13	fn	lift_outer_cols_impl
@@ -367,6 +384,7 @@
 8	fn	make_alias
 3	fn	make_boolean_test
 6	fn	make_case
+11	fn	make_const
 11	fn	make_const
 27	fn	make_or_copy
 4	fn	make_zero_or_one
@@ -383,7 +401,8 @@
 7	fn	next_set_state
 3	fn	null_test
 2	fn	nulltest_arg_fields
-5	fn	nulltest_info
+3	fn	nulltest_info
+4	fn	nulltest_info
 2	fn	numeric_const_fits
 15	fn	numeric_datum
 3	fn	numeric_int
@@ -405,7 +424,7 @@
 4	fn	parallel_bind
 6	fn	parallel_end
 10	fn	parallel_launch
-8	fn	param_info
+4	fn	param_info
 5	fn	param_or_const_value
 3	fn	parse_date
 11	fn	parse_pred_kind
@@ -416,6 +435,7 @@
 10	fn	pattern_array
 12	fn	pb_slice_mut
 4	fn	periods_begin
+10	fn	pg_call_ret
 13	fn	pg_call_ret
 7	fn	pg_sqlstate
 6	fn	pgexpr_item
@@ -436,7 +456,7 @@
 4	fn	plannedstmt_plantree_fields
 5	fn	plannerinfo_init_plans_fields
 8	fn	planstate_ps_exprcontext_fields
-20	fn	probe_once_begin_rs
+10	fn	probe_once_begin_rs
 5	fn	probe_spec_raises
 7	fn	publish_legs
 4	fn	pull_varnos
@@ -495,6 +515,7 @@
 6	fn	run_rw
 12	fn	s1_pg_call
 9	fn	safety_flag
+2	fn	saop_info
 9	fn	saop_info
 10	fn	scan
 7	fn	scan_costs
@@ -605,7 +626,7 @@
 3	fn	special_join
 12	fn	special_varnos
 8	fn	split_machine_clause
-24	fn	srf_select_shape_ok
+12	fn	srf_select_shape_ok
 11	fn	ssj_to_ir
 7	fn	star_dim
 1	fn	star_dim_lim
@@ -629,6 +650,7 @@
 10	fn	text_in_fn
 2	fn	tid_to_key
 4	fn	tle_expr_by_resno
+4	fn	tle_expr_by_resno
 3	fn	tle_info
 13	fn	to_exec_mut_cb
 5	fn	trunc_unit_back_days
@@ -640,6 +662,8 @@
 5	fn	two_key_input
 10	fn	type_class
 2	fn	type_layout
+2	fn	type_layout
+2	fn	type_layout
 2	fn	type_scale
 4	fn	unfiltered_aggregate_kind
 6	fn	unnest_compile_inner
@@ -649,6 +673,8 @@
 6	fn	unwrap_path
 3	fn	unwrap_relabel
 5	fn	utc_zone_rs
+4	fn	var_info
+6	fn	var_info
 9	fn	var_info
 4	fn	vec_valid_at
 16	fn	verify_lmap_not_null_filter
@@ -781,10 +807,13 @@
 1	text	Add a derived summary matching the query window or grain.
 1	text	Ask the first rows of each group with one window (row_number
 1	text	Candidate Row Batches
+1	text	Candidate Row Batches
 1	text	Commit the writes before reading the stored summary.
 1	text	Distinct Values Per Sort Key
 1	text	Enable track_changes on the base index and run sift.maintain
 1	text	Group by columns of the index or expressions of them (date_t
+1	text	Group by fewer keys, or run the statement with sift.enable_a
+1	text	Group by fewer keys, or run the statement with sift.enable_a
 1	text	Group by fewer keys, or run the statement with sift.enable_a
 1	text	Guard the cast with a type test of the same key (jsonb_typeo
 1	text	Include the partial index predicate in the query's WHERE cla
@@ -800,9 +829,13 @@
 1	text	Partitions Considered
 1	text	Rebuild the index or sift_table in the current format (REIND
 1	text	Rows Checked Against Heap
+1	text	Rows Checked Against Heap
 1	text	Rows Reread From Heap
 1	text	Run sift.maintain on the derived index to populate or refres
 1	text	Run sift.maintain on the derived index to rebuild its stored
+1	text	Run the statement with sift.enable_agg = off.
+1	text	Run the statement with sift.enable_agg = off.
+1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Sift Streaming Aggregate
 1	text	Sift Two-Level Aggregate
@@ -817,16 +850,26 @@
 1	text	a cast of a JSON value that can raise would run for a row th
 1	text	a condition of the WHERE or ON clause is not one the scan ca
 1	text	a join to a UNION ALL of the two paths of the scope counts a
+1	text	a join to a UNION ALL of the two paths of the scope counts a
 1	text	a join to the scope relation of a scope index is not one the
+1	text	a row of a dimension of the star join does not fit one alloc
 1	text	a row of a dimension of the star join does not fit one alloc
 1	text	a sub-select reads the scope relation and is no select of it
 1	text	a window of the facts is read from the ring of their time le
 1	text	an aggregate key column has more distinct values than one in
 1	text	an aggregate, or its FILTER, DISTINCT or ORDER BY, is not on
 1	text	an arm of the union does not bind the scope key
+1	text	an arm of the union does not bind the scope key
 1	text	aw key interner missing
 1	text	distinct values cannot be repaired
 1	text	hybrid agg_par missing
+1	text	hybrid agg_par missing
+1	text	missing jsonb vars state
+1	text	missing jsonb vars state
+1	text	missing jsonb vars state
+1	text	missing jsonb vars state
+1	text	missing jsonb vars state
+1	text	missing jsonb vars state
 1	text	missing jsonb vars state
 1	text	missing scope target context
 1	text	no sift_col index or sift_table covers the table
@@ -838,6 +881,7 @@
 1	text	the ORDER BY with LIMIT is not over the scanned table's colu
 1	text	the arena of the thread has no room for a granule
 1	text	the arms of the two level aggregate are not UNION ALL branch
+1	text	the arms of the union bind different keys
 1	text	the arms of the union bind different keys
 1	text	the base index has no current delete tracking seal
 1	text	the derived index has no usable columnar base
@@ -852,6 +896,9 @@
 1	text	the query does not match the stored order, grouping, measure
 1	text	the scan decodes the columns of its batch quals
 1	text	the scope key is not bound by an equality or an IN list of c
+1	text	the scope key is not bound by an equality or an IN list of c
+1	text	the scope key is not bound by an equality or an IN list of c
+1	text	the scope key is not bound by an equality or an IN list of c
 1	text	the scope relation has another condition: %
 1	text	the second ORDER BY column is not an integer or a time that
 1	text	the shape is not one the aggregate pushdown proves, and no m
@@ -862,4 +909,6 @@
 1	text	the stored summary cannot cover this transaction's staged wr
 1	text	the stored summary is unavailable to this snapshot
 1	text	the sub-select is not a union of two selects
+1	text	the sub-select is not a union of two selects
+1	text	the union is not the two paths of a scope: one select reads
 1	text	the union is not the two paths of a scope: one select reads

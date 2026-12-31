@@ -1,6 +1,6 @@
 10	block	dml_tuple_update_try
 12	block	make_gq_shift
-10	block	xid_fxid_at
+9	block	xid_fxid_at
 1	const	ACCESS_EXCL_LOCK
 1	const	ARR_OID_INT4
 1	const	ARR_OID_INT8

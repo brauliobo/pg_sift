@@ -1,7 +1,7 @@
 9	block	arena_room
 8	block	comp_cmp
-20	block	gid_fold_slice_with_cap
-18	block	grouped_body
+10	block	gid_fold_slice_with_cap
+9	block	grouped_body
 10	block	key_cmp
 16	block	par_fill_int_src
 12	block	run_framed_rows_bounded
@@ -355,7 +355,7 @@
 6	struct	CSiftPackSpec
 11	struct	CSiftParDistinctBatch
 18	struct	CSiftParGroupSpec
-24	struct	CSiftParMemBudget
+12	struct	CSiftParMemBudget
 7	struct	CSiftParPartialRing
 5	struct	CSiftParThreadArenas
 16	struct	CSiftParWinItem

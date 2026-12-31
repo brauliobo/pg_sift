@@ -77,7 +77,7 @@
 8	fn	sql_f2_split
 4	fn	sql_f2_sweep
 3	fn	sql_l0_hot_holders
-12	fn	sql_part_desc_flags
+6	fn	sql_part_desc_flags
 8	fn	sql_part_versions
 11	fn	sql_plan_cache
 2	fn	track_seal_step

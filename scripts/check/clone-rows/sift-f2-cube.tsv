@@ -31,12 +31,14 @@
 3	fn	flush_buf
 9	fn	get
 2	fn	is_same
-8	fn	kdir_end_off
+4	fn	kdir_end_off
+20	fn	maybe_spill_pf
 24	fn	maybe_spill_pf
 16	fn	merge_slc_runs
 3	fn	pair_by_key
 7	fn	put_var128
-4	fn	read_dim_dict
+7	fn	put_var128
+2	fn	read_dim_dict
 6	fn	scope_day_end
 8	fn	sdict_find_empty_slot
 8	fn	varint_len

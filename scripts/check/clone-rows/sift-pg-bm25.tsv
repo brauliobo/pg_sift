@@ -70,6 +70,7 @@
 6	fn	facet_fseg_probe_end_rs
 4	fn	facet_sort_note_mem
 2	fn	fold
+3	fn	from
 14	fn	from
 3	fn	group_width_ok
 2	fn	hit_better
@@ -141,9 +142,9 @@
 8	fn	sift_post_pos_record
 11	fn	sift_post_window_seek
 6	fn	sift_query_parse
-18	fn	sift_rs_analyze_doc
-24	fn	sift_rs_analyze_fold
-12	fn	sift_rs_bm25a_cscan_rescan
+9	fn	sift_rs_analyze_doc
+12	fn	sift_rs_analyze_fold
+6	fn	sift_rs_bm25a_cscan_rescan
 16	fn	sift_rs_bm25a_fb_exec
 12	fn	sift_rs_bm25a_fb_rescan
 19	fn	sift_rs_bm25a_field_query
@@ -247,24 +248,30 @@
 1	text	GROUPED payload overruns the blo
 1	text	GROUPED tables overrun the blo
 1	text	Index smaller documents.
+1	text	Index smaller documents.
 1	text	LIST block header is out of bounds
 1	text	LIST block high bits do not count its postings
+1	text	LIST block high bits do not count its postings
 1	text	LIST block overruns the blo
+1	text	LIST header overruns the blo
 1	text	LIST header overruns the blo
 1	text	LIST offset bits out of range
 1	text	LIST tf stream overruns the blo
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Search fewer terms or split the query.
-2	text	Sections do not tile the stream.
+1	text	Search fewer terms or split the query.
+1	text	Sections do not tile the stream.
 1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
-2	text	The segment is not immutable.
+1	text	The segment is not immutable.
 1	text	Write the fields with their weights: \"title^3, body\".
 1	text	\"%\" is not a sift index
 1	text	a search ordered by keys and score
 1	text	add a LIMIT, or order by fewer matches
 1	text	egular expression failed: %
+1	text	lob header is invalid
+1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	postings of a group are not in page orde
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
@@ -273,8 +280,10 @@
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
 1	text	sift: a phrase term is not positioned at superblock %
 1	text	sift: document has more than % distinct terms
+1	text	sift: document has more than % distinct terms
 1	text	sift: invalid build run sample length
 1	text	sift: query node kind % has no term matche
+1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
 1	text	unknown sift stemmer \"%\

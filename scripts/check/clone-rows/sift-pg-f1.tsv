@@ -101,7 +101,7 @@
 4	fn	begin_vacuum_scan
 6	fn	bit_at
 3	fn	bit_clear
-6	fn	bit_get
+3	fn	bit_get
 3	fn	bit_test
 3	fn	bound_from_c
 3	fn	bound_to_c
@@ -141,8 +141,8 @@
 3	fn	dir_pressure_rs
 5	fn	f1c_err_format_newer_rs
 8	fn	f1lt_hotm_enter_rs
-8	fn	f1s_run_shift_step_rs
-9	fn	f1s_run_shrink_step_rs
+7	fn	f1s_run_shift_step_rs
+8	fn	f1s_run_shrink_step_rs
 6	fn	fetch_end_pg
 6	fn	find_bytes
 5	fn	find_open_wbuf
@@ -178,7 +178,7 @@
 10	fn	layout_adopt_rs
 5	fn	layout_check_rs
 4	fn	list_pair
-8	fn	live_read_byte_at
+4	fn	live_read_byte_at
 10	fn	load_pub_cb
 3	fn	load_vblock
 6	fn	log_victim_key
@@ -296,8 +296,8 @@
 8	fn	sift_lane_rotate
 8	fn	sift_lane_rotate_ex
 19	fn	sift_lane_seal_ex
-34	fn	sift_live2_bounds_header
-8	fn	sift_live2_dirty
+17	fn	sift_live2_bounds_header
+4	fn	sift_live2_dirty
 4	fn	sift_live_clear
 9	fn	sift_r3_sr_read_ranges
 9	fn	sift_r3_sw_begin
@@ -529,7 +529,7 @@
 1	text	Block % is released twice.
 1	text	Block %: expected page type % generation %, found type % gen
 1	text	For example 'tenant_id, created_at'.
-2	text	Header block % holds % bytes.
+1	text	Header block % holds % bytes.
 1	text	Index a heap table, or copy the rows into one with CREATE TA
 1	text	Index an expression that keeps the part of the value that is
 1	text	Its present order is measured for an integer, date or timest

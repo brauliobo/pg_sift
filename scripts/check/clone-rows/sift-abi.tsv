@@ -65,7 +65,7 @@
 1	const	SIFT_KEY_DESC
 1	const	SIFT_KEY_NULLS_FIRST
 1	const	SIFT_KEY_ORDER_MAX
-2	const	SIFT_MAX_FIELDS
+1	const	SIFT_MAX_FIELDS
 1	const	SIFT_OFFMASK_WORDS
 1	const	SIFT_PART_FLAG_BUILT
 1	const	SIFT_PDIM_DICT32
@@ -80,7 +80,7 @@
 1	const	SIFT_SIMD_SCALAR
 1	const	SIFT_TWO_BIN_MAX_CLAUSES
 1	const	SIFT_VEC_LEN
-6	fn	align
+3	fn	align
 3	fn	bit_test
 5	fn	days_from_civil
 7	fn	fmix32
@@ -88,7 +88,7 @@
 20	fn	from_u32
 4	fn	has_tid
 5	fn	set
-12	fn	take
+6	fn	take
 6	fn	tid
 6	struct	Acc
 5	struct	CByteRange

@@ -191,7 +191,7 @@ def copies(root):
 def read_rows(root):
     rows = collections.defaultdict(list)
     for path in sorted((root / ROWS).glob("*.tsv")):
-        for row in path.read_text(encoding="utf-8").splitlines():
+        for row in filter(None, path.read_text(encoding="utf-8").splitlines()):
             lines, kind, name = row.split("\t")
             rows[path.stem, kind, name].append(int(lines))
     return rows
