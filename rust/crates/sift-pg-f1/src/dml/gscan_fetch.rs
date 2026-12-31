@@ -1,10 +1,12 @@
 use crate::dml::c_prims::{MemoryContextMemAllocated, sift_dir_version, small_mcxt};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::{
-    fcache_drain_if_invalid, fcache_evict_slot, fcache_find, fcache_fit, fcache_install, fcache_sweep_dropped,
-    gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put,
+    CachedGscan, fcache_drain_if_invalid, fcache_evict_slot, fcache_find, fcache_fit, fcache_install,
+    fcache_sweep_dropped, gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put,
 };
-use crate::dml::gscan_exec::{GscanState, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs};
+use crate::dml::gscan_exec::{
+    GscanState, ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs,
+};
 use crate::dml::leaf::{SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::host::sift_cache_scan_bytes;
@@ -54,7 +56,7 @@ pub(crate) fn schema_of_rs<'a>(
     unsafe { gcache_schema_put(st, gen_id, hash, sc) };
     Ok(sc)
 }
-fn fetch_scan_rs<'a>(rel: &HostRel, st: &'a F1TblRel, sb: u32) -> Result<&'a mut GscanState, SiftError> {
+fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, SiftError> {
     let rel_ptr = rel.as_ptr();
     fcache_sweep_dropped(st, false);
     let dir_ver = st.dir_version();
@@ -73,27 +75,25 @@ fn fetch_scan_rs<'a>(rel: &HostRel, st: &'a F1TblRel, sb: u32) -> Result<&'a mut
         let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
         gscan_begin_rs(rel, &*desc.cast(), st, &*st.dir.get(), None, sb)
     }?;
-    // SAFETY: `g` was just allocated by `gscan_begin_rs` and is transferred to `st`'s fetch cache.
-    unsafe {
-        (*g).cached = true;
-        fcache_install(st, pick, g, sb, dir_ver, tx_xmin)
-    }
+    Ok(fcache_install(st, pick, g, sb, dir_ver, tx_xmin))
 }
 pub(crate) fn fetch_trim_rs(st: &F1TblRel) -> Result<(), SiftError> {
     fcache_sweep_dropped(st, true);
     let _ = fcache_fit(st, sift_cache_scan_bytes() as u64, false, gscan_mem_bytes)?;
     Ok(())
 }
-pub(crate) fn group_locate_rs<'a>(
+pub(crate) fn group_locate_rs(
     rel: &HostRel,
-    st: &'a F1TblRel,
+    st: &F1TblRel,
     tid: CItemPointerData,
-) -> Result<Option<(&'a mut GscanState, u32, u32)>, SiftError> {
+) -> Result<Option<(ScanPin, u32, u32)>, SiftError> {
     if !st.initialized.get() || u64::from(tid.block()) >= st.dir_next_vb() {
         return Ok(None);
     }
     let sb = tid.block() / SIFT_SB_PAGES;
-    let gs = fetch_scan_rs(rel, st, sb)?;
+    let entry = fetch_scan_rs(rel, st, sb)?;
+    let mut scan = entry.try_borrow_mut().map_err(|_| SiftError::invariant("recursive point fetch"))?;
+    let gs = scan.get_mut();
     let res = (|| -> Result<Option<(u32, u32)>, SiftError> {
         let Some((k, pos)) = find_tid_rs(gs, tid)? else {
             return Ok(None);
@@ -102,7 +102,7 @@ pub(crate) fn group_locate_rs<'a>(
         Ok(Some((gs.token, pos)))
     })();
     let _ = gscan_park_rs(gs);
-    Ok(res?.map(|(tok, pos)| (gs, tok, pos)))
+    Ok(res?.map(|(tok, pos)| (scan.pin(), tok, pos)))
 }
 pub(crate) fn group_fetch_rs(
     rel: &HostRel,
@@ -115,7 +115,9 @@ pub(crate) fn group_fetch_rs(
         return Ok(false);
     }
     let sb = tid.block() / SIFT_SB_PAGES;
-    let gs = fetch_scan_rs(rel, st, sb)?;
+    let entry = fetch_scan_rs(rel, st, sb)?;
+    let mut scan = entry.try_borrow_mut().map_err(|_| SiftError::invariant("recursive point fetch"))?;
+    let gs = scan.get_mut();
     *rv = CSiftTblRowVer { key: tid_key(tid), ..CSiftTblRowVer::default() };
     let res = (|| -> Result<bool, SiftError> {
         let Some((k, pos)) = find_tid_rs(gs, tid)? else {

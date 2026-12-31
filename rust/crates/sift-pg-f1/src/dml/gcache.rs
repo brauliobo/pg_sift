@@ -1,5 +1,5 @@
 use crate::dml::core_orch::F1TblRel;
-use crate::dml::gscan_exec::{GscanState, gscan_end_rs};
+use crate::dml::gscan_exec::{GscanState, ScanOwner};
 use crate::host::sift_cache_delete_context;
 use crate::table::col::api::SiftColSchema;
 use core::cell::RefCell;
@@ -8,24 +8,11 @@ use core::ptr::{self, NonNull};
 use sift_host::SiftError;
 use sift_table_f1::gcache_engine::{F1GroupCache, SIFT_TBL_FETCH_SCANS};
 use std::collections::HashMap;
+use std::rc::Rc;
 /// A `SiftColSchema` allocated in `F1TblRel::cxt`, valid for the lifetime of its `F1TblRel`.
 #[derive(Copy, Clone, Debug)]
 struct CachedSchema(NonNull<SiftColSchema>);
-/// A `GscanState` owned by the per-relation fetch cache (`F1GroupCache`).
-#[derive(Copy, Clone, Debug)]
-struct CachedGscan(NonNull<GscanState>);
-impl CachedGscan {
-    #[inline]
-    unsafe fn as_ref(&self) -> &GscanState {
-        // SAFETY: entry stays live in the fetch cache until dropped with `refs == 0`.
-        unsafe { self.0.as_ref() }
-    }
-    #[inline]
-    unsafe fn into_mut<'a>(mut self) -> &'a mut GscanState {
-        // SAFETY: caller ties `'a` to `&'a F1TblRel` while this entry lives in its fetch cache.
-        unsafe { self.0.as_mut() }
-    }
-}
+pub(crate) type CachedGscan = Rc<RefCell<ScanOwner>>;
 type PgGroupCache = F1GroupCache<CachedSchema, CachedGscan>;
 sift_pg_base::pg_backend_local! {
     static F1_GCACHES: RefCell<HashMap<usize, PgGroupCache>> = RefCell::new(HashMap::new());
@@ -108,18 +95,18 @@ pub(crate) fn sift_rs_f1_pwb_retain(st: &F1TblRel, live_gens: &[u64]) {
     with_gcache(st, |gc| gc.retain_path_wbuf(live_gens));
 }
 fn drop_cached_gscan(st: &F1TblRel, g: CachedGscan) -> Result<(), SiftError> {
-    // SAFETY: `g` was just removed from `st`'s fetch cache.
-    if unsafe { g.as_ref().refs } > 0 {
-        with_gcache(st, |gc| gc.push_dropped_scan(g));
+    let owner = Rc::try_unwrap(g).map_err(|_| SiftError::invariant("fetch scan still in use"))?.into_inner();
+    if let Some(retired) = owner.end()? {
+        with_gcache(st, |gc| gc.push_dropped_scan(Rc::new(RefCell::new(retired))));
     }
-    // SAFETY: `g` is no longer in any fetch cache slot; `gscan_end_rs` deletes `cxt` only if `refs == 0`.
-    unsafe { gscan_end_rs(g.0.as_ptr()) }
+    Ok(())
 }
 pub(crate) fn fcache_sweep_dropped(st: &F1TblRel, all: bool) {
-    // SAFETY: dropped cache entries stay live until `refs == 0`, then deleting `cxt` frees them once.
-    let to_free = with_gcache(st, |gc| gc.sweep_dropped_scans(|g| all || unsafe { g.as_ref().refs == 0 }));
+    let to_free = with_gcache(st, |gc| gc.sweep_dropped_scans(|g| all || g.borrow().get().refs == 0));
     for g in to_free {
-        unsafe { sift_cache_delete_context(g.as_ref().cxt) };
+        let cxt = g.borrow().get().cxt;
+        // SAFETY: retired scans are unpinned or the transaction has released all slots.
+        unsafe { sift_cache_delete_context(cxt) };
     }
 }
 pub(crate) fn fcache_drain_if_invalid(
@@ -137,10 +124,8 @@ pub(crate) fn fcache_drain_if_invalid(
     }
     Ok(())
 }
-pub(crate) fn fcache_find<'a>(st: &'a F1TblRel, sb: u32) -> Option<&'a mut GscanState> {
-    let entry = with_gcache(st, |gc| gc.fetch_find_sb(sb))?;
-    // SAFETY: cached `GscanState` lives in `st`'s fetch cache for the borrow.
-    Some(unsafe { entry.into_mut() })
+pub(crate) fn fcache_find(st: &F1TblRel, sb: u32) -> Option<CachedGscan> {
+    with_gcache(st, |gc| gc.fetch_find_sb(sb))
 }
 pub(crate) fn fcache_fit(
     st: &F1TblRel,
@@ -153,8 +138,7 @@ pub(crate) fn fcache_fit(
             let mut out = [u64::MAX; SIFT_TBL_FETCH_SCANS];
             for (slot, dst) in gc.fetch_slots.iter().zip(&mut out) {
                 if let Some(s) = slot {
-                    // SAFETY: occupied fetch slots hold live `GscanState` entries.
-                    *dst = slot_bytes(unsafe { s.scan_ptr.as_ref() });
+                    *dst = slot_bytes(s.scan_ptr.borrow().get());
                 }
             }
             out
@@ -176,22 +160,16 @@ pub(crate) fn fcache_evict_slot(st: &F1TblRel, idx: usize) -> Result<(), SiftErr
     }
     Ok(())
 }
-/// Installs a newly opened `GscanState` (allocated in `st.cxt`) into fetch cache slot `idx`.
-///
-/// # Safety
-/// `scan` must be a live `GscanState` owned by its own memory context and transferred to `st`'s fetch cache.
-pub(crate) unsafe fn fcache_install<'a>(
-    st: &'a F1TblRel,
+pub(crate) fn fcache_install(
+    st: &F1TblRel,
     idx: usize,
-    scan: *mut GscanState,
+    mut scan: ScanOwner,
     sb: u32,
     dir_version: u32,
     tx_xmin: u32,
-) -> Result<&'a mut GscanState, SiftError> {
-    let entry = NonNull::new(scan).map(CachedGscan).ok_or_else(|| SiftError::invariant("null fetch GscanState"))?;
-    with_gcache(st, |gc| {
-        gc.fetch_install_slot(idx, entry, sb, dir_version, tx_xmin);
-    });
-    // SAFETY: `entry` was just installed into `st`'s fetch cache.
-    Ok(unsafe { entry.into_mut() })
+) -> CachedGscan {
+    scan.get_mut().cached = true;
+    let entry = Rc::new(RefCell::new(scan));
+    with_gcache(st, |gc| gc.fetch_install_slot(idx, Rc::clone(&entry), sb, dir_version, tx_xmin));
+    entry
 }

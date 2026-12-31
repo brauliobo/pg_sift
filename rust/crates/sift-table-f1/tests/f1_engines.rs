@@ -76,3 +76,20 @@ fn loads_leave_the_registry_once_and_only_for_their_subtransaction() {
     assert_eq!(loads.relids(None), [11]);
     assert_eq!(loads.find(11).map(String::as_str), Some("first"));
 }
+
+#[test]
+fn retired_fetch_entries_are_swept_only_when_the_predicate_allows_it() {
+    use sift_table_f1::gcache_engine::F1GroupCache;
+    use std::rc::Rc;
+
+    let mut cache = F1GroupCache::<(), Rc<String>>::default();
+    cache.fetch_install_slot(0, Rc::new(String::from("row")), 42, 1, 2);
+    let slot = cache.fetch_find_sb(42).unwrap();
+    let retired = cache.fetch_take_slot(0).unwrap();
+    cache.push_dropped_scan(retired);
+    assert!(cache.fetch_find_sb(42).is_none());
+    assert!(cache.sweep_dropped_scans(|scan| Rc::strong_count(scan) == 1).is_empty());
+    assert_eq!(*slot, "row");
+    drop(slot);
+    assert_eq!(cache.sweep_dropped_scans(|scan| Rc::strong_count(scan) == 1).len(), 1);
+}

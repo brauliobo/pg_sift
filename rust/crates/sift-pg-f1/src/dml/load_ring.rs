@@ -190,7 +190,7 @@ impl CLoadRing {
 }
 pub(crate) struct LoadRingLeader {
     ldr: *mut c_void,
-    pub rg: *mut CLoadRing,
+    rg: *mut CLoadRing,
     pub participants: c_int,
     pub head: u64,
     pub tail: u64,
@@ -198,6 +198,35 @@ pub(crate) struct LoadRingLeader {
     pub segs: Vec<CSiftSegEntry>,
 }
 impl LoadRingLeader {
+    pub(crate) fn reserve(&mut self, rel: &HostRel) -> Result<(), SiftError> {
+        // SAFETY: the leader owns the DSM mapping until ring_stop_drain consumes it.
+        let slots = unsafe { (*self.rg).nslots as u64 };
+        while self.head - self.tail >= slots {
+            ring_reap(self, rel, true)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn publish(&mut self, run: CLoadRun, groups: c_int) -> Result<(), SiftError> {
+        // SAFETY: the leader keeps the ring mapped while publishing a run.
+        let ring = unsafe { &*self.rg };
+        let slots = ring.nslots as u64;
+        if self.head - self.tail >= slots {
+            return Err(SiftError::invariant("no free load slot"));
+        }
+        let slot = ring.slot_ptr((self.head % slots) as usize);
+        self.seq = self.seq.wrapping_add(1);
+        let claim = (u64::from(self.seq) << 16) | ((groups as u64) << 8);
+        // SAFETY: the head slot is exclusively ours until the release store to claim.
+        unsafe {
+            (*slot).run = run;
+            (*slot).done.store(0, Ordering::Release);
+            fence(Ordering::Release);
+            (*slot).claim.store(claim, Ordering::Release);
+        }
+        self.head += 1;
+        crate::table::f2::pg::cv_broadcast(ring.cv_ptr().cast())?;
+        Ok(())
+    }
     pub(crate) fn row_space(&mut self, offset: usize, len: usize) -> Option<&mut [u8]> {
         // SAFETY: the leader keeps the ring mapped until parallel_end.
         let ring = unsafe { &*self.rg };
@@ -287,7 +316,7 @@ pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) ->
     }
     Ok(())
 }
-pub(crate) fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool, SiftError> {
+fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool, SiftError> {
     // SAFETY: `rl.rg` is the live `CLoadRing` in DSM for the lifetime of the leader.
     let rg = unsafe { &*rl.rg };
     let nslots = rg.nslots as u64;
@@ -527,7 +556,7 @@ pub(crate) fn par_run_groups(
     }
     Ok(segs)
 }
-pub(crate) fn ring_stop_drain(rl: &mut LoadRingLeader, rel: &HostRel) -> Result<Vec<CSiftSegEntry>, SiftError> {
+pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<Vec<CSiftSegEntry>, SiftError> {
     // SAFETY: `rl.rg` is live in DSM until `parallel_end`.
     let rg = unsafe { &*rl.rg };
     rg.closed.store(1, Ordering::Release);
@@ -536,13 +565,13 @@ pub(crate) fn ring_stop_drain(rl: &mut LoadRingLeader, rel: &HostRel) -> Result<
         ring_write(rg, idx, g, rel)?;
     }
     while rl.tail < rl.head {
-        let _ = ring_reap(rl, rel, true)?;
+        let _ = ring_reap(&mut rl, rel, true)?;
     }
     crate::table::f2::pg::parallel_wait(rl.ldr.cast())?;
     crate::table::f2::pg::parallel_end(rl.ldr.cast())?;
     #[cfg(feature = "testing")]
     crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_STOP as i32)?;
-    Ok(core::mem::take(&mut rl.segs))
+    Ok(rl.segs)
 }
 #[repr(C)]
 pub(crate) struct ShmToc {

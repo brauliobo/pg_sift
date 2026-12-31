@@ -512,25 +512,25 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
 pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(rel: &HostRel) -> Result<bool, SiftError> {
     Ok(crate::table::f2::tuple::load_restrictions(rel.as_ptr().cast(), true)? != 0)
 }
-pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<*const c_char, SiftError> {
+pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<Option<&'static CStr>, SiftError> {
     let rel_ptr = rel.as_ptr();
     if crate::table::f2::tuple::has_triggers(rel_ptr.cast())? != 0 {
-        return Ok(c"a trigger or a foreign key can read the table".as_ptr());
+        return Ok(Some(c"a trigger or a foreign key can read the table"));
     }
     // SAFETY: `rel` is open.
     if unsafe { sift_tbl_published(rel_ptr) } {
-        return Ok(c"the table is published for logical decoding".as_ptr());
+        return Ok(Some(c"the table is published for logical decoding"));
     }
     // SAFETY: `rel` is open.
     if unsafe { sift_tbl_decoded(rel_ptr) } {
-        return Ok(c"a logical slot of the database decodes every table".as_ptr());
+        return Ok(Some(c"a logical slot of the database decodes every table"));
     }
     Ok(match crate::table::f2::tuple::load_restrictions(rel_ptr.cast(), false)? {
-        1 => c"a default, a check or a domain of the table calls a function of the user".as_ptr(),
-        2 => c"a unique index checks the rows of the load".as_ptr(),
-        3 => c"an exclusion constraint checks the rows of the load".as_ptr(),
-        4 => c"an index expression or predicate calls a function of the user".as_ptr(),
-        _ => ptr::null(),
+        1 => Some(c"a default, a check or a domain of the table calls a function of the user"),
+        2 => Some(c"a unique index checks the rows of the load"),
+        3 => Some(c"an exclusion constraint checks the rows of the load"),
+        4 => Some(c"an index expression or predicate calls a function of the user"),
+        _ => None,
     })
 }
 fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {

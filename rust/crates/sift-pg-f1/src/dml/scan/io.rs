@@ -97,13 +97,13 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         Ok(true)
     }
     fn gscan_seek_end(&mut self) -> Result<(), Self::Err> {
-        self.scan.gscan_mut().seek_end()
+        self.scan.gscan_mut()?.seek_end()
     }
     fn gscan_step(&mut self, forward: bool) -> Result<Option<F1RowVerMeta>, Self::Err> {
-        Ok(self.scan.gscan_mut().step(forward)?.map(|r| rv_from_c(&r)))
+        Ok(self.scan.gscan_mut()?.step(forward)?.map(|r| rv_from_c(&r)))
     }
     fn gscan_plain(&mut self) -> Result<bool, Self::Err> {
-        Ok(gscan_plain_rs(self.scan.gscan_ref()))
+        Ok(gscan_plain_rs(self.scan.gscan_mut()?))
     }
     fn page_try_rec(&mut self, curv: u32, off: u16) -> Result<Option<F1RowVerMeta>, Self::Err> {
         let generation = self.scan.cur_generation();
@@ -225,7 +225,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let tid = key_tid(row.key);
         let (scan, slot) = self.scan_and_slot()?;
         if slot_is_lazy_rs(Some(slot)) {
-            let (rel, g) = scan.rel_and_gscan();
+            let (rel, g) = scan.rel_and_pin()?;
             slot_store_group_rs(slot, rel, tid, g, row.token, row.pos)?;
             return Ok(true);
         }

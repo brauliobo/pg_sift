@@ -83,7 +83,7 @@ impl<S, G> Default for F1GroupCache<S, G> {
     }
 }
 
-impl<S: Copy, G: Copy> F1GroupCache<S, G> {
+impl<S: Copy, G: Clone> F1GroupCache<S, G> {
     #[must_use]
     pub fn schema_by_gen(&self, gen_id: u64) -> Option<S> {
         self.schemas_by_gen.get(&gen_id).copied()
@@ -203,7 +203,7 @@ impl<S: Copy, G: Copy> F1GroupCache<S, G> {
         self.fetch_clock = self.fetch_clock.wrapping_add(1);
         if let Some(s) = self.fetch_slots[idx].as_mut() {
             s.used = self.fetch_clock;
-            return Some(s.scan_ptr);
+            return Some(s.scan_ptr.clone());
         }
         None
     }
@@ -263,17 +263,8 @@ impl<S: Copy, G: Copy> F1GroupCache<S, G> {
         self.dropped_scans.push(scan_ptr);
     }
 
-    pub fn sweep_dropped_scans(&mut self, mut should_free: impl FnMut(G) -> bool) -> Vec<G> {
-        let mut freed = Vec::new();
-        self.dropped_scans.retain(|&ptr| {
-            if should_free(ptr) {
-                freed.push(ptr);
-                false
-            } else {
-                true
-            }
-        });
-        freed
+    pub fn sweep_dropped_scans(&mut self, mut should_free: impl FnMut(&G) -> bool) -> Vec<G> {
+        self.dropped_scans.extract_if(.., |scan| should_free(scan)).collect()
     }
 }
 

@@ -13,8 +13,8 @@ use crate::dml::leaf::{
 };
 use crate::dml::load_ring::{
     CLoadRec, CLoadRun, LoadRingLeader, SIFT_ACTIVE_LOCK_BLKNO, SIFT_BUDGET_MAINT_MEM, SIFT_LOAD_LOCK_BLKNO,
-    load_budget, load_parallel_bytes_rs, maxalign, par_run_groups, publish_groups, ring_publish_inline, ring_reap,
-    ring_room, ring_start, ring_stop_drain, worker_main_rs,
+    load_budget, load_parallel_bytes_rs, maxalign, par_run_groups, publish_groups, ring_publish_inline, ring_room,
+    ring_start, ring_stop_drain, worker_main_rs,
 };
 use crate::dml::maint_load::{sift_rs_f1_load_groups, sift_rs_f1_load_share_units};
 use crate::dml::maint_orch::settle_rs;
@@ -29,7 +29,7 @@ use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering, fence};
+use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc};
 use sift_host::SiftError;
@@ -185,10 +185,6 @@ fn load_ring_hand_over_rs(
     last: bool,
 ) -> Result<Option<(Vec<CSiftSegEntry>, bool)>, SiftError> {
     let rl = ld.rl.as_mut().ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
-    // SAFETY: `rl.rg` is live in DSM for the lifetime of the leader.
-    let rg = unsafe { &*rl.rg };
-    let nslots = rg.nslots as u64;
-    let sl_ptr = rg.slot_ptr((rl.head % nslots) as usize);
     let mut run = ld.run;
     run.xid = if run.vers { crate::table::f2::pg::current_xid()? } else { 0 };
     run.per = LOAD_RING_UNITS;
@@ -197,17 +193,8 @@ fn load_ring_hand_over_rs(
     } else {
         1
     };
-    // SAFETY: `rl.head % nslots` is free (not claimed by workers) until `sl.claim` is stored with Release.
-    unsafe {
-        (*sl_ptr).run = run;
-        (*sl_ptr).done.store(0, Ordering::Release);
-        fence(Ordering::Release);
-        rl.seq = rl.seq.wrapping_add(1);
-        (*sl_ptr).claim.store(((u64::from(rl.seq)) << 16) | ((ng as u64) << 8), Ordering::Release);
-    }
-    rl.head += 1;
     ld.open = false;
-    crate::table::f2::pg::cv_broadcast(rg.cv_ptr().cast())?;
+    rl.publish(run, ng)?;
     if last {
         return Ok(None);
     }
@@ -231,8 +218,8 @@ fn load_ring_stop_rs(
         }
     }
     ld.open = false;
-    let mut rl = ld.rl.take().ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
-    let segs = ring_stop_drain(&mut rl, rel)?;
+    let rl = ld.rl.take().ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
+    let segs = ring_stop_drain(rl, rel)?;
     ld.rows.clear();
     ld.ring_len = 0;
     Ok((segs, true))
@@ -284,12 +271,7 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
         LOAD_SBS * lg
     };
     if let Some(rl) = ld.rl.as_mut() {
-        // SAFETY: `rl.rg` is live in DSM.
-        let rg = unsafe { &*rl.rg };
-        let nslots = rg.nslots as u64;
-        while rl.head - rl.tail >= nslots {
-            let _ = ring_reap(rl, rel, true)?;
-        }
+        rl.reserve(rel)?;
         ld.ring_len = 0;
     }
     active_lock_reload(rel, st)?;
@@ -499,7 +481,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     }
     let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
     let in_rec = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 5) != 0;
-    let refused = in_rec || !bulk_refusal_rs(rel)?.is_null();
+    let refused = in_rec || bulk_refusal_rs(rel)?.is_some();
     let ring_ok = if !refused {
         tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 2) != 0 && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
     } else {

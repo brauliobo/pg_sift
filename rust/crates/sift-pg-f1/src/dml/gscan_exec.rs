@@ -388,7 +388,7 @@ pub(crate) fn gscan_begin_rs(
     dir: &SiftDirSnapshotC,
     snapshot: Option<&HostSnap>,
     fetch_sb: u32,
-) -> Result<*mut GscanState, SiftError> {
+) -> Result<ScanOwner, SiftError> {
     let rel_ptr = rel.as_ptr();
     let desc_ptr = ptr::from_ref(desc).cast_mut();
     let st_raw = st.as_host();
@@ -397,7 +397,7 @@ pub(crate) fn gscan_begin_rs(
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     // SAFETY: `cxt` is newly allocated and owned by the new `GscanState`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
-    let res = (|| -> Result<*mut GscanState, SiftError> {
+    let res = (|| -> Result<ScanOwner, SiftError> {
         let dir_ptr = ptr::from_ref(dir);
         // SAFETY: `dir_ptr` is a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
         let (dir_ref, segs_sl) = unsafe {
@@ -544,7 +544,9 @@ pub(crate) fn gscan_begin_rs(
             xm: Vec::new(),
             cm: Vec::new(),
         };
-        box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, gs)
+        // SAFETY: the new context owns the scan until the owner and its last slot release it.
+        let raw = box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, gs)?;
+        ptr::NonNull::new(raw).map(ScanOwner).ok_or_else(|| SiftError::invariant("missing group scan"))
     })();
     drop(_old_mcxt);
     res
@@ -555,29 +557,48 @@ pub(crate) fn gscan_park_rs(gs: &GscanState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
-    // SAFETY: caller passes a live `GscanState` owned by a scan or fetch cache.
-    let gs = unsafe { &mut *g };
-    gscan_park_rs(gs)?;
-    gs.ended = true;
-    let (refs, cxt) = (gs.refs, gs.cxt);
-    if refs == 0 {
-        // SAFETY: `refs == 0`, so `g` has no remaining borrowers and `cxt` owns `g`.
-        unsafe { mcxt_delete(cxt)? };
+/// The only scan or cache entry allowed to end this context-owned scan.
+#[repr(transparent)]
+pub(crate) struct ScanOwner(ptr::NonNull<GscanState>);
+impl ScanOwner {
+    pub(crate) fn get(&self) -> &GscanState {
+        // SAFETY: end consumes the owner before deleting its context.
+        unsafe { self.0.as_ref() }
     }
-    Ok(())
+    pub(crate) fn get_mut(&mut self) -> &mut GscanState {
+        // SAFETY: the backend serializes owner access and lazy slot reads.
+        unsafe { self.0.as_mut() }
+    }
+    pub(crate) fn end(mut self) -> Result<Option<Self>, SiftError> {
+        let gs = self.get_mut();
+        gscan_park_rs(gs)?;
+        gs.ended = true;
+        if gs.refs != 0 {
+            return Ok(Some(self));
+        }
+        // SAFETY: no slot or owner can borrow the scan again.
+        unsafe { mcxt_delete(gs.cxt)? };
+        Ok(None)
+    }
 }
-pub(crate) fn gscan_ref_rs(gs: &mut GscanState) {
-    gs.refs += 1;
+/// One reference held between storing a lazy row and clearing its slot.
+#[repr(transparent)]
+pub(crate) struct ScanPin(ptr::NonNull<GscanState>);
+impl ScanOwner {
+    pub(crate) fn pin(&mut self) -> ScanPin {
+        self.get_mut().refs += 1;
+        ScanPin(self.0)
+    }
 }
-pub(crate) unsafe fn gscan_unref_rs(g: *mut GscanState) {
-    // SAFETY: `g` is a live `GscanState` with `refs > 0`.
-    let gs = unsafe { &mut *g };
-    gs.refs -= 1;
-    if gs.refs == 0 && gs.ended && !gs.cached {
-        let cxt = gs.cxt;
-        // SAFETY: `refs == 0`, `ended`, and not cached; `cxt` owns `g`.
-        let _ = unsafe { mcxt_delete(cxt) };
+impl Drop for ScanPin {
+    fn drop(&mut self) {
+        // SAFETY: the slot keeps this scan live. The cache sweeps its own retired scans.
+        let gs = unsafe { self.0.as_mut() };
+        gs.refs -= 1;
+        if gs.refs == 0 && gs.ended && !gs.cached {
+            // SAFETY: this was the last slot and the owner has already ended the scan.
+            let _ = unsafe { mcxt_delete(gs.cxt) };
+        }
     }
 }
 pub(crate) fn gscan_range_rs(gs: &mut GscanState, sb_lo: u32, sb_hi: u32) {
@@ -608,7 +629,7 @@ pub(crate) fn gscan_tuple_rs(gs: &mut GscanState) -> Result<crate::dml::heap_tup
     row_tuple_rs(gs, pos, tid)
 }
 pub(crate) fn gscan_fill_rs(
-    gs: &mut GscanState,
+    pin: &mut ScanPin,
     token: u32,
     pos: u32,
     from: c_int,
@@ -616,6 +637,8 @@ pub(crate) fn gscan_fill_rs(
     vals_sl: &mut [u64],
     isn_sl: &mut [bool],
 ) -> Result<bool, SiftError> {
+    // SAFETY: the slot pin keeps the scan live during this backend call.
+    let gs = unsafe { pin.0.as_mut() };
     if gs.token != token {
         return Ok(false);
     }

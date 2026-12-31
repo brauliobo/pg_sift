@@ -5,7 +5,7 @@ use crate::dml::core::close_wbuf;
 use crate::dml::core::{append, ensure_init_rs, free_row_rs, refresh};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
-use crate::dml::gscan_exec::{GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs};
+use crate::dml::gscan_exec::{ScanPin, group_locate_rs, gscan_fill_rs};
 use crate::dml::leaf::{BLCKSZ, Q_F1_GUC_VAL, SIFT_TBL_OPT_BULK_GROUPS, tid_key};
 use crate::dml::load_exec::{load_finish_rs, load_row_rs, load_wanted_rs};
 use crate::dml::mvcc::CSiftTblRowVer;
@@ -47,7 +47,7 @@ struct SiftTblSlotTail {
     nowned: c_int,
     capowned: c_int,
     rel: *mut HostRel,
-    g: *mut GscanState,
+    g: Option<ScanPin>,
     token: u32,
     pos: u32,
 }
@@ -123,11 +123,7 @@ fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: PallocO
 }
 fn slot_lazy_drop(sl: &mut HostSlot) {
     let ss = slot_tail(sl);
-    let g = core::mem::replace(&mut ss.g, ptr::null_mut());
-    if !g.is_null() {
-        // SAFETY: `g` was referenced when stored in `ss.g`.
-        unsafe { gscan_unref_rs(g) };
-    }
+    ss.g = None;
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: *mut HostSlot) {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
@@ -171,8 +167,8 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
         (opt_slice_mut(vp, natts.max(0) as usize), opt_slice_mut(slot.tts_isnull, natts.max(0) as usize))
     };
     let res: Result<(), SiftError> = (|| {
-        // SAFETY: `ss.g` is a live `GscanState` referenced by this slot.
-        if !gscan_fill_rs(unsafe { &mut *ss.g }, ss.token, ss.pos, nvalid, natts, vals_sl, isn_sl)? {
+        let pin = ss.g.as_mut().ok_or_else(|| SiftError::invariant("missing lazy scan"))?;
+        if !gscan_fill_rs(pin, ss.token, ss.pos, nvalid, natts, vals_sl, isn_sl)? {
             // SAFETY: `ss.rel` is an open relation.
             let rel_ref = unsafe { &*ss.rel };
             let st = tbl_rel(rel_ref)?;
@@ -186,15 +182,10 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                     Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
                 ));
             };
-            gscan_ref_rs(ng_ref);
-            let old_g = core::mem::replace(&mut ss.g, ptr::from_mut(ng_ref));
-            if !old_g.is_null() {
-                // SAFETY: `old_g` was referenced when stored in `ss.g`.
-                unsafe { gscan_unref_rs(old_g) };
-            }
+            let pin = ss.g.insert(ng_ref);
             ss.token = ntok;
             ss.pos = npos;
-            if !gscan_fill_rs(ng_ref, ntok, npos, nvalid, natts, vals_sl, isn_sl)? {
+            if !gscan_fill_rs(pin, ntok, npos, nvalid, natts, vals_sl, isn_sl)? {
                 return Err(raise_pg_err(
                     TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!(
@@ -295,7 +286,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut HostSlot) -> bool {
 fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
     let (slot, ss) = slot_parts(sl);
     // SAFETY: `slot.tts_tupleDescriptor` is live.
-    let (has_g, natts) = (!ss.g.is_null(), unsafe { (*slot.tts_tupleDescriptor).natts });
+    let (has_g, natts) = (ss.g.is_some(), unsafe { (*slot.tts_tupleDescriptor).natts });
     if !has_g {
         return Ok(());
     }
@@ -358,21 +349,20 @@ pub(crate) fn slot_store_group_rs(
     sl: &mut HostSlot,
     rel: &HostRel,
     tid: CItemPointerData,
-    g: &mut GscanState,
+    g: ScanPin,
     token: u32,
     pos: u32,
 ) -> Result<(), SiftError> {
     crate::table::f2::pg::clear_slot(ptr::from_mut(sl).cast())?;
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
     let (slot, ss) = slot_parts(sl);
-    ss.g = ptr::from_mut(g);
+    ss.g = Some(g);
     ss.rel = rel.as_ptr();
     ss.token = token;
     ss.pos = pos;
     set_slot_tid_oid(slot, tid, relid);
     slot.tts_flags &= !TTS_FLAG_EMPTY;
     slot.tts_nvalid = 0;
-    gscan_ref_rs(g);
     Ok(())
 }
 pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Result<(), SiftError> {
@@ -629,13 +619,13 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                 0 => {
                     let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
                     let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
-                    let r = (|| -> Result<*const c_char, SiftError> {
+                    let r = (|| {
                         crate::table::f2::pg::require_table(rel)?;
                         bulk_refusal_rs(&*rel)
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 1);
                     if !out_ptr.is_null() {
-                        *out_ptr = r?.cast::<c_void>().cast_mut();
+                        *out_ptr = r?.map_or(ptr::null_mut(), |msg| msg.as_ptr().cast_mut().cast());
                     }
                 }
                 1 => {

@@ -15,7 +15,7 @@ use crate::dml::c_prims::dir_off;
 #[cfg(feature = "host-pg")]
 use crate::dml::core_orch::F1TblRel;
 #[cfg(feature = "host-pg")]
-use crate::dml::gscan_exec::GscanState;
+use crate::dml::gscan_exec::{GscanState, ScanOwner};
 #[cfg(feature = "host-pg")]
 use crate::dml::heap_tuple::HeapTuple;
 #[cfg(feature = "host-pg")]
@@ -139,7 +139,7 @@ pub(crate) struct SiftTblScan {
     pub(super) nrows: u32,
     pub(super) rec: *const CSiftTblRec,
     pub(super) dir: *const SiftDirSnapshotC,
-    pub(super) g: *mut GscanState,
+    pub(super) g: Option<ScanOwner>,
     pub(super) want: *mut c_void,
     pub(super) par: *mut SiftTblParallel,
     pub(super) an_p: u64,
@@ -226,20 +226,14 @@ impl SiftTblScan {
         unsafe { &*self.snapshot() }
     }
     #[inline]
-    pub(super) fn gscan_ref(&self) -> &GscanState {
-        // SAFETY: caller only calls when `self.g` is an active `GscanState` owned by this scan.
-        unsafe { &*self.g }
+    pub(super) fn gscan_mut(&mut self) -> Result<&mut GscanState, SiftError> {
+        self.g.as_mut().map(ScanOwner::get_mut).ok_or_else(|| SiftError::invariant("missing group scan"))
     }
     #[inline]
-    pub(super) fn gscan_mut(&mut self) -> &mut GscanState {
-        // SAFETY: caller only calls when `self.g` is an active `GscanState` owned by this scan.
-        unsafe { &mut *self.g }
-    }
-    #[inline]
-    pub(super) fn rel_and_gscan(&mut self) -> (&HostRel, &mut GscanState) {
-        let (rel, g) = (self.rel(), self.g);
-        // SAFETY: `rel` is open for the scan's lifetime and `g` is exclusively owned by this scan.
-        unsafe { (&*rel, &mut *g) }
+    pub(super) fn rel_and_pin(&mut self) -> Result<(&HostRel, crate::dml::gscan_exec::ScanPin), SiftError> {
+        let owner = self.g.as_mut().ok_or_else(|| SiftError::invariant("missing group scan"))?;
+        let pin = owner.pin();
+        Ok((self.host_rel(), pin))
     }
     #[inline]
     pub(super) fn pages(&self) -> PgPages<'_> {

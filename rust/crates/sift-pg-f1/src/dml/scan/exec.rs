@@ -7,9 +7,7 @@ use crate::dml::c_prims::{
 };
 use crate::dml::core::{free_row_rs, load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
-use crate::dml::gscan_exec::{
-    GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_end_rs, gscan_tuple_rs, gscan_want_rs,
-};
+use crate::dml::gscan_exec::{GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_tuple_rs, gscan_want_rs};
 use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
@@ -269,10 +267,8 @@ fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftErro
         }
     }
     s.seg = ptr::null();
-    let g = core::mem::replace(&mut s.g, ptr::null_mut());
-    if !g.is_null() {
-        // SAFETY: `g` was opened by `ensure_scan_gscan_rs` and is cleared above.
-        unsafe { gscan_end_rs(g)? };
+    if let Some(g) = s.g.take() {
+        let _ = g.end()?;
     }
     Ok(())
 }
@@ -380,8 +376,8 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     s: &'a mut SiftTblScan,
     snap_override: Option<&HostSnap>,
 ) -> Result<&'a mut GscanState, SiftError> {
-    if !s.g.is_null() {
-        return Ok(s.gscan_mut());
+    if s.g.is_some() {
+        return s.gscan_mut();
     }
     let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
     let snap = snap_override.or_else(|| s.snap_opt());
@@ -390,9 +386,9 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
         gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.f1_rel(), &*s.dir.cast(), snap, u32::MAX)
     };
-    s.g = g_res?;
+    s.g = Some(g_res?);
     let want = s.want;
-    let g = s.gscan_mut();
+    let g = s.gscan_mut()?;
     // SAFETY: `s.want` is null or a live PostgreSQL `Bitmapset` of needed columns.
     gscan_want_rs(g, unsafe { want.cast::<sift_pg_sys::pg::Bitmapset>().as_ref() })?;
     Ok(g)
@@ -403,7 +399,7 @@ fn scan_version_tuple_rs(
     rv: &mut CSiftTblRowVer,
 ) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     if in_groups {
-        return gscan_tuple_rs(s.gscan_mut());
+        return gscan_tuple_rs(s.gscan_mut()?);
     }
     let generation = s.cur_generation();
     let pages = s.pages();
@@ -420,8 +416,8 @@ pub(crate) fn scan_store_rs(
     slot: &mut HostSlot,
 ) -> Result<(), SiftError> {
     if in_groups && slot_is_lazy_rs(Some(slot)) {
-        let (tok, tid, pos) = gscan_cursor_rs(s.gscan_ref());
-        let (rel, g) = s.rel_and_gscan();
+        let (tok, tid, pos) = gscan_cursor_rs(s.gscan_mut()?);
+        let (rel, g) = s.rel_and_pin()?;
         slot_store_group_rs(slot, rel, tid, g, tok, pos)
     } else {
         let tup = scan_version_tuple_rs(s, in_groups, rv)?;
