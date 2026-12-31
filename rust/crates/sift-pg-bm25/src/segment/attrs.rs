@@ -14,6 +14,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::sorted::set_meets_i64;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<*const u8, SiftError> {
@@ -100,13 +101,6 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
         dm.acur[col] = i;
         Ok(h)
     }
-}
-fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
-    if set.is_empty() || lo > hi {
-        return false;
-    }
-    let idx = set.partition_point(|&x| x < lo);
-    idx < set.len() && set[idx] <= hi
 }
 fn attr_test_pass(t: &CSiftAttrTest, state: u8, v: i64) -> bool {
     if state == SIFT_AV_UNKNOWN {

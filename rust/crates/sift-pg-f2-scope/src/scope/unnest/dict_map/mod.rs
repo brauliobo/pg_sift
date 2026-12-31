@@ -314,7 +314,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
                 dm.dim_mask |= 1u32 << d;
             }
         }
-        let nvec = spec_nvec(spec);
+        let nvec = spec.vectors();
         let mut direct: Vec<i32> = Vec::with_capacity((spec.nkeys as usize) + nvec + (spec.nderive as usize) * 4 + 1);
         for i in 0..(spec.nkeys.max(0) as usize) {
             direct.push(*p.key_slot.add(i));

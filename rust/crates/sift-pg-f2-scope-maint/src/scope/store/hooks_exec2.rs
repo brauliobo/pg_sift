@@ -7,7 +7,7 @@ use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
     classify_readiness_retired, cow_select_unretained_extents, diff_absorbed_cells, is_plain_measure_leaf,
-    match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup,
+    match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan,
     verify_absorbed_subset,
 };
 impl From<&CScopePartitionV3> for V3PartDirItem {
@@ -180,7 +180,7 @@ pub(crate) fn sift_rs_f2b_sort_dedup_mkeys(pairs: &mut [CSiftScopeMemberKey], n:
     }
     let sl = pairs;
     let mut vec: Vec<(i64, i64)> = sl.iter().map(|p| (p.member, p.key)).collect();
-    let u = sort_dedup(&mut vec);
+    let u = sift_abi::sorted::sort_dedup(&mut vec);
     for (i, &(m, k)) in vec[..u].iter().enumerate() {
         sl[i] = CSiftScopeMemberKey { member: m, key: k };
     }

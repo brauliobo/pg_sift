@@ -197,16 +197,6 @@ pub unsafe fn pipe_check_filter_raises(a: &mut CPipePgArgs) -> Result<(), SiftEr
 }
 
 #[inline]
-fn spec_nvec(spec: &CSiftAggSpec) -> usize {
-    let calls = unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) };
-    let extra: usize = calls.iter().map(|c| c.nxcols.max(0) as usize).sum();
-    2 * spec.naggs.max(0) as usize + extra + spec.nfcols.max(0) as usize
-}
-#[inline]
-fn spec_fvec(spec: &CSiftAggSpec) -> usize {
-    spec_nvec(spec) - spec.nfcols.max(0) as usize
-}
-#[inline]
 pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
     unsafe {
         let pv = PipeView::new(p);
@@ -215,7 +205,7 @@ pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
         };
         let nkeys = sp.nkeys.max(0) as usize;
         let key_slots = pv.key_slots();
-        let nvec = spec_nvec(sp);
+        let nvec = sp.vectors();
         let arg_slots = pv.arg_slots(nvec);
         let keyvec = opt_slice_mut(p.keyvec, nkeys);
         for (dst, &ks) in keyvec.iter_mut().zip(key_slots) {
@@ -296,7 +286,7 @@ pub unsafe fn pg_check_filter_raises_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPi
                 *(*b).vec.add(dst_slot) = *direct::key_expr_derive(p, joined_s[j].cast(), b, (*b).bs)?;
             }
         }
-        let fvec = spec_fvec(sp);
+        let fvec = sp.filter_vec();
         let nfcols = (sp.nfcols.max(0) as usize).min(SIFT_AGG_MAX_FCOLS);
         let arg_slots = opt_slice((*p).arg_slot, fvec + nfcols);
         let filter_cols = opt_slice(gate.filter_col, fvec + nfcols);
@@ -533,7 +523,7 @@ pub unsafe fn pipe_new_inner(
             }
         }
         let nkeys = (sp.nkeys.max(0) as usize).max(1);
-        let nvec = spec_nvec(sp).max(1);
+        let nvec = sp.vectors().max(1);
         pr.key_slot = pg_alloc_in::<c_int>(cx.cast(), nkeys, 0, false)?;
         pr.arg_slot = pg_alloc_in::<c_int>(cx.cast(), nvec, 0, false)?;
         pr.keyvec = pg_alloc_in::<*mut CSiftVec>(cx.cast(), nkeys, 0, false)?;
@@ -603,7 +593,7 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         cr.fslot = pr.fslot;
         let sp = &*pr.spec;
         let nkeys = (sp.nkeys.max(0) as usize).max(1);
-        let nvec = spec_nvec(sp).max(1);
+        let nvec = sp.vectors().max(1);
         sift_pg_base::guard::copy_opt(pr.key_slot, cr.key_slot, nkeys);
         sift_pg_base::guard::copy_opt(pr.arg_slot, cr.arg_slot, nvec);
         for l in 0..=cr.ndims {

@@ -5,6 +5,7 @@ use crate::abi::consts::{
     SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY,
 };
 use crate::abi::sift_types::CSiftPartSpec;
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
     MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_GROUP_KEYS as SIFT_AGG_MAX_KEYS,
@@ -438,6 +439,40 @@ pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
     pub marker: *mut c_void,
     pub route: *mut c_void,
     pub exec: *mut c_void,
+}
+/// The argument vectors of a spec: `arg` of each aggregate, `arg2` of each, their extra columns, then the filter columns.
+impl<Key, Col> CSiftAggSpec<Key, Col> {
+    /// # Safety
+    /// `agg` points to `naggs` calls.
+    #[inline]
+    pub unsafe fn calls(&self) -> &[CSiftAggCall<Col>] {
+        unsafe { opt_slice(self.agg, self.naggs.max(0) as usize) }
+    }
+    /// Vector of the first extra column of aggregate `j`.
+    ///
+    /// # Safety
+    /// As for `calls`.
+    #[inline]
+    pub unsafe fn extra_vec(&self, j: usize) -> usize {
+        let calls = unsafe { self.calls() };
+        2 * calls.len() + calls[..j].iter().map(|call| call.nxcols.max(0) as usize).sum::<usize>()
+    }
+    /// Vector of the first filter column.
+    ///
+    /// # Safety
+    /// As for `calls`.
+    #[inline]
+    pub unsafe fn filter_vec(&self) -> usize {
+        unsafe { self.extra_vec(self.naggs.max(0) as usize) }
+    }
+    /// Number of argument vectors.
+    ///
+    /// # Safety
+    /// As for `calls`.
+    #[inline]
+    pub unsafe fn vectors(&self) -> usize {
+        unsafe { self.filter_vec() + self.nfcols.max(0) as usize }
+    }
 }
 
 /// C-ABI mirror of `SiftVexprNode` (`src/agg/vec.h`, size 2120, align 8).

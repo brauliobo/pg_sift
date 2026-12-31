@@ -48,7 +48,7 @@ unsafe fn f2as_gather_pay(
 ) -> Result<(), SiftError> {
     use crate::sink::slice::make_strview;
     use sift_pg_agg_exec::CSiftVec;
-    use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, star_pay_bits, star_pay_len, star_pay_null};
+    use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
     unsafe {
         let dim = &*dim.cast::<CSiftStarDim>();
         let mut mask = used;
@@ -59,12 +59,12 @@ unsafe fn f2as_gather_pay(
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             let v = &opt_slice(vec_p, p + 1)[p];
-            let valid = dr != 0 && !star_pay_null(dim, p, dr - 1);
-            let bits = if valid { star_pay_bits(dim, p, dr - 1) } else { 0 };
+            let valid = dr != 0 && !dim.rows().pay_null(p, (dr - 1) as usize);
+            let bits = if valid { dim.rows().pay_bits(p, (dr - 1) as usize) } else { 0 };
             let mut dst = SvecMut::from_raw(v.r#type, v.data, nu + 1)?;
             if let SvecMut::StrView(xs) = dst {
                 xs[nu].write(if valid {
-                    make_strview(dim.arena.add(bits as usize), star_pay_len(dim, p, dr - 1))
+                    make_strview(dim.arena.add(bits as usize), dim.rows().pay_len(p, (dr - 1) as usize))
                 } else {
                     make_strview(ptr::null(), 0)
                 });

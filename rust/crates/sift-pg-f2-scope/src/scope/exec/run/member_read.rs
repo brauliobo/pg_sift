@@ -16,9 +16,10 @@ use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::DATEOID;
-use sift_f2_agg::scope::exec::{GRAIN_MONTH, sort_dedup_i64};
+use sift_abi::sorted::sort_dedup;
+use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{
-    DistWindowPartsC, ScopeSpanC, dist_window_split, sort_dedup_i32, whole_month_range, window_has_month,
+    DistWindowPartsC, ScopeSpanC, dist_window_split, whole_month_range, window_has_month,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of};
@@ -418,7 +419,7 @@ where
                 members.push(*raw_sv.added_member.add(first_row));
             }
         }
-        let u = sort_dedup_i64(&mut members);
+        let u = sort_dedup(&mut members);
         members.truncate(u);
         if let Some(allowed) = filter_members {
             members.retain(|x| allowed.binary_search(x).is_ok());
@@ -655,7 +656,7 @@ where
                             months.push((*am.e.add(ai)).month_id);
                         }
                     }
-                    let u = sort_dedup_i32(&mut months);
+                    let u = sift_abi::sorted::sort_dedup(&mut months);
                     months.truncate(u);
                     if !w.ranged && !delta.added_null_time.is_empty() && delta.added_null_time[mi] {
                         *inexact = true;

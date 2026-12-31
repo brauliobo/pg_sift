@@ -13,10 +13,9 @@ const SK_SEARCHNULL: u32 = 0x0040;
 use crate::col_am::preds_core::{
     BYTEAOID, CColKeys, JSONBOID, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
     SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE, SIFT_COLD_NOIMAGE, SIFT_COLS_STR,
-    SIFT_COLT_NUMERIC, SIFT_LIKE_CONTAINS, def_is_present, def_shape, empty_col_value, key_any, key_is_float,
-    leaf_decides, like_pred_impl, like_prefix_bytes, like_prefix_exact, narrow_lists, not_like_pred_impl,
-    numeric_preds_impl, oid_to_col_type, sift_like_parse, sift_r3_pred_coll_deterministic_try, strategy_op,
-    xtime_bound_impl,
+    SIFT_COLT_NUMERIC, SIFT_LIKE_CONTAINS, empty_col_value, key_any, key_is_float, leaf_decides, like_pred_impl,
+    like_prefix_bytes, like_prefix_exact, narrow_lists, not_like_pred_impl, numeric_preds_impl, oid_to_col_type,
+    sift_like_parse, sift_r3_pred_coll_deterministic_try, strategy_op, xtime_bound_impl,
 };
 use crate::common::{SK_SEARCHARRAY, pg_alloc_in, pg_strdup_in};
 use crate::types::SiftColPred;
@@ -44,7 +43,7 @@ pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_
     }
     let d = unsafe { &*def };
     if s == BT_EQ_STRATEGY {
-        return if def_shape(d) == 1 { SIFT_COLW_R_EQ } else { SIFT_COLW_N_EQ };
+        return if d.shape() == 1 { SIFT_COLW_R_EQ } else { SIFT_COLW_N_EQ };
     }
     if (COL_STRAT_RANGE_FIRST..=COL_STRAT_RANGE_LAST).contains(&s) {
         return SIFT_COLW_R_CONTAINS + c_int::from(s - COL_STRAT_RANGE_FIRST);
@@ -305,7 +304,7 @@ pub unsafe fn sift_rs_col_key_preds(
                         if d.attno != kv.sk_attno {
                             break;
                         }
-                        if def_is_present(d) {
+                        if d.is_present() {
                             found_leaf = idx;
                             break;
                         }
@@ -337,10 +336,10 @@ pub unsafe fn sift_rs_col_key_preds(
                     return Ok(());
                 } else if (kv.coltype == BYTEAOID && !k.bare_bytea)
                     || !leaf_decides(def, kv.coltype, kv.sk_collation)?
-                    || (kv.sk_strategy == COL_STRAT_NE && def_shape(def) != 0)
+                    || (kv.sk_strategy == COL_STRAT_NE && def.shape() != 0)
                 {
                     key_any(p, k);
-                } else if def_shape(def) != 0 {
+                } else if def.shape() != 0 {
                     if (flags & SK_SEARCHARRAY) != 0 {
                         key_any(p, k);
                         continue;

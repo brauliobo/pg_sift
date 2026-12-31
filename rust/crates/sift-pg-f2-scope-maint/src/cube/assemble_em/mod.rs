@@ -74,7 +74,7 @@ fn bit_set(bits: &mut [u64], g: u32) {
 fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     (u64::from(r.reserved0) << 32) | u64::from(r.topk_off)
 }
-use crate::host::set_meets_i64;
+use sift_abi::sorted::set_meets_i64;
 unsafe fn em_collect_section_ents(
     sec: *const SiftScopeSectionC,
     out: &mut Vec<i64>,

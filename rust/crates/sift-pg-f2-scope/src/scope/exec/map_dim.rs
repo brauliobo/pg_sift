@@ -107,7 +107,7 @@ pub(super) unsafe fn resolve_array_dist_members(
             return Ok(None);
         };
         merged.extend_from_slice(&live);
-        let u = sift_f2_agg::scope::exec::sort_dedup_i64(&mut merged);
+        let u = sift_abi::sorted::sort_dedup(&mut merged);
         merged.truncate(u);
         if merged.len() > max_members as usize {
             return Ok(None);

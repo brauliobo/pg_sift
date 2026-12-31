@@ -2,7 +2,7 @@ use crate::common::host_alloc_in;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR, SVD_PG_EXPR, col_for,
     col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col,
-    slot_of, spec_nvec, vec_takes_nan,
+    slot_of,
 };
 use crate::scan::fill::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use core::ffi::{c_int, c_void};
@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::agg::SVEC_I64;
 use sift_f2_agg::scan::plan::{AGG_DCAP_BLOCK, AGG_DCAP_FILTER};
 use sift_host::SiftError;
+use sift_pg_agg_exec::common::vec_takes_nan;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
@@ -145,7 +146,7 @@ pub(crate) unsafe fn setup_pipe(
         for b in 0..(sr.nbins.max(0) as usize) {
             *pr.key_slot.add((*sr.bins.add(b)).key as usize) = nbin + b as i32;
         }
-        for v in 0..spec_nvec(spec) {
+        for v in 0..spec.vectors() {
             let vc = sift_agg_vec_col(spec, v as i32);
             *pr.arg_slot.add(v) =
                 if vc.is_null() { -1 } else { slot_of(s, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
@@ -172,7 +173,7 @@ pub(crate) unsafe fn planned_col_slots(s: &CAggScan, first: *const c_int) -> Res
     unsafe {
         let spec = &*s.spec;
         let x = spec.ext;
-        let nvec = spec_nvec(spec);
+        let nvec = spec.vectors();
         let mut n: c_int = 0;
         for i in 0..(spec.nkeys.max(0) as usize) {
             n += col_slots(s, first, &*spec.key.add(i))?;

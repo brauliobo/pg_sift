@@ -32,74 +32,6 @@ use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
 unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
     unsafe { sift_pg_col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }
 }
-#[inline]
-fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
-    unsafe {
-        if d.dense {
-            ((*d.dnull[pay].add(i >> 6) >> (i & 63)) & 1) != 0
-        } else {
-            opt_slice(d.null[d.shape.nkeys as usize + pay], i + 1)[i] != 0
-        }
-    }
-}
-#[inline]
-fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
-    unsafe { crate::two::core::abi_ops::star_pay_bits(d, pay, i as u32) }
-}
-#[inline]
-fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
-    let p = if d.dense { d.dlen[pay] } else { d.len[d.shape.nkeys as usize + pay] };
-    unsafe { opt_slice(p, i + 1)[i] }
-}
-#[inline]
-fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
-    if d.dense {
-        return false;
-    }
-    let nk = d.shape.nkeys.max(0) as usize;
-    for k in 0..nk {
-        if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { opt_slice(d.null[k], i + 1)[i] != 0 } {
-            return true;
-        }
-    }
-    false
-}
-#[inline]
-fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
-    let nk = d.shape.nkeys.max(0) as usize;
-    let hi = a.max(b) + 1;
-    for k in 0..nk {
-        unsafe {
-            let nulls = opt_slice(d.null[k], hi);
-            let (na, nb) = (nulls[a] != 0, nulls[b] != 0);
-            if na || nb {
-                if na != nb {
-                    return false;
-                }
-                continue;
-            }
-            let cols = opt_slice(d.col[k], hi);
-            if d.shape.kcls[k] == SSC_STR {
-                let lens = opt_slice(d.len[k], hi);
-                let (la, lb) = (lens[a] as usize, lens[b] as usize);
-                if la != lb {
-                    return false;
-                }
-                if la > 0 {
-                    let arena = d.arena.cast::<u8>();
-                    let sa = opt_slice(arena.add(cols[a] as usize), la);
-                    let sb = opt_slice(arena.add(cols[b] as usize), lb);
-                    if sa != sb {
-                        return false;
-                    }
-                }
-            } else if cols[a] != cols[b] {
-                return false;
-            }
-        }
-    }
-    true
-}
 fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bool {
     unsafe {
         let mut set = StarChainDistinct::with_capacity(len as usize);
@@ -109,17 +41,17 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
         while r != 0 {
             let ri = (r - 1) as usize;
             for (k, &p) in pay.iter().enumerate() {
-                parts[k] = if star_pay_null(d, p, ri) {
+                parts[k] = if d.rows().pay_null(p, ri) {
                     KeyPart::Null
                 } else if d.shape.pcls[p] == SSC_STR {
-                    let off = star_pay_bits(d, p, ri) as usize;
-                    let slen = star_pay_len(d, p, ri) as usize;
+                    let off = d.rows().pay_bits(p, ri) as usize;
+                    let slen = d.rows().pay_len(p, ri) as usize;
                     let bytes = if slen == 0 { &[] } else { opt_slice(d.arena.cast::<u8>().add(off), slen) };
                     KeyPart::Bytes(bytes)
                 } else if d.shape.pcls[p] == SSC_F64 {
-                    KeyPart::Word(canonical_f64_distinct_bits(star_pay_bits(d, p, ri)))
+                    KeyPart::Word(canonical_f64_distinct_bits(d.rows().pay_bits(p, ri)))
                 } else {
-                    KeyPart::Word(star_pay_bits(d, p, ri))
+                    KeyPart::Word(d.rows().pay_bits(p, ri))
                 };
             }
             if !set.insert_unique(parts[..pay.len()].iter().copied()) {
@@ -213,11 +145,11 @@ pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> 
             let mut ra = h;
             while ra != 0 {
                 let a = (ra - 1) as usize;
-                if !star_row_null_key(d, a) {
+                if !d.rows().has_null_key(a) {
                     let mut rb = next[a];
                     while rb != 0 {
                         let b = (rb - 1) as usize;
-                        if !star_row_null_key(d, b) && star_rows_equal(d, a, b) {
+                        if !d.rows().has_null_key(b) && d.rows().same_keys(a, b) {
                             return false;
                         }
                         rb = next[b];

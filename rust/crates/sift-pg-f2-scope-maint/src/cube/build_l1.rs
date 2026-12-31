@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         nr.d.member_hi = kr.mhi;
         nr.d.member_count = kr.mcount;
         if has_members && kr.nmembers > 0 {
-            kr.nmembers = crate::f2::cube::sort_dedup_i64(opt_slice_mut(kr.members, kr.nmembers as usize), kr.nmembers);
+            kr.nmembers = sift_abi::sorted::sort_dedup(opt_slice_mut(kr.members, kr.nmembers as usize)) as u32;
         }
         sift_f2a_sbld_l1_materialize(&mut *b, &mut *k)?;
         if roll_day_to_month && kr.l1_days.n > 0 {

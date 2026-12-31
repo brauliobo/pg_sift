@@ -7,6 +7,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::sorted::set_meets_i64;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -128,11 +129,6 @@ fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) {
             ps.slots = ptr::null_mut();
         }
     }
-}
-#[inline]
-pub(crate) fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
-    let idx = set.partition_point(|&x| x < lo);
-    idx < set.len() && set[idx] <= hi
 }
 fn unique_ints(vals: &mut [i64]) -> usize {
     pred_phase_visit(14);

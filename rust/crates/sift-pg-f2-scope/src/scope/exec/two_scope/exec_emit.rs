@@ -14,7 +14,7 @@ use crate::f2::scope::exec::run::pg::{
     type_ops,
 };
 use crate::host::agg_class_of_oid;
-use crate::shared::{CSiftAggSpec, CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use crate::shared::{CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -155,15 +155,6 @@ fn vec_type_of(typid: Oid) -> u32 {
         TEXTOID | sift_abi::pg::VARCHAROID => SVEC_STRVIEW,
         _ => SVEC_DATUM,
     }
-}
-
-#[inline]
-fn spec_nvec(s: &CSiftAggSpec) -> usize {
-    let mut n = s.naggs.max(0) as usize;
-    for j in 0..n {
-        n += unsafe { (*s.agg.add(j)).nxcols.max(0) as usize };
-    }
-    n + s.nfcols.max(0) as usize
 }
 
 #[inline]
@@ -520,7 +511,7 @@ pub unsafe fn two_scope_emit_groups(
             dv.data = pg_alloc_aligned(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
             dv.all_valid = true;
             dv.dense = true;
-            argvec.resize(spec_nvec(outer).max(1), ptr::null_mut());
+            argvec.resize(outer.vectors().max(1), ptr::null_mut());
         }
         let mut probe_slot = ptr::null_mut();
         let mut spine_cx = ptr::null_mut();

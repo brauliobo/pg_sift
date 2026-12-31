@@ -15,8 +15,7 @@ use crate::engine::pg::unnest::{
 use crate::engine::unnest_driver::{UnCountBindInC, UnCubeBindInC};
 use crate::engine::{
     UnnestColumn, UnnestLayout, sift_agg_col_is_flag, sift_agg_elem_fn_tests_only, sift_agg_ext_stream,
-    sift_agg_ext_stream_array, sift_agg_ext_stream_names, sift_agg_key_bin_ptr, sift_agg_spec_nvec,
-    sift_agg_vec_takes_nan, sift_agg_xdim_key_is_col,
+    sift_agg_ext_stream_array, sift_agg_ext_stream_names, sift_agg_key_bin_ptr, sift_agg_xdim_key_is_col,
 };
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
@@ -143,11 +142,11 @@ pub(crate) unsafe fn open_core(
                 un_add_col(u, k, has_bin, tnan)?;
             }
         }
-        let nv = sift_agg_spec_nvec(spec_p);
+        let nv = (*spec_p).vectors() as c_int;
         for v in 0..nv {
             let vc = sift_agg_vec_col(spec_p, v);
             if !vc.is_null() && un_reads_batch(&*vc) {
-                let tnan = sift_agg_vec_takes_nan(spec_p, v);
+                let tnan = sift_pg_agg_exec::common::vec_takes_nan(&*spec_p, v);
                 un_add_col(u, &*vc, false, tnan)?;
             }
         }

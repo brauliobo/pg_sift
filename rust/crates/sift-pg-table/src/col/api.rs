@@ -17,10 +17,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::varint::align4;
 use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE, SIFT_CONN_MAX_CONNECTIONS};
 use sift_col_api::ident::ident_take;
-use sift_col_api::schema::{
-    SCHEMA_MAGIC, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND,
-    SIFT_COLD_NET, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
-};
+use sift_col_api::schema::{SCHEMA_MAGIC, SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_SCOPE};
 pub use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::c::sift_host_hash_bytes;
 use sift_pg_base::guard::opt_slice;
@@ -146,23 +143,6 @@ pub fn def_needs_wide(d: &SiftColDef) -> bool {
         || d.col_type == SIFT_COLT_TIME
         || d.col_type == SIFT_COLT_ENUM
         || def_is_image(d)
-}
-#[inline]
-pub const fn col_shape_of(lane: u8, col_type: u8, flags: u16, lanes: u8) -> u8 {
-    if lane != 0 || col_type != SIFT_COLT_VARLENA || (flags & SIFT_COLD_SHAPE) == 0 {
-        return 0;
-    }
-    if (flags & SIFT_COLD_NET) != 0 {
-        SIFT_COL_SHAPE_INET
-    } else if lanes == 3 {
-        SIFT_COL_SHAPE_RANGE
-    } else {
-        0
-    }
-}
-#[inline]
-pub fn def_shape(d: &SiftColDef) -> u8 {
-    col_shape_of(d.lane, d.col_type, d.flags, d.lanes)
 }
 fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     let max_cols = host_limit(c"tbl_f2_columns", SIFT_TBL_F2_MAX_COLS);
@@ -297,7 +277,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
                 sr.ngroups += 1;
             }
             sr.wide |= def_needs_wide(d);
-            sr.contain |= def_shape(d) != 0;
+            sr.contain |= d.shape() != 0;
             sr.kinds |= def_has_kinds(d);
             sr.connected |= (d.flags & SIFT_COLD_FOUND) != 0;
             sr.scoped |= (d.flags & SIFT_COLD_SCOPE) != 0;

@@ -7,7 +7,6 @@ use crate::map::bind::{map_list_lookup_init_rs, map_open_stored_rs, sift_agg_ele
 use crate::map::contract::{map_preagg_spec_ok_rs, sift_pg_map_elem_eval_open, sift_pg_map_elem_filter_only};
 use crate::map::dim::{map_dim_close_rs, map_dim_init_rs, map_notnull_col_rs};
 use crate::map::emit::{MemoryContextDelete, sift_f2agg_mcxt_create, sift_pg_map_derived_list_release};
-use crate::map_helpers::map_spec_nvec;
 use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -139,7 +138,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     return Ok(());
                 }
                 let nkeys_alloc = nkeys.max(1);
-                let nvec_alloc = map_spec_nvec(&*spec).max(1);
+                let nvec_alloc = (*spec).vectors().max(1);
                 mr.keyvec =
                     host_alloc_in(ptr::null_mut::<HostMemCtx>(), nkeys_alloc * 8, 8, true).cast::<*mut CSiftVec>();
                 mr.argvec =

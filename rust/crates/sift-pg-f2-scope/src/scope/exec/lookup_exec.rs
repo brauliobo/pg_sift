@@ -478,7 +478,7 @@ fn collect_inner_member_filter(
     specs: &[crate::f2::scope::exec::lookup_prep::LookupJoinSpec],
     ls: &LookupState,
 ) -> Option<Vec<i64>> {
-    use sift_f2_agg::scope::exec::sort_dedup_i64;
+    use sift_abi::sorted::sort_dedup;
     use sift_f2_agg::scope::merge_lookup::SCOPE_LKEY_MEMBER;
     let mut filter: Option<Vec<i64>> = None;
     for (k, spec) in specs.iter().enumerate() {
@@ -494,7 +494,7 @@ fn collect_inner_member_filter(
                 ids.push(tbl.ikeys[i]);
             }
         }
-        let u = sort_dedup_i64(&mut ids);
+        let u = sort_dedup(&mut ids);
         ids.truncate(u);
         filter = Some(match filter {
             None => ids,

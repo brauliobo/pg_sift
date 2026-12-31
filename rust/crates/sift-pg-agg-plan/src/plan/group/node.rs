@@ -14,7 +14,6 @@ use crate::plan::node::ca;
 use crate::plan::node::datum::CSiftBatchIter;
 use crate::plan::node::{pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
 use crate::plan::spill::ht::{gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
@@ -24,6 +23,7 @@ use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup, SiftAggDistPu
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
+use sift_pg_agg_exec::common::budget_update;
 use sift_pg_agg_exec::generic::eval::CAggGen;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_simd::agg::hash1 as aggk_hash1;
@@ -298,12 +298,8 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
         if !g.gkeys.is_null() {
             genkeys_free_res(g.gkeys.cast::<RsAggGenKeys>());
         }
-        for (comp, tracked) in [
-            (SIFT_AMEM_GROUP, (&raw mut g.tracked_group).cast::<c_void>()),
-            (SIFT_AMEM_DIST, (&raw mut g.tracked_dist).cast::<c_void>()),
-        ] {
-            crate::plan::node::direct::budget_track(g.exec_budget.cast(), tracked.cast(), comp, 0);
-        }
+        budget_update(g.exec_budget.cast(), SIFT_AMEM_GROUP as usize, &mut g.tracked_group, 0);
+        budget_update(g.exec_budget.cast(), SIFT_AMEM_DIST as usize, &mut g.tracked_dist, 0);
         Ok(())
     }
 }

@@ -47,32 +47,6 @@ struct CSiftUnArithHdr {
     pub r#in: [c_int; 5],
     pub f64_flags: [bool; 5],
 }
-#[inline]
-fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
-    unsafe {
-        if d.dense {
-            ((*d.dnull[pay].add(row >> 6) >> (row & 63)) & 1) != 0
-        } else {
-            *d.null[d.shape.nkeys as usize + pay].add(row) != 0
-        }
-    }
-}
-#[inline]
-fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
-    unsafe {
-        if !d.dense {
-            return *d.col[d.shape.nkeys as usize + pay].add(row);
-        }
-        let width = if d.shape.pcls[pay] == SSC_INT && d.shape.pwidth[pay] != 0 { d.shape.pwidth[pay] } else { 8 };
-        let p = d.dpay[pay];
-        match width {
-            1 => (*p.cast::<i8>().add(row)) as i64 as u64,
-            2 => core::ptr::read_unaligned(p.cast::<i16>().add(row)) as i64 as u64,
-            4 => core::ptr::read_unaligned(p.cast::<i32>().add(row)) as i64 as u64,
-            _ => core::ptr::read_unaligned(p.cast::<u64>().add(row)),
-        }
-    }
-}
 /* ---- 1. Direct C-ABI exports for month_shift.c & pairs_host.c (0 C lines!) ---- */
 pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
     if dim.is_null() {
@@ -125,10 +99,10 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
     unsafe {
         let d = &*dim;
         let (p, r) = (pay as usize, row as usize);
-        if star_pay_null(d, p, r) {
+        if d.rows().pay_null(p, r) {
             return false;
         }
-        let bits = star_pay_bits(d, p, r);
+        let bits = d.rows().pay_bits(p, r);
         if d.shape.pcls[p] == SSC_INT {
             *out = CPgInterval { time: 0, day: bits as i32, month: 0 };
         } else {

@@ -135,7 +135,7 @@ pub use sift_pg_f2_storage::storage::l0::rowbuf::api::{sift_rowbuf_add_granule_c
 pub use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::sift_r3_rb_granule_rows;
 pub use sift_pg_f2_storage::storage::l0::uniq::sift_r3_uniq_cache_limit_bytes;
-pub use sift_pg_f2_storage::storage::l0::zone_verdict::{set_meets_i64, sift_f2_zone_verdict};
+pub use sift_pg_f2_storage::storage::l0::zone_verdict::sift_f2_zone_verdict;
 pub use sift_pg_f2_storage::storage::leaf::{
     pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch,
     pg_pfree, pg_repalloc0, pg_slot_getattr,

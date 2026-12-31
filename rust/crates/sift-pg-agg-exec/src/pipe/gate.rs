@@ -1,5 +1,4 @@
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
-use crate::common::spec_nvec;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::PipeView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -30,7 +29,7 @@ pub unsafe fn sift_rs_pipe_bind_cells(
             return false;
         };
         let nkeys = spec.nkeys.max(0) as usize;
-        let nvec = spec_nvec(spec).max(0) as usize;
+        let nvec = spec.vectors();
         let fact_s = opt_slice(fact, pv.nfact());
         let key_slots = pv.key_slots();
         let arg_slots = pv.arg_slots(nvec);

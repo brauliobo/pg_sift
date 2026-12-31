@@ -1,5 +1,5 @@
 use crate::abi::pg_leaves::{list_iter_ptr, u64_p};
-use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec, entries};
+use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, anon_rec, entries};
 use core::ptr;
 use sift_pg_base::guard;
 
@@ -169,7 +169,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
             } else if c == 1 {
                 spec.naggs + j as i32
             } else {
-                agg_xvec(spec, j) + (c as i32) - 2
+                (spec.extra_vec(j) + c - 2) as i32
             };
             ga.col[c] = CAggGenCol { att, vec: vec_idx, typid: col.typid, scale: col.scale };
             if att > ag.natts {

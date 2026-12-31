@@ -4,7 +4,6 @@ use crate::common::{call_eb, fmix64, fnv1a_64};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 pub use eval::*;
-pub(crate) use set::set_meets_i64;
 pub use set::*;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};

@@ -98,13 +98,6 @@ pub struct CAggGen {
 fn is_gen_call(a: &CSiftAggCall) -> bool {
     a.kind == SAGG_GEN_PG || a.kind == SAGG_OSA
 }
-pub fn agg_xvec(spec: &CSiftAggSpec, j: usize) -> c_int {
-    let mut at = 2 * spec.naggs;
-    for i in 0..j {
-        at += unsafe { (*spec.agg.add(i)).nxcols };
-    }
-    at
-}
 fn spec_has_gen(spec: &CSiftAggSpec) -> bool {
     for j in 0..(spec.naggs.max(0) as usize) {
         if is_gen_call(unsafe { &*spec.agg.add(j) }) {

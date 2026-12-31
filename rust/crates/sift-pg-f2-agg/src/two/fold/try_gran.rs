@@ -72,7 +72,7 @@ unsafe fn get_valid_bit(valid: *const u64, row: u32) -> bool {
 }
 #[inline]
 unsafe fn set_argvec(ctx: &CTwoPreaggCtx, aggs: &[i32], val: *mut sift_pg_agg_exec::CSiftVec) {
-    let av_len = unsafe { sift_pg_agg_exec::common::spec_nvec(&*ctx.outer_spec) }.max(1) as usize;
+    let av_len = unsafe { (*ctx.outer_spec).vectors() }.max(1);
     let av = unsafe { opt_slice_mut(ctx.argvec, av_len) };
     for &a in aggs {
         if let Some(slot) = av.get_mut(a as usize) {

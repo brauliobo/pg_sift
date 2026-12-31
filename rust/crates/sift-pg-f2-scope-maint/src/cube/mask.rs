@@ -7,9 +7,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::palloc;
 use core::mem::size_of;
-use sift_f2_cube::read_mask::{
-    ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words, sorted_members_hit,
-};
+use sift_abi::sorted::set_meets_i64;
+use sift_f2_cube::read_mask::{ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words};
 #[inline]
 const fn to_span(s: &SiftScopeSpanC) -> ScopeTimeSpan {
     ScopeTimeSpan { all: s.all, hi_open: s.hi_open, lo: s.lo, hi: s.hi }
@@ -108,7 +107,7 @@ unsafe fn mark_changed(
                 if !span.all && (!h.time.has_min_max || !span.meets(h.time.min, h.time.max)) {
                     continue;
                 }
-                if !h.member.has_min_max || sorted_members_hit(changed, h.member.min, h.member.max) {
+                if !h.member.has_min_max || set_meets_i64(changed, h.member.min, h.member.max) {
                     rmask_set_bit(words, g);
                 }
             }

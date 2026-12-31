@@ -22,6 +22,7 @@ use crate::seg::{
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::sorted::set_meets_i64;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -271,10 +272,6 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
         *out = false;
         Ok(())
     }
-}
-fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
-    let idx = set.partition_point(|&v| v < lo);
-    idx < set.len() && set[idx] <= hi
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_notnull_and_sets(

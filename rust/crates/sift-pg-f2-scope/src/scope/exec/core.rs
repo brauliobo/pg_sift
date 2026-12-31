@@ -4,8 +4,8 @@ use core::ffi::c_void;
 use sift_f2_agg::scope::exec::FoldCellsArgs;
 use sift_f2_agg::scope::exec::{
     LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC, bin_band_rows,
-    intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
-    topn_merge_kway, topn_sort_rows,
+    intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month, subset_sorted_i64, topn_merge_kway,
+    topn_sort_rows,
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 pub fn sift_scope_quarter_of(month_id: i32) -> i32 {
@@ -44,13 +44,6 @@ pub unsafe fn sift_rs_scope_bin_band_rows(bin_n: *const u64, nnull: u64, bm: u8)
     }
     let b = unsafe { &*bin_n.cast::<[u64; 5]>() };
     bin_band_rows(b, nnull, bm)
-}
-pub fn sift_rs_scope_sort_dedup_i64(vals: &mut [i64], n: i32) -> i32 {
-    if vals.is_empty() || n <= 0 {
-        return 0;
-    }
-    let sl = vals;
-    sort_dedup_i64(sl) as i32
 }
 pub fn sift_rs_scope_subset_sorted(sub: &[i64], sup: &[i64]) -> bool {
     let (a, b) = (sub, sup);

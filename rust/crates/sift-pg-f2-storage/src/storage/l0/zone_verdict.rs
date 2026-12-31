@@ -2,9 +2,10 @@ use crate::host::sift_f2_collation_undecided;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
     SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL,
-    SIFT_COL_CMP_SHAPE, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_BOOL, SIFT_COLT_OTHER, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+    SIFT_COL_CMP_SHAPE, SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
+    SIFT_COLT_OTHER, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
+use sift_abi::sorted::set_meets_i64;
 use sift_f2_part::prune::ZoneVerdict as RustZoneVerdict;
 use sift_f2_part::prune::{
     SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT,
@@ -84,19 +85,6 @@ fn leaf_type(d: &SiftColDef) -> u8 {
     }
 }
 #[inline]
-fn col_def_shape(d: &SiftColDef) -> i32 {
-    if d.lane != 0 || d.col_type != SIFT_COLT_VARLENA || (d.flags & SIFT_COLD_SHAPE) == 0 {
-        return 0;
-    }
-    if (d.flags & SIFT_COLD_NET) != 0 {
-        2
-    } else if d.lanes == 3 {
-        1
-    } else {
-        0
-    }
-}
-#[inline]
 unsafe fn col_def_shape_lane(d: *const SiftColDef, want_shape: i32) -> bool {
     unsafe {
         let def = &*d;
@@ -104,7 +92,7 @@ unsafe fn col_def_shape_lane(d: *const SiftColDef, want_shape: i32) -> bool {
             return false;
         }
         let head = &*d.sub(usize::from(def.lane));
-        col_def_shape(head) == want_shape
+        head.shape() == want_shape
     }
 }
 #[inline]
@@ -205,11 +193,6 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     } else {
         ZoneVerdict::ZMaybe
     }
-}
-#[inline]
-pub fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
-    let idx = sorted.partition_point(|&v| v < lo);
-    idx < sorted.len() && sorted[idx] <= hi
 }
 #[inline]
 fn set_covers_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {

@@ -89,10 +89,6 @@ pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: 
     unsafe { str_verdict_in(ptr::null_mut(), p, s, len) }
 }
 #[inline]
-fn col_def_shape(d: &SiftColDef) -> i32 {
-    i32::from(sift_pg_table::col::api::col_shape_of(d.lane, d.col_type, d.flags, d.lanes))
-}
-#[inline]
 unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
     unsafe {
         let dr = &*d;
@@ -100,7 +96,7 @@ unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
             return false;
         }
         let head = &*d.sub(usize::from(dr.lane));
-        col_def_shape(head) == SIFT_COL_SHAPE_INET
+        head.shape() == SIFT_COL_SHAPE_INET
     }
 }
 #[inline]
@@ -432,7 +428,7 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: 
                 continue;
             }
             let def = &*defs.add(pi.col as usize);
-            if col_def_shape(def) != SIFT_COL_SHAPE_INET {
+            if def.shape() != SIFT_COL_SHAPE_INET {
                 continue;
             }
             let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];

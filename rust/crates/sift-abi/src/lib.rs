@@ -22,6 +22,7 @@ pub mod hash;
 pub mod heap;
 pub mod pg;
 pub mod range;
+pub mod sorted;
 pub mod varint;
 pub mod xid;
 

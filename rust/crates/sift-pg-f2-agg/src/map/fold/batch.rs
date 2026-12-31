@@ -7,7 +7,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use crate::map::abi::CMapPreagg;
 use crate::map::emit::{sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep};
-use crate::map_helpers::{map_set_corrupt, map_spec_nvec};
+use crate::map_helpers::map_set_corrupt;
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use core::ffi::c_int;
 use core::ptr;
@@ -121,7 +121,7 @@ pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg, ndist: c_int, n: u32, er
     unsafe {
         let em = &(*mr.u).em;
         let (p, bs) = (&*em.pipe, em.obs);
-        let nvec = map_spec_nvec(&*mr.spec);
+        let nvec = (*mr.spec).vectors();
         for (j, &slot) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec).iter().enumerate() {
             *mr.argvec.add(j) = if slot < 0 { ptr::null_mut() } else { *em.out.add(slot as usize) };
         }

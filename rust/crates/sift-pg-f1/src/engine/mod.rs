@@ -35,9 +35,9 @@ pub(crate) use sift_pg_base::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM};
 mod planner;
 pub use planner::*;
 pub(crate) use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT,
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
-    SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+    SAGG_AVG, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT,
+    SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64,
+    SVEC_STRVIEW,
 };
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
@@ -81,50 +81,6 @@ pub(crate) fn sift_agg_vatt_col(
         slot: 0,
         derive: 0,
         collid: 0,
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_spec_fvec(sr: &crate::execution_kernels::agg_abi::CSiftAggSpec) -> c_int {
-    unsafe {
-        let mut at = 2 * sr.naggs;
-        for i in 0..sr.naggs as usize {
-            at += (*sr.agg.add(i)).nxcols;
-        }
-        at
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_spec_nvec(s: *const crate::execution_kernels::agg_abi::CSiftAggSpec) -> c_int {
-    unsafe { sift_agg_spec_fvec(&*s) + (*s).nfcols }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_vec_takes_nan(
-    spec: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
-    v: c_int,
-) -> bool {
-    unsafe {
-        use sift_abi::pg::NUMERICOID;
-        let sr = &*spec;
-        let f = v - sift_agg_spec_fvec(&*spec);
-        if f >= 0 && f < sr.nfcols {
-            let fc = &sr.fcol[f as usize];
-            return fc.typid == NUMERICOID && fc.derive == 0;
-        }
-        if v >= 2 * sr.naggs {
-            return true;
-        }
-        if v < sr.naggs {
-            let a = &*sr.agg.add(v as usize);
-            let reads = a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING;
-            let takes = matches!(
-                a.kind,
-                SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-            ) || (a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0);
-            if reads && (takes || a.nxcols > 0) {
-                return true;
-            }
-        }
-        sift_pg_agg_exec::s1_gen_exports::sift_agg_vec_of_gen(spec.cast(), v)
     }
 }
 #[inline]

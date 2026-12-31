@@ -467,15 +467,6 @@ pub fn xdim_key_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> CSiftAggCol {
     c
 }
 #[inline]
-pub(crate) fn first_filter_vec(s: &CSiftAggSpec) -> i32 {
-    let aggs = unsafe { crate::guard::opt_slice(s.agg, s.naggs.max(0) as usize) };
-    2 * s.naggs + aggs.iter().map(|a| a.nxcols).sum::<i32>()
-}
-#[inline]
-pub fn spec_nvec(s: &CSiftAggSpec) -> usize {
-    (first_filter_vec(s) + s.nfcols.max(0)).max(0) as usize
-}
-#[inline]
 pub fn spec_key_bin(s: &CSiftAggSpec, k: c_int) -> Option<&crate::shared::CSiftAggBin> {
     for i in 0..(s.nbins.max(0) as usize) {
         if s.bin[i].key == k {

@@ -284,11 +284,6 @@ pub fn merge_minmax(minp: &mut i64, maxp: &mut i64, smin: i64, smax: i64, is_flo
     }
 }
 
-/// Sorts and deduplicates `months` in place, returning the unique count.
-pub fn sort_dedup_i32(vals: &mut [i32]) -> usize {
-    super::exec::sort_dedup_slice(vals)
-}
-
 /// Checks if `pk` converts safely from `from_bits` (`2`, `4`, or `8` bytes) to `to_bits` (`2`, `4`, `8`).
 #[inline]
 pub const fn check_int_fk_range(v: i64, to_bytes: u8) -> bool {

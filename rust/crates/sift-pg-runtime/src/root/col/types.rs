@@ -7,7 +7,7 @@ use crate::root::col::abi::{
     SIFT_COLT_INTERVAL, SIFT_COLT_JSONB, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
     SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ,
     SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN, SiftColDef, SiftColValue,
-    def_arrlen_head, def_arrlen_lane, def_is_image, def_shape,
+    def_arrlen_head, def_arrlen_lane, def_is_image,
 };
 use crate::root::col::shape::{sift_col_shape_of, sift_col_shape_values};
 use crate::root::host_alloc_in;
@@ -572,8 +572,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                 }
                 _ => {
                     sift_flip7_types_datum_to_values(def, attlen, attbyval, d, name, v)?;
-                    if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA) && def_shape(dref) != 0
-                    {
+                    if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA) && dref.shape() != 0 {
                         let img_datum = (&*v).v.s as usize;
                         sift_col_shape_values(def, img_datum, v);
                     }

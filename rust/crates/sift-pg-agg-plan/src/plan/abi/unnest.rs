@@ -302,15 +302,6 @@ pub fn ext_stream_mut(x: &mut CSiftAggExt, s: c_int) -> &mut CSiftAggXElem {
     if s == 0 { &mut x.elem } else { &mut x.streams[(s - 1) as usize] }
 }
 #[inline]
-pub fn spec_fvec(spec: &CSiftAggSpec) -> c_int {
-    let mut n = 2 * spec.naggs;
-    let naggs = spec.naggs.max(0) as usize;
-    for j in 0..naggs {
-        n += unsafe { (*spec.agg.add(j)).nxcols };
-    }
-    n
-}
-#[inline]
 pub fn key_bin_idx(spec: &CSiftAggSpec, key_idx: c_int) -> Option<usize> {
     let nb = (spec.nbins.max(0) as usize).min(SIFT_AGG_MAX_KEYS);
     (0..nb).find(|&b| spec.bin[b].key == key_idx)
@@ -378,9 +369,6 @@ pub fn col_is_flag(c: &CSiftAggCol) -> bool {
 }
 pub fn xdim_key_is_col(d: &CSiftAggXDim, k: usize) -> bool {
     d.kx[k] == 0
-}
-pub fn spec_nvec(spec: &CSiftAggSpec) -> c_int {
-    spec_fvec(spec) + spec.nfcols
 }
 pub fn kind_distinct(kind: u32) -> bool {
     kind == sift_abi::agg::SAGG_COUNT_DISTINCT

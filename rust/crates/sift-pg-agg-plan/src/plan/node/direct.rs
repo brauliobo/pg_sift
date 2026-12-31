@@ -447,33 +447,6 @@ pub(crate) fn budget_reset(budget: Ptr, total: u64) {
 }
 
 #[inline]
-pub(crate) fn budget_track(budget: Ptr, tracked_ptr: Ptr, comp: u32, new_b: u64) {
-    unsafe {
-        let old = core::ptr::read_unaligned(tracked_ptr.cast::<u64>());
-        core::ptr::write_unaligned(tracked_ptr.cast::<u64>(), new_b);
-        if !budget.is_null() && new_b != old {
-            let b = &mut *budget.cast::<acc::CSiftAggBudget>();
-            let c = comp as usize;
-            if new_b > old {
-                let d = new_b - old;
-                b.comp_cur[c] = b.comp_cur[c].wrapping_add(d);
-                b.reserved = b.reserved.wrapping_add(d);
-                if b.comp_cur[c] > b.comp_peak[c] {
-                    b.comp_peak[c] = b.comp_cur[c];
-                }
-                if b.reserved > b.peak_total {
-                    b.peak_total = b.reserved;
-                }
-            } else {
-                let d = old - new_b;
-                b.comp_cur[c] = b.comp_cur[c].saturating_sub(d);
-                b.reserved = b.reserved.saturating_sub(d);
-            }
-        }
-    }
-}
-
-#[inline]
 pub(crate) fn ht_upsert_wide_lazy(
     set: Ptr,
     hash: u64,

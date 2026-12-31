@@ -4,7 +4,7 @@
 
 use sift_f2_cube::read_mask::{
     DictProbeResult, ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words, sdict_probe_slots,
-    sdict_rehash_into, sdict_validate_entry, sorted_members_hit,
+    sdict_rehash_into, sdict_validate_entry,
 };
 use sift_f2_cube::shape::{scope_year_end, scope_year_start};
 
@@ -26,8 +26,6 @@ fn read_mask_sdict_and_year_bounds() {
     assert!(!span.is_empty());
     assert!(span.meets(50, 100));
     assert!(!span.meets(200, 300));
-    assert!(sorted_members_hit(&[10, 20, 30], 15, 25));
-    assert!(!sorted_members_hit(&[10, 20, 30], 21, 29));
 
     let items = [b"alpha".as_slice(), b"beta", b"gamma"];
     let mut slots = vec![0u32; 8];

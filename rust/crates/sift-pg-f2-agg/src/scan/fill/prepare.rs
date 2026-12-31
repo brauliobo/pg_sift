@@ -1,7 +1,7 @@
 use super::scan::derive_columns_impl;
 use super::{
     CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS, SIFT_EL_REJECTED_GRANULES_SKIPPED,
-    ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl, fill_scan_tidvec, raise_at_impl, spec_fvec,
+    ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl, fill_scan_tidvec, raise_at_impl,
 };
 use crate::common::{call_eb, result_to_status};
 use crate::scan::fill::pg_scan::{sift_host_pg_mcxt_reset, sift_pg_sf_quals_read, sift_pg_sf_stat_op};
@@ -73,7 +73,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64) -> Result<
             derive_columns_impl(s)?;
             let sr = &*s;
             let spec = &*sr.spec;
-            let fvec = spec_fvec(spec);
+            let fvec = spec.filter_vec();
             let fvecs_ptr = sr.argvec.add(fvec);
             let fvecs = opt_slice(fvecs_ptr, spec.nfcols.max(0) as usize);
             let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
@@ -303,7 +303,7 @@ pub(crate) unsafe fn fold_prepare_impl(
         run_stage(s, SAGG_STAGE_GROUP_FILTER, &mut raises)?;
         if has_gated_args && !gate_clause.is_null() {
             let spec = &*spec_ptr;
-            let fvec = spec_fvec(spec);
+            let fvec = spec.filter_vec();
             let derived = (&*s).derived;
             for f in 0..(spec.nfcols.max(0) as usize) {
                 let drv = spec.fcol[f].derive;

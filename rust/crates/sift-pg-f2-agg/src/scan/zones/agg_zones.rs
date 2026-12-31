@@ -12,9 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::col::{
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_VAR,
-};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLS_VAR};
 use sift_abi::handles::SiftAggStarRun;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
@@ -25,7 +23,7 @@ use sift_pg_agg_exec::periodic::CSiftAggRangeSet;
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
-use sift_pg_base::abi::consts_shared::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
+use sift_pg_base::abi::consts_shared::SIFT_COL_SHAPE_INET;
 use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
@@ -43,18 +41,6 @@ const _: () = {
 #[inline]
 pub(crate) const fn col_def_is_wide(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_VAR
-}
-#[inline]
-const fn col_def_shape(d: &SiftColDef) -> u32 {
-    if (d.flags & SIFT_COLD_SHAPE) == 0 {
-        0
-    } else if (d.flags & SIFT_COLD_NET) != 0 {
-        SIFT_COL_SHAPE_INET as u32
-    } else if d.lanes == 3 {
-        SIFT_COL_SHAPE_RANGE as u32
-    } else {
-        0
-    }
 }
 #[inline]
 pub(crate) fn zero_prune() -> CSiftColPrune {
@@ -130,7 +116,7 @@ unsafe fn net_ways(
         }
         let leaf = *cr.first.add((col + 1) as usize) as usize;
         let def = &*(*cr.schema).cols.add(leaf);
-        if col_def_shape(def) != SIFT_COL_SHAPE_INET as u32 {
+        if def.shape() != SIFT_COL_SHAPE_INET {
             return Ok(false);
         }
         let mut st_req = leaf::primitives::OidIsValid3013::new(13, opno, col + 1, index.cast());

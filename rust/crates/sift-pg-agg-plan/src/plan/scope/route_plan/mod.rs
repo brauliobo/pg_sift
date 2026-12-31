@@ -25,9 +25,9 @@ use crate::plan::scope::route_cache::{
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::sorted::sort_dedup;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes};
-use sift_scope_plan::scan_routing::sort_dedup_i64;
 use sift_vec::scope_plan::rewrite_keyrels::{run_scope_placed, run_stmt_has};
 use sift_vec::scope_plan::route_engine::{
     combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_text, routing_key_ok,
@@ -60,7 +60,7 @@ pub fn route_keys_eval(typid: u32, value: u64, stack: &mut [i64]) -> Result<(i32
     if n <= 0 || keys.is_null() {
         return Ok((0, keys));
     }
-    let dedup = sort_dedup_i64(unsafe { crate::guard::opt_slice_mut(keys, n.max(0) as usize) }) as i32;
+    let dedup = sort_dedup(unsafe { crate::guard::opt_slice_mut(keys, n.max(0) as usize) }) as i32;
     Ok((dedup, keys))
 }
 pub unsafe extern "C" fn sift_agg_route_keys(

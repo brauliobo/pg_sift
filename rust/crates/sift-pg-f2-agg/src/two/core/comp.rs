@@ -1,7 +1,7 @@
 use super::abi::{
     CMemoryContextCallback, CSiftTwoExtPlan, CTwoPartBind, CTwoPreaggCtx, TWO_COLK_SCALAR, TWO_COLT_DATE,
     TWO_DICT_KIND_STR, TWO_KEY_ATTR, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_SAGG_C_TEXT,
-    TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class, offer_leaf, star_pay_bits, star_pay_len, star_pay_null,
+    TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class, offer_leaf,
 };
 use super::pg::{
     sift_agg_star_dim_try, sift_f2_def_top_key, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_list_expr_type,
@@ -106,14 +106,14 @@ pub unsafe extern "C" fn sift_two_payload_equal(
         while m != 0 {
             let c = m.trailing_zeros() as usize;
             m &= m - 1;
-            let (lnull, rnull) = (star_pay_null(d, c, left), star_pay_null(d, c, right));
+            let (lnull, rnull) = (d.rows().pay_null(c, left as usize), d.rows().pay_null(c, right as usize));
             if lnull != rnull {
                 return false;
             }
             if !lnull {
-                let (lbits, rbits) = (star_pay_bits(d, c, left), star_pay_bits(d, c, right));
+                let (lbits, rbits) = (d.rows().pay_bits(c, left as usize), d.rows().pay_bits(c, right as usize));
                 if d.shape.pcls[c] == SSC_STR {
-                    let (len, rlen) = (star_pay_len(d, c, left), star_pay_len(d, c, right));
+                    let (len, rlen) = (d.rows().pay_len(c, left as usize), d.rows().pay_len(c, right as usize));
                     if len != rlen {
                         return false;
                     }

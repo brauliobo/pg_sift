@@ -6,7 +6,7 @@ use crate::scan::fill::pg_scan::{pg_list_nth, sflt_late_jexpr_raise, sflt_pull_v
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
     CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO, col_raises_impl,
-    ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl, spec_fvec,
+    ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -117,7 +117,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan) -> Result<(), Sif
     unsafe {
         let sr = &mut *s;
         let spec = &*sr.spec;
-        let fvec = spec_fvec(spec);
+        let fvec = spec.filter_vec();
         if spec.nfilters <= 0
             || spec.nfilters > 64
             || !sr.pipe.is_null()
@@ -460,7 +460,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int) -> Res
             for c in 0..(x.nrcol.max(0) as usize) {
                 join_derive(sr, &mut joined, p.rslot[c]);
             }
-            let fvec = spec_fvec(spec);
+            let fvec = spec.filter_vec();
             for &slot in opt_slice(p.arg_slot.add(fvec), spec.nfcols.max(0) as usize) {
                 if slot >= 0 {
                     join_derive(sr, &mut joined, slot);
@@ -564,7 +564,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             }
             gcol = slot_raising(s, r, ks, i);
         }
-        let fvec = spec_fvec(spec);
+        let fvec = spec.filter_vec();
         for (j, &slot) in opt_slice(p.arg_slot, fvec).iter().enumerate() {
             if gcol >= 0 {
                 break;

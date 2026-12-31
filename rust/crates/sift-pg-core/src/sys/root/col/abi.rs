@@ -123,19 +123,6 @@ pub struct SiftColRow {
     pub elem: *mut *mut SiftColValue,
 }
 #[inline]
-pub fn def_shape(d: &SiftColDef) -> c_int {
-    if d.lane != 0 || d.col_type != SIFT_COLT_VARLENA || (d.flags & SIFT_COLD_SHAPE) == 0 {
-        return 0;
-    }
-    if (d.flags & SIFT_COLD_NET) != 0 {
-        SIFT_COL_SHAPE_INET
-    } else if d.lanes == 3 {
-        SIFT_COL_SHAPE_RANGE
-    } else {
-        0
-    }
-}
-#[inline]
 pub fn def_is_image(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA
         || d.col_type == SIFT_COLT_MACADDR

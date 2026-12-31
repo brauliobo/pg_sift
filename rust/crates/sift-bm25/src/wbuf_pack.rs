@@ -253,19 +253,3 @@ pub(crate) fn json_escape_into(src: &[u8], dst: &mut [u8]) -> usize {
     }
     out
 }
-
-/// Sorts and deduplicates `vals` in place, returning the unique count (`src/bm25/attr.c`).
-pub fn attr_sort_dedup(vals: &mut [i64]) -> usize {
-    if vals.is_empty() {
-        return 0;
-    }
-    vals.sort_unstable();
-    let mut u = 1usize;
-    for i in 1..vals.len() {
-        if vals[i] != vals[u - 1] {
-            vals[u] = vals[i];
-            u += 1;
-        }
-    }
-    u
-}

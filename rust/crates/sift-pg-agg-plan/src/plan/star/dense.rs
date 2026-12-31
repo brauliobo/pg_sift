@@ -1,7 +1,7 @@
 use crate::c::sift_host_limit_get;
 use crate::plan::abi::star::{
-    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_bits, star_dense_has,
-    star_dense_row, star_pay_width, star_period,
+    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_dense_row,
+    star_period,
 };
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr, output_slots};
 use crate::plan::common::c_slice;
@@ -46,7 +46,7 @@ fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
     unsafe {
         d.dhas = extend_bitmap(d.dhas, old_cap, cap);
         for c in 0..(d.shape.npay as usize) {
-            let w = star_pay_width(&d.shape, c) as usize;
+            let w = d.shape.pay_width(c) as usize;
             d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), (cap as usize) * w)).cast();
             d.dnull[c] = extend_bitmap(d.dnull[c], old_cap, cap);
             if !d.dlen[c].is_null() {
@@ -66,7 +66,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
         let has = {
             let h = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
             for c in 0..(sh.npay as usize) {
-                let w = star_pay_width(&sh, c) as usize;
+                let w = sh.pay_width(c) as usize;
                 pay[c] = (host_alloc_in(ptr::null_mut(), (cap as usize) * w, false)).cast();
                 nul[c] = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
                 if sh.pcls[c] == SSC_STR {
@@ -82,7 +82,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
             set_bit(occupied, t, true);
             for c in 0..(sh.npay as usize) {
-                let w = star_pay_width(&sh, c) as usize;
+                let w = sh.pay_width(c) as usize;
                 sift_pg_base::guard::copy_opt(d.dpay[c].add((s as usize) * w), pay[c].add((t as usize) * w), w);
                 let is_null = ((*d.dnull[c].add((s >> 6) as usize) >> (s & 63)) & 1) != 0;
                 set_bit(opt_slice_mut(nul[c], words), t, is_null);
@@ -128,7 +128,7 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
                 d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), len)).cast();
                 for s in (0..d.dcap).rev() {
                     if star_dense_has(d, u64::from(s)) {
-                        let v = star_dense_bits(d, c, s);
+                        let v = d.rows().dense_bits(c, s as usize);
                         put_value(output_slots(d.dpay[c], len), new_w, s as usize, v);
                     }
                 }
@@ -210,7 +210,7 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
         for c in 0..(sh.npay as usize) {
             let isnull = row.pay_null[c];
             set_bit(opt_slice_mut(d.dnull[c], words), s, isnull);
-            let width = star_pay_width(&sh, c) as usize;
+            let width = sh.pay_width(c) as usize;
             put_value(
                 output_slots(d.dpay[c], d.dcap as usize * width),
                 width,

@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
+use sift_abi::sorted::set_meets_i64;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 use sift_host::SiftError;
@@ -256,10 +257,6 @@ fn fold_zone(p: &mut CSiftGpuPlan, c: usize, z: &CZone, nrows: u32, kind: c_int,
         p.zmax[c] = z.max;
         seen[c] = true;
     }
-}
-fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
-    let pos = sorted.partition_point(|&v| v < lo);
-    pos < sorted.len() && sorted[pos] <= hi
 }
 fn in_spans(spans: &[[u32; 2]], gl: u32) -> bool {
     let idx = spans.partition_point(|s| s[1] <= gl);

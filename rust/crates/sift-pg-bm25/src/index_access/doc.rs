@@ -225,7 +225,7 @@ pub(crate) fn attr_array_set_impl(
     if vals.is_empty() {
         return Ok(0);
     }
-    let u = sift_bm25::wbuf_pack::attr_sort_dedup(&mut vals);
+    let u = sift_abi::sorted::sort_dedup(&mut vals);
     let cx = unsafe { bm25a_mcxt_current() };
     let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |raw, eb| unsafe {
         bm25a_palloc_try(cx, vals.len() * core::mem::size_of::<i64>(), false, false, raw, eb)

@@ -7,7 +7,7 @@ use crate::f2::scope::common::{SIFT_DIM_RAW_CAP, SIFT_SCOPE_DIM_GROUPS, SIFT_SCO
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::maps::{sift_f2s_kept, sift_f2s_plain_leaf};
 use crate::scope::store::cfg::structs::{
-    CColDef, CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key, sift_pg_granule_ints,
+    CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key, sift_pg_granule_ints,
     sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct, sift_pg_store_is_table,
 };
@@ -33,11 +33,12 @@ use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::sift_pg_over_slot_gdir;
 use crate::scope::store::state::sift_rs_f2b_plan_dict_find;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CSiftGranuleDesc;
+use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -73,21 +74,13 @@ pub(crate) use sift_pg_cdict_intern as sift_pg_w4_cdict_intern;
 unsafe fn sift_pg_w4_cdict_find(cd: *const c_void, s: *const c_char, len: u32) -> i64 {
     unsafe { crate::host::sift_cdict_find(cd as *mut _, s, len) }
 }
-#[inline]
-pub fn col_def_is_present(d: &CColDef) -> bool {
-    if d.path.is_null() {
-        return false;
-    }
-    let bytes = unsafe { CStr::from_ptr(d.path) }.to_bytes();
-    bytes.len() > 8 && bytes.ends_with(b"#present")
-}
 pub(crate) fn doc_present_leaf(store: &CF2Store, leaf: i32) -> i32 {
     unsafe {
         let cols = (*store.schema).cols;
         let attno = (*cols.add(leaf as usize)).attno;
         let mut i = *store.att_first.add(attno as usize);
         while i >= 0 && i < store.ncols && (*cols.add(i as usize)).attno == attno {
-            if col_def_is_present(&*cols.add(i as usize)) {
+            if (*cols.add(i as usize).cast::<SiftColDef>()).is_present() {
                 return i;
             }
             i += 1;
@@ -399,7 +392,7 @@ unsafe fn dim_col_meta_one(
             kind: d.kind,
             store: d.store,
             col_type: d.r#type,
-            is_present: col_def_is_present(d),
+            is_present: (*ptr::from_ref(d).cast::<SiftColDef>()).is_present(),
             is_map_key: sift_pg_def_map_key(d_ptr),
             has_path,
             is_jkey,

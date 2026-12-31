@@ -226,18 +226,6 @@ pub(crate) unsafe fn map_offer_dim_overlap(
     }
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn map_spec_nvec(sr: &sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec) -> usize {
-    unsafe {
-        let naggs = sr.naggs.max(0) as usize;
-        let mut at = 2 * naggs;
-        for i in 0..naggs {
-            at += (*sr.agg.add(i)).nxcols.max(0) as usize;
-        }
-        at + sr.nfcols.max(0) as usize
-    }
-}
-#[cfg(feature = "host-pg")]
 pub(crate) use crate::two::core::abi_ops::stored_slot as map_stored_slot;
 #[cfg(feature = "host-pg")]
 #[inline]

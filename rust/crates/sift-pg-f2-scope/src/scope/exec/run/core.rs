@@ -17,7 +17,8 @@ use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_f2_agg::scope::exec::{sort_dedup_i64, subset_sorted_i64, topk_month_rows_above, topk_reach_max_req};
+use sift_abi::sorted::sort_dedup;
+use sift_f2_agg::scope::exec::{subset_sorted_i64, topk_month_rows_above, topk_reach_max_req};
 use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -109,7 +110,7 @@ unsafe fn prepare_set(
                     }
                 }
             }
-            let u = sort_dedup_i64(&mut vals);
+            let u = sort_dedup(&mut vals);
             let out = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
             sift_pg_base::guard::write_slice(out, &vals[..u]);
             set.vals = out;
@@ -212,7 +213,7 @@ pub unsafe fn dim_set_init_preds(
                 vals.push(code);
             }
         }
-        let u = sort_dedup_i64(&mut vals);
+        let u = sort_dedup(&mut vals);
         let buf = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
         sift_pg_base::guard::write_slice(buf, &vals[..u]);
         out.vals = buf;

@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                 return Ok(a.n_live);
             }
             let spec = &*scan.spec;
-            let fvec = sift_pg_agg_exec::common::spec_fvec(spec);
+            let fvec = spec.filter_vec();
             let nfcols = spec.nfcols;
             let b = &*a.b;
             let pgen = if !b.part.is_null() { (*b.part).part_gen } else { 0 };
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             }
             let preds = predicates(&*gate.cast());
             let argvec = scan.argvec.cast::<*const CSiftVec>();
-            let vectors = opt_slice(argvec.add(fvec as usize), nfcols.max(0) as usize);
+            let vectors = opt_slice(argvec.add(fvec), nfcols.max(0) as usize);
             let s_ptr = ptr::from_mut(scan).cast::<c_void>();
             for (p, pred) in preds.iter().enumerate() {
                 let Some(&vec_ptr) = vectors.get(pred.vec as usize) else {

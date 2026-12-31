@@ -1,7 +1,8 @@
-use super::consts::SIFT_MAINT_MAX_WORKERS;
-use core::ffi::{c_char, c_int, c_void};
+use super::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_MAINT_MAX_WORKERS};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::acc::Acc;
+use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 pub use sift_host::sift_abi_types::{CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
@@ -134,6 +135,33 @@ pub struct SiftColDef {
     pub lanes: u8,
     pub lane: u8,
     pub name: *const c_char,
+}
+impl SiftColDef {
+    /// `SIFT_COL_SHAPE_*` of the first lane of a range or network column, 0 for every other lane and column.
+    #[inline]
+    pub const fn shape(&self) -> c_int {
+        if self.lane != 0 || self.col_type != SIFT_COLT_VARLENA || (self.flags & SIFT_COLD_SHAPE) == 0 {
+            0
+        } else if (self.flags & SIFT_COLD_NET) != 0 {
+            SIFT_COL_SHAPE_INET
+        } else if self.lanes == 3 {
+            SIFT_COL_SHAPE_RANGE
+        } else {
+            0
+        }
+    }
+    /// Whether the column stores if a member is present.
+    ///
+    /// # Safety
+    /// `path` is null or a valid C string.
+    #[inline]
+    pub unsafe fn is_present(&self) -> bool {
+        !self.path.is_null()
+            && unsafe { CStr::from_ptr(self.path) }
+                .to_bytes()
+                .strip_suffix(b"#present")
+                .is_some_and(|member| !member.is_empty())
+    }
 }
 /// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).
 #[repr(C)]

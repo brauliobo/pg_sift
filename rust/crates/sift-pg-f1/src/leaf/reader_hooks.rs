@@ -20,7 +20,6 @@ const B3_COLT_MACADDR: u8 = 20;
 const B3_COLT_MACADDR8: u8 = 21;
 const B3_COLT_TIMETZ: u8 = 22;
 const B3_COLD_SHAPE: u16 = 0x0004;
-const B3_COLD_NET: u16 = 0x0010;
 use crate::core::wide::sift_col_w128_to_decimal;
 use crate::table::col::runs::sift_crun_head_counts;
 pub(crate) unsafe fn allocset_create(
@@ -179,23 +178,10 @@ pub(crate) fn def_arrlen_lane(def: &SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lane > 0 && (d.flags & B3_COLD_SHAPE) == 0
 }
 #[inline]
-pub(crate) unsafe fn def_shape(def: *const SiftColDef) -> c_int {
-    let d = unsafe { &*def };
-    match (
-        d.lane == 0 && d.col_type == B3_COLT_VARLENA && (d.flags & B3_COLD_SHAPE) != 0,
-        (d.flags & B3_COLD_NET) != 0,
-        d.lanes,
-    ) {
-        (true, true, _) => 2,
-        (true, false, 3) => 1,
-        _ => 0,
-    }
-}
-#[inline]
 pub(crate) unsafe fn def_value_lanes(def: &SiftColDef) -> c_int {
     unsafe {
         let d = def;
-        if def_arrlen_head(def) || def_shape(def) != 0 || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
+        if def_arrlen_head(def) || def.shape() != 0 || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
     }
 }
 #[inline]

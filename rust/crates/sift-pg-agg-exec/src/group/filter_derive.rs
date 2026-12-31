@@ -1,7 +1,6 @@
 use crate::abi::agg::CSiftAggGroup;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::CSiftBatchSel;
-use crate::common::{spec_fvec, spec_nvec};
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::filter::eval::{CSiftClause, sift_clause_eval};
 use crate::filter::pivot::{
@@ -26,7 +25,7 @@ pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
         };
         let nkeys = spec.nkeys as usize;
         let nderive = spec.nderive as usize;
-        let nvec = spec_nvec(spec);
+        let nvec = spec.vectors() as i32;
         let mut open = [false; SIFT_AGG_MAX_DERIVE];
         for i in 0..nkeys {
             let d = (*spec.key.add(i)).derive;
@@ -90,8 +89,7 @@ unsafe fn eval_filters_inner(
         }
         let fmasks = g.fmasks;
         let clauses = g.clause.cast::<CSiftClause>();
-        let fvec = spec_fvec(&*g.spec);
-        let vecs = argvec.add(fvec as usize);
+        let vecs = argvec.add((*g.spec).filter_vec());
         let n_raw = u32::from((*bs).n_raw);
         let mut nf_out = 0i32;
         let mut active = ptr::null();

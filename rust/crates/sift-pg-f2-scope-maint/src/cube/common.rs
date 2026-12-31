@@ -297,22 +297,6 @@ pub(crate) unsafe fn permute_fixed_records(buf: *mut u8, n: usize, rec_size: usi
     }
 }
 #[inline]
-pub(crate) fn sort_dedup_i64(ptr: &mut [i64], n: u32) -> u32 {
-    if n <= 1 {
-        return n;
-    }
-    let s = ptr;
-    s.sort_unstable();
-    let mut dst = 1usize;
-    for idx in 1..s.len() {
-        if s[idx] != s[dst - 1] {
-            s[dst] = s[idx];
-            dst += 1;
-        }
-    }
-    dst as u32
-}
-#[inline]
 pub(crate) unsafe fn write_sec_footer_st(
     out: *mut abi::SiftScopeWriteC,
     cnt: u32,

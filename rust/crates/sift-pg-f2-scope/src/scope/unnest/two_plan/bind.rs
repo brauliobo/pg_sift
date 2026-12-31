@@ -67,46 +67,6 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
     }
     true
 }
-#[inline]
-fn star_pay_null(d: &CSiftStarDim, p: usize, i: usize) -> bool {
-    unsafe {
-        if d.dense {
-            let wi = i >> 6;
-            !d.dnull[p].is_null() && ((opt_slice(d.dnull[p], wi + 1)[wi] >> (i & 63)) & 1) != 0
-        } else {
-            let nc = d.null[d.shape.nkeys as usize + p];
-            !nc.is_null() && opt_slice(nc, i + 1)[i] != 0
-        }
-    }
-}
-#[inline]
-fn star_pay_bits(d: &CSiftStarDim, p: usize, i: usize) -> u64 {
-    unsafe {
-        if d.dense {
-            sift_pg_agg_plan::plan::abi::star::star_dense_bits(d, p, i as u32)
-        } else {
-            opt_slice(d.col[d.shape.nkeys as usize + p], i + 1)[i]
-        }
-    }
-}
-#[inline]
-fn star_pay_len(d: &CSiftStarDim, p: usize, i: usize) -> u32 {
-    unsafe {
-        if d.dense { opt_slice(d.dlen[p], i + 1)[i] } else { opt_slice(d.len[d.shape.nkeys as usize + p], i + 1)[i] }
-    }
-}
-#[inline]
-fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
-    if d.dense {
-        return false;
-    }
-    for k in 0..(d.shape.nkeys as usize) {
-        if !d.null[k].is_null() && unsafe { opt_slice(d.null[k], i + 1)[i] } != 0 {
-            return true;
-        }
-    }
-    false
-}
 fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
     unsafe {
         if a.shape.pcls[ap] != b.shape.pcls[bp] {
@@ -127,22 +87,22 @@ fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
             (nxt < end).then_some(nxt)
         }) {
             let iu = i as usize;
-            let an = star_pay_null(a, ap, iu);
-            let bn = star_pay_null(b, bp, iu);
+            let an = a.rows().pay_null(ap, iu);
+            let bn = b.rows().pay_null(bp, iu);
             if an || bn {
                 if an != bn {
                     return false;
                 }
             } else {
-                let av = star_pay_bits(a, ap, iu);
-                let bv = star_pay_bits(b, bp, iu);
+                let av = a.rows().pay_bits(ap, iu);
+                let bv = b.rows().pay_bits(bp, iu);
                 if a.shape.pcls[ap] != SSC_STR {
                     if av != bv {
                         return false;
                     }
                 } else {
-                    let l = star_pay_len(a, ap, iu);
-                    if l != star_pay_len(b, bp, iu) {
+                    let l = a.rows().pay_len(ap, iu);
+                    if l != b.rows().pay_len(bp, iu) {
                         return false;
                     }
                     if l > 0 {
@@ -396,7 +356,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                         let end_a = if a.dense { a.dcap } else { a.nrows } as u64;
                         let mut i = if a.dense { sift_star_dense_next(a, 0) } else { 0 };
                         while eq && i < end_a {
-                            if !star_row_null_key(a, i as usize) && !in_isect(&ds, a_p, i as u32) {
+                            if !a.rows().has_null_key(i as usize) && !in_isect(&ds, a_p, i as u32) {
                                 eq = false;
                             }
                             i = if a.dense { sift_star_dense_next(a, i + 1) } else { i + 1 };
@@ -405,7 +365,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                         let end_s = if sm.dense { sm.dcap } else { sm.nrows } as u64;
                         let mut i = if sm.dense { sift_star_dense_next(sm, 0) } else { 0 };
                         while eq && i < end_s {
-                            if !star_row_null_key(sm, i as usize)
+                            if !sm.rows().has_null_key(i as usize)
                                 && sift_star_probe_key(a_p, sm_p, i as u32) == 0
                                 && in_isect(&ds, sm_p, i as u32)
                             {

@@ -1,17 +1,16 @@
 //! Unit tests for safe Rust engines in `sift-f2-agg`.
 
+use sift_abi::sorted::sort_dedup;
 use sift_f2_agg::scope::exec::{
     BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, FoldCellsArgs, GRAIN_MONTH,
     GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_IS_NULL,
     TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end, bucket_start, eval_date_col_bound, eval_inf_bound,
     eval_tz_to_ts_dst, intersect_sorted_keys, lc_bucket_of, lc_dict_find, quarter_end, quarter_of_month,
-    sort_dedup_i64, subset_sorted_i64, topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows,
-    week_day,
+    subset_sorted_i64, topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
 };
 use sift_f2_agg::scope::window_membership::{
     ScopeSpanC, SelectDimLevelArgs, bucket_months_range, check_int_fk_range, dist_window_split, map_dim_dist_days,
-    map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32, union_window_spans, whole_month_range,
-    window_to_span,
+    map_dim_dist_months, merge_minmax, select_dim_level, union_window_spans, whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
     COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, ScopeMonthWindowC, USECS_PER_DAY, intersect_day_spans,
@@ -64,7 +63,7 @@ fn scope_core_and_ext_engines() {
     assert_eq!(bin_band_agg_mask(0x3F, 6, -1, false), 0x05);
 
     let mut v = [9, 1, 5, 1, 9, 2];
-    let u = sort_dedup_i64(&mut v);
+    let u = sort_dedup(&mut v);
     assert_eq!(&v[..u], &[1, 2, 5, 9]);
     assert!(subset_sorted_i64(&[1, 5], &[1, 2, 5, 9]));
     assert!(!subset_sorted_i64(&[1, 6], &[1, 2, 5, 9]));
@@ -171,7 +170,7 @@ fn scope_core_and_ext_engines() {
     merge_minmax(&mut mn, &mut mx, 3, 25, false, false);
     assert_eq!((mn, mx), (3, 25));
     let mut m32 = [5, 1, 5, 2];
-    assert_eq!(sort_dedup_i32(&mut m32), 3);
+    assert_eq!(sift_abi::sorted::sort_dedup(&mut m32), 3);
     assert!(check_int_fk_range(32000, 2));
     assert!(!check_int_fk_range(40000, 2));
 

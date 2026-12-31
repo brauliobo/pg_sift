@@ -600,7 +600,6 @@ pub(super) unsafe fn new_fold(
     use crate::abi::vec::{
         CSiftBatchSel, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM256,
     };
-    use crate::common::spec_nvec;
     use crate::consts::{SAGG_COUNT_STAR, SAGG_GROUPING};
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD};
     unsafe {
@@ -636,7 +635,7 @@ pub(super) unsafe fn new_fold(
                 inp.data = mcxt_alloc_aligned(cx, VEC_LEN * cell_sz + VEC_PAD, VEC_ALIGN, true)?;
             }
             let nk = sp.nkeys.max(1) as usize;
-            let nv = spec_nvec(sp).max(1) as usize;
+            let nv = sp.vectors().max(1);
             f.keyvec = mcxt_alloc0(cx, nk * size_of::<*mut u8>())?.cast();
             f.argvec = mcxt_alloc0(cx, nv * size_of::<*mut u8>())?.cast();
             for i in 0..(sp.nkeys.max(0) as usize) {

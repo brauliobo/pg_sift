@@ -15,7 +15,7 @@ use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ptr;
 use sift_abi::pg::DATEOID;
 use sift_f2_agg::scope::exec::{GRAIN_QUARTER, GRAIN_YEAR, quarter_end, quarter_of_month};
-use sift_f2_agg::scope::exec_ext::{ScopeSpanC, month_is_whole, sort_dedup_i32};
+use sift_f2_agg::scope::exec_ext::{ScopeSpanC, month_is_whole};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{
     SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first, scope_month_of, scope_year_end, scope_year_of,
@@ -213,7 +213,7 @@ pub unsafe fn key_months(
             *inexact = true;
             return Ok(Vec::new());
         }
-        let u = sort_dedup_i32(&mut all);
+        let u = sift_abi::sorted::sort_dedup(&mut all);
         all.truncate(u);
         Ok(all)
     }

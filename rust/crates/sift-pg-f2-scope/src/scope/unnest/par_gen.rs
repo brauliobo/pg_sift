@@ -302,29 +302,13 @@ fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, 
 }
 fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
     unsafe {
-        let is_null = if dim.dense {
-            let dnull = dim.dnull[pay];
-            let wi = row >> 6;
-            !dnull.is_null() && ((opt_slice(dnull, wi + 1)[wi] >> (row & 63)) & 1) != 0
-        } else {
-            let nc = dim.null[dim.shape.nkeys as usize + pay];
-            !nc.is_null() && opt_slice(nc, row + 1)[row] != 0
-        };
-        if is_null {
+        if dim.rows().pay_null(pay, row) {
             return (false, 0, 0.0, CSiftStrRef { p: ptr::null(), len: 0 });
         }
-        let bits = if dim.dense {
-            sift_pg_agg_plan::plan::abi::star::star_dense_bits(dim, pay, row as u32)
-        } else {
-            opt_slice(dim.col[dim.shape.nkeys as usize + pay], row + 1)[row]
-        };
+        let bits = dim.rows().pay_bits(pay, row);
         let cls = dim.shape.pcls[pay];
         if cls == SSC_STR {
-            let len = if dim.dense {
-                opt_slice(dim.dlen[pay], row + 1)[row]
-            } else {
-                opt_slice(dim.len[dim.shape.nkeys as usize + pay], row + 1)[row]
-            };
+            let len = dim.rows().pay_len(pay, row);
             let p = dim.arena.cast::<u8>().byte_add(bits as usize);
             (true, 0, 0.0, CSiftStrRef { p, len })
         } else if cls == SSC_F64 {

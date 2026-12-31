@@ -1,21 +1,5 @@
 //! Pure-Rust scope routing, journal selection, and scope scan weight/cost helpers.
 
-/// Sorts and deduplicates `keys` in place, returning the number of unique keys (`sift_agg_route_keys`).
-pub fn sort_dedup_i64(keys: &mut [i64]) -> usize {
-    if keys.is_empty() {
-        return 0;
-    }
-    keys.sort_unstable();
-    let mut w = 1usize;
-    for r in 1..keys.len() {
-        if keys[r] != keys[w - 1] {
-            keys[w] = keys[r];
-            w += 1;
-        }
-    }
-    w
-}
-
 /// Journal preference rank for `col/scope/guard.c`:
 /// - `2`: tagged by `scope_key`
 /// - `1`: untagged (`tag == 0`)

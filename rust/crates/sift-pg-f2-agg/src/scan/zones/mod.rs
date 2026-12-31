@@ -5,7 +5,6 @@ pub(crate) use crate::leaf::ops::{
 pub(crate) mod agg_zones;
 pub(crate) mod batch;
 pub(crate) mod ext_preds;
-use crate::source::pred::set_meets_i64;
 pub use agg_zones::*;
 pub use batch::*;
 use core::ffi::{c_int, c_void};
@@ -18,6 +17,7 @@ use sift_abi::col::{
     SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT8, SIFT_COLT_VARLENA,
 };
 use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::sorted::set_meets_i64;
 use sift_host::SiftError;
 use sift_pg_agg_exec::sip::sift_sip_probe_granule;
 pub use sift_pg_f2_storage::host::{CSiftF2KeyRange, CSiftF2KeySetPrefix, CSiftF2KeySetTail};

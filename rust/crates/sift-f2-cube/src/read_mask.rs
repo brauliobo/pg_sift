@@ -105,13 +105,6 @@ pub fn rmask_want_span(words: &[u64], total_granules: u32, first: u32, n: u32) -
     false
 }
 
-/// Returns whether sorted `members` contains at least one element in `[lo, hi]`.
-#[inline]
-pub fn sorted_members_hit(members: &[i64], lo: i64, hi: i64) -> bool {
-    let idx = members.partition_point(|&x| x < lo);
-    idx < members.len() && members[idx] <= hi
-}
-
 /// Outcome of probing an open-addressed string dictionary hash table.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum DictProbeResult {

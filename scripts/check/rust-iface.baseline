@@ -90,11 +90,11 @@ sift-pg-core raw_ptr 858
 sift-pg-f1 extern_c 725
 sift-pg-f1 many_args 287
 sift-pg-f1 out_param 888
-sift-pg-f1 raw_ptr 4504
+sift-pg-f1 raw_ptr 4501
 sift-pg-f2-agg extern_c 263
 sift-pg-f2-agg many_args 236
 sift-pg-f2-agg out_param 335
-sift-pg-f2-agg raw_ptr 2588
+sift-pg-f2-agg raw_ptr 2587
 sift-pg-f2-scope extern_c 45
 sift-pg-f2-scope many_args 136
 sift-pg-f2-scope out_param 139
@@ -102,7 +102,7 @@ sift-pg-f2-scope raw_ptr 702
 sift-pg-f2-scope-maint extern_c 601
 sift-pg-f2-scope-maint many_args 561
 sift-pg-f2-scope-maint out_param 1719
-sift-pg-f2-scope-maint raw_ptr 5441
+sift-pg-f2-scope-maint raw_ptr 5440
 sift-pg-f2-storage extern_c 954
 sift-pg-f2-storage many_args 582
 sift-pg-f2-storage out_param 1452

@@ -349,11 +349,11 @@ pub(crate) unsafe fn star_gather_str_one(
         let d = &*dim;
         let p = pay as usize;
         let idx = row1 - 1;
-        if crate::two::core::abi::star_pay_null(d, p, idx) {
+        if d.rows().pay_null(p, idx as usize) {
             return None;
         }
-        let off = crate::two::core::abi::star_pay_bits(d, p, idx) as usize;
-        let len = crate::two::core::abi::star_pay_len(d, p, idx);
+        let off = d.rows().pay_bits(p, idx as usize) as usize;
+        let len = d.rows().pay_len(p, idx as usize);
         Some(crate::map::abi::make_str_view(d.arena.add(off).cast(), len))
     }
 }
@@ -370,10 +370,10 @@ pub(crate) unsafe fn star_gather_bits_one(
         let d = &*dim;
         let p = pay as usize;
         let idx = row1 - 1;
-        if crate::two::core::abi::star_pay_null(d, p, idx) {
+        if d.rows().pay_null(p, idx as usize) {
             return None;
         }
-        Some(crate::two::core::abi::star_pay_bits(d, p, idx))
+        Some(d.rows().pay_bits(p, idx as usize))
     }
 }
 #[inline]

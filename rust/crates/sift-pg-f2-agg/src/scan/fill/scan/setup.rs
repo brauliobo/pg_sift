@@ -10,21 +10,18 @@ use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
 use crate::scan::fill::{
     AGG_DCAP_GROUP, CAggBin, CAggCol, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_VEC_ALIGN, SIFT_VEC_PAD, cols_setup_impl,
-    spec_fvec,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
-};
+use sift_abi::agg::{SAGG_C_DATUM, SAGG_COUNT_DISTINCT};
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLS_F8, SIFT_COLT_VARLENA};
-use sift_abi::pg::{BPCHAROID, BYTEAOID, INT8OID, JSONBOID, NAMEOID, NUMERICOID, TEXTOID, VARCHAROID};
+use sift_abi::pg::{BPCHAROID, BYTEAOID, INT8OID, JSONBOID, NAMEOID, TEXTOID, VARCHAROID};
 use sift_f2_agg::scan::fill_engine::{SAGG_STAGE_ARG, SAGG_STAGE_JOIN};
 use sift_f2_agg::scan::plan::{AGG_DCAP_BLOCK, AGG_DCAP_FILTER, leaf_json_tag, vec_dict_cap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::common::vec_takes_nan;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_code_key;
@@ -72,10 +69,6 @@ pub(crate) unsafe fn sift_agg_spec_pg_inputs(spec: *const CSiftAggSpec) -> c_int
 }
 pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_key_takes_nan;
 #[inline]
-unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
-    unsafe { sift_pg_agg_exec::gen_exports::sift_agg_vec_of_gen(spec.cast(), v) }
-}
-#[inline]
 pub(crate) const fn agg_col_class(c: &CSiftAggCol) -> u32 {
     if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID { SAGG_C_DATUM } else { agg_class_of_oid(c.typid) }
 }
@@ -94,34 +87,8 @@ const fn reads_fact(c: &CSiftAggCol) -> bool {
     c.src != SAGG_SRC_DIM && c.src != SAGG_SRC_ELEM
 }
 #[inline]
-pub(crate) fn spec_nvec(spec: &CSiftAggSpec) -> usize {
-    spec_fvec(spec) + spec.nfcols.max(0) as usize
-}
-#[inline]
 pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
     unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
-}
-#[inline]
-pub(crate) fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
-    unsafe {
-        let fvec = spec_fvec(spec) as c_int;
-        let f = v - fvec;
-        if f >= 0 && f < spec.nfcols {
-            let fc = &spec.fcol[f as usize];
-            return fc.typid == NUMERICOID && fc.derive == 0;
-        }
-        if v >= 2 * spec.naggs {
-            return true;
-        }
-        if v >= 0
-            && opt_slice(spec.agg, spec.naggs.max(0) as usize)
-                .get(v as usize)
-                .is_some_and(|a| agg_item_reads_input(a.kind, a.nxcols))
-        {
-            return true;
-        }
-        sift_agg_vec_of_gen(spec, v)
-    }
 }
 #[inline]
 unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol) -> Result<bool, SiftError> {
@@ -233,26 +200,6 @@ unsafe fn member_cols(sr: &mut CAggScan, col_idx: usize, c: &CSiftAggCol, header
         init_member_lane_col(sr, m.group, c.attno, INT8OID, false, headerless)?;
         init_member_lane_col(sr, m.key, c.attno, TEXTOID, true, headerless)
     }
-}
-#[inline]
-fn agg_item_reads_input(kind: u32, nxcols: c_int) -> bool {
-    if kind == SAGG_COUNT_STAR || kind == SAGG_GROUPING {
-        return false;
-    }
-    if nxcols > 0 {
-        return true;
-    }
-    matches!(
-        kind,
-        SAGG_COUNT
-            | SAGG_SUM
-            | SAGG_AVG
-            | SAGG_MIN
-            | SAGG_MAX
-            | SAGG_SUM_DISTINCT
-            | SAGG_AVG_DISTINCT
-            | SAGG_COUNT_DISTINCT
-    )
 }
 unsafe fn init_member_lane_col(
     sr: &mut CAggScan,
@@ -420,8 +367,8 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
         };
         let spec = &*spec_ptr;
         let x = spec.ext;
-        let fvec = spec_fvec(spec);
-        let nvec = spec_nvec(spec);
+        let fvec = spec.filter_vec();
+        let nvec = spec.vectors();
         let keyvec = opt_slice_mut(keyvec_ptr, spec.nkeys.max(0) as usize);
         let argvec = opt_slice_mut(argvec_ptr, nvec);
         for (i, &kcol) in opt_slice(spec.key, spec.nkeys.max(0) as usize).iter().enumerate() {
@@ -600,7 +547,7 @@ pub(crate) unsafe fn scan_setup_impl(
             false
         };
         let spec = &*sr.spec;
-        let nvec = spec_nvec(spec);
+        let nvec = spec.vectors();
         let cx = call_eb(|eb| pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), &mut *eb))?
             .cast::<sift_abi::HostMemCtx>();
         if cx.is_null() {

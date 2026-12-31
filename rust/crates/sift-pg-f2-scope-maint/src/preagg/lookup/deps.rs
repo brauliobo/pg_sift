@@ -8,6 +8,7 @@ use crate::preagg::{
 use core::ffi::{CStr, c_char};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::sorted::sort_dedup;
 use sift_f2_derived::lookup::{
     SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP,
     SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE,
@@ -376,20 +377,6 @@ pub unsafe extern "C" fn sift_gran_deps_add_map(buf: *mut SiftGranDepsBuf, map_h
         deps_vec_push(&mut b.maps, &mut b.n_maps, &mut b.cap_maps, map_hash);
     }
 }
-unsafe fn sort_dedup_i64_raw(ptr_i64: *mut i64, n: &mut u32) {
-    if *n > 1 && !ptr_i64.is_null() {
-        let s = unsafe { sift_pg_base::guard::opt_slice_mut(ptr_i64, *n as usize) };
-        s.sort_unstable();
-        let mut w = 0usize;
-        for i in 0..s.len() {
-            if i == 0 || s[i] != s[i - 1] {
-                s[w] = s[i];
-                w += 1;
-            }
-        }
-        *n = w as u32;
-    }
-}
 pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *mut SiftDerivedGranDeps) -> u64 {
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_GRAN_FINISH);
@@ -398,8 +385,8 @@ pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *
         if b.n_fks > 1 && !b.fks.is_null() {
             f2c_phase_visit(F2C_PV_LDEP_SORT_UNIQUE);
         }
-        sort_dedup_i64_raw(b.fks, &mut b.n_fks);
-        sort_dedup_i64_raw(b.maps, &mut b.n_maps);
+        b.n_fks = sort_dedup(sift_pg_base::guard::opt_slice_mut(b.fks, b.n_fks as usize)) as u32;
+        b.n_maps = sort_dedup(sift_pg_base::guard::opt_slice_mut(b.maps, b.n_maps as usize)) as u32;
         h.n_fks = b.n_fks;
         h.n_maps = b.n_maps;
         if b.n_fks > 0 && !b.fks.is_null() {

@@ -12,9 +12,10 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
+use sift_abi::sorted::sort_dedup;
 use sift_f2_agg::scope::exec::{
     GRAIN_DAY, GRAIN_WEEK, bucket_end, bucket_start, check_date_utc_bucket_safe, eval_date_col_bound, eval_inf_bound,
-    eval_tz_to_ts_dst, intersect_sorted_keys, sort_dedup_i64,
+    eval_tz_to_ts_dst, intersect_sorted_keys,
 };
 use sift_f2_agg::scope::merge_lookup::fmix64;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -68,7 +69,7 @@ pub unsafe fn scope_key_list(
                             named.push(scope_key_code(key_type, km.cast(), v)?);
                         }
                     }
-                    let u = sort_dedup_i64(&mut named);
+                    let u = sort_dedup(&mut named);
                     named.truncate(u);
                 }
             }
@@ -106,7 +107,7 @@ pub unsafe fn scope_key_list(
             }
         }
         let (got, mut gvals, mut gnulls) = if ng == 0 {
-            let u = sort_dedup_i64(&mut raw_keys);
+            let u = sort_dedup(&mut raw_keys);
             raw_keys.truncate(u);
             (raw_keys, Vec::new(), Vec::new())
         } else {

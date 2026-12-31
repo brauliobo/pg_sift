@@ -26,7 +26,7 @@ use sift_abi::agg::{
     SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::{BOOLOID, FLOAT4OID, INT8OID, NUMERICOID};
-use sift_f2_agg::scope::exec::sort_dedup_i64;
+use sift_abi::sorted::sort_dedup;
 use sift_f2_agg::scope::exec_ext::month_is_whole;
 use sift_f2_agg::scope::merge_lookup::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -138,7 +138,7 @@ unsafe fn prepare_one_dim_join(
         }
         let n = keys.len();
         let Some(ex) = ext else {
-            let u = sort_dedup_i64(&mut keys);
+            let u = sort_dedup(&mut keys);
             let out = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
             sift_pg_base::guard::write_slice(out, &keys[..u]);
             *keys_out = out;
@@ -425,7 +425,7 @@ pub unsafe fn collect_active_fks(
                     fks.push(kval);
                 }
             }
-            let u = sort_dedup_i64(&mut fks);
+            let u = sort_dedup(&mut fks);
             let buf = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
             sift_pg_base::guard::write_slice(buf, &fks[..u]);
             je.active_fks = buf;

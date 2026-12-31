@@ -1,5 +1,5 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::common::{opt_slice, spec_calls, spec_nvec};
+use crate::common::opt_slice;
 use crate::host::{sift_agg_pgexpr_item, sift_agg_vec_col};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -62,7 +62,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         for k in keys {
             push_batch_col(&mut bc, spec, *k);
         }
-        let nvec = spec_nvec(spec);
+        let nvec = spec.vectors() as c_int;
         for v in 0..nvec {
             let vc = sift_agg_vec_col(s, v);
             if !vc.is_null() {
@@ -121,7 +121,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        let aggs = spec_calls(spec);
+        let aggs = spec.calls();
         for a in aggs {
             let arg_ok = open_scan_col_ok(a.arg.attno, a.arg.src, a.arg.jleaf, a.arg.derive, a.arg.typid);
             let arg2_ok = open_scan_col_ok(a.arg2.attno, a.arg2.src, a.arg2.jleaf, a.arg2.derive, a.arg2.typid);
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_open_scan_bind_slots(
                 *key_slots.add(i) = sl;
             }
         }
-        for v in 0..spec_nvec(sp) {
+        for v in 0..sp.vectors() as c_int {
             let vc = sift_agg_vec_col(spec, v);
             let sl = if vc.is_null() {
                 -1

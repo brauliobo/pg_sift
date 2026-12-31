@@ -147,10 +147,6 @@ pub const fn star_dense_shape(sh: &CSiftStarShape) -> bool {
         && sh.dim_date_to_ts_mask == 0
 }
 #[inline]
-pub const fn star_pay_width(sh: &CSiftStarShape, pay: usize) -> u32 {
-    if sh.pcls[pay] == SSC_INT && sh.pwidth[pay] != 0 { sh.pwidth[pay] as u32 } else { 8 }
-}
-#[inline]
 pub const fn star_bitmap_bytes(bits: u64) -> u64 {
     bits.div_ceil(64) * 8
 }
@@ -224,93 +220,6 @@ pub unsafe fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
     let s = (k as u64).wrapping_sub(d.dbase as u64);
     if s < u64::from(d.dcap) && unsafe { star_dense_has(d, s) } { (s as u32) + 1 } else { 0 }
 }
-#[inline]
-pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    unsafe {
-        let idx = i as usize;
-        match star_pay_width(&d.shape, pay) {
-            1 => i64::from(*d.dpay[pay].cast::<i8>().add(idx)) as u64,
-            2 => i64::from(ptr::read_unaligned(d.dpay[pay].cast::<i16>().add(idx))) as u64,
-            4 => i64::from(ptr::read_unaligned(d.dpay[pay].cast::<i32>().add(idx))) as u64,
-            _ => ptr::read_unaligned(d.dpay[pay].cast::<u64>().add(idx)),
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, i: u32) -> bool {
-    unsafe {
-        if d.dense {
-            let w = *d.dnull[pay].add((i >> 6) as usize);
-            ((w >> (i & 63)) & 1) != 0
-        } else {
-            let col = d.shape.nkeys as usize + pay;
-            *d.null[col].add(i as usize) != 0
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    unsafe {
-        if d.dense {
-            star_dense_bits(d, pay, i)
-        } else {
-            let col = d.shape.nkeys as usize + pay;
-            *d.col[col].add(i as usize)
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_pay_len(d: &CSiftStarDim, pay: usize, i: u32) -> u32 {
-    unsafe {
-        if d.dense {
-            *d.dlen[pay].add(i as usize)
-        } else {
-            let col = d.shape.nkeys as usize + pay;
-            *d.len[col].add(i as usize)
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_row_null_key(d: &CSiftStarDim, i: u32) -> bool {
-    if d.dense {
-        return false;
-    }
-    for k in 0..(d.shape.nkeys as usize) {
-        if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { *d.null[k].add(i as usize) != 0 } {
-            return true;
-        }
-    }
-    false
-}
-pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
-    unsafe {
-        let (ai, bi) = (a as usize, b as usize);
-        for k in 0..(d.shape.nkeys as usize) {
-            match (*d.null[k].add(ai) != 0, *d.null[k].add(bi) != 0) {
-                (true, true) => continue,
-                (true, false) | (false, true) => return false,
-                (false, false) => {}
-            }
-            if d.shape.kcls[k] == SSC_STR {
-                let (la, lb) = ((*d.len[k].add(ai)) as usize, (*d.len[k].add(bi)) as usize);
-                if la != lb {
-                    return false;
-                }
-                if la > 0 {
-                    let base = d.arena.cast::<u8>();
-                    let sa = crate::guard::opt_slice(base.add(*d.col[k].add(ai) as usize), la);
-                    let sb = crate::guard::opt_slice(base.add(*d.col[k].add(bi) as usize), la);
-                    if sa != sb {
-                        return false;
-                    }
-                }
-            } else if *d.col[k].add(ai) != *d.col[k].add(bi) {
-                return false;
-            }
-        }
-        true
-    }
-}
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)
 where
@@ -346,7 +255,7 @@ where
     visit_ptr!(d.exact, u64::from(d.nexact) * 8);
     visit_ptr!(d.dhas, star_bitmap_bytes(dcap));
     for c in 0..(sh.npay as usize) {
-        visit_ptr!(d.dpay[c], dcap * u64::from(star_pay_width(&sh, c)));
+        visit_ptr!(d.dpay[c], dcap * u64::from(sh.pay_width(c)));
         visit_ptr!(d.dnull[c], star_bitmap_bytes(dcap));
         visit_ptr!(d.dlen[c], dcap * 4);
     }

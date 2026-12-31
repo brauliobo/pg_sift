@@ -1,7 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::root::col::abi::{
     SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS, SIFT_COL_SHAPE_RANGE,
-    SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue, SiftColVec, SiftColWTest, def_shape,
+    SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue, SiftColVec, SiftColWTest,
 };
 use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_col_shape_values(def: *const SiftColDef, d: usize,
         if vals.len() < 3 {
             return;
         }
-        if def_shape(def_ref) == SIFT_COL_SHAPE_RANGE {
+        if def_ref.shape() == SIFT_COL_SHAPE_RANGE {
             let (mut first, mut last) = (0i64, 0i64);
             if sift_col_range_span(d, &mut first, &mut last) {
                 vals[1].v.i = first;
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_col_shape_test(
                     0
                 };
                 build_unary_plan(col, elem, op)
-            } else if def_shape(def_ref) == SIFT_COL_SHAPE_INET {
+            } else if def_ref.shape() == SIFT_COL_SHAPE_INET {
                 let (mut is_v4, mut bits, mut prefix) = (true, 0i32, 0u64);
                 sift_flip7_shape_inet_info(operand, &mut is_v4, &mut bits, &mut prefix)?;
                 build_inet_plan(col, op, is_v4, bits, prefix)

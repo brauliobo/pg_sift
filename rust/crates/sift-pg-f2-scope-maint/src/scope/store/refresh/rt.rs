@@ -31,8 +31,8 @@ use crate::scope::store::{Phase, SIFT_PAGE_PAYLOAD};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
+use sift_abi::sorted::sort_dedup;
 use sift_abi::{HostRel, SiftStatus};
-use sift_f2_scope_store::hooks_exec2::sort_dedup;
 use sift_f2_scope_store::refresh::Tier;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const _: () = {

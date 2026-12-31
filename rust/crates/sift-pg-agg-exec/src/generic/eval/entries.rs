@@ -21,7 +21,7 @@ pub fn vec_of_gen_entry(r: &mut S1Io) -> Result<(), SiftError> {
         for (j, c) in guard::opt_slice(s.agg, s.naggs.max(0) as usize).iter().enumerate() {
             if is_gen_call(c) {
                 let ji = j as c_int;
-                let xv = agg_xvec(s, j);
+                let xv = s.extra_vec(j) as c_int;
                 if v == ji || v == s.naggs + ji || (v >= xv && v < xv + c.nxcols) {
                     hit = true;
                     break;

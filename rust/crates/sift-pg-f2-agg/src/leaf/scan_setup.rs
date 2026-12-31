@@ -260,7 +260,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_set_bound(
     unsafe { sift_f2_scan_set_bound(scan.cast(), sl, b.cast()) };
 }
 pub unsafe fn sift_f2as_pg_agg_spec_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
-    unsafe { sift_pg_agg_exec::common::spec_calls(&*spec.cast()) }
+    unsafe { (*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()).calls() }
         .iter()
         .any(|call| call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT)
 }

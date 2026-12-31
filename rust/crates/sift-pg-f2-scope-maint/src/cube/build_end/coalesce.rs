@@ -194,7 +194,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
     unsafe {
         sift_smonth_sort(c_months);
         if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
-            ncmembers = crate::f2::cube::sort_dedup_i64(opt_slice_mut(cmembers, ncmembers as usize), ncmembers);
+            ncmembers = sift_abi::sorted::sort_dedup(opt_slice_mut(cmembers, ncmembers as usize)) as u32;
         }
         let (ea, em, ed) = excl;
         let (m_ptr, m_n) =

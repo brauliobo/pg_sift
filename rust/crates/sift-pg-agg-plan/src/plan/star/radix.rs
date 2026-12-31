@@ -1,5 +1,5 @@
 use crate::c::{sift_host_free, sift_host_interrupt_pending};
-use crate::plan::abi::star::{CSiftStarRow, SSC_F64, SSC_STR, star_dense_bits, star_dense_has, star_period};
+use crate::plan::abi::star::{CSiftStarRow, SSC_F64, SSC_STR, star_dense_has, star_period};
 use crate::plan::bridge::shells::{
     spill_create as sift_agg2_spill_create, spill_free as sift_agg2_spill_free, spill_put as sift_agg2_spill_put,
     spill_rewind as sift_agg2_spill_rewind,
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
                     } else if sh.pcls[c] == SSC_F64 {
                         r.pay_i[c] = ptr::read_unaligned(dim.dpay[c].cast::<i64>().add(s as usize));
                     } else {
-                        r.pay_i[c] = star_dense_bits(dim, c, s) as i64;
+                        r.pay_i[c] = dim.rows().dense_bits(c, s as usize) as i64;
                     }
                 }
                 sift_rs_star_radix_put(rx, sh, r, false)?;

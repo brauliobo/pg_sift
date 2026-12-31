@@ -8,7 +8,6 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::format::{SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
-use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
@@ -382,55 +381,6 @@ pub fn reads_for_aggs(
         reads.meas |= 1u32 << (cd.bin_meas as u32 - 1);
     }
     reads
-}
-use sift_pg_agg_plan::plan::consts::SSC_INT;
-#[inline]
-pub unsafe fn star_pay_null(dim: &CSiftStarDim, pay: usize, i: u32) -> bool {
-    let iu = i as usize;
-    unsafe {
-        if dim.dense {
-            let wi = iu >> 6;
-            opt_slice(dim.dnull[pay], wi + 1).get(wi).is_some_and(|&w| ((w >> (i & 63)) & 1) != 0)
-        } else {
-            let idx = (dim.shape.nkeys as usize) + pay;
-            opt_slice(dim.null[idx], iu + 1).get(iu).is_some_and(|&v| v != 0)
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_pay_bits(dim: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    let iu = i as usize;
-    unsafe {
-        if dim.dense {
-            let w =
-                if dim.shape.pcls[pay] == SSC_INT && dim.shape.pwidth[pay] != 0 { dim.shape.pwidth[pay] } else { 8 };
-            let p = dim.dpay[pay];
-            match w {
-                1 => {
-                    let p8: *const i8 = p.cast();
-                    opt_slice(p8, iu + 1).get(iu).map_or(0, |&v| i64::from(v) as u64)
-                }
-                2 => i64::from(core::ptr::read_unaligned(p.cast::<i16>().add(iu))) as u64,
-                4 => i64::from(core::ptr::read_unaligned(p.cast::<i32>().add(iu))) as u64,
-                _ => core::ptr::read_unaligned(p.cast::<u64>().add(iu)),
-            }
-        } else {
-            let idx = (dim.shape.nkeys as usize) + pay;
-            opt_slice(dim.col[idx], iu + 1).get(iu).copied().unwrap_or(0)
-        }
-    }
-}
-#[inline]
-pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
-    let iu = i as usize;
-    unsafe {
-        if dim.dense {
-            opt_slice(dim.dlen[pay], iu + 1).get(iu).copied().unwrap_or(0)
-        } else {
-            let idx = (dim.shape.nkeys as usize) + pay;
-            opt_slice(dim.len[idx], iu + 1).get(iu).copied().unwrap_or(0)
-        }
-    }
 }
 #[repr(C, align(8))]
 struct CDerivedListHdrView {

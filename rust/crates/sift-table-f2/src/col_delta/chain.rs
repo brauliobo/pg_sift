@@ -159,23 +159,6 @@ pub fn view_tail_find_index(part_ids: &[u64], hint_idx: Option<usize>, target_pa
     part_ids.iter().position(|&id| id == target_part_id)
 }
 
-/// Sorts and deduplicates `u32` block numbers in place, returning the unique count.
-pub fn sort_dedup_u32(vals: &mut [u32]) -> usize {
-    if vals.len() <= 1 {
-        return vals.len();
-    }
-    vals.sort_unstable();
-    let mut write = 1usize;
-    for read in 1..vals.len() {
-        let v = vals[read];
-        if v != vals[write - 1] {
-            vals[write] = v;
-            write += 1;
-        }
-    }
-    write
-}
-
 /// Decodes `SiftColDeltaPageData` link/summary fields from an 8192-byte page.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CdPageSummary {

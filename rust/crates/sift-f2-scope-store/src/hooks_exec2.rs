@@ -276,19 +276,6 @@ pub fn plan_v3_partition_scan(
 // 4. Pair-Map Dedup/Patch, Flat Object Rebuild & Pair-Pages Layout (`f2b_pg_hooks11.c`)
 // ---------------------------------------------------------------------------
 
-/// Sorts `v` and moves its distinct values to the front; returns how many there are.
-pub fn sort_dedup<T: Ord + Copy>(v: &mut [T]) -> usize {
-    v.sort_unstable();
-    let mut u = 0usize;
-    for i in 0..v.len() {
-        if u == 0 || v[u - 1] != v[i] {
-            v[u] = v[i];
-            u += 1;
-        }
-    }
-    u
-}
-
 /// Rebuilds flat `(member, key)` array from `live` minus `changed_sorted` plus `old_pairs`
 /// (`f2b_obj_from_meta`).
 pub fn build_obj_from_meta_flat(

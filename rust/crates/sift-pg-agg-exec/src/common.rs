@@ -306,16 +306,44 @@ impl<'a> ByteCursor<'a> {
     }
 }
 #[inline]
-pub unsafe fn spec_calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
-    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
+fn agg_item_reads_input(kind: u32, nxcols: c_int) -> bool {
+    if kind == SAGG_COUNT_STAR || kind == SAGG_GROUPING {
+        return false;
+    }
+    if nxcols > 0 {
+        return true;
+    }
+    matches!(
+        kind,
+        SAGG_COUNT
+            | SAGG_SUM
+            | SAGG_AVG
+            | SAGG_MIN
+            | SAGG_MAX
+            | SAGG_SUM_DISTINCT
+            | SAGG_AVG_DISTINCT
+            | SAGG_COUNT_DISTINCT
+    )
 }
-#[inline]
-pub unsafe fn spec_fvec(spec: &CSiftAggSpec) -> i32 {
-    unsafe { spec_calls(spec) }.iter().fold(2 * spec.naggs, |at, call| at + call.nxcols)
-}
-#[inline]
-pub unsafe fn spec_nvec(spec: &CSiftAggSpec) -> i32 {
-    unsafe { spec_fvec(spec) + spec.nfcols }
+/// Whether NaN may stand in argument vector `v` for a value that `v` cannot hold.
+///
+/// # Safety
+/// `spec.agg` points to `spec.naggs` calls.
+pub unsafe fn vec_takes_nan(spec: &CSiftAggSpec, v: i32) -> bool {
+    let Ok(at) = usize::try_from(v) else {
+        return false;
+    };
+    let (calls, filters, of_general) = unsafe {
+        let general = crate::generic::exports::sift_agg_vec_of_gen(core::ptr::from_ref(spec).cast(), v);
+        (spec.calls(), spec.filter_vec()..spec.vectors(), general)
+    };
+    if filters.contains(&at) {
+        let filter = &spec.fcol[at - filters.start];
+        return filter.typid == NUMERICOID && filter.derive == 0;
+    }
+    at >= 2 * calls.len()
+        || calls.get(at).is_some_and(|call| agg_item_reads_input(call.kind, call.nxcols))
+        || of_general
 }
 #[inline]
 pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: &mut u64, cur: u64) {

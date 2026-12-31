@@ -2,13 +2,14 @@ use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
 use crate::host::{sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
-use crate::scope::store::dims::rt::col_def_is_present;
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::handles::UnRun;
 use sift_host::SiftError;
+use sift_pg_agg_exec::common::vec_takes_nan;
+use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -18,36 +19,6 @@ pub(crate) fn nan_col(c: &CUnCol) -> bool {
 #[inline]
 fn col_def_arrlen_lane(d: &CColDef) -> bool {
     d.lane == 1 && d.r#type == UN_COLT_INT4
-}
-#[inline]
-fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
-    unsafe {
-        let f = v - first_filter_vec(spec);
-        if f >= 0 && f < spec.nfcols {
-            return spec.fcol[f as usize].typid == UN_OID_NUMERIC && spec.fcol[f as usize].derive == 0;
-        }
-        if v >= 2 * spec.naggs {
-            return true;
-        }
-        if v >= 0 && v < spec.naggs {
-            let a = &opt_slice(spec.agg, spec.naggs as usize)[v as usize];
-            let k = a.kind;
-            if k != sift_abi::agg::SAGG_COUNT_STAR && k != sift_abi::agg::SAGG_GROUPING {
-                let takes = k == sift_abi::agg::SAGG_COUNT
-                    || k == sift_abi::agg::SAGG_SUM
-                    || k == sift_abi::agg::SAGG_AVG
-                    || k == sift_abi::agg::SAGG_MIN
-                    || k == sift_abi::agg::SAGG_MAX
-                    || k == sift_abi::agg::SAGG_SUM_DISTINCT
-                    || k == sift_abi::agg::SAGG_AVG_DISTINCT
-                    || (k == sift_abi::agg::SAGG_COUNT_DISTINCT && a.nxcols == 0);
-                if takes || a.nxcols > 0 {
-                    return true;
-                }
-            }
-        }
-        sift_agg_vec_of_gen(spec, v)
-    }
 }
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
@@ -125,7 +96,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
                 if i32::from(d.attno) != c.attno {
                     break;
                 }
-                if col_def_is_present(d) {
+                if (*ptr::from_ref(d).cast::<SiftColDef>()).is_present() {
                     return i;
                 }
             }
@@ -273,7 +244,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
                 add_col(u, r, k, mo, tn)?;
             }
         }
-        let nv = spec_nvec(spec);
+        let nv = spec.vectors();
         for v in 0..nv {
             let vc = sift_agg_vec_col(u.spec, v as i32);
             if !vc.is_null() {

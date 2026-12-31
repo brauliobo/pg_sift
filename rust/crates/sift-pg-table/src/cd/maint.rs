@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
                 }
                 v
             };
-            let uniq = chain::sort_dedup_u32(&mut blks);
+            let uniq = sift_abi::sorted::sort_dedup(&mut blks);
             {
                 let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
                 if buf.is_null() {

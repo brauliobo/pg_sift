@@ -8,8 +8,7 @@ use crate::plan::abi::rewrite::{
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_SAOP as TAG_SAOP,
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT,
-    SIFT_BQ_HEAP, SIFT_BQ_SCAN, TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, agg_class, agg_vatt_is_json,
-    col_def_is_present, zero_col,
+    SIFT_BQ_HEAP, SIFT_BQ_SCAN, TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, agg_class, agg_vatt_is_json, zero_col,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg::{
@@ -90,7 +89,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         }
         let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols);
         for (c, d) in cols.iter().enumerate() {
-            if i32::from(d.attno) == att && col_def_is_present(d) {
+            if i32::from(d.attno) == att && d.is_present() {
                 return Ok(c as i32);
             }
         }
@@ -144,7 +143,7 @@ fn doc_pres_of(p: *const CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>
         }
         let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols as usize);
         let d = &cols[leaf as usize];
-        if !col_def_is_present(d) {
+        if !d.is_present() {
             return Ok(None);
         }
         Ok(Some((i32::from(d.attno), leaf)))

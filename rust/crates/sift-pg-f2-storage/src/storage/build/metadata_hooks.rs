@@ -8,14 +8,15 @@ pub use crate::host::sift_meta_is_f2;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA, SIFT_COLTAG_ROOTKEY,
-    SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB,
+    SIFT_COLD_LOSSY, SIFT_COLD_SHAPE, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING,
+    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB,
 };
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::SiftColDef;
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
-use crate::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
+use crate::abi::consts::SIFT_COL_SHAPE_INET;
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
 #[repr(C)]
 #[derive(Debug)]
@@ -50,20 +51,6 @@ pub unsafe fn sift_f2d_dict_code(dict: *const CDictEnc, p: *const c_char, len: u
     unsafe { crate::host::sift_dict_code(dict.cast(), p, len) }
 }
 #[inline]
-fn col_def_shape(d: &CColDef) -> c_int {
-    let dr = d;
-    if dr.lane != 0 || dr.r#type != SIFT_COLT_VARLENA || (dr.flags & SIFT_COLD_SHAPE) == 0 {
-        return 0;
-    }
-    if (dr.flags & SIFT_COLD_NET) != 0 {
-        SIFT_COL_SHAPE_INET
-    } else if dr.lanes == 3 {
-        SIFT_COL_SHAPE_RANGE
-    } else {
-        0
-    }
-}
-#[inline]
 pub unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
     unsafe { (*d).lanes > 1 }
 }
@@ -72,7 +59,7 @@ pub unsafe fn sift_f2d_col_def_net_lane(d: *const CColDef) -> bool {
     let dr = unsafe { &*d };
     dr.lane > 0
         && (dr.flags & SIFT_COLD_SHAPE) != 0
-        && unsafe { col_def_shape(&*d.sub(usize::from(dr.lane))) } == SIFT_COL_SHAPE_INET
+        && unsafe { (*d.sub(usize::from(dr.lane)).cast::<SiftColDef>()).shape() } == SIFT_COL_SHAPE_INET
 }
 #[inline]
 pub unsafe fn sift_f2d_col_def_is_net_or_usable(def: *const CColDef) -> bool {

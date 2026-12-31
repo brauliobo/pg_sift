@@ -313,7 +313,7 @@ fn chain_ops_trail_placement_and_trackers() {
     assert_eq!(chain::view_tail_find_index(&[10, 20, 30], Some(0), 30), Some(2));
 
     let mut blks = [5u32, 2, 5, 1, 2];
-    let n = chain::sort_dedup_u32(&mut blks);
+    let n = sift_abi::sorted::sort_dedup(&mut blks);
     assert_eq!(&blks[..n], &[1, 2, 5]);
 
     let pre =

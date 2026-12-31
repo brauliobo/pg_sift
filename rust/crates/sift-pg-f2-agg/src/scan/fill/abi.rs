@@ -343,14 +343,3 @@ pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: us
         (*s).tidvec.r#type = sift_abi::agg::SVEC_I64;
     }
 }
-#[inline]
-pub(crate) fn spec_fvec(spec: &CSiftAggSpec) -> usize {
-    let naggs = spec.naggs.max(0) as usize;
-    let mut at = 2 * naggs;
-    if !spec.agg.is_null() {
-        for i in 0..naggs {
-            at += unsafe { (*spec.agg.add(i)).nxcols.max(0) as usize };
-        }
-    }
-    at
-}

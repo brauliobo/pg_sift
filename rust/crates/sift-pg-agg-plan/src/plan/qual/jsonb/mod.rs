@@ -74,11 +74,6 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
     }
 }
 #[inline]
-pub fn col_def_is_present(d: &CSiftColDef) -> bool {
-    let s = cstr_from_u64(d.path as *mut sift_abi::PgNode);
-    s.len() > 8 && s.ends_with("#present")
-}
-#[inline]
 fn col_input_attno(c: &CSiftAggCol) -> i32 {
     if c.jmember > 0 {
         return SIFT_AGG_JMEMBER_VATT + 2 * (c.jmember - 1) + i32::from(c.jsonb_cast);

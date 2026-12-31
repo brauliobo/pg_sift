@@ -20,8 +20,8 @@ use sift_f2_agg::unnest::two_stream_exec::{
 use sift_pg_f2_scope::scope::exec::core::{
     SiftRsScopeLcTableFoldArgs, SiftScopeDimSetC, sift_f2_scope_dim_set_match, sift_rs_scope_bin_band_rows,
     sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find, sift_rs_scope_lc_table_drop, sift_rs_scope_lc_table_fold,
-    sift_rs_scope_lc_table_new, sift_rs_scope_lc_table_view, sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted,
-    sift_rs_scope_topn_merge, sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
+    sift_rs_scope_lc_table_new, sift_rs_scope_lc_table_view, sift_rs_scope_subset_sorted, sift_rs_scope_topn_merge,
+    sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
 };
 use sift_pg_f2_scope::scope::exec::dimensions::{
     sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
@@ -97,9 +97,9 @@ fn ffi_two_scope_and_scope_core() {
     assert!(sift_scope_quarter_end(0) > 0);
     let mut vals = [10i64, 2, 10, 5];
     // SAFETY: valid stack array.
-    let nu = unsafe { sift_rs_scope_sort_dedup_i64(opt_slice_mut(vals.as_mut_ptr(), 4), 4) };
+    let nu = sift_abi::sorted::sort_dedup(&mut vals[..4]);
     assert_eq!(nu, 3);
-    let set = SiftScopeDimSetC { vals: vals.as_mut_ptr(), n: nu, has_null: false, missing: false, empty: false };
+    let set = SiftScopeDimSetC { vals: vals.as_mut_ptr(), n: nu as i32, has_null: false, missing: false, empty: false };
     let mut inexact = false;
     // SAFETY: valid `SiftScopeDimSetC` and `inexact`.
     assert!(unsafe { sift_f2_scope_dim_set_match(&set, false, 0, 5, &mut inexact) });

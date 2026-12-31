@@ -59,19 +59,6 @@ pub const fn empty_col_value() -> SiftColValue {
     }
 }
 #[inline]
-pub const fn def_shape(def: &SiftColDef) -> c_int {
-    if def.lane != 0 || def.col_type != 19 || (def.flags & SIFT_COLD_SHAPE) == 0 {
-        return 0;
-    }
-    if (def.flags & SIFT_COLD_NET) != 0 {
-        2
-    } else if def.lanes == 3 {
-        1
-    } else {
-        0
-    }
-}
-#[inline]
 pub const fn strategy_op(s: u16) -> u32 {
     match s {
         BT_LT_STRATEGY => SIFT_COL_CMP_LT,
@@ -519,12 +506,5 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
         }
         Ok(true)
     }
-}
-pub fn def_is_present(def: &SiftColDef) -> bool {
-    if def.path.is_null() {
-        return false;
-    }
-    let bytes = unsafe { core::ffi::CStr::from_ptr(def.path) }.to_bytes();
-    bytes.len() > 8 && bytes.ends_with(b"#present")
 }
 pub use crate::types::sift_cpg_pfree as sift_r3_pred_pfree;

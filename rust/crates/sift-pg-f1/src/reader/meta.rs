@@ -2,8 +2,8 @@ use crate::abi::src::SiftColIndexStatsC;
 use crate::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES, SiftColLeafMemoC,
     col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head, def_arrlen_lane, def_is_image, def_lane_tested,
-    def_shape, def_typid_try, index_meta_copy_try, inval_counter, list_append_ptr_try, list_append_str_try,
-    sift_col_plan_memo, sift_scope_time_leaf, tupdesc_attname,
+    def_typid_try, index_meta_copy_try, inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
+    sift_scope_time_leaf, tupdesc_attname,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -153,7 +153,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         l.noimage = l.arrhead && (def.flags & SIFT_COLD_NOIMAGE) != 0;
         l.arrlen = if def_arrlen_lane(def) { c_int::from(def.lane) } else { 0 };
         l.wide = leaf_wide(def);
-        l.shape = def_shape(def);
+        l.shape = def.shape();
         l.wtypid = if def_lane_tested(def) { def_typid_try(desc, def)? } else { 0 };
         l.scale = c_int::from(def.scale);
         l.lossy = (def.flags & SIFT_COLD_LOSSY) != 0;
@@ -167,7 +167,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
             l.kind = SCL_SCALAR;
             let shape_lane = def.lane > 0
                 && i >= c_int::from(def.lane)
-                && def_shape(cols.add((i - c_int::from(def.lane)) as usize)) != 0;
+                && (*cols.add((i - c_int::from(def.lane)) as usize)).shape() != 0;
             l.vtype = if def.store == SIFT_COLS_VAR || shape_lane { SCV_I64 } else { leaf_vtype(def)? };
             l.lossy |= def.store == SIFT_COLS_VAR;
             if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {

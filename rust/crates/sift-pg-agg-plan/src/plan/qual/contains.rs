@@ -12,8 +12,7 @@ use crate::plan::consts::{
 use crate::plan::qual::jsonb::eval::keys_to_pg_list;
 use crate::plan::qual::jsonb::{
     BOOL_IS_FALSE, BOOL_IS_NOT_TRUE, IS_NOT_NULL_TEST, SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT, VarsState,
-    col_def_has_kinds, col_def_is_present, cstr_from_u64, cstring_text_datum, doc_of, jq_run, leaf_columns,
-    rel_leaves_schema,
+    col_def_has_kinds, cstr_from_u64, cstring_text_datum, doc_of, jq_run, leaf_columns, rel_leaves_schema,
 };
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
@@ -26,6 +25,7 @@ use sift_col_am::qual_contains::{
     classify_null_test_fold, classify_scalar_lower, format_leaf_path, plan_path_exists_arms,
 };
 use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 fn jsonb_const_node(e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let p = pg_fields::strip(e.cast_const()).cast::<PgNode>();
@@ -343,7 +343,7 @@ impl Lower {
         if !sch.is_null() {
             let cols = unsafe { leaf_columns(&*sch) };
             for (c, d) in cols.iter().enumerate() {
-                if i32::from(d.attno) == self.att && col_def_is_present(d) {
+                if i32::from(d.attno) == self.att && unsafe { (*ptr::from_ref(d).cast::<SiftColDef>()).is_present() } {
                     pres = self.vatt(SIFT_AGG_JHELD_VATT, c as i32, INT8OID)?.cast();
                     break;
                 }

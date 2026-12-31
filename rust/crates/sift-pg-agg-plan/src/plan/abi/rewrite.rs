@@ -39,7 +39,7 @@ pub use crate::plan::consts::{
 pub use crate::plan::consts::{
     SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT, SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
     SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT,
@@ -56,7 +56,6 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
 pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
 pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
-use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::zero::FromZeros;
 pub use sift_plan_ir::rewrite_abi_consts::*;
 pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
@@ -234,14 +233,6 @@ pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
 pub fn agg_vatt_raises(att: i32) -> bool {
     const JF8: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
     (JF8..SIFT_AGG_JPRES_VATT).contains(&att) || att >= SIFT_AGG_JINT_VATT
-}
-#[inline]
-pub unsafe fn col_def_is_present(d: &SiftColDef) -> bool {
-    if d.path.is_null() {
-        return false;
-    }
-    let bytes = unsafe { CStr::from_ptr(d.path) }.to_bytes();
-    bytes.len() > 8 && bytes.ends_with(b"#present")
 }
 #[inline]
 pub fn agg_spec_rows_fetch(spec: &CSiftAggSpec) -> bool {

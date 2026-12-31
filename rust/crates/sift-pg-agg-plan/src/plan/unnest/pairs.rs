@@ -6,7 +6,7 @@ use crate::hooks::{
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM, SIFT_AGG_MAX_COLS,
     SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR, key_bin_idx,
-    sift_vec_dense, spec_fvec, spec_nvec, xdim_key_is_col,
+    sift_vec_dense, xdim_key_is_col,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_un_setup(
                 pipe.fslot[d][k] = un_slot_of(em, layout, &key, false)?;
             }
         }
-        let arg_slots = opt_slice_mut(pipe.arg_slot, spec_nvec(spec) as usize);
+        let arg_slots = opt_slice_mut(pipe.arg_slot, spec.vectors());
         for (v, slot) in arg_slots.iter_mut().enumerate() {
             let c = sift_agg_vec_col(em.spec, v as c_int);
             *slot = if c.is_null() { -1 } else { un_slot_of(em, layout, &*c, false)? };
@@ -541,8 +541,8 @@ pub unsafe fn late_row_gate_inner(
             let vn = node_inspect(item)?;
             mark_slot(di, on, pipe.rslot[(vn.i32s[1] - 1) as usize]);
         }
-        let fvec = spec_fvec(spec);
-        let args = opt_slice(pipe.arg_slot, spec_nvec(spec) as usize);
+        let fvec = spec.filter_vec() as c_int;
+        let args = opt_slice(pipe.arg_slot, spec.vectors());
         for i in 0..spec.nfcols {
             let sl = args[(fvec + i) as usize];
             if sl >= 0 {

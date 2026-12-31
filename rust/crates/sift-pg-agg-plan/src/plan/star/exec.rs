@@ -1,8 +1,8 @@
 use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_host_limit_get};
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
-    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign, star_dense_bits,
-    star_dense_shape, star_mix64, star_pay_null, star_period, star_preserves_dim, star_row_null_key, star_rows_equal,
+    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign, star_dense_shape, star_mix64,
+    star_period, star_preserves_dim,
 };
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
@@ -265,9 +265,9 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
             *h.null[0].add(i) = 0;
             *h.col[0].add(i) = d.dbase.wrapping_add(s as i64) as u64;
             for c in 0..(h.shape.npay as usize) {
-                let isnull = star_pay_null(d, c, s as u32);
+                let isnull = d.rows().pay_null(c, s as usize);
                 *h.null[1 + c].add(i) = u8::from(isnull);
-                *h.col[1 + c].add(i) = if isnull { 0 } else { star_dense_bits(d, c, s as u32) };
+                *h.col[1 + c].add(i) = if isnull { 0 } else { d.rows().dense_bits(c, s as usize) };
                 if h.shape.pcls[c] == SSC_STR {
                     *h.len[1 + c].add(i) = if isnull { 0 } else { *d.dlen[c].add(s as usize) };
                 }
@@ -425,7 +425,7 @@ fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
             if cur == 0 {
                 break;
             }
-            if star_rows_equal(d, cur - 1, i) {
+            if d.rows().same_keys((cur - 1) as usize, i as usize) {
                 d.nrows -= 1;
                 d.arena_used = arena_used;
                 d.bytes = table_bytes(&d.shape, d.cap, d.nrows, d.arena_cap, d.ht_cap);
@@ -583,14 +583,14 @@ pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftEr
                         return st;
                     }
                 }
-                if star_row_null_key(d, i) {
+                if d.rows().has_null_key(i as usize) {
                     continue;
                 }
                 inserted += 1;
                 let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
                 loop {
                     let cur = *d.head.add(slot as usize);
-                    if cur == 0 || star_rows_equal(d, cur - 1, i) {
+                    if cur == 0 || d.rows().same_keys((cur - 1) as usize, i as usize) {
                         break;
                     }
                     slot = (slot + 1) & mask;

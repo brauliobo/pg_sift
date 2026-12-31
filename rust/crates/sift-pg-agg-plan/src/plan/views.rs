@@ -20,7 +20,7 @@ use crate::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeDimRel, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupRel,
     CScopePlan, CScopeSpec,
 };
-use crate::plan::abi::star::{SIFT_STAR_MAX_PAY, star_pay_width};
+use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 
 /// Borrowed view over a `CScopeSpec` with safe slice accessors.
 #[derive(Copy, Clone, Debug)]
@@ -454,7 +454,7 @@ impl<'a> StarDimView<'a> {
         if pay >= SIFT_STAR_MAX_PAY {
             return &[];
         }
-        let width = star_pay_width(&self.dim.shape, pay) as usize;
+        let width = self.dim.shape.pay_width(pay) as usize;
         // SAFETY: `dpay[pay]` holds `dcap * width` bytes when non-null.
         unsafe { opt_slice(self.dim.dpay[pay], (self.dim.dcap as usize) * width) }
     }
@@ -475,7 +475,7 @@ impl<'a> StarDimView<'a> {
     pub fn dense_bits(&self, pay: usize, i: u32) -> u64 {
         let idx = i as usize;
         let bytes = self.dpay_bytes(pay);
-        match star_pay_width(&self.dim.shape, pay) {
+        match self.dim.shape.pay_width(pay) {
             1 => bytes.get(idx).map_or(0, |&b| i64::from(b as i8) as u64),
             2 => bytes
                 .get(idx * 2..idx * 2 + 2)

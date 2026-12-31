@@ -434,7 +434,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let s = ksl as usize;
                 *kv = opt_slice(u.em.out, s + 1)[s];
             }
-            let nv = spec_nvec(spec);
+            let nv = spec.vectors();
             let arg_slots = opt_slice(pipe.arg_slot, nv);
             let argvecs = opt_slice_mut(pipe.argvec, nv);
             for (av, &asl) in argvecs.iter_mut().zip(arg_slots) {

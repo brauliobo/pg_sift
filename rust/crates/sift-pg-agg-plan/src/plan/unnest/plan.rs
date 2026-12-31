@@ -4,7 +4,7 @@ use crate::hooks::{
 };
 use crate::plan::abi::unnest::{
     AGG_REFUSE_NONE, CSiftAggInCol, JOIN_LEFT, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class,
-    col_is_flag, spec_nvec, unnest_class, vatt_col, vatt_is_json, xdim_key_is_col,
+    col_is_flag, unnest_class, vatt_col, vatt_is_json, xdim_key_is_col,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, SAGG_E_EACH};
@@ -82,7 +82,7 @@ unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
                 return Ok(false);
             }
         }
-        for v in 0..spec_nvec(s) {
+        for v in 0..s.vectors() as i32 {
             let vc = sift_agg_vec_col(pv.spec, v);
             if !vc.is_null() && table_datum(&*vc) {
                 return Ok(false);
@@ -104,7 +104,7 @@ unsafe fn any_col(
                 return Ok(true);
             }
         }
-        for v in 0..spec_nvec(s) {
+        for v in 0..s.vectors() as i32 {
             let vc = sift_agg_vec_col(pv.spec, v);
             if !vc.is_null() && read_passes(&*vc) {
                 return Ok(true);

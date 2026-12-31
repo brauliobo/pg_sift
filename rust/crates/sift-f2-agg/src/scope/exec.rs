@@ -90,27 +90,6 @@ pub const fn bin_band_agg_mask(bm: u8, fclause: i32, map_slot_rep: i32, is_count
 // 2. Sorted i64 dedup, subset & intersection (`dim_set.c`, `cover.c`, `keys.c`)
 // ---------------------------------------------------------------------------
 
-/// Sorts and deduplicates `vals` in place, returning the unique count.
-pub(crate) fn sort_dedup_slice<T: Copy + Ord>(vals: &mut [T]) -> usize {
-    if vals.len() <= 1 {
-        return vals.len();
-    }
-    vals.sort_unstable();
-    let mut u = 0usize;
-    for i in 0..vals.len() {
-        if u == 0 || vals[u - 1] != vals[i] {
-            vals[u] = vals[i];
-            u += 1;
-        }
-    }
-    u
-}
-
-/// Sorts and deduplicates `vals` in place, returning the unique count.
-pub fn sort_dedup_i64(vals: &mut [i64]) -> usize {
-    sort_dedup_slice(vals)
-}
-
 /// Returns `true` iff sorted `sub` is a subset of sorted `sup` (`subset_sorted` in `cover.c`).
 pub fn subset_sorted_i64(sub: &[i64], sup: &[i64]) -> bool {
     let (mut ra, mut rb) = (sub, sup);
