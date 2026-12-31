@@ -7,11 +7,10 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
 use sift_abi::SiftErrBuf;
+use sift_f1_store::mirror::{Mirror, MirrorRange};
+use sift_f1_store::seg_blocks::seg_mirror_sum;
 use sift_pg_col::host::types::SiftColSchema;
 use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
-use sift_pg_f1::core::mirror::{
-    MirrorHeaderC, MirrorRangeC, seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate,
-};
 use sift_pg_f1::core::misc_state::{
     SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due, sift_rs_f1_track_made_before,
     sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached, sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
@@ -195,29 +194,21 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
 fn mirror_and_misc_state_work() {
     let mut blk = [0u8; 64];
     let payload = *b"0123456789abcdef";
-    let r = MirrorRangeC { off: 100, len: 16, at: 40 };
+    let r = MirrorRange { off: 100, len: 16, at: 40 };
     blk[40..56].copy_from_slice(&payload);
     blk[24..32].copy_from_slice(&r.off.to_le_bytes());
     blk[32..36].copy_from_slice(&r.len.to_le_bytes());
     blk[36..40].copy_from_slice(&r.at.to_le_bytes());
-    // SAFETY: slice `blk[24..56]` is 32 valid bytes.
-    let sum = unsafe { seg_mirror_sum(blk[24..56].as_ptr().cast(), 32) };
+    let sum = seg_mirror_sum(&blk[24..56]);
     blk[0..4].copy_from_slice(&0x3152_524Du32.to_le_bytes());
     blk[4..8].copy_from_slice(&1u32.to_le_bytes());
     blk[8..16].copy_from_slice(&56u64.to_le_bytes());
     blk[16..24].copy_from_slice(&sum.to_le_bytes());
 
-    let mut hdr = MirrorHeaderC::default();
-    let mut bad = 0u32;
-    // SAFETY: `blk` has 64 readable bytes; outputs are valid.
-    let rc = unsafe { sift_rs_mirror_validate(blk.as_ptr(), 64, 1000, &mut hdr, &mut bad) };
-    assert_eq!(rc, 1);
-    let mut at = 0usize;
-    // SAFETY: `blk` was validated above and `at` is writable.
-    assert!(unsafe { sift_rs_mirror_find(blk.as_ptr(), 104, 8, &mut at) });
-    assert_eq!(at, 44);
-    // SAFETY: `blk` was validated above and `at` is writable.
-    assert!(!unsafe { sift_rs_mirror_find(blk.as_ptr(), 120, 4, &mut at) });
+    let mirror = Mirror::parse(&blk, 1000).unwrap().unwrap();
+    assert!(mirror.is_sound());
+    assert_eq!(mirror.find(104, 8), Some(&blk[44..52]));
+    assert_eq!(mirror.find(120, 4), None);
 
     wbuf_xst_forget();
     assert_eq!(sift_rs_f1_wbuf_xst_cached(42), 0xFF);

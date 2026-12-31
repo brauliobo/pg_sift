@@ -33,7 +33,6 @@ pub mod ctest_run;
 pub mod dirpart;
 pub mod enc;
 pub mod freelist_profile;
-pub mod mirror;
 pub mod misc_state;
 pub mod order_bound;
 pub mod rowpack;

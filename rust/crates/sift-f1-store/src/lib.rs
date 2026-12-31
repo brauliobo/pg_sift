@@ -41,6 +41,7 @@ pub mod enc;
 pub mod f1_preagg;
 pub mod gorder;
 pub mod live_audit;
+pub mod mirror;
 pub mod scan_consts;
 pub mod seg_blocks;
 pub mod seg_header;

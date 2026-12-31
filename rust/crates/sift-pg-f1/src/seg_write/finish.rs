@@ -1,23 +1,22 @@
 use crate::abi::bm::{
-    BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, MIRROR_MAGIC, MirrorHeaderC, MirrorRangeC, SEG_CUT_MAGIC, SEG_HDR_EXTENTS_OFF,
-    SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_ADDRPACK, SIFT_COL_FORMAT_CONN,
-    SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_COUNT, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_DICTPACK,
-    SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_FINEORD,
-    SIFT_COL_FORMAT_GORDER, SIFT_COL_FORMAT_GROUPORD, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_HLL,
-    SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_ORDLAYOUT,
-    SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_POINTTID, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROOT,
-    SIFT_COL_FORMAT_RUNL, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
-    SIFT_COL_FORMAT_SEEKORD, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_TABFIRST, SIFT_COL_FORMAT_TEXTORD,
-    SIFT_COL_FORMAT_TEXTPERM, SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT,
-    SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC,
-    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC,
-    SiftSegHeaderDataC, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
+    BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, SEG_CUT_MAGIC, SEG_HDR_EXTENTS_OFF, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC,
+    SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_ADDRPACK, SIFT_COL_FORMAT_CONN, SIFT_COL_FORMAT_CONTAIN,
+    SIFT_COL_FORMAT_COUNT, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_DICTPACK, SIFT_COL_FORMAT_ENDORD,
+    SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_FINEORD, SIFT_COL_FORMAT_GORDER,
+    SIFT_COL_FORMAT_GROUPORD, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_HLL, SIFT_COL_FORMAT_KEYED,
+    SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_ORDLAYOUT, SIFT_COL_FORMAT_PACKED,
+    SIFT_COL_FORMAT_POINTTID, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNL,
+    SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SEEKORD,
+    SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_TABFIRST, SIFT_COL_FORMAT_TEXTORD, SIFT_COL_FORMAT_TEXTPERM,
+    SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
+    SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
+    SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC,
+    sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
     sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::{align8, corrupt_err, host_out};
 use crate::core::f1_limit;
-use crate::core::mirror::seg_mirror_sum;
 use crate::seg_write::dict::segw_write_dicts;
 use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, segw_rooted_ok};
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
@@ -29,6 +28,7 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_f1_store::mirror::{MIRROR_HEAD, MIRROR_RANGE, MirrorRange, seal_mirror};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -76,7 +76,7 @@ pub(crate) fn segw_write_mirrored(w: &mut ColSegWriter, prio: MirrorPrio, data: 
     Ok(())
 }
 fn mirror_block_size(w: &ColSegWriter, prio: MirrorPrio) -> usize {
-    let mut size = size_of::<MirrorHeaderC>();
+    let mut size = MIRROR_HEAD;
     let mut end = 0u64;
     let mut open = false;
     for p in &w.mirror {
@@ -84,7 +84,7 @@ fn mirror_block_size(w: &ColSegWriter, prio: MirrorPrio) -> usize {
             continue;
         }
         if !open || p.off != end {
-            size += size_of::<MirrorRangeC>();
+            size += MIRROR_RANGE;
         }
         open = true;
         end = p.off + u64::from(p.len);
@@ -120,8 +120,8 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         }
     }
     let mut blk = vec![0u8; mirror_block_size(w, picked) + 8];
-    let mut at = align8(size_of::<MirrorHeaderC>() + (nranges as usize) * size_of::<MirrorRangeC>());
-    let mut ranges: Vec<MirrorRangeC> = Vec::with_capacity(nranges as usize);
+    let mut at = align8(MIRROR_HEAD + (nranges as usize) * MIRROR_RANGE);
+    let mut ranges: Vec<MirrorRange> = Vec::with_capacity(nranges as usize);
     end = 0;
     for p in &w.mirror {
         if p.prio > picked {
@@ -129,7 +129,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         }
         if ranges.is_empty() || p.off != end {
             at = align8(at);
-            ranges.push(MirrorRangeC { off: p.off, len: 0, at: at as u32 });
+            ranges.push(MirrorRange { off: p.off, len: 0, at: at as u32 });
         }
         let plen = p.len as usize;
         let pat = p.at as usize;
@@ -141,22 +141,8 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         end = p.off + u64::from(p.len);
     }
     let hlen = align8(at);
-    // SAFETY: writes `MirrorRangeC` slice into `blk` right after `MirrorHeaderC`.
-    unsafe {
-        let rbytes = crate::guard::opt_slice(ranges.as_ptr().cast::<u8>(), ranges.len() * size_of::<MirrorRangeC>());
-        blk[size_of::<MirrorHeaderC>()..size_of::<MirrorHeaderC>() + rbytes.len()].copy_from_slice(rbytes);
-    }
-    // SAFETY: `seg_mirror_sum` is a Rust FFI helper.
-    let sum = unsafe {
-        seg_mirror_sum(blk.as_ptr().add(size_of::<MirrorHeaderC>()).cast(), hlen - size_of::<MirrorHeaderC>())
-    };
-    let h = MirrorHeaderC { magic: MIRROR_MAGIC, nranges: ranges.len() as u32, len: hlen as u64, sum };
-    // SAFETY: writes 24-byte `MirrorHeaderC` at start of `blk`.
-    unsafe {
-        let hbytes = crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
-        blk[0..size_of::<MirrorHeaderC>()].copy_from_slice(hbytes);
-    }
     blk.truncate(hlen);
+    seal_mirror(&mut blk, &ranges);
     Some(blk)
 }
 fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {

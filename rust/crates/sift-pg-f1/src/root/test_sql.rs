@@ -13,7 +13,6 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
 use crate::seg::gorder::core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
-use crate::seg::verify::sift_cseg_mirror_range;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::SiftTombC;
@@ -23,6 +22,7 @@ use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE}
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
+use sift_f1_store::mirror::Mirror;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
@@ -137,15 +137,14 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             )?;
                         }
                         2 => {
-                            let mut r = 0u32;
-                            let (mut off, mut len, mut blk) = (0u64, 0u32, 0u32);
-                            while sift_cseg_mirror_range(seg, r, &mut off, &mut len, &mut blk) {
+                            let mirror = (*(*seg).private()).mirror;
+                            for (i, (r, _)) in mirror.iter().flat_map(Mirror::ranges).enumerate() {
+                                let block = mirror.map_or(0, |mirror| mirror.bytes().len());
                                 put_row(
                                     rsi,
-                                    [e.seg_gen as usize, r as usize, off as usize, len as usize, blk as usize],
+                                    [e.seg_gen as usize, i, r.off as usize, r.len as usize, block],
                                     [false; 5],
                                 )?;
-                                r += 1;
                             }
                         }
                         3 => {

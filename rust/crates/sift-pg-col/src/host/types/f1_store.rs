@@ -3,7 +3,7 @@ use super::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
     SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC,
     SiftCPackParC, SiftCStrPosC, SiftCSuperLeafC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC,
-    VersUnitC, ZoneArraysC,
+    SuperHeaderC, VersUnitC, ZoneArraysC,
 };
 #[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
@@ -12,6 +12,7 @@ use crate::abi::consts::{SIFT_LANES, SIFT_SCOPE_MAX};
 use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::ManuallyDrop;
 use sift_abi::{HostMemCtx, HostRel};
@@ -20,6 +21,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_col_api::f1_store_abi_types::{
     DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC, SiftWbufSetStatsC,
 };
+use sift_f1_store::mirror::Mirror;
 use sift_host::SiftError;
 use sift_keystore::VRunHead;
 use sift_pg_base::abi::engine::CSiftLiveBridge;
@@ -202,12 +204,36 @@ impl<'cx> Room<'cx> {
             None => &mut [],
         })
     }
+    /// The first `len` bytes of the last content.
+    pub fn kept(&self, len: usize) -> &[u8] {
+        self.0.as_ref().map_or(&[], |chunk| &chunk[..len])
+    }
 }
 /// The blobs that a section holds for units or key groups: where each one starts, once read, and the last one.
 #[derive(Debug, Default)]
 pub struct UnitBlobs<'cx> {
     pub starts: Option<&'cx [u64]>,
     pub room: Room<'cx>,
+}
+/// The superblocks `lo` to `hi`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftCSbSpanC {
+    pub lo: u32,
+    pub hi: u32,
+}
+/// The superunit block of a segment.
+#[derive(Copy, Clone, Debug)]
+pub struct SuperUnits<'cx> {
+    pub header: SuperHeaderC,
+    /// The first unit of each key group of a scope segment; empty for a fan of units, as the next two.
+    pub first: &'cx [u32],
+    pub units: &'cx [u32],
+    /// The bytes of the cubes in the blob of each key group, and its kinds of id sets.
+    pub cubes: &'cx [u64],
+    /// Offset in the block of the id sets of the key groups, and their bytes.
+    pub sets_at: u64,
+    pub sets_bytes: u64,
 }
 /// The blobs that a section holds for the units of each leaf.
 #[derive(Debug, Default)]
@@ -256,33 +282,22 @@ pub struct SegPriv<'cx> {
     /// The net pre-aggregates of the dirty units, NULL: the segment has none
     pub net: *mut c_void,
     pub net_read: bool,
-    /// The mirror of the header page (MirrorHeader first, in the copy of the header), NULL: the segment has none
-    pub mirror: *const u8,
-    /// Its checksum was checked, when a read first took from it (or by the backend, for the same header: SegHead.mirror_sound)
+    /// The copies of ranges of the stream in the header page.
+    pub mirror: Option<Mirror<'cx>>,
+    /// Its checksum was checked, when a read first took from it or by the backend for the same header (`SegHeadC`).
     pub mirror_sound: bool,
-    /// The segment's head, which keeps that check for the backend
-    pub head: *mut SegHeadC,
+    /// The segment's head, which keeps that check for the backend.
+    pub head: Option<&'cx SegHeadC>,
     /// The leaf statistics block (LstHeader first), NULL: the segment has none
     pub lst: *const u8,
     pub lst_read: bool,
     pub cube: UnitBlobs<'cx>,
-    /// The superunit block's header, read on first use; NULL with super_checked: there is none
-    pub super_hdr: *const crate::host::types::SuperHeaderC,
-    pub super_checked: bool,
-    /// The key groups of a scope segment (SUPER_KMAGIC): the first unit of each and its units, nsu of each; NULL for a fan of units
-    pub sgfirst: *mut u32,
-    pub sgn: *mut u32,
-    /// The bytes of the merged cube in the blob of each key group
-    pub sgx: *mut u64,
+    /// The superunit block, once looked for.
+    pub super_units: Option<Option<&'cx SuperUnits<'cx>>>,
     pub super_cube: UnitBlobs<'cx>,
-    /// The offset in the superunit block of the id sets of the key groups (nsu + 1 offsets, the sets) and their bytes
-    pub setsat: u64,
-    pub setsbytes: u64,
     pub group_sets: UnitBlobs<'cx>,
-    /// The group whose sets are in setsblob (`u32::MAX`: none)
-    pub setsk: u32,
-    pub setsblob: *mut u8,
-    pub setslen: u32,
+    /// The key group whose id sets are in `group_sets`, and their bytes.
+    pub sets_kept: Option<(u32, usize)>,
     pub ecube: UnitBlobs<'cx>,
     pub xcube: UnitBlobs<'cx>,
     pub xecube: UnitBlobs<'cx>,
@@ -313,8 +328,7 @@ pub struct SegPriv<'cx> {
     /// One for each leaf, or none at all.
     pub pt: &'cx [PointLeafC],
     /// The superblocks the units have rows of, once asked (cseg_sb_spans)
-    pub spans: *mut c_void,
-    pub nspans: u32,
+    pub spans: Option<&'cx [SiftCSbSpanC]>,
     /// Two for each leaf, or none at all.
     pub go: &'cx mut [GOrdLeafC],
 }
@@ -416,9 +430,9 @@ pub struct DictLookC {
     pub buf: [c_char; SIFT_COL_DICT_MAX_ENTRY as usize],
     pub _tail_pad: [u8; 7],
 }
-/// C-ABI mirror of `SegHead` (408 bytes; `mirror_sound` at offset 404).
+/// What the backend keeps of the header of a segment.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SegHeadC {
     pub hdr: *mut SiftSegHeaderDataC,
     pub hdrlen: usize,
@@ -433,8 +447,7 @@ pub struct SegHeadC {
     pub scope_journals: [c_int; SIFT_SCOPE_MAX],
     pub ncut: c_int,
     pub cut: [c_int; SIFT_COL_CUT_MAX],
-    pub mirror_sound: bool,
-    pub _pad2: [u8; 3],
+    pub mirror_sound: Cell<bool>,
 }
 /// The point directory of a leaf.
 #[derive(Copy, Clone, Debug, Default)]

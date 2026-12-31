@@ -6,12 +6,7 @@ use core::ffi::c_int;
 use sift_f1_col::maint_pick::{
     SettledCut, SettledState, cheapest_window_start, share_superblock, span_cover, spans_apart,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCSbSpanC {
-    pub lo: u32,
-    pub hi: u32,
-}
+pub use sift_pg_col::host::types::SiftCSbSpanC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SbSpansC {

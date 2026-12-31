@@ -88,9 +88,7 @@ pub(crate) unsafe fn seg_read_impl(
     dst: *mut u8,
 ) -> Result<(), SiftError> {
     if head_cached() {
-        let mut copied = false;
-        unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst.cast(), &mut copied) }?;
-        if copied {
+        if unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst) }? {
             return Ok(());
         }
     }
@@ -337,15 +335,15 @@ pub(crate) unsafe fn cseg_open_impl(
             if head.is_null() {
                 let cx: *mut HostMemCtx = sift_r3_mcxt_create(mcxt, c"sift cache segment head", true)?;
                 let hd = head_read(seg, cx)?;
-                (&mut *hd).mirror_sound = pvr.mirror_sound;
+                (*hd).mirror_sound.set(pvr.mirror_sound);
                 if head_cached() {
                     sift_cseg_head_keep(index.cast(), entry.cast(), cx, hd.cast(), mcxt);
                 }
                 head = hd;
             }
             let hr = &*head;
-            pvr.head = head.cast_mut();
-            pvr.mirror_sound |= hr.mirror_sound;
+            pvr.head = Some(hr);
+            pvr.mirror_sound |= hr.mirror_sound.get();
             sr.schema = hr.schema;
             sr.nconn = hr.nconn;
             sr.ncut = hr.ncut;

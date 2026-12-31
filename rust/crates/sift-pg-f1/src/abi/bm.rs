@@ -9,13 +9,12 @@ pub use crate::consts::SIFT_COL_FORMAT_KINDS;
 pub use crate::consts::SIFT_COL_FORMAT_PRESENCE;
 pub(crate) use crate::consts::SIFT_CRUN_ORD;
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
-pub use crate::consts::{MIRROR_MAGIC, SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
+pub use crate::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
 pub use crate::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX, SIFT_SEG_BYKEY, SIFT_SEG_BYTID};
 pub use crate::consts::{SIFT_COL_FORMAT_TAGS, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
 pub(crate) use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_TID_MAXOFF};
 pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 use crate::core::SiftColBatchC;
-pub use crate::core::mirror::{MirrorHeaderC, MirrorRangeC};
 pub use crate::core::spool::SIFT_ESET_ROWS;
 pub(crate) use crate::table::col::gorder::meta::SIFT_CGORD_L_WHOLE;
 pub use crate::table::col::gorder::read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
@@ -43,8 +42,6 @@ const _: () = assert!(SEG_HDR_EXTENTS_OFF == 132);
 const _: () = assert!(size_of::<VersUnitC>() == 32);
 const _: () = assert!(size_of::<SuperHeaderC>() == 32);
 const _: () = assert!(size_of::<SetsLeafC>() == 24);
-const _: () = assert!(size_of::<MirrorHeaderC>() == 24);
-const _: () = assert!(size_of::<MirrorRangeC>() == 16);
 const _: () = assert!(size_of::<ZoneArraysC>() == 88);
 #[inline]
 pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {

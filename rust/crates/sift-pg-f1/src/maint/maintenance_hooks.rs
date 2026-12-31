@@ -333,11 +333,10 @@ pub(crate) unsafe fn col_net_write_rs(
             *nextents = nlist;
             return Ok(0);
         }
-        let mc = pg::run(|eb| pg::raw::cseg_mirror_for(seg.cast(), i64::from(nlist), eb))?;
-        let mir = core::ptr::with_exposed_provenance(mc.0 as usize);
-        let mlen = mc.1 as u32;
+        let mirror = crate::seg::verify::mirror_for(seg, nlist as usize);
+        let mir = if mirror.is_empty() { ptr::null() } else { mirror.as_ptr().cast() };
         let hdr_blk = sift_pg_base::guard::host_out(0u32, |out, eb| {
-            sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mlen, out, eb)
+            sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mirror.len() as u32, out, eb)
         })?;
         let mut fresh = *er;
         fresh.header_blk = hdr_blk;

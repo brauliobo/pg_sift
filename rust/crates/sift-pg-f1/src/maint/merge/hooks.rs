@@ -54,13 +54,12 @@ pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC)
     let idx = unsafe { (*seg).index };
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
     if !(q.8 && q.9) {
-        let (mut r, mut n) = (ptr::null(), 0u32);
-        unsafe { sift_rs_cseg_sb_spans(seg, &mut r, &mut n)? };
+        let spans = unsafe { sift_rs_cseg_sb_spans(seg) }?;
         let e = unsafe { &(*seg).entry };
         let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
         let by_tid = keyed && (e.flags & SIFT_SEG_BYTID) != 0;
         unsafe {
-            *out = SbSpansC { r, n, by_tid, _pad0: 0, _pad1: [0; 7] };
+            *out = SbSpansC { r: spans.as_ptr(), n: spans.len() as u32, by_tid, _pad0: 0, _pad1: [0; 7] };
         }
         return Ok(());
     }

@@ -1,9 +1,7 @@
 use crate::abi::bm::{
-    MirrorHeaderC, MirrorRangeC, SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT,
-    SIFT_CPOINT_TID_MAXOFF, SIFT_PAGE_PAYLOAD,
+    SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT, SIFT_CPOINT_TID_MAXOFF, SIFT_PAGE_PAYLOAD,
 };
 use crate::common::align8_u64;
-use crate::core::mirror::{seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate};
 use crate::seg::core::seg_read_impl;
 use crate::seg::gorder::sub::{
     cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl,
@@ -11,19 +9,20 @@ use crate::seg::gorder::sub::{
 };
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{
-    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPriv, SiftColSegmentC, TidAccC,
-    cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen, sift_r3_cseg_gorder_chunk,
-    sift_r3_cseg_unit_of_sb, sift_r3_seg_gord_grp_read, sift_r3_seg_point_list_count, sift_r3_seg_point_list_read,
-    sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
+    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SiftColSegmentC, TidAccC, cgord_anchor_bytes,
+    cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen, sift_r3_cseg_gorder_chunk, sift_r3_cseg_unit_of_sb,
+    sift_r3_seg_gord_grp_read, sift_r3_seg_point_list_count, sift_r3_seg_point_list_read, sift_r3_seg_read_stream,
+    sift_r3_seg_tid_slot_read,
 };
 use crate::table::col::gorder::read::{SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done};
 use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use crate::table::host_helpers::host_free;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
 use core::ptr;
+use sift_f1_store::mirror::{Mirror, MirrorDamage};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const VERIFY_GROUPS: u32 = 1024;
 use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
@@ -376,163 +375,99 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<Ve
         Ok(dense)
     }
 }
-/* ---------- mirror helpers in verify.c ---------- */
-#[inline]
-fn mirror_hdr(pv: &SegPriv<'_>) -> MirrorHeaderC {
-    let mut h = MirrorHeaderC::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(pv.mirror, (&raw mut h).cast::<u8>(), size_of::<MirrorHeaderC>());
+fn mirror_check_sum(seg: &SiftColSegmentC, mirror: Mirror<'_>) -> Result<(), SiftError> {
+    if mirror.is_sound() {
+        return Ok(());
     }
-    h
+    let (len, nranges) = (mirror.bytes().len(), mirror.ranges().count());
+    let detail = format!("The mirror in the header page ({len} bytes, {nranges} ranges) is damaged.");
+    Err(super::segment_damage(seg, detail))
 }
-#[inline]
-fn mirror_rng(pv: &SegPriv<'_>, i: u32) -> MirrorRangeC {
-    let mut r = MirrorRangeC::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            pv.mirror.add(size_of::<MirrorHeaderC>() + (i as usize) * size_of::<MirrorRangeC>()),
-            (&raw mut r).cast::<u8>(),
-            size_of::<MirrorRangeC>(),
-        );
-    }
-    r
-}
-fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPriv<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let h = mirror_hdr(pv);
-        let got = seg_mirror_sum(
-            pv.mirror.add(size_of::<MirrorHeaderC>()).cast(),
-            (h.len as usize) - size_of::<MirrorHeaderC>(),
-        );
-        if h.sum != got {
-            return Err(super::segment_damage(
-                seg,
-                format!("The mirror in the header page ({} bytes, {} ranges) is damaged.", h.len, h.nranges),
-            ));
-        }
-        Ok(())
-    }
-}
+/// Finds the mirror behind the header, in the `used` bytes of the header page.
+///
+/// # Safety
+/// `seg` is an open segment whose header has `used` bytes, and nothing borrows its private state.
 pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) -> Result<(), SiftError> {
-    unsafe {
+    // SAFETY: the caller passes an open segment and the bytes of its header.
+    let (s, page) = unsafe {
         let s = &*seg;
-        let pv = &mut *s.private();
-        let hlen = seg_hdrlen(&*s.hdr);
-        let blk = s.hdr.cast::<u8>().add(hlen);
-        let room = used.saturating_sub(hlen);
-        let (mut h, mut bad_idx) = (MirrorHeaderC::default(), 0u32);
-        let rc =
-            sift_rs_mirror_validate(blk, room, payload_bytes(s.sr.npages), &mut h as *mut MirrorHeaderC, &mut bad_idx);
-        if rc == 0 {
-            return Ok(());
-        }
-        if rc == -1 {
-            return Err(super::segment_damage(
-                s,
-                format!("The mirror in the header page ({} bytes, {} ranges) is damaged.", h.len, h.nranges),
-            ));
-        }
-        if rc == -2 {
-            return Err(super::segment_damage(
-                s,
-                format!("Range {bad_idx} of the mirror in the header page lies outside the stream or the block."),
-            ));
-        }
-        pv.mirror = blk;
-        Ok(())
-    }
+        (s, opt_slice(s.hdr.cast::<u8>(), used))
+    };
+    // SAFETY: as above.
+    let behind = page.get(seg_hdrlen(unsafe { &*s.hdr })..).unwrap_or_default();
+    let mirror = Mirror::parse(behind, payload_bytes(s.sr.npages)).map_err(|damage| {
+        let detail = match damage {
+            MirrorDamage::Size { len, nranges } => {
+                format!("The mirror in the header page ({len} bytes, {nranges} ranges) is damaged.")
+            }
+            MirrorDamage::Range(i) => {
+                format!("Range {i} of the mirror in the header page lies outside the stream or the block.")
+            }
+        };
+        super::segment_damage(s, detail)
+    })?;
+    // SAFETY: nothing borrows the state.
+    unsafe { (*s.private()).mirror = mirror };
+    Ok(())
 }
+/// Copies `len` bytes from `off` of the stream when the mirror has them.
+///
+/// # Safety
+/// `seg` is an open segment, nothing borrows its private state, and `dst` has room for `len` bytes.
 pub unsafe fn sift_rs_seg_mirror_copy(
     seg: *const SiftColSegmentC,
     off: u64,
     len: usize,
     dst: *mut u8,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
+    // SAFETY: the caller passes an open segment whose state is free, and room for the bytes.
     unsafe {
         let pv = &mut *(*seg).private();
-        let mut at = 0usize;
-        if pv.mirror.is_null() || !sift_rs_mirror_find(pv.mirror, off, len, &mut at) {
-            *out = false;
-            return Ok(());
-        }
+        let Some((mirror, copy)) = pv.mirror.and_then(|mirror| Some((mirror, mirror.find(off, len)?))) else {
+            return Ok(false);
+        };
         if !pv.mirror_sound {
-            mirror_check_sum(&*seg, pv)?;
+            mirror_check_sum(&*seg, mirror)?;
             pv.mirror_sound = true;
-            if !pv.head.is_null() {
-                (*pv.head).mirror_sound = true;
+            if let Some(head) = pv.head {
+                head.mirror_sound.set(true);
             }
         }
-        sift_pg_base::guard::copy_opt(pv.mirror.add(at), dst.cast::<u8>(), len);
-        *out = true;
-        Ok(())
+        sift_pg_base::guard::copy_opt(copy.as_ptr(), dst, len);
+        Ok(true)
     }
 }
+/// Compares the mirror with the stream.
+///
+/// # Safety
+/// `seg` is an open segment and nothing borrows its private state.
 pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    unsafe {
-        let pv = &*(*seg).private();
-        if pv.mirror.is_null() {
-            return Ok(());
+    // SAFETY: the caller passes an open segment.
+    let (s, mirror) = unsafe { (&*seg, (*(*seg).private()).mirror) };
+    let Some(mirror) = mirror else {
+        return Ok(());
+    };
+    mirror_check_sum(s, mirror)?;
+    let mut buf = Vec::new();
+    for (r, copy) in mirror.ranges() {
+        buf.clear();
+        buf.resize(copy.len(), 0u8);
+        // SAFETY: the buffer has room for the range.
+        unsafe { sift_r3_seg_read_stream(seg, r.off, buf.len(), buf.as_mut_ptr().cast()) }?;
+        if buf != copy {
+            let detail =
+                format!("The mirror of the header page differs from the stream at {} ({} bytes).", r.off, r.len);
+            return Err(super::segment_damage(s, detail));
         }
-        mirror_check_sum(&*seg, pv)?;
-        let nranges = mirror_hdr(pv).nranges;
-        let mut buf: Vec<u8> = Vec::new();
-        for i in 0..nranges {
-            let r = mirror_rng(pv, i);
-            let rlen = r.len as usize;
-            if buf.len() < rlen {
-                buf.resize(rlen, 0);
-            }
-            sift_r3_seg_read_stream(seg, r.off, rlen, buf.as_mut_ptr().cast())?;
-            let mir_slice = crate::guard::opt_slice(pv.mirror.add(r.at as usize), rlen);
-            if &buf[..rlen] != mir_slice {
-                return Err(super::segment_damage(
-                    &*seg,
-                    format!("The mirror of the header page differs from the stream at {} ({} bytes).", r.off, r.len),
-                ));
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
-/// Direct pure C-ABI export for `sift_cseg_mirror_for`.
-pub unsafe fn sift_cseg_mirror_for(seg: *const SiftColSegmentC, nextents: u32, len: *mut u32) -> *const c_void {
-    unsafe {
-        *len = 0;
-        let pv = &*(*seg).private();
-        if pv.mirror.is_null() {
-            return ptr::null();
-        }
-        let mlen = mirror_hdr(pv).len as u32;
-        if SEG_HDR_EXTENTS_OFF + (nextents as usize) * 8 + (mlen as usize) > SIFT_PAGE_PAYLOAD {
-            return ptr::null();
-        }
-        *len = mlen;
-        pv.mirror.cast()
-    }
-}
-#[cfg(feature = "testing")]
-/// Direct pure C-ABI export for `sift_cseg_mirror_range`.
-pub unsafe fn sift_cseg_mirror_range(
-    seg: *const SiftColSegmentC,
-    i: u32,
-    off: &mut u64,
-    len: &mut u32,
-    block: &mut u32,
-) -> bool {
-    unsafe {
-        let pv = &*(*seg).private();
-        if pv.mirror.is_null() {
-            return false;
-        }
-        let h = mirror_hdr(pv);
-        if i >= h.nranges {
-            return false;
-        }
-        let r = mirror_rng(pv, i);
-        *off = r.off;
-        *len = r.len;
-        *block = h.len as u32;
-        true
-    }
+/// The mirror, when a header page with `nextents` extents has room for it; empty: it has not, or there is none.
+///
+/// # Safety
+/// `seg` is an open segment, which outlives the bytes.
+pub(crate) unsafe fn mirror_for<'s>(seg: *const SiftColSegmentC, nextents: usize) -> &'s [u8] {
+    // SAFETY: the caller passes an open segment.
+    let mirror = unsafe { (*(*seg).private()).mirror }.map_or(&[][..], |mirror| mirror.bytes());
+    if SEG_HDR_EXTENTS_OFF + nextents * 8 + mirror.len() > SIFT_PAGE_PAYLOAD { &[] } else { mirror }
 }

@@ -79,7 +79,7 @@ pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
     BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LeafBlobs, LookKeptC, PaggHeader,
     PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
-    SiftStreamReaderC, UnitBlobs, u32_pair,
+    SiftStreamReaderC, SuperUnits, UnitBlobs, u32_pair,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
@@ -233,8 +233,6 @@ const _: () = assert!(size_of::<GOrdLeafC>() == 200);
 const _: () = assert!(offset_of!(GOrdLeafC, head) == 184);
 const _: () = assert!(offset_of!(GOrdLeafC, pcache) == 192);
 const _: () = assert!(size_of::<SegGOrdHeadC>() == 80);
-const _: () = assert!(size_of::<SegHeadC>() == 408);
-const _: () = assert!(offset_of!(SegHeadC, mirror_sound) == 404);
 const _: () = assert!(size_of::<SegPtsC>() == 40);
 const _: () = assert!(size_of::<DictLookHeadC>() == 104);
 const _: () = assert!(size_of::<SiftCBisectC>() == 120);
