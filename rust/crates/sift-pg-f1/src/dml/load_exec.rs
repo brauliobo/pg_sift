@@ -33,13 +33,12 @@ use core::sync::atomic::{AtomicBool, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 const LOAD_ROOM_TRIES: c_int = 8;
 const SIZEOF_HEAP_TUPLE_HEADER: usize = 23;
 const MIN_TUP_BITS_OFF: usize = 12;
 static LOAD_CBS_REG: AtomicBool = AtomicBool::new(false);
 pub(crate) struct LoadState {
-    relid: u32,
     cxt: *mut HostMemCtx,
     desc: *mut PgTupleDesc,
     natts: usize,
@@ -55,8 +54,6 @@ pub(crate) struct LoadState {
     seg_next: u64,
     run: CLoadRun,
     rows: Vec<u8>,
-    ring_buf: *mut u8,
-    ring_cap: usize,
     ring_len: usize,
     flat: Vec<u64>,
     out: Option<Sealer>,
@@ -64,9 +61,11 @@ pub(crate) struct LoadState {
     rl: Option<LoadRingLeader>,
 }
 impl LoadState {
-    #[inline]
-    pub(crate) const fn relid(&self) -> u32 {
-        self.relid
+    fn close(self) -> Result<(), SiftError> {
+        let cxt = self.cxt;
+        drop(self);
+        // SAFETY: removal from the registry transferred sole ownership of this context.
+        unsafe { mcxt_delete(cxt) }
     }
     #[inline]
     fn unit_bytes(&self) -> usize {
@@ -114,11 +113,10 @@ pub(crate) fn load_refused_c_rs(ld: &LoadState) -> bool {
     ld.refused
 }
 fn drop_load_relid_rs(relid: u32) -> Result<(), SiftError> {
-    let Some(ld) = load_reg_take_relid(relid) else {
+    let Some(ld) = load_reg_take_relid(relid)? else {
         return Ok(());
     };
-    // SAFETY: `ld` was just removed from `F1_LOADS` and deleting its owning context frees it once.
-    unsafe { mcxt_delete((*ld).cxt) }
+    ld.close()
 }
 fn load_groups_rs(rel: &HostRel, st: &F1TblRel) -> c_int {
     let info = tbl_q(Q_F1_LOAD_FIELDS, rel.as_ptr().cast(), ptr::null(), 3);
@@ -236,8 +234,6 @@ fn load_ring_stop_rs(
     let mut rl = ld.rl.take().ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
     let segs = ring_stop_drain(&mut rl, rel)?;
     ld.rows.clear();
-    ld.ring_buf = ptr::null_mut();
-    ld.ring_cap = 0;
     ld.ring_len = 0;
     Ok((segs, true))
 }
@@ -268,11 +264,9 @@ fn load_end_run_rs(
         && ld.rows.len() >= load_parallel_bytes_rs() * (LOAD_RING_UNITS as usize) / (LOAD_SBS as usize)
     {
         // SAFETY: `ld.cxt` is the live load memory context.
-        if let Some((rl, dst, cap)) = ring_start(rel, st, unsafe { &*ld.cxt }, ld.unit_kb, &ld.rows)? {
+        if let Some(rl) = ring_start(rel, st, unsafe { &*ld.cxt }, ld.unit_kb, &ld.rows)? {
             ld.ring_len = ld.rows.len();
             ld.rows.clear();
-            ld.ring_buf = dst;
-            ld.ring_cap = cap;
             ld.rl = Some(rl);
             ld.open = true;
             return load_ring_hand_over_rs(ld, rel, st, false);
@@ -296,8 +290,6 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
         while rl.head - rl.tail >= nslots {
             let _ = ring_reap(rl, rel, true)?;
         }
-        ld.ring_buf = rg.slot_rows_ptr((rl.head % nslots) as usize);
-        ld.ring_cap = rg.cap.min(i32::MAX as usize);
         ld.ring_len = 0;
     }
     active_lock_reload(rel, st)?;
@@ -361,14 +353,12 @@ fn load_put_row_rs(
     }
     let len = size_of::<CLoadRec>() + hoff + datasize;
     let alen = maxalign(len);
-    let dst: &mut [u8] = if ld.rl.is_some() {
-        if ld.ring_cap.saturating_sub(ld.ring_len) <= alen {
+    let dst: &mut [u8] = if let Some(rl) = &mut ld.rl {
+        let Some(dst) = rl.row_space(ld.ring_len, alen) else {
             return Ok(false);
-        }
-        let off = ld.ring_len;
+        };
         ld.ring_len += alen;
-        // SAFETY: `off + alen <= ld.ring_cap`, and the leader exclusively writes its open slot buffer.
-        unsafe { opt_slice_mut(ld.ring_buf.add(off), alen) }
+        dst
     } else {
         let off = ld.rows.len();
         ld.rows.resize(off + alen, 0);
@@ -435,23 +425,17 @@ pub(crate) fn load_publish_relid_rs(relid: u32) -> Result<(), SiftError> {
     Ok(())
 }
 fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
-    let Some(ld) = load_reg_take_relid(relid) else {
+    let Some(mut ld) = load_reg_take_relid(relid)? else {
         return Ok(());
     };
-    let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
-    let res = if !rel.is_null() {
-        // SAFETY: `rel` is open and `ld` was uniquely removed from `F1_LOADS` above.
-        let r = unsafe {
-            let ld_ref = &mut *ld;
-            if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, &*rel, false) } else { Ok(()) }
-        };
+    let res = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32).and_then(|rel| {
+        // SAFETY: try_open_table returns null or a relation open until close_table below.
+        let Some(table) = (unsafe { rel.as_ref() }) else { return Ok(()) };
+        let result = if ld.refused { Ok(()) } else { flush_load_rs(&mut ld, table, false) };
         let _ = crate::table::f2::pg::close_table(rel, 0);
-        r
-    } else {
-        Ok(())
-    };
-    // SAFETY: `ld` is no longer registered and deleting its owning context frees it once.
-    let _ = unsafe { mcxt_delete((*ld).cxt) };
+        result
+    });
+    let _ = ld.close();
     res
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
@@ -464,7 +448,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut
         unsafe {
             tbl_pg_void(ptr::null_mut(), || {
                 loop {
-                    let relids = load_reg_relids(false, 0);
+                    let relids = load_reg_relids(None);
                     if relids.is_empty() {
                         break;
                     }
@@ -490,7 +474,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
         unsafe {
             tbl_pg_void(ptr::null_mut(), || {
                 loop {
-                    let relids = load_reg_relids(true, my);
+                    let relids = load_reg_relids(Some(my));
                     if relids.is_empty() {
                         break;
                     }
@@ -547,7 +531,6 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     run.limit_kb = unit_kb;
     run.vers = !frozen;
     let state = LoadState {
-        relid,
         cxt: cxt.cast(),
         desc: desc.cast(),
         natts,
@@ -563,16 +546,13 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
         seg_next: 0,
         run,
         rows: Vec::new(),
-        ring_buf: ptr::null_mut(),
-        ring_cap: 0,
         ring_len: 0,
         flat: vec![0; natts.max(1)],
         out,
         segs: Vec::new(),
         rl: None,
     };
-    // SAFETY: `cxt` was just allocated above.
-    load_reg_put(relid, unsafe { cxt.cast::<HostMemCtx>().as_ref() }, state, subid)?;
+    load_reg_put(relid, state, subid);
     Ok(!refused)
 }
 pub(crate) fn load_row_rs(
@@ -661,17 +641,12 @@ pub(crate) fn load_row_rs(
 }
 pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
-    let Some(ld) = load_reg_take_relid(relid) else {
+    let Some(mut ld) = load_reg_take_relid(relid)? else {
         return Ok(());
     };
     let active_snap = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 6) != 0;
-    // SAFETY: `ld` was uniquely removed from `F1_LOADS` above and `rel` is open.
-    let res = unsafe {
-        let ld_ref = &mut *ld;
-        if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, rel, active_snap) } else { Ok(()) }
-    };
-    // SAFETY: `ld` is no longer registered and deleting its owning context frees it once.
-    let _ = unsafe { mcxt_delete((*ld).cxt) };
+    let res = if ld.refused { Ok(()) } else { flush_load_rs(&mut ld, rel, active_snap) };
+    let _ = ld.close();
     res
 }
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {

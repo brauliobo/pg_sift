@@ -189,13 +189,26 @@ impl CLoadRing {
     }
 }
 pub(crate) struct LoadRingLeader {
-    pub ldr: *mut c_void,
+    ldr: *mut c_void,
     pub rg: *mut CLoadRing,
     pub participants: c_int,
     pub head: u64,
     pub tail: u64,
     pub seq: u32,
     pub segs: Vec<CSiftSegEntry>,
+}
+impl LoadRingLeader {
+    pub(crate) fn row_space(&mut self, offset: usize, len: usize) -> Option<&mut [u8]> {
+        // SAFETY: the leader keeps the ring mapped until parallel_end.
+        let ring = unsafe { &*self.rg };
+        let slots = ring.nslots as u64;
+        if self.head - self.tail >= slots || ring.cap.min(i32::MAX as usize).saturating_sub(offset) <= len {
+            return None;
+        }
+        let rows = ring.slot_rows_ptr((self.head % slots) as usize);
+        // SAFETY: the leader has exclusive use of the free head slot until publication.
+        Some(unsafe { opt_slice_mut(rows.add(offset), len) })
+    }
 }
 /// Adds the written groups of a load to the directory.
 pub(crate) fn publish_groups(rel: &HostRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
@@ -357,7 +370,7 @@ pub(crate) fn ring_start(
     cxt: &HostMemCtx,
     unit_kb: c_int,
     rows_buf: &[u8],
-) -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
+) -> Result<Option<LoadRingLeader>, SiftError> {
     let rel_ptr = rel.as_ptr();
     // SAFETY: `max_parallel_maintenance_workers` is a plain `c_int` GUC.
     let nw = unsafe { max_parallel_maintenance_workers }.min((LOAD_MAX_GROUPS - 1) as c_int);
@@ -366,12 +379,15 @@ pub(crate) fn ring_start(
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
     let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
     st.reload_dir(rel);
-    if !ring_room(st, 0) || !crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)? {
+    if rows_buf.len() > cap
+        || !ring_room(st, 0)
+        || !crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
+    {
         return Ok(None);
     }
     // SAFETY: `cxt` is the owning load memory context.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
-    let start_res = (|| -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
+    let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
         crate::table::f2::pg::current_xid()?;
         let ldr = crate::table::f2::pg::parallel_enter(false)?;
         let setup_ok = crate::table::f2::pg::parallel_setup(
@@ -417,7 +433,7 @@ pub(crate) fn ring_start(
                     seq: 0,
                     segs: Vec::with_capacity(16),
                 };
-                return Ok(Some((rl, dst, cap.min(i32::MAX as usize))));
+                return Ok(Some(rl));
             }
             let _ = crate::table::f2::pg::parallel_end(ldr);
         }

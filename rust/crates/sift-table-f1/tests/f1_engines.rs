@@ -63,3 +63,16 @@ fn page_versions_name_the_insert_of_each_row() {
     assert_eq!([1, 2, 5, 11, 12].map(|off| versions.of(off)), [(100, 1), (0, 0), (200, 2), (300, 3), (0, 0)]);
     assert_eq!(PageVersions::default().of(1), (0, 0));
 }
+
+#[test]
+fn loads_leave_the_registry_once_and_only_for_their_subtransaction() {
+    use sift_table_f1::core_gscan_engine::F1LoadRegistry;
+    let mut loads = F1LoadRegistry::default();
+    loads.insert(11, String::from("first"), 1);
+    loads.insert(22, String::from("second"), 2);
+    assert_eq!(loads.relids(Some(2)), [22]);
+    assert_eq!(loads.take(22).as_deref(), Some("second"));
+    assert!(loads.take(22).is_none());
+    assert_eq!(loads.relids(None), [11]);
+    assert_eq!(loads.find(11).map(String::as_str), Some("first"));
+}

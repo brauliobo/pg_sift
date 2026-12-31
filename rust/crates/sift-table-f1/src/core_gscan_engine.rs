@@ -189,7 +189,7 @@ impl F1XidFinalMemo {
 /// Backend-local registry of active Format 1 bulk loads (`loads` list in `seg_load_pg.c`).
 #[derive(Clone, Debug)]
 pub struct F1LoadRegistry<L = usize> {
-    entries: HashMap<u32, (L, u32)>, // relid -> (load_ptr, subid)
+    entries: HashMap<u32, (L, u32)>,
 }
 
 impl<L> Default for F1LoadRegistry<L> {
@@ -198,28 +198,23 @@ impl<L> Default for F1LoadRegistry<L> {
     }
 }
 
-impl<L: Copy> F1LoadRegistry<L> {
+impl<L> F1LoadRegistry<L> {
     #[must_use]
-    pub fn find(&self, relid: u32) -> Option<L> {
-        self.entries.get(&relid).map(|&(p, _)| p)
+    pub fn find(&self, relid: u32) -> Option<&L> {
+        self.entries.get(&relid).map(|(load, _)| load)
     }
 
-    pub fn insert(&mut self, relid: u32, load_ptr: L, subid: u32) {
-        self.entries.insert(relid, (load_ptr, subid));
+    pub fn insert(&mut self, relid: u32, load: L, subid: u32) {
+        self.entries.insert(relid, (load, subid));
     }
 
-    pub fn remove(&mut self, relid: u32) {
-        self.entries.remove(&relid);
-    }
-
-    #[must_use]
-    pub fn snapshot_all(&self) -> Vec<L> {
-        self.entries.values().map(|&(p, _)| p).collect()
+    pub fn take(&mut self, relid: u32) -> Option<L> {
+        self.entries.remove(&relid).map(|(load, _)| load)
     }
 
     #[must_use]
-    pub fn snapshot_subxact(&self, subid: u32) -> Vec<L> {
-        self.entries.values().filter_map(|&(p, s)| (s == subid).then_some(p)).collect()
+    pub fn relids(&self, subid: Option<u32>) -> Vec<u32> {
+        self.entries.iter().filter_map(|(&id, (_, sub))| subid.is_none_or(|s| s == *sub).then_some(id)).collect()
     }
 }
 
