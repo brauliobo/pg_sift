@@ -3,9 +3,7 @@ use crate::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcVecC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::cube_abi::with_f1_rel;
-use crate::engine::misc_orch::{
-    sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass, sift_rs_eng_text_pass_rows, sift_rs_eng_tid_narrow_loop,
-};
+use crate::engine::misc_orch::{codes_from_bits, keep_codes, keep_tags, undecided_rows};
 pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX, RELKIND_MATVIEW,
@@ -27,11 +25,12 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-unsafe fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
+/// Whether the row of `tag` is in the range of addresses that a scan asks for.
+unsafe fn in_tid_range(s: &mut SiftF1SrcC, tag: u64) -> bool {
     unsafe {
-        let s = &mut *arg.cast::<SiftF1SrcC>();
         let blk = tag >> 16;
         if blk < (s.tid_lo >> 16) || blk > (s.tid_hi >> 16) {
             return false;
@@ -75,37 +74,33 @@ pub unsafe fn sift_f1_src_tid_narrow(s_p: *mut SiftF1SrcC, b_p: *mut SiftAggBatc
             sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask);
         }
         b.mask = s.mask.as_ptr();
-        sift_rs_eng_tid_narrow_loop(c_int::from(b.n), s.mask.as_mut_ptr(), b.tag, tid_keeps_cb, s_p.cast())
+        let n = usize::from(b.n);
+        let mut mask = s.mask;
+        let left = keep_tags(&mut mask[..n.div_ceil(64)], opt_slice(b.tag, n), |tag| in_tid_range(s, tag));
+        s.mask = mask;
+        left
     }
 }
-struct FilterKeyCtx {
-    s: *mut SiftF1SrcC,
+/// Lets the rows through whose document has `key`.
+unsafe fn test_documents(
+    s: &mut SiftF1SrcC,
     attno: c_int,
-    key: usize,
-    bits: *mut u64,
-}
-unsafe fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
+    key: u64,
+    rows: &[u32],
+    passed: &mut [u64],
+) -> Result<(), SiftError> {
     unsafe {
-        pg_global::result(|| {
-            let c = &*arg.cast::<FilterKeyCtx>();
-            let s = &mut *c.s;
-            let n = n as usize;
-            let tids = crate::engine::pg::src_docs::row_tids(s, rows, n)?;
-            for j in 0..n {
-                let t = tids[j];
-                let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16) | u64::from(t.ip_posid);
-                let mut doc = 0usize;
-                let mut isnull = false;
-                if src_fetch_doc_impl(s, tag, c.attno, &mut doc, &mut isnull)? && !isnull {
-                    let re = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: c.key as u64).try_run()?;
-                    if re.b0 {
-                        let r = *rows.add(j) as usize;
-                        *c.bits.add(r >> 6) |= 1u64 << (r & 63);
-                    }
-                }
+        let tids = crate::engine::pg::src_docs::row_tids(s, rows.as_ptr(), rows.len())?;
+        for (&row, t) in rows.iter().zip(&tids) {
+            let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16) | u64::from(t.ip_posid);
+            let (mut doc, mut isnull) = (0usize, false);
+            if src_fetch_doc_impl(s, tag, attno, &mut doc, &mut isnull)? && !isnull {
+                let re = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: key)
+                    .try_run()?;
+                passed[row as usize >> 6] |= u64::from(re.b0) << (row & 63);
             }
-            Ok(())
-        });
+        }
+        Ok(())
     }
 }
 unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: *mut u64) -> Result<bool, SiftError> {
@@ -128,18 +123,12 @@ unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: *mu
             } else if !t.rootless {
                 let _rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, p3: ptr::from_mut(&mut v)).try_run()?;
             }
-            let mut fctx = FilterKeyCtx { s: ptr::from_mut(s), attno: l.attno, key: rk as usize, bits };
-            Ok(sift_rs_eng_filter_key_loop(
-                s.unit.nrow as u32,
-                given.as_ptr(),
-                bits,
-                v.ovf,
-                known,
-                t.rootless,
-                SIFT_VEC_LEN,
-                filter_key_flush_cb,
-                ptr::from_mut(&mut fctx).cast(),
-            ))
+            let (nrow, passed) = (s.unit.nrow as usize, opt_slice_mut(bits, nw));
+            let overflow = opt_slice(v.ovf, nrow.div_ceil(64));
+            for rows in undecided_rows(nrow, &given, passed, overflow, known, t.rootless).chunks(SIFT_VEC_LEN) {
+                test_documents(s, l.attno, rk, rows, passed)?;
+            }
+            Ok(passed[..nrow.div_ceil(64)].iter().any(|&word| word != 0))
         })();
         drop(_old_mcxt);
         res
@@ -284,7 +273,7 @@ pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                     let mut rdm = ParallelPlanner { p4: lut.as_mut_ptr().cast(), ..text_request(19) };
                     rdm.try_call()?;
                     if rdm.b0 {
-                        sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
+                        codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
                     } else if q.like && q.shape == SIFT_LIKE_CONTAINS && !d.off.is_null() && !d.bytes.is_null() {
                         sift_like_dict(
                             ptr::addr_of!(q.needle).cast(),
@@ -294,7 +283,7 @@ pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                             lut.as_mut_ptr(),
                             ptr::null_mut(),
                         );
-                        sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
+                        codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
                     } else {
                         let mut buf = [0u8; SIFT_SRC_DICT_ENTRY];
                         for c in 0..d.n {
@@ -304,14 +293,10 @@ pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                         }
                     }
                 }
-                if !sift_rs_eng_text_pass_rows(
-                    s.unit.nrow as u32,
-                    s.bits,
-                    v.ovf,
-                    v.isnull,
-                    v.data.cast(),
-                    s.texts[ti].pass,
-                ) {
+                let n = s.unit.nrow as usize;
+                let (rows, overflow) = (opt_slice_mut(s.bits, n.div_ceil(64)), opt_slice(v.ovf, n.div_ceil(64)));
+                let pass = opt_slice(s.texts[ti].pass, d.n as usize);
+                if !keep_codes(rows, overflow, opt_slice(v.isnull, n), opt_slice(v.data.cast(), n), pass) {
                     out = false;
                     return Ok(());
                 }
