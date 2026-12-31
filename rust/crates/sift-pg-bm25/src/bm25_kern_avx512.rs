@@ -1,55 +1,38 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, bm25_ub_accum_loop, tf_decode_slot,
-    ub_accum_scalar_rs,
+    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, block_sel_slices, bm25_simd_io,
+    max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
 };
 use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2};
 use core::arch::x86_64::*;
 use core::ffi::c_int;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+
 tf_decode_slot!(
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi2,avx2,bmi1,bmi2,popcnt")]
     tf_decode_avx512 = sift_simd::bm25::tf_decode_avx512
 );
-#[inline]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe fn chunks2_avx512(mask: *const u64, p: usize, npages: usize) -> u64 {
-    unsafe {
-        let a = _mm512_loadu_si512(mask.add(p * SIFT_OFFMASK_WORDS).cast());
-        let nz = u64::from(_mm512_test_epi16_mask(a, a));
-        if p + 1 == npages {
-            return nz;
-        }
-        let b = _mm512_loadu_si512(mask.add((p + 1) * SIFT_OFFMASK_WORDS).cast());
-        nz | (u64::from(_mm512_test_epi16_mask(b, b)) << 32)
-    }
-}
-macro_rules! for_each_chunk_avx512 {
-    ($mask:expr, $npages:expr, |$s:ident, $k:ident| $body:block) => {
-        let _np = $npages.max(0) as usize;
-        for _p in (0.._np).step_by(2) {
-            let mut _nz = chunks2_avx512($mask, _p, _np);
-            while _nz != 0 {
-                let $s = _p * SIFT_KERN_SLOTS + (_nz.trailing_zeros() as usize) * 16;
-                let $k = (*$mask.add($s >> 6) >> ($s & 63)) as u16;
-                $body
-                _nz &= _nz - 1;
-            }
-        }
-    };
+
+bm25_simd_io! {
+    load "sse2" load64_u8([u8; 8]) -> __m128i = _mm_loadl_epi64;
+    load "avx512f" load512_u64([u64; 8]) -> __m512i = _mm512_loadu_si512;
+    load "avx512f" load512_f32([f32; 16]) -> __m512 = _mm512_loadu_ps;
+    store "avx" store256_u16([u16; 16], __m256i) = _mm256_storeu_si256;
+    store "avx512f" store512_f32([f32; 16], __m512) = _mm512_storeu_ps;
+    mstore "avx512f" mask_store512_f32([f32; 16], u16, __m512) = _mm512_mask_storeu_ps;
 }
 #[inline]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe fn chunk_tf_avx512(tf: *const u8, k: u16) -> __m512 {
-    unsafe {
-        let lo = _mm_loadl_epi64(LUT_EXPAND[(k & 0xFF) as usize].as_ptr().cast());
-        let hi = _mm_loadl_epi64(LUT_EXPAND[(k >> 8) as usize].as_ptr().cast());
-        let ctl = _mm_unpacklo_epi64(lo, _mm_add_epi8(hi, _mm_set1_epi8((k & 0xFF).count_ones() as i8)));
-        _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_shuffle_epi8(_mm_loadu_si128(tf.cast()), ctl)))
+fn chunks2_avx512(pages: &[[u64; SIFT_OFFMASK_WORDS]], p: usize) -> u64 {
+    let a = load512_u64(&pages[p]);
+    let nz = u64::from(_mm512_test_epi16_mask(a, a));
+    if p + 1 == pages.len() {
+        return nz;
     }
+    let b = load512_u64(&pages[p + 1]);
+    nz | (u64::from(_mm512_test_epi16_mask(b, b)) << 32)
 }
 #[inline(never)]
 #[target_feature(
@@ -64,42 +47,60 @@ unsafe extern "C" fn bm25_sel_avx512(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    unsafe {
-        let vw = _mm512_set1_ps(w);
-        let one = _mm512_set1_ps(1.0);
-        let mut r = 0usize;
-        for_each_chunk_avx512!(mask, npages, |s, k| {
-            let active = k & ((*cand.add(s >> 6) >> (s & 63)) as u16);
+    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe { block_sel_slices(scores, mask, cand, knorm, npages) };
+    let (vw, one) = (_mm512_set1_ps(w), _mm512_set1_ps(1.0));
+    let mut r = 0usize;
+    for p0 in (0..m_pages.len()).step_by(2) {
+        let mut nz = chunks2_avx512(m_pages, p0);
+        while nz != 0 {
+            let bit = nz.trailing_zeros() as usize;
+            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+            let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
+            let active = k & ((c_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16);
             if active != 0 {
-                let tf_vec = if tf.is_null() { one } else { chunk_tf_avx512(tf.add(r), k) };
-                let denom = _mm512_maskz_add_ps(active, tf_vec, _mm512_load_ps(knorm.add(s)));
+                let sc_b = &mut sc_pages[p].as_chunks_mut::<16>().0[ch];
+                let kn_b = &kn_pages[p].as_chunks::<16>().0[ch];
+                let tf_vec = if tf.is_null() {
+                    one
+                } else {
+                    let lo = load64_u8(&LUT_EXPAND[(k & 0xFF) as usize]);
+                    let hi = load64_u8(&LUT_EXPAND[(k >> 8) as usize]);
+                    let ctl = _mm_unpacklo_epi64(lo, _mm_add_epi8(hi, _mm_set1_epi8((k & 0xFF).count_ones() as i8)));
+                    let raw = unsafe { _mm_loadu_si128(tf.add(r).cast()) };
+                    _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_shuffle_epi8(raw, ctl)))
+                };
+                let denom = _mm512_maskz_add_ps(active, tf_vec, load512_f32(kn_b));
                 let contrib = _mm512_mul_ps(vw, _mm512_maskz_div_ps(active, tf_vec, denom));
-                _mm512_mask_store_ps(
-                    scores.add(s),
-                    active,
-                    _mm512_maskz_add_ps(active, _mm512_load_ps(scores.add(s)), contrib),
-                );
+                let cur = load512_f32(sc_b);
+                mask_store512_f32(sc_b, active, _mm512_maskz_add_ps(active, cur, contrib));
             }
             r += k.count_ones() as usize;
-        });
-        r as i32
+            nz &= nz - 1;
+        }
     }
+    r as i32
 }
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn prune_gt_avx512(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
-    unsafe {
-        let th = _mm512_set1_ps(thr);
-        let mut n = 0i32;
-        for_each_chunk_avx512!(cand, npages, |s, k| {
-            let g = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, _mm512_load_ps(scores.add(s)), th);
-            *cand.add(s >> 6) ^= u64::from(k ^ g) << (s & 63);
+    let (c_pages, sc_pages) = unsafe { prune_gt_slices(cand, scores, npages) };
+    let th = _mm512_set1_ps(thr);
+    let mut n = 0i32;
+    for p0 in (0..c_pages.len()).step_by(2) {
+        let mut nz = chunks2_avx512(c_pages, p0);
+        while nz != 0 {
+            let bit = nz.trailing_zeros() as usize;
+            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+            let k = (c_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
+            let g = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, load512_f32(&sc_pages[p].as_chunks::<16>().0[ch]), th);
+            c_pages[p][ch >> 2] ^= u64::from(k ^ g) << ((ch & 3) * 16);
             n += g.count_ones() as i32;
-        });
-        n
+            nz &= nz - 1;
+        }
     }
+    n
 }
 #[inline(never)]
 #[target_feature(
@@ -112,16 +113,27 @@ unsafe extern "C" fn knorm_avx512(
     npages: c_int,
     bm: *const SiftBm25,
 ) {
-    unsafe {
-        let b = &*bm;
-        let c0 = _mm512_set1_ps(b.c0);
-        let c1 = _mm512_set1_ps(b.c1);
-        for_each_chunk_avx512!(mask, npages, |s, k| {
-            let row = (*dl.add(s / SIFT_KERN_SLOTS)).add(s % SIFT_KERN_SLOTS);
-            let d = _mm256_maskz_loadu_epi16(k, row.cast());
+    let np = npages.max(0) as usize;
+    let (c0, c1, kn_pages, m_pages, dl_ptrs) = unsafe {
+        (
+            _mm512_set1_ps((*bm).c0),
+            _mm512_set1_ps((*bm).c1),
+            opt_slice_mut(knorm, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0,
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
+            opt_slice(dl, np),
+        )
+    };
+    for p0 in (0..m_pages.len()).step_by(2) {
+        let mut nz = chunks2_avx512(m_pages, p0);
+        while nz != 0 {
+            let bit = nz.trailing_zeros() as usize;
+            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+            let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
+            let d = unsafe { _mm256_maskz_loadu_epi16(k, dl_ptrs[p].add(ch * 16).cast()) };
             let f = _mm512_cvtepi32_ps(_mm512_cvtepu16_epi32(d));
-            _mm512_mask_store_ps(knorm.add(s), k, _mm512_add_ps(c0, _mm512_mul_ps(c1, f)));
-        });
+            mask_store512_f32(&mut kn_pages[p].as_chunks_mut::<16>().0[ch], k, _mm512_add_ps(c0, _mm512_mul_ps(c1, f)));
+            nz &= nz - 1;
+        }
     }
 }
 #[inline(never)]
@@ -129,29 +141,26 @@ unsafe extern "C" fn knorm_avx512(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn max_merge_avx512(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
-    unsafe {
-        for_each_chunk_avx512!(mask, npages, |s, k| {
-            _mm512_mask_store_ps(
-                scores.add(s),
-                k,
-                _mm512_max_ps(_mm512_load_ps(scores.add(s)), _mm512_load_ps(other.add(s))),
-            );
-        });
+    let (sc_pages, oth_pages, m_pages) = unsafe { max_merge_slices(scores, other, mask, npages) };
+    for p0 in (0..m_pages.len()).step_by(2) {
+        let mut nz = chunks2_avx512(m_pages, p0);
+        while nz != 0 {
+            let bit = nz.trailing_zeros() as usize;
+            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+            let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
+            let sc_b = &mut sc_pages[p].as_chunks_mut::<16>().0[ch];
+            let cur = load512_f32(sc_b);
+            mask_store512_f32(sc_b, k, _mm512_max_ps(cur, load512_f32(&oth_pages[p].as_chunks::<16>().0[ch])));
+            nz &= nz - 1;
+        }
     }
 }
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn ub_accum_avx512(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
-    unsafe {
-        let vw = _mm512_set1_ps(w);
-        bm25_ub_accum_loop!(ub, bounds, w, n, 16, |u: *mut f32, bp: *const u8| {
-            let b = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_loadu_si128(bp.cast())));
-            _mm512_storeu_ps(u, _mm512_add_ps(_mm512_loadu_ps(u), _mm512_mul_ps(vw, b)));
-        });
-    }
-}
+ub_accum_slot!(
+    #[target_feature(
+        enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
+    )]
+    ub_accum_avx512 = sift_simd::bm25::ub_accum_avx512
+);
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -164,24 +173,36 @@ unsafe extern "C" fn select_gt_avx512(
     npages: c_int,
     theta: f32,
 ) -> c_int {
-    unsafe {
-        let th = _mm512_set1_ps(theta);
-        let iota = _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-        let mut n = 0usize;
-        for_each_chunk_avx512!(mask, npages, |s, k| {
-            let v = _mm512_load_ps(scores.add(s));
+    let (slot, vals, sc_pages, m_pages) = unsafe { select_gt_slices(slot, vals, scores, mask, npages) };
+    let th = _mm512_set1_ps(theta);
+    let iota = _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    let mut n = 0usize;
+    for p0 in (0..m_pages.len()).step_by(2) {
+        let mut nz = chunks2_avx512(m_pages, p0);
+        while nz != 0 {
+            let bit = nz.trailing_zeros() as usize;
+            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+            let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
+            let sc_b = &sc_pages[p].as_chunks::<16>().0[ch];
+            let v = load512_f32(sc_b);
             let g = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, v, th);
             if g != 0 {
-                _mm512_storeu_ps(vals.add(n), _mm512_maskz_compress_ps(g, v));
-                _mm256_storeu_si256(
-                    slot.add(n).cast(),
-                    _mm256_maskz_compress_epi16(g, _mm256_add_epi16(iota, _mm256_set1_epi16(s as i16))),
-                );
-                n += g.count_ones() as usize;
+                let s = p * SIFT_KERN_SLOTS + ch * 16;
+                if let (Some(vo), Some(so)) = (vals[n..].first_chunk_mut::<16>(), slot[n..].first_chunk_mut::<16>()) {
+                    store512_f32(vo, _mm512_maskz_compress_ps(g, v));
+                    store256_u16(
+                        so,
+                        _mm256_maskz_compress_epi16(g, _mm256_add_epi16(iota, _mm256_set1_epi16(s as i16))),
+                    );
+                    n += g.count_ones() as usize;
+                } else {
+                    select_gt_tail(slot, vals, &mut n, s, sc_b, u32::from(g));
+                }
             }
-        });
-        n as i32
+            nz &= nz - 1;
+        }
     }
+    n as i32
 }
 pub(crate) const BM25_TABLE_AVX512: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_pdep_avx2,

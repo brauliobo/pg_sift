@@ -1,32 +1,34 @@
 //! x86_64 AVX2 and AVX-512 BM25 kernels.
 
 use super::tf::{ESCAPE_BASE, EXPAND, TfRun, bits_of};
-use super::{Bmw128, bmw128_ub_scalar, tids_below_scalar};
-use crate::vec_x86::{load64, load256, load512, sum_chunks, to_array256};
+use super::{Bmw128, bmw128_ub_scalar, nbits64, om_scan_from, tids_below_scalar, ub_accum_scalar};
+use crate::blocks::map_chunks;
+use crate::vec_x86::{
+    load64, load128, load256, load256f, load512, load512f, store128, store256, store256f, store512f, sum_chunks,
+    to_array256,
+};
 
 /// # Safety
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bmw128_ub_avx2(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+pub fn bmw128_ub_avx2(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     use core::arch::x86_64::{
-        __m256i, _CMP_GT_OQ, _mm_cvtss_f32, _mm_max_ps, _mm_max_ss, _mm_movehl_ps, _mm_shuffle_ps, _mm256_add_ps,
+        _CMP_GT_OQ, _mm_cvtss_f32, _mm_max_ps, _mm_max_ss, _mm_movehl_ps, _mm_shuffle_ps, _mm256_add_ps,
         _mm256_and_si256, _mm256_blendv_ps, _mm256_castps256_ps128, _mm256_cmp_ps, _mm256_cvtepi32_ps, _mm256_div_ps,
-        _mm256_extractf128_ps, _mm256_loadu_si256, _mm256_max_ps, _mm256_mul_ps, _mm256_set1_epi32, _mm256_set1_ps,
-        _mm256_setzero_ps, _mm256_srli_epi32,
+        _mm256_extractf128_ps, _mm256_max_ps, _mm256_mul_ps, _mm256_set1_epi32, _mm256_set1_ps, _mm256_setzero_ps,
+        _mm256_srli_epi32,
     };
-    let n = arr.len();
+    let (blocks, rest) = arr.as_chunks::<8>();
     let vff = _mm256_set1_epi32(0xFF);
     let vk1_1mb = _mm256_set1_ps(k1_1mb);
     let vk1_b_inv = _mm256_set1_ps(k1_b_inv);
     let vw = _mm256_set1_ps(w_scale);
     let vzero = _mm256_setzero_ps();
     let mut vbest = vzero;
-    let mut i = 0usize;
 
-    while i + 8 <= n {
-        // SAFETY: `Bmw128` is `#[repr(C)]` 4 bytes; `i + 8 <= n` guarantees 32 bytes readable.
-        let raw = unsafe { _mm256_loadu_si256(arr.as_ptr().add(i).cast::<__m256i>()) };
+    for b in blocks {
+        let raw = load256(b);
         let tf = _mm256_cvtepi32_ps(_mm256_and_si256(raw, vff));
         let dl = _mm256_cvtepi32_ps(_mm256_srli_epi32::<16>(raw));
         let denom = _mm256_add_ps(_mm256_add_ps(tf, vk1_1mb), _mm256_mul_ps(vk1_b_inv, dl));
@@ -36,16 +38,12 @@ pub unsafe fn bmw128_ub_avx2(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale
             _mm256_cmp_ps::<_CMP_GT_OQ>(denom, vzero),
         );
         vbest = _mm256_max_ps(s, vbest);
-        i += 8;
     }
     let m4 = _mm_max_ps(_mm256_castps256_ps128(vbest), _mm256_extractf128_ps::<1>(vbest));
     let m2 = _mm_max_ps(m4, _mm_movehl_ps(m4, m4));
-    let mut best = _mm_cvtss_f32(_mm_max_ss(m2, _mm_shuffle_ps::<1>(m2, m2)));
-    let tail = bmw128_ub_scalar(&arr[i..], k1_1mb, k1_b_inv, w_scale);
-    if tail > best {
-        best = tail;
-    }
-    best
+    let best = _mm_cvtss_f32(_mm_max_ss(m2, _mm_shuffle_ps::<1>(m2, m2)));
+    let tail = bmw128_ub_scalar(rest, k1_1mb, k1_b_inv, w_scale);
+    if tail > best { tail } else { best }
 }
 
 /// # Safety
@@ -76,6 +74,155 @@ pub fn tids_below_avx512(tids: &[u64], lim: u64) -> u32 {
     let vlim = _mm512_set1_epi64(lim as i64);
     let block = |v: &[u64; 8]| _mm512_cmplt_epu64_mask(load512(v), vlim).count_ones();
     sum_chunks(tids, block, |rest| tids_below_scalar(rest, lim))
+}
+
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn om_scan_avx2(om: &[u64]) -> (u32, u32) {
+    use core::arch::x86_64::_mm256_testz_si256;
+    let (blocks, rest) = om.as_chunks::<4>();
+    let (mut c, mut hi) = (0u32, 1u32);
+    for (bi, block) in blocks.iter().enumerate() {
+        let v = load256(block);
+        if _mm256_testz_si256(v, v) == 0 {
+            let base = (bi * 4) as u32;
+            for (j, &w) in block.iter().enumerate() {
+                if w != 0 {
+                    let top = ((base + j as u32) & 7) * 64 + nbits64(w);
+                    c += w.count_ones();
+                    hi = hi.max(top);
+                }
+            }
+        }
+    }
+    om_scan_from(rest, blocks.len() * 4, c, hi)
+}
+
+/// # Safety
+/// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt")]
+pub fn om_scan_avx512(om: &[u64]) -> (u32, u32) {
+    use core::arch::x86_64::{
+        _mm512_add_epi64, _mm512_popcnt_epi64, _mm512_reduce_add_epi64, _mm512_setzero_si512, _mm512_test_epi64_mask,
+    };
+    let (blocks, rest) = om.as_chunks::<8>();
+    let mut acc = _mm512_setzero_si512();
+    let mut hi = 1u32;
+    for block in blocks {
+        let v = load512(block);
+        let nz = u32::from(_mm512_test_epi64_mask(v, v));
+        if nz != 0 {
+            acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(v));
+            let top_w = 31u32 - nz.leading_zeros();
+            let top = top_w * 64 + nbits64(block[top_w as usize]);
+            hi = hi.max(top);
+        }
+    }
+    om_scan_from(rest, blocks.len() * 8, _mm512_reduce_add_epi64(acc) as u32, hi)
+}
+
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn ub_accum_avx2(ub: &mut [f32], bounds: &[u8], w: f32) {
+    use core::arch::x86_64::{_mm256_add_ps, _mm256_cvtepi32_ps, _mm256_cvtepu8_epi32, _mm256_mul_ps, _mm256_set1_ps};
+    let vw = _mm256_set1_ps(w);
+    let block = |bp: &[u8; 8], u: &mut [f32; 8]| {
+        let b = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(load64(bp)));
+        store256f(u, _mm256_add_ps(load256f(u), _mm256_mul_ps(vw, b)));
+    };
+    map_chunks(bounds, ub, block, |bp, u| ub_accum_scalar(u, bp, w));
+}
+
+/// # Safety
+/// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
+pub fn ub_accum_avx512(ub: &mut [f32], bounds: &[u8], w: f32) {
+    use core::arch::x86_64::{_mm512_add_ps, _mm512_cvtepi32_ps, _mm512_cvtepu8_epi32, _mm512_mul_ps, _mm512_set1_ps};
+    let vw = _mm512_set1_ps(w);
+    let block = |bp: &[u8; 16], u: &mut [f32; 16]| {
+        let b = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(load128(bp)));
+        store512f(u, _mm512_add_ps(load512f(u), _mm512_mul_ps(vw, b)));
+    };
+    map_chunks(bounds, ub, block, |bp, u| ub_accum_scalar(u, bp, w));
+}
+
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn expand_pdep_avx2(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], mut pos: u32) -> u32 {
+    use core::arch::x86_64::_pdep_u64;
+    let mut left = 0u32;
+    for ((o, &m), &b) in dst.iter_mut().zip(mask).zip(base) {
+        let n = b.count_ones();
+        let bits = if n == 0 {
+            0
+        } else {
+            let wi = (pos >> 6) as usize;
+            let sh = pos & 63;
+            let mut x = rankbits.get(wi).copied().unwrap_or(0) >> sh;
+            if sh != 0 && sh + n > 64 {
+                x |= rankbits.get(wi + 1).copied().unwrap_or(0) << (64 - sh);
+            }
+            x
+        };
+        let v = m & _pdep_u64(bits, b);
+        *o = v;
+        left += v.count_ones();
+        pos = pos.wrapping_add(n);
+    }
+    left
+}
+
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn and_wide_avx2(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
+    use core::arch::x86_64::{
+        _mm_and_si128, _mm256_and_si256, _mm256_castsi128_si256, _mm256_or_si256, _mm256_setzero_si256,
+        _mm256_testz_si256,
+    };
+    let n = dst.len().min(a.len()).min(b.len());
+    let (d32, dr) = dst[..n].as_chunks_mut::<32>();
+    let (a32, ar) = a[..n].as_chunks::<32>();
+    let (b32, br) = b[..n].as_chunks::<32>();
+    let mut acc = _mm256_setzero_si256();
+    for ((d, a), b) in d32.iter_mut().zip(a32).zip(b32) {
+        let x = _mm256_and_si256(load256(a), load256(b));
+        store256(d, x);
+        acc = _mm256_or_si256(acc, x);
+    }
+    let (d16, dr) = dr.as_chunks_mut::<16>();
+    let (a16, ar) = ar.as_chunks::<16>();
+    let (b16, br) = br.as_chunks::<16>();
+    if let (Some(d), Some(a), Some(b)) = (d16.first_mut(), a16.first(), b16.first()) {
+        let x = _mm_and_si128(load128(a), load128(b));
+        store128(d, x);
+        acc = _mm256_or_si256(acc, _mm256_castsi128_si256(x));
+    }
+    let mut t = 0u64;
+    let (d8, dr) = dr.as_chunks_mut::<8>();
+    let (a8, ar) = ar.as_chunks::<8>();
+    let (b8, br) = br.as_chunks::<8>();
+    if let (Some(d), Some(a), Some(b)) = (d8.first_mut(), a8.first(), b8.first()) {
+        t = u64::from_le_bytes(*a) & u64::from_le_bytes(*b);
+        *d = t.to_le_bytes();
+    }
+    if !dr.is_empty() {
+        for ((d, &a), &b) in dr.iter_mut().zip(ar).zip(br) {
+            let x = a & b;
+            *d = x;
+            t |= u64::from(x);
+        }
+    }
+    _mm256_testz_si256(acc, acc) == 0 || t != 0
 }
 
 /// 64 nibbles, a byte each, plus [`NIBBLE_BASE`](super::tf::NIBBLE_BASE). `odd` skips the first one.

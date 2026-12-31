@@ -3,10 +3,11 @@
 use core::arch::aarch64::{uint8x16_t, uint64x2_t, vandq_u64, vbicq_u64, vorrq_u64};
 
 use super::{
-    bits_and_count_scalar, bits_and_scalar, bits_andnot_scalar, bits_count_scalar, bits_or_scalar, bytes_to_bits_by,
+    bits_and_assign_scalar, bits_and_count_scalar, bits_and_scalar, bits_andnot_assign_scalar, bits_andnot_scalar,
+    bits_count_bytes_scalar, bits_count_scalar, bits_or_assign_scalar, bits_or_scalar, bytes_to_bits_by,
     count_nonzero_u8_scalar, flags_by, masked_words, select_bits,
 };
-use crate::blocks::zip_chunks;
+use crate::blocks::{map_chunks, zip_chunks};
 use crate::vec_neon::{count_lanes, load_u8, load_u8x8, load_u64, movemask, store_u8, store_u16, store_u32, store_u64};
 
 /// Adds the set bits of `bytes` to the two 64-bit counters.
@@ -17,9 +18,12 @@ fn popcount_add(acc: uint64x2_t, bytes: uint8x16_t) -> uint64x2_t {
     vpadalq_u32(acc, vpadalq_u16(vdupq_n_u32(0), vpaddlq_u8(vcntq_u8(bytes))))
 }
 
-binary_kernel!(bits_and_neon, "neon", 2, load_u64, store_u64, vandq_u64, bits_and_scalar);
-binary_kernel!(bits_or_neon, "neon", 2, load_u64, store_u64, vorrq_u64, bits_or_scalar);
-binary_kernel!(bits_andnot_neon, "neon", 2, load_u64, store_u64, vbicq_u64, bits_andnot_scalar);
+bit_op_kernels! {
+    "neon", 2, load_u64, store_u64;
+    bits_and_neon, bits_and_assign_neon, vandq_u64, bits_and_scalar, bits_and_assign_scalar;
+    bits_or_neon, bits_or_assign_neon, vorrq_u64, bits_or_scalar, bits_or_assign_scalar;
+    bits_andnot_neon, bits_andnot_assign_neon, vbicq_u64, bits_andnot_scalar, bits_andnot_assign_scalar;
+}
 
 /// # Safety
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
@@ -33,6 +37,34 @@ pub fn bits_count_neon(words: &[u64]) -> u64 {
         acc = popcount_add(acc, vreinterpretq_u8_u64(load_u64(v)));
     }
     vaddvq_u64(acc) + bits_count_scalar(rest)
+}
+
+/// # Safety
+/// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "neon")]
+pub fn bits_count_bytes_neon(bytes: &[u8]) -> u64 {
+    use core::arch::aarch64::{
+        vaddq_u8, vaddvq_u64, vcntq_u8, vdupq_n_u16, vdupq_n_u64, vpadalq_u8, vpadalq_u32, vpaddlq_u16,
+    };
+    let (blocks, rest) = bytes.as_chunks::<64>();
+    if blocks.is_empty() {
+        return bits_count_bytes_scalar(bytes);
+    }
+    let mut acc = vdupq_n_u64(0);
+    for run in blocks.chunks(1000) {
+        let mut a16 = vdupq_n_u16(0);
+        for b in run {
+            let (q, _) = b.as_chunks::<16>();
+            let c = vaddq_u8(
+                vaddq_u8(vcntq_u8(load_u8(&q[0])), vcntq_u8(load_u8(&q[1]))),
+                vaddq_u8(vcntq_u8(load_u8(&q[2])), vcntq_u8(load_u8(&q[3]))),
+            );
+            a16 = vpadalq_u8(a16, c);
+        }
+        acc = vpadalq_u32(acc, vpaddlq_u16(a16));
+    }
+    vaddvq_u64(acc) + bits_count_bytes_scalar(rest)
 }
 
 /// # Safety

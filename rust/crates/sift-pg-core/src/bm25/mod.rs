@@ -6,4 +6,3 @@ pub(crate) mod avx512;
 pub(crate) mod neon;
 pub(crate) mod scalar;
 pub mod simd;
-pub(crate) mod tails;

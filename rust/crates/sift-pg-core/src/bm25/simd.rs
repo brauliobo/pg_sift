@@ -1,5 +1,4 @@
 pub use crate::abi::consts::SIFT_GROUP_SHIFT;
-pub(crate) use crate::bm25::tails::{om_scan_tail, vop_tail_inline};
 use core::ffi::c_int;
 use core::ptr;
 pub use sift_bm25::bitmap::nbits64;
@@ -108,17 +107,7 @@ pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4],
 }
 #[inline(always)]
 pub(crate) unsafe fn popcount_words_inline(p: *const u8, n: usize) -> u64 {
-    unsafe {
-        let (mut c, mut i) = (0u64, 0usize);
-        while i + 8 <= n {
-            c += u64::from(ld8(p.add(i)).count_ones());
-            i += 8;
-        }
-        for idx in i..n {
-            c += u64::from((*p.add(idx)).count_ones());
-        }
-        c
-    }
+    sift_simd::bits::bits_count_bytes_scalar(unsafe { sift_pg_base::guard::opt_slice(p, n) })
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(always)]
@@ -482,23 +471,100 @@ pub(crate) unsafe fn ef_rank_inline(highs: *const u8, end: *const u8, h: u64, po
         ones
     }
 }
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn call_vop(
+    o: *mut u64,
+    a: *const u64,
+    b: *const u64,
+    n: usize,
+    op: c_int,
+    and3: impl FnOnce(&mut [u64], &[u64], &[u64]),
+    or3: impl FnOnce(&mut [u64], &[u64], &[u64]),
+    andn3: impl FnOnce(&mut [u64], &[u64], &[u64]),
+    and2: impl FnOnce(&mut [u64], &[u64]),
+    or2: impl FnOnce(&mut [u64], &[u64]),
+    andn2: impl FnOnce(&mut [u64], &[u64]),
+) {
+    use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+    if n == 0 || o.is_null() {
+        return;
+    }
+    let oc = o as *const u64;
+    if oc == a && oc == b {
+        if op != SIFT_VEC_PRED_AND && op != SIFT_VEC_PRED_OR {
+            unsafe { opt_slice_mut(o, n) }.fill(0);
+        }
+        return;
+    }
+    if oc == a {
+        let (out, rhs) = unsafe { (opt_slice_mut(o, n), opt_slice(b, n)) };
+        match op {
+            SIFT_VEC_PRED_AND => and2(out, rhs),
+            SIFT_VEC_PRED_OR => or2(out, rhs),
+            _ => andn2(out, rhs),
+        }
+        return;
+    }
+    if oc == b {
+        let (out, lhs) = unsafe { (opt_slice_mut(o, n), opt_slice(a, n)) };
+        match op {
+            SIFT_VEC_PRED_AND => and2(out, lhs),
+            SIFT_VEC_PRED_OR => or2(out, lhs),
+            _ => {
+                for (d, &av) in out.iter_mut().zip(lhs) {
+                    *d = av & !*d;
+                }
+            }
+        }
+        return;
+    }
+    let (out, sa, sb) = unsafe { (opt_slice_mut(o, n), opt_slice(a, n), opt_slice(b, n)) };
+    match op {
+        SIFT_VEC_PRED_AND => and3(out, sa, sb),
+        SIFT_VEC_PRED_OR => or3(out, sa, sb),
+        _ => andn3(out, sa, sb),
+    }
+}
 #[macro_export]
 #[doc(hidden)]
-macro_rules! bm25_vop_vec_body {
-    ($o:expr, $a:expr, $b:expr, $n:expr, $op:expr, $step:expr, $ld:expr, $st:expr, $and:expr, $or:expr, $andnot:expr) => {
-        let mut i = 0usize;
-        while i + $step <= $n {
-            let va = $ld($a.add(i).cast());
-            let vb = $ld($b.add(i).cast());
-            let res = match $op {
-                $crate::bm25::simd::SIFT_VEC_PRED_AND => $and(va, vb),
-                $crate::bm25::simd::SIFT_VEC_PRED_OR => $or(va, vb),
-                _ => $andnot(vb, va),
-            };
-            $st($o.add(i).cast(), res);
-            i += $step;
+macro_rules! bm25_ffi_slots {
+    (
+        $(#[$feat:meta])*
+        popcount = $pop:ident => $pop_k:path;
+        vop = $vop:ident => [$and3:path, $or3:path, $andn3:path, $and2:path, $or2:path, $andn2:path];
+        tids_below = $tb:ident => $tb_k:path;
+        om_scan = $om:ident => $om_k:path;
+    ) => {
+        #[inline(never)]
+        $(#[$feat])*
+        unsafe extern "C" fn $pop(p: *const u8, n: usize) -> u64 {
+            unsafe { $pop_k(sift_pg_base::guard::opt_slice(p, n)) }
         }
-        $crate::bm25::simd::vop_tail_inline($o, $a, $b, i, $n, $op);
+        #[inline(never)]
+        $(#[$feat])*
+        unsafe extern "C" fn $vop(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: core::ffi::c_int) {
+            unsafe {
+                $crate::bm25::simd::call_vop(
+                    o, a, b, n, op,
+                    |d, a, b| $and3(d, a, b), |d, a, b| $or3(d, a, b), |d, a, b| $andn3(d, a, b),
+                    |d, s| $and2(d, s), |d, s| $or2(d, s), |d, s| $andn2(d, s),
+                );
+            }
+        }
+        #[inline(never)]
+        $(#[$feat])*
+        unsafe extern "C" fn $tb(t: *const u64, n: u32, lim: u64) -> u32 {
+            unsafe { $tb_k(sift_pg_base::guard::opt_slice(t, n as usize), lim) }
+        }
+        #[inline(never)]
+        $(#[$feat])*
+        unsafe extern "C" fn $om(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
+            unsafe {
+                let (c, hi) = $om_k(sift_pg_base::guard::opt_slice(om, nwords as usize));
+                (*count, *maxbit) = (c, hi);
+            }
+        }
     };
 }
 #[unsafe(no_mangle)]

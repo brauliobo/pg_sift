@@ -1,87 +1,96 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::bm25_kern::{
-    SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_for_each_knorm_byte,
-    bm25_sel_scalar_rs, bm25_ub_accum_loop, expand_scalar_rs, select_gt_scalar_rs, tf_decode_scalar_rs,
-    ub_accum_scalar_rs,
+    SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs, bm25_simd_io,
+    expand_scalar_rs, for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs, tf_decode_scalar_rs,
+    ub_accum_slot,
 };
 use core::arch::aarch64::*;
 use core::ffi::c_int;
-#[inline(always)]
+
+bm25_simd_io! {
+    load "neon" load_u8x8([u8; 8]) -> uint8x8_t = vld1_u8;
+    load "neon" load_u8([u8; 16]) -> uint8x16_t = vld1q_u8;
+    load "neon" load_u16([u16; 8]) -> uint16x8_t = vld1q_u16;
+    load "neon" load_u32([u32; 4]) -> uint32x4_t = vld1q_u32;
+    load "neon" load_u64([u64; 2]) -> uint64x2_t = vld1q_u64;
+    load "neon" load_f32([f32; 4]) -> float32x4_t = vld1q_f32;
+    store "neon" store_f32([f32; 4], float32x4_t) = vst1q_f32;
+}
+#[inline]
+#[target_feature(enable = "neon")]
 fn neon_movemask64(v0: uint8x16_t, v1: uint8x16_t, v2: uint8x16_t, v3: uint8x16_t) -> u64 {
-    static BIT: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-    unsafe {
-        let b = vld1q_u8(BIT.as_ptr());
-        let p0 = vpaddq_u8(vandq_u8(v0, b), vandq_u8(v1, b));
-        let p1 = vpaddq_u8(vandq_u8(v2, b), vandq_u8(v3, b));
-        let q = vpaddq_u8(p0, p1);
-        let r = vpaddq_u8(q, q);
-        vgetq_lane_u64::<0>(vreinterpretq_u64_u8(r))
-    }
+    const BYTE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+    let b = load_u8(&BYTE_BITS);
+    let p0 = vpaddq_u8(vandq_u8(v0, b), vandq_u8(v1, b));
+    let p1 = vpaddq_u8(vandq_u8(v2, b), vandq_u8(v3, b));
+    let q = vpaddq_u8(p0, p1);
+    vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(q, q)))
 }
-#[inline(always)]
-unsafe fn bytes_nz_neon(pm: *const u64) -> u64 {
-    let b = pm.cast::<u8>();
-    unsafe {
-        !neon_movemask64(
-            vceqzq_u8(vld1q_u8(b)),
-            vceqzq_u8(vld1q_u8(b.add(16))),
-            vceqzq_u8(vld1q_u8(b.add(32))),
-            vceqzq_u8(vld1q_u8(b.add(48))),
-        )
-    }
+#[inline]
+#[target_feature(enable = "neon")]
+fn bytes_nz_neon(pm: &[u64; SIFT_OFFMASK_WORDS]) -> u64 {
+    let q = pm.as_chunks::<2>().0;
+    !neon_movemask64(
+        vceqzq_u8(vreinterpretq_u8_u64(load_u64(&q[0]))),
+        vceqzq_u8(vreinterpretq_u8_u64(load_u64(&q[1]))),
+        vceqzq_u8(vreinterpretq_u8_u64(load_u64(&q[2]))),
+        vceqzq_u8(vreinterpretq_u8_u64(load_u64(&q[3]))),
+    )
 }
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn lanes4_neon(k: u32) -> uint32x4_t {
-    static BIT: [u32; 4] = [1, 2, 4, 8];
-    unsafe { vtstq_u32(vdupq_n_u32(k), vld1q_u32(BIT.as_ptr())) }
+    const LANE_BITS: [u32; 4] = [1, 2, 4, 8];
+    vtstq_u32(vdupq_n_u32(k), load_u32(&LANE_BITS))
 }
 #[inline(never)]
+#[target_feature(enable = "neon")]
 unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
-    static WEIGHT: [u8; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
-    let mut n = 0i32;
-    unsafe {
-        let th = vdupq_n_f32(thr);
-        let wt = vld1_u8(WEIGHT.as_ptr());
-        for p in 0..(npages.max(0) as usize) {
-            let mut nz = bytes_nz_neon(cand.add(p * SIFT_OFFMASK_WORDS));
-            while nz != 0 {
-                let s = p * SIFT_KERN_SLOTS + (nz.trailing_zeros() as usize) * 8;
-                let k = ((*cand.add(s >> 6) >> (s & 63)) & 0xFF) as u32;
-                let m0 = vcgtq_f32(vld1q_f32(scores.add(s)), th);
-                let m1 = vcgtq_f32(vld1q_f32(scores.add(s + 4)), th);
-                let bits = u32::from(vaddv_u8(vand_u8(
-                    vmovn_u16(vuzp1q_u16(vreinterpretq_u16_u32(m0), vreinterpretq_u16_u32(m1))),
-                    wt,
-                )));
-                let g = bits & k;
-                *cand.add(s >> 6) ^= u64::from(k ^ g) << (s & 63);
-                n += g.count_ones() as i32;
-                nz &= nz - 1;
-            }
+    const WEIGHT: [u8; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
+    let (c_pages, sc_pages) = unsafe { prune_gt_slices(cand, scores, npages) };
+    let (th, wt, mut n) = (vdupq_n_f32(thr), load_u8x8(&WEIGHT), 0i32);
+    for (c_pg, sc_pg) in c_pages.iter_mut().zip(sc_pages) {
+        let sc_b = sc_pg.as_chunks::<8>().0;
+        let mut nz = bytes_nz_neon(c_pg);
+        while nz != 0 {
+            let b = (nz.trailing_zeros() as usize) & 63;
+            let sh = (b * 8) & 63;
+            let k = ((c_pg[b >> 3] >> sh) & 0xFF) as u32;
+            let sc4 = sc_b[b].as_chunks::<4>().0;
+            let m0 = vcgtq_f32(load_f32(&sc4[0]), th);
+            let m1 = vcgtq_f32(load_f32(&sc4[1]), th);
+            let bits = u32::from(vaddv_u8(vand_u8(
+                vmovn_u16(vuzp1q_u16(vreinterpretq_u16_u32(m0), vreinterpretq_u16_u32(m1))),
+                wt,
+            )));
+            let g = bits & k;
+            c_pg[b >> 3] ^= u64::from(k ^ g) << sh;
+            n += g.count_ones() as i32;
+            nz &= nz - 1;
         }
     }
     n
 }
 #[inline(never)]
+#[target_feature(enable = "neon")]
 unsafe extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
-    unsafe {
-        for p in 0..(npages.max(0) as usize) {
-            let mut nz = bytes_nz_neon(mask.add(p * SIFT_OFFMASK_WORDS));
-            while nz != 0 {
-                let s = p * SIFT_KERN_SLOTS + (nz.trailing_zeros() as usize) * 8;
-                let k = ((*mask.add(s >> 6) >> (s & 63)) & 0xFF) as u32;
-                let a0 = vld1q_f32(scores.add(s));
-                let a1 = vld1q_f32(scores.add(s + 4));
-                let b0 = vld1q_f32(other.add(s));
-                let b1 = vld1q_f32(other.add(s + 4));
-                vst1q_f32(scores.add(s), vbslq_f32(lanes4_neon(k & 15), vbslq_f32(vcgtq_f32(a0, b0), a0, b0), a0));
-                vst1q_f32(scores.add(s + 4), vbslq_f32(lanes4_neon(k >> 4), vbslq_f32(vcgtq_f32(a1, b1), a1, b1), a1));
-                nz &= nz - 1;
-            }
+    let (sc_pages, oth_pages, m_pages) = unsafe { max_merge_slices(scores, other, mask, npages) };
+    for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
+        let (sc_b, oth_b) = (sc_pg.as_chunks_mut::<8>().0, oth_pg.as_chunks::<8>().0);
+        let mut nz = bytes_nz_neon(m_pg);
+        while nz != 0 {
+            let b = (nz.trailing_zeros() as usize) & 63;
+            let k = ((m_pg[b >> 3] >> ((b * 8) & 63)) & 0xFF) as u32;
+            let (sc4, oth4) = (sc_b[b].as_chunks_mut::<4>().0, oth_b[b].as_chunks::<4>().0);
+            let (a0, a1, b0, b1) = (load_f32(&sc4[0]), load_f32(&sc4[1]), load_f32(&oth4[0]), load_f32(&oth4[1]));
+            store_f32(&mut sc4[0], vbslq_f32(lanes4_neon(k & 15), vbslq_f32(vcgtq_f32(a0, b0), a0, b0), a0));
+            store_f32(&mut sc4[1], vbslq_f32(lanes4_neon(k >> 4), vbslq_f32(vcgtq_f32(a1, b1), a1, b1), a1));
+            nz &= nz - 1;
         }
     }
 }
 #[inline(never)]
+#[target_feature(enable = "neon")]
 unsafe extern "C" fn knorm_neon(
     knorm: *mut f32,
     dl: *const *const u16,
@@ -90,51 +99,41 @@ unsafe extern "C" fn knorm_neon(
     bm: *const SiftBm25,
 ) {
     unsafe {
-        let b = &*bm;
-        let c0 = vdupq_n_f32(b.c0);
-        let c1 = vdupq_n_f32(b.c1);
-        bm25_for_each_knorm_byte!(knorm, dl, mask, npages, bytes_nz_neon, |kp, row, s, k, last| {
-            let d = if s + 7 <= last {
-                vld1q_u16(row.add(s))
-            } else {
-                let mut tmp = [0u16; 8];
-                let mut m = k;
-                while m != 0 {
-                    let bit = m.trailing_zeros() as usize;
-                    tmp[bit] = *row.add(s + bit);
-                    m &= m - 1;
-                }
-                vld1q_u16(tmp.as_ptr())
-            };
-            vst1q_f32(
-                kp.add(s),
-                vbslq_f32(
-                    lanes4_neon(k & 15),
-                    vaddq_f32(c0, vmulq_f32(c1, vcvtq_f32_u32(vmovl_u16(vget_low_u16(d))))),
-                    vld1q_f32(kp.add(s)),
-                ),
-            );
-            vst1q_f32(
-                kp.add(s + 4),
-                vbslq_f32(
-                    lanes4_neon(k >> 4),
-                    vaddq_f32(c0, vmulq_f32(c1, vcvtq_f32_u32(vmovl_high_u16(d)))),
-                    vld1q_f32(kp.add(s + 4)),
-                ),
-            );
-        });
+        for_each_knorm_byte(
+            knorm,
+            dl,
+            mask,
+            npages,
+            bm,
+            |pm| bytes_nz_neon(pm),
+            |kp, row, s, k, c0, c1| {
+                let (vc0, vc1) = (vdupq_n_f32(c0), vdupq_n_f32(c1));
+                let d = if let Some(chunk) = row.get(s..s + 8).and_then(|sl| sl.first_chunk::<8>()) {
+                    load_u16(chunk)
+                } else {
+                    let mut tmp = [0u16; 8];
+                    let mut m = k;
+                    while m != 0 {
+                        let bit = m.trailing_zeros() as usize;
+                        tmp[bit] = row[s + bit];
+                        m &= m - 1;
+                    }
+                    load_u16(&tmp)
+                };
+                let kp4 = kp.as_chunks_mut::<4>().0;
+                let lo = vaddq_f32(vc0, vmulq_f32(vc1, vcvtq_f32_u32(vmovl_u16(vget_low_u16(d)))));
+                let hi = vaddq_f32(vc0, vmulq_f32(vc1, vcvtq_f32_u32(vmovl_high_u16(d))));
+                let (cur0, cur1) = (load_f32(&kp4[0]), load_f32(&kp4[1]));
+                store_f32(&mut kp4[0], vbslq_f32(lanes4_neon(k & 15), lo, cur0));
+                store_f32(&mut kp4[1], vbslq_f32(lanes4_neon(k >> 4), hi, cur1));
+            },
+        );
     }
 }
-#[inline(never)]
-unsafe extern "C" fn ub_accum_neon(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
-    unsafe {
-        let vw = vdupq_n_f32(w);
-        bm25_ub_accum_loop!(ub, bounds, w, n, 4, |u: *mut f32, bp: *const u8| {
-            let b = [f32::from(*bp), f32::from(*bp.add(1)), f32::from(*bp.add(2)), f32::from(*bp.add(3))];
-            vst1q_f32(u, vaddq_f32(vld1q_f32(u), vmulq_f32(vw, vld1q_f32(b.as_ptr()))));
-        });
-    }
-}
+ub_accum_slot!(
+    #[target_feature(enable = "neon")]
+    ub_accum_neon = sift_simd::bm25::ub_accum_neon
+);
 pub(crate) const BM25_TABLE_NEON: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,

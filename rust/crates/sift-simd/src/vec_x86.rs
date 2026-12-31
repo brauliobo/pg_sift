@@ -1,10 +1,11 @@
 //! Safe x86_64 vector loads, stores and mask helpers over fixed-size arrays, and the drivers only x86_64 kernels use.
 
 use core::arch::x86_64::{
-    __m128i, __m256d, __m256i, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128, _mm256_blendv_pd,
-    _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_si256,
-    _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_si512,
-    _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_si512,
+    __m128i, __m256, __m256d, __m256i, __m512, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128,
+    _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_ps,
+    _mm256_loadu_si256, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_ps,
+    _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_ps, _mm512_loadu_si512, _mm512_mask_compressstoreu_epi16,
+    _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -13,7 +14,7 @@ pub(crate) trait Lane: Copy + Default {}
 macro_rules! lanes {
     ($($t:ty),*) => { $(impl Lane for $t {})* };
 }
-lanes!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64);
+lanes!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, crate::bm25::Bmw128);
 
 macro_rules! unaligned_io {
     ($feature:literal, $bytes:literal, $vec:ty, $load:ident = $loadu:ident, $store:ident = $storeu:ident) => {
@@ -36,8 +37,10 @@ macro_rules! unaligned_io {
 }
 unaligned_io!("sse2", 16, __m128i, load128 = _mm_loadu_si128, store128 = _mm_storeu_si128);
 unaligned_io!("avx", 32, __m256i, load256 = _mm256_loadu_si256, store256 = _mm256_storeu_si256);
+unaligned_io!("avx", 32, __m256, load256f = _mm256_loadu_ps, store256f = _mm256_storeu_ps);
 unaligned_io!("avx", 32, __m256d, load256d = _mm256_loadu_pd, store256d = _mm256_storeu_pd);
 unaligned_io!("avx512f", 64, __m512i, load512 = _mm512_loadu_si512, store512 = _mm512_storeu_si512);
+unaligned_io!("avx512f", 64, __m512, load512f = _mm512_loadu_ps, store512f = _mm512_storeu_ps);
 unaligned_io!("avx512f", 64, __m512d, load512d = _mm512_loadu_pd, store512d = _mm512_storeu_pd);
 
 macro_rules! compressstore512 {

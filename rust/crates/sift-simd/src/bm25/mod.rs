@@ -1,7 +1,10 @@
-//! BM25 BMW128 upper-bound and TID threshold counting kernels.
+//! BM25 BMW128 upper-bound, posting-list, and term-frequency kernels.
 //!
 //! All floating-point kernels strictly avoid FMA (`-ffp-contract=off` parity) so
-//! scalar, AVX2, and NEON paths produce bit-identical IEEE-754 results.
+//! scalar, AVX2, AVX-512, and NEON paths produce bit-identical IEEE-754 results.
+
+use crate::bits::bits_from_slice;
+use crate::popcount_u64;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod neon;
@@ -10,13 +13,16 @@ mod tf;
 mod x86;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-pub use neon::bmw128_ub_neon;
+pub use neon::{bmw128_ub_neon, tids_below_neon, ub_accum_neon};
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub use tf::EXPAND;
 use tf::position_after;
 pub use tf::{TF_BLOCK, TF_PAD, TfPosition, TfRun, TfStreams, tf_decode_scalar};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-pub use x86::{bmw128_ub_avx2, tf_decode_avx2, tf_decode_avx512, tids_below_avx2, tids_below_avx512};
+pub use x86::{
+    and_wide_avx2, bmw128_ub_avx2, expand_pdep_avx2, om_scan_avx2, om_scan_avx512, tf_decode_avx2, tf_decode_avx512,
+    tids_below_avx2, tids_below_avx512, ub_accum_avx2, ub_accum_avx512,
+};
 
 /// 128-doc Block-Max WAND header for `SiftBmw128`.
 #[repr(C)]
@@ -25,6 +31,11 @@ pub struct Bmw128 {
     pub max_tf: u8,
     pub flags: u8,
     pub min_dl: u16,
+}
+
+#[inline(always)]
+pub(super) const fn nbits64(x: u64) -> u32 {
+    if x == 0 { 0 } else { 64 - x.leading_zeros() }
 }
 
 /// Upper-bound reduction over 128-doc BMW headers (strictly non-FMA IEEE `f32`).
@@ -43,11 +54,74 @@ pub fn bmw128_ub_scalar(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32
 
 /// Counts entries in `tids` strictly less than `lim`.
 pub fn tids_below_scalar(tids: &[u64], lim: u64) -> u32 {
-    let mut c = 0u32;
-    for &t in tids {
-        c += u32::from(t < lim);
+    tids.iter().map(|&t| u32::from(t < lim)).sum()
+}
+
+#[inline(always)]
+pub(super) fn om_scan_from(om: &[u64], start: usize, mut c: u32, mut hi: u32) -> (u32, u32) {
+    for (offset, &w) in om.iter().enumerate() {
+        if w != 0 {
+            let top = (((start + offset) as u32) & 7) * 64 + nbits64(w);
+            c += popcount_u64(w);
+            hi = hi.max(top);
+        }
     }
-    c
+    (c, hi)
+}
+
+/// Counts set bits in an offset-mask word slice and returns `(count, max_bit_in_page_group)`.
+pub fn om_scan_scalar(om: &[u64]) -> (u32, u32) {
+    om_scan_from(om, 0, 0, 1)
+}
+
+/// Accumulates `ub[i] += w * f32::from(bounds[i])` without FMA.
+pub fn ub_accum_scalar(ub: &mut [f32], bounds: &[u8], w: f32) {
+    for (u, &b) in ub.iter_mut().zip(bounds) {
+        *u += w * f32::from(b);
+    }
+}
+
+/// Expands `rankbits` from bit `pos` into the set positions of `base`, masked by `mask`, returning total set bits.
+pub fn expand_pdep_scalar(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], mut pos: u32) -> u32 {
+    let mut left = 0u32;
+    for ((o, &m), &b) in dst.iter_mut().zip(mask).zip(base) {
+        let mut bm = b;
+        let cnt = popcount_u64(bm);
+        let mut src = if cnt == 0 { 0 } else { bits_from_slice(rankbits, pos) };
+        pos = pos.wrapping_add(cnt);
+        let mut r = 0u64;
+        while bm != 0 {
+            if (src & 1) != 0 {
+                r |= bm & bm.wrapping_neg();
+            }
+            bm &= bm - 1;
+            src >>= 1;
+        }
+        let v = r & m;
+        *o = v;
+        left += popcount_u64(v);
+    }
+    left
+}
+
+/// Bytewise `dst[i] = a[i] & b[i]`, returning whether any output byte is non-zero.
+pub fn and_wide_scalar(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
+    let n = dst.len().min(a.len()).min(b.len());
+    let (d8, dr) = dst[..n].as_chunks_mut::<8>();
+    let (a8, ar) = a[..n].as_chunks::<8>();
+    let (b8, br) = b[..n].as_chunks::<8>();
+    let mut acc = 0u64;
+    for ((d, a), b) in d8.iter_mut().zip(a8).zip(b8) {
+        let x = u64::from_le_bytes(*a) & u64::from_le_bytes(*b);
+        *d = x.to_le_bytes();
+        acc |= x;
+    }
+    for ((d, &a), &b) in dr.iter_mut().zip(ar).zip(br) {
+        let x = a & b;
+        *d = x;
+        acc |= u64::from(x);
+    }
+    acc != 0
 }
 
 pub fn bmw128_ub(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
@@ -62,8 +136,37 @@ pub fn tids_below(tids: &[u64], lim: u64) -> u32 {
     dispatch!(
         tids_below_scalar(tids, lim),
         x86 use_avx512 => tids_below_avx512,
-        x86 use_avx2 => tids_below_avx2
+        x86 use_avx2 => tids_below_avx2,
+        neon use_neon => tids_below_neon
     )
+}
+
+pub fn om_scan(om: &[u64]) -> (u32, u32) {
+    dispatch!(
+        om_scan_scalar(om),
+        x86 use_avx512_vpopcnt => om_scan_avx512,
+        x86 use_avx2 => om_scan_avx2
+    )
+}
+
+pub fn ub_accum(ub: &mut [f32], bounds: &[u8], w: f32) {
+    dispatch!(
+        ub_accum_scalar(ub, bounds, w),
+        x86 use_avx512 => ub_accum_avx512,
+        x86 use_avx2 => ub_accum_avx2,
+        neon use_neon => ub_accum_neon
+    )
+}
+
+pub fn expand_pdep(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], pos: u32) -> u32 {
+    dispatch!(
+        expand_pdep_scalar(dst, mask, base, rankbits, pos),
+        x86 use_avx2_bmi2_fast => expand_pdep_avx2
+    )
+}
+
+pub fn and_wide(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
+    dispatch!(and_wide_scalar(dst, a, b), x86 use_avx2 => and_wide_avx2)
 }
 
 type TfKernel = unsafe fn(TfRun);

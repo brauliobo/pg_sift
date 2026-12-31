@@ -2,10 +2,22 @@
 use crate::bm25::simd::{
     SiftGrp, SiftKernels, ef_rank_inline, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
     grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_set, grp_tids_inline, load_mask4,
-    nbits64, om_scan_tail,
 };
 use core::arch::x86_64::*;
-use core::ffi::c_int;
+
+crate::bm25_ffi_slots! {
+    #[target_feature(
+        enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
+    )]
+    popcount = bm25_popcount_avx512 => sift_simd::bits::bits_count_bytes_avx512;
+    vop = bm25_vop_avx512 => [
+        sift_simd::bits::bits_and_avx512, sift_simd::bits::bits_or_avx512, sift_simd::bits::bits_andnot_avx512,
+        sift_simd::bits::bits_and_assign_avx512, sift_simd::bits::bits_or_assign_avx512,
+        sift_simd::bits::bits_andnot_assign_avx512
+    ];
+    tids_below = bm25_tids_below_avx512 => sift_simd::bm25::tids_below_avx512;
+    om_scan = bm25_om_scan_avx512 => sift_simd::bm25::om_scan_avx512;
+}
 fn common_width(a: &SiftGrp, b: &SiftGrp) -> Option<u32> {
     (a.w == b.w).then_some(a.w)
 }
@@ -57,25 +69,6 @@ unsafe fn andnot_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, wb: 
         let x = _mm512_andnot_si512(ldb_512(b, wb), ldb_512(a, w));
         _mm512_mask_storeu_epi8(d.cast(), bz64(w), x);
         _mm512_test_epi64_mask(x, x) != 0
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_popcount_avx512(p: *const u8, n: usize) -> u64 {
-    unsafe {
-        let mut acc = _mm512_setzero_si512();
-        let mut i = 0usize;
-        while i + 64 <= n {
-            acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(_mm512_loadu_si512(p.add(i).cast())));
-            i += 64;
-        }
-        if i < n {
-            let tail = _mm512_maskz_loadu_epi8(bz64((n - i) as u32), p.add(i).cast());
-            acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(tail));
-        }
-        hsum_u64x8(acc)
     }
 }
 #[inline(always)]
@@ -483,63 +476,8 @@ unsafe extern "C" fn bm25_ranks_avx512(src: *const SiftGrp, sub: *const SiftGrp,
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_vop_avx512(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
-    unsafe {
-        crate::bm25_vop_vec_body!(
-            o,
-            a,
-            b,
-            n,
-            op,
-            8,
-            _mm512_loadu_si512,
-            _mm512_storeu_si512,
-            _mm512_and_si512,
-            _mm512_or_si512,
-            _mm512_andnot_si512
-        );
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
 unsafe extern "C" fn bm25_ef_rank_avx512(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64 {
     unsafe { ef_rank_inline(highs, end, h, pos) }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_tids_below_avx512(t: *const u64, n: u32, lim: u64) -> u32 {
-    if n == 0 || t.is_null() {
-        return 0;
-    }
-    unsafe { sift_simd::bm25::tids_below_avx512(sift_pg_base::guard::opt_slice(t, n as usize), lim) }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_om_scan_avx512(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
-    unsafe {
-        let mut acc = _mm512_setzero_si512();
-        let (mut hi, mut k) = (1u32, 0u32);
-        while k + 8 <= nwords {
-            let v = _mm512_loadu_si512(om.add(k as usize).cast());
-            let nz = u32::from(_mm512_test_epi64_mask(v, v));
-            if nz != 0 {
-                acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(v));
-                let top_w = 31u32 - nz.leading_zeros();
-                let top = top_w * 64 + nbits64(*om.add((k + top_w) as usize));
-                if top > hi {
-                    hi = top;
-                }
-            }
-            k += 8;
-        }
-        om_scan_tail(om, k, nwords, (hsum_u64x8(acc) as u32, hi), count, maxbit);
-    }
 }
 pub const AVX512_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_avx512,

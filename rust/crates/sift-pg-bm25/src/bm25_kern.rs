@@ -149,98 +149,202 @@ pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
 pub(crate) unsafe fn ld64(p: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(p.cast::<u64>()) }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
-pub(crate) unsafe fn rank_bits(rb: *const u64, pos: u32, n: u32) -> u64 {
-    if n == 0 {
-        return 0;
-    }
-    let w = (pos >> 6) as usize;
-    let s = pos & 63;
+pub(crate) unsafe fn block_sel_slices<'a>(
+    scores: *mut f32,
+    mask: *const u64,
+    cand: *const u64,
+    knorm: *const f32,
+    npages: c_int,
+) -> (
+    &'a mut [[f32; SIFT_KERN_SLOTS]],
+    &'a [[f32; SIFT_KERN_SLOTS]],
+    &'a [[u64; SIFT_OFFMASK_WORDS]],
+    &'a [[u64; SIFT_OFFMASK_WORDS]],
+) {
+    let np = npages.max(0) as usize;
     unsafe {
-        let mut x = *rb.add(w) >> s;
-        if s != 0 && s + n > 64 {
-            x |= *rb.add(w + 1) << (64 - s);
-        }
-        x
+        (
+            sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0,
+            sift_pg_base::guard::opt_slice(knorm, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
+            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
+            sift_pg_base::guard::opt_slice(cand, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
+        )
     }
 }
 #[cfg(not(feature = "simd-none"))]
-macro_rules! bm25_for_each_knorm_byte {
-    ($knorm:expr, $dl:expr, $mask:expr, $npages:expr, $bytes_nz:expr, |$kp:ident, $row:ident, $s:ident, $k:ident, $last:ident| $body:block) => {
-        for p in 0..(($npages).max(0) as usize) {
-            let pm = ($mask).add(p * SIFT_OFFMASK_WORDS);
-            let pb = pm.cast::<u8>();
-            let $kp = ($knorm).add(p * SIFT_KERN_SLOTS);
-            let mut nz = $bytes_nz(pm);
+macro_rules! bm25_simd_io {
+    (
+        $(load $f:literal $n:ident([$t:ty; $k:literal]) -> $v:ty = $i:ident;)*
+        $(store $sf:literal $sn:ident([$st:ty; $sk:literal], $sv:ty) = $si:ident;)*
+        $(mstore $mf:literal $mn:ident([$mt:ty; $mk:literal], $mm:ty, $mv:ty) = $mi:ident;)*
+    ) => {
+        $(#[inline] #[target_feature(enable = $f)] fn $n(s: &[$t; $k]) -> $v { unsafe { $i(s.as_ptr().cast()) } })*
+        $(#[inline] #[target_feature(enable = $sf)] fn $sn(d: &mut [$st; $sk], v: $sv) { unsafe { $si(d.as_mut_ptr().cast(), v) } })*
+        $(#[inline] #[target_feature(enable = $mf)] fn $mn(d: &mut [$mt; $mk], m: $mm, v: $mv) { unsafe { $mi(d.as_mut_ptr().cast(), m, v) } })*
+    };
+}
+#[cfg(not(feature = "simd-none"))]
+pub(crate) use bm25_simd_io;
+macro_rules! ub_accum_slot {
+    ($(#[$feat:meta])* $vis:vis $name:ident = $inner:path) => {
+        #[inline(never)]
+        $(#[$feat])*
+        $vis unsafe extern "C" fn $name(ub: *mut f32, bounds: *const u8, w: f32, n: core::ffi::c_int) {
+            let len = n.max(0) as usize;
+            unsafe {
+                $inner(
+                    sift_pg_base::guard::opt_slice_mut(ub, len),
+                    sift_pg_base::guard::opt_slice(bounds, len),
+                    w,
+                );
+            }
+        }
+    };
+}
+#[cfg(not(feature = "simd-none"))]
+pub(crate) use ub_accum_slot;
+#[cfg(not(feature = "simd-none"))]
+#[inline(always)]
+pub(crate) unsafe fn prune_gt_slices<'a>(
+    cand: *mut u64,
+    scores: *const f32,
+    npages: c_int,
+) -> (&'a mut [[u64; SIFT_OFFMASK_WORDS]], &'a [[f32; SIFT_KERN_SLOTS]]) {
+    let np = npages.max(0) as usize;
+    unsafe {
+        (
+            sift_pg_base::guard::opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS).as_chunks_mut::<SIFT_OFFMASK_WORDS>().0,
+            sift_pg_base::guard::opt_slice(scores, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
+        )
+    }
+}
+#[cfg(not(feature = "simd-none"))]
+#[inline(always)]
+pub(crate) unsafe fn max_merge_slices<'a>(
+    scores: *mut f32,
+    other: *const f32,
+    mask: *const u64,
+    npages: c_int,
+) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [[u64; SIFT_OFFMASK_WORDS]]) {
+    let np = npages.max(0) as usize;
+    unsafe {
+        (
+            sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0,
+            sift_pg_base::guard::opt_slice(other, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
+            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
+        )
+    }
+}
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+#[inline(always)]
+pub(crate) unsafe fn select_gt_slices<'a>(
+    slot: *mut u16,
+    vals: *mut f32,
+    scores: *const f32,
+    mask: *const u64,
+    npages: c_int,
+) -> (&'a mut [u16], &'a mut [f32], &'a [[f32; SIFT_KERN_SLOTS]], &'a [[u64; SIFT_OFFMASK_WORDS]]) {
+    let np = npages.max(0) as usize;
+    let slots = np * SIFT_KERN_SLOTS;
+    unsafe {
+        (
+            sift_pg_base::guard::opt_slice_mut(slot, slots),
+            sift_pg_base::guard::opt_slice_mut(vals, slots),
+            sift_pg_base::guard::opt_slice(scores, slots).as_chunks::<SIFT_KERN_SLOTS>().0,
+            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
+        )
+    }
+}
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+#[inline(always)]
+pub(crate) fn select_gt_tail(slot: &mut [u16], vals: &mut [f32], n: &mut usize, s: usize, sc_b: &[f32], mut m: u32) {
+    while m != 0 {
+        let bit = m.trailing_zeros() as usize;
+        slot[*n] = (s + bit) as u16;
+        vals[*n] = sc_b[bit];
+        *n += 1;
+        m &= m - 1;
+    }
+}
+#[cfg(not(feature = "simd-none"))]
+#[inline(always)]
+pub(crate) unsafe fn for_each_knorm_byte(
+    knorm: *mut f32,
+    dl: *const *const u16,
+    mask: *const u64,
+    npages: c_int,
+    bm: *const SiftBm25,
+    mut bytes_nz: impl FnMut(&[u64; SIFT_OFFMASK_WORDS]) -> u64,
+    mut on_byte: impl FnMut(&mut [f32; 8], &[u16], usize, u32, f32, f32),
+) {
+    let np = npages.max(0) as usize;
+    unsafe {
+        let (c0, c1) = ((*bm).c0, (*bm).c1);
+        let kn_pages =
+            sift_pg_base::guard::opt_slice_mut(knorm, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0;
+        let m_pages = sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0;
+        let dl_ptrs = sift_pg_base::guard::opt_slice(dl, np);
+        for ((kp, pm), &row_ptr) in kn_pages.iter_mut().zip(m_pages).zip(dl_ptrs) {
+            let mut nz = bytes_nz(pm);
             if nz == 0 {
                 continue;
             }
             let hb = 63 - nz.leading_zeros() as usize;
-            let $last = hb * 8 + 31 - u32::from(*pb.add(hb)).leading_zeros() as usize;
-            let $row = *($dl).add(p);
+            let last = hb * 8 + 31 - (((pm[hb >> 3] >> ((hb & 7) * 8)) & 0xFF) as u32).leading_zeros() as usize;
+            let row = sift_pg_base::guard::opt_slice(row_ptr, last + 1);
+            let kp_b = kp.as_chunks_mut::<8>().0;
             while nz != 0 {
-                let $s = (nz.trailing_zeros() as usize) * 8;
-                let $k = u32::from(*pb.add($s / 8));
-                $body
+                let b = (nz.trailing_zeros() as usize) & 63;
+                let k = ((pm[b >> 3] >> ((b * 8) & 63)) & 0xFF) as u32;
+                on_byte(&mut kp_b[b], row, b * 8, k, c0, c1);
                 nz &= nz - 1;
             }
         }
-    };
+    }
 }
-#[cfg(not(feature = "simd-none"))]
-pub(crate) use bm25_for_each_knorm_byte;
-#[cfg(not(feature = "simd-none"))]
-macro_rules! bm25_ub_accum_loop {
-    ($ub:expr, $bounds:expr, $w:expr, $n:expr, $step:expr, $step_fn:expr) => {
-        let len = ($n).max(0) as usize;
-        let mut i = 0usize;
-        while i + $step <= len {
-            $step_fn(($ub).add(i), ($bounds).add(i));
-            i += $step;
-        }
-        ub_accum_scalar_rs(($ub).add(i), ($bounds).add(i), $w, (len - i) as i32);
-    };
+#[inline(always)]
+pub(crate) unsafe fn call_expand(
+    dst: *mut u64,
+    mask: *const u64,
+    base: *const u64,
+    rankbits: *const u64,
+    pos: u32,
+    nwords: c_int,
+    f: impl FnOnce(&mut [u64], &[u64], &[u64], &[u64], u32) -> u32,
+) -> c_int {
+    let nw = nwords.max(0) as usize;
+    if nw == 0 {
+        return 0;
+    }
+    unsafe {
+        let base_s = sift_pg_base::guard::opt_slice(base, nw);
+        let total: u32 = base_s.iter().map(|b| b.count_ones()).sum();
+        let rb_words = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
+        f(
+            sift_pg_base::guard::opt_slice_mut(dst, nw),
+            sift_pg_base::guard::opt_slice(mask, nw),
+            base_s,
+            sift_pg_base::guard::opt_slice(rankbits, rb_words),
+            pos,
+        ) as i32
+    }
 }
-#[cfg(not(feature = "simd-none"))]
-pub(crate) use bm25_ub_accum_loop;
 #[inline(always)]
 pub(crate) fn bm25_one(w: f32, tf: u8, knorm: f32) -> f32 {
     let tf_f = f32::from(tf);
     w * (tf_f / (tf_f + knorm))
-}
-#[inline(always)]
-const fn pc64_swar(x: u64) -> u32 {
-    sift_simd::popcount_u64(x)
 }
 pub(crate) unsafe extern "C" fn expand_scalar_rs(
     out: *mut u64,
     mask: *const u64,
     base: *const u64,
     rankbits: *const u64,
-    mut pos: u32,
+    pos: u32,
     nwords: c_int,
 ) -> c_int {
-    let mut left = 0u32;
-    for i in 0..(nwords.max(0) as usize) {
-        unsafe {
-            let mut m = *base.add(i);
-            let cnt = pc64_swar(m);
-            let mut src = rank_bits(rankbits, pos, cnt);
-            pos += cnt;
-            let mut r = 0u64;
-            while m != 0 {
-                if (src & 1) != 0 {
-                    r |= m & m.wrapping_neg();
-                }
-                m &= m - 1;
-                src >>= 1;
-            }
-            let v = r & *mask.add(i);
-            *out.add(i) = v;
-            left += pc64_swar(v);
-        }
-    }
-    left as i32
+    unsafe { call_expand(out, mask, base, rankbits, pos, nwords, sift_simd::bm25::expand_pdep_scalar) }
 }
 pub(crate) unsafe extern "C" fn knorm_scalar_rs(
     knorm: *mut f32,
@@ -339,14 +443,7 @@ pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
         }
     }
 }
-pub(crate) unsafe extern "C" fn ub_accum_scalar_rs(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
-    let n = n.max(0) as usize;
-    unsafe {
-        for i in 0..n {
-            *ub.add(i) += w * f32::from(*bounds.add(i));
-        }
-    }
-}
+ub_accum_slot!(pub(crate) ub_accum_scalar_rs = sift_simd::bm25::ub_accum_scalar);
 pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
     slot: *mut u16,
     vals: *mut f32,

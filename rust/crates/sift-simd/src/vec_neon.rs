@@ -1,9 +1,9 @@
 //! Safe AArch64 NEON load, store and mask helpers over fixed-size arrays.
 
 use core::arch::aarch64::{
-    uint8x8_t, uint8x16_t, uint16x8_t, uint32x4_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8, vdupq_n_u8,
-    vdupq_n_u16, vget_high_u8, vget_low_u8, vld1_u8, vld1q_u8, vld1q_u64, vpadalq_u8, vst1q_u8, vst1q_u16, vst1q_u32,
-    vst1q_u64, vsubq_u8,
+    float32x4_t, uint8x8_t, uint8x16_t, uint16x8_t, uint32x4_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8,
+    vdupq_n_u8, vdupq_n_u16, vget_high_u8, vget_low_u8, vld1_u8, vld1q_f32, vld1q_u8, vld1q_u32, vld1q_u64, vpadalq_u8,
+    vst1q_f32, vst1q_u8, vst1q_u16, vst1q_u32, vst1q_u64, vsubq_u8,
 };
 
 macro_rules! neon_io {
@@ -34,10 +34,20 @@ neon_io! {
     load load_u8x8([u8; 8]) -> uint8x8_t = vld1_u8;
     load load_u8([u8; 16]) -> uint8x16_t = vld1q_u8;
     load load_u64([u64; 2]) -> uint64x2_t = vld1q_u64;
+    load load_f32([f32; 4]) -> float32x4_t = vld1q_f32;
     store store_u8([u8; 16], uint8x16_t) = vst1q_u8;
     store store_u16([u16; 8], uint16x8_t) = vst1q_u16;
     store store_u32([u32; 4], uint32x4_t) = vst1q_u32;
     store store_u64([u64; 2], uint64x2_t) = vst1q_u64;
+    store store_f32([f32; 4], float32x4_t) = vst1q_f32;
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+pub(crate) fn load_bmw128(src: &[crate::bm25::Bmw128; 4]) -> uint32x4_t {
+    const { assert!(size_of::<[crate::bm25::Bmw128; 4]>() == 16) };
+    // SAFETY: `Bmw128` is 4-byte `#[repr(C)]`, so 4 elements are 16 readable bytes.
+    unsafe { vld1q_u32(src.as_ptr().cast()) }
 }
 
 /// One bit per byte lane of a comparison result.

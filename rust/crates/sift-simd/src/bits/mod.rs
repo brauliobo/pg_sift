@@ -3,17 +3,32 @@
 use crate::popcount_u64;
 
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
-macro_rules! binary_kernel {
-    ($name:ident, $features:literal, $lanes:literal, $load:ident, $store:ident, $op:expr, $scalar:ident) => {
-        /// # Safety
-        /// The CPU must support the target features of this kernel.
-        #[inline(never)]
-        #[target_feature(enable = $features)]
-        pub fn $name(dst: &mut [u64], a: &[u64], b: &[u64]) {
-            let block =
-                |d: &mut [u64; $lanes], a: &[u64; $lanes], b: &[u64; $lanes]| $store(d, $op($load(a), $load(b)));
-            zip_chunks(dst, a, b, block, $scalar);
-        }
+macro_rules! bit_op_kernels {
+    (
+        $features:literal, $lanes:literal, $load:ident, $store:ident;
+        $($name:ident, $assign:ident, $op:expr, $scalar:ident, $assign_scalar:ident;)+
+    ) => {
+        $(
+            /// # Safety
+            /// The CPU must support the target features of this kernel.
+            #[inline(never)]
+            #[target_feature(enable = $features)]
+            pub fn $name(dst: &mut [u64], a: &[u64], b: &[u64]) {
+                let block = |d: &mut [u64; $lanes], a: &[u64; $lanes], b: &[u64; $lanes]| {
+                    $store(d, $op($load(a), $load(b)))
+                };
+                zip_chunks(dst, a, b, block, $scalar);
+            }
+
+            /// # Safety
+            /// The CPU must support the target features of this kernel.
+            #[inline(never)]
+            #[target_feature(enable = $features)]
+            pub fn $assign(dst: &mut [u64], src: &[u64]) {
+                let block = |s: &[u64; $lanes], d: &mut [u64; $lanes]| $store(d, $op($load(d), $load(s)));
+                map_chunks(src, dst, block, |s, d| $assign_scalar(d, s));
+            }
+        )+
     };
 }
 
@@ -24,15 +39,18 @@ mod x86;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 pub use neon::{
-    bits_and_count_neon, bits_and_neon, bits_andnot_neon, bits_count_neon, bits_or_neon, bits_to_flags_neon,
-    bits_to_idx_neon, bytes_to_bits_neon, count_nonzero_u8_neon, mask_to_sel16_neon,
+    bits_and_assign_neon, bits_and_count_neon, bits_and_neon, bits_andnot_assign_neon, bits_andnot_neon,
+    bits_count_bytes_neon, bits_count_neon, bits_or_assign_neon, bits_or_neon, bits_to_flags_neon, bits_to_idx_neon,
+    bytes_to_bits_neon, count_nonzero_u8_neon, mask_to_sel16_neon,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
-    bits_and_avx2, bits_and_avx512, bits_and_count_avx2, bits_and_count_avx512, bits_andnot_avx2, bits_andnot_avx512,
-    bits_count_avx2, bits_count_avx512, bits_or_avx2, bits_or_avx512, bits_to_flags_avx2, bits_to_flags_avx512,
-    bits_to_idx_avx2, bits_to_idx_avx512, bitscatter_valid_avx2, bytes_to_bits_avx2, bytes_to_bits_avx512,
-    count_nonzero_u8_avx2, count_nonzero_u8_avx512, mask_to_sel16_avx2, mask_to_sel16_avx512,
+    bits_and_assign_avx2, bits_and_assign_avx512, bits_and_avx2, bits_and_avx512, bits_and_count_avx2,
+    bits_and_count_avx512, bits_andnot_assign_avx2, bits_andnot_assign_avx512, bits_andnot_avx2, bits_andnot_avx512,
+    bits_count_avx2, bits_count_avx512, bits_count_bytes_avx2, bits_count_bytes_avx512, bits_or_assign_avx2,
+    bits_or_assign_avx512, bits_or_avx2, bits_or_avx512, bits_to_flags_avx2, bits_to_flags_avx512, bits_to_idx_avx2,
+    bits_to_idx_avx512, bitscatter_valid_avx2, bytes_to_bits_avx2, bytes_to_bits_avx512, count_nonzero_u8_avx2,
+    count_nonzero_u8_avx512, mask_to_sel16_avx2, mask_to_sel16_avx512,
 };
 
 /// For each byte `m in 0..256`, `LUT_POS[m][j]` is the bit index of the `j`-th
@@ -63,7 +81,7 @@ pub(super) fn tail_mask(n: usize) -> u64 {
 }
 
 #[inline(always)]
-pub(super) fn bits_from_slice(dense: &[u64], k: u32) -> u64 {
+pub(crate) fn bits_from_slice(dense: &[u64], k: u32) -> u64 {
     let wi = (k >> 6) as usize;
     let sh = k & 63;
     let lo = dense.get(wi).copied().unwrap_or(0) >> sh;
@@ -173,25 +191,38 @@ fn bytes_to_bits_by<const L: usize, const B: usize>(
 // Scalar reference kernels
 // ---------------------------------------------------------------------------
 
-pub fn bits_and_scalar(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    let n = dst.len().min(a.len()).min(b.len());
-    for i in 0..n {
-        dst[i] = a[i] & b[i];
-    }
+macro_rules! def_bit_ops {
+    ($(
+        $sc:ident, $asc:ident, $pub:ident, $apub:ident =>
+            [$avx2:ident, $aavx2:ident, $avx512:ident, $aavx512:ident, $neon:ident, $aneon:ident] $op:expr;
+    )+) => {
+        $(
+            pub fn $sc(dst: &mut [u64], a: &[u64], b: &[u64]) {
+                for ((d, &a), &b) in dst.iter_mut().zip(a).zip(b) { *d = $op(a, b); }
+            }
+            pub fn $asc(dst: &mut [u64], src: &[u64]) {
+                for (d, &s) in dst.iter_mut().zip(src) { *d = $op(*d, s); }
+            }
+            pub fn $pub(dst: &mut [u64], a: &[u64], b: &[u64]) {
+                dispatch!($sc(dst, a, b), x86 use_avx512 => $avx512, x86 use_avx2 => $avx2, neon use_neon => $neon)
+            }
+            pub fn $apub(dst: &mut [u64], src: &[u64]) {
+                dispatch!($asc(dst, src), x86 use_avx512 => $aavx512, x86 use_avx2 => $aavx2, neon use_neon => $aneon)
+            }
+        )+
+    };
 }
 
-pub fn bits_or_scalar(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    let n = dst.len().min(a.len()).min(b.len());
-    for i in 0..n {
-        dst[i] = a[i] | b[i];
-    }
-}
-
-pub fn bits_andnot_scalar(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    let n = dst.len().min(a.len()).min(b.len());
-    for i in 0..n {
-        dst[i] = a[i] & !b[i];
-    }
+def_bit_ops! {
+    bits_and_scalar, bits_and_assign_scalar, bits_and, bits_and_assign =>
+        [bits_and_avx2, bits_and_assign_avx2, bits_and_avx512, bits_and_assign_avx512, bits_and_neon, bits_and_assign_neon]
+        |a: u64, b: u64| a & b;
+    bits_or_scalar, bits_or_assign_scalar, bits_or, bits_or_assign =>
+        [bits_or_avx2, bits_or_assign_avx2, bits_or_avx512, bits_or_assign_avx512, bits_or_neon, bits_or_assign_neon]
+        |a: u64, b: u64| a | b;
+    bits_andnot_scalar, bits_andnot_assign_scalar, bits_andnot, bits_andnot_assign =>
+        [bits_andnot_avx2, bits_andnot_assign_avx2, bits_andnot_avx512, bits_andnot_assign_avx512, bits_andnot_neon, bits_andnot_assign_neon]
+        |a: u64, b: u64| a & !b;
 }
 
 pub fn bits_and_count_scalar(a: &[u64], b: &[u64]) -> u64 {
@@ -207,6 +238,18 @@ pub fn bits_count_scalar(words: &[u64]) -> u64 {
     let mut c = 0u64;
     for &w in words {
         c += popcount_u64(w) as u64;
+    }
+    c
+}
+
+pub fn bits_count_bytes_scalar(bytes: &[u8]) -> u64 {
+    let (words, rest) = bytes.as_chunks::<8>();
+    let mut c = 0u64;
+    for w in words {
+        c += popcount_u64(u64::from_le_bytes(*w)) as u64;
+    }
+    for &b in rest {
+        c += u64::from(b.count_ones());
     }
     c
 }
@@ -325,39 +368,21 @@ pub fn bitscatter_valid_scalar(row_bits: &mut [u64], dense_bits: &[u64], valid_b
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn bits_and(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    dispatch!(
-        bits_and_scalar(dst, a, b),
-        x86 use_avx512 => bits_and_avx512,
-        x86 use_avx2 => bits_and_avx2,
-        neon use_neon => bits_and_neon
-    )
-}
-
-pub fn bits_or(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    dispatch!(
-        bits_or_scalar(dst, a, b),
-        x86 use_avx512 => bits_or_avx512,
-        x86 use_avx2 => bits_or_avx2,
-        neon use_neon => bits_or_neon
-    )
-}
-
-pub fn bits_andnot(dst: &mut [u64], a: &[u64], b: &[u64]) {
-    dispatch!(
-        bits_andnot_scalar(dst, a, b),
-        x86 use_avx512 => bits_andnot_avx512,
-        x86 use_avx2 => bits_andnot_avx2,
-        neon use_neon => bits_andnot_neon
-    )
-}
-
 pub fn bits_count(words: &[u64]) -> u64 {
     dispatch!(
         bits_count_scalar(words),
         x86 use_avx512_vpopcnt => bits_count_avx512,
         x86 use_avx2 => bits_count_avx2,
         neon use_neon => bits_count_neon
+    )
+}
+
+pub fn bits_count_bytes(bytes: &[u8]) -> u64 {
+    dispatch!(
+        bits_count_bytes_scalar(bytes),
+        x86 use_avx512_vpopcnt => bits_count_bytes_avx512,
+        x86 use_avx2 => bits_count_bytes_avx2,
+        neon use_neon => bits_count_bytes_neon
     )
 }
 

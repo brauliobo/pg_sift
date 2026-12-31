@@ -73,6 +73,55 @@ fn bm25_bmw128_and_tids_parity() {
 }
 
 #[test]
+fn bm25_posting_and_scoring_parity() {
+    let mut s = 0x517C_C1B7u64;
+    let bytes: Vec<u8> = (0..132).map(|_| rng_u64(&mut s) as u8).collect();
+    let words: Vec<u64> = (0..132).map(|i| if i % 5 == 0 { 0 } else { rng_u64(&mut s) }).collect();
+    let words2: Vec<u64> = (0..132).map(|_| rng_u64(&mut s)).collect();
+    let words3: Vec<u64> = (0..132).map(|_| rng_u64(&mut s)).collect();
+    let bytes2: Vec<u8> = (0..132).map(|_| rng_u64(&mut s) as u8).collect();
+    for len in 0..=130usize {
+        let bs = &bytes[1..1 + len];
+        let bs2 = &bytes2[1..1 + len];
+        assert_eq!(sift_simd::bits::bits_count_bytes(bs), sift_simd::bits::bits_count_bytes_scalar(bs));
+
+        let ws = &words[1..1 + len];
+        let ws2 = &words2[1..1 + len];
+        let (mut a1, mut a2) = (ws.to_vec(), ws.to_vec());
+        sift_simd::bits::bits_and_assign_scalar(&mut a1, ws2);
+        sift_simd::bits::bits_and_assign(&mut a2, ws2);
+        assert_eq!(a2, a1, "bits_and_assign len={len}");
+        let (mut o1, mut o2) = (ws.to_vec(), ws.to_vec());
+        sift_simd::bits::bits_or_assign_scalar(&mut o1, ws2);
+        sift_simd::bits::bits_or_assign(&mut o2, ws2);
+        assert_eq!(o2, o1, "bits_or_assign len={len}");
+        let (mut n1, mut n2) = (ws.to_vec(), ws.to_vec());
+        sift_simd::bits::bits_andnot_assign_scalar(&mut n1, ws2);
+        sift_simd::bits::bits_andnot_assign(&mut n2, ws2);
+        assert_eq!(n2, n1, "bits_andnot_assign len={len}");
+
+        assert_eq!(bm25::om_scan(ws), bm25::om_scan_scalar(ws), "om_scan len={len}");
+
+        let (mut d_sc, mut d_v) = (vec![0u8; len], vec![0u8; len]);
+        assert_eq!(bm25::and_wide(&mut d_v, bs, bs2), bm25::and_wide_scalar(&mut d_sc, bs, bs2));
+        assert_eq!(d_v, d_sc, "and_wide len={len}");
+
+        let (mut u_sc, mut u_v) = (vec![0.25f32; len], vec![0.25f32; len]);
+        bm25::ub_accum_scalar(&mut u_sc, bs, 1.375);
+        bm25::ub_accum(&mut u_v, bs, 1.375);
+        for (a, b) in u_sc.iter().zip(&u_v) {
+            assert_eq!(a.to_bits(), b.to_bits(), "ub_accum len={len}");
+        }
+
+        let (mut e_sc, mut e_v) = (vec![0u64; len], vec![0u64; len]);
+        let pos = (len as u32) % 64;
+        let r_sc = bm25::expand_pdep_scalar(&mut e_sc, ws2, ws, &words3, pos);
+        let r_v = bm25::expand_pdep(&mut e_v, ws2, ws, &words3, pos);
+        assert_eq!((r_v, e_v), (r_sc, e_sc), "expand_pdep len={len}");
+    }
+}
+
+#[test]
 fn hll_kernels_parity_and_roundtrip() {
     let _guard = match REBIND_LOCK.lock() {
         Ok(g) => g,

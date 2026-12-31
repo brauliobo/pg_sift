@@ -5,12 +5,14 @@ use core::arch::x86_64::{
 };
 
 use super::{
-    bits_and_scalar, bits_andnot_scalar, bits_from_slice, bits_or_scalar, bytes_to_bits_by, count_nonzero_u8_scalar,
-    flags_by, masked_words, push_bits, select_bits, tail_mask,
+    bits_and_assign_scalar, bits_and_scalar, bits_andnot_assign_scalar, bits_andnot_scalar, bits_count_bytes_scalar,
+    bits_from_slice, bits_or_assign_scalar, bits_or_scalar, bytes_to_bits_by, count_nonzero_u8_scalar, flags_by,
+    masked_words, push_bits, select_bits, tail_mask,
 };
-use crate::blocks::zip_chunks;
+use crate::blocks::{map_chunks, zip_chunks};
 use crate::vec_x86::{
-    compressstore512_u16, compressstore512_u32, load64, load256, load512, store128, store256, store512, sum_chunks,
+    Lane, compressstore512_u16, compressstore512_u32, load64, load256, load512, store128, store256, store512,
+    sum_chunks,
 };
 
 /// The AVX-512 form of `select_bits`: each `lanes`-bit part of a word is compressed into `out` while its positions fit,
@@ -45,82 +47,77 @@ fn compress_bits<T>(
     n
 }
 
-binary_kernel!(bits_and_avx2, "avx2,bmi1,bmi2,popcnt", 4, load256, store256, _mm256_and_si256, bits_and_scalar);
-binary_kernel!(
-    bits_and_avx512,
-    "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt",
-    8,
-    load512,
-    store512,
-    _mm512_and_si512,
-    bits_and_scalar
-);
-binary_kernel!(bits_or_avx2, "avx2,bmi1,bmi2,popcnt", 4, load256, store256, _mm256_or_si256, bits_or_scalar);
-binary_kernel!(
-    bits_or_avx512,
-    "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt",
-    8,
-    load512,
-    store512,
-    _mm512_or_si512,
-    bits_or_scalar
-);
-binary_kernel!(
-    bits_andnot_avx2,
-    "avx2,bmi1,bmi2,popcnt",
-    4,
-    load256,
-    store256,
-    |a, b| _mm256_andnot_si256(b, a),
-    bits_andnot_scalar
-);
-binary_kernel!(
-    bits_andnot_avx512,
-    "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt",
-    8,
-    load512,
-    store512,
-    |a, b| _mm512_andnot_si512(b, a),
-    bits_andnot_scalar
-);
+bit_op_kernels! {
+    "avx2,bmi1,bmi2,popcnt", 4, load256, store256;
+    bits_and_avx2, bits_and_assign_avx2, _mm256_and_si256, bits_and_scalar, bits_and_assign_scalar;
+    bits_or_avx2, bits_or_assign_avx2, _mm256_or_si256, bits_or_scalar, bits_or_assign_scalar;
+    bits_andnot_avx2, bits_andnot_assign_avx2, |a, b| _mm256_andnot_si256(b, a),
+        bits_andnot_scalar, bits_andnot_assign_scalar;
+}
+bit_op_kernels! {
+    "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt", 8, load512, store512;
+    bits_and_avx512, bits_and_assign_avx512, _mm512_and_si512, bits_and_scalar, bits_and_assign_scalar;
+    bits_or_avx512, bits_or_assign_avx512, _mm512_or_si512, bits_or_scalar, bits_or_assign_scalar;
+    bits_andnot_avx512, bits_andnot_assign_avx512, |a, b| _mm512_andnot_si512(b, a),
+        bits_andnot_scalar, bits_andnot_assign_scalar;
+}
+
+#[inline]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+fn popcount_blocks_avx2<T: Lane, const N: usize>(blocks: &[[T; N]]) -> u64 {
+    use core::arch::x86_64::{
+        _mm256_add_epi8, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi64, _mm256_sad_epu8, _mm256_set1_epi8,
+        _mm256_setr_epi8, _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_srli_epi16,
+    };
+    let lut = _mm256_setr_epi8(
+        0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
+    );
+    let low = _mm256_set1_epi8(0x0F);
+    let zero = _mm256_setzero_si256();
+    let mut acc = zero;
+    for v in blocks {
+        let v = load256(v);
+        let c = _mm256_add_epi8(
+            _mm256_shuffle_epi8(lut, _mm256_and_si256(v, low)),
+            _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4), low)),
+        );
+        acc = _mm256_add_epi64(acc, _mm256_sad_epu8(c, zero));
+    }
+    (_mm256_extract_epi64::<0>(acc) as u64)
+        .wrapping_add(_mm256_extract_epi64::<1>(acc) as u64)
+        .wrapping_add(_mm256_extract_epi64::<2>(acc) as u64)
+        .wrapping_add(_mm256_extract_epi64::<3>(acc) as u64)
+}
 
 /// # Safety
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub fn bits_count_avx2(words: &[u64]) -> u64 {
-    use core::arch::x86_64::{
-        _mm256_add_epi8, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi64, _mm256_sad_epu8, _mm256_set1_epi8,
-        _mm256_setr_epi8, _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_srli_epi16,
-    };
-
     let mut total = 0u64;
     let rest = if words.len() >= 8 {
-        let lut = _mm256_setr_epi8(
-            0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
-        );
-        let low = _mm256_set1_epi8(0x0F);
-        let zero = _mm256_setzero_si256();
-        let mut acc = zero;
         let (blocks, rest) = words.as_chunks::<4>();
-        for v in blocks {
-            let v = load256(v);
-            let c = _mm256_add_epi8(
-                _mm256_shuffle_epi8(lut, _mm256_and_si256(v, low)),
-                _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4), low)),
-            );
-            acc = _mm256_add_epi64(acc, _mm256_sad_epu8(c, zero));
-        }
-        total = (_mm256_extract_epi64::<0>(acc) as u64)
-            .wrapping_add(_mm256_extract_epi64::<1>(acc) as u64)
-            .wrapping_add(_mm256_extract_epi64::<2>(acc) as u64)
-            .wrapping_add(_mm256_extract_epi64::<3>(acc) as u64);
+        total = popcount_blocks_avx2(blocks);
         rest
     } else {
         words
     };
+    for &w in rest {
+        total += u64::from(w.count_ones());
+    }
+    total
+}
 
-    total + rest.iter().map(|w| u64::from(w.count_ones())).sum::<u64>()
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn bits_count_bytes_avx2(bytes: &[u8]) -> u64 {
+    if bytes.len() < 64 {
+        return bits_count_bytes_scalar(bytes);
+    }
+    let (blocks, rest) = bytes.as_chunks::<32>();
+    popcount_blocks_avx2(blocks) + bits_count_bytes_scalar(rest)
 }
 
 /// # Safety
@@ -136,6 +133,20 @@ pub fn bits_count_avx512(words: &[u64]) -> u64 {
     }
     let tail: u64 = rest.iter().map(|w| u64::from(w.count_ones())).sum();
     _mm512_reduce_add_epi64(acc) as u64 + tail
+}
+
+/// # Safety
+/// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt")]
+pub fn bits_count_bytes_avx512(bytes: &[u8]) -> u64 {
+    use core::arch::x86_64::{_mm512_add_epi64, _mm512_popcnt_epi64, _mm512_reduce_add_epi64, _mm512_setzero_si512};
+    let (blocks, rest) = bytes.as_chunks::<64>();
+    let mut acc = _mm512_setzero_si512();
+    for v in blocks {
+        acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(load512(v)));
+    }
+    _mm512_reduce_add_epi64(acc) as u64 + bits_count_bytes_scalar(rest)
 }
 
 /// # Safety
