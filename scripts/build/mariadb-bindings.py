@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The server declarations of rust/crates/sift-mariadb/src/server/abi.rs, generated from the MariaDB headers.
+"""The server declarations of the MariaDB plugin, generated from the MariaDB headers.
 
-    mariadb-bindings.py INCLUDEDIR           writes the file (INCLUDEDIR holds mysql_version.h)
-    mariadb-bindings.py --check INCLUDEDIR   exit 1 when these headers give another file: a build runs it against the server it is built for
+    mariadb-bindings.py INCLUDEDIR   writes rust/crates/sift-mariadb/src/server/abi.rs and mariadb/server_abi.c (INCLUDEDIR holds mysql_version.h)
 
-Needs a C compiler and compiles a small program in the current directory, which a build makes its output directory. The C types below are compared with those of the headers, so a changed prototype stops the run.
+Run it after a change of the lists below. A build needs no Python: it compiles server_abi.c, whose assertions hold only for headers that agree with
+abi.rs in every size, offset, constant and prototype. This program needs a C compiler and compiles a small program in the current directory.
 """
 import re
 import subprocess
@@ -12,7 +12,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "rust/crates/sift-mariadb/src/server/abi.rs"
+ROOT = Path(__file__).resolve().parents[2]
+RUST_FILE = ROOT / "rust/crates/sift-mariadb/src/server/abi.rs"
+C_FILE = ROOT / "mariadb/server_abi.c"
 INCLUDES = ["my_global.h", "my_sys.h", "mysql.h", "mysql/service_sql.h"]
 RUST = {
     "void": "c_void", "char": "c_char", "my_bool": "c_char", "int": "c_int", "unsigned int": "c_uint", "unsigned long": "c_ulong", "enum Item_result": "c_uint",
@@ -52,26 +54,47 @@ def pointer(c_type):
     return f"{result}(*)({args})"
 
 
-def probe(include):
-    """What the headers say: sizes and offsets of the structures, the place of each function in the service, the constants."""
-    version = int(re.search(r"#define MYSQL_VERSION_ID\s+(\d+)", (Path(include) / "mysql_version.h").read_text())[1])
-    if version // 100 not in range(1005, 1400):
-        sys.exit("mariadb-bindings: MariaDB headers outside 10.5 .. 13.x, see mariadb/README.md (supported versions)")
-    lines = [f"#include <{name}>" for name in INCLUDES] + ["#include <stdio.h>", "#undef printf", "#define SAME(a, b) _Static_assert(__builtin_types_compatible_p(a, b), #a \" changed\")"]
+def numbers():
+    """{name in the output of the probe: its C expression}"""
+    out = {}
+    for c, (_, fields) in STRUCTS.items():
+        out |= {c: f"sizeof({c})"} | {f"{c}.{f}": f"offsetof({c}, {f})" for _, f in fields}
+    out |= {f: f"offsetof(struct sql_service_st, {f}_func) / sizeof(void *)" for f in SERVICE}
+    return out | {c: c for c in CONSTANTS}
+
+
+def prototypes():
+    """Assertions that the C types above are those of the headers."""
+    lines = ['#define SAME(a, b) _Static_assert(__builtin_types_compatible_p(a, b), #a " changed")']
     lines += [f"SAME(__typeof__((({c} *) 0)->{field}), {kind});" for c, (_, fields) in STRUCTS.items() for kind, field in fields]
     lines += [f"SAME(__typeof__(((struct sql_service_st *) 0)->{f}_func), {pointer(t)});" for f, t in SERVICE.items()]
-    lines += ["SAME(__typeof__(&my_printf_error), void (*)(unsigned int, const char *, unsigned long, ...));", "int main(void) {"]
-    for c, (_, fields) in STRUCTS.items():
-        lines += [f'printf("{c} %zu\\n", sizeof({c}));'] + [f'printf("{c}.{f} %zu\\n", offsetof({c}, {f}));' for _, f in fields]
-    lines += [f'printf("{f} %zu\\n", offsetof(struct sql_service_st, {f}_func) / sizeof(void *));' for f in SERVICE]
-    lines += [f'printf("{c} %lld\\n", (long long) {c});' for c in CONSTANTS] + ["return 0; }"]
+    return lines + ["SAME(__typeof__(&my_printf_error), void (*)(unsigned int, const char *, unsigned long, ...));"]
+
+
+def headers():
+    return [f"#include <{name}>" for name in INCLUDES]
+
+
+def probe(include):
+    """What the headers say: {name: number}"""
+    lines = headers() + ["#include <stdio.h>", "#undef printf", *prototypes(), "int main(void) {"]
+    lines += [f'printf("{name} %lld\\n", (long long) ({expression}));' for name, expression in numbers().items()] + ["return 0; }"]
     with tempfile.TemporaryDirectory(dir=".") as work:
         source, binary = Path(work) / "probe.c", Path(work) / "probe"
         source.write_text("\n".join(lines) + "\n")
         done = subprocess.run(["cc", "-w", f"-I{include}", f"-I{include}/private", source, "-o", binary], capture_output=True, text=True)
         if done.returncode:
             sys.exit(f"mariadb-bindings: the headers in {include} do not fit\n{done.stderr[:4000]}")
-        return {name: int(value) for name, value in map(str.split, subprocess.run([binary], capture_output=True, text=True, check=True).stdout.splitlines())}
+        return {name: int(value) for name, value in map(str.split, subprocess.run([binary.resolve()], capture_output=True, text=True, check=True).stdout.splitlines())}
+
+
+def c_file(found):
+    lines = ["/*", " * server_abi.c - generated by scripts/build/mariadb-bindings.py: do not edit. Every build compiles it against the headers of its server:",
+             " * the declarations in rust/crates/sift-mariadb/src/server/abi.rs hold only when these assertions do.", " */", *headers(), "",
+             "#if MYSQL_VERSION_ID < 100500 || MYSQL_VERSION_ID >= 140000",
+             '#error "sift: MariaDB headers outside 10.5 .. 13.x, see mariadb/README.md (supported versions)"', "#endif", *prototypes()]
+    lines += [f'_Static_assert({expression} == {found[name]}, "{name} changed");' for name, expression in numbers().items()]
+    return "\n".join(lines) + "\n"
 
 
 def generate(found):
@@ -98,16 +121,11 @@ def generate(found):
 
 
 def main():
-    check = sys.argv[1:2] == ["--check"]
-    args = sys.argv[1 + check:]
-    if len(args) != 1:
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
-    text = generate(probe(args[0]))
-    if not check:
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_text(text)
-    elif text != OUT.read_text():
-        sys.exit(f"mariadb-bindings: {OUT.name} does not fit the headers in {args[0]}")
+    found = probe(sys.argv[1])
+    RUST_FILE.write_text(generate(found))
+    C_FILE.write_text(c_file(found))
 
 
 main()

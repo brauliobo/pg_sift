@@ -48,16 +48,15 @@ rm -f "$MANIFEST.good"
 MDB_INC=$(make -s -C "$HERE" mdb-inc)
 TMP=$(mktemp -d /tmp/sift-mdb-ver.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
-BINDINGS=$HERE/../scripts/build/mariadb-bindings.py
-cd "$TMP" || exit 1
+abi() { cc -fsyntax-only -w -I"$1" -I"$1/private" "$HERE/server_abi.c" 2>&1; }
 for v in 100400 140000 90500; do
   mkdir -p "$TMP/$v"
   cp -rs "$MDB_INC/." "$TMP/$v/"                     # the header tree, with its own version number
   rm "$TMP/$v/mysql_version.h"
   sed "s/^#define MYSQL_VERSION_ID.*/#define MYSQL_VERSION_ID $v/" "$MDB_INC/mysql_version.h" >"$TMP/$v/mysql_version.h"
-  check_match "headers of version $v are refused at build time" "outside 10.5 .. 13.x" "$(python3 -I "$BINDINGS" --check "$TMP/$v" 2>&1)"
+  check_match "headers of version $v are refused at build time" "outside 10.5 .. 13.x" "$(abi "$TMP/$v")"
 done
-check "the declarations of the library are those of the installed headers" "" "$(python3 -I "$BINDINGS" --check "$MDB_INC" 2>&1)"
+check "the declarations of the library are those of the installed headers" "" "$(abi "$MDB_INC")"
 
 # CMake builds the same library against the installed headers
 if command -v cmake >/dev/null; then

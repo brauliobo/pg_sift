@@ -6,7 +6,7 @@ extension are in [../CHANGELOG.md](../CHANGELOG.md), those of the SQLite extensi
 
 ## Unreleased
 
-- The plugin is written in Rust. SQL functions, stored files, results and messages are the same; building it from source needs `cargo` and Python 3.
+- The plugin is written in Rust. SQL functions, stored files, results and messages are the same; building it from source needs `cargo`.
 - `sift_create`, `sift_drop` and the first use of an index no longer wait for a background merge of another index.
 - A background merge that fails says so in the error log of the server.
 - A damaged manifest is an SQL error whatever is damaged in it: documents per page, slots and file names were used without a check and could stop the server.

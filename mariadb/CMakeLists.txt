@@ -1,6 +1,6 @@
 # sift for MariaDB with CMake: the same library as the Makefile (libsift_udf.so), built against the installed headers.
 #   cmake -S mariadb -B /tmp/sift-cmake -DCMAKE_BUILD_TYPE=Release && nice cmake --build /tmp/sift-cmake -j4
-# Finds the MariaDB server headers with mariadb_config / mysql_config (or -DMDB_INC=<dir with mysql_version.h>) and needs cargo and python3.
+# Finds the MariaDB server headers with mariadb_config / mysql_config (or -DMDB_INC=<dir with mysql_version.h>) and needs cargo.
 # The plugin is the crate rust/crates/sift-mariadb, linked with bridge.c and the C host of today's text engine.
 cmake_minimum_required(VERSION 3.16)
 project(sift_mariadb C)
@@ -62,7 +62,7 @@ if(NOT SIFT_FMV)
   target_compile_definitions(sift_engine PRIVATE SIFT_FMV_DISABLE=1)
 endif()
 
-# The plugin and the Rust part of the engine as one static library. The declarations of the server are checked against its headers first.
+# The plugin and the Rust part of the engine as one static library.
 set(SIFT_CARGO_TARGET ${CMAKE_CURRENT_BINARY_DIR}/cargo)
 set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_udf.a)
 file(GLOB_RECURSE SIFT_RS_SRCS
@@ -72,7 +72,6 @@ file(GLOB_RECURSE SIFT_RS_SRCS
   ${ROOT}/rust/crates/*/src/*.rs)
 add_custom_command(
   OUTPUT ${SIFT_RS_LIB}
-  COMMAND python3 -I ${ROOT}/scripts/build/mariadb-bindings.py --check ${MDB_INC}
   COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true SIFT_MDB_SERVER_VERSION=${MDB_VER} SIFT_MDB_RELEASE=${SIFT_VERSION} CARGO_TARGET_DIR=${SIFT_CARGO_TARGET} "RUSTFLAGS=$ENV{RUSTFLAGS}"
     cargo build --manifest-path ${ROOT}/rust/Cargo.toml -p sift-mariadb --lib --locked
     --profile release --no-default-features --features plugin
@@ -93,8 +92,13 @@ list(JOIN EXPORTS ";\n" names)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/exports.map "{ global: ${names}; local: *; };\n")
 list(TRANSFORM EXPORTS PREPEND "-Wl,-u," OUTPUT_VARIABLE PULL)
 
+# compiles only when the declarations of the crate are those of these headers
+add_library(sift_server_abi OBJECT server_abi.c)
+target_include_directories(sift_server_abi PRIVATE ${MDB_INC} ${MDB_INC}/private)
+target_compile_options(sift_server_abi PRIVATE -w)
+
 add_library(sift_udf SHARED $<TARGET_OBJECTS:sift_engine>)
-add_dependencies(sift_udf sift_rs_build)
+add_dependencies(sift_udf sift_rs_build sift_server_abi)
 set_target_properties(sift_udf PROPERTIES PREFIX "lib" OUTPUT_NAME sift_udf LINKER_LANGUAGE C)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(SIFT_RS_LINK_EXTRA -static-libgcc)

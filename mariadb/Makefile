@@ -2,8 +2,8 @@
 # and the C host of that engine (host/, sqlite/host/).
 #   nice make -j4          builds $(OUT)/libsift_udf.so (the MariaDB plugin), $(OUT)/sift_cli (the indexes without a server)
 #                          and $(OUT)/mdbq, $(OUT)/stress (the statement runner and the client threads of the tests)
-# Needs the MariaDB server headers (MDB_INC: found with mariadb_config / mysql_config, else /usr/include/mysql/server), cargo and
-# python3. CMakeLists.txt builds the same library.
+# Needs the MariaDB server headers (MDB_INC: found with mariadb_config / mysql_config, else /usr/include/mysql/server), cargo.
+# CMakeLists.txt builds the same library.
 ROOT    := $(abspath ..)
 SIFT_ROOT := $(ROOT)
 include $(ROOT)/scripts/build/flags.mk
@@ -65,8 +65,8 @@ $(OUT):
 	mkdir -p $@
 
 # the declarations of the crate are those of the headers this library is built for
-$(OUT)/abi.ok: $(ROOT)/scripts/build/mariadb-bindings.py $(ROOT)/rust/crates/sift-mariadb/src/server/abi.rs $(MDB_INC)/mysql_version.h | $(OUT)
-	cd $(OUT) && python3 -I $< --check $(MDB_INC)
+$(OUT)/abi.ok: $(HERE)/server_abi.c $(MDB_INC)/mysql_version.h | $(OUT)
+	$(CC) -fsyntax-only -w -I$(MDB_INC) -I$(MDB_INC)/private $<
 	@touch $@
 
 $(OUT)/exports.map: $(HERE)/sql/functions.sql | $(OUT)
