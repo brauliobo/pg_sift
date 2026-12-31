@@ -1,4 +1,5 @@
 use crate::f2::manifest::col_delta::CSiftColDeltaChain;
+use crate::f2::manifest::col_delta::cd_att_bit;
 use crate::f2::manifest::col_delta::chain::sift_col_delta_chain_free;
 use crate::f2::manifest::col_delta_idx::patch::exports::{
     sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
@@ -19,11 +20,11 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::col_delta::remap::committed_or_current_cb;
 use crate::f2::storage::col_delta::{
     CCdOps, CCdPrune, CCdScanInfo, CD_ATT_TID_REMAP, CD_PARTENTRY_HAS_COL_DELTA, CXidCache, McxtRestoreGuard,
-    cd_att_bit, cd_corrupt, cd_serial_err, run_pg, run_pg_out, sift_cd_pg_chain_load_try,
-    sift_cd_pg_col_delta_point_try, sift_cd_pg_col_info, sift_cd_pg_delta_changes, sift_cd_pg_mcxt_op,
-    sift_cd_pg_misc_hook, sift_cd_pg_point_row_read_try, sift_cd_pg_rel_info, sift_cd_pg_scan_info,
-    sift_cd_pg_scan_set_cd, sift_cd_pg_snapshot_map_try, sift_cd_pg_vis_inserted, sift_cd_pg_xid_cache_init,
-    sift_col_delta_ops_make, sift_r3_host_alloc_exact_cx,
+    cd_corrupt, cd_serial_err, run_pg, run_pg_out, sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try,
+    sift_cd_pg_col_info, sift_cd_pg_delta_changes, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
+    sift_cd_pg_point_row_read_try, sift_cd_pg_rel_info, sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd,
+    sift_cd_pg_snapshot_map_try, sift_cd_pg_vis_inserted, sift_cd_pg_xid_cache_init, sift_col_delta_ops_make,
+    sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;

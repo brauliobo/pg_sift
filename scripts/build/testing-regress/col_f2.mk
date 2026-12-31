@@ -231,6 +231,7 @@ TESTING_REGRESS += col/f2/packed_release
 TESTING_REGRESS += col/f2/par_reindex_null_astext
 TESTING_REGRESS += col/f2/parallel_conc
 TESTING_REGRESS += col/f2/parallel_tail_prune
+TESTING_REGRESS += col/f2/part_dict_col_delta
 TESTING_REGRESS += col/f2/part_preagg_caps_paths
 TESTING_REGRESS += col/f2/part_shortcut_filters
 TESTING_REGRESS += col/f2/partitioned_agg

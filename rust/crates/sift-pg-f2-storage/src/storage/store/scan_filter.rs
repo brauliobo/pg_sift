@@ -475,14 +475,7 @@ impl DynGranule for StoreDynHost<'_> {
         let bloom = if ri_kind != PG_RELKIND_INDEX || self.schema.is_null() {
             cd_att_bit(attno)
         } else {
-            let mut b = 0u64;
-            let (ncols, cols) = unsafe { ((*self.schema).ncols.max(0) as usize, (*self.schema).cols) };
-            for l in 0..ncols {
-                if unsafe { (*cols.add(l)).attno == attno } {
-                    b |= cd_att_bit((l + 1) as i16);
-                }
-            }
-            b
+            unsafe { crate::f2::storage::abi::ColSchemaRef::from_ref(&*self.schema) }.attr_delta_bits(attno)
         };
         Ok((unsafe { (*self.patches).attnum_bloom } & bloom) != 0)
     }

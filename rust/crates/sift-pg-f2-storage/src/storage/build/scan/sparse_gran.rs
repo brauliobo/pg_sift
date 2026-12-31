@@ -1,5 +1,6 @@
 use crate::f2::consts::SEC_GRANULE_TSTRIDE;
 use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart};
 use crate::f2::storage::build::scan::sparse_run::{emit_deferred_batch, emit_rows_mask, load_decode_payload};
 use crate::f2::storage::build::scan::types::{
@@ -65,7 +66,7 @@ pub(crate) unsafe fn gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
         return false;
     }
     let bloom = unsafe { (*gm.cast::<crate::f2::manifest::col_delta_overlay::CSiftColDeltaGranMap>()).attnum_bloom };
-    (bloom & crate::f2::storage::col_delta::cd_att_bit(0)) != 0
+    (bloom & crate::f2::manifest::col_delta::cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0
 }
 
 pub(crate) unsafe fn scan_run_granule_impl(

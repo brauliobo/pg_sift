@@ -4,6 +4,7 @@
 //! and expose bounds-checked slice accessors so internal Rust code can iterate
 //! safely without raw `*ptr.add(i)` arithmetic.
 
+use crate::f2::manifest::col_delta::cd_att_bit;
 use crate::f2::storage::abi::base::{CColDef, CExtent, CGranuleDesc, CPartHeaderData, CSecDirEntry};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, CPartDicts};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc};
@@ -57,6 +58,13 @@ impl<'a> ColSchemaRef<'a> {
     #[inline]
     pub fn col(&self, idx: usize) -> Option<&'a CColDef> {
         self.cols().get(idx)
+    }
+
+    /// The bits of the column changes that replace a value of attribute `attno`: a change names one leaf, or the
+    /// first leaf of the attribute for all of them.
+    pub fn attr_delta_bits(&self, attno: i16) -> u64 {
+        let leaves = self.cols().iter().zip(1i16..).filter(|(col, _)| col.attno == attno);
+        leaves.fold(0, |bits, (_, number)| bits | cd_att_bit(number))
     }
 
     #[inline]

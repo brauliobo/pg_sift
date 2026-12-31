@@ -1,6 +1,7 @@
 use crate::f2::consts::INVALID_BLK;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::manifest::core::sift_manifest_overlaps;
+use crate::f2::storage::abi::ColSchemaRef;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -52,17 +53,13 @@ unsafe fn sink_leaves_patched(
         if info.nsink_leaves <= 0 || info.sink_leaves.is_null() || schema.is_null() || snap.is_null() {
             return Ok(true);
         }
-        let cols = (*schema).cols;
+        let schema_ref = ColSchemaRef::from_ref(&*schema);
         let mut want_bloom = 0u64;
-        for &lf in crate::guard::opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize) {
-            let mut root = lf;
-            while root >= 0 && (*cols.add(root as usize)).parent >= 0 {
-                root = i32::from((*cols.add(root as usize)).parent);
-            }
-            if root < 0 {
+        for &leaf in crate::guard::opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize) {
+            let Some(col) = usize::try_from(leaf).ok().and_then(|leaf| schema_ref.col(leaf)) else {
                 return Ok(true);
-            }
-            want_bloom |= crate::f2::storage::col_delta::cd_att_bit((root + 1) as i16);
+            };
+            want_bloom |= schema_ref.attr_delta_bits(col.attno);
         }
         if want_bloom == 0 {
             return Ok(false);

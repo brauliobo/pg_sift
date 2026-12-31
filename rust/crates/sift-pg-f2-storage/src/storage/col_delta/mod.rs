@@ -192,12 +192,6 @@ pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     }
     a
 }
-#[inline]
-pub fn cd_att_bit(attnum: i16) -> u64 {
-    let mut h = (attnum as u16) as u64;
-    h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15u64);
-    1u64 << ((h >> 58) as u32)
-}
 pub(crate) fn cd_corrupt(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool) -> SiftError {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_corrupt_try(rel, msg, part_id, has_part, &mut eb) };
