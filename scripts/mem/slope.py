@@ -352,17 +352,29 @@ select string_agg(i || ':' || kb, ' ' order by i) from leakres;""")
     return int(m.group(2)) - int(m.group(1))
 
 
+def drop_scratch():
+    """drop every per-case table left behind in public, keeping only the shared f{n} and d{n} fixtures"""
+    script(
+        "do $$ declare r record; begin "
+        "for r in select tablename from pg_tables where schemaname = 'public' and tablename !~ '^[fd][0-9]+$' "
+        "loop execute 'drop table if exists ' || quote_ident(r.tablename) || ' cascade'; end loop; end $$;"
+    )
+
+
 def run_case(sizes, c, work_mem, recorded=None):
     """one SLOPE line, and whether the case passed"""
-    if c.kind == "leak":
-        grown = leak_case(sizes[1], c.name, c.op, work_mem)
-        ok = grown <= LEAK_KB
-        return ok, f"SLOPE {c.name} leak {grown} kB over 50 repeats, at most {LEAK_KB} kB {'PASS' if ok else 'FAIL'}", None, None, None, []
-    _, peaks, highs, _, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, 1 if c.kind == "plateau" else 0, work_mem=work_mem)
-    vector = dict(sizes=list(sizes), peaks=peaks, highs=highs, scopes=scopes, net=trigger_net(sizes, c, work_mem))
-    if recorded is not None:
-        recorded[c.name] = vector
-    return report_slope(c=c, **vector)
+    try:
+        if c.kind == "leak":
+            grown = leak_case(sizes[1], c.name, c.op, work_mem)
+            ok = grown <= LEAK_KB
+            return ok, f"SLOPE {c.name} leak {grown} kB over 50 repeats, at most {LEAK_KB} kB {'PASS' if ok else 'FAIL'}", None, None, None, []
+        _, peaks, highs, _, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, 1 if c.kind == "plateau" else 0, work_mem=work_mem)
+        vector = dict(sizes=list(sizes), peaks=peaks, highs=highs, scopes=scopes, net=trigger_net(sizes, c, work_mem))
+        if recorded is not None:
+            recorded[c.name] = vector
+        return report_slope(c=c, **vector)
+    finally:
+        drop_scratch()
 
 
 def trigger_net(sizes, c, work_mem):
