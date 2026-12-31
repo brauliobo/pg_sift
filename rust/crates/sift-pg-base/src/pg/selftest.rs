@@ -372,6 +372,80 @@ fn slice_entry(mut sum: i64, values: &mut [i64], more: Option<&[i64]>) -> Result
     Ok(more.map_or(-sum, |more| sum + more.iter().sum::<i64>()))
 }
 
+/// Rust callers get the error, and C callers of `count_down_entry` have it raised.
+#[pg_entry(entry = count_down_entry, abi = "C")]
+fn count_down(step: &i64, left: Option<&mut i64>) -> Result<i64, SiftError> {
+    let left = left.ok_or_else(|| SiftError::invalid("nothing to count"))?;
+    *left -= step;
+    Ok(*left)
+}
+
+#[pg_entry(entry = next_entry)]
+unsafe fn next(value: *const i64) -> Result<*const i64, SiftError> {
+    // SAFETY: the caller passes a value that is not the last one of its array.
+    Ok(unsafe { value.add(1) })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
+struct Pair {
+    first: i32,
+    second: i64,
+}
+crate::pg_plain!(Pair);
+
+/// C and Rust call it by the same name.
+#[pg_entry(entry = swap_entry)]
+#[unsafe(no_mangle)]
+fn sift_test_swap(pair: Pair, visit: Option<unsafe extern "C" fn(i64) -> i64>) -> Result<Pair, SiftError> {
+    let visit = visit.ok_or_else(|| SiftError::invalid("no function to call"))?;
+    // SAFETY: the callers pass a function that takes any value.
+    Ok(Pair { first: unsafe { visit(pair.second) } as i32, second: pair.first.into() })
+}
+
+extern "C" fn double(value: i64) -> i64 {
+    value * 2
+}
+
+#[pg_entry(relation = rel)]
+fn damage_of(rel: *const HostRel) -> Result<(), SiftError> {
+    Err(SiftError::corrupt_index(if rel.is_null() { "no relation" } else { "bad page" }))
+}
+
+fn entry_by_symbol() -> Result<bool, PgError> {
+    mod c {
+        unsafe extern "C-unwind" {
+            pub(super) fn sift_test_swap(
+                pair: super::Pair,
+                visit: Option<unsafe extern "C" fn(i64) -> i64>,
+            ) -> super::Pair;
+        }
+    }
+    let (pair, swapped) = (Pair { first: 1, second: 2 }, Pair { first: 4, second: 1 });
+    // SAFETY: the declaration is the one of the entry, and `double` takes any value.
+    let in_c = guard(|| unsafe { c::sift_test_swap(pair, Some(double)) })?;
+    // SAFETY: as above.
+    let refused = failed(guard(|| unsafe { c::sift_test_swap(pair, None) }));
+    // SAFETY: the entry accepts null.
+    let unnamed = failed(guard(|| unsafe { damage_of(ptr::null()) }));
+    Ok(unnamed && in_c == swapped && sift_test_swap(pair, Some(double))? == swapped && refused)
+}
+
+fn entry_for_both_languages() -> Result<bool, PgError> {
+    let (steps, mut left) = ([3, 4], 10);
+    let in_rust = count_down(&steps[0], Some(&mut left))? == 7 && count_down(&3, None).is_err();
+    let (step, at, none) = (steps.as_ptr(), &raw mut left, ptr::null_mut::<i64>());
+    let in_c: unsafe extern "C" fn(*const i64, *mut i64) -> i64 = count_down_entry;
+    // SAFETY: the pointers are null or name live values.
+    let (in_c, refused) = unsafe {
+        let refused = [(step, none), (none.cast_const(), at)];
+        (guard(|| in_c(next_entry(step), at))?, refused.map(|(step, left)| failed(guard(|| in_c(step, left)))))
+    };
+    // SAFETY: the array has two values.
+    let second = unsafe { next(step)? };
+    Ok(in_rust && in_c == 3 && refused == [true, true] && second == &raw const steps[1])
+}
+
 fn entry_arguments() -> Result<bool, PgError> {
     let (mut values, mut more, none) = ([1, 2, 3], [10, 20], ptr::null_mut());
     let (first, second) = (values.as_mut_ptr(), more.as_mut_ptr());
@@ -390,7 +464,7 @@ fn entry_arguments() -> Result<bool, PgError> {
         )
     };
     let calls_worked = results == [139, -100, -12] && refused == [true, true] && values == [3, 4, 5];
-    Ok(calls_worked && handle == current().as_ptr())
+    Ok(calls_worked && entry_for_both_languages()? && entry_by_symbol()? && handle == current().as_ptr())
 }
 
 /// A system table and its first index through the owners of a relation and a snapshot.
@@ -487,7 +561,7 @@ fn damaged(case: i32, calls: Calls) -> Result<i64, PgError> {
         36 => calls.raise().err().map_or_else(|| SiftError::invalid("not raised"), SiftError::from),
         _ => return Err(PgError::from(SiftError::corrupt_data("bad value"))).on_relation(rel),
     };
-    Ok(Err(error).on_relation(rel).on_relation(outer)?)
+    Ok(Err(error).on_relation(None::<&HostRel>).on_relation(rel).on_relation(outer)?)
 }
 
 /// A budget in the current context, and a charge of `arg` MB on it whose destructor never runs.

@@ -5,8 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::xid_precedes;
 use sift_host::SiftError;
-use sift_pg_base::pg::entry::{CallScope, FromPg};
-use sift_pg_base::pg::{PgError, pg_entry};
+use sift_pg_base::pg::pg_entry;
 use sift_table_f1::core_gscan_engine::{
     F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
@@ -52,13 +51,6 @@ impl CF1XidFinal {
         let is_final = memo.eval(xmin, xid_precedes, xact::did_commit)?;
         (self.xid, self.is_final) = (memo.xid, is_final);
         Ok(is_final)
-    }
-}
-impl<'a> FromPg<'a> for &'a mut CF1XidFinal {
-    type Raw = *mut CF1XidFinal;
-    unsafe fn from_pg(raw: *mut CF1XidFinal, _: &'a CallScope) -> Result<Self, PgError> {
-        // SAFETY: the merge passes back the value it was started with.
-        Ok(unsafe { &mut *raw })
     }
 }
 #[pg_entry]

@@ -18,6 +18,18 @@ pub mod column_stats;
 pub mod custom_scan;
 #[cfg(feature = "host-pg")]
 pub mod entry;
+/// Without PostgreSQL there are no entries.
+#[cfg(not(feature = "host-pg"))]
+#[macro_export]
+macro_rules! pg_plain {
+    ($($t:tt)*) => {};
+}
+/// Without PostgreSQL there are no entries.
+#[cfg(not(feature = "host-pg"))]
+#[macro_export]
+macro_rules! pg_by_address {
+    ($($t:tt)*) => {};
+}
 pub mod error;
 #[cfg(feature = "host-pg")]
 pub mod exec;

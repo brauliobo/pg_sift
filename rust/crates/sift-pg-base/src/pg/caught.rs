@@ -62,14 +62,18 @@ pub trait OnRelation {
     /// Completes a report of damage with the name, the SQLSTATE and the hint for `rel`, on the thread of the backend.
     ///
     /// Other errors, and those that already have the report of PostgreSQL, stay: the innermost relation is the one named.
+    /// `None` changes nothing.
     #[must_use = "the error still has to be returned"]
-    fn on_relation(self, rel: &HostRel) -> Self;
+    fn on_relation<'a>(self, rel: impl Into<Option<&'a HostRel>>) -> Self;
 }
 
 impl<T, E: From<SiftError> + Into<SiftError>> OnRelation for Result<T, E> {
     #[inline]
-    fn on_relation(self, rel: &HostRel) -> Self {
-        self.map_err(|error| name_relation(error.into(), rel).into())
+    fn on_relation<'a>(self, rel: impl Into<Option<&'a HostRel>>) -> Self {
+        self.map_err(|error| match rel.into() {
+            Some(rel) => name_relation(error.into(), rel).into(),
+            None => error,
+        })
     }
 }
 

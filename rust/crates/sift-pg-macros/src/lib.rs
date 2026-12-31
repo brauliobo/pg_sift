@@ -14,9 +14,15 @@ use proc_macro::{Delimiter, Group, TokenStream, TokenTree};
 /// - `#[pg_entry]`: a callback that is passed to PostgreSQL as a function pointer.
 /// - `#[pg_entry(export)]`: also a symbol with the name of the function, as a parallel worker needs.
 /// - `#[pg_entry(sql)]`: an SQL function. It takes one `SqlCall`, and the result implements `IntoDatum`.
+/// - `entry = NAME`: the function stays as written, for callers in Rust, and `NAME` is the entry for C.
+///   Only C may use `NAME`: it raises the error that Rust callers get as a `Result`.
+///   With `#[unsafe(no_mangle)]`, C calls the entry by the name of the function.
 /// - `relation = index`: the parameter whose relation a damage report names.
+/// - `abi = "C"`: the entry is `extern "C"` and not `extern "C-unwind"`, for a callback type that is declared so.
 /// - `slice(keys, count)`: two C arguments, a pointer and an `i32` count in this order or the other, are
 ///   one Rust parameter that implements `FromPgSlice`. The name that is a Rust parameter is the pointer.
+///
+/// A function that takes raw pointers and uses them is an `unsafe fn`, as everywhere.
 ///
 /// The build exports each symbol that has a `sift.export.` marker and hides all others.
 #[proc_macro_attribute]
@@ -30,16 +36,23 @@ fn expand(options: TokenStream, function: TokenStream) -> Expansion<TokenStream>
     let options = options::parse(options)?;
     let function = function::parse(function)?;
     let (raw, args) = function.arguments(&options.slices)?;
-    let name = &function.name;
+    let name = options.entry.as_ref().unwrap_or(&function.name);
     let mut input = group(Delimiter::Bracket, tokens(&options.kind(name)));
-    input.extend(function.head.clone());
+    input.extend(if options.entry.is_some() { function.entry_head() } else { function.head() });
     input.extend(tokens(&format!("fn {name}")));
     input.extend(group(Delimiter::Parenthesis, raw));
     input.extend(function::with_static(function.result.clone()));
     input.extend(group(Delimiter::Brace, args));
-    input.extend(function.renamed("body"));
+    input.extend(if options.entry.is_some() {
+        tokens(&format!("use self::{} as body;", function.name))
+    } else {
+        function.renamed("body")
+    });
     let mut call = tokens("::sift_pg_base::__pg_entry!");
     call.extend(group(Delimiter::Brace, input));
+    if options.entry.is_some() {
+        call.extend(function.written());
+    }
     Ok(call)
 }
 

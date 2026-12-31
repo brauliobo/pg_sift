@@ -3,7 +3,10 @@ use proc_macro::{Delimiter, Group, TokenStream, TokenTree};
 use crate::{Expansion, split_commas, tokens};
 
 pub(crate) struct Function {
-    pub(crate) head: TokenStream,
+    attributes: TokenStream,
+    symbol: TokenStream,
+    visibility: TokenStream,
+    is_unsafe: bool,
     pub(crate) name: String,
     generics: TokenStream,
     params: TokenStream,
@@ -18,12 +21,20 @@ struct Param {
 
 pub(crate) fn parse(input: TokenStream) -> Expansion<Function> {
     let mut input = input.into_iter().peekable();
-    let mut head = TokenStream::new();
-    for token in input.by_ref() {
-        if token.to_string() == "fn" {
-            break;
+    let (mut attributes, mut symbol, mut visibility) = (TokenStream::new(), TokenStream::new(), TokenStream::new());
+    let mut is_unsafe = false;
+    while let Some(token) = input.next() {
+        match token.to_string().as_str() {
+            "fn" => break,
+            "unsafe" => is_unsafe = true,
+            "#" => {
+                let attribute: TokenStream = [token].into_iter().chain(input.next()).collect();
+                let text = attribute.to_string();
+                let names_symbol = text.contains("no_mangle") || text.contains("export_name");
+                if names_symbol { &mut symbol } else { &mut attributes }.extend(attribute);
+            }
+            _ => visibility.extend([token]),
         }
-        head.extend([token]);
     }
     let name = input.next().ok_or("a PostgreSQL entry is a function")?.to_string();
     let mut generics = TokenStream::new();
@@ -37,13 +48,50 @@ pub(crate) fn parse(input: TokenStream) -> Expansion<Function> {
     };
     let mut result: Vec<_> = input.collect();
     let block = result.pop().ok_or("the function has no body")?;
-    Ok(Function { head, name, generics, params, result: result.into_iter().collect(), block })
+    Ok(Function {
+        attributes,
+        symbol,
+        visibility,
+        is_unsafe,
+        name,
+        generics,
+        params,
+        result: result.into_iter().collect(),
+        block,
+    })
 }
 
 impl Function {
-    /// The function as written, under another name.
+    /// The function as written, without the name of its C symbol.
+    pub(crate) fn written(&self) -> TokenStream {
+        let mut out = self.attributes.clone();
+        out.extend(self.visibility.clone());
+        out.extend(self.renamed(&self.name));
+        out
+    }
+
+    /// What stands before the name of the C function, when that is the name of this function.
+    pub(crate) fn head(&self) -> TokenStream {
+        let mut out = self.attributes.clone();
+        out.extend(self.symbol.clone());
+        out.extend(self.visibility.clone());
+        out
+    }
+
+    /// What stands before the name of an entry beside this function. The C symbol keeps the name of the function.
+    pub(crate) fn entry_head(&self) -> TokenStream {
+        let mut out = if self.symbol.to_string().contains("no_mangle") {
+            tokens(&format!("#[unsafe(export_name = \"{}\")]", self.name))
+        } else {
+            self.symbol.clone()
+        };
+        out.extend(self.visibility.clone());
+        out
+    }
+
+    /// The function as written, private and under another name.
     pub(crate) fn renamed(&self, name: &str) -> TokenStream {
-        let mut out = tokens(&format!("fn {name}"));
+        let mut out = tokens(&format!("{}fn {name}", if self.is_unsafe { "unsafe " } else { "" }));
         out.extend(self.generics.clone());
         out.extend(crate::group(Delimiter::Parenthesis, self.params.clone()));
         out.extend(self.result.clone());

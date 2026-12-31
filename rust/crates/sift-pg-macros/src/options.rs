@@ -7,6 +7,8 @@ pub(crate) struct Options {
     export: bool,
     sql: bool,
     relation: Option<String>,
+    pub(crate) entry: Option<String>,
+    plain_abi: bool,
     pub(crate) slices: Vec<[String; 2]>,
 }
 
@@ -18,6 +20,14 @@ pub(crate) fn parse(input: TokenStream) -> Expansion<Options> {
             [TokenTree::Ident(word)] if word.to_string() == "sql" => options.sql = true,
             [TokenTree::Ident(word), TokenTree::Punct(_), TokenTree::Ident(name)] if word.to_string() == "relation" => {
                 options.relation = Some(name.to_string());
+            }
+            [TokenTree::Ident(word), TokenTree::Punct(_), TokenTree::Ident(name)] if word.to_string() == "entry" => {
+                options.entry = Some(name.to_string());
+            }
+            [TokenTree::Ident(word), TokenTree::Punct(_), TokenTree::Literal(abi)]
+                if word.to_string() == "abi" && abi.to_string() == "\"C\"" =>
+            {
+                options.plain_abi = true;
             }
             [TokenTree::Ident(word), TokenTree::Group(names)] if word.to_string() == "slice" => {
                 let names = split_commas(names.stream());
@@ -31,7 +41,12 @@ pub(crate) fn parse(input: TokenStream) -> Expansion<Options> {
             }
         }
     }
-    if options.sql && (options.export || options.relation.is_some() || !options.slices.is_empty()) {
+    let others = options.export
+        || options.plain_abi
+        || options.relation.is_some()
+        || options.entry.is_some()
+        || !options.slices.is_empty();
+    if options.sql && others {
         return Err(
             "an SQL function takes no other option: it is exported, and its arguments are in SqlCall".to_owned()
         );
@@ -47,6 +62,7 @@ impl Options {
         }
         let relation = self.relation.as_ref().map(|name| format!(", relation = {name}"));
         let kind = if self.export { format!("export \"sift.export.{name}\"") } else { "local".to_owned() };
-        kind + &relation.unwrap_or_default()
+        let abi = if self.plain_abi { "C" } else { "C-unwind" };
+        format!("{kind} {abi:?}{}", relation.unwrap_or_default())
     }
 }

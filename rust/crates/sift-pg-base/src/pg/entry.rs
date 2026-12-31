@@ -1,11 +1,12 @@
 //! Functions that PostgreSQL calls: see [`pg_entry`](crate::pg::pg_entry).
 
 use core::panic::AssertUnwindSafe;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostMemCtx;
+#[doc(hidden)]
+pub use sift_abi::HostRel;
 use sift_pg_sys::pg::{Relation, ScanDirection};
 
 use super::{
-    McxtOps, McxtRef,
     caught::{PgError, fail_with_kept_panic},
     frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push},
 };
@@ -62,18 +63,23 @@ pub trait IntoPg {
     fn into_pg(self) -> Self::Raw;
 }
 
-macro_rules! plain {
-    ($($t:ty),*) => {$(
-        impl FromPg<'_> for $t {
+/// Types that C and Rust pass alike. A crate uses it for its own `#[repr(C)]` structs.
+#[macro_export]
+macro_rules! pg_plain {
+    ($(impl<$($of:ident),+> $t:ty),+ $(,)?) => { $($crate::pg_plain!(@one [$($of),+] $t);)+ };
+    (@one [$($of:ident),*] $t:ty) => {
+        $crate::pg_by_address!(@one [$($of),*] $t);
+
+        impl<$($of),*> $crate::pg::entry::FromPg<'_> for $t {
             type Raw = $t;
 
             #[inline]
-            unsafe fn from_pg(raw: $t, _: &CallScope) -> Result<Self, PgError> {
+            unsafe fn from_pg(raw: $t, _: &$crate::pg::entry::CallScope) -> Result<Self, $crate::pg::PgError> {
                 Ok(raw)
             }
         }
 
-        impl IntoPg for $t {
+        impl<$($of),*> $crate::pg::entry::IntoPg for $t {
             type Raw = $t;
 
             #[inline]
@@ -81,12 +87,113 @@ macro_rules! plain {
                 self
             }
         }
+    };
+    ($($t:ty),+ $(,)?) => { $($crate::pg_plain!(@one [] $t);)+ };
+}
+
+pg_plain!(bool, i8, i16, i32, i64, i128, u8, u16, u32, u64, usize, f32, f64, ScanDirection);
+#[cfg(not(feature = "pg17"))]
+pg_plain!(sift_pg_sys::pg::CompareType);
+pg_plain!(impl<T> *const T, impl<T> *mut T);
+pg_plain!(sift_host::engine_abi_types::CMetaPeek);
+
+macro_rules! callbacks {
+    ($($($of:ident)+;)*) => {$(
+        pg_plain!(impl<R, $($of),+> unsafe extern "C" fn($($of),+) -> R);
+        pg_plain!(impl<R, $($of),+> Option<unsafe extern "C" fn($($of),+) -> R>);
     )*};
 }
 
-plain!(bool, i8, i16, i32, i64, u8, u16, u32, u64, usize, f32, f64, ScanDirection);
-#[cfg(not(feature = "pg17"))]
-plain!(sift_pg_sys::pg::CompareType);
+callbacks!(A; A B; A B C; A B C D; A B C D E; A B C D E F;);
+
+fn no_value() -> PgError {
+    sift_host::SiftError::invariant("PostgreSQL passed no value for a parameter that needs one").into()
+}
+
+/// A type that an entry takes as `&T`: [`pg_plain!`](crate::pg_plain) and [`pg_by_address!`](crate::pg_by_address) implement it.
+pub trait ByAddress: Sized {
+    /// The pointer as PostgreSQL or C declares it.
+    type Raw: Copy;
+
+    fn address(raw: Self::Raw) -> *const Self;
+}
+
+/// Types that an entry takes only as `&T`. A crate uses it for its own `#[repr(C)]` structs that C passes by address.
+#[macro_export]
+macro_rules! pg_by_address {
+    (@one [$($of:ident),*] $t:ty) => {
+        impl<$($of),*> $crate::pg::entry::ByAddress for $t {
+            type Raw = *const $t;
+
+            #[inline]
+            fn address(raw: *const $t) -> *const $t {
+                raw
+            }
+        }
+    };
+    ($($t:ty),+ $(,)?) => { $($crate::pg_by_address!(@one [] $t);)+ };
+}
+
+macro_rules! handles {
+    ($($t:ty, $raw:ty;)+) => { $(
+        impl ByAddress for $t {
+            type Raw = $raw;
+
+            #[inline]
+            fn address(raw: $raw) -> *const $t {
+                raw.cast_const().cast()
+            }
+        }
+    )+ };
+}
+
+handles! {
+    HostRel, Relation;
+    HostMemCtx, *mut HostMemCtx;
+}
+
+/// The value must be initialized, and nothing may change it during the entry. A handle such as [`HostRel`] or
+/// a memory context hides what PostgreSQL changes, and only has to stay open for the call.
+impl<'a, T: ByAddress> FromPg<'a> for Option<&'a T> {
+    type Raw = T::Raw;
+
+    #[inline]
+    unsafe fn from_pg(raw: T::Raw, _: &'a CallScope) -> Result<Self, PgError> {
+        // SAFETY: null, or a value that lives for the call.
+        Ok(unsafe { T::address(raw).as_ref() })
+    }
+}
+
+/// The value must be initialized, and nothing else may use it during the entry.
+impl<'a, T> FromPg<'a> for Option<&'a mut T> {
+    type Raw = *mut T;
+
+    #[inline]
+    unsafe fn from_pg(raw: *mut T, _: &'a CallScope) -> Result<Self, PgError> {
+        // SAFETY: null, or a value that lives for the call and that only the entry uses.
+        Ok(unsafe { raw.as_mut() })
+    }
+}
+
+macro_rules! needs_value {
+    ($([$($bound:tt)*] $reference:ty;)+) => { $(
+        /// As for the `Option`, and a null pointer is an error.
+        impl<'a, T $($bound)*> FromPg<'a> for $reference {
+            type Raw = <Option<Self> as FromPg<'a>>::Raw;
+
+            #[inline]
+            unsafe fn from_pg(raw: Self::Raw, call: &'a CallScope) -> Result<Self, PgError> {
+                // SAFETY: the caller upholds the same contract.
+                unsafe { Option::<Self>::from_pg(raw, call) }?.ok_or_else(no_value)
+            }
+        }
+    )+ };
+}
+
+needs_value! {
+    [: ByAddress] &'a T;
+    [] &'a mut T;
+}
 
 impl IntoPg for () {
     type Raw = ();
@@ -111,38 +218,6 @@ impl IntoPg for (bool, u64) {
     #[inline]
     fn into_pg(self) -> Self {
         self
-    }
-}
-
-impl<'a> FromPg<'a> for McxtRef<'a> {
-    type Raw = *mut HostMemCtx;
-
-    #[inline]
-    unsafe fn from_pg(raw: *mut HostMemCtx, _: &'a CallScope) -> Result<Self, PgError> {
-        // SAFETY: PostgreSQL passed a context that lives for the call.
-        Ok(unsafe { McxtRef::from_raw(raw) })
-    }
-}
-
-/// A relation that PostgreSQL holds open for the call. `Option<&HostRel>` where it may pass none.
-impl<'a> FromPg<'a> for &'a HostRel {
-    type Raw = Relation;
-
-    #[inline]
-    unsafe fn from_pg(raw: Relation, call: &'a CallScope) -> Result<Self, PgError> {
-        // SAFETY: the caller upholds the same contract.
-        unsafe { Option::<Self>::from_pg(raw, call) }?
-            .ok_or_else(|| sift_host::SiftError::invariant("PostgreSQL passed no relation".to_owned()).into())
-    }
-}
-
-impl<'a> FromPg<'a> for Option<&'a HostRel> {
-    type Raw = Relation;
-
-    #[inline]
-    unsafe fn from_pg(raw: Relation, _: &'a CallScope) -> Result<Self, PgError> {
-        // SAFETY: PostgreSQL passed null or a relation that stays open for the call.
-        Ok(unsafe { raw.cast::<HostRel>().as_ref() })
     }
 }
 
@@ -293,12 +368,12 @@ macro_rules! __pg_entry {
         };
     };
     (
-        [export $marker:literal $(, relation = $rel:ident)?]
+        [export $marker:literal $abi:literal $(, relation = $rel:ident)?]
         $(#[$meta:meta])* $vis:vis fn $($function:tt)*
     ) => {
         $crate::__pg_entry!(@marker $marker);
         $crate::__pg_entry! {
-            [local $(, relation = $rel)?] #[unsafe(no_mangle)] $(#[$meta])* $vis fn $($function)*
+            [local $abi $(, relation = $rel)?] #[unsafe(no_mangle)] $(#[$meta])* $vis fn $($function)*
         }
     };
     (
@@ -326,16 +401,17 @@ macro_rules! __pg_entry {
         }
     };
     (
-        [local $(, relation = $rel:ident)?]
+        [local $abi:literal $(, relation = $rel:ident)?]
         $(#[$meta:meta])*
         $vis:vis fn $name:ident($($raw:tt)*) -> Result<$ret:ty, $err:ty> { $($arg:expr,)* } $body:item
     ) => {
         $(#[$meta])*
         /// # Safety
         /// Only PostgreSQL may call this, with the arguments its interface defines.
-        $vis unsafe extern "C-unwind" fn $name($($raw)*) -> <$ret as $crate::pg::entry::IntoPg>::Raw {
+        $vis unsafe extern $abi fn $name($($raw)*) -> <$ret as $crate::pg::entry::IntoPg>::Raw {
             $body
-            let relation = [$($rel.cast(),)? ::core::ptr::null_mut()][0];
+            let none = ::core::ptr::null::<$crate::pg::entry::HostRel>();
+            let relation = [$($rel as *const $crate::pg::entry::HostRel,)? none][0].cast_mut();
             // SAFETY: PostgreSQL passed these arguments, and this frame holds only plain values.
             unsafe {
                 $crate::pg::entry::run(relation, move || {
