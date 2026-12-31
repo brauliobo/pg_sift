@@ -708,7 +708,6 @@ sift_scan_pg_release
 sift_scan_pg_value
 sift_scope_am_options
 sift_scope_test_reloptions
-sift_shim_count_index_scan
 sift_shim_datum_check
 sift_shm_first
 sift_shm_host_backoff_no_cfi

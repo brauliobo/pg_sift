@@ -4,6 +4,8 @@
 This covers our own C functions, and every function that Rust declares `safe`: safe code calls it without a guard. (A PostgreSQL function that can raise is declared unsafe and called under a guard.)
 A declaration without SiftErrBuf or SiftStatus reports nothing. Its function cannot raise when it is in pg-quiet.tsv (PostgreSQL and libc, proved over the sources of 17, 18 and 19; the second column says why),
 or when it is ours, has no ereport, no elog and no call through a pointer, and calls only functions that cannot raise. The others are in c-raises.allow, which only shrinks. In doubt a function can raise.
+A shim of sift-pg-sys (sift_shim_* in postgres/shim.c) stands for a macro or inline function of PostgreSQL, which has no symbol to link: like any function of PostgreSQL it is declared unsafe there and called under
+a guard. That holds only while its body is one call of PostgreSQL, one for each version branch, with no other call in it.
 
   scripts/check/c-raises.py             the gate
   scripts/check/c-raises.py --update    drop the names that are gone or can no longer raise; adds none
@@ -34,6 +36,8 @@ EXTERN = re.compile(r'\bextern\s+"C(?:-unwind)?"\s*\{')
 DECLARED = re.compile(r'((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:(safe|unsafe)\s+)?fn\s+(\w+)\s*\(([^;{]*)\)([^;{]*);')
 DEFINED = re.compile(r"\bfn\s+(\w+)[^;{]*\{")
 LINK_NAME = re.compile(r'link_name\s*=\s*"(\w+)"')
+SHIMS, SHIM = "postgres/shim.c", re.compile(r"^[^\n;{}#]*?\b(sift_shim_\w+)\([^;{}]*\)\s*\{", re.M)
+ONE_CALL, BRANCH = re.compile(r"(?:return\s+)?(\w+)\(([^();]*)\);"), re.compile(r"^[ \t]*#[ \t]*(?:else|elif)\b", re.M)
 
 
 def closing(text, at, pair="{}"):
@@ -46,7 +50,7 @@ def closing(text, at, pair="{}"):
 
 
 def declarations(root):
-    """C function that Rust declares and that reports no error -> (the first place, whether any declaration is safe)"""
+    """C function that Rust declares and that reports no error -> (the first place, whether any declaration is safe, whether any is outside sift-pg-sys)"""
     silent, reports, rust = {}, set(), set()
     for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
         text = path.read_text(encoding="utf-8")
@@ -60,8 +64,9 @@ def declarations(root):
                 if "SiftErrBuf" in m[4] or "SiftStatus" in m[5]:
                     reports.add(name)
                 else:
-                    at, safe = silent.get(name, (f"{path.relative_to(root).as_posix()}:{text.count(chr(10), 0, m.start(3)) + 1}", False))
-                    silent[name] = at, safe or m[2] == "safe"
+                    place = path.relative_to(root)
+                    at, safe, outside = silent.get(name, (f"{place.as_posix()}:{text.count(chr(10), 0, m.start(3)) + 1}", False, False))
+                    silent[name] = at, safe or m[2] == "safe", outside or place.parts[2] != "sift-pg-sys"
     return {name: found for name, found in silent.items() if name not in reports | rust}
 
 
@@ -90,12 +95,26 @@ def our_calls(root, wanted):
     return calls
 
 
+def server_shims(root, ours):
+    """The shims whose body is one call of PostgreSQL: the same function in every version branch, and nothing else"""
+    path, found = root / SHIMS, set()
+    text = path.read_text() if path.exists() else ""
+    for m in SHIM.finditer(text):
+        raw = text[m.end():closing(text, m.end()) - 1]
+        body = NOISE.sub(" ", raw)
+        called = [name for name, _ in ONE_CALL.findall(body)]
+        if not ONE_CALL.sub("", body).strip() and len(set(called)) == 1 and len(called) == 1 + len(BRANCH.findall(raw)) and called[0] not in ours:
+            found.add(m[1])
+    return found
+
+
 def analyse(root):
     """(declarations that can raise -> (place, first call that can), number of declarations)"""
     proved = {row.split("\t")[0] for row in (root / QUIET).read_text().splitlines()}
     declared = declarations(root)
     calls, quiet = our_calls(root, declared.keys() - proved), proved | KEYWORDS
-    declared = {name: at for name, (at, safe) in declared.items() if safe or name in calls}
+    shims = server_shims(root, calls.keys())
+    declared = {name: at for name, (at, safe, outside) in declared.items() if safe or name in calls and (outside or name not in shims)}
     while new := {name for name, called in calls.items() if name not in quiet and called <= quiet | {name}}:
         quiet |= new
     why = lambda name: min(calls.get(name, set()) - quiet - {name}, default="not proved quiet for PostgreSQL 17, 18 and 19")
@@ -133,6 +152,25 @@ def selftest():
         assert not names()
         put("postgres/a.c", (root / "postgres/a.c").read_text().replace("return NUMBER", "deep(); return NUMBER"))
         assert names() == ["named", "wrapped"], "a quiet function that starts to raise passes"
+        shim = "bool sift_shim_ask(int a)\n{\n#if V >= 19\n\treturn Ask(a, 0);\n#else\n\treturn Ask(a);\n#endif\n}\n"
+        put(SHIMS, shim)
+        link = 'unsafe extern "C" {\n    #[link_name = "sift_shim_ask"]\n    %sfn Ask(a: i32) -> bool;\n}\n'
+        put("rust/crates/sift-pg-sys/src/pg.rs", link % "")
+        assert "sift_shim_ask" not in names(), "one call of PostgreSQL behind an unsafe declaration of sift-pg-sys is refused"
+        put("rust/crates/sift-pg-sys/src/pg.rs", link % "safe ")
+        assert "sift_shim_ask" in names(), "a safe shim passes"
+        put("rust/crates/sift-pg-sys/src/pg.rs", link % "")
+        for body in ("\tAsk(a);\n\treturn Ask(a);", "\treturn Ask(Other(a));", "\tif (a)\n\t\tAsk(a);", "\treturn deep(a);", "\tAsk(a);\n\treturn true;"):
+            put(SHIMS, "bool sift_shim_ask(int a)\n{\n" + body + "\n}\n")
+            assert "sift_shim_ask" in names(), f"a shim that does more than one call of PostgreSQL passes: {body}"
+        put(SHIMS, shim)
+        put("rust/crates/z/src/lib.rs", link % "")
+        assert "sift_shim_ask" in names(), "a shim declared outside sift-pg-sys passes"
+        put("rust/crates/z/src/lib.rs", "")
+        put("postgres/a.c", (root / "postgres/a.c").read_text() + "void asks(void) { sift_shim_ask(1); }\n")
+        put("rust/crates/z/src/lib.rs", 'unsafe extern "C" {\n    fn asks();\n}\n')
+        assert "asks" in names(), "a caller of a shim counts as quiet"
+        put("rust/crates/z/src/lib.rs", "")
         put("postgres/a.c", "void raises(void) { }\n")
         assert names() == ["named"] and "rows of" in check(root)[1], "a stale row fails or is not named, or a safe function without a proof passes"
         check(root, update=True)
