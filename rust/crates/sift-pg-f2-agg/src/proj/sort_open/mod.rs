@@ -21,7 +21,7 @@ use sift_pg_agg_exec::f2_proj::{
     SPS_BASE,
 };
 use sift_pg_base::c::sift_host_check_interrupts;
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::error::pg_try;
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {

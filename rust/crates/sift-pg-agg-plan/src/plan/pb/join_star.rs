@@ -22,8 +22,8 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_planner::{
     semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op, truth_passes_mask,
 };

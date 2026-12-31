@@ -4,7 +4,7 @@ use core::panic::AssertUnwindSafe;
 use sift_abi::{HostMemCtx, HostRel};
 
 use super::{
-    McxtRef,
+    McxtOps, McxtRef,
     caught::{PgError, fail_with_kept_panic},
     frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push},
 };

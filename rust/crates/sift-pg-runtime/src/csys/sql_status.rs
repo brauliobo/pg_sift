@@ -27,7 +27,7 @@ use sift_maint::csys_sql_status_records::{
     ST_QUARANTINE_REASON, ST_QUARANTINED, ST_RELATION, ST_REUSABLE_BYTES, ST_SHRINK_BLOCKED_BY, ST_SIZE_BYTES,
     ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT,
 };
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 /// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]

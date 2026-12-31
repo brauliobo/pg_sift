@@ -1,5 +1,6 @@
 //! The batches of a slab that hold a granule, as a source of rows.
 
+use sift_pg_base::pg::McxtOps;
 use core::marker::PhantomData;
 use core::ops::Range;
 use std::rc::Rc;

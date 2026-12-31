@@ -13,7 +13,7 @@ use core::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    self, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE, AllocSetContextCreateInternal,
+    ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE, AllocSetContextCreateInternal,
 };
 #[inline]
 pub unsafe fn mcxt_current() -> *mut HostMemCtx {
@@ -47,56 +47,11 @@ impl Drop for PgMcxtGuard {
     }
 }
 
-/// A PostgreSQL `MemoryContext` borrowed for `'a`.
+/// A PostgreSQL `MemoryContext` borrowed for `'a`. What it can do is in [`McxtOps`](super::McxtOps).
 ///
 /// Every allocation made through it carries `'a`, so it cannot outlive the context, and
 /// [`PgMemCtx::reset`] is rejected while one is live.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug)]
-pub struct McxtRef<'a> {
-    cx: *mut HostMemCtx,
-    borrow: PhantomData<&'a HostMemCtx>,
-}
-
-impl<'a> McxtRef<'a> {
-    /// Borrows `cx`, or the context that is current right now when `cx` is null.
-    ///
-    /// # Safety
-    /// Call on the backend thread. The selected context must stay alive and must not be reset
-    /// for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Self {
-        // SAFETY: the caller is on the backend thread.
-        let cx = if cx.is_null() { unsafe { mcxt_current() } } else { cx };
-        Self { cx, borrow: PhantomData }
-    }
-
-    #[inline]
-    pub const fn as_ptr(self) -> *mut HostMemCtx {
-        self.cx
-    }
-
-    /// Runs `body` with this context current and restores the previous one on return and unwind.
-    ///
-    /// A PostgreSQL error raised in `body` must be caught there: `PG_TRY` restores the context it
-    /// entered with, which is this one, and the restore here then runs normally.
-    #[inline]
-    pub fn switch<R>(self, body: impl FnOnce() -> R) -> R {
-        // SAFETY: this borrow keeps the context alive and pins the caller to the backend thread.
-        let _restore = unsafe { PgMcxtGuard::switch(self.cx) };
-        body()
-    }
-
-    /// Makes a context that PostgreSQL deletes together with this one, or earlier when its user deletes it.
-    pub fn child(self, name: &'static CStr) -> Result<McxtRef<'a>, PgError> {
-        // SAFETY: this borrow keeps the parent alive, the name is static, and the guard catches an error.
-        let cx = guard(|| unsafe {
-            let sizes = (pg::ALLOCSET_DEFAULT_MINSIZE, pg::ALLOCSET_DEFAULT_INITSIZE, pg::ALLOCSET_DEFAULT_MAXSIZE);
-            pg::AllocSetContextCreateInternal(self.cx.cast(), name.as_ptr(), sizes.0 as _, sizes.1 as _, sizes.2 as _)
-        })?;
-        Ok(Self { cx: cx.cast(), borrow: PhantomData })
-    }
-}
+pub type McxtRef<'a> = &'a HostMemCtx;
 
 /// Owner of a PostgreSQL `MemoryContext` whose parent outlives `'p`. Drop deletes the context.
 #[derive(Debug)]
@@ -107,7 +62,7 @@ pub struct PgMemCtx<'p> {
 
 impl<'p> PgMemCtx<'p> {
     /// Takes over a context that the caller created. Drop deletes it, so a context that PostgreSQL or
-    /// another owner still uses must be borrowed with [`McxtRef::from_raw`] instead.
+    /// another owner still uses must be borrowed with [`McxtOps::from_raw`](super::McxtOps::from_raw) instead.
     ///
     /// ```compile_fail,E0133
     /// use sift_pg_base::pg::{McxtRef, PgMemCtx};
@@ -154,10 +109,11 @@ impl<'p> PgMemCtx<'p> {
         }
     }
 
-    /// Borrows the context for allocation and [`McxtRef::switch`].
+    /// Borrows the context for allocation and [`McxtOps::switch`](super::McxtOps::switch).
     #[inline]
     pub const fn mcxt(&self) -> McxtRef<'_> {
-        McxtRef { cx: self.cx.as_ptr(), borrow: PhantomData }
+        // SAFETY: this value owns the context.
+        unsafe { self.cx.as_ref() }
     }
 
     /// Frees everything allocated in the context and deletes its children.

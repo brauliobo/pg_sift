@@ -17,7 +17,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;

@@ -13,7 +13,7 @@ use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::{McxtRef, Pg, PgError, PgMemCtx, TableRow, TableRows, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, Pg, PgError, PgMemCtx, TableRow, TableRows, guard};
 use sift_pg_col::shred::pg::sift_shred_array_elem_ok;
 use sift_pg_col::types::sift_flip7_types_is_array;
 use sift_pg_sys::pg::{InvalidOid, get_element_type, quote_identifier};

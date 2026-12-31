@@ -7,7 +7,7 @@ use sift_agg_vexpr::{VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP,
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_free, sift_host_hash_bytes_ext};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 
 #[derive(Copy, Clone, Debug)]
 pub enum ValueKey<'a> {

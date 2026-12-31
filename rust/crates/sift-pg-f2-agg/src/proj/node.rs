@@ -17,7 +17,7 @@ use sift_pg_agg_plan::ile::keys_src::sift_agg_source_enter;
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath, Slots};
 use sift_pg_base::pg::executor::{Executor, Explain, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
-use sift_pg_base::pg::{McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_f2_scope::preagg::pdl::derived_run::sift_derived_scalar_datum;
 use sift_pg_sys::pg::{
     self, AccessShareLock, CustomPath, CustomScan, Oid, RelOptInfo, RelationData, ScanDirection, ScanKeyData,

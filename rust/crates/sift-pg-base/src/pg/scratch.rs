@@ -1,23 +1,26 @@
 use core::{
+    ffi::CStr,
     marker::PhantomData,
     mem::ManuallyDrop,
     ops::{Deref, DerefMut},
     ptr::{self, NonNull},
 };
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_sys::pg;
 
-use super::{McxtRef, PgVec, checked_array_bytes, palloc_aligned_in_checked};
+use super::{McxtRef, PgError, PgMcxtGuard, PgOwned, PgVec, checked_array_bytes, guard, mcxt_current, palloc_aligned_in_checked};
 use crate::{c::sift_host_free, zero::FromZeros};
 
 /// Owner of one initialized palloc chunk that cannot outlive its context.
 ///
 /// Drop runs the destructor of `T` and frees the chunk. When PostgreSQL jumps over the owner the
 /// chunk stays valid until its context is reset, so nothing dangles. For memory that should live as
-/// long as the context, use [`McxtRef::alloc`] and its slice forms. A borrow of the owner ends with
+/// long as the context, use [`McxtOps::alloc`] and its slice forms. A borrow of the owner ends with
 /// the owner, not with the context:
 ///
 /// ```compile_fail,E0515
-/// use sift_pg_base::pg::McxtRef;
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
 /// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
 ///     let mut owned = cx.copy_slice(&[1, 2]).unwrap();
 ///     &mut *owned
@@ -25,7 +28,7 @@ use crate::{c::sift_host_free, zero::FromZeros};
 /// ```
 ///
 /// ```no_run
-/// use sift_pg_base::pg::McxtRef;
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
 /// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
 ///     cx.alloc_slice(&[1, 2]).unwrap()
 /// }
@@ -91,17 +94,59 @@ impl<T: ?Sized> Drop for PgBox<'_, T> {
     }
 }
 
-impl<'a> McxtRef<'a> {
-    /// Returns a fresh chunk with room for `len` values, aligned for `T`.
-    pub(super) fn allocate<T>(self, len: usize, zero: bool) -> Result<NonNull<T>, SiftError> {
-        let bytes = checked_array_bytes::<T>(len)?;
-        let raw = palloc_aligned_in_checked(self.as_ptr(), bytes, align_of::<T>(), zero)?;
-        NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))
+/// Returns a fresh chunk of `cx` with room for `len` values, aligned for `T`.
+pub(super) fn allocate<T>(cx: McxtRef<'_>, len: usize, zero: bool) -> Result<NonNull<T>, SiftError> {
+    let bytes = checked_array_bytes::<T>(len)?;
+    let raw = palloc_aligned_in_checked(cx.as_ptr(), bytes, align_of::<T>(), zero)?;
+    NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))
+}
+
+/// What a borrowed memory context can do.
+pub trait McxtOps<'a>: Sized {
+    fn mcxt(self) -> McxtRef<'a>;
+
+    /// Borrows `cx`, or the context that is current right now when `cx` is null.
+    ///
+    /// # Safety
+    /// Call on the backend thread. The selected context must stay alive and must not be reset
+    /// for `'a`.
+    #[inline]
+    unsafe fn from_raw(cx: *mut HostMemCtx) -> McxtRef<'a> {
+        // SAFETY: the caller is on the backend thread, where a context is always current.
+        unsafe { &*if cx.is_null() { mcxt_current() } else { cx } }
+    }
+
+    /// Runs `body` with this context current and restores the previous one on return and unwind.
+    ///
+    /// A PostgreSQL error raised in `body` must be caught there: `PG_TRY` restores the context it
+    /// entered with, which is this one, and the restore here then runs normally.
+    #[inline]
+    fn switch<R>(self, body: impl FnOnce() -> R) -> R {
+        // SAFETY: this borrow keeps the context alive and pins the caller to the backend thread.
+        let _restore = unsafe { PgMcxtGuard::switch(self.mcxt().as_ptr()) };
+        body()
+    }
+
+    /// Makes a context that PostgreSQL deletes together with this one, or earlier when its user deletes it.
+    fn child(self, name: &'static CStr) -> Result<McxtRef<'a>, PgError> {
+        // SAFETY: this borrow keeps the parent alive, the name is static, and the guard catches an error.
+        let cx = guard(|| unsafe {
+            let sizes = (pg::ALLOCSET_DEFAULT_MINSIZE, pg::ALLOCSET_DEFAULT_INITSIZE, pg::ALLOCSET_DEFAULT_MAXSIZE);
+            let parent = self.mcxt().as_ptr().cast();
+            pg::AllocSetContextCreateInternal(parent, name.as_ptr(), sizes.0 as _, sizes.1 as _, sizes.2 as _)
+        })?;
+        // SAFETY: the new context lives as long as its parent, unless its user deletes it.
+        Ok(unsafe { Self::from_raw(cx.cast()) })
+    }
+
+    /// Moves `value` into this context and drops it with the context.
+    fn own<T: 'static>(self, value: T) -> Result<PgOwned<'a, T>, SiftError> {
+        PgOwned::new_in(self.mcxt(), value)
     }
 
     /// Moves `value` into the context, which frees it on reset. A value with a destructor needs
     /// [`boxed`](Self::boxed) or [`own`](Self::own).
-    pub fn alloc<T>(self, value: T) -> Result<&'a mut T, SiftError> {
+    fn alloc<T>(self, value: T) -> Result<&'a mut T, SiftError> {
         const {
             assert!(!core::mem::needs_drop::<T>(), "a context frees memory without running destructors");
         }
@@ -109,34 +154,41 @@ impl<'a> McxtRef<'a> {
     }
 
     /// Copies `values` into the context, which frees the copy on reset.
-    pub fn alloc_slice<T: Copy>(self, values: &[T]) -> Result<&'a mut [T], SiftError> {
+    fn alloc_slice<T: Copy>(self, values: &[T]) -> Result<&'a mut [T], SiftError> {
         Ok(self.copy_slice(values)?.leak())
     }
 
     /// Returns `len` zeroed values that the context frees on reset.
-    pub fn alloc_zeroed_slice<T: FromZeros>(self, len: usize) -> Result<&'a mut [T], SiftError> {
+    fn alloc_zeroed_slice<T: FromZeros>(self, len: usize) -> Result<&'a mut [T], SiftError> {
         Ok(self.zeroed_slice(len)?.leak())
     }
 
-    pub fn boxed<T>(self, value: T) -> Result<PgBox<'a, T>, SiftError> {
-        let ptr = self.allocate::<T>(1, false)?;
+    fn boxed<T>(self, value: T) -> Result<PgBox<'a, T>, SiftError> {
+        let ptr = allocate::<T>(self.mcxt(), 1, false)?;
         // SAFETY: one aligned slot is uniquely owned and not yet initialized.
         unsafe { ptr.write(value) };
         Ok(PgBox { ptr, context: PhantomData, owned: PhantomData })
     }
 
-    pub fn zeroed<T: FromZeros>(self) -> Result<PgBox<'a, T>, SiftError> {
-        Ok(PgBox { ptr: self.allocate::<T>(1, true)?, context: PhantomData, owned: PhantomData })
+    fn zeroed<T: FromZeros>(self) -> Result<PgBox<'a, T>, SiftError> {
+        Ok(PgBox { ptr: allocate::<T>(self.mcxt(), 1, true)?, context: PhantomData, owned: PhantomData })
     }
 
-    pub fn zeroed_slice<T: FromZeros>(self, len: usize) -> Result<PgSlice<'a, T>, SiftError> {
-        let ptr = self.allocate::<T>(len, true)?;
+    fn zeroed_slice<T: FromZeros>(self, len: usize) -> Result<PgSlice<'a, T>, SiftError> {
+        let ptr = allocate::<T>(self.mcxt(), len, true)?;
         Ok(PgBox { ptr: NonNull::slice_from_raw_parts(ptr, len), context: PhantomData, owned: PhantomData })
     }
 
-    pub fn copy_slice<T: Copy>(self, values: &[T]) -> Result<PgSlice<'a, T>, SiftError> {
-        let mut copy = PgVec::with_capacity_in(self, values.len())?;
+    fn copy_slice<T: Copy>(self, values: &[T]) -> Result<PgSlice<'a, T>, SiftError> {
+        let mut copy = PgVec::with_capacity_in(self.mcxt(), values.len())?;
         copy.extend_from_slice(values)?;
         copy.into_slice()
+    }
+}
+
+impl<'a> McxtOps<'a> for McxtRef<'a> {
+    #[inline(always)]
+    fn mcxt(self) -> Self {
+        self
     }
 }

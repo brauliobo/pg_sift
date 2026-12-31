@@ -5,7 +5,7 @@ use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState};
 use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, vet_cache_idx};
 use sift_host::SiftError;
 use sift_pg_base::pg::executor::Slot;
-use sift_pg_base::pg::{McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_current};
 use sift_pg_sys::pg::{
     self, BlockIdData, Buffer, CustomScanState, IndexFetchTableData, ItemPointerData, MinimalTuple, RelationData,

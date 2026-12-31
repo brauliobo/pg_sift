@@ -9,7 +9,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_cstr_bytes, opt_slice};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::nodes::OperatorKind;
-use sift_pg_base::pg::{McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{self, NodeTag};
 use sift_plan_ir::query::{

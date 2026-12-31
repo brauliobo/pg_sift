@@ -10,7 +10,7 @@ use sift_pg_sys::pg::{
 };
 
 use super::executor::{Executor, ScanNode};
-use super::{PgError, PgOwned, entry, guard};
+use super::{McxtOps, PgError, PgOwned, entry, guard};
 
 fn live<T>(raw: *mut T, what: &str) -> Result<NonNull<T>, PgError> {
     NonNull::new(raw).ok_or_else(|| SiftError::invariant(format!("a custom scan has no {what}")).into())

@@ -94,7 +94,7 @@ pub use owned::{PgOwned, forget_reset};
 #[cfg(feature = "host-pg")]
 pub use rel::{OpenRel, RelFields};
 #[cfg(feature = "host-pg")]
-pub use scratch::{PgBox, PgSlice};
+pub use scratch::{McxtOps, PgBox, PgSlice};
 #[cfg(feature = "host-pg")]
 pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;

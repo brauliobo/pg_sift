@@ -13,7 +13,7 @@ use sift_pg_sys::pg::{
     self, CustomScan, CustomScanState, Datum, EState, ExplainState, ExprContext, Oid, PlanState, TupleTableSlot,
 };
 
-use super::{McxtRef, PgError, guard};
+use super::{McxtOps, McxtRef, PgError, guard};
 use crate::guard::opt_slice;
 
 /// The object at `raw`, or `None` for a null pointer.

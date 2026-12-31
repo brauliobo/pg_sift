@@ -6,7 +6,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::staged::StagedRows;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtRef, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_table::rows::rows_budget;
 use sift_pg_table::types::CTxnStage;
 

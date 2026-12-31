@@ -11,7 +11,7 @@ use core::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::pg_types::PgMemoryContextCallback;
 use sift_pg_base::pg::entry::{CallScope, FromPgSlice};
-use sift_pg_base::pg::{McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
 use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc},
     panic::{AssertUnwindSafe, catch_unwind},

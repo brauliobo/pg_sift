@@ -7,7 +7,7 @@ pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use crate::plan::star::push::{push_hash_col_with, star_push};
 use core::ffi::c_int;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub use sift_planner::star_intersect::CSiftStarXDimMeta;
 use sift_planner::star_intersect::{
     INTERSECT_MAX_KEEP as SIFT_INTERSECT_MAX_KEEP, StarDimSummary, StarIntersectPlan, SubsetFilter, overlap_ht_capacity,

@@ -3,7 +3,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_types::PgMemoryContextCallback;
 
-use super::{McxtRef, externs::MemoryContextRegisterResetCallback};
+use super::{McxtOps, McxtRef, externs::MemoryContextRegisterResetCallback};
 
 crate::pg_backend_local! {
     static RESETTING: Cell<bool> = const { Cell::new(false) };
@@ -35,7 +35,7 @@ struct OwnedHeader {
 /// PostgreSQL links the state by its address, so safe code cannot reach the struct behind the handle:
 ///
 /// ```compile_fail,E0308
-/// use sift_pg_base::pg::McxtRef;
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
 /// fn swap(a: McxtRef<'_>, b: McxtRef<'_>) -> Result<(), sift_host::SiftError> {
 ///     core::mem::swap(a.own(1u8)?, b.own(2u8)?);
 ///     Ok(())
@@ -53,10 +53,10 @@ struct OwnedState<T> {
     value: Option<T>,
 }
 
-impl<'a> McxtRef<'a> {
-    /// Moves `value` into this context and drops it with the context.
-    pub fn own<T: 'static>(self, value: T) -> Result<PgOwned<'a, T>, SiftError> {
-        let owned = self.boxed(OwnedState {
+impl<'a, T: 'static> PgOwned<'a, T> {
+    /// See [`McxtOps::own`].
+    pub(super) fn new_in(cx: McxtRef<'a>, value: T) -> Result<Self, SiftError> {
+        let owned = cx.boxed(OwnedState {
             header: OwnedHeader {
                 callback: PgMemoryContextCallback {
                     func: Some(drop_value::<T>),
@@ -71,8 +71,8 @@ impl<'a> McxtRef<'a> {
         // SAFETY: the chunk belongs to this context, which runs the callback before it frees it.
         unsafe {
             (*owned).header.callback.arg = owned.cast();
-            MemoryContextRegisterResetCallback(self.as_ptr(), owned.cast());
-            Ok(PgOwned { value: &mut (*owned).value, state: owned })
+            MemoryContextRegisterResetCallback(cx.as_ptr(), owned.cast());
+            Ok(Self { value: &mut (*owned).value, state: owned })
         }
     }
 }

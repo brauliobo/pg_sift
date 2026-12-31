@@ -5,7 +5,7 @@ use core::{
 };
 use sift_host::SiftError;
 
-use super::{McxtRef, PgBox, PgSlice, checked_array_bytes, checked_grow_cap, repalloc_checked};
+use super::{McxtRef, PgBox, PgSlice, checked_array_bytes, checked_grow_cap, repalloc_checked, scratch::allocate};
 use crate::c::sift_host_free;
 
 /// Growable array whose storage is one palloc chunk charged to its context.
@@ -80,7 +80,7 @@ impl<'a, T> PgVec<'a, T> {
 
     /// Turns the vector into a slice that owns the same chunk.
     pub fn into_slice(self) -> Result<PgSlice<'a, T>, SiftError> {
-        let ptr = if self.cap == 0 { self.context.allocate(0, false)? } else { self.ptr };
+        let ptr = if self.cap == 0 { allocate(self.context, 0, false)? } else { self.ptr };
         let vec = ManuallyDrop::new(self);
         let values = NonNull::slice_from_raw_parts(ptr, vec.len);
         // SAFETY: the vector gives up its only claim on the chunk and its `len` initialized values.
@@ -99,7 +99,7 @@ impl<'a, T> PgVec<'a, T> {
 
     fn set_capacity(&mut self, cap: usize) -> Result<(), SiftError> {
         self.ptr = if self.cap == 0 {
-            self.context.allocate(cap, false)?
+            allocate(self.context, cap, false)?
         } else {
             let bytes = checked_array_bytes::<T>(cap)?;
             // SAFETY: a non-zero capacity owns a live chunk, which stays valid when growth fails.

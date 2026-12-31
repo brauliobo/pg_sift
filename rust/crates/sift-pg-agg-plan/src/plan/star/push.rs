@@ -11,7 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::{McxtRef, frame::global::result_out};
+use sift_pg_base::pg::{McxtOps, McxtRef, frame::global::result_out};
 use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges, star_period_ranges};
 pub unsafe fn sift_star_coalesce_ranges(ranges: *mut CSiftStarRange, nr: c_int, max_ranges: c_int) -> c_int {
     if nr <= max_ranges || max_ranges < 1 {
