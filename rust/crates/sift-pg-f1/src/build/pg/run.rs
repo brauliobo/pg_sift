@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelWorker;
 use crate::bm25::SiftSegEntry;
@@ -302,7 +303,7 @@ unsafe fn colb_alloc(
             r.ncut = nc;
             r.key_cut = nc > 0;
             let scols = r.scope_cols.add(scope as usize * crate::pagg::types::SIFT_COL_MAX_COLS);
-            sift_cpagg_spec_keep(r.pagg, r.schema, scols);
+            sift_cpagg_spec_keep(r.pagg, F1SchemaView::from_ptr(r.schema), scols);
             scope_leaf = *r.scope_leaf.add(scope as usize);
         }
         let pagecxt = mcxt_create(cxt, c"sift_col build page", false)?;

@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::col::pg_prim::sift_cpg_rel_name;
@@ -83,15 +84,16 @@ unsafe fn x_rollup(
             return Ok(false);
         }
         let schema = (*seg).schema;
+        let schema_view = F1SchemaView::from_ptr(schema);
         let mut len = 0u32;
-        let blob = sift_cpagg_elem_cube(schema, &cubes, cubes.len() as u32, list, &mut len);
+        let blob = sift_cpagg_elem_cube(schema_view, &cubes, cubes.len() as u32, list, &mut len);
         if len == u32::MAX {
             return Err(corrupt_cube(seg, u));
         }
         if blob.is_null() {
             return Ok(false);
         }
-        if !sift_cpagg_rollup_decode(schema, blob, len, mcxt, x) {
+        if !sift_cpagg_rollup_decode(schema_view, blob, len, mcxt, x) {
             return Err(corrupt_cube(seg, u));
         }
         Ok(true)
@@ -161,7 +163,7 @@ unsafe fn seg_hist(
             return Ok(decode_dim_or_corrupt(seg, u, bytes, mcxt, dim, need, out)? > 0);
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
-        if !sift_cpagg_rollup_decode(schema, blob, len, mcxt, &raw mut r) {
+        if !sift_cpagg_rollup_decode(Some(F1SchemaView::from_ref(schema)), blob, len, mcxt, &raw mut r) {
             return Err(corrupt_cube(seg, u));
         }
         Ok(rollup_dim(&r, dim, mcxt, out))
@@ -417,8 +419,14 @@ pub unsafe fn sift_rs_col_unit_rollup(
             return Ok(());
         }
         let eff_need = if ur.except >= 0 { ptr::null() } else { need };
-        if !sift_cpagg_rollup_decode_need((*seg).schema, opt_slice(blob, len as usize), len, mcxt, eff_need, r)
-            || r.list != list
+        if !sift_cpagg_rollup_decode_need(
+            F1SchemaView::from_ptr((*seg).schema),
+            opt_slice(blob, len as usize),
+            len,
+            mcxt,
+            eff_need,
+            r,
+        ) || r.list != list
         {
             return Err(corrupt_cube(seg, u));
         }

@@ -292,8 +292,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
     let st = tbl_rel(rel)?;
     let opts = st.options();
     // SAFETY: `schema` and `spec` are live references.
-    let schema = sv.raw();
-    unsafe { sift_cpagg_spec_default(schema, spec) };
+    unsafe { sift_cpagg_spec_default(Some(sv), spec) };
     let cols = sv.cols();
     let lookup_on = f1_opt_bool_rs(opts, SIFT_TBL_OPT_DICT_LOOKUP);
     spec.table = true;
@@ -304,7 +303,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
     spec.lookup_pct = SIFT_TBL_LOOKUP_PCT as u8;
     // SAFETY: `sift_col_format_minor` is a plain `c_int` global; `schema` and `spec` are live.
     if unsafe { sift_col_format_minor } >= SIFT_COL_FORMAT_CALENDAR as i32 && !schema.kinds {
-        unsafe { sift_cpagg_spec_calendar(schema, spec) };
+        sift_cpagg_spec_calendar(sv, spec);
     }
     for d in &mut spec.dim[..spec.ndims.max(0) as usize] {
         d.no_minmax = d.cal;

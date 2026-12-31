@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
@@ -70,7 +71,7 @@ fn census_odd_units(
 ) -> i64 {
     let mut c = SiftCPaggCensusC::default();
     unsafe {
-        sift_cpagg_census(sc, spec, (&*spec).minmax, blob, len, eblob, elen, &raw mut c);
+        sift_cpagg_census(F1SchemaView::from_ptr(sc), spec, (&*spec).minmax, blob, len, eblob, elen, &raw mut c);
         i64::from(c.odd)
     }
 }
@@ -85,13 +86,14 @@ pub unsafe extern "C" fn sift_test_cube_damage(
     r: *mut SiftTestDamageC,
 ) {
     unsafe {
+        let schema_view = F1SchemaView::from_ptr(sc);
         let len_u = len as usize;
         let (orig, r) = (crate::guard::opt_slice(blob, len_u), &mut *r);
         let mut copy = vec![0u8; len_u];
         let mut h: SiftCHistC = FromZeros::new_zeroed();
         r.blobs += 1;
         pg_mcxt_reset(cx);
-        if sift_cpagg_decode(sc, opt_slice(blob, len as usize), len, cx, &raw mut h) {
+        if sift_cpagg_decode(schema_view, opt_slice(blob, len as usize), len, cx, &raw mut h) {
             let hv = h;
             r.intact += 1;
             r.minmax += i64::from(hv.dim[0].minmax);
@@ -107,7 +109,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
             pg_mcxt_reset(cx);
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
             r.cut += 1;
-            if sift_cpagg_decode(sc, opt_slice(copy.as_ptr(), l as usize), l, cx, &raw mut h) {
+            if sift_cpagg_decode(schema_view, opt_slice(copy.as_ptr(), l as usize), l, cx, &raw mut h) {
                 r.cut_accepted += 1;
             }
             if !spec.is_null() {
@@ -126,7 +128,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                 if !spec.is_null() {
                     r.census_odd += census_odd_units(sc, spec, copy.as_ptr(), len, eblob, eff_elen);
                 }
-                if sift_cpagg_decode(sc, opt_slice(copy.as_ptr(), len as usize), len, cx, &raw mut h) {
+                if sift_cpagg_decode(schema_view, opt_slice(copy.as_ptr(), len as usize), len, cx, &raw mut h) {
                     let hv = h;
                     r.accepted += 1;
                     if !cube_sound(&*(sc), &hv) {
@@ -152,6 +154,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             return Ok(());
         }
         let sc = s.schema();
+        let schema_view = F1SchemaView::from_ref(sc);
         if rows {
             let len_u = len as usize;
             let orig = crate::guard::opt_slice(blob, len_u).to_vec();
@@ -160,14 +163,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             let r = &mut *r;
             r.blobs += 1;
             pg_mcxt_reset(cx);
-            if sift_cpagg_rollup_decode(sc, orig.as_ptr(), len, cx, &raw mut ro) {
+            if sift_cpagg_rollup_decode(schema_view, orig.as_ptr(), len, cx, &raw mut ro) {
                 r.intact += 1;
             }
             for l in 0..len {
                 pg_mcxt_reset(cx);
                 copy[..l as usize].copy_from_slice(&orig[..l as usize]);
                 r.cut += 1;
-                if sift_cpagg_rollup_decode(sc, copy.as_ptr(), l, cx, &raw mut ro) {
+                if sift_cpagg_rollup_decode(schema_view, copy.as_ptr(), l, cx, &raw mut ro) {
                     r.cut_accepted += 1;
                 }
             }
@@ -180,7 +183,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                     copy[i] = vbyte;
                     pg_mcxt_reset(cx);
                     r.damaged += 1;
-                    if sift_cpagg_rollup_decode(sc, copy.as_ptr(), len, cx, &raw mut ro) {
+                    if sift_cpagg_rollup_decode(schema_view, copy.as_ptr(), len, cx, &raw mut ro) {
                         r.accepted += 1;
                     }
                 }

@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
 use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
@@ -95,9 +96,10 @@ unsafe fn f1_init_rel_impl(
         pagg.key_table = view.key_table;
         pagg.super_fan = view.superunit;
         if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
+            let schema = F1SchemaView::from_ptr(view.schema);
             for d in 0..(pagg.ndims.max(0) as usize) {
                 let leaf = pagg.dim[d].leaf;
-                let ok = !pagg.dim[d].cal && crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf));
+                let ok = !pagg.dim[d].cal && crate::pagg::types::sift_cdsets_leaf_ok(schema, i32::from(leaf));
                 if (leaf as usize) < SIFT_COL_MAX_COLS {
                     pagg.dsets[leaf as usize] = ok;
                 }

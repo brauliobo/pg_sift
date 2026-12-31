@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SiftColSBRefC,
     SuperHeaderC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init,
@@ -50,7 +51,7 @@ fn verify_merged_cube_matches(
         if (require_multi && n < 2)
             || !anycube
             || !sift_cpagg_super_cube(
-                s.schema,
+                F1SchemaView::from_ptr(s.schema),
                 opt_slice(ptrs.as_ptr(), n as usize),
                 opt_slice(lens.as_ptr(), n as usize),
                 n,
@@ -82,6 +83,7 @@ fn verify_key_cube(
     unsafe {
         use sift_pg_base::pg::McxtOps;
         let (n, ncols) = (units.len() as u32, defs.len());
+        let schema_view = F1SchemaView::from_ptr(s.schema);
         let cur = sift_pg_base::pg::McxtRef::from_raw(sift_r3_mcxt_current());
         verify_merged_cube_matches(s, cur, k, first, n, false, "merged part of the cube of key group")?;
         let read = |part| Ok::<_, SiftError>(super_blob(s, k, part)?.to_vec());
@@ -106,22 +108,22 @@ fn verify_key_cube(
         let mut need = [false; SIFT_COL_MAX_COLS];
         let mut sleaf = [0i32; SIFT_COL_MAX_COLS];
         let (mut scal, mut ns) = (-1i32, 0i32);
-        if (!x.is_empty() || !e.is_empty()) && !sift_cpagg_leaves(s.schema, &x, &e, need.as_mut_ptr()) {
+        if (!x.is_empty() || !e.is_empty()) && !sift_cpagg_leaves(schema_view, &x, &e, need.as_mut_ptr()) {
             return Err(seg_corrupt(format!("The cube of key group {k} does not decode.")));
         }
         if !ds.is_empty() {
-            ns = sift_cdsets_leaves(s.schema, ds.as_ptr(), ds.len() as u32, &mut scal, sleaf.as_mut_ptr());
+            ns = sift_cdsets_leaves(schema_view, ds.as_ptr(), ds.len() as u32, &mut scal, sleaf.as_mut_ptr());
             if ns < 0 {
                 return Err(seg_corrupt(format!("The id sets of key group {k} do not decode.")));
             }
         }
-        if !sift_cpagg_leaves(s.schema, dc, &[], need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(schema_view, dc, &[], need.as_mut_ptr()) {
             return Err(seg_corrupt(format!("The cells of days of key group {k} do not decode.")));
         }
         let mut want_mask = 0u32;
         for &lf in sleaf.iter().take(ns.max(0) as usize) {
             need[lf as usize] = true;
-            want_mask |= 1u32 << sift_cdsets_ordinal(s.schema, lf);
+            want_mask |= 1u32 << sift_cdsets_ordinal(schema_view, lf);
         }
         if want_mask != dset_mask {
             return Err(seg_corrupt(format!(
@@ -195,7 +197,7 @@ fn verify_key_cube(
         }
         if (!x.is_empty() || !e.is_empty())
             && !sift_cpagg_check(
-                s.schema,
+                schema_view,
                 cols.as_ptr(),
                 rows,
                 x.as_ptr(),
@@ -211,7 +213,7 @@ fn verify_key_cube(
         }
         if !dc.is_empty()
             && !sift_cpagg_check(
-                s.schema,
+                schema_view,
                 cols.as_ptr(),
                 rows,
                 dc.as_ptr(),
@@ -226,7 +228,7 @@ fn verify_key_cube(
         if ns > 0 {
             let mut built = zero_si();
             sift_r3_si_init(cur.as_ptr(), &mut built)?;
-            sift_cdsets_build(s.schema, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
+            sift_cdsets_build(schema_view, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
                 && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds;
             if !same_ds {

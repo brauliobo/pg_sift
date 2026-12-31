@@ -293,7 +293,9 @@ fn stored_cubes_with_numbers_that_do_not_fit_are_refused() {
         let body = [&[1, 1, 0, 0], key, &[1, 1], sum].concat();
         let cube = [&[1], leaf, &[body.len() as u8], &body].concat();
         let mut raised = false;
-        unsafe { sift_cpagg_leaves(&raw const schema, &cube, &[], &raw mut raised) }
+        unsafe {
+            sift_cpagg_leaves(Some(sift_pg_f1::abi::F1SchemaView::from_ref(&schema)), &cube, &[], &raw mut raised)
+        }
     };
     for (leaf, key, sum, expected) in [
         (vec![0], vec![4], vec![6], true),

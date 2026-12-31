@@ -1,11 +1,12 @@
+use crate::abi::F1SchemaView;
 use crate::consts::{SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS};
 use crate::keycols::{
     SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, cstr_to_str, get_opt_string, key_shaped_impl,
     point_key_impl, set_opt, sift_r3_kc_auto_paths_jsonb, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno,
     sift_r3_kc_heap_rows, sift_r3_kc_is_unique, sift_r3_kc_leaf_name,
 };
-use crate::pagg::opt::{sift_cpagg_cal_count, sift_cpagg_dim_ok, sift_cpagg_meas_ok};
-use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
+use crate::pagg::opt::{calendar_columns, dim_ok_inner, meas_in_inner};
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_f1_store::keycols_cube_records::{
@@ -31,15 +32,15 @@ pub struct ArrCandResC {
 }
 use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
 use crate::keycols::pg_sample::{array_sample, cube_sample, heap_stretches, rows_sample};
-unsafe fn cube_cands(index: &sift_abi::HostRel, schema: *const SiftColSchema) -> Option<Vec<CubeCandC>> {
+unsafe fn cube_cands(index: &sift_abi::HostRel, schema: F1SchemaView<'_>) -> Option<Vec<CubeCandC>> {
     unsafe {
-        let sr = &*schema;
+        let sr = schema.raw();
         if sr.kinds {
             return None;
         }
         let mut out = Vec::new();
         for (c, d) in (sr.cols()).iter().enumerate() {
-            if d.parent >= 0 || (d.flags & SIFT_COLD_DERIVED) != 0 || !sift_cpagg_dim_ok(schema, d) {
+            if d.parent >= 0 || (d.flags & SIFT_COLD_DERIVED) != 0 || !dim_ok_inner(schema, d) {
                 continue;
             }
             let hatt = sift_r3_kc_heap_attno(index, d);
@@ -119,11 +120,12 @@ pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::
             return Ok(());
         }
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let Some(mut cands) = cube_cands(index, rel.schema) else {
+        let schema = F1SchemaView::from_ref(&*rel.schema);
+        let Some(mut cands) = cube_cands(index, schema) else {
             return Ok(());
         };
         let max_dims = crate::c::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as i32;
-        let slots = max_dims - sift_cpagg_cal_count(rel.schema);
+        let slots = max_dims - calendar_columns(schema).count() as i32;
         if (cands.len() as i32) <= slots || slots <= 0 {
             return Ok(());
         }
@@ -135,7 +137,7 @@ pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::
         });
         let mut list = String::new();
         for c in cands.iter().take(max_dims as usize) {
-            let d = &(*rel.schema).cols()[c.leaf as usize];
+            let d = &schema.cols()[c.leaf as usize];
             append_name(&mut list, cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)));
         }
         let v = format!("auto: {list}");
@@ -162,7 +164,8 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
             return Ok(());
         }
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let Some(mut cands) = cube_cands(index, rel.schema) else {
+        let schema = F1SchemaView::from_ref(&*rel.schema);
+        let Some(mut cands) = cube_cands(index, schema) else {
             return Ok(());
         };
         if cands.len() < 2 {
@@ -211,17 +214,17 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
         let (first, second) =
             if top[bx].rank < top[by].rank { (top[bx].leaf, top[by].leaf) } else { (top[by].leaf, top[bx].leaf) };
         let n1 = {
-            let d = &(*rel.schema).cols()[first as usize];
+            let d = &schema.cols()[first as usize];
             cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
         };
         let n2 = {
-            let d = &(*rel.schema).cols()[second as usize];
+            let d = &schema.cols()[second as usize];
             cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
         };
         let mut v = format!("auto: {n1}, {n2}");
         if has_scope {
             let mut meas = String::new();
-            let (mut nm, ncols) = (0usize, (*rel.schema).ncols());
+            let (mut nm, ncols) = (0usize, schema.ncols());
             for c in 0..ncols {
                 if nm >= SIFT_PAGG_MAX_MEAS {
                     break;
@@ -229,13 +232,13 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
                 if c == (top[bx].leaf as usize) || c == (top[by].leaf as usize) {
                     continue;
                 }
-                let d: &SiftColDef = &(*rel.schema).cols()[c];
+                let d: &SiftColDef = &schema.cols()[c];
                 let hatt = sift_r3_kc_heap_attno(index, d);
                 let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
                 if d.parent >= 0
                     || (d.flags & SIFT_COLD_DERIVED) != 0
                     || d.store != SIFT_COLS_INT
-                    || !sift_cpagg_meas_ok(rel.schema, d, d)
+                    || !meas_in_inner(schema, d, d.parent)
                     || hatt == 0
                     || name.is_empty()
                     || name.contains([',', ':', ';', ')'])

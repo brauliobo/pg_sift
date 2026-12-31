@@ -1,4 +1,5 @@
 use super::maint_verify_parts::*;
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_COUNT, SIFT_COL_FORMAT_DICTIDX,
     SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS, SIFT_COL_MAX_COLS, SIFT_CRUN_ORD,
@@ -53,6 +54,7 @@ unsafe fn verify_unit(
     unsafe {
         let r = &s.units()[u as usize];
         let sc = s.schema;
+        let schema_view = F1SchemaView::from_ptr(sc);
         let sc_cols = s.columns();
         let ncols = sc_cols.len();
         let record = cseg_unit(s, u)?;
@@ -63,7 +65,7 @@ unsafe fn verify_unit(
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse or lists another row count.", r.id)));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
-        if !sift_cpagg_leaves(sc, &cubes, &elem_cubes, need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(schema_view, &cubes, &elem_cubes, need.as_mut_ptr()) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} do not decode.",
                 r.id
@@ -233,7 +235,7 @@ unsafe fn verify_unit(
         if !kt.is_null() {
             sift_ktab_add(kt, pcol.as_ptr(), r.nrows);
         }
-        if !sift_cpagg_check(sc, pcol.as_ptr(), r.nrows, cube, clen, ecube, elen, i32::from(fmt)) {
+        if !sift_cpagg_check(schema_view, pcol.as_ptr(), r.nrows, cube, clen, ecube, elen, i32::from(fmt)) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} differ from its chunks.",
                 r.id
@@ -260,7 +262,7 @@ unsafe fn verify_unit(
                 *eoff_c = own[gu].as_ptr();
             }
             let same = sift_cpagg_check_excepts(
-                sc,
+                schema_view,
                 pcol.as_ptr(),
                 eoff.as_ptr(),
                 r.nrows,

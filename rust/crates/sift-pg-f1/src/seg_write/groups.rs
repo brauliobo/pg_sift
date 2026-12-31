@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS, SIFT_PAGG_KEYGROUP_PERMILLE,
     SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, sift_r3_mcxt_create, sift_r3_mcxt_current,
@@ -253,7 +254,8 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
             lens[i] = blen;
             anycube |= blen > 0;
         }
-        let ok = anycube && sift_cpagg_super_cube(w.schema, &blobs, &lens, n, ptr::from_mut(merged).cast())?;
+        let ok = anycube
+            && sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &lens, n, ptr::from_mut(merged).cast())?;
         if !ok {
             si_reset(ptr::from_mut(merged).cast());
         }
@@ -297,6 +299,7 @@ fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
 }
 fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Result<u32, SiftError> {
     unsafe {
+        let schema_view = F1SchemaView::from_ptr(w.schema);
         si_reset(core::ptr::from_mut(part).cast());
         let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
         let mut n = 0usize;
@@ -323,7 +326,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         }
         let cols = kg_cols(w, g);
         sift_cpagg_cube(
-            w.schema,
+            schema_view,
             &g.calspec,
             cols.as_ptr(),
             g.rows,
@@ -335,7 +338,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         if days.len > 0 {
             let mut h: SiftCHistC = FromZeros::new_zeroed();
             let decoded = sift_cpagg_decode(
-                w.schema,
+                schema_view,
                 opt_slice(days.data.cast(), (days.len as u32) as usize),
                 days.len as u32,
                 cur,
@@ -346,7 +349,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                 && h.dim[0].leaf == i32::from(g.calspec.dim[0].leaf) + SIFT_CAL_DAY * SIFT_PAGG_CAL
             {
                 sift_cdsets_build(
-                    w.schema,
+                    schema_view,
                     cols.as_ptr(),
                     g.rows,
                     i32::from(g.calspec.dim[0].leaf),
@@ -358,9 +361,10 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         }
         if sets.len > 0 {
             let mut cal = 0i32;
-            let nleaves = sift_cdsets_leaves(w.schema, sets.data.cast(), sets.len as u32, &mut cal, leaf.as_mut_ptr());
+            let nleaves =
+                sift_cdsets_leaves(schema_view, sets.data.cast(), sets.len as u32, &mut cal, leaf.as_mut_ptr());
             for &lf in leaf.iter().take(nleaves.max(0) as usize) {
-                let ord = sift_cdsets_ordinal(w.schema, lf);
+                let ord = sift_cdsets_ordinal(schema_view, lf);
                 mask |= 1u32 << ord;
             }
             let dlen = days.len as u64;
@@ -384,11 +388,12 @@ fn kg_extra(
     rollup: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
+        let schema_view = F1SchemaView::from_ptr(w.schema);
         let mut h: SiftCHistC = FromZeros::new_zeroed();
         let cur = sift_r3_mcxt_current();
         if merged.len > 0 {
             let ok = sift_cpagg_decode(
-                w.schema,
+                schema_view,
                 opt_slice(merged.data.cast(), (merged.len as u32) as usize),
                 merged.len as u32,
                 cur,
@@ -412,7 +417,7 @@ fn kg_extra(
             .sum();
         let cols = kg_cols(w, g);
         sift_cpagg_cube(
-            w.schema,
+            schema_view,
             &xs,
             cols.as_ptr(),
             g.rows,

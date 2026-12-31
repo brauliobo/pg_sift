@@ -1,4 +1,5 @@
 //! Reads and builds net (post-delete) pre-aggregates for dirty Format 1 segments.
+use crate::abi::F1SchemaView;
 use crate::common::host_out;
 use crate::core::enc::sift_cchunk_zone_keys;
 use crate::core::wide::SiftW128C;
@@ -305,7 +306,7 @@ pub(crate) unsafe fn net_unit(
             null_vecs.push(nulls_vec);
         }
         let built = sift_cpagg_cube_like(
-            seg.schema,
+            F1SchemaView::from_ptr(seg.schema),
             pcol.as_ptr(),
             nl,
             cb,

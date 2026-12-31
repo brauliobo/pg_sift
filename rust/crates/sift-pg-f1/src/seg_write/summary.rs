@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC, SIFT_COL_FORMAT_KEYGROUPS,
     SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC,
@@ -187,7 +188,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                 if n >= 2
                     && anycube
                     && !sift_cpagg_super_cube(
-                        w.schema,
+                        F1SchemaView::from_ptr(w.schema),
                         &blobs[..n as usize],
                         &lens[..n as usize],
                         n,

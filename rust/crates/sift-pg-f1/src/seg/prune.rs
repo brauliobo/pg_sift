@@ -1,4 +1,5 @@
 //! Prunes segment units using zone maps, set summaries, and pre-aggregation census.
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS};
 use crate::core::ctest::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL, COL_TEST_NOT_RANGE,
@@ -136,7 +137,7 @@ pub(crate) fn pre_census(
         let (cube, len) = unit_cube(seg, u)?.address();
         let (ecube, elen) = unit_ecube(seg, u)?.address();
         // SAFETY: `seg.schema`, `spec`, `cube`, `ecube`, and `c` are valid.
-        unsafe { sift_cpagg_census(seg.schema, spec, minmax, cube, len, ecube, elen, &mut c) };
+        unsafe { sift_cpagg_census(F1SchemaView::from_ptr(seg.schema), spec, minmax, cube, len, ecube, elen, &mut c) };
     }
     Ok(c)
 }

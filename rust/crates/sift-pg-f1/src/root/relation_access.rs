@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEG_IMMUTABLE};
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::pg_req::{
@@ -69,16 +70,22 @@ pub(crate) unsafe fn relops_init_prepare_rs(
         let parsers: [(
             &'static CStr,
             i32,
-            unsafe fn(*const c_char, *const SiftColSchema, *const *const c_char, *mut SiftCPaggSpecC) -> *const c_char,
+            unsafe fn(
+                *const c_char,
+                Option<F1SchemaView<'_>>,
+                *const *const c_char,
+                *mut SiftCPaggSpecC,
+            ) -> *const c_char,
         ); 4] = [
             (c"preagg", 6, sift_cpagg_spec_parse),
             (c"rollup_leaves", 7, sift_cpagg_rollup_apply),
             (c"rollup_columns", 8, sift_cpagg_rows_apply),
             (c"calendar_columns", 9, sift_cpagg_calendar_apply),
         ];
+        let view = F1SchemaView::from_ptr(schema);
         for (opt_name, which, parse) in parsers {
             let val = opt_str(index, which);
-            let e = parse(val, schema, names_c, pagg);
+            let e = parse(val, view, names_c, pagg);
             if !e.is_null() {
                 col_opt_err_rs(opt_name, val, e)?;
             }

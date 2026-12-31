@@ -9,7 +9,6 @@ use crate::pagg::types::{
     SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS,
     SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupC, SiftCRollupNeedC,
 };
-use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, si_append};
 use core::ffi::c_int;
@@ -190,7 +189,7 @@ fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollup
     Some(head)
 }
 pub unsafe fn sift_cpagg_rollup_decode_need(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     blob: &[u8],
     len: u32,
     mcxt: *mut HostMemCtx,
@@ -198,7 +197,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
     r: *mut SiftCRollupC,
 ) -> bool {
     unsafe {
-        let Some(sv) = F1SchemaView::from_ptr(s) else {
+        let Some(sv) = s else {
             return false;
         };
         if r.is_null() {
@@ -435,7 +434,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
     }
 }
 pub unsafe fn sift_cpagg_rollup_decode(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     blob: *const u8,
     len: u32,
     mcxt: *mut HostMemCtx,
@@ -557,12 +556,12 @@ pub(crate) fn leaves_inner(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], need:
     }
     true
 }
-pub unsafe fn sift_cpagg_leaves(s: *const SiftColSchema, blob: &[u8], eblob: &[u8], need: *mut bool) -> bool {
+pub unsafe fn sift_cpagg_leaves(s: Option<F1SchemaView<'_>>, blob: &[u8], eblob: &[u8], need: *mut bool) -> bool {
     unsafe {
-        if s.is_null() || need.is_null() {
+        if need.is_null() {
             return false;
         }
-        let Some(sv) = F1SchemaView::from_ptr(s) else {
+        let Some(sv) = s else {
             return false;
         };
         let ns = crate::guard::opt_slice_mut(need, sv.ncols());
@@ -660,7 +659,7 @@ where
 }
 type CheckCtx<'a> = (F1SchemaView<'a>, &'a [SiftCPaggColC], &'a [u8], &'a [u8], SiftCPaggSpecC);
 unsafe fn open_check_ctx<'a>(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'a>>,
     cols: *const SiftCPaggColC,
     blob: *const u8,
     len: u32,
@@ -669,7 +668,7 @@ unsafe fn open_check_ctx<'a>(
     format: c_int,
 ) -> Option<CheckCtx<'a>> {
     unsafe {
-        let sv = F1SchemaView::from_ptr(s)?;
+        let sv = s?;
         if cols.is_null() {
             return None;
         }
@@ -681,7 +680,7 @@ unsafe fn open_check_ctx<'a>(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_cube_like(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     cols: *const SiftCPaggColC,
     nrows: u32,
     blob: *const u8,
@@ -693,7 +692,7 @@ pub unsafe fn sift_cpagg_cube_like(
     eout: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if s.is_null() || cols.is_null() || out.is_null() {
+        if cols.is_null() || out.is_null() {
             return Ok(false);
         }
         let Some((sr, cslice, _, _, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
@@ -707,7 +706,7 @@ pub unsafe fn sift_cpagg_cube_like(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_check(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     cols: *const SiftCPaggColC,
     nrows: u32,
     blob: *const u8,
@@ -724,7 +723,7 @@ pub unsafe fn sift_cpagg_check(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_check_excepts(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     cols: *const SiftCPaggColC,
     eoff: *const *const u32,
     nrows: u32,

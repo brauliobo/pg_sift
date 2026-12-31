@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE, SIFT_CPOINT_SEG_ROWS,
     SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT, SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT,
@@ -411,7 +412,7 @@ fn add_excepts(
         }
         if w.excepts {
             let got = sift_cpagg_excepts(
-                w.schema,
+                F1SchemaView::from_ptr(w.schema),
                 &w.pagg,
                 cols.as_ptr(),
                 eoff.as_ptr(),
@@ -507,7 +508,15 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
             unit_bytes
         };
         let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 { (&raw mut w.ecube).cast() } else { ptr::null_mut() };
-        sift_cpagg_cube(w.schema, &w.pagg, cols.as_ptr(), b.nrows, scaled_bytes, (&raw mut w.cube).cast(), ecube_ptr)?;
+        sift_cpagg_cube(
+            F1SchemaView::from_ptr(w.schema),
+            &w.pagg,
+            cols.as_ptr(),
+            b.nrows,
+            scaled_bytes,
+            (&raw mut w.cube).cast(),
+            ecube_ptr,
+        )?;
         opt_slice_mut(w.cubeoff, nsb + 2)[nsb + 1] = w.cube.len as u64;
         opt_slice_mut(w.ecubeoff, nsb + 2)[nsb + 1] = w.ecube.len as u64;
         w.anymeaslen |= w.pagg.measlen && (w.ecube.len as usize) > ecubeat;

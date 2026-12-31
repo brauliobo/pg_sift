@@ -10,7 +10,6 @@ use crate::pagg::types::{
     SiftCLeafAggC, SiftCPaggDimC, SiftCPaggSpecC, cal_cells_inner, cal_days_inner, col_usable, has_ovf, put_zz,
     put_zz128,
 };
-use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::si_append;
 use core::ffi::c_int;
@@ -51,12 +50,13 @@ pub unsafe fn sift_cpagg_leaf_in(c: *const SiftCPaggColC, _lo: i64, _hi: i64, a:
 pub unsafe fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
     unsafe { sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a) };
 }
-pub unsafe fn sift_cpagg_spec_keep(spec: *mut SiftCPaggSpecC, s: *const SiftColSchema, kept: *const bool) {
+pub unsafe fn sift_cpagg_spec_keep(spec: *mut SiftCPaggSpecC, s: Option<F1SchemaView<'_>>, kept: *const bool) {
     unsafe {
-        if spec.is_null() || s.is_null() || kept.is_null() {
+        let Some(sr) = s else { return };
+        if spec.is_null() || kept.is_null() {
             return;
         }
-        let (sp, sr) = (&mut *spec, &*s);
+        let sp = &mut *spec;
         let ncols = sr.ncols();
         let ks = crate::guard::opt_slice(kept, ncols);
         for (c, &k) in ks.iter().enumerate() {
@@ -488,7 +488,7 @@ pub(crate) fn build_cube_vecs(
     (cube_out, elem_out)
 }
 pub unsafe fn sift_cpagg_cube(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     spec: *const SiftCPaggSpecC,
     cols: *const SiftCPaggColC,
     nrows: u32,
@@ -497,7 +497,7 @@ pub unsafe fn sift_cpagg_cube(
     eout: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
+        let Some(sr) = s else {
             return Ok(());
         };
         if spec.is_null() || cols.is_null() || out.is_null() {
@@ -635,7 +635,7 @@ pub(crate) fn build_excepts_vecs(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_excepts(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     spec: *const SiftCPaggSpecC,
     cols: *const SiftCPaggColC,
     eoff: *const *const u32,
@@ -652,7 +652,7 @@ pub unsafe fn sift_cpagg_excepts(
         if cols.is_null() || xcube.is_null() || xecube.is_null() {
             return Ok(false);
         }
-        let (Some(sr), Some(sp)) = (F1SchemaView::from_ptr(s), spec.as_ref()) else {
+        let (Some(sr), Some(sp)) = (s, spec.as_ref()) else {
             return Ok(false);
         };
         let cslice = crate::guard::opt_slice(cols, sr.ncols());

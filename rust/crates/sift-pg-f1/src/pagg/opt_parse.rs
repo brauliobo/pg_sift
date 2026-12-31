@@ -7,7 +7,7 @@ use crate::pagg::opt::{
 use crate::pagg::types::{
     SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS, SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
 };
-use crate::table::col::api::{SiftColSchema, def_needs_wide};
+use crate::table::col::api::def_needs_wide;
 use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes};
 use core::ffi::c_char;
 use core::ptr;
@@ -274,7 +274,7 @@ fn parse_rollup_measures(
 }
 fn apply_spec_opt<F>(
     raw: &str,
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
     f: F,
@@ -283,13 +283,12 @@ where
     F: FnOnce(&str, Option<F1SchemaView<'_>>, *const *const c_char, Option<&mut SiftCPaggSpecC>) -> Result<(), String>,
 {
     unsafe {
-        let sv = F1SchemaView::from_ptr(s);
         let is_off = !spec.is_null() && (*spec).off;
         if is_off {
             let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
-            return res_to_c(f(raw, sv, names, Some(&mut dummy)));
+            return res_to_c(f(raw, s, names, Some(&mut dummy)));
         }
-        res_to_c(f(raw, sv, names, spec.as_mut()))
+        res_to_c(f(raw, s, names, spec.as_mut()))
     }
 }
 fn parse_cube(
@@ -382,7 +381,7 @@ fn parse_option(
 ) -> Result<(), String> {
     unsafe {
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            sift_cpagg_spec_default(sr.raw(), sp);
+            sift_cpagg_spec_default(Some(sr), sp);
         }
         let Some(raw) = opt else {
             return Ok(());
@@ -638,7 +637,7 @@ fn parse_calendar(
     }
     if is_word(raw, "all") {
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            unsafe { sift_cpagg_spec_calendar(sr.raw(), sp) };
+            sift_cpagg_spec_calendar(sr, sp);
             sp.cal_all = true;
         }
         return Ok(());
@@ -680,12 +679,12 @@ fn res_to_c(r: Result<(), String>) -> *const c_char {
 }
 pub unsafe fn sift_cpagg_spec_parse(
     opt: *const c_char,
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
     unsafe {
-        let (sref, spref) = (F1SchemaView::from_ptr(s), spec.as_mut());
+        let (sref, spref) = (s, spec.as_mut());
         res_to_c(parse_option(opt_str(opt), sref, names, spref))
     }
 }
@@ -694,7 +693,7 @@ pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char 
 }
 pub unsafe fn sift_cpagg_rollup_apply(
     opt: *const c_char,
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
@@ -708,7 +707,7 @@ pub unsafe fn sift_cpagg_rollup_apply(
         if !spec.is_null() {
             (*spec).rfixed = true;
         }
-        res_to_c(parse_rollup_dims(raw, F1SchemaView::from_ptr(s), names, spec.as_mut()))
+        res_to_c(parse_rollup_dims(raw, s, names, spec.as_mut()))
     }
 }
 pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {
@@ -722,7 +721,7 @@ pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const 
 }
 pub unsafe fn sift_cpagg_rows_apply(
     opt: *const c_char,
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
@@ -745,7 +744,7 @@ pub unsafe fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
 }
 pub unsafe fn sift_cpagg_calendar_apply(
     opt: *const c_char,
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
@@ -756,11 +755,11 @@ pub unsafe fn sift_cpagg_calendar_apply(
             Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
         };
         if is_auto {
-            let (sref, spref) = (s.as_ref(), spec.as_mut());
+            let (sref, spref) = (s, spec.as_mut());
             if let (Some(sr), Some(sp)) = (sref, spref)
                 && !sp.off
                 && !sp.fixed
-                && !sr.kinds
+                && !sr.raw().kinds
             {
                 sift_cpagg_spec_calendar(sr, sp);
                 sp.cal_all = true;

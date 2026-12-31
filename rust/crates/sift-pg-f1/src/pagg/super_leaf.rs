@@ -1,9 +1,9 @@
+use crate::abi::F1SchemaView;
 use crate::pagg::read::decode_cube_owned;
 use crate::pagg::types::{
     PAGG_MINMAX, PAGG_NULLGROUP, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS, SiftCAggC, SiftCSuperLeafC,
     put_zz, put_zz128,
 };
-use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
 use sift_abi::varint::put_varint;
 use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
@@ -44,14 +44,14 @@ pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftC
     true
 }
 pub unsafe fn sift_cpagg_super_cube(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     blob: &[*const u8],
     len: &[u32],
     n: u32,
     out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
+        let Some(sv) = s else {
             return Ok(false);
         };
         if blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {

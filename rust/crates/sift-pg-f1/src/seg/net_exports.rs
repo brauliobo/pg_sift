@@ -1,4 +1,5 @@
 //! High-level net pre-aggregate operations on `Segment`.
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init};
 use crate::common::zero_si;
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
@@ -24,7 +25,7 @@ pub(crate) fn net_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*cons
     }
     let mut len = 0u32;
     // SAFETY: the blob holds the rollups for this segment schema through decoding.
-    let r = unsafe { sift_cpagg_elem_cube(seg.schema, &e, e.len() as u32, list, &mut len) };
+    let r = unsafe { sift_cpagg_elem_cube(F1SchemaView::from_ptr(seg.schema), &e, e.len() as u32, list, &mut len) };
     if len == u32::MAX {
         return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
     }

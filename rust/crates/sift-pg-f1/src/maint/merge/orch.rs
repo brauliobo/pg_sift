@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
@@ -524,7 +525,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
                 let mut cut = [0i32; SIFT_COL_CUT_MAX];
                 let nc = sift_scope_cut(r, s as i32, cut.as_mut_ptr());
                 pagg.lean = true;
-                sift_cpagg_spec_keep(&mut pagg, schema, scols_sl[s]);
+                sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(schema), scols_sl[s]);
                 let w = begin_colw_with_fill(index, wt, schema, policy, fmt, cx, budget, fill)?;
                 sift_colw_set_index_rows(w, idx_rows);
                 (sift_rs_colw_set_preagg(w, &pagg))?;

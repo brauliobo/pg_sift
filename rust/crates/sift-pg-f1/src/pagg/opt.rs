@@ -7,7 +7,7 @@ use crate::pagg::types::{
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -40,17 +40,6 @@ pub(crate) fn meas_in_inner(s: F1SchemaView<'_>, m: &SiftColDef, parent: i16) ->
 }
 pub(crate) fn rows_meas_ok(s: F1SchemaView<'_>, m: &SiftColDef) -> bool {
     meas_in_inner(s, m, -1) && m.store == SIFT_COLS_INT
-}
-pub unsafe fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    unsafe {
-        let Some(sv) = F1SchemaView::from_ptr(s) else {
-            return false;
-        };
-        if d.is_null() {
-            return false;
-        }
-        dim_ok_inner(sv, &*d)
-    }
 }
 pub unsafe fn sift_cpagg_auto_list(opt: *const c_char, autolist: *mut bool) -> *const c_char {
     let mut p = if opt.is_null() { c"".as_ptr() } else { opt };
@@ -93,17 +82,6 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
             },
             bad,
         )
-    }
-}
-pub unsafe fn sift_cpagg_meas_ok(s: *const SiftColSchema, m: *const SiftColDef, dim: *const SiftColDef) -> bool {
-    unsafe {
-        let Some(sv) = F1SchemaView::from_ptr(s) else {
-            return false;
-        };
-        if m.is_null() || dim.is_null() {
-            return false;
-        }
-        meas_in_inner(sv, &*m, (*dim).parent)
     }
 }
 fn default_meas(s: F1SchemaView<'_>, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_MEAS]) -> u8 {
@@ -159,9 +137,9 @@ pub(crate) fn max_rdims_limit() -> usize {
 pub(crate) fn max_meas_limit() -> usize {
     f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize
 }
-pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
+pub unsafe fn sift_cpagg_spec_default(s: Option<F1SchemaView<'_>>, spec: *mut SiftCPaggSpecC) {
     unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
+        let Some(sr) = s else {
             return;
         };
         if spec.is_null() {
@@ -222,66 +200,19 @@ pub(crate) fn make_room(s: F1SchemaView<'_>, spec: &mut SiftCPaggSpecC, n: usize
         }
     }
 }
-pub unsafe fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int {
-    unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
-            return 0;
-        };
-        let mut n = 0;
-        for (c, d) in sr.cols().iter().enumerate() {
-            if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) {
-                n += 1;
-            }
-        }
-        n
-    }
+pub(crate) fn calendar_columns(s: F1SchemaView<'_>) -> impl Iterator<Item = usize> + '_ {
+    s.cols()
+        .iter()
+        .enumerate()
+        .filter_map(move |(c, d)| (cal_type_inner(s, c) && depth1(s, d) && !def_needs_wide(d)).then_some(c))
 }
-pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
-    unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
-            return;
-        };
-        if spec.is_null() {
-            return;
+pub fn sift_cpagg_spec_calendar(s: F1SchemaView<'_>, spec: &mut SiftCPaggSpecC) {
+    make_room(s, spec, calendar_columns(s).count());
+    let max_dims = max_dims_limit();
+    for c in calendar_columns(s) {
+        if spec.ndims as usize >= max_dims {
+            break;
         }
-        let sp = &mut *spec;
-        let cnt = sift_cpagg_cal_count(s).max(0) as usize;
-        make_room(sr, sp, cnt);
-        let max_dims = max_dims_limit();
-        for (c, d) in sr.cols().iter().enumerate() {
-            if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) && (sp.ndims as usize) < max_dims {
-                add_dim(sr, sp, c, true);
-            }
-        }
-    }
-}
-pub unsafe fn sift_cpagg_cal_missing(
-    s: *const SiftColSchema,
-    spec: *const SiftCPaggSpecC,
-    out: *mut c_int,
-    max: c_int,
-) -> c_int {
-    unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
-            return 0;
-        };
-        if spec.is_null() {
-            return 0;
-        }
-        let sp = &*spec;
-        let mut n: c_int = 0;
-        for (c, d) in sr.cols().iter().enumerate() {
-            if !cal_type_inner(sr, c) || !depth1(sr, d) || def_needs_wide(d) {
-                continue;
-            }
-            let have = sp.dim[..sp.ndims as usize].iter().any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
-            if !have {
-                if n < max && !out.is_null() {
-                    *out.add(n as usize) = c as i32;
-                }
-                n += 1;
-            }
-        }
-        n
+        add_dim(s, spec, c, true);
     }
 }

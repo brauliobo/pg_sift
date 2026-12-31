@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{PAGG_MAGIC, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, SuperHeaderC};
 use crate::common::align8;
 use crate::core::wide::SiftW128C;
@@ -165,7 +166,8 @@ pub(crate) fn unit_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*con
     }
     let mut len = 0u32;
     // SAFETY: an open segment has its schema.
-    let rollup = unsafe { sift_cpagg_elem_cube(seg.schema, &cubes, cubes.len() as u32, list, &mut len) };
+    let rollup =
+        unsafe { sift_cpagg_elem_cube(F1SchemaView::from_ptr(seg.schema), &cubes, cubes.len() as u32, list, &mut len) };
     if len == u32::MAX {
         return Err(seg_corrupt(format!("The rollups of unit {u} do not decode.")));
     }

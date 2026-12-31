@@ -1,10 +1,11 @@
+use crate::abi::F1SchemaView;
 pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
 pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) use crate::consts::SIFT_PAGG_MAX_DIMS;
 pub(crate) use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS};
 pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
 use crate::core::wide::SiftW128C;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{si_append, si_reset};
 use core::ffi::c_int;
@@ -361,7 +362,7 @@ pub(crate) fn cal_cells_inner(c: ColSlice<'_>, nrows: u32, grain: i32, days: &[i
     }
 }
 pub unsafe fn sift_cpagg_cal_rows(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     leaf: c_int,
     grain: c_int,
     c: *const SiftCPaggColC,
@@ -369,10 +370,10 @@ pub unsafe fn sift_cpagg_cal_rows(
 ) -> bool {
     // SAFETY: caller passes live schema, `SiftCPaggColC`, and `c.n`-element `cells` buffer.
     unsafe {
-        if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
+        if c.is_null() || cells.is_null() || leaf < 0 {
             return false;
         }
-        let (Some(sv), cr) = (crate::abi::F1SchemaView::from_ptr(s), &*c) else {
+        let (Some(sv), cr) = (s, &*c) else {
             return false;
         };
         let col = ColSlice::from_col(cr);
@@ -391,32 +392,30 @@ pub unsafe fn sift_cpagg_cal_rows(
 fn dsets_type_ok(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_INT && d.parent < 0 && (d.col_type == SIFT_COLT_INT2 || d.col_type == SIFT_COLT_INT4)
 }
-pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int {
-    unsafe {
-        if s.is_null() || leaf < 0 {
-            return -1;
-        }
-        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
-            return -1;
-        };
-        let cols = sv.cols();
-        let Some(leaf_def) = sv.col(leaf as usize) else {
-            return -1;
-        };
-        let mut n: c_int = 0;
-        for col in cols.iter().take(leaf as usize) {
-            if dsets_type_ok(col) {
-                n += 1;
-            }
-        }
-        if dsets_type_ok(leaf_def) && n < SIFT_CDSETS_LEAVES { n } else { -1 }
+pub fn sift_cdsets_ordinal(s: Option<F1SchemaView<'_>>, leaf: c_int) -> c_int {
+    if leaf < 0 {
+        return -1;
     }
+    let Some(sv) = s else {
+        return -1;
+    };
+    let cols = sv.cols();
+    let Some(leaf_def) = sv.col(leaf as usize) else {
+        return -1;
+    };
+    let mut n: c_int = 0;
+    for col in cols.iter().take(leaf as usize) {
+        if dsets_type_ok(col) {
+            n += 1;
+        }
+    }
+    if dsets_type_ok(leaf_def) && n < SIFT_CDSETS_LEAVES { n } else { -1 }
 }
-pub unsafe fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
-    unsafe { sift_cdsets_ordinal(s, leaf) >= 0 }
+pub fn sift_cdsets_leaf_ok(s: Option<F1SchemaView<'_>>, leaf: c_int) -> bool {
+    sift_cdsets_ordinal(s, leaf) >= 0
 }
 pub unsafe fn sift_cdsets_build(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     cols: *const SiftCPaggColC,
     nrows: u32,
     cal: c_int,
@@ -429,10 +428,10 @@ pub unsafe fn sift_cdsets_build(
             return Ok(());
         }
         si_reset(out.cast());
-        if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
+        if cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
             return Ok(());
         }
-        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
+        let Some(sv) = s else {
             return Ok(());
         };
         let cslice = crate::guard::opt_slice(cols, sv.ncols());
@@ -522,22 +521,23 @@ pub unsafe fn sift_cdsets_build(
     }
 }
 pub unsafe fn sift_cdsets_leaves(
-    s: *const SiftColSchema,
+    s: Option<F1SchemaView<'_>>,
     b: *const u8,
     len: u32,
     cal: &mut c_int,
     leaf: *mut c_int,
 ) -> c_int {
     unsafe {
-        if s.is_null() || b.is_null() || leaf.is_null() || len < 16 {
+        let Some(sr) = s else { return -1 };
+        if b.is_null() || leaf.is_null() || len < 16 {
             return -1;
         }
-        let (sr, raw) = (&*s, crate::guard::opt_slice(b, len as usize));
+        let raw = crate::guard::opt_slice(b, len as usize);
         let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
         let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
         let mbytes = u64::from(nmonths) * 8;
-        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols_raw() as u32) {
+        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols() as u32) {
             return -1;
         }
         *cal = cal_id as i32;
@@ -553,7 +553,7 @@ pub unsafe fn sift_cdsets_leaves(
             let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
             if nwords == 0
                 || bytes > u64::from(len) - at - 16
-                || lf >= (sr.ncols_raw() as u32)
+                || lf >= (sr.ncols() as u32)
                 || !sift_cdsets_leaf_ok(s, lf as i32)
                 || (i > 0 && (lf as i32) <= prev)
             {

@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_SETS};
 use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_SEG_SCOPE};
 use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
@@ -5,7 +6,7 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_FORMAT_PRESENCE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_ROLLUPS};
 use crate::leaf::helpers::create_context;
-use crate::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
+use crate::pagg::opt::{calendar_columns, dim_ok_inner};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::choices_cube_exports::sift_rs_col_format_caps;
@@ -93,7 +94,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
         let sp = &*spec;
         let sc_r = &*sc;
         let ncols = sc_r.ncols();
-        let sc_cols = sc_r.cols();
+        let schema = F1SchemaView::from_ref(sc_r);
+        let sc_cols = schema.cols();
         let (mut left, mut nleft) = (String::new(), 0usize);
         if !sp.fixed && !sp.off {
             for (c, def) in sc_cols.iter().enumerate() {
@@ -104,7 +106,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         break;
                     }
                 }
-                if !have && def.parent < 0 && sift_cpagg_dim_ok(sc, def) {
+                if !have && def.parent < 0 && dim_ok_inner(schema, def) {
                     let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, def));
                     if nleft > 0 {
                         left.push_str(", ");
@@ -269,21 +271,19 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
                 add_fn(ctx, flat.as_ptr().add(id_start).cast(), flat.as_ptr().add(val_start).cast());
             }
-            let mut missing = [0; SIFT_COL_MAX_COLS];
-            let ncal = if sp.cal_all {
-                (sift_cpagg_cal_missing(sc, spec, missing.as_mut_ptr(), SIFT_COL_MAX_COLS as i32)) as usize
-            } else {
-                0
-            };
-            if nleft > 0 || ncal > 0 {
-                let mut what = left;
-                for &m in missing.iter().take(ncal.min(SIFT_COL_MAX_COLS)) {
+            let mut what = left;
+            if sp.cal_all {
+                for c in calendar_columns(schema) {
+                    if sp.dim[..sp.ndims as usize].iter().any(|dm| dm.cal && dm.leaf as usize == c) {
+                        continue;
+                    }
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[m as usize]));
-                    what.push_str(lbl);
+                    what.push_str(sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[c])));
                 }
+            }
+            if !what.is_empty() {
                 what.push('\0');
                 add_fn(ctx, c"cube-columns-left-out".as_ptr(), what.as_ptr().cast());
             }

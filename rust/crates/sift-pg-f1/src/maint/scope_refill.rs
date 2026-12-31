@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::sift_colb_peak_note;
@@ -387,7 +388,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 }
                 let mut pagg = *info.pagg;
                 pagg.lean = true;
-                sift_cpagg_spec_keep(&mut pagg, info.schema, info.scope_cols[s]);
+                sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(info.schema), info.scope_cols[s]);
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
                 let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
                 sift_rs_colsort_done(sorters[s].cast())?;
