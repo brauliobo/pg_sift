@@ -14,8 +14,8 @@ use sift_f2_l0::gbuf_algo::{
 };
 use sift_f2_l0::l0_stage_algo::{del_htab_cap, del_htab_find, del_htab_rebuild, del_htab_remove};
 use sift_f2_l0::p1_observe::{
-    dict_hash_lookup, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
-    tags_have_exc, xorshift64,
+    dict_hash_lookup, fast_str_slot, hll_add, hll_add_str, hll_estimate, observe_f8_reservoir, observe_int_col,
+    scan_key_presence, tags_have_exc, xorshift64,
 };
 use sift_f2_l0::proj_algo::{
     ProjCursorState, next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
@@ -368,6 +368,59 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     observe_f8_reservoir(&[1.0, 2.0, 3.0, 4.0], None, 4, &mut samp, &mut ns, 2, &mut seen_f, &mut nn_f, &mut prng);
     assert_eq!((ns, seen_f, nn_f), (2, 4, 4));
     assert_eq!(dict_hash_lookup(&[-1, 2, 0, -1], 3, 1, |id| id == 0), Some(0));
+}
+
+#[test]
+fn p1_observe_counts_and_hll_independent_of_batch_size() {
+    let vals: Vec<i64> = (0..4096).collect();
+    let (mut nn1, mut hr1, mut mn1, mut mx1, mut hll1) = (0, false, 0, 0, [0u64; 64]);
+    observe_int_col(&vals, None, vals.len(), &mut nn1, &mut hr1, &mut mn1, &mut mx1, &mut hll1, |_| {});
+
+    let (mut nn2, mut hr2, mut mn2, mut mx2, mut hll2) = (0, false, 0, 0, [0u64; 64]);
+    for chunk in vals.chunks(1024) {
+        observe_int_col(chunk, None, chunk.len(), &mut nn2, &mut hr2, &mut mn2, &mut mx2, &mut hll2, |_| {});
+    }
+    assert_eq!(nn1, 4096);
+    assert_eq!(nn2, 4096);
+    assert_eq!(hll1, hll2, "int HLL must not depend on batch size");
+
+    let fvals = vec![1.5f64; 1000];
+    let isnull: Vec<bool> = (0..1000).map(|i| i % 2 == 1).collect();
+    let mut samp = [0.0f64; 16];
+    let (mut ns, mut seen, mut nn, mut prng) = (0, 0, 0, 1u64);
+    observe_f8_reservoir(&fvals, Some(&isnull), fvals.len(), &mut samp, &mut ns, 16, &mut seen, &mut nn, &mut prng);
+    assert_eq!(nn, 500, "f8 non_null_count must be exact");
+
+    let mut shll_all = [0u64; 64];
+    let mut shll_a = [0u64; 64];
+    let mut shll_b = [0u64; 64];
+    for i in 0..20_000u32 {
+        let s = format!("code-{i}");
+        hll_add_str(&mut shll_all, s.as_bytes());
+        if i % 3 == 0 {
+            hll_add_str(&mut shll_a, s.as_bytes());
+        } else {
+            hll_add_str(&mut shll_b, s.as_bytes());
+        }
+    }
+    let mut merged = [0u64; 64];
+    for w in 0..64 {
+        let mut word = 0u64;
+        for b in 0..8 {
+            let shift = b * 8;
+            let ra = (shll_a[w] >> shift) & 0xFF;
+            let rb = (shll_b[w] >> shift) & 0xFF;
+            word |= ra.max(rb) << shift;
+        }
+        merged[w] = word;
+    }
+    assert_eq!(shll_all, merged, "merged string HLL must match single-pass HLL");
+    let est = hll_estimate(&shll_all);
+    assert!(est > 15_000 && est < 25_000, "string HLL est={est}");
+}
+
+#[test]
+fn rowbuf_sort_and_reorder_helpers() {
 
     // Rowbuf sort/reorder helpers
     assert_eq!(cmp_nulls(true, false, SIFT_KEY_NULLS_FIRST as u8), Ordering::Less);

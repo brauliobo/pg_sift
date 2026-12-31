@@ -35,6 +35,13 @@ pub fn hll_add(hll: &mut [u64; 64], h: u64) {
     }
 }
 
+/// Inserts a byte slice into a pass-1 HLL sketch using CRC32C and length mixing.
+#[inline]
+pub fn hll_add_str(hll: &mut [u64; 64], bytes: &[u8]) {
+    let h = sift_f2_wire::page::crc32c(bytes);
+    hll_add(hll, fmix64(((h as u64) << 32) | (bytes.len() as u64)));
+}
+
 /// Estimates distinct count from a 512-register packed `[u64; 64]` HLL sketch.
 pub fn hll_estimate(hll: &[u64; 64]) -> u64 {
     let m = P1_HLL_REGS as f64;
@@ -117,8 +124,6 @@ pub fn observe_int_col(
     hll: &mut [u64; 64],
     mut on_seen: impl FnMut(i64),
 ) {
-    let step = if nv > 2048 { (nv / 256) as u32 } else { 1 };
-    let mut hll_cd = 0u32;
     for (i, &v) in vals.iter().take(nv).enumerate() {
         if isnull.is_some_and(|nu| nu[i]) {
             continue;
@@ -137,11 +142,7 @@ pub fn observe_int_col(
             }
         }
         on_seen(v);
-        if hll_cd == 0 {
-            hll_add(hll, fmix64(v as u64));
-            hll_cd = step;
-        }
-        hll_cd -= 1;
+        hll_add(hll, fmix64(v as u64));
     }
 }
 
@@ -157,11 +158,11 @@ pub fn observe_f8_reservoir(
     non_null_count: &mut u64,
     prng: &mut u64,
 ) {
+    *non_null_count += isnull.map_or(nv, |nu| nu.iter().take(nv).filter(|&&n| !n).count()) as u64;
     let step = (nv / 64).max(1);
     for i in (0..nv).step_by(step) {
         if !isnull.is_some_and(|nu| nu[i]) {
             let v = vals[i];
-            *non_null_count += step as u64;
             *seen += 1;
             if *nsamples < sample_cap {
                 let pos = *nsamples as usize;

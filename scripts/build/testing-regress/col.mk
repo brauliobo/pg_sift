@@ -221,6 +221,7 @@ TESTING_REGRESS += col/plan_dir_reads
 TESTING_REGRESS += col/plan_jpath_col_delta
 TESTING_REGRESS += col/point/%
 TESTING_REGRESS += col/point_lookup_unique_include
+TESTING_REGRESS += col/point_dir_parallel_det
 TESTING_REGRESS += col/pre_census_lazy
 TESTING_REGRESS += col/preagg/%
 TESTING_REGRESS += col/proj/analytics_parity

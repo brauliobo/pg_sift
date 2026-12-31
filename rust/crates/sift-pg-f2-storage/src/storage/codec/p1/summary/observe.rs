@@ -81,7 +81,8 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                 } else {
                     let (sv, slen) = (raw_slice(*rb.s.add(c), nv as usize), raw_slice(*rb.slen.add(c), nv as usize));
                     let mut track_dict = !cs.dict_overflow && cs.hint == SIFT_CHINT_AUTO;
-                    let mut step = if track_dict { 1 } else { (nv / 64).max(1) };
+                    let samp_step = (nv / 64).max(1);
+                    let mut next_samp = 0u32;
                     let mut samp_mask =
                         if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap { 1023u32 } else { 15u32 };
                     let mut fast = [-1i32; P1_FAST_SLOTS];
@@ -90,76 +91,73 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                     let mut last_len = 0u32;
                     let mut last_off = 0u32;
                     let mut ddata = cs.dict_bytes.data;
-                    let mut i = 0u32;
-                    while nv > i {
+                    for i in 0..nv {
                         let iu = i as usize;
-                        if !isnull_opt.is_some_and(|nu| nu[iu]) {
-                            let s = sv[iu];
-                            let len = slen[iu];
-                            cs.non_null_count += step as u64;
-                            cs.total_str_bytes += (len as u64) * (step as u64);
-                            if track_dict {
-                                let s_sl = raw_slice(s.cast::<u8>(), len as usize);
-                                let hit_mru = last_id >= 0
-                                    && last_len == len
-                                    && (len == 0
-                                        || raw_slice(ddata.add(last_off as usize).cast::<u8>(), len as usize) == s_sl);
-                                if hit_mru {
-                                    *cs.dict_freq.add(last_id as usize) += 1;
+                        if isnull_opt.is_some_and(|nu| nu[iu]) {
+                            continue;
+                        }
+                        let s = sv[iu];
+                        let len = slen[iu];
+                        let s_sl = opt_slice(s.cast::<u8>(), len as usize);
+                        cs.non_null_count += 1;
+                        cs.total_str_bytes += len as u64;
+                        if track_dict {
+                            let hit_mru = last_id >= 0
+                                && last_len == len
+                                && (len == 0
+                                    || raw_slice(ddata.add(last_off as usize).cast::<u8>(), len as usize) == s_sl);
+                            if hit_mru {
+                                *cs.dict_freq.add(last_id as usize) += 1;
+                            } else {
+                                let slot = if use_fast { p1_fast_str_slot(s, len) } else { 0 };
+                                let fid = if use_fast { fast[slot] } else { -1 };
+                                let hit_fast = fid >= 0 && {
+                                    let flen = *cs.dict_len.add(fid as usize);
+                                    flen == len
+                                        && (len == 0
+                                            || raw_slice(
+                                                ddata.add(*cs.dict_off.add(fid as usize) as usize).cast::<u8>(),
+                                                len as usize,
+                                            ) == s_sl)
+                                };
+                                if hit_fast {
+                                    *cs.dict_freq.add(fid as usize) += 1;
+                                    last_id = fid;
+                                    last_len = len;
+                                    last_off = *cs.dict_off.add(fid as usize);
                                 } else {
-                                    let slot = if use_fast { p1_fast_str_slot(s, len) } else { 0 };
-                                    let fid = if use_fast { fast[slot] } else { -1 };
-                                    let hit_fast = fid >= 0 && {
-                                        let flen = *cs.dict_len.add(fid as usize);
-                                        flen == len
-                                            && (len == 0
-                                                || raw_slice(
-                                                    ddata.add(*cs.dict_off.add(fid as usize) as usize).cast::<u8>(),
-                                                    len as usize,
-                                                ) == s_sl)
-                                    };
-                                    if hit_fast {
-                                        *cs.dict_freq.add(fid as usize) += 1;
-                                        last_id = fid;
-                                        last_len = len;
-                                        last_off = *cs.dict_off.add(fid as usize);
+                                    let h = hash_bytes(s_sl);
+                                    let mut is_new = false;
+                                    let id = dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
+                                    if is_new || cs.dict_overflow {
+                                        hll_add_str(&mut cs.distinct_est_hll, s_sl);
+                                    }
+                                    if cs.dict_overflow {
+                                        track_dict = false;
+                                        next_samp = i.saturating_add(samp_step);
                                     } else {
-                                        let h = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
-                                        let mut is_new = false;
-                                        let id = dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
-                                        if is_new || cs.dict_overflow {
-                                            hll_add(
-                                                &mut cs.distinct_est_hll,
-                                                fmix64(((h as u64) << 32) | (len as u64)),
-                                            );
-                                        }
-                                        if cs.dict_overflow {
-                                            track_dict = false;
-                                            step = (nv / 64).max(1);
-                                        } else {
-                                            ddata = cs.dict_bytes.data;
-                                            last_id = id;
-                                            last_len = len;
-                                            last_off = *cs.dict_off.add(id as usize);
-                                            if use_fast {
-                                                fast[slot] = id;
-                                            }
+                                        ddata = cs.dict_bytes.data;
+                                        last_id = id;
+                                        last_len = len;
+                                        last_off = *cs.dict_off.add(id as usize);
+                                        if use_fast {
+                                            fast[slot] = id;
                                         }
                                     }
                                 }
-                            } else {
-                                let h = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
-                                hll_add(&mut cs.distinct_est_hll, fmix64(((h as u64) << 32) | (len as u64)));
                             }
-                            if cs.sample_cap > 0 && (step > 1 || (i & samp_mask) == 0) {
-                                let tg = tag_opt.map_or(0, |t| t[iu]);
-                                observe_str_sample(&mut sum.prng_state, cs, s, len, tg)?;
-                                if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
-                                    samp_mask = 1023;
-                                }
+                        } else {
+                            hll_add_str(&mut cs.distinct_est_hll, s_sl);
+                        }
+                        let take_sample = track_dict && (i & samp_mask) == 0
+                            || !track_dict && i >= next_samp && { next_samp = i.saturating_add(samp_step); true };
+                        if cs.sample_cap > 0 && take_sample {
+                            let tg = tag_opt.map_or(0, |t| t[iu]);
+                            observe_str_sample(&mut sum.prng_state, cs, s, len, tg)?;
+                            if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
+                                samp_mask = 1023;
                             }
                         }
-                        i += step;
                     }
                 }
             }

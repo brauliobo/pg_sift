@@ -10,7 +10,7 @@ use crate::f2::storage::abi::granule_gp::{
 use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
     SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_PREAGG_SAMPLES,
-    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values, sift_r3_p1_ctx_mem_allocated,
+    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, rowbuf_values, sift_r3_p1_ctx_mem_allocated,
     sift_r3_p1_mem_release_os,
 };
 use crate::f2::storage::common::pg_mcxt_delete;
@@ -20,7 +20,7 @@ use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_f2_l0::p1_observe::{
-    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
+    P1_FAST_SLOTS, fast_str_slot, hll_add_str, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
     tags_have_exc, xorshift64,
 };
 use sift_host::SiftError;
