@@ -173,12 +173,12 @@ pub struct CSiftProjPartSpec {
 /// C-ABI mirror of `SiftAggCall` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCall<Col = CSiftAggCol> {
+pub struct CSiftAggCall {
     pub kind: u32,
-    pub arg: Col,
-    pub arg2: Col,
+    pub arg: CSiftAggCol,
+    pub arg2: CSiftAggCol,
     pub nxcols: c_int,
-    pub xcol: [Col; SIFT_AGG_MAX_DCOLS - 1],
+    pub xcol: [CSiftAggCol; SIFT_AGG_MAX_DCOLS - 1],
     pub fclause: c_int,
     pub dist_fuse_key: i16,
     pub restype: u32,
@@ -347,7 +347,7 @@ pub struct CSiftAggExt {
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
+pub struct CSiftAggSpec {
     pub cpu_rows: *const c_void,
     pub scope_weights: *const c_void,
     pub relid: u32,
@@ -365,9 +365,9 @@ pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
     pub parts_none: bool,
     pub part_finish: bool,
     pub nkeys: c_int,
-    pub key: Key,
+    pub key: *mut CSiftAggCol,
     pub naggs: c_int,
-    pub agg: *mut CSiftAggCall<Col>,
+    pub agg: *mut CSiftAggCall,
     pub nsets: c_int,
     pub set_mask: *mut u32,
     pub nfuncs: c_int,
@@ -599,11 +599,13 @@ pub struct SiftAdaptiveFilter {
     pub st: *mut SiftConjunctState,
 }
 
-crate::from_zeros!(CSiftAggCol, CSiftVexprMaskIn, CSiftAggDerive, CSiftProjSpec, CSiftVexprNode, CSiftVexprProg);
-// SAFETY: all fields accept all-zero bytes.
-unsafe impl<Col: crate::zero::FromZeros> crate::zero::FromZeros for CSiftAggCall<Col> {}
-// SAFETY: all fields accept all-zero bytes.
-unsafe impl<Key: crate::zero::FromZeros, Col: crate::zero::FromZeros> crate::zero::FromZeros
-    for CSiftAggSpec<Key, Col>
-{
-}
+crate::from_zeros!(
+    CSiftAggCol,
+    CSiftAggCall,
+    CSiftAggSpec,
+    CSiftVexprMaskIn,
+    CSiftAggDerive,
+    CSiftProjSpec,
+    CSiftVexprNode,
+    CSiftVexprProg
+);

@@ -6,28 +6,6 @@ pub use crate::shared::exec::CSiftAggBudget;
 use core::ffi::c_void;
 use sift_abi::HostMemCtx;
 pub use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_PAR_MAX_THREADS};
-pub type CSiftAggCall = crate::abi::spec::CSiftAggCall<ScopeKey>;
-pub type CSiftAggSpec = crate::abi::spec::CSiftAggSpec<*const ScopeKey, ScopeKey>;
-pub use ScopeKey as CSiftAggCol;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeKey {
-    pub attno: i32,
-    pub typid: u32,
-    pub scale: i32,
-    pub jleaf: i32,
-    pub jmember: i32,
-    pub jtype: bool,
-    pub jsonb_cast: bool,
-    pub jint: bool,
-    pub _pad0: u8,
-    pub src: u32,
-    pub dim: i32,
-    pub slot: i32,
-    pub derive: i32,
-    pub collid: u32,
-}
-sift_pg_base::from_zeros!(ScopeKey);
 /// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`, size 132).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -35,9 +13,9 @@ pub struct CSiftAggFunc {
     pub nargs: i32,
     pub key: [i32; SIFT_AGG_MAX_KEYS],
 }
-pub use crate::abi::spec::CSiftAggBin;
 pub use crate::group::abi::{CAggDistState, CAggSet};
 pub use crate::vexpr::expr_str::CSiftAggDerive;
+pub use sift_pg_base::abi::agg_types::{CSiftAggBin, CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 /// C-ABI mirror of `SiftTextArena` (`src/agg/gen/gen.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -102,7 +102,7 @@ pub use sift_pg_core::sys::common as sys_common;
 #[cfg(feature = "host-pg")]
 const _: () = {
     use core::mem::{align_of, offset_of, size_of};
-    use sift_pg_agg_exec::{distinct::dict_seen, group::dist, shared::exec_vexpr_expr_str, win::partsort};
+    use sift_pg_agg_exec::{distinct::dict_seen, group::dist, win::partsort};
     use sift_pg_col::host::types;
     macro_rules! check_view {
         ($view:ty, $layout:ty, [$($field:ident),+]) => {
@@ -111,13 +111,6 @@ const _: () = {
             $(assert!(offset_of!($view, $field) == offset_of!($layout, $field));)+
         };
     }
-    check_view!(
-        acc::ScopeKey,
-        exec_vexpr_expr_str::CSiftAggCol,
-        [attno, typid, scale, jleaf, jmember, jtype, jsonb_cast, jint, src, dim, slot, derive, collid]
-    );
-    check_view!(acc::CSiftAggCall, agg::CSiftAggCall, [arg, arg2, xcol, fclause, sep]);
-    check_view!(acc::CSiftAggSpec, agg::CSiftAggSpec, [key, agg, set_mask, derive, topk]);
     check_view!(
         acc_par_derive::ParColView,
         sift_pg_base::abi::shared_types::CColView,
