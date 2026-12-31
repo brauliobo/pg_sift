@@ -32,7 +32,8 @@ use crate::scope::store::pg::derived_relations::request_refresh_for_edits;
 use crate::scope::store::pg::fact_table::FactTable;
 use crate::scope::store::pg::phase_stats::note_fallback;
 use crate::scope::store::pg::{
-    sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
+    sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex,
+    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
 };
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};

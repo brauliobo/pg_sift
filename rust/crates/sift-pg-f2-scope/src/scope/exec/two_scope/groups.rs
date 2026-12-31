@@ -105,7 +105,11 @@ struct CellColumn {
 impl CellColumn {
     fn new(typ: CellType) -> Self {
         let width = if typ == CellType::Text { 16 } else { 8 };
-        Self { typ, data: vec![GroupVectorLine([0; 8]); SIFT_VEC_LEN * width / 64 + 1], valid: [u64::MAX; SIFT_VEC_WORDS] }
+        Self {
+            typ,
+            data: vec![GroupVectorLine([0; 8]); SIFT_VEC_LEN * width / 64 + 1],
+            valid: [u64::MAX; SIFT_VEC_WORDS],
+        }
     }
     fn cells<T: Copy>(&mut self, n: usize) -> &mut [T] {
         assert!(n <= SIFT_VEC_LEN && n * size_of::<T>() <= size_of_val(&*self.data), "{n} rows of a vector");
@@ -134,7 +138,8 @@ impl CellColumn {
             CellType::Bool => SVEC_BOOL,
             CellType::Text => SVEC_STRVIEW,
             CellType::Datum(_) => SVEC_DATUM,
-        }).parts();
+        })
+        .parts();
         vec.typbyval = false;
         if let CellType::Datum(typ) = self.typ {
             (vec.typid, vec.typlen, vec.typbyval) = (typ.typid, typ.len, typ.byval);
