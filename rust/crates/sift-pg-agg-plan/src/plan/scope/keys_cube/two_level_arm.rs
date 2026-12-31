@@ -10,7 +10,7 @@ use super::two_level_lookup::{
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::compile::compile_fact_quals;
-use crate::plan::scope::keys_cube::keys::key_filter;
+use crate::plan::scope::keys_cube::given_keys::key_filter;
 use crate::plan::scope::lookup_map::document::document_rel;
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
@@ -18,6 +18,7 @@ use crate::plan::scope::periods::cover::{folded_rel, semi_ok};
 use crate::plan::scope::periods::{ConstRows, Periods, constant, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, list_len, list_nth,
     rel_at, rte_fetch, strip_relabel,
@@ -437,7 +438,7 @@ pub(super) fn compile_arm_body<'p>(
                 cols[sub_i] = InnerCol::Const(c);
                 continue;
             }
-            if (!cand.month_expr.is_null() && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
+            if (cand.month_expr.is_some() && expr_eq(addr_ptr(e), raw(cand.month_expr))?)
                 || periods.time_group(cand, PgRef::from_raw(addr_ptr(e)))?
             {
                 cols[sub_i] = InnerCol::Month;

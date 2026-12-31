@@ -13,6 +13,7 @@ use crate::plan::scope::pg_leaf::{list_len, list_nth, raw, rte_fetch, strip_rela
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union::find_union_scope;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::union_probe::UnionProbeMemoEntry;
 
 pub(super) const ST_SUBLINK: u64 = 8;
@@ -232,7 +233,8 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
     if !bind_leg(pl, &legs[0], ord)? {
         return Ok(false);
     }
-    pl.pairs_query = primary_sub.cast();
+    // SAFETY: the sub-select is a live part of the statement.
+    pl.pairs_query = unsafe { PgRef::from_raw(primary_sub.cast()) };
     pl.pairs_member_att = cand_d_att;
     pl.once = true;
     pl.spec.has_cover_probe = true;

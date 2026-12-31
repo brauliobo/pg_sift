@@ -2,7 +2,7 @@ use crate::guard::opt_slice;
 use crate::plan::abi::scope::{SCOPE_LAYOUT_MEAS, ScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
-    map_eval_slot_row, map_inspect_bin_node, map_key_safe, map_prepare_cands, map_slot_passes_quals,
+    map_eval_slot_row, map_key_safe, map_prepare_cands, map_slot_passes_quals,
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
@@ -10,7 +10,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgListRef;
-use sift_scope_plan::map_each::{MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots};
+use sift_scope_plan::map_each::{MapMeasCand, finalize_map_each, prepare_map_slots};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
     pub cut0: f64,
@@ -149,32 +149,6 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool
         })();
         ok
     }
-}
-pub fn map_bin_filter(plan: &ScopePlan<'_>, n: *const sift_abi::PgNode) -> Result<Option<c_int>, SiftError> {
-    if !plan.map_has_cuts || n.is_null() {
-        return Ok(None);
-    }
-    let (mut kind, mut val, mut strat, mut swapped, mut args) = (0u8, 0.0, 0, false, ptr::null());
-    if !map_inspect_bin_node(plan, &mut kind, &mut val, &mut strat, &mut swapped, &mut args, n)? {
-        return Ok(None);
-    }
-    Ok(match kind {
-        0 => Some(0),
-        1 => Some(31),
-        2 => map_bin_cmp_mask(val, plan.map_cuts[0], plan.map_cuts[1], strat, swapped),
-        3 | 4 => {
-            let is_and = kind == 3;
-            let mut acc = if is_and { 31 } else { 0 };
-            for sub in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) } {
-                let Some(bm) = map_bin_filter(plan, sub)? else {
-                    return Ok(None);
-                };
-                acc = if is_and { acc & bm } else { acc | bm };
-            }
-            Some(acc)
-        }
-        _ => None,
-    })
 }
 pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool {
     let mut ok = false;

@@ -42,7 +42,7 @@ unsafe fn bound_expr_day(exprs: *const sift_pg_sys::List, idx: usize, strat: i32
 }
 
 pub unsafe fn window_grain_buckets(p: &ScopePlan<'_>) -> Option<f64> {
-    if !p.spec.by_month || p.month_expr.is_null() || !p.spec.ranged {
+    if !p.spec.by_month || p.month_expr.is_none() || !p.spec.ranged {
         return None;
     }
     let (lower, upper) = p.spec.bounds();

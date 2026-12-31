@@ -14,7 +14,6 @@ pub const SDFLT_IS_NULL: u8 = 5;
 pub(crate) const SDFLT_IS_NOT_NULL: u8 = 6;
 
 /// `fclause` tags (`sift-abi` & `sift-abi`).
-pub(crate) const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 pub(crate) const FCLAUSE_ARR_FLAG: i32 = 0x1000;
 pub(crate) const FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
 pub(crate) const FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
@@ -26,6 +25,7 @@ pub(crate) const FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 pub(crate) const DIM_JOIN_PLAN_ROWS: f64 = 1024.0;
 
 use crate::plan_core::GRAIN_DAY;
+use crate::spec::FCLAUSE_DIST_NOTNULL;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
 
 /// Encodes a per-aggregate dim filter `fclause` (`SCOPE_FCLAUSE_DIM_MAKE`).

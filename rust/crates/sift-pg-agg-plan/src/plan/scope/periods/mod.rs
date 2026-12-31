@@ -144,8 +144,8 @@ impl<'a> Periods<'a> {
     }
 
     /// Takes `group` as the truncated time the query groups by. False when it is not one or the plan has one.
-    pub fn time_group(&mut self, plan: &mut ScopePlan<'_>, group: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
-        if plan.layout.time_col == 0 || !plan.month_expr.is_null() {
+    pub fn time_group(&mut self, plan: &mut ScopePlan<'a>, group: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
+        if plan.layout.time_col == 0 || plan.month_expr.is_some() {
             return Ok(false);
         }
         let expr = self.read(group)?;
@@ -160,7 +160,7 @@ impl<'a> Periods<'a> {
                 Interval::default()
             }
         };
-        plan.month_expr = raw(group);
+        plan.month_expr = group;
         let spec = &mut plan.spec;
         spec.by_month = true;
         spec.time_type = found.time_type.oid();

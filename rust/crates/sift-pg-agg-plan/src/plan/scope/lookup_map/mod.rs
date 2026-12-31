@@ -4,7 +4,7 @@ pub mod document;
 #[cfg(feature = "host-pg")]
 pub mod map_each;
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, CSiftScopeSemi, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
-use crate::plan::consts::{OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT};
+use crate::plan::consts::{OID_BOOL, OID_INT2, OID_INT4, OID_TEXT};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, null_expr, strip_nullingrels};
 use crate::plan::scope::dim_compose::{
@@ -28,7 +28,6 @@ use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use document::{has_placeholder, reads_column, reads_rel};
-use map_each::MappedRels;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::Node;
@@ -494,8 +493,8 @@ pub struct LookupSjCtx {
     pub pool: Vec<u32>,
     pub sjs: Vec<SpecialJoinDesc>,
 }
-pub fn lookup_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<(MappedRels<'p>, LookupSjCtx)>, SiftError> {
-    let Some(found) = MappedRels::of(tc, true)?.filter(|found| found.others.len() >= 3) else { return Ok(None) };
+pub fn lookup_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<(map_each::MappedRels<'p>, LookupSjCtx)>, SiftError> {
+    let Some(found) = map_each::MappedRels::of(tc, true)?.filter(|found| found.others.len() >= 3) else { return Ok(None) };
     let (pool, sjs) = pack_special_joins(p2u(tc.query.root().join_info_list().as_ptr()))?;
     Ok(Some((found, LookupSjCtx { pool, sjs })))
 }

@@ -102,7 +102,6 @@ impl DimWalk {
                 | NodeTag::T_GroupingFunc
                 | NodeTag::T_PlaceHolderVar
                 | NodeTag::T_SubLink
-                | NodeTag::T_CurrentOfExpr
                 | NodeTag::T_NextValueExpr
                 | NodeTag::T_Query
         );

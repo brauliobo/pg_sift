@@ -569,22 +569,6 @@ SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, void
 }
 SiftStatus sift_pg_plan_consume(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftAggFuseOps *) p_0)->consume(p_1, (int) i_1, p_2, (uint16) u_0)); }
 SiftStatus sift_pg_plan_agg_explain_heap_checks(void *p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_explain_heap_checks(p_0, u_0, u_1, p_1)); }
-SiftStatus sift_pg_plan_get_element_type_25_3(void *p_0, void **p_1, void **p_2, int64 *i_1, int64 *i_2, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		const Const *c = p_0;
-		Oid			elem = get_element_type(c->consttype);
-		(*u_0) = elem;
-		if (!c->constisnull && OidIsValid(elem)) {
-			int			n = 0;
-			int16		tl = 0;
-			bool		bv = false;
-			char		al = 0;
-			get_typlenbyvalalign(elem, &tl, &bv, &al);
-			deconstruct_array(DatumGetArrayTypeP(c->constvalue), elem, tl, bv, al, (Datum **) p_1, (bool **) p_2, &n);
-			(*i_1) = n;
-			(*i_2) = tl;
-			(*u_1) = bv;
-		}
-	); }
 SiftStatus sift_pg_plan_agg_doc_chain(void *p_0, void *p_1, void **p_2, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		List	   *path = NIL;
 		const Var  *doc = sift_agg_doc_chain(p_0, &path);

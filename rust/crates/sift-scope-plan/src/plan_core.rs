@@ -4,6 +4,7 @@
 
 use crate::dim::make_dim_fclause;
 use crate::map_each::{BT_LESS, OID_FLOAT4, OID_FLOAT8, OID_NUMERIC};
+use crate::spec::FCLAUSE_DIST_DIM;
 use crate::union_probe::{OID_INT2, OID_INT4, OID_INT8};
 use crate::window::{BT_GREATER, GRAIN_WEEK, OID_DATE, OID_TIMESTAMP, OID_TIMESTAMPTZ};
 
@@ -23,7 +24,6 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_SUM};
 pub(crate) const GRAIN_DAY: u8 = 2;
 
 /// `SCOPE_FCLAUSE_*` constants (`src/agg/scope/{scope,ext}.h`).
-pub(crate) const FCLAUSE_DIST_DIM: i32 = 0x0400;
 const FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 
 /// `SCOPE_TOPK_MAX` (`src/agg/star/ffi.h`).

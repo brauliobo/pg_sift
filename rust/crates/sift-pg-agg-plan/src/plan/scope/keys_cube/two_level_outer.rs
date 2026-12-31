@@ -4,6 +4,7 @@ use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{ScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::columns::column_path;
+use crate::plan::scope::lookup_map::map_each::const_double;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{list_first, list_len, list_nth, strip_relabel, tag};
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
@@ -12,6 +13,9 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MI
 use sift_abi::pg::FLOAT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::Node;
+use sift_scope_plan::map_each::map_bin_cmp_mask;
 
 const LC_ATT_PF_VAL_BASE: i32 = 200;
 const LC_ATT_PF_FACT_COUNT: i32 = 210;
@@ -138,54 +142,23 @@ fn match_pf_bin_atom(
     }
     let lhs = list_first(op.0)?;
     let rhs = list_nth(op.0, 1)?;
-    let mut cval = 0.0f64;
-    let (vidx, swapped) = if let Some(InnerCol::FactAvg(v)) = resolve_sub_var(lhs, sub_rti, cols)?
-        && crate::plan::scope::lookup_map::map_each::const_double(addr_ptr(rhs), &mut cval)?
-    {
-        (v, false)
-    } else if let Some(InnerCol::FactAvg(v)) = resolve_sub_var(rhs, sub_rti, cols)?
-        && crate::plan::scope::lookup_map::map_each::const_double(addr_ptr(lhs), &mut cval)?
-    {
-        (v, true)
-    } else {
-        return Ok(None);
-    };
+    // SAFETY: the arguments of the operator are live nodes.
+    let double = |node| unsafe { PgRef::from_raw(addr_ptr::<Node>(node)) }.and_then(|node| const_double(node.cast()?));
+    let sides = [(lhs, rhs, false), (rhs, lhs, true)];
+    let mut found = None;
+    for (value, limit, swapped) in sides {
+        if let (None, Some(InnerCol::FactAvg(at)), Some(limit)) =
+            (found, resolve_sub_var(value, sub_rti, cols)?, double(limit))
+        {
+            found = Some((at, limit, swapped));
+        }
+    }
+    let Some((vidx, limit, swapped)) = found else { return Ok(None) };
     let Some(cuts) = pf_bin_cuts(p, vidx)? else {
         return Ok(None);
     };
     let strat = nodes::operator_strategy(op.1, nodes::btree_family(u64::from(FLOAT8OID))?)? as i32;
-    let strat = if swapped {
-        match strat {
-            1 => 5,
-            2 => 4,
-            4 => 2,
-            5 => 1,
-            s => s,
-        }
-    } else {
-        strat
-    };
-    let ci = if cval == cuts[0] {
-        0
-    } else if cval == cuts[1] {
-        1
-    } else {
-        return Ok(None);
-    };
-    let mask = match (strat, ci) {
-        (1, 0) => 0x01,
-        (1, 1) => 0x07,
-        (2, 0) => 0x03,
-        (2, 1) => 0x0F,
-        (3, 0) => 0x02,
-        (3, 1) => 0x08,
-        (4, 0) => 0x1E,
-        (4, 1) => 0x18,
-        (5, 0) => 0x1C,
-        (5, 1) => 0x10,
-        _ => return Ok(None),
-    };
-    Ok(Some((vidx, mask)))
+    Ok(map_bin_cmp_mask(limit, cuts[0], cuts[1], strat, swapped).map(|bins| (vidx, bins as u8)))
 }
 
 fn match_pf_bin_pred(

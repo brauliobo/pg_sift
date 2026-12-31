@@ -290,6 +290,12 @@ pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
     // SAFETY: the expression is live, or null.
     Ok(guard(|| unsafe { sys::contain_subplans(raw_node(expr)) })?)
 }
+/// Whether the expression has an aggregate or a window function.
+pub fn has_aggregates(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    let node = raw_node(expr);
+    // SAFETY: the expression is live, or null.
+    Ok(guard(|| unsafe { sys::contain_agg_clause(node) || sys::contain_window_function(node) })?)
+}
 pub fn reads_level(expr: Option<PgRef<'_, Node>>, level: u32) -> Result<bool, SiftError> {
     // SAFETY: the expression is live, or null.
     Ok(guard(|| unsafe { sys::contain_vars_of_level(raw_node(expr), level as c_int) })?)

@@ -1,5 +1,9 @@
 #[cfg(feature = "host-pg")]
+pub mod counts;
+#[cfg(feature = "host-pg")]
 pub mod dim_expr;
+#[cfg(feature = "host-pg")]
+pub mod given_keys;
 #[cfg(feature = "host-pg")]
 pub mod keys;
 #[cfg(feature = "host-pg")]

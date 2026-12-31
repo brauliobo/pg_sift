@@ -59,15 +59,6 @@ pub fn lax_jsonpath_filter(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftE
     out[0] = match_lax_jsonpath_filter(a, b, &mut out)?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn case_count_predicate(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    host_op!(ap, unnest_plan, u = [11], i = [0, i64::from(value0 != 0)], p = [a])?;
-    Ok((ap.root.cast(), ap.relation.cast()))
-}
 pub fn attribute_type(a: u64, value0: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
 

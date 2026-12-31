@@ -19,6 +19,7 @@ use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
+use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
@@ -598,7 +599,7 @@ fn try_two_level_union_list_cube_ex(
             && ar.cand.spec.shift_time == compiled[0].cand.spec.shift_time
             && ar.member_meta.as_ref().map_or(0, |m| m.dim_exprs.len())
                 == compiled[0].member_meta.as_ref().map_or(0, |m| m.dim_exprs.len())
-            && expr_eq(ar.cand.key_expr.cast(), compiled[0].cand.key_expr.cast())?
+            && exprs::equal(ar.cand.key_expr, compiled[0].cand.key_expr)?
             && same_windows(&ar.cand, &compiled[0].cand)?
             && super::two_level_dim::fact_dim_compatible(compiled[0].fact_dim.as_ref(), ar.fact_dim.as_ref())?;
         ar.cand.close()?;
@@ -762,7 +763,7 @@ fn try_two_level_union_list_cube_ex(
         cand.spec.month_shifted = false;
         cand.spec.has_period_shift = false;
         cand.spec.period_shift = ptr::null_mut();
-        cand.month_expr = ptr::null_mut();
+        cand.month_expr = None;
     }
     let where_mask = lc_where_str_mask(&cand);
     if !grp_ok || (outer_mask | where_mask) != union_inner_mask {

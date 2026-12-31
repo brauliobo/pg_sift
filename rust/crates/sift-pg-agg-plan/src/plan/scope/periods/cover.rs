@@ -1,26 +1,28 @@
 use super::is_int_type;
-use crate::guard::opt_slice;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::scope::summary;
-use crate::plan::scope::keys_cube::keys::key_bound;
+use crate::plan::scope::keys_cube::given_keys::key_bound;
 use crate::plan::scope::match_driver::folded_semi;
 use crate::plan::scope::matching::pairs::{match_is_semi_or_written, member_equality, plain_relation};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty,
-    bms_is_member, bms_overlap, bms_union, expr_type_mod_coll, list_first, list_len, list_nth, list_ptrs, p2u, pg_free,
-    rel_at, rte_fetch, strip_relabel, tag, u2p,
+    bms_is_member, bms_overlap, bms_union, expr_type_mod_coll, list_first, list_len, list_nth, list_ptrs, p2u, rel_at,
+    rte_fetch, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
-use crate::plan::scope::route_plan::route_keys_eval;
 use crate::plan::scope::union::find_union_scope;
 use core::cmp::Ordering;
 use sift_host::SiftError;
 use sift_host::pg_consts::JOIN_SEMI;
 use sift_pg_base::pg::ast::list_iter_oid;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::Const;
 use sift_scope_plan::periods::TimeType;
 use sift_scope_plan::window::BOUND_UTC_ONLY;
 use sift_vec::scope_plan::{BT_EQUAL, BT_LESS_EQUAL, ST_CONST, ST_SCALAR_ARRAY_OP, ST_VAR};
@@ -129,21 +131,6 @@ fn scope_key_op(p: &ScopePlan<'_>, op: u64, keys: &[i64], extra: [u64; 2]) -> Re
     ];
     exec::host_operation(exec::HostOperation::Scope, p.scope_node(), op, args)
 }
-/// The distinct keys of an integer or integer array constant in order, none for NULL and for other types.
-fn constant_keys(value: u64) -> Result<Vec<i64>, SiftError> {
-    let [null, typid, datum, _] = scope_pg::constant(value, 0)?;
-    if null != 0 {
-        return Ok(Vec::new());
-    }
-    let mut stack = [0i64; 64];
-    let (count, keys) = route_keys_eval(typid as u32, datum, &mut stack)?;
-    // SAFETY: route_keys_eval returns `count` keys.
-    let all = unsafe { opt_slice(keys, count.max(0) as usize) }.to_vec();
-    if keys != stack.as_mut_ptr() {
-        pg_free(keys.cast())?;
-    }
-    Ok(all)
-}
 /// Takes `member = ANY (integers)` as the members that the scan of a scope key covers.
 pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, SiftError> {
     if tag(clause)? != ST_SCALAR_ARRAY_OP
@@ -178,7 +165,13 @@ pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, 
         || nodes::has_vars(node)? != 0
         || nodes::volatile(node)? != 0
         || nodes::subplans(node)? != 0
-        || (tag(members)? == ST_CONST && !covers_constant(p, &constant_keys(members)?)?)
+    {
+        return Ok(false);
+    }
+    // SAFETY: the argument of the test is a live node.
+    let listed = unsafe { PgRef::<Node>::from_raw(u2p(members)) }.and_then(|members| members.cast::<Const>());
+    if let Some(listed) = listed
+        && !covers_constant(p, &exprs::integer_keys(listed)?)?
     {
         return Ok(false);
     }
@@ -191,19 +184,13 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
     if members.is_empty() {
         return Ok(false);
     }
-    let key = p2u(p.key_expr);
-    if tag(key)? != ST_CONST {
-        return Ok(true);
-    }
-    let [null, typid, datum, _] = scope_pg::constant(key, 0)?;
-    if null != 0 || !is_int_type(typid as u32) {
-        return Ok(true);
-    }
+    let key = p.key_expr.and_then(|key| key.cast::<Const>());
+    let Some(key) = key.and_then(|key| exprs::integer(Some(key.node()))) else { return Ok(true) };
     let args = [
         u64::from(p.spec.relid),
         u64::from(p.spec.summary_oid),
         p.spec.ord as u64,
-        cat::tail::integer_key(typid, datum)?,
+        key as u64,
         p2u(members.as_ptr()),
         members.len() as u64,
     ];
@@ -211,15 +198,14 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
 }
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
 pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
-    let key = p2u(p.key_expr);
+    let Some(key) = p.key_expr.and_then(|key| key.cast::<Const>()) else { return Ok(true) };
     if !p.spec.ranged
         || p.spec.nhi <= 0
-        || tag(key)? != ST_CONST
         || exec::host_operation(exec::HostOperation::Scope, p.scope_node(), 1, [])?[0] == 2
     {
         return Ok(true);
     }
-    let keys = constant_keys(key)?;
+    let keys = exprs::integer_keys(key)?;
     let (Some(time), false) = (TimeType::from_oid(p.spec.time_type), keys.is_empty()) else {
         return Ok(true);
     };
@@ -360,13 +346,9 @@ pub fn key_state(
     dirty_lookup_pages: &mut f64,
 ) -> Result<bool, SiftError> {
     let pl = p;
-    if pl.summary_index.is_none() || !pl.spec.key_given || pl.key_expr.is_null() {
-        return Ok(false);
-    }
-    if tag((pl.key_expr) as usize as u64)? != 2 {
-        return Ok(false);
-    }
-    let keys = constant_keys(p2u(pl.key_expr))?;
+    let given = pl.key_expr.filter(|_| pl.summary_index.is_some() && pl.spec.key_given);
+    let Some(key) = given.and_then(|key| key.cast::<Const>()) else { return Ok(false) };
+    let keys = exprs::integer_keys(key)?;
     if keys.is_empty() {
         return Ok(false);
     }
@@ -457,7 +439,7 @@ pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftEr
 }
 /// A plan that counts each pair once needs its scope key bound, and to one key unless it lists the rows.
 pub fn semi_ok(p: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
-    Ok(!(p.semi || p.once) || (key_bound(p)? && (!p.spec.key_array || p.spec.scan || p.spec.topk) && !p.spec.by_key))
+    Ok(!(p.semi || p.once) || (key_bound(p) && (!p.spec.key_array || p.spec.scan || p.spec.topk) && !p.spec.by_key))
 }
 pub fn reads_rel(n: *mut sift_abi::PgNode, rel: u32) -> Result<bool, SiftError> {
     Ok(cat::cat_ap_reads_rel_cb(n, u64::from(rel))? != 0)

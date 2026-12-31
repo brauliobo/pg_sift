@@ -294,7 +294,7 @@ pub fn attach_member_2hop_jrel(
     pool: &[u32],
     sjs: &[SpecialJoinDesc],
 ) -> Result<bool, SiftError> {
-    if unmatched.is_empty() || pl.pairs.is_none() || pl.pairs_raw.is_null() {
+    if unmatched.is_empty() || pl.pairs.is_none() || pl.pairs_raw.is_none() {
         return Ok(false);
     }
     let root = pl.root.as_ptr().cast();

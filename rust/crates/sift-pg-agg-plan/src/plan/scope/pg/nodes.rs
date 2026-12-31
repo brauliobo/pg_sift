@@ -346,13 +346,6 @@ pub fn target_entry_fields(a: u64) -> Result<(u64, u64), SiftError> {
     let rj = fd_get(n.cast(), FD_TARGETENTRY_RESJUNK);
     Ok((ex, u64::from(rj != 0)))
 }
-pub fn rangetblfunction_funcexpr_fields(a: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let n = a as *const PgNode;
-    let fe = fd_get(n, FD_RANGETBLFUNCTION_FUNCEXPR);
-    let cn = fd_get(n, FD_RANGETBLFUNCTION_FUNCCOLNAMES);
-    let ct = fd_get(n, FD_RANGETBLFUNCTION_FUNCCOLTYPES);
-    Ok((fe, cn, ct))
-}
 pub fn casetestexpr_collation(a: *mut PgNode) -> Result<u64, SiftError> {
     let n = a as *const PgNode;
     Ok(fd_get(n, FD_CASETESTEXPR_COLLATION))

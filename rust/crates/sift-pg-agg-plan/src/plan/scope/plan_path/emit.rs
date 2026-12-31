@@ -1,6 +1,8 @@
 use super::*;
 use crate::guard;
 use crate::plan::host::scope::summary;
+use crate::plan::scope::keys_cube::given_keys::is_key;
+use crate::plan::scope::keys_cube::given_keys::is_runtime_stable;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
@@ -9,6 +11,10 @@ use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::PgList;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::Const;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
 pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     let (_, price_tot) = read_price(pl)?;
@@ -18,34 +24,26 @@ pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
         && !pl.spec.has_member_subset
         && pl.spec.key_given
         && !pl.spec.key_array
-        && !pl.key_expr.is_null()
-        && tag((pl.key_expr) as usize as u64)? == 2
+        && let Some(key) = pl.key_expr.and_then(|key| key.cast::<Const>())
     {
-        let kc = scope_pg::constant((pl.key_expr) as usize as u64, 0)?;
-        if kc[0] == 0 {
-            let mut stack = [0i64; 4];
-            let (nk, keys) = route_keys_eval(kc[1] as u32, kc[2], &mut stack)?;
-            if nk == 1 {
-                let kr = exec::host_operation(
-                    exec::HostOperation::Store,
-                    core::ptr::null_mut(),
-                    5,
-                    [
-                        u64::from(pl.spec.relid),
-                        u64::from(pl.spec.summary_oid),
-                        pl.spec.ord as u64,
-                        keys as usize as u64,
-                        1,
-                        p2u(ptr::from_ref(pl.scope)),
-                    ],
-                )?;
-                if kr[0] != 0 {
-                    has_rows = true;
-                    rows = kr[1];
-                }
-            }
-            if !keys.is_null() && keys != stack.as_mut_ptr() {
-                pg_free(keys.cast())?;
+        let keys = exprs::integer_keys(key)?;
+        if keys.len() == 1 {
+            let kr = exec::host_operation(
+                exec::HostOperation::Store,
+                core::ptr::null_mut(),
+                5,
+                [
+                    u64::from(pl.spec.relid),
+                    u64::from(pl.spec.summary_oid),
+                    pl.spec.ord as u64,
+                    p2u(keys.as_ptr()),
+                    1,
+                    p2u(ptr::from_ref(pl.scope)),
+                ],
+            )?;
+            if kr[0] != 0 {
+                has_rows = true;
+                rows = kr[1];
             }
         }
     }
@@ -144,8 +142,7 @@ pub(crate) fn reattach_summary_paths_impl(
 }
 pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
     unsafe {
-        let ak =
-            if p.spec.by_key && p.spec.key_array { summary::const_array_len(p.key_expr.cast())? as u32 } else { 0 };
+        let ak = if p.spec.by_key && p.spec.key_array { summary::const_array_len(raw(p.key_expr))? as u32 } else { 0 };
         let mut keys = if p.spec.by_key && p.spec.key_array { if ak > 0 { f64::from(ak) } else { 10.0 } } else { 1.0 };
         let (mut dim, mut others) = (1.0f64, 0u64);
         let mut month_counted = false;
@@ -155,7 +152,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
         let prows = if p.pairs.is_some() { scope_pg::relation_size(raw(p.pairs))?[0] } else { 1.0f64.to_bits() };
         for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
             let expr = cat::sort_expression(sgc as usize as u64, tlist)?;
-            if key_var(p, expr)? {
+            if PgRef::from_raw(expr.cast()).is_some_and(|expr| is_key(p, expr)) {
                 if p.spec.by_key && !p.spec.key_given {
                     keys = f64::from_bits(tail::estimate_groups(
                         p.root.as_ptr().cast(),
@@ -165,14 +162,14 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
                 }
                 continue;
             }
-            if !p.month_expr.is_null() && expr_eq(expr, p.month_expr.cast())? {
+            if p.month_expr.is_some() && expr_eq(expr, raw(p.month_expr))? {
                 if let Some(buckets) = crate::plan::scope::periods::window::window_grain_buckets(p) {
                     keys *= buckets;
                     month_counted = true;
                     continue;
                 }
             }
-            if period_slot(p, expr)?.is_some() || crate::plan::scope::keys_cube::keys::runtime_stable_expr(expr)? {
+            if period_slot(p, expr)?.is_some() || PgRef::from_raw(expr.cast()).map_or(Ok(true), is_runtime_stable)? {
                 continue;
             }
             let mut is_dim = false;
@@ -309,7 +306,9 @@ pub fn add_path_parts(
             let pk = nodes::descending(list_first(gpks as usize as u64)?)?;
             let def_opf = nodes::btree_family(u64::from(p.spec.month_type))?;
             let mems = scope_pg::equivalence(pk.0, 1)?[1];
-            if (pk.2 & 3) == 0 && pk.1 == def_opf && run_pathkey_is_month_asc(&pg_only_host(), p2u(p.month_expr), mems)?
+            if (pk.2 & 3) == 0
+                && pk.1 == def_opf
+                && run_pathkey_is_month_asc(&pg_only_host(), p2u(raw::<_, Node>(p.month_expr)), mems)?
             {
                 cp_pks = gpks.cast();
                 if nodes::pathkeys_contained(cp_pks.cast(), nodes::path_pathtarget_fields(fb)?.1)? == 0 {
@@ -364,7 +363,7 @@ pub fn add_path_parts(
                         is_tab,
                         part.spec.summary_oid,
                         part.spec.ord,
-                        part.key_expr.cast_const().cast(),
+                        raw::<_, sift_abi::PgNode>(part.key_expr).cast_const(),
                         part.layout.member_col,
                         js,
                     )?

@@ -117,6 +117,24 @@ pub fn returns_set(expr: Expr<'_>) -> Result<bool, SiftError> {
     // SAFETY: the expression is live.
     Ok(guard(|| unsafe { sys::expression_returns_set(raw(expr)) })?)
 }
+/// The operator with its sides exchanged; 0 for none.
+pub fn commutator(operator: u32) -> Result<u32, SiftError> {
+    // SAFETY: the catalog lookup takes any OID.
+    Ok(guard(|| unsafe { sys::get_commutator(operator) })?)
+}
+/// 0 for a type that is no array.
+pub fn element_type(array: u32) -> Result<u32, SiftError> {
+    // SAFETY: the catalog lookup takes any OID.
+    Ok(guard(|| unsafe { sys::get_element_type(array) })?)
+}
+/// 0 for a type without arrays.
+pub fn array_type(element: u32) -> Result<u32, SiftError> {
+    // SAFETY: the catalog lookup takes any OID.
+    Ok(guard(|| unsafe { sys::get_array_type(element) })?)
+}
+pub fn is_array(typid: u32) -> Result<bool, SiftError> {
+    Ok(element_type(typid)? != 0)
+}
 /// A column of the row that a scan gives to its expressions.
 pub fn scan_column<'a>(column: i16, value: ValueType) -> Result<Expr<'a>, SiftError> {
     let ValueType { typid, typmod, collation } = value;
@@ -137,6 +155,16 @@ pub fn and_args(expr: Expr<'_>) -> Option<List<'_>> {
     expr.cast::<sys::BoolExpr>()
         .filter(|node| node.boolop() == sys::BoolExprType::AND_EXPR)
         .map(PgRef::<sys::BoolExpr>::args)
+}
+
+/// The conditions of a WHERE clause; none for one that is always true.
+pub fn implicit_ands(quals: Expr<'_>) -> Vec<Expr<'_>> {
+    let is_true = |quals: Expr<'_>| quals.cast::<sys::Const>().and_then(PgRef::<sys::Const>::value) == Some(1);
+    match quals.list().or_else(|| and_args(quals)) {
+        Some(items) => items.iter().flatten().collect(),
+        None if is_true(quals) => Vec::new(),
+        None => vec![quals],
+    }
 }
 
 /// What the target list computes for a sort or group clause.
@@ -170,6 +198,13 @@ pub fn conjunction<'a>(items: &[Expr<'a>]) -> Result<Option<Expr<'a>>, SiftError
 pub fn copy(expr: Expr<'_>) -> Result<Expr<'_>, SiftError> {
     // SAFETY: the expression is live; its copy points to nothing of it.
     unsafe { live(guard(|| sys::copyObjectImpl(raw(expr).cast()))?) }
+}
+/// A copy of an expression over the first range table entry that reads the entry `target` instead.
+pub fn copied_to_entry(expr: Expr<'_>, target: u32) -> Result<Expr<'_>, SiftError> {
+    let copied = copy(expr)?;
+    // SAFETY: the copy is live, and nothing else reads it yet.
+    guard(|| unsafe { sys::ChangeVarNodes(raw(copied).cast(), 1, target as c_int, 0) })?;
+    Ok(copied)
 }
 /// An external parameter of the type of `expr`.
 pub fn parameter_for(expr: Expr<'_>, number: i32) -> Result<Expr<'_>, SiftError> {
@@ -340,6 +375,45 @@ pub fn range(constant: PgRef<'_, sys::Const>, element: u32) -> Result<Option<Ran
     })?;
     let end = |end: sys::RangeBound| (!end.infinite).then_some(RangeEnd { value: end.val, inclusive: end.inclusive });
     Ok(ends.map(|(is_empty, [low, high])| RangeEnds { is_empty, low: end(low), high: end(high) }))
+}
+/// The different values of a constant integer or array of integers in order; none for NULL and for other types.
+pub fn integer_keys(constant: PgRef<'_, sys::Const>) -> Result<Vec<i64>, SiftError> {
+    if let Some(key) = integer(Some(constant.node())) {
+        return Ok(vec![key]);
+    }
+    let mut keys: Vec<_> = integer_items(constant)?.into_iter().flatten().flatten().collect();
+    keys.sort_unstable();
+    keys.dedup();
+    Ok(keys)
+}
+/// The number of values in a constant, or of different ones in a constant array; NULL is none.
+pub fn distinct_items(constant: PgRef<'_, sys::Const>) -> Result<i32, SiftError> {
+    let Some(value) = constant.value() else { return Ok(0) };
+    let kind = element_type(constant.consttype())?;
+    if kind == 0 {
+        return Ok(1);
+    }
+    // SAFETY: the value is an array of this type; the call gives two new arrays with an item for each of the value.
+    Ok(guard(|| unsafe {
+        let (mut items, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
+        let (mut len, mut by_value, mut align) = (0, false, 0);
+        sys::get_typlenbyvalalign(kind, &raw mut len, &raw mut by_value, &raw mut align);
+        let array = sys::pg_detoast_datum(value as *mut _).cast();
+        sys::deconstruct_array(
+            array,
+            kind,
+            c_int::from(len),
+            by_value,
+            align,
+            &raw mut items,
+            &raw mut nulls,
+            &raw mut count,
+        );
+        let (items, nulls) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
+        let same = |a: usize, b: usize| sys::datumIsEqual(items[a], items[b], by_value, c_int::from(len));
+        let is_new = |&at: &usize| !nulls[at] && !(0..at).any(|before| !nulls[before] && same(at, before));
+        (0..items.len()).filter(is_new).count() as i32
+    })?)
 }
 /// The items of a constant array of integers; `None` for NULL and for a constant of another type.
 pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<i64>>>, SiftError> {

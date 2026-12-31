@@ -18,63 +18,11 @@ use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg::Const;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
 pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {
     sift_rs_scope_repair_reason(distinct, minmax, updated)
-}
-pub(crate) unsafe fn scope_const_keys(c: *const c_void) -> Result<i32, SiftError> {
-    unsafe {
-        let mut u = 0;
-        let Some(cn) = PgRef::<pg_sys::Const>::from_raw(c.cast()) else {
-            return Ok(0);
-        };
-        if cn.constisnull() {
-            return Ok(0);
-        }
-        let (mut vals_p, mut nulls_p, mut n_i, mut typlen, mut ok_v, mut typbyval) =
-            (ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0);
-        planner::call_host(|e| {
-            planner::sift_pg_plan_get_element_type_25_3(
-                c as *mut sift_abi::PgNode,
-                &raw mut vals_p,
-                &raw mut nulls_p,
-                &raw mut n_i,
-                &raw mut typlen,
-                &raw mut ok_v,
-                &raw mut typbyval,
-                e,
-            )
-        })?;
-        if ok_v == 0 {
-            return Ok(1);
-        }
-        let n = n_i as usize;
-        let values: *const usize = vals_p.cast();
-        let vals = sift_pg_base::guard::opt_slice(values, n);
-        let nulls = sift_pg_base::guard::opt_slice(nulls_p.cast::<bool>(), n);
-        for i in 0..n {
-            let mut seen = nulls[i];
-            for j in 0..i {
-                if seen {
-                    break;
-                }
-                if !nulls[j] {
-                    seen = planner::pg_try(|| {
-                        sift_pg_base::pg::externs::datumIsEqual(
-                            vals[i],
-                            vals[j],
-                            typbyval != 0,
-                            c_int::from(typlen as i16),
-                        )
-                    })?;
-                }
-            }
-            if !seen {
-                u += 1;
-            }
-        }
-        Ok(u)
-    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_show(
@@ -131,8 +79,8 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                     } else if nkeys >= 0 {
                         explain_int(c"Scope Key Count", nkeys, es)?;
                     }
-                } else if PgRef::<pg_sys::Node>::from_raw(key.cast()).and_then(PgRef::cast::<pg_sys::Const>).is_some() {
-                    let cnt = scope_const_keys(key.cast())?;
+                } else if let Some(key) = PgRef::<pg_sys::Node>::from_raw(key.cast()).and_then(PgRef::cast::<Const>) {
+                    let cnt = exprs::distinct_items(key)?;
                     explain_int(c"Scope Key Count", i64::from(cnt), es)?;
                 } else {
                     let mut da_out = 0;

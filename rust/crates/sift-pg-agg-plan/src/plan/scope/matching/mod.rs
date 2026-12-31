@@ -7,7 +7,7 @@ use crate::guard;
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::join::pg::u64_p;
 use crate::plan::scope::dim_compose::pack_special_joins;
-use crate::plan::scope::keys_cube::keys::pairs_attno;
+use crate::plan::scope::keys_cube::given_keys::pairs_attno;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::reads_rel;
 use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
@@ -21,7 +21,6 @@ use crate::plan::scope::pg_leaf::{
     lappend_int, lcons, list_concat, list_copy, list_first, list_len, list_make1, list_member_oid, list_nth,
     list_nth_int, rel_at, rte_fetch, strip_relabel, tag, u2p,
 };
-use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::c_char;
 use core::{mem, ptr};
 use sift_host::SiftError;
@@ -320,7 +319,7 @@ fn second_shape(b: *mut PgNode, rtis: u64, leg: &CSiftScopeLeg) -> Result<Option
     }
     if plain_rel_rte(b, g, leg.rel)? && plain_rel_rte(b, m, leg.via_rel)? { Ok(Some((g, m))) } else { Ok(None) }
 }
-use self::sift_rs_scope_match_why as why_cstr;
+use crate::plan::scope::refusals::sift_rs_scope_match_why as why_cstr;
 fn first_path(
     a: u64,
     r: i32,

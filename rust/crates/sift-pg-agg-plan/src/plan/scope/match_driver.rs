@@ -14,14 +14,13 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, list_len, pg_alloc_typed, raw, rel_at, relids, strip_relabel,
-};
+use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, pg_alloc_typed, raw, rel_at, relids, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{
     check_scope_matches_shape, check_union_arms_why, check_union_header_why, classify_refuse_form, decide_union_arms,
@@ -33,17 +32,21 @@ fn set_why(plan: &mut ScopePlan<'_>, why: impl FnOnce() -> Result<*const c_char,
     Ok(())
 }
 fn match_written_pairs(plan: &mut ScopePlan<'_>, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<(), SiftError> {
-    plan.pairs_query = if count == 2 { match_planned(plan, legs)? } else { ptr::null_mut() };
-    if plan.pairs_query.is_null() {
-        plan.pairs_query = match_mat_cte(plan, legs, count)?.unwrap_or(ptr::null_mut()).cast();
-    }
+    let planned = if count == 2 { match_planned(plan, legs)? } else { ptr::null_mut() };
+    let query = if planned.is_null() {
+        match_mat_cte(plan, legs, count)?.map_or(planned, |query| query.cast())
+    } else {
+        planned
+    };
+    // SAFETY: the query is a live part of the statement.
+    plan.pairs_query = unsafe { PgRef::from_raw(query) };
     Ok(())
 }
 fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Result<(), SiftError> {
     let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
-    let raw = plan.pairs_raw;
-    let reads_leg = !raw.is_null() && reads_rel(raw.cast(), leg.rel)?;
-    match classify_refuse_form(!raw.is_null(), legs, is_pairs, only_bad, reads_leg) {
+    let written = plan.pairs_raw;
+    let reads_leg = written.is_some() && reads_rel(raw(written), leg.rel)?;
+    match classify_refuse_form(written.is_some(), legs, is_pairs, only_bad, reads_leg) {
         1 => set_why(plan, || Ok(sift_rs_scope_match_why(4))),
         2 => set_why(plan, || Ok(sift_rs_scope_match_why(5))),
         3 => set_why(plan, || Ok(summary::why_subselect()?.cast_const().cast())),
@@ -78,17 +81,15 @@ pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftE
     plan.member_cover_path = ptr::null_mut();
     plan.spec.has_member_rel = false;
     plan.spec.has_cover_probe = false;
-    let raw = plan.pairs_raw;
-    let outputs = if raw.is_null() {
-        0
-    } else {
+    let written = plan.pairs_raw;
+    if written.is_some() {
         match_written_pairs(plan, &legs, count)?;
-        list_len(scope_pg::query_shape(raw.cast())?[3])?
-    };
+    }
+    let outputs = written.map_or(0, |written| written.target_list().len() as i32);
     let (shape_ok, once, outer) = check_scope_matches_shape(
         count,
-        !raw.is_null(),
-        !plan.pairs_query.is_null(),
+        written.is_some(),
+        plan.pairs_query.is_some(),
         plan.spec.has_member_rel || plan.pairs_member_att != 0,
         legs[0].rel == match_pairs_table_oid(plan)?,
         plan.outer,
@@ -121,7 +122,7 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
         || !pl.layout.has_dsets
         || pl.leaf.is_some()
         || pl.pairs.is_none()
-        || pl.pairs_raw.is_null()
+        || pl.pairs_raw.is_none()
     {
         return Ok(false);
     }

@@ -6,7 +6,7 @@ use super::two_level_lookup::{
 use super::two_level_outer::walk_outer_expr;
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals, scope_col_slot};
-use crate::plan::scope::keys_cube::keys::key_filter;
+use crate::plan::scope::keys_cube::given_keys::key_filter;
 use crate::plan::scope::lookup_map::document::{document_rel, has_placeholder, is_isolated};
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
@@ -15,7 +15,7 @@ use crate::plan::scope::periods::{Periods, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_nth, raw, rel_at, rte_fetch,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_nth, rel_at, rte_fetch,
     strip_relabel,
 };
 use crate::plan::scope::plan_driver::{
@@ -37,7 +37,6 @@ use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 type Expr<'a> = PgRef<'a, Node>;
 
 pub(super) const ST_VAR: u64 = 1;
-pub(super) const ST_CONST: u64 = 2;
 pub(super) const ST_OPEXPR: u64 = 3;
 pub(super) const ST_NULLTEST: u64 = 6;
 pub(super) const ST_AGGREF: u64 = 21;
@@ -301,11 +300,11 @@ pub(super) fn emit_two_level_cand<'p>(
     }
 }
 
-unsafe fn compile_inner_spec(
-    pl: &mut ScopePlan<'_>,
+unsafe fn compile_inner_spec<'a>(
+    pl: &mut ScopePlan<'a>,
     subroot: *mut sift_abi::HostPlannerInfo,
     lookup: Option<LookupRels>,
-    periods: &mut Periods<'_>,
+    periods: &mut Periods<'a>,
     id_attno_out: &mut i16,
     inner_mask_out: &mut u8,
     val_nn_mask_out: &mut u8,

@@ -1,15 +1,16 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, ScopePlan, plain_agg_col};
+use crate::plan::consts::OID_INT8;
+use crate::plan::scope::bins::{Binned, bin_filter};
 use crate::plan::scope::dim_compose::dimension_groups::scope_facts_joininfo_ok;
 use crate::plan::scope::dim_compose::{add_dim_rel, dim_compose_setup, dim_match_arr_filter, pack_special_joins};
 use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
-use crate::plan::scope::keys_cube::keys::{case_count, distinct_count};
+use crate::plan::scope::keys_cube::counts::{case_count, distinct_count};
 use crate::plan::scope::lookup_graph::sift_agg_scope_lookup_out_col;
 use crate::plan::scope::lookup_map::map_each::{MappedRels, map_agg_inspect, map_each_setup, map_fact_ji_check};
 use crate::plan::scope::lookup_map::{
     lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels, period_rel_ok_lookup,
 };
-use crate::plan::scope::map_summary::map_bin_filter;
 use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
@@ -29,8 +30,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 use sift_scope_plan::dim::make_arr_fclause;
 use sift_scope_plan::map_each::map_val_type_ok;
-const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
-use crate::plan::consts::OID_INT8;
+use sift_scope_plan::spec::FCLAUSE_DIST_NOTNULL;
 fn attach_dim_rels_and_check_ji(
     tc: &TryAuxCtx<'_>,
     plan: &mut ScopePlan<'_>,
@@ -255,11 +255,11 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                     if dim_ok {
                         call.kind = SAGG_COUNT_STAR;
                     } else {
-                        let Some(bmask) = map_bin_filter(plan, filter.cast())? else {
-                            return Ok(false);
-                        };
+                        let test = PgRef::from_raw(filter.cast());
+                        let found = test.map(|test| bin_filter(plan, Binned::MapValue, test)).transpose()?.flatten();
+                        let Some(found) = found else { return Ok(false) };
                         call.kind = SAGG_COUNT;
-                        call.fclause = (bmask & 31) + 1;
+                        call.fclause = (found.bins & 31) + 1;
                     }
                 } else {
                     call.kind = SAGG_COUNT;
@@ -272,7 +272,9 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 }
                 return Ok(true);
             }
-            if distinct_count(plan, a, g)? {
+            let Some(count) = PgRef::from_raw(a.cast()) else { return Ok(false) };
+            if let Some(distinct) = distinct_count(plan, count)? {
+                *call = distinct;
                 if call.fclause != 0 {
                     return Ok(false);
                 }
@@ -285,15 +287,12 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             if !plain_ok {
                 return Ok(false);
             }
-            let case_pred = case_count(a, kind)?;
-            if !case_pred.is_null() {
-                let Some(bmask) = map_bin_filter(plan, case_pred.cast())? else {
-                    return Ok(false);
-                };
+            if let Some(test) = case_count(count, kind) {
+                let Some(found) = bin_filter(plan, Binned::MapValue, test)? else { return Ok(false) };
                 call.kind = kind;
                 call.arg = plain_agg_col(rep, OID_INT8, 0);
                 call.restype = restype;
-                call.fclause = (bmask & 31) + 1;
+                call.fclause = (found.bins & 31) + 1;
                 plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
                 return Ok(true);
             }
@@ -310,9 +309,10 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                     || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
                 if !dim_ok {
                     if kind == SAGG_COUNT
-                        && let Some(bmask) = map_bin_filter(plan, filter.cast())?
+                        && let Some(test) = PgRef::from_raw(filter.cast())
+                        && let Some(found) = bin_filter(plan, Binned::MapValue, test)?
                     {
-                        call.fclause = (bmask & 31) + 1;
+                        call.fclause = (found.bins & 31) + 1;
                     } else {
                         return Ok(false);
                     }

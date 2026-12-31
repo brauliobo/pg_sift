@@ -6,8 +6,9 @@ pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
-use core::mem;
 use sift_pg_base::pg::ast::list_iter_oid;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::Const;
 use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 /// The relations of a query over the members of a document: the one that lists them, the one with the periods and the others.
@@ -372,73 +373,6 @@ pub fn match_map_val_extract(p: &ScopePlan<'_>, n: u64) -> Result<Option<u32>, S
     }
     Ok(None)
 }
-pub fn const_double(c_node: *const sift_abi::PgNode, out: &mut f64) -> Result<bool, SiftError> {
-    let kc = scope_pg::constant((c_node.cast_mut()) as usize as u64, 0)?;
-    let is_null = kc[0] != 0;
-    let typid = kc[1] as u32;
-    let (mut iv, mut fv) = (0i64, 0.0f64);
-    if !is_null {
-        match typid {
-            OID_FLOAT8 => fv = f64::from_bits(kc[2]),
-            OID_FLOAT4 => fv = f64::from_bits(cat::tail::widen(kc[2])?),
-            OID_INT2 => iv = i64::from(kc[2] as i16),
-            OID_INT4 => iv = i64::from(kc[2] as i32),
-            OID_INT8 => iv = kc[2] as i64,
-            _ => {}
-        }
-    }
-    if let Some(d) = const_to_double_exact(typid, is_null, iv, fv) {
-        *out = d;
-        return Ok(true);
-    }
-    Ok(false)
-}
-pub fn map_inspect_bin_node(
-    pl: &ScopePlan<'_>,
-    kind_out: &mut u8,
-    val_out: &mut f64,
-    strat_out: &mut i32,
-    swapped_out: &mut bool,
-    bool_args_out: &mut *const sift_abi::PgNode,
-    n_raw: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let n = (n_raw.cast_mut()) as usize as u64;
-    let t = tag(n)?;
-    if t == 6 {
-        let nt = nodes::nulltest_arg_fields(n)?;
-        if nt.2 != 0 || match_map_val_extract(pl, nt.0)?.is_none() {
-            return Ok(false);
-        }
-        *kind_out = if nt.1 == 0 { 0 } else { 1 };
-        return Ok(true);
-    }
-    if t == 3 {
-        let op = nodes::op_expr_fields(n)?;
-        if list_len(op.0)? == 2 {
-            let mut l = list_first(op.0)?;
-            let mut r = list_nth(op.0, 1)?;
-            *swapped_out = tag(l)? == 2;
-            if *swapped_out {
-                mem::swap(&mut l, &mut r);
-            }
-            if tag(r)? != 2 || !const_double(u2p(r), val_out)? || match_map_val_extract(pl, l)?.is_none() {
-                return Ok(false);
-            }
-            *kind_out = 2;
-            *strat_out = nodes::default_operator_strategy(op.1, u64::from(expr_type_mod_coll(l)?.0))? as i32;
-            return Ok(true);
-        }
-    }
-    if t == 7 {
-        let be = nodes::boolexpr_args_fields(n)?;
-        if be.1 == 0 || be.1 == 1 {
-            *kind_out = if be.1 == 0 { 3 } else { 4 };
-            *bool_args_out = u2p(be.0);
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
 pub fn map_agg_inspect(
     p: &ScopePlan<'_>,
     written_raw: *const sift_abi::PgNode,
@@ -481,4 +415,16 @@ pub fn map_agg_inspect(
         }
     }
     Ok(())
+}
+/// The value of a constant that a double holds exactly.
+pub fn const_double(constant: PgRef<'_, Const>) -> Option<f64> {
+    let (typid, value) = (constant.consttype(), constant.value()?);
+    let (integer, float) = match typid {
+        OID_FLOAT8 => (0, f64::from_bits(value as u64)),
+        OID_FLOAT4 => (0, f64::from(f32::from_bits(value as u32))),
+        OID_INT2 => (i64::from(value as i16), 0.0),
+        OID_INT4 => (i64::from(value as i32), 0.0),
+        _ => (value as i64, 0.0),
+    };
+    const_to_double_exact(typid, false, integer, float)
 }

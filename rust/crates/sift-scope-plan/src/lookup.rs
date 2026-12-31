@@ -2,7 +2,7 @@
 //! lookup compilation/finalization, and costing (`src/agg/scope/lookup.c`).
 
 use crate::dim::{LayoutDimDesc, SLDIM_DICT, SLDIM_INT, find_layout_dim};
-use crate::plan_core::FCLAUSE_DIST_DIM;
+use crate::spec::FCLAUSE_DIST_DIM;
 use crate::union_probe::{OID_INT2, OID_INT4, OID_INT8};
 use crate::window::GRAIN_MONTH;
 

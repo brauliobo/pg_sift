@@ -1,10 +1,12 @@
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::pb::refuse;
-use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, route_find, route_match_query};
+use crate::plan::scope::keys_cube::given_keys::{key_bound, key_filter, pairs_col};
+use crate::plan::scope::keys_cube::keys::{route_find, route_match_query};
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
+use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
@@ -27,7 +29,7 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, off
         reset_plan_spec(plan, ord);
         plan.spec.topk = true;
         plan.fact_tlist = ptr::null_mut();
-        if !scope_matches(plan, ord)? || !key_filter(plan)? || !key_bound(plan)? {
+        if !scope_matches(plan, ord)? || !key_filter(plan)? || !key_bound(plan) {
             continue;
         }
         let mut failed = None;
@@ -128,13 +130,19 @@ fn routed_scope(
         let direct = scope_matches(plan, ord)?
             && is_int_oid(plan.spec.key_type)
             && fact_attno(plan, plan.layout.member_col)? == fact_att
-            && pairs_col(plan, pairs_att)? == plan.leg.member
+            && pairs_col(plan, pairs_att) == plan.leg.member
             && key_filter(plan)?
             && plan.spec.key_given
-            && plan_int_keys_expr(plan.key_expr.cast())?;
-        let mut keys = plan.key_expr.cast();
-        if direct || (!plan.pairs_raw.is_null() && route_match_query(plan, ord, fact_att, pairs_att, &raw mut keys)?) {
-            routed = Some((ord, keys));
+            && plan_int_keys_expr(raw(plan.key_expr))?;
+        let keys = if direct {
+            plan.key_expr
+        } else if plan.pairs_raw.is_some() {
+            route_match_query(plan, ord, fact_att, pairs_att)?
+        } else {
+            None
+        };
+        if let Some(keys) = keys {
+            routed = Some((ord, keys.as_ptr().cast()));
             break;
         }
     }

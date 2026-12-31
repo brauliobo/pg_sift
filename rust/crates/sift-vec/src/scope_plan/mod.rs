@@ -1,7 +1,6 @@
 //! Scope planning, costing, routing and AST rewrites.
 
 pub mod cube_dim_engine;
-pub mod keys_engine;
 pub mod path_engine;
 pub mod rewrite_keyrels;
 pub mod route_engine;
@@ -48,17 +47,9 @@ pub trait ScopeHost {
         io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error>;
 }
-
-pub(crate) const SN_AGGREF: i32 = 17;
-pub(crate) const SN_BOOLEXPR: i32 = 6;
-pub(crate) const SN_CASEEXPR: i32 = 4;
-pub(crate) const SN_CASEWHEN: i32 = 5;
 pub(crate) const SN_FROMEXPR: i32 = 13;
-pub(crate) const SN_FUNCEXPR: i32 = 2;
-pub(crate) const SN_NULLTEST: i32 = 7;
 pub(crate) const SN_OPEXPR: i32 = 1;
 pub(crate) const SN_PARAM: i32 = 20;
-pub(crate) const SN_RESTRICTINFO: i32 = 12;
 pub(crate) const SN_SCALAR_ARRAY_OP: i32 = 15;
 pub(crate) const SN_SUBLINK: i32 = 16;
 pub(crate) const SN_TLE: i32 = 11;
@@ -67,21 +58,12 @@ pub(crate) const SN_TLE: i32 = 11;
 pub const OID_INT8: u32 = 20;
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
-pub const OID_TEXT: u32 = 25;
-pub(crate) const OID_TEXTARRAY: u32 = 1009;
-pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
-
-/// B-tree strategy numbers + Sift not-equal strategy (`AGG_CMP_NE`).
-pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
 pub const BT_EQUAL: i32 = 3;
-pub(crate) const BT_GREATER: i32 = 5;
-pub const STRATEGY_NE: i32 = 6;
+
+/// B-tree strategy numbers + Sift not-equal strategy (`AGG_CMP_NE`).
 
 /// Bound strategy flag requiring UTC session timezone.
-pub const BOUND_FLAG_UTC_ONLY: i32 = 0x100;
 
 /// Scope layout & spec capacity limits matching `sift-abi` & `ops.h`.
 pub(crate) const LAYOUT_MEAS_CAP: usize = 128;
@@ -89,54 +71,25 @@ pub(crate) const LAYOUT_LC_STR_CAP: usize = 3;
 pub(crate) const MAX_BIN_BANDS: usize = 6;
 pub(crate) const MAX_LC_FILTERS: usize = 16;
 pub(crate) const LOOKUP_MAX_KEYS: usize = 8;
-pub(crate) const TOPK_MAX_KEYS: i32 = 64;
-
-pub const COL_KEYS: i32 = -3;
 
 /// Filter clause flags matching `sift-abi`.
-pub(crate) const FCLAUSE_DIST_DIM: i32 = 0x0400;
-pub const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 
 /// Aggregate kinds matching `SiftAggKind` in `src/agg/engine.h`.
-pub(crate) const AGG_COUNT_STAR: i32 = 0;
-pub const AGG_COUNT: i32 = 1;
-pub(crate) const AGG_SUM: i32 = 2;
-pub(crate) const AGG_AVG: i32 = 3;
-pub(crate) const AGG_MIN: i32 = 4;
-pub(crate) const AGG_MAX: i32 = 5;
-pub const AGG_COUNT_DISTINCT: i32 = 6;
 
 /// List-cube filter opcodes matching `ScopeLcFilterOp`.
 pub const LC_FLT_EQ: u8 = 0;
-pub const LC_FLT_NE: u8 = 1;
-pub(crate) const LC_FLT_IS_NULL: u8 = 2;
-pub(crate) const LC_FLT_IS_NOT_NULL: u8 = 3;
 
 /// Node tags returned by `SP_TAG`.
 pub(crate) const ST_NULL: u64 = 0;
 pub const ST_VAR: u64 = 1;
 pub const ST_CONST: u64 = 2;
 pub const ST_OPEXPR: u64 = 3;
-pub const ST_FUNCEXPR: u64 = 4;
 pub const ST_SCALAR_ARRAY_OP: u64 = 5;
-pub const ST_NULLTEST: u64 = 6;
 pub const ST_BOOLEXPR: u64 = 7;
 pub const ST_SUBLINK: u64 = 8;
 pub const ST_PARAM: u64 = 9;
-pub const ST_CASEEXPR: u64 = 10;
-pub(crate) const ST_SUBPLAN: u64 = 19;
-pub(crate) const ST_ALT_SUBPLAN: u64 = 20;
 pub const ST_AGGREF: u64 = 21;
-pub(crate) const ST_WINDOWFUNC: u64 = 22;
-pub(crate) const ST_GROUPINGFUNC: u64 = 23;
-pub(crate) const ST_PHV: u64 = 24;
-pub(crate) const ST_CURRENTOF: u64 = 25;
-pub(crate) const ST_NEXTVALUE: u64 = 26;
-pub(crate) const ST_QUERY: u64 = 27;
 pub const ST_LIST: u64 = 28;
-pub(crate) const ST_INT_OID_XID_LIST: u64 = 29;
-pub(crate) const ST_ARRAYEXPR: u64 = 30;
-pub(crate) const ST_SUBSCRIPTING: u64 = 31;
 pub const ST_JOINEXPR: u64 = 32;
 pub const ST_FROMEXPR: u64 = 33;
 pub const ST_RTREF: u64 = 34;
@@ -152,19 +105,8 @@ pub(crate) const SE_CONTAIN_VAR: i32 = 6;
 pub(crate) const SE_CONTAIN_VOLATILE: i32 = 7;
 pub(crate) const SE_CONTAIN_SUBPLANS: i32 = 8;
 pub(crate) const SE_CONTAIN_VARS_LVL1: i32 = 9;
-pub(crate) const SE_RETURNS_SET: i32 = 10;
-pub(crate) const SE_COLL_DET: i32 = 13;
-pub(crate) const SE_NODE_COLLS_DET: i32 = 14;
-pub(crate) const SE_EXPR_MAY_RAISE: i32 = 15;
-pub(crate) const SE_OPCODE: i32 = 19;
-pub(crate) const SE_COMMUTATOR: i32 = 20;
 pub(crate) const SE_ELEM_ARRAY_TYPE: i32 = 21;
-pub(crate) const SE_TYPE_INFO: i32 = 22;
 pub(crate) const SE_PLAIN_VAR: i32 = 26;
-pub(crate) const SE_AGG_ACT_STRAT: i32 = 27;
-pub(crate) const SE_COLL_IS_DET: i32 = 29;
-pub(crate) const SE_CONTAIN_AGG_WIN: i32 = 30;
-pub(crate) const SE_CHECK_INTERRUPTS: i32 = 34;
 
 /// Integer type predicate shared across scope planner modules.
 pub(crate) const fn is_int_type(t: u32) -> bool {

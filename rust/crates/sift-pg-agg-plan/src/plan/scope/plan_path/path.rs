@@ -5,6 +5,7 @@ use crate::plan::scope::facts::compile_facts;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::raw;
+use sift_pg_sys::pg::{Param, ParamKind};
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn path_ext(
     op: u32,
@@ -169,9 +170,11 @@ pub fn scan_price(
         )?[0]
             != 0;
     let key_array_exec_param = pl.spec.key_array
-        && tag((pl.key_expr) as usize as u64)? == 9
-        && nodes::param_paramkind_fields(pl.key_expr.cast())? == 1;
-    let key_array_len = if pl.spec.by_key { summary::const_array_len(pl.key_expr.cast())? as u32 } else { 0 };
+        && pl
+            .key_expr
+            .and_then(|key| key.cast::<Param>())
+            .is_some_and(|param| param.paramkind() == ParamKind::PARAM_EXEC);
+    let key_array_len = if pl.spec.by_key { summary::const_array_len(raw(pl.key_expr))? as u32 } else { 0 };
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     let rel_rows = f64::from_bits(scope_pg::relation_size(rel.as_ptr().cast())?[0]);
     let r = scan_price_compute(ScanPriceIn {
@@ -280,18 +283,17 @@ pub fn compile_scan_fact(
     let saved_target = crate::pg::node_ptr(scope_pg::relation_paths(out_rel)?.0);
     let saved_upper = scope_pg::upper_targets(root.cast())?.0;
     let saved_having = nodes::grouppathextradata_havingqual(extra.cast())?;
-    let masked = pl.spec.by_key && !pl.scan_key_var.is_null();
-    if masked {
-        let kv0 = scope_pg::variable((pl.scan_key_var) as usize as u64, 0)?;
-        let kv1 = scope_pg::variable((pl.scan_key_var) as usize as u64, 1)?;
-        let tlen = nodes::type_len(kv1[0])?;
-        let dummy = cat::make_const(kv1[0], kv1[2], tlen, 0, 1, kv1[1])?;
+    let masked = pl.scan_key_var.filter(|_| pl.spec.by_key);
+    if let Some(key) = masked {
+        let typid = u64::from(key.vartype());
+        let typmod = i64::from(key.vartypmod()) as u64;
+        let dummy = cat::make_const(typid, u64::from(key.varcollid()), nodes::type_len(typid)?, 0, 1, typmod)?;
         let mut_mask = |node: u64| -> Result<u64, SiftError> {
             Ok(cat::cat_ap_var_mut_cb(
                 node,
                 2,
-                kv0[0],
-                kv0[1],
+                key.varno() as u64,
+                i64::from(key.varattno()) as u64,
                 dummy,
                 0,
                 core::ptr::null_mut(),
@@ -314,7 +316,7 @@ pub fn compile_scan_fact(
         let _ = cat::tail::set_grouppathextradata_havingqual(extra.cast(), mut_mask(saved_having)?)?;
     }
     let ok = compile_facts(pl, extra.cast(), out_rel)?;
-    if masked {
+    if masked.is_some() {
         let _ = cat::tail::planner_parse(root.cast(), saved_tlist)?;
         let _ = cat::tail::set_reloptinfo_reltarget(out_rel, saved_target)?;
         let _ = cat::tail::set_plannerinfo_upper_targets_upperrel_group_agg(root.cast(), saved_upper)?;
@@ -323,14 +325,13 @@ pub fn compile_scan_fact(
     if !ok {
         return Ok(false);
     }
-    if masked {
-        let _ =
-            cat::tail::target_list_add((&raw mut pl.fact_tlist).cast(), copy_obj((pl.scan_key_var) as usize as u64)?)?;
+    if let Some(key) = masked {
+        let _ = cat::tail::target_list_add((&raw mut pl.fact_tlist).cast(), copy_obj(p2u(key.as_ptr()))?)?;
     }
     Ok(true)
 }
 pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
-    let mut l = if !p.key_expr.is_null() { list_make1((p.key_expr) as usize as u64)? } else { 0 };
+    let mut l = if let Some(key) = p.key_expr { list_make1(p2u(key.as_ptr()))? } else { 0 };
     l = list_concat(l, (p.lo_exprs) as usize as u64)?;
     l = list_concat(l, (p.hi_exprs) as usize as u64)?;
     l = list_concat(l, (p.dim_set_exprs) as usize as u64)?;
@@ -482,7 +483,7 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
     let nkeys = if !p.spec.by_key && !p.spec.key_array {
         1.0
     } else if p.spec.key_array {
-        let al = summary::const_array_len(p.key_expr.cast())? as u32;
+        let al = summary::const_array_len(raw(p.key_expr))? as u32;
         if al > 0 { f64::from(al) } else { 10.0 }
     } else if view_nscope > 0 {
         f64::from(view_nscope)

@@ -1,4 +1,6 @@
+use sift_pg_base::pg::{McxtOps, exprs};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::Const;
 #[cfg(feature = "host-pg")]
 pub mod emit;
 #[cfg(feature = "host-pg")]
@@ -10,7 +12,7 @@ use crate::plan::scope::dim_map::sift_agg_scope_dim_join_paths;
 use crate::plan::scope::dimension_filters::{
     sift_agg_scope_measure_json, sift_agg_scope_topk_collect_quals, sift_agg_scope_topk_find_dims,
 };
-use crate::plan::scope::keys_cube::keys::key_var;
+use crate::plan::scope::keys_cube::given_keys::is_key;
 use crate::plan::scope::keys_cube::list_cube::list_cube_out_col;
 use crate::plan::scope::lookup_graph::{
     sift_agg_scope_lookup_cost, sift_agg_scope_lookup_group_rows, sift_agg_scope_lookup_out_col,
@@ -28,11 +30,10 @@ use crate::plan::scope::pg_leaf::{
     PgScopeHost, bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, collect_rtis, copy_obj,
     cost_snapshot, cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat,
     list_copy_tail, list_delete_ptr, list_first, list_len, list_make1, list_member, list_member_ptr, list_nth,
-    list_nth_int, p2u, pg_alloc_typed, pg_free, pg_only_host, raw, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    list_nth_int, p2u, pg_alloc_typed, pg_only_host, raw, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
-use crate::plan::scope::route_plan::route_keys_eval;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
@@ -40,7 +41,6 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
-use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::plan_core::{rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie};
 use sift_scope_plan::spec;
@@ -170,7 +170,7 @@ fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool
         if t == 21 {
             return Ok(!compile_agg(pl, n)?);
         }
-        if key_var(pl, n)? && (pl.spec.by_key || pl.spec.key_given) {
+        if (pl.spec.by_key || pl.spec.key_given) && PgRef::from_raw(n.cast()).is_some_and(|expr| is_key(pl, expr)) {
             sift_rs_scope_plan_add_col(pl, n, -1)?;
             return Ok(false);
         }
@@ -178,7 +178,7 @@ fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool
             sift_rs_scope_plan_add_col(pl, n, -5)?;
             return Ok(false);
         }
-        if !pl.month_expr.is_null() && expr_eq(n, pl.month_expr.cast())? {
+        if pl.month_expr.is_some() && expr_eq(n, raw(pl.month_expr))? {
             sift_rs_scope_plan_add_col(pl, n, -2)?;
             return Ok(false);
         }
@@ -344,7 +344,9 @@ pub fn plan_pairs_groups_ok(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         let tlist = scope_pg::query_shape(r6.0)?[3];
         for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
             let g = cat::sort_expression(sgc as usize as u64, tlist)?;
-            if !key_var(pl, g)? && bms_is_member(pid, nodes::varnos(pl.root.as_ptr().cast(), g as usize as u64)?)? {
+            if !PgRef::from_raw(g.cast()).is_some_and(|group| is_key(pl, group))
+                && bms_is_member(pid, nodes::varnos(pl.root.as_ptr().cast(), g as usize as u64)?)?
+            {
                 if pl.why.is_null() {
                     let dp = cat::deparse_planning(pl.root.as_ptr().cast(), g, 1)?;
                     let txt = crate::guard::cstr_or_empty(dp.cast::<c_char>());
@@ -571,7 +573,7 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode) -> Result<
         pl.scan_spec.is_table = pl.index.is_none();
         let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         for e in exprs_iter {
-            let is_key = key_var(pl, u2p(e))?;
+            let is_key = PgRef::from_raw(u2p(e)).is_some_and(|expr| is_key(pl, expr));
             let is_var = tag(e)? == 1;
             let col = if is_key || !is_var { -1 } else { index_col(pl, u2p(e))? };
             let mut what = if is_key { -1 } else { col };
@@ -646,9 +648,8 @@ pub fn plan_topk_step(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode, ste
         let sort_cl = scope_pg::query_clauses(scope_pg::planner_query(pl.root.as_ptr().cast())?.0)?.3 as usize as u64;
         Ok(match step {
             0 => {
-                (!pl.spec.key_array
-                    || tag((pl.key_expr) as usize as u64)? != 2
-                    || crate::plan::fuse::show::scope_const_keys(pl.key_expr.cast())? <= SCOPE_TOPK_MAX_KEYS)
+                let listed = pl.key_expr.filter(|_| pl.spec.key_array).and_then(|key| key.cast::<Const>());
+                listed.map_or(Ok(0), exprs::distinct_items)? <= SCOPE_TOPK_MAX_KEYS
                     && (pl.summary.is_null() || pl.layout.topk > 0)
             }
             1 => compile_fact_quals(pl, Periods::new(pl)?)? && pl.spec.ndim_filters == 0,

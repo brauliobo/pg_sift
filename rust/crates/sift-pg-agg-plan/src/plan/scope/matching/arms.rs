@@ -220,7 +220,7 @@ pub fn nested_arm(query: *mut PgNode, leg: &CSiftScopeLeg) -> Result<Option<*mut
 
 /// The pairs relation of `plan` when it reads a CTE without a filter of its own.
 fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
-    if plan.route || plan.spec.topk || plan.spec.scan || plan.outer || plan.pairs.is_none() || plan.pairs_raw.is_null()
+    if plan.route || plan.spec.topk || plan.spec.scan || plan.outer || plan.pairs.is_none() || plan.pairs_raw.is_none()
     {
         return Ok(false);
     }
@@ -244,7 +244,7 @@ pub fn match_mat_cte(
     if !unfiltered_cte(plan)? {
         return Ok(None);
     }
-    let query: *mut PgNode = plan.pairs_raw.cast();
+    let query: *mut PgNode = raw(plan.pairs_raw);
     if !plain_select(query, true, false)? || nodes::query_reads_rls(query)? != 0 {
         return Ok(None);
     }

@@ -3,7 +3,8 @@
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
-use crate::plan::scope::keys_cube::keys::{key_count_ok, pairs_attno};
+use crate::plan::scope::keys_cube::counts::key_count_ok;
+use crate::plan::scope::keys_cube::given_keys::pairs_col;
 use crate::plan::scope::matching::pairs::{joined_pairs, plain_relation};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
@@ -27,7 +28,7 @@ const HAS_VOLATILE: u64 = 1 << 2;
 /// The tables joined to the scope key.
 struct KeySide {
     rels: u64,
-    pairs_column: *mut PgNode,
+    pairs_column: i16,
     key: u64,
     groups: u64,
 }
@@ -150,7 +151,7 @@ fn key_side(
             return Ok(None);
         }
     }
-    Ok(Some(KeySide { rels, pairs_column: u2p(pairs_column.var), key: key.var, groups }))
+    Ok(Some(KeySide { rels, pairs_column: pairs_column.att, key: key.var, groups }))
 }
 
 fn others(rels: u64, [a, b]: [i32; 2]) -> Result<u64, SiftError> {
@@ -260,5 +261,5 @@ fn compile(
     let one_key_per_month = spec.by_month && !spec.by_key && spec.nkey_rel_groups <= 0;
     let fits = same_type && !(one_key_per_month && spec.key_given && spec.key_array) && !plan.semi && !plan.once;
     plan.spec.key_rel = true;
-    Ok(fits && pairs_attno(plan, side.pairs_column)? == plan.leg.key && key_count_ok(plan, 1)?)
+    Ok(fits && pairs_col(plan, side.pairs_column) == plan.leg.key && key_count_ok(plan, 1)?)
 }

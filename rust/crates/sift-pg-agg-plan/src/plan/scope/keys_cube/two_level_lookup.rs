@@ -14,9 +14,6 @@ use sift_pg_base::pg::exprs;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{CaseExpr, CaseWhen, Const, FuncExpr, NullTest, NullTestType, RelOptInfo, RestrictInfo, Var};
 
-const ST_FUNCEXPR: u64 = 4;
-const ST_CASEEXPR: u64 = 10;
-
 #[derive(Copy, Clone)]
 pub(super) struct LookupRels {
     pub(super) entity_rel: *mut sift_abi::PgNode,

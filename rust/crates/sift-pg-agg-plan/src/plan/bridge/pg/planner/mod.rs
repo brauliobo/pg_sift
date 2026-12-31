@@ -66,7 +66,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_deparse_expression(arg0: *mut PgNode, arg1: *mut PgExplainState, arg2: *mut sift_pg_sys::pg::PlanState, arg4: *mut PgNode, value0: *mut u64);
     pub(crate) fn sift_pg_plan_direct_function_call1(arg0: *mut PgNode, arg1: *mut PgNode, value0: u64);
     pub(crate) fn sift_pg_plan_expression_tree_walker_23_1(arg0: *mut PgNode, arg1: *mut PgNode, value0: *mut u64);
-    pub(crate) fn sift_pg_plan_get_element_type_25_3(arg0: *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, number1: *mut i64, number2: *mut i64, value0: *mut u64, value1: *mut u64);
     pub(crate) fn sift_pg_plan_get_negator(value0: *mut u64);
     pub(crate) fn sift_pg_plan_get_tle_by_resno(arg0: *mut PgNode, number1: i64, value0: *mut u64);
     pub(crate) fn sift_pg_plan_json_build_object_swap(arg0: *mut PgNode);

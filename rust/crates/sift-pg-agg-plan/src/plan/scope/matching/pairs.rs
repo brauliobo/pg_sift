@@ -5,6 +5,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
 use core::ffi::c_void;
+use sift_pg_base::pg::borrow::PgRef;
 pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(legs[0].rel))?;
     let mut both = 0u64;
@@ -152,7 +153,7 @@ pub fn joined_by_member(pl: &ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> 
                 {
                     has_folded = true;
                 }
-                if pairs_attno(pl, u2p(v))? == pl.leg.member {
+                if unsafe { PgRef::from_raw(u2p(v)) }.map_or(0, |column| pairs_attno(pl, column)) == pl.leg.member {
                     pairs_ty = scope_pg::variable(v, 1)?[0] as u32;
                 }
             }
@@ -456,8 +457,10 @@ pub fn readable_pairs(plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     };
     let query = if flags & 0xF == 2 { planned.unwrap_or(crate::pg::node_ptr(subquery)) } else { cte_query(root, rte)? };
     let single = query.is_null() || single_table_query(query)?;
-    plan.pairs_query = if single { query.cast() } else { ptr::null_mut() };
-    plan.pairs_raw = if single { ptr::null_mut() } else { planned.unwrap_or(query).cast() };
+    // SAFETY: both queries are live parts of the statement.
+    let [matched, written] = [query, planned.unwrap_or(query)].map(|query| unsafe { PgRef::from_raw(query.cast()) });
+    plan.pairs_query = matched.filter(|_| single);
+    plan.pairs_raw = written.filter(|_| !single);
     Ok(!query.is_null())
 }
 pub fn match_planned(
@@ -469,14 +472,14 @@ pub fn match_planned(
         let root = pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
         let pid = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
         let written = crate::pg::node_ptr(scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1);
-        let (q, mut why) = match match_two_paths(pl.pairs_raw.cast(), legs, pl.once)? {
+        let (q, mut why) = match match_two_paths(raw(pl.pairs_raw), legs, pl.once)? {
             Ok(q) => (q, ptr::null()),
             Err(why) => (ptr::null_mut(), why),
         };
         let rel0 = legs[0].rel;
         if q.is_null()
             && !written.is_null()
-            && written != pl.pairs_raw.cast()
+            && written != raw(pl.pairs_raw)
             && !scope_pg::query_clauses(written)?.0.is_null()
             && match_two_paths(written, legs, pl.once)?.is_ok()
         {
@@ -496,15 +499,15 @@ pub fn match_planned(
             }
             bms_free(psgl as usize as u64)?;
         }
-        if pl.why.is_null() && reads_rel(pl.pairs_raw.cast(), rel0)? {
+        if pl.why.is_null() && reads_rel(raw(pl.pairs_raw), rel0)? {
             pl.why = why;
         }
         Ok(q.cast())
     }
 }
 pub fn match_pairs_table_oid(p: &ScopePlan<'_>) -> Result<u32, SiftError> {
-    let rte = if !p.pairs_query.is_null() {
-        crate::pg::node_ptr(list_first(scope_pg::query_shape(p.pairs_query.cast())?[1])?)
+    let rte = if p.pairs_query.is_some() {
+        crate::pg::node_ptr(list_first(scope_pg::query_shape(raw(p.pairs_query))?[1])?)
     } else {
         let pid = scope_pg::relation_base(raw(p.pairs))?.0 as u32;
         rte_fetch(p.root.as_ptr().cast(), pid)?
@@ -517,7 +520,7 @@ pub fn match_refuse_flags(pl: &ScopePlan<'_>, leg0_rel: u32) -> Result<(bool, bo
     let written = crate::pg::node_ptr(scope_pg::range_entry(rte)?.1);
     let pairs_eq = scope_pg::range_relation(rte)?.0 as u32 == leg0_rel;
     let mut only_bad = false;
-    if !pl.pairs_raw.is_null() && !written.is_null() {
+    if pl.pairs_raw.is_some() && !written.is_null() {
         let rtab = scope_pg::query_shape(written)?[1];
         if list_len(rtab)? == 1 {
             let only = crate::pg::node_ptr(list_first(rtab)?);

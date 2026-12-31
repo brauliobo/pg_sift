@@ -2,17 +2,86 @@
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::host::pg as host;
-use crate::plan::scope::keys_cube::keys::{BinFilter, bin_filter};
-use crate::plan::scope::map_summary::map_bin_filter;
+use crate::plan::scope::keys_cube::mm_test;
+use crate::plan::scope::lookup_map::map_each::{const_double, match_map_val_extract};
 use crate::plan::scope::periods::period_slot;
-use crate::plan::scope::plan_path::index_col;
+use crate::plan::scope::pg::nodes::default_operator_strategy;
+use crate::plan::scope::pg_leaf::p2u;
+use crate::plan::scope::plan_path::{index_col, measure_of};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs;
-use sift_pg_sys::pg::{CaseExpr, CaseWhen, Const, Node, SortGroupClause, Var};
+use sift_pg_base::pg::nodes::OperatorKind;
+use sift_pg_sys::pg::{
+    BoolExpr, BoolExprType, CaseExpr, CaseWhen, Const, Node, NullTest, NullTestType, SortGroupClause, Var,
+};
+use sift_scope_plan::map_each::map_bin_cmp_mask;
 use sift_scope_plan::spec::SCOPE_COL_KEYS;
 use sift_scope_plan::{BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
 use std::collections::BTreeSet;
+
+type Expr<'a> = PgRef<'a, Node>;
+
+/// The bins of a measure that a filter keeps; the values of a map are measure -1.
+#[derive(Clone, Copy, Debug)]
+pub struct BinFilter {
+    pub measure: i32,
+    pub bins: i32,
+}
+/// What a filter tests: a measure of the summary, or the values of its map.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Binned {
+    Measure,
+    MapValue,
+}
+/// The bins of the values, and the bin of a missing one.
+const VALUE_BINS: i32 = 31;
+const NULL_BIN: i32 = 32;
+
+/// The measure that `expr` reads, with the cuts between its bins.
+fn binned(plan: &mut ScopePlan<'_>, of: Binned, expr: Option<Expr<'_>>) -> Result<Option<(i32, [f64; 2])>, SiftError> {
+    let Some(expr) = expr else { return Ok(None) };
+    if of == Binned::MapValue {
+        let is_value = plan.map_has_cuts && match_map_val_extract(plan, p2u(expr.as_ptr()))?.is_some();
+        return Ok(is_value.then_some((-1, plan.map_cuts)));
+    }
+    let measure = measure_of(plan, expr.as_ptr().cast())?;
+    let has_bins = measure >= 0 && mm_test(&plan.layout.bin_meas.w, measure as u32);
+    Ok(has_bins.then(|| (measure, plan.layout.bin_cut[measure as usize])))
+}
+/// Reads a filter on the bins of one measure.
+pub fn bin_filter(plan: &mut ScopePlan<'_>, of: Binned, filter: Expr<'_>) -> Result<Option<BinFilter>, SiftError> {
+    if let Some(test) = filter.cast::<NullTest>().filter(|test| !test.argisrow()) {
+        let null = if of == Binned::MapValue { 0 } else { NULL_BIN };
+        let bins = if test.nulltesttype() == NullTestType::IS_NULL { null } else { VALUE_BINS };
+        return Ok(binned(plan, of, test.arg())?.map(|(measure, _)| BinFilter { measure, bins }));
+    }
+    if let Some((OperatorKind::Call, call)) = filter.operator() {
+        let (left, right) = (call.args().get(0), call.args().get(1));
+        let swapped = left.is_some_and(|left| left.cast::<Const>().is_some());
+        let (value, limit) = if swapped { (right, left) } else { (left, right) };
+        let limit = limit.and_then(|limit| const_double(limit.cast::<Const>()?));
+        let (Some(limit), 2) = (limit, call.args().len()) else { return Ok(None) };
+        let Some((measure, [low, high])) = binned(plan, of, value)? else { return Ok(None) };
+        let strategy = default_operator_strategy(u64::from(call.opno()), u64::from(exprs::type_of(value)?))?;
+        let bins = map_bin_cmp_mask(limit, low, high, strategy as i32, swapped);
+        return Ok(bins.map(|bins| BinFilter { measure, bins }));
+    }
+    let Some(test) = filter.cast::<BoolExpr>().filter(|test| test.boolop() != BoolExprType::NOT_EXPR) else {
+        return Ok(None);
+    };
+    let is_and = test.boolop() == BoolExprType::AND_EXPR;
+    let mut all: Option<BinFilter> = None;
+    for arg in test.args().iter().flatten() {
+        let Some(BinFilter { measure, bins }) = bin_filter(plan, of, arg)? else { return Ok(None) };
+        let known = all.get_or_insert(BinFilter { measure, bins });
+        if known.measure != measure {
+            return Ok(None);
+        }
+        known.bins = if is_and { known.bins & bins } else { known.bins | bins };
+    }
+    Ok(all)
+}
 
 #[derive(Default)]
 struct Bands<'p> {
@@ -41,7 +110,7 @@ pub fn compile_bin_qual(plan: &mut ScopePlan<'_>, clause: PgRef<'_, Node>) -> Re
     if plan.spec.map_each {
         return Ok(false);
     }
-    let Some(BinFilter { measure, bins }) = bin_filter(plan, clause.as_ptr().cast())? else {
+    let Some(BinFilter { measure, bins }) = bin_filter(plan, Binned::Measure, clause)? else {
         return Ok(false);
     };
     if plan.bin_qual_meas >= 0 && plan.bin_qual_meas != measure {
@@ -65,12 +134,8 @@ pub fn compile_bin_band<'p>(plan: &mut ScopePlan<'p>, group: PgRef<'p, Node>) ->
         let (Some(filter), Some(value)) = (when.expr(), value) else {
             return Ok(false);
         };
-        let filter = filter.as_ptr().cast();
-        let found = if by_map {
-            map_bin_filter(plan, filter)?.map(|bins| BinFilter { measure: -1, bins })
-        } else {
-            bin_filter(plan, filter)?
-        };
+        let of = if by_map { Binned::MapValue } else { Binned::Measure };
+        let found = bin_filter(plan, of, filter)?;
         let Some(found) = found.filter(|found| *measure.get_or_insert(found.measure) == found.measure) else {
             return Ok(false);
         };
