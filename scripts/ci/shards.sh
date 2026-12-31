@@ -12,6 +12,9 @@ COMPAT_SHARD_JOBS='^tap-(shell-)?compat/'
 # runner: in a hosted run the shard with four of them took 3568 lane seconds where its weights said 4600 and the shard with none 2082. They are spread first, to the shard with the fewest of them
 # (the lightest load breaks a tie), and the rest is cut by weight around them.
 HEAVY_JOBS='^(fast-gate-assert-|fast-gate-release|compat-f1-fast-gate|difftest|hardened|fuzz|release-library-regress|tap-shell-col/f2/stream_budget$|tap-shell-core/load_|tap-shell-mem/slope-)'
+# Jobs that assert pg_sift is not in shared_preload_libraries stay on odd (1-based) shards
+# (0-based k % 2 == 0), because CI enables SIFT_PG_PRELOAD=1 on even PG18 x86 shards.
+NO_PRELOAD_JOBS='^(installcheck-batch-nopreload|tap-shell-core/install_notice$|tap-shell-agg/first_statement$|tap-shell-table/copy_first_statement$)'
 # shard_loads N: SHARD_OF[job] (0-based shard) and LOAD[k], placing exclusive jobs before balancing the pool
 declare -A SHARD_OF
 shard_loads() {
@@ -41,6 +44,11 @@ shard_loads() {
 	fi
 	spread_jobs "$COMPAT_SHARD_JOBS"
 	spread_jobs "$HEAVY_JOBS"
+	while read -r line; do
+		id=${line#* }; k=0
+		for (( i = 2; i < pool; i += 2 )); do (( LOAD[i] < LOAD[k] )) && k=$i; done
+		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
+	done < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v SHARD_OF[$id] || ! $id =~ $NO_PRELOAD_JOBS ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
 
 	while read -r line; do
 		id=${line#* }; k=0

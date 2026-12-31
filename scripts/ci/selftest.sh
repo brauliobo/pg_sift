@@ -423,10 +423,14 @@ if [[ $MODE == --selftest ]]; then
 	if st_on shards-quick; then
 		# the weights of scripts/ci/times.py are the median of the runs, not the newest (one hosted run is noisy)
 		out=$(python3 -I "$REPO/scripts/ci/times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci/times.py --selftest: $out"; bad=1; }
+		nopre_re=$(sed -En "s/^NO_PRELOAD_JOBS='(.*)'$/\\1/p" "$REPO/scripts/ci/shards.sh")
+		[[ -n $nopre_re ]] || { echo "FAIL: could not read NO_PRELOAD_JOBS from scripts/ci/shards.sh"; bad=1; }
 		for ns in 4 5 6 7 8; do
 			out=$(env SIFT_FORMAT=2 SIFT_CI_AFFECTED=. SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
 			dup=$(awk '$4 == "after" { c[$1]++ } END { for (k in c) if (c[k] > 1) print k }' <<<"$out")
 			[[ -z $dup ]] || { echo "FAIL: shard(s) $dup stack multiple after-pool jobs in all/$ns"; bad=1; }
+			bad_pre=$(awk -v re="$nopre_re" '$2 ~ re && $1 % 2 == 0 { print $1 ":" $2 }' <<<"$out")
+			[[ -z $bad_pre ]] || { echo "FAIL: non-preload job(s) placed on even (preloaded) shard in all/$ns: $bad_pre"; bad=1; }
 			oltp_shard=$(( ns >= 6 ? 5 : ns == 5 ? 4 : 1 ))
 			for pair in "tap-shell-core/scaling_slope 2" "tap-shell-agg/viability_gate 3" "tap-shell-col/auto_merge/oltp_isolation $oltp_shard" "tap-shell-core/load_gate $ns"; do
 				read -r j want <<<"$pair"

@@ -18,6 +18,11 @@ fi
 # Fresh cluster: exact reservations/refusal counts, or unpinned cluster-wide xid horizon for quarantine maturity / compaction promotion layout.
 regress_isolated() { [[ $1 == @(col/f2/derived_scale_bounds|col/f2/maint_noop_clean_buffers|col/f2/update_fanout) ]]; }
 regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]] || regress_isolated "$1"; }
+# Tests that assert non-preloaded server state (no pg_sift in shared_preload_libraries: VM off, no custom RMGR, preload hints/health).
+# Packed into installcheck-batch-nopreload* and pinned to odd (non-preloaded) shards in scripts/ci/shards.sh.
+regress_no_preload() {
+	[[ $1 == @(col/f2/diag_inspect_maint_health|compat/upgrade/path|core/f2/manifest_error_unwind|core/install_preload_hint|table/f2/delta_maintenance|table/f2/lock_escalation|table/f2/parity|table/f2/vm_orphan_no_preload|table/limits) ]]
+}
 # regress_pack TEST...: one line "SECONDS TEST..." for each batch, the heaviest first: the tests by measured seconds, longest first, each into the lightest of the batches that
 # the total seconds need (the longest-processing-time rule), the names of a batch in alphabetical order
 regress_pack() {
@@ -53,10 +58,17 @@ if [[ -z ${SIFT_PREBUILT_ROOT:-} ]]; then W_PLAN[tools-build]=35 W_PLAN[isa-base
 batch_weight() { BATCH_W=$(( ${1%.*} + REGRESS_BATCH_OVERHEAD + (${1#*.} >= 5) )); }
 # batch_weights: W_PLAN of the batches of the plan with no filter (the regression tests that are no job of their own), for the checks that weigh a plan they did not make
 batch_weights() {
-	local i=0 t load slow sel=()
+	local i=0 t load slow sel=() nopre=()
 	slow=($SLOW_REGRESS)
-	for t in $(tests sql .sql); do [[ " ${slow[*]-} " == *" $t "* ]] || regress_solo "$t" || sel+=("$t"); done
+	for t in $(tests sql .sql); do
+		if [[ " ${slow[*]-} " == *" $t "* ]] || regress_solo "$t"; then continue; fi
+		if regress_no_preload "$t"; then nopre+=("$t"); else sel+=("$t"); fi
+	done
 	while read -r load _; do batch_weight "$load"; W_PLAN[installcheck-batch$((++i))]=$BATCH_W; done < <(regress_pack ${sel[@]+"${sel[@]}"})
+	if (( ${#nopre[@]} )); then
+		i=0
+		while read -r load _; do batch_weight "$load"; W_PLAN[installcheck-batch-nopreload$((++i))]=$BATCH_W; done < <(regress_pack ${nopre[@]+"${nopre[@]}"})
+	fi
 }
 AFTER_LANES=4   # the lanes of a hosted runner: a job that runs after the pool runs alone, so each second of it costs this many lane seconds of the shard
 # the shards are cut by the lane seconds each job took on its PostgreSQL major in a hosted run (scripts/ci/times.py --weights, the run is named in the header of the file; the other jobs

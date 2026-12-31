@@ -39,8 +39,9 @@ build_matrix() {
 		.tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
 		| .cassert |= map(keep)
 		# a test with a format of its own runs in the shards of that format, when the run has shards of both formats on the same tests
+		# half of the PostgreSQL 18 x86 quick shards (even shards) run with shared_preload_libraries = 'pg_sift' (SIFT_PG_PRELOAD=1)
 		| def x86: .pg == 18 and .tier == "quick" and (.arm | not); def both: map(select(x86) | .format) | unique | length == 2;
-		.tests |= (both as $b | map(. + {both: ($b and x86)})) | .cassert |= (both as $b | map(. + {both: $b}))'
+		.tests |= (both as $b | map(. + {both: ($b and x86), preload: (x86 and .n > 1 and (.shard % 2 == 0))})) | .cassert |= (both as $b | map(. + {both: $b}))'
 }
 
 if [[ ${1:-} == --json ]]; then
@@ -58,6 +59,10 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $got == '[[17,false,2,false],[18,false,1,true],[18,false,2,true],[18,true,2,false],[19,false,2,false]]' ]] || { echo "matrix selftest: a push with both formats: $got" >&2; exit 1; }
 	got=$(EVENT=push PG=true F1=false NSHARDS=3 COMPATPUSH='^$' flags)$(EVENT=pull_request FASTPG=true F1=true CASSERT=true flags)
 	[[ $got != *true]* ]] || { echo "matrix selftest: a run without a full set of shards of each format leaves tests to the other one: $got" >&2; exit 1; }
+	got=$(EVENT=push PG=true F1=true NSHARDS=3 COMPATPUSH=. build_matrix | jq -c '[.tests[] | select(.preload) | [.pg, (.arm // false), .format, .shard, .n]]')
+	[[ $got == '[[18,false,2,2,6],[18,false,2,4,6],[18,false,2,6,6],[18,false,1,2,3]]' ]] || { echo "matrix selftest: preload shards mismatch: $got" >&2; exit 1; }
+	got=$(EVENT=pull_request FASTPG=true F1=true CASSERT=true build_matrix | jq -c '[.tests[] | select(.preload)]')
+	[[ $got == '[]' ]] || { echo "matrix selftest: pull_request fast tier must not set preload: $got" >&2; exit 1; }
 	echo "matrix selftest: ok"
 	exit 0
 fi

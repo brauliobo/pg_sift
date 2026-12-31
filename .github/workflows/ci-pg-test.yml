@@ -59,6 +59,7 @@ jobs:
       SIFT_CI_SHARD: ${{ matrix.shard }}/${{ matrix.n }}
       SIFT_CI_PG_MAJOR: ${{ matrix.pg }}
       SIFT_FORMAT: ${{ matrix.format }}
+      SIFT_PG_PRELOAD: ${{ matrix.preload && '1' || '' }}
       SIFT_CI_OTHER_FORMAT: ${{ matrix.both && '1' || '' }}
       SIFT_CI_TESTS: ${{ matrix.sql }}
       SIFT_CI_SKIP: ${{ inputs.bin != 'pg18-x86_64' && '^(hardened|isa-baseline|tools-build)$' || '^hardened$' }}

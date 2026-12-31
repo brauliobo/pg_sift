@@ -39,6 +39,7 @@
 #                                           segments, for the tests whose point is WAL (always a real initdb)
 #
 # SIFT_FORMAT=2|1 (default 2): the format the clusters create (1 sets sift.test_create_format1 = on; testing library only).
+# SIFT_PG_PRELOAD=1: set shared_preload_libraries = 'pg_sift' in postgresql.conf when start() initializes a cluster.
 # SIFT_TMP (default /tmp/sift-arch) and SIFT_PORT (56100-56999, default
 # 56100) let several jobs run clusters side by side, SIFT_PORT_MAX (default 56999) the last port of the block of the job: the batches of regress and tap run fewer at
 # once when their ports do not fit (port_slots); SIFT_ROOT (default
@@ -251,6 +252,7 @@ start() {
 			max_prepared_transactions = 8
 			autovacuum = off
 		EOF
+		[[ ${SIFT_PG_PRELOAD:-} != 1 ]] || echo "shared_preload_libraries = 'pg_sift'" >>"$DATA/postgresql.conf"
 	fi
 	reset_auto_conf "$DATA"
 	( sanitizer_env; pg_ctl -D "$DATA" -l "$TMP/postgres.log" -o "-p $PORT $(tree_options)" -w start >/dev/null )
