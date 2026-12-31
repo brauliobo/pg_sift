@@ -56,24 +56,10 @@ fn cc_encode_strs_to_sb(
     pol: &SiftCcPolicy,
     cdict: *const sift_abi::handles::ZstdCDict,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let (mut used_dict, mut ptr_out) = (false, ptr::null_mut());
-        let (mut len_out, mut cap_out) = (0usize, 0usize);
-        let result = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-            off,
-            bytes,
-            n,
-            pol,
-            scan: ptr::null_mut(),
-            cdict,
-            used_dict_out: &mut used_dict,
-            out_ptr: &mut ptr_out,
-            out_len: &mut len_out,
-            out_cap: &mut cap_out,
-        });
-        crate::f2::storage::granule::enc::finish_cc_encode_buf(out, result, ptr_out, len_out, cap_out)?;
-        Ok(used_dict)
-    }
+    let args = SiftRsCcEncodeStrsArgs { off, bytes, n, pol, scan: ptr::null_mut(), cdict };
+    let blob = unsafe { sift_rs_cc_encode_strs(args) }?;
+    crate::f2::storage::granule::enc::sb_append_raw(out, blob.as_ptr(), blob.len())?;
+    Ok(!cdict.is_null() && !blob.is_empty())
 }
 
 pub(crate) fn dict_codes(

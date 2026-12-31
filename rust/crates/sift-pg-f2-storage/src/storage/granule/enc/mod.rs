@@ -22,7 +22,7 @@ use crate::f2::storage::abi::granule_gp::{
     exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch, sift_cc_policy_default, sift_r3_alp_put_try,
     tier_is_cold,
 };
-use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_encode};
+use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_encode};
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_alloc_t, scope_free,
 };
@@ -113,48 +113,13 @@ pub(crate) fn cc_encode_to_sb(
     pol: &SiftCcPolicy,
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut ptr_out, mut len_out, mut cap_out) = (ptr::null_mut(), 0usize, 0usize);
-        let info_ptr = match info {
-            Some(i) => (i as *mut CCcInfo).cast(),
-            None => ptr::null_mut(),
-        };
-        let result = sift_rs_cc_encode(SiftRsCcEncodeArgs {
-            kind,
-            keys,
-            n,
-            nulls: ptr::null(),
-            pol,
-            info: info_ptr,
-            out_ptr: &mut ptr_out,
-            out_len: &mut len_out,
-            out_cap: &mut cap_out,
-        });
-        finish_cc_encode_buf(out, result, ptr_out, len_out, cap_out)
-    }
+    let info = info.map_or(ptr::null_mut(), |info| ptr::from_mut(info).cast());
+    let blob = unsafe { sift_rs_cc_encode(SiftRsCcEncodeArgs { kind, keys, n, nulls: ptr::null(), pol, info }) }?;
+    sb_append_raw(out, blob.as_ptr(), blob.len())
 }
 #[inline]
 pub(crate) fn sb_zeroed() -> CStringInfoData {
     CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 }
-}
-pub(crate) unsafe fn finish_cc_encode_buf(
-    out: &mut CStringInfoData,
-    result: Result<(), SiftError>,
-    ptr_out: *mut u8,
-    len_out: usize,
-    cap_out: usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        if let Err(error) = result {
-            if !ptr_out.is_null() {
-                sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
-            }
-            return Err(error);
-        }
-        let r = sb_append_raw(out, ptr_out, len_out);
-        sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
-        r
-    }
 }
 pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
     src: *const T,

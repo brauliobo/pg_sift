@@ -8,7 +8,6 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart};
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
-use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::test_sql::common::{
@@ -76,29 +75,14 @@ fn rewrite_dicts_unsorted(rel: *mut HostRel, part: *const CSiftPart, sec: &mut V
             off[i + 1] = bytes.len() as u32;
         }
         let pol: SiftCcPolicy = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut blob_ptr = ptr::null_mut();
-        let mut blob_len = 0usize;
-        let mut blob_cap = 0usize;
-        let mut used_dict = false;
-        sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+        let blob = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
             off: off.as_ptr(),
             bytes: bytes.as_ptr().cast(),
             n: dn as u32,
             pol: &pol,
             scan: ptr::null_mut(),
             cdict: ptr::null(),
-            used_dict_out: &mut used_dict,
-            out_ptr: &mut blob_ptr,
-            out_len: &mut blob_len,
-            out_cap: &mut blob_cap,
         })?;
-        let blob = {
-            let v = sift_pg_base::guard::opt_slice(blob_ptr, blob_len).to_vec();
-            if !blob_ptr.is_null() {
-                sift_rs_cc_buf_free(blob_ptr, blob_len, blob_cap);
-            }
-            v
-        };
         let hdr_bytes = 8 + nents * size_of::<CDictsEntry>();
         let mut out = Vec::with_capacity(sec.len() + blob.len());
         out.extend_from_slice(&sec[..hdr_bytes]);

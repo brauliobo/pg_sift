@@ -7,7 +7,6 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::granule_gp::{CR3DictEnc, sift_r3_mcxt_current, sift_r3_part_buf_append};
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
-use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::p1::merge::build_dict_lookup;
 use crate::f2::storage::codec::p1::summary::{rd_bytes, rd_u32, rd_u64};
 use crate::f2::storage::codec::p1::{
@@ -319,37 +318,18 @@ fn encode_str_dict_sec(
                 }
                 off[i + 1] = bytes.len() as u32;
             }
-            let mut ptr_out = ptr::null_mut();
-            let mut len_out = 0usize;
-            let mut cap_out = 0usize;
-            let mut used_dict = false;
-            let st = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+            let blob = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
                 off: off.as_ptr(),
                 bytes: bytes.as_ptr().cast::<c_char>(),
                 n: cnt,
                 pol,
                 scan: ptr::null_mut(),
                 cdict: ptr::null(),
-                used_dict_out: &mut used_dict,
-                out_ptr: &mut ptr_out,
-                out_len: &mut len_out,
-                out_cap: &mut cap_out,
-            });
-            if let Err(error) = st {
-                if !ptr_out.is_null() {
-                    sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
-                }
-                return Err(error);
-            }
-            let ch: [u32; 2] = [len_out as u32, cnt];
-            let r: Result<(), SiftError> = (|| {
-                sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
-                sift_pg_base::host_result!(sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64))?;
-                host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
-                Ok(())
-            })();
-            sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
-            r?;
+            })?;
+            let ch: [u32; 2] = [blob.len() as u32, cnt];
+            sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
+            sift_pg_base::host_result!(sift_r3_part_buf_append(sec, blob.as_ptr().cast(), blob.len() as u64))?;
+            host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
         }
     }
     ent.len = sec.len - ent.off;

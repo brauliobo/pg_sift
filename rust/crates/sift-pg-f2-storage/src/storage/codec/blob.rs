@@ -1,13 +1,11 @@
 use crate::c::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 #[cfg(feature = "host-pg")]
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{
     CC_MAXROWS, CC_STRS_MAGIC, CC_UPGRADE_HINT, CC_VERSION, CcPolicy, CcScan, decode_bits, decode_strs, encode_bits,
     encode_strs, strs_total_bytes,
@@ -94,27 +92,12 @@ pub struct SiftRsCcEncodeStrsArgs {
     pub pol: *const SiftCcPolicy,
     pub scan: *mut CSiftCcScan,
     pub cdict: *const sift_abi::handles::ZstdCDict,
-    pub used_dict_out: *mut bool,
-    pub out_ptr: *mut *mut u8,
-    pub out_len: *mut usize,
-    pub out_cap: *mut usize,
 }
+/// The chunk of a string list. Empty when a dictionary was given and does not make the strings smaller.
 pub unsafe fn sift_rs_cc_encode_strs(
-    SiftRsCcEncodeStrsArgs {
-        off,
-        bytes,
-        n,
-        pol,
-        scan,
-        cdict,
-        used_dict_out,
-        out_ptr,
-        out_len,
-        out_cap,
-    }: SiftRsCcEncodeStrsArgs,
-) -> Result<(), sift_host::SiftError> {
+    SiftRsCcEncodeStrsArgs { off, bytes, n, pol, scan, cdict }: SiftRsCcEncodeStrsArgs,
+) -> Result<Vec<u8>, SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(used_dict_out, false);
         let policy = if pol.is_null() { CcPolicy::auto() } else { CcPolicy::from(*pol) };
         let offsets: Vec<u32> =
             if n == 0 { vec![0u32] } else { (sift_pg_base::guard::opt_slice(off, n as usize + 1)).to_vec() };
@@ -124,13 +107,11 @@ pub unsafe fn sift_rs_cc_encode_strs(
         let byte_slice: &[u8] = crate::guard::opt_slice(bytes.cast::<u8>(), end_off);
         if !cdict.is_null() {
             if total == 0 {
-                export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-                return Ok(());
+                return Ok(Vec::new());
             }
             let src = &byte_slice[base_off..end_off];
             let Some(zbuf) = colz_compress_zdict_buf(cdict, src) else {
-                export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-                return Ok(());
+                return Ok(Vec::new());
             };
             let (zlen, mut out) = (zbuf.len(), Vec::new());
             encode_strs(&mut out, &offsets, byte_slice, &policy, None, &CAbiHost)?;
@@ -140,9 +121,7 @@ pub unsafe fn sift_rs_cc_encode_strs(
             out.extend_from_slice(&(zlen as u32).to_le_bytes());
             out.extend_from_slice(&zbuf);
             pad8(&mut out);
-            sift_pg_base::guard::write_opt(used_dict_out, true);
-            export_vec_buf(out, out_ptr, out_len, out_cap);
-            return Ok(());
+            return Ok(out);
         }
         let (mut out, mut sc) = (Vec::new(), CcScan::default());
         let sc_opt = if scan.is_null() { None } else { Some(&mut sc) };
@@ -150,8 +129,7 @@ pub unsafe fn sift_rs_cc_encode_strs(
         if !scan.is_null() {
             ptr::write(scan, CSiftCcScan { seen: sc.seen, lz4: sc.lz4, raw: sc.raw, z: sc.z, l: sc.l });
         }
-        export_vec_buf(out, out_ptr, out_len, out_cap);
-        Ok(())
+        Ok(out)
     }
 }
 pub unsafe fn sift_rs_cc_strs_bytes(
@@ -246,40 +224,35 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
         Ok(())
     }
 }
+/// # Safety
+/// `words` has `nbits` bits, and `pol` is null or a policy.
 pub unsafe fn sift_rs_cc_encode_bits(
     words: *const u64,
     nbits: u32,
     pol: *const SiftCcPolicy,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nw = (nbits as usize).div_ceil(64);
-        let word_slice = crate::guard::opt_slice(words, nw);
-        let policy = if pol.is_null() { CcPolicy::auto() } else { CcPolicy::from(*pol) };
-        let mut out = Vec::new();
-        let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
-        export_vec_buf(out, out_ptr, out_len, out_cap);
-        Ok(())
-    }
+) -> Result<Vec<u8>, SiftError> {
+    let words = unsafe { crate::guard::opt_slice(words, (nbits as usize).div_ceil(64)) };
+    let policy = unsafe { pol.as_ref() }.map_or_else(CcPolicy::auto, |pol| CcPolicy::from(*pol));
+    let mut out = Vec::new();
+    let _ = encode_bits(&mut out, words, nbits, &policy, &CAbiHost)?;
+    Ok(out)
 }
+/// # Safety
+/// `blob` is null or `len` bytes, and `words` has room for `nbits` bits.
 pub unsafe fn sift_rs_cc_decode_bits(
     blob: *const u8,
     len: usize,
     nbits: u32,
     words: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            if blob.is_null() || ((blob as usize) & 7) != 0 {
-                return Err(corrupt_data("invalid column chunk: bad bit vector header"));
-            }
-            let raw = sift_pg_base::guard::opt_slice(blob, len);
-            let nw = (nbits as usize).div_ceil(64);
-            let dst = if nw == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(words, nw) };
-            decode_bits(raw, nbits, dst, &CAbiHost)
-        })
+) -> Result<(), SiftError> {
+    if blob.is_null() || ((blob as usize) & 7) != 0 {
+        return Err(corrupt_data("invalid column chunk: bad bit vector header"));
     }
+    let (raw, dst) = unsafe {
+        (
+            sift_pg_base::guard::opt_slice(blob, len),
+            sift_pg_base::guard::opt_slice_mut(words, (nbits as usize).div_ceil(64)),
+        )
+    };
+    decode_bits(raw, nbits, dst, &CAbiHost)
 }
