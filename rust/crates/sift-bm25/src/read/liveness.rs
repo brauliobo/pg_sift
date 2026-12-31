@@ -1,4 +1,5 @@
 use core::fmt;
+use core::ops::Deref;
 
 use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::engine::CSiftSegEntry;
@@ -85,30 +86,10 @@ enum Layout<S: PageSource> {
     Regions(RegionLive<LivePages<S>>),
 }
 
-/// The liveness a segment stores itself, as it is when the search begins.
-pub struct StoredLiveness<'m, S: PageSource> {
-    meta: &'m SegmentMeta,
-    layout: Layout<S>,
-    dirty: Vec<u8>,
-    loaded: Option<u32>,
-    region: Vec<u8>,
-    bits: Vec<u64>,
-}
-
-impl<S: PageSource> fmt::Debug for StoredLiveness<'_, S> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StoredLiveness").field("generation", &self.meta.header.generation).finish_non_exhaustive()
-    }
-}
-
-impl<'m, S: PageSource + Clone> StoredLiveness<'m, S> {
-    pub fn new(source: S, meta: &'m SegmentMeta, entry: &CSiftSegEntry) -> Result<Self, SiftError> {
+impl<S: PageSource + Clone> Layout<S> {
+    /// Sets a bit in `dirty` for each superblock with dead documents.
+    fn open(source: S, meta: &SegmentMeta, dirty: &mut Vec<u8>) -> Result<Self, SiftError> {
         let header = &meta.header;
-        let mut live =
-            Self { meta, layout: Layout::Clean, dirty: Vec::new(), loaded: None, region: Vec::new(), bits: Vec::new() };
-        if entry.flags & SIFT_SEG_DIRTY == 0 {
-            return Ok(live);
-        }
         let superblocks = header.sb_hi - header.sb_lo + 1;
         let run = LivePages {
             source: source.clone(),
@@ -116,21 +97,44 @@ impl<'m, S: PageSource + Clone> StoredLiveness<'m, S> {
             npages: header.live_npages,
             id: PageId::new(SIFT_PT_LIVE as u16, header.generation),
         };
-        live.dirty.resize(superblocks.div_ceil(8) as usize, 0);
-        live.layout = if meta.format < SIFT_SEGFMT_LIVEROWS {
-            let mut ranks = RankLive::open(run, superblocks, header.ndocs)?;
-            ranks.dirty(&mut live.dirty)?;
+        dirty.resize(superblocks.div_ceil(8) as usize, 0);
+        if meta.format < SIFT_SEGFMT_LIVEROWS {
+            let mut live = RankLive::open(run, superblocks, header.ndocs)?;
+            live.dirty(dirty)?;
             let stream = Box::new(super::segment::stream_of(source, header)?);
-            Layout::Ranks { live: ranks, stream, docs: DocBuffers::default() }
-        } else {
-            let mut regions = RegionLive::open(run, superblocks, header.ndocs)?;
-            if meta.fields.is_some() != (region_dirty_start(&regions.header) != HEADER_BYTES) {
-                return Err(regions.run.corrupt(crate::damage::FIELD_SUMS.to_string_lossy().into_owned()));
-            }
-            regions.dirty(&mut live.dirty)?;
-            Layout::Regions(regions)
-        };
-        Ok(live)
+            return Ok(Self::Ranks { live, stream, docs: DocBuffers::default() });
+        }
+        let mut live = RegionLive::open(run, superblocks, header.ndocs)?;
+        if meta.fields.is_some() != (region_dirty_start(&live.header) != HEADER_BYTES) {
+            return Err(live.run.corrupt(crate::damage::FIELD_SUMS.to_string_lossy().into_owned()));
+        }
+        live.dirty(dirty)?;
+        Ok(Self::Regions(live))
+    }
+}
+
+/// The liveness a segment stores itself, as it is when the search begins. What it shares with other readers is in `M`.
+pub struct StoredLiveness<S: PageSource, M> {
+    meta: M,
+    layout: Layout<S>,
+    dirty: Vec<u8>,
+    loaded: Option<u32>,
+    region: Vec<u8>,
+    bits: Vec<u64>,
+}
+
+impl<S: PageSource, M: Deref<Target = SegmentMeta>> fmt::Debug for StoredLiveness<S, M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoredLiveness").field("generation", &self.meta.header.generation).finish_non_exhaustive()
+    }
+}
+
+impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> StoredLiveness<S, M> {
+    pub fn new(source: S, meta: M, entry: &CSiftSegEntry) -> Result<Self, SiftError> {
+        let mut dirty = Vec::new();
+        let clean = entry.flags & SIFT_SEG_DIRTY == 0;
+        let layout = if clean { Layout::Clean } else { Layout::open(source, &meta, &mut dirty)? };
+        Ok(Self { meta, layout, dirty, loaded: None, region: Vec::new(), bits: Vec::new() })
     }
 
     /// The position of a superblock in the liveness run, when the segment covers it.
@@ -140,7 +144,7 @@ impl<'m, S: PageSource + Clone> StoredLiveness<'m, S> {
     }
 }
 
-impl<S: PageSource + Clone> Liveness for StoredLiveness<'_, S> {
+impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Liveness for StoredLiveness<S, M> {
     fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError> {
         let byte = |slot: u32| self.dirty.get(slot as usize / 8).is_some_and(|byte| byte >> (slot % 8) & 1 != 0);
         Ok(!self.slot(sb).is_some_and(byte))
@@ -160,7 +164,7 @@ impl<S: PageSource + Clone> Liveness for StoredLiveness<'_, S> {
                 Ok(())
             }
             Layout::Ranks { live, stream, docs } => {
-                let Some(docs) = SbDocs::load(self.meta, &mut **stream, docs, sb)?.filter(|docs| docs.sb == sb) else {
+                let Some(docs) = SbDocs::load(&self.meta, &mut **stream, docs, sb)?.filter(|docs| docs.sb == sb) else {
                     rows.fill(OffsetMask::default());
                     return Ok(());
                 };
