@@ -1,4 +1,4 @@
-use crate::guard::opt_slice;
+use crate::eval_abi::CSiftIndexState;
 use crate::index_access::facet_access::{facet_buf_tsort_op_rs, facet_sort_kb_rs};
 use crate::index_access::facet_exec::facet_wbuf_scan_rs;
 use crate::index_access::host::build::{bm25a_facet_reduce_op_try, bm25a_facet_stat_inc};
@@ -6,7 +6,6 @@ use crate::index_access::host::system::{bm25a_limit, bm25a_phase_visit, bm25a_wo
 use crate::index_access::{check_interrupts, with_mcxt};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::facet_buf::{facet_buf_decode_rec, facet_buf_encode_rec, facet_buf_sort_kb};
 use sift_host::SiftError;
@@ -36,7 +35,7 @@ pub(crate) struct FacetBufferState {
 impl FacetBufferState {
     pub(crate) fn count(
         &mut self,
-        fst: *mut u8,
+        st: &CSiftIndexState,
         cutoff: u32,
         kb: c_int,
         mut visit: impl FnMut(u64, &[u8]) -> Result<(), SiftError>,
@@ -59,63 +58,29 @@ impl FacetBufferState {
                         &mut _ok,
                     )?;
                 }
-                struct WbufCtx<'a> {
-                    tsort_handle: *mut c_void,
-                    cutoff: u32,
-                    visit: &'a mut dyn FnMut(u64, &[u8]) -> Result<(), SiftError>,
-                    err: Option<SiftError>,
-                }
-                unsafe extern "C" fn wbuf_doc_cb(
-                    ctx: *mut c_void,
-                    blk: u32,
-                    off: u16,
-                    term: *const u8,
-                    tlen: c_int,
-                ) -> SiftStatus {
-                    let wc = unsafe { &mut *(ctx.cast::<WbufCtx<'_>>()) };
-                    if wc.err.is_some() {
-                        return SiftStatus::ErrInvariant;
-                    }
-                    if let Err(e) = check_interrupts() {
-                        wc.err = Some(e);
-                        return SiftStatus::ErrCanceled;
-                    }
-                    bm25a_facet_stat_inc(STAT_WBUF_DOCS, 1);
-                    let tbytes = unsafe { opt_slice(term, tlen.max(0) as usize) };
-                    let mut rec = [0u8; 8 + SIFT_MAX_TERM_BYTES];
-                    let (key, enc_opt) = facet_buf_encode_rec(blk, off, tbytes, wc.cutoff, &mut rec);
-                    if let Some(enc) = enc_opt {
-                        bm25a_facet_stat_inc(STAT_WBUF_ORDERED, 1);
-                        let (mut _ol, mut _ok) = (0, false);
-                        if let Err(e) = unsafe {
-                            facet_buf_tsort_op_rs(
-                                1,
-                                0,
-                                rec.as_ptr(),
-                                enc as i32,
-                                &mut wc.tsort_handle,
-                                ptr::null_mut(),
-                                0,
-                                &mut _ol,
-                                &mut _ok,
-                            )
-                        } {
-                            wc.err = Some(e);
-                            return SiftStatus::ErrInvariant;
-                        }
-                    } else if let Err(e) = (wc.visit)(key, tbytes) {
-                        wc.err = Some(e);
-                        return SiftStatus::ErrInvariant;
-                    }
-                    SiftStatus::Ok
-                }
                 bm25a_phase_visit(VISIT_READ_BUFFER);
                 bm25a_facet_stat_inc(STAT_WBUF_OPENS, 1);
-                let mut wctx = WbufCtx { tsort_handle: self.tsort_handle.cast(), cutoff, visit: &mut visit, err: None };
-                sift_pg_base::host_result!(facet_wbuf_scan_rs(fst.cast(), wbuf_doc_cb, (&raw mut wctx).cast()))?;
-                if let Some(e) = wctx.err.take() {
-                    return Err(e);
-                }
+                let mut rec = [0u8; 8 + SIFT_MAX_TERM_BYTES];
+                facet_wbuf_scan_rs(st, |doc, term| {
+                    bm25a_facet_stat_inc(STAT_WBUF_DOCS, 1);
+                    let (key, enc_opt) = facet_buf_encode_rec((doc >> 16) as u32, doc as u16, term, cutoff, &mut rec);
+                    let Some(enc) = enc_opt else {
+                        return visit(key, term);
+                    };
+                    bm25a_facet_stat_inc(STAT_WBUF_ORDERED, 1);
+                    let (mut _ol, mut _ok) = (0, false);
+                    facet_buf_tsort_op_rs(
+                        1,
+                        0,
+                        rec.as_ptr(),
+                        enc as i32,
+                        &mut self.tsort_handle,
+                        ptr::null_mut(),
+                        0,
+                        &mut _ol,
+                        &mut _ok,
+                    )
+                })?;
                 if !self.tsort_handle.is_null() {
                     let (mut _ol, mut _ok) = (0, false);
                     facet_buf_tsort_op_rs(

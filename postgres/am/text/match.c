@@ -62,16 +62,16 @@ extern const struct {
 #define RS_SQL_BOOL(fn, call) Datum fn(PG_FUNCTION_ARGS) { bool _h = false; SIFT_RS_CALL(NULL, call); PG_RETURN_BOOL(_h); }
 #define RS_SQL_VOID(fn, call) Datum fn(PG_FUNCTION_ARGS) { SIFT_RS_CALL(NULL, call); return (Datum) 0; }
 #define RS_SQL_F4(fn, call) Datum fn(PG_FUNCTION_ARGS) { SIFT_RS_CALL(NULL, call); PG_RETURN_FLOAT4(0.0f); }
-#define sift_rs_bm25a_fb_begin ((SiftStatus (*)(CustomScanState *, EState *, int, void **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[27])
-#define sift_rs_bm25a_fb_exec ((SiftStatus (*)(CustomScanState *, void *, TupleTableSlot **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[29])
-#define sift_rs_bm25a_fb_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[28])
-#define sift_rs_bm25a_fb_rescan ((SiftStatus (*)(CustomScanState *, void *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[31])
-#define sift_rs_bm25a_fb_plan ((SiftStatus (*)(PlannerInfo *, RelOptInfo *, CustomPath *, List *, List *, Index, Plan **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[30])
-#define sift_rs_bm25a_parse_query ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[34])
-#define sift_rs_bm25a_field_query ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[32])
-#define sift_rs_bm25a_highlight ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[33])
-#define sift_rs_bm25a_facet_counts ((SiftStatus (*)(FunctionCallInfo, SiftErrBuf *)) sift_vtbl_bm25_host_pg[26])
-#define sift_rs_bm25a_test_syn_lookup ((bool (*)(const char *, const char *, int, const char **, int *)) sift_vtbl_bm25_host_pg[35])
+#define sift_rs_bm25a_fb_begin ((SiftStatus (*)(CustomScanState *, EState *, int, void **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[24])
+#define sift_rs_bm25a_fb_exec ((SiftStatus (*)(CustomScanState *, void *, TupleTableSlot **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[26])
+#define sift_rs_bm25a_fb_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[25])
+#define sift_rs_bm25a_fb_rescan ((SiftStatus (*)(CustomScanState *, void *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[28])
+#define sift_rs_bm25a_fb_plan ((SiftStatus (*)(PlannerInfo *, RelOptInfo *, CustomPath *, List *, List *, Index, Plan **, SiftErrBuf *)) sift_vtbl_bm25_host_pg[27])
+#define sift_rs_bm25a_parse_query ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[31])
+#define sift_rs_bm25a_field_query ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[29])
+#define sift_rs_bm25a_highlight ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[30])
+#define sift_rs_bm25a_facet_counts ((SiftStatus (*)(FunctionCallInfo, SiftErrBuf *)) sift_vtbl_bm25_host_pg[23])
+#define sift_rs_bm25a_test_syn_lookup ((bool (*)(const char *, const char *, int, const char **, int *)) sift_vtbl_bm25_host_pg[32])
 static void csc_begin(CustomScanState *n, EState *e, int f) { SIFT_RS_CALL(NULL, sift_rs_bm25a_cscan_begin(n, e, f, &((Bm25aWrapState *) n)->rs, &_sift_eb)); }
 static TupleTableSlot *csc_exec(CustomScanState *n) {
 	TupleTableSlot *s = NULL;

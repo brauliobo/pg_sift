@@ -12,15 +12,16 @@ use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_payload_key, wbuf_rec_at_impl
 use crate::wbuf::pending::{wbuf_count_rows_impl, wbuf_flush_for_read_impl};
 use crate::wbuf::read::{cwbuf_next_impl, sift_cwbuf_close, wbuf_get_value_impl, wbuf_open_impl, wbuf_read_lane_impl};
 use crate::wbuf::{
-    PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SIFT_WBUFPAGE_KEYS,
-    SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SIFT_WBUFPAGE_SPANS, SiftColPageHeadC,
-    SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try,
-    cache_register_lookup, lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
-    page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
+    PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SIFT_PAGE_DATA_OFFSET,
+    SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SIFT_WBUFPAGE_SPANS,
+    SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, WbufLaneC, allocset_cache_try,
+    cache_commit_try, cache_register_lookup, lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try,
+    page_data, rel_locator, tid_cmp, tid_valid, wbuf_hs,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -262,7 +263,7 @@ unsafe fn leaf_fill(
             let (sref, col) = (&*schema, lf.col as usize);
             let is_str = (*sref.cols.add(col)).store == SIFT_COLS_STR;
             for l in 0..SIFT_LANES {
-                let head = (*r).it.head[l];
+                let head = (*r).it.heads()[l];
                 if head == INVALID_BLOCK_NUMBER {
                     continue;
                 }
@@ -380,37 +381,31 @@ pub unsafe fn sift_rs_cwbuf_lookup(
         }
     }
 }
-pub unsafe fn sift_rs_wbuf_collect_rows(
+pub(crate) fn sift_rs_wbuf_collect_rows(
     index: *mut HostRel,
     hs: usize,
-    page: *mut u8,
-    offs: *mut usize,
-    tids: *mut CItemPointerData,
-    n_out: &mut c_int,
+    page: &PageBytes,
+    rows: &mut Vec<(usize, CItemPointerData)>,
 ) -> Result<(), SiftError> {
+    // SAFETY: the cursor only reads, and stays in the used part of the page.
     unsafe {
         let mut c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
-        wbuf_cursor_set(&mut c, page);
-        let mut n: c_int = 0;
+        wbuf_cursor_set(&mut c, page.as_ptr().cast_mut());
         while c.pos < c.used {
             let mut sz = 0usize;
             let h = &*wbuf_rec_at_impl(&c, &mut sz)?;
             if (h.flags & (SIFT_COLR_CONT | SIFT_COLR_DELETED)) == 0 {
-                *offs.add(n as usize) = c.hs + c.pos;
-                *tids.add(n as usize) = h.tid;
-                n += 1;
+                rows.push((c.hs + c.pos, h.tid));
             }
             c.pos += sz;
         }
-        *n_out = n;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
-    unsafe {
-        let h = page_data_mut(page).add(off) as *mut SiftColRecHeadC;
-        (*h).flags |= SIFT_COLR_DELETED;
-    }
+pub(crate) fn sift_rs_wbuf_flag_row(page: &mut PageBytes, off: usize) {
+    let at = SIFT_PAGE_DATA_OFFSET + off + core::mem::offset_of!(SiftColRecHeadC, flags);
+    let flags = u16_at(page, at) | SIFT_COLR_DELETED;
+    put_u16_at(page, at, flags);
 }
 pub unsafe fn sift_rs_cwbuf_bulkdelete(
     index: *mut HostRel,
@@ -425,7 +420,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         let _f = || {
             wbuf_flush_for_read_impl(index)?;
             let hs = wbuf_hs(u16::from((*entry).format));
-            lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out)?;
+            *out = lane_bulkdelete_try(index, entry, hs, cb, cbstate, stats)?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -462,12 +457,13 @@ pub unsafe fn sift_rs_wbuf_verify_page(
     index: *mut HostRel,
     hs: usize,
     schema: *const SiftColSchema,
-    page: *mut u8,
+    page: &PageBytes,
     blk: u32,
 ) -> Result<(), SiftError> {
     unsafe {
+        let page = page.as_ptr();
         let mut c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
-        wbuf_cursor_set(&mut c, page);
+        wbuf_cursor_set(&mut c, page.cast_mut());
         let lhead = &*(page_data(page) as *const SiftLanePageHeadC);
         let mut nrecs = 0u64;
         let known_flags = SIFT_COLR_DELETED | SIFT_COLR_CONT | SIFT_COLR_XMIN | SIFT_COLR_REF;

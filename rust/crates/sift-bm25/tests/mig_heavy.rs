@@ -5,7 +5,7 @@ use sift_bm25::merge_policy::{RunLimits, RunMetric};
 use sift_bm25::mig_heavy::build_runs::{RunHost, SEALED_LEVEL, compact_runs};
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
-use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, doc_has_term, probe_locked};
+use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
 
 fn rng(seed: u64) -> impl FnMut(u64) -> u64 {
@@ -230,14 +230,6 @@ fn unique_probe_protocol() {
         let mut h = Unique { passes: passes.iter().map(|p| p.to_vec()).collect(), now: Vec::new(), log: Vec::new() };
         assert_eq!(probe_locked(&mut h).unwrap(), duplicated, "{log}");
         assert_eq!(h.log.join(" "), log);
-    }
-}
-
-#[test]
-fn doc_has_term_walks_hash_ordered_terms() {
-    let (hashes, lens, terms) = ([1u32, 3, 3, 7], [2u8, 2, 2, 1], b"aabbccd");
-    for (hash, term, want) in [(1, "aa", true), (3, "cc", true), (3, "aa", false), (7, "d", true), (9, "d", false)] {
-        assert_eq!(doc_has_term(&hashes, &lens, terms, hash, term.as_bytes()), want, "{hash} {term}");
     }
 }
 

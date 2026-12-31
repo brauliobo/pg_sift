@@ -1,6 +1,5 @@
 use core::ffi::c_void;
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
-use sift_bm25::wbuf_codec::wbuf_bloom_has;
 use std::sync::{LazyLock, Mutex};
 /// C-ABI mirror of `SiftEstimate` in `src/bm25/runs.h`.
 #[repr(C)]
@@ -69,9 +68,4 @@ pub unsafe fn sift_rs_est_cache_store(
 pub fn sift_rs_est_cache_drop_prefix(prefix: &[u8]) {
     let p = prefix;
     let _ = with_est_cache(|c| c.drop_prefix(p));
-}
-/* ---- BM25 wbuf.c helpers ---- */
-pub(crate) fn wbuf_bloom_has_rs(bloom: &[u64], h: u32) -> bool {
-    let words = bloom;
-    wbuf_bloom_has(words, h)
 }

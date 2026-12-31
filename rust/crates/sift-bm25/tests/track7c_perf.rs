@@ -6,7 +6,7 @@ use std::time::Instant;
 use sift_abi::varint::put_varint;
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost};
-use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
+use sift_bm25::wbuf_asm::{PageFilter, WbufPage, WbufPageHost, WbufReaderDriver, WbufTotals};
 use sift_bm25::wbuf_read::{WbufPackTerm, wbuf_pack_piece_into};
 use sift_host::SiftError;
 
@@ -216,7 +216,7 @@ impl SliceWbufHost {
 }
 
 impl WbufPageHost for SliceWbufHost {
-    fn next_page(&mut self, _force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
+    fn next_page(&mut self, _: PageFilter<'_>, _: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
         let next = match self.cur {
             None => 0,
             Some(i) => i + 1,
@@ -225,10 +225,8 @@ impl WbufPageHost for SliceWbufHost {
             return Ok(None);
         }
         self.cur = Some(next);
-        let len = self.pages[next].0.len();
-        let flags = self.pages[next].1;
-        let has_next = next + 1 < self.pages.len();
-        Ok(Some((len, flags, has_next)))
+        let (page, flags) = &self.pages[next];
+        Ok(Some(WbufPage { used: page.len(), flags: *flags, has_next: next + 1 < self.pages.len() }))
     }
     fn page_recs(&self) -> &[u8] {
         &self.pages[self.cur.unwrap()].0
@@ -302,17 +300,17 @@ fn wbuf_reader_driver_pos_parity_and_bench() {
         pages.push((cur_page, 0));
     }
 
-    type DocSummary = ([u8; 6], u16, u8, bool, bool, u32, usize, usize, usize, usize, usize);
+    type DocSummary = (u64, u16, bool, usize, Vec<u8>);
 
     let run_scan = |need_pos: bool| -> (Vec<DocSummary>, usize, usize, u64, std::time::Duration) {
         let mut host = SliceWbufHost::new(pages.clone());
-        let mut drv = WbufReaderDriver::with_need_pos(1, need_pos);
+        let mut drv = WbufReaderDriver::new(1, need_pos);
         let mut summaries = Vec::with_capacity(NDOCS);
         let mut deleted_count = 0usize;
         let mut pos_docs = 0usize;
         let mut sum_dl = 0u64;
         let t0 = Instant::now();
-        while let Some(doc) = drv.next_doc(&mut host).unwrap() {
+        while let Some(doc) = drv.next_doc(&mut host, &mut |_| true).unwrap() {
             if doc.deleted {
                 deleted_count += 1;
             }
@@ -320,20 +318,8 @@ fn wbuf_reader_driver_pos_parity_and_bench() {
                 pos_docs += 1;
             }
             sum_dl += u64::from(doc.dl);
-            assert_eq!(doc.nterms, TERMS_PER_DOC as u32);
-            summaries.push((
-                doc.tid_bytes,
-                doc.dl,
-                doc.nfields,
-                doc.deleted,
-                doc.assembled,
-                doc.nterms,
-                doc.fdl_off,
-                doc.hash_off,
-                doc.tf_off,
-                doc.len_off,
-                doc.terms_off,
-            ));
+            assert_eq!(doc.hashes.len(), TERMS_PER_DOC);
+            summaries.push((doc.key, doc.dl, doc.deleted, doc.hashes.len(), doc.terms.to_vec()));
         }
         (summaries, deleted_count, pos_docs, sum_dl, t0.elapsed())
     };

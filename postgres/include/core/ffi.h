@@ -615,7 +615,7 @@ typedef struct SiftSegEntry SiftSegEntry;
 extern bool sift_maint_lock(Relation index, bool wait);
 extern void sift_maint_unlock(Relation index);
 extern void sift_maint_options_written(Relation index);
-#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[19])
+#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[16])
 extern bool sift_maint_request_worker(Relation index, SiftWorkerKind kind);
 typedef enum SiftStepResult
 {

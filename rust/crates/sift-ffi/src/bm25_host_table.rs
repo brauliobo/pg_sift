@@ -159,7 +159,13 @@ static TABLE: Bm25Host = Bm25Host {
         })
     },
     #[cfg(feature = "host-pg")]
-    sift_lane_verify: crate::f1::tomb::entry::sift_lane_verify,
+    sift_lane_open: crate::f1::lane::ops::sift_lane_open,
+    #[cfg(feature = "host-pg")]
+    sift_lane_next: crate::f1::lane::ops::sift_lane_next,
+    #[cfg(feature = "host-pg")]
+    sift_lane_bulkdelete: crate::f1::lane::ops::sift_lane_bulkdelete,
+    #[cfg(feature = "host-pg")]
+    sift_lane_verify: crate::f1::lane::lane::sift_lane_verify,
     #[cfg(feature = "host-pg")]
     sift_agg_fetch_cost: sift_pg_agg_plan::plan::pb::read::sift_agg_fetch_cost,
     #[cfg(feature = "host-pg")]

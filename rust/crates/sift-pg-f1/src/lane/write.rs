@@ -494,20 +494,3 @@ pub unsafe fn sift_lane_link(
         })
     }
 }
-pub(crate) unsafe fn f1lt_lane_blocks_rs(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-    n_out: &mut c_int,
-    blks_out: *mut *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f1_lane_blocks(index, entry, n_out, blks_out, err) }
-}
-pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
-    check: *const c_void,
-    arg: *mut c_void,
-    page: *mut u8,
-    blk: u32,
-) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreCallback; n0: 1, p0: check.cast_mut(), p1: arg, p2: page, n1: blk).try_call() }
-}

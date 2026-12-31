@@ -1,25 +1,23 @@
-use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
-};
+use crate::bm25::bm25::RowIsDead;
+use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_rel_close};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::lane::lane::{sift_lane_npages, sift_rs_f1_lane_blocks, sift_rs_f1_lane_verify};
+use crate::lane::lane::{sift_lane_npages, sift_lane_verify, sift_rs_f1_lane_blocks};
+use crate::lane::ops::sift_lane_bulkdelete;
 use crate::leaf::helpers::cpg_dir_read;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::b3_spin;
 use crate::leaf::write_buffer_hooks::*;
 use crate::table::col::api::SiftColSchema;
-use crate::tomb::journal::sift_rs_f1_lane_bulkdelete;
 use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
 use crate::wbuf::lookup::{sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
+use sift_abi::bytes::PageBytes;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_sys::pg::TimestampDifferenceExceeds;
 pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
@@ -103,67 +101,20 @@ pub(crate) unsafe fn gen_context_create_try(_name: *const c_char) -> Result<*mut
 pub(crate) unsafe fn mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64 {
     unsafe { MemoryContextMemAllocated(cx, true) as i64 }
 }
-unsafe extern "C" fn collect_rows_rs_cb(
-    arg: *mut c_void,
-    page: *mut c_void,
-    offs: *mut usize,
-    tids: *mut CItemPointerData,
-) -> c_int {
-    unsafe {
-        let w = &*arg.cast::<PageWalkC>();
-        let mut n = 0;
-        pg_result(w.index, || sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n));
-        n
-    }
-}
-unsafe extern "C" fn flag_row_rs_cb(page: *mut c_void, off: usize) {
-    unsafe { sift_rs_wbuf_flag_row(page.cast(), off) };
-}
-unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32) {
-    unsafe {
-        let w = &*arg.cast::<PageWalkC>();
-        pg_result(w.index, || sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk));
-    }
-}
-#[allow(clippy::too_many_arguments)]
+/// # Safety
+/// The arguments of [`sift_lane_bulkdelete`], and `entry` is valid.
 pub(crate) unsafe fn lane_bulkdelete_try(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     hs: usize,
-    recsize0: usize,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    cb: RowIsDead,
     cbstate: *mut c_void,
     stats: *mut sift_abi::handles::SiftAggScanStats,
-    out: *mut i64,
-) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid index, entry, callback, and stats pointers.
+) -> Result<i64, SiftError> {
+    // SAFETY: the caller's.
     unsafe {
-        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
-            sift_cpg_palloc(ptr::null_mut(), BLCKSZ, false, p, err)
-        })?;
-        let mut w = PageWalkC { index, hs, schema: ptr::null() };
-        let mut live = 0;
-        let res = sift_pg_base::guard::call_host(|err| {
-            sift_rs_f1_lane_bulkdelete(
-                index,
-                entry.cast(),
-                hs,
-                recsize0,
-                page.cast(),
-                collect_rows_rs_cb,
-                flag_row_rs_cb,
-                (&raw mut w).cast(),
-                cb,
-                cbstate,
-                &mut live,
-                out,
-                err,
-            )
-        });
-        sift_cpg_pfree(page);
-        res?;
-        crate::store::shims::sift_f1lt_stats_add(stats, live, *out);
-        Ok(())
+        let mut records = |page: &PageBytes, rows: &mut Vec<_>| sift_rs_wbuf_collect_rows(index, hs, page, rows);
+        sift_lane_bulkdelete(index, &*entry.cast(), hs, &mut records, sift_rs_wbuf_flag_row, cb, cbstate, stats)
     }
 }
 pub(crate) unsafe fn lane_extents_try(
@@ -202,10 +153,10 @@ pub(crate) unsafe fn lane_verify_try(
     hs: usize,
     schema: *const SiftColSchema,
 ) -> Result<(), SiftError> {
-    let mut w = PageWalkC { index, hs, schema };
     // SAFETY: caller passes valid index, entry, and schema pointers.
     unsafe {
-        sift_rs_f1_lane_verify(index, entry.cast(), hs, (verify_page_rs_cb as *const u8).cast(), (&raw mut w).cast())
+        let mut check = |page: &PageBytes, blk| sift_rs_wbuf_verify_page(index, hs, schema, page, blk);
+        sift_lane_verify(index, &*entry.cast(), hs, &mut check)
     }
 }
 pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift_host::SiftError> {

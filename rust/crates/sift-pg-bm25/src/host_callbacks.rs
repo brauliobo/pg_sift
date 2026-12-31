@@ -106,13 +106,10 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTabl
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<36> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
     crate::planner_maintenance::hook_callbacks::bm25_heap_check_tramp_rs as *const (),
     crate::planner_maintenance::hook_callbacks::bm25_returning_lookup_rs as *const (),
-    crate::planner_maintenance::exports::bm25_wbuf_collect_docs_cb as *const (),
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
-    crate::planner_maintenance::exports::bm25_wbuf_flag_doc_cb as *const (),
-    crate::planner_maintenance::exports::bm25_wbuf_page_skip_cb as *const (),
     crate::index_access::am::sift_ambeginscan as *const (),
     crate::index_access::build::sift_ambuild as *const (),
     crate::index_access::build::sift_ambuildempty as *const (),

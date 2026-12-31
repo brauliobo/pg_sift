@@ -523,6 +523,7 @@ dependencies = [
  "sift-abi",
  "sift-bm25",
  "sift-codec",
+ "sift-f1-store",
  "sift-f2-wire",
  "sift-host",
  "sift-pg-base",

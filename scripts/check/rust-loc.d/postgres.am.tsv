@@ -1,2 +1,2 @@
-16066
+16029
 +13	bug fix: a column delta update allocates before its critical section, so running out of memory keeps the server up

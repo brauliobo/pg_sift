@@ -14,7 +14,7 @@ use sift_bm25::posting::phrase::{
     keyspool_decode_one, keyspool_encode_into, phrase_match_n, phrase_match2, pos_decode_into, pos_next_record,
 };
 use sift_bm25::rank::{Bm25Params, bound_u8, tf_encode_slice, topk_push_by, topk_sort_by};
-use sift_bm25::wbuf_codec::{WbufTermSize, wbuf_bloom_add, wbuf_bloom_has, wbuf_fit_piece, wbuf_terms_pos_inlineable};
+use sift_bm25::wbuf_codec::{WbufTermSize, wbuf_fit_piece, wbuf_terms_pos_inlineable};
 
 #[test]
 fn bitmap_ffi_wrap_and_keylist_roundtrip() {
@@ -119,9 +119,6 @@ fn estimate_cache_wbuf_and_planner_math() {
     assert_eq!(cache.drop_prefix(b"locA"), 1);
     assert!(cache.is_empty());
 
-    let mut bloom = [0u64; 4];
-    wbuf_bloom_add(&mut bloom, 0x1234_5678);
-    assert!(wbuf_bloom_has(&bloom, 0x1234_5678));
     let terms = [
         WbufTermSize { term_len: 5, pos_len: 2, has_pos_ptr: true },
         WbufTermSize { term_len: 6, pos_len: 1, has_pos_ptr: true },
@@ -142,30 +139,10 @@ fn estimate_cache_wbuf_and_planner_math() {
 
 #[test]
 fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
-    use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
     use sift_bm25::wbuf_read::{
         SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS, WbufPackTerm,
         wbuf_build_wide_bloom, wbuf_collect_page_docs, wbuf_pack_piece_into, wbuf_verify_page,
     };
-    use sift_host::SiftError;
-
-    struct OnePageHost {
-        recs: Vec<u8>,
-        flags: u16,
-        emitted: bool,
-    }
-    impl WbufPageHost for OnePageHost {
-        fn next_page(&mut self, _force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
-            if self.emitted {
-                return Ok(None);
-            }
-            self.emitted = true;
-            Ok(Some((self.recs.len(), self.flags, false)))
-        }
-        fn page_recs(&self) -> &[u8] {
-            &self.recs
-        }
-    }
 
     // C `v6.0.0rc18` `SiftWbufFieldHeaderData`: 48 base + 1024 wide + 56 sum_fdl + 4 nfdocs + 4 pad = 1136.
     assert_eq!(SIFT_WBUF_HDR_BASE, 48);
@@ -221,13 +198,4 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
     let collected = wbuf_collect_page_docs(&page[SIFT_WBUF_HDR_FIELD..used], SIFT_WBUF_HDR_FIELD)
         .expect("collect docs at offset 1136");
     assert_eq!(collected, vec![(SIFT_WBUF_HDR_FIELD, tid)]);
-
-    let mut host = OnePageHost { recs: page[SIFT_WBUF_HDR_FIELD..used].to_vec(), flags: 0x0004, emitted: false };
-    let mut drv = WbufReaderDriver::new(1);
-    drv.note_page(1, 5, false, 0, &[]);
-    let doc = drv.next_doc(&mut host).unwrap().unwrap();
-    assert_eq!(doc.dl, 5);
-    assert_eq!(doc.nfields, 2);
-    assert_eq!(doc.nterms, 1);
-    assert!(!doc.assembled);
 }

@@ -5,7 +5,6 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::sift_warn_due;
     pub(crate) use crate::lane::lane::{
         CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages, sift_lane_swap_active,
-        sift_rs_f1_lane_blocks,
     };
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_alloc_extent, try_alloc_page};
     pub(crate) use crate::store::host::{
@@ -24,7 +23,6 @@ pub(crate) mod prelude {
     pub(crate) use core::ffi::{c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
-    pub(crate) use sift_abi::ffi::CItemPointerData;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
@@ -32,9 +30,13 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
 use self::prelude::*;
-pub(crate) use crate::lane::write::{f1lt_lane_blocks_rs, lane_grow_rs, lane_lock_tail_rs};
-use crate::store::host::StoreCallback;
-use sift_pg_base::pg_leaf;
+use crate::bm25::bm25::{LaneRecords, LaneSkip, RowIsDead};
+use crate::lane::lane::lane_block_list;
+pub(crate) use crate::lane::write::{lane_grow_rs, lane_lock_tail_rs};
+use crate::store::shims::sift_f1lt_stats_add;
+use sift_abi::bytes::{PageBytes, u32_at};
+use sift_f1_store::lane::LaneCursor;
+use sift_pg_base::pg::guard;
 pub(crate) const SIFT_WARN_BUFFER_OPEN: u32 = 1;
 pub(crate) use crate::abi::consts::SIFT_META_FAILURES_MASK;
 pub(crate) const SIFT_MAINT_ERRMSG_LEN: usize = 192;
@@ -110,24 +112,54 @@ pub(crate) fn lane_read_header_rs(
     let _guard = LockedBuf::new(buf, page);
     Ok(unsafe { *lane_hdr_ptr(page) })
 }
+/// Copies a page of write buffer `generation`, only its header when `skip` leaves it out. Returns whether it did.
 pub(crate) fn lane_copy_page_rs(
     index: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
-    dst: *mut u8,
+    page: &mut PageBytes,
     hdrsize: usize,
-) -> Result<(), SiftError> {
-    let (buf, page) = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
+    skip: Option<LaneSkip<'_>>,
+) -> Result<bool, SiftError> {
+    let (buf, ptr) = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
+    let held = LockedBuf::new(buf, ptr);
     let used = buf_page_info(buf).used as usize;
-    unsafe {
-        sift_pg_base::guard::copy_opt(page, dst, SIFT_BLCKSZ);
-        UnlockReleaseBuffer(buf);
-    }
+    let skipped = skip.map_or(Ok(false), |skip| skip(held.bytes()))?;
+    let len = if skipped { SIFT_PAGE_DATA_OFFSET + hdrsize } else { SIFT_BLCKSZ };
+    page[..len].copy_from_slice(&held.bytes()[..len]);
+    drop(held);
     if used < hdrsize {
         let msg = format!("Write buffer block {blk} of segment {generation} is truncated.");
-        return try_raise_store_corrupt(index, &msg);
+        try_raise_store_corrupt(index, &msg)?;
     }
-    Ok(())
+    Ok(skipped)
+}
+/// A cursor on the first page of the write buffer `entry`.
+///
+/// # Safety
+/// `index` is an open relation.
+pub unsafe fn sift_lane_open(index: *mut sift_abi::HostRel, entry: &CSiftSegEntry) -> Result<LaneCursor, SiftError> {
+    Ok(LaneCursor::new(lane_read_header_rs(index, entry)?.lanes.map(|lane| lane.head)))
+}
+/// Copies the next page of the write buffer to `page`. Returns whether `skip` left its records out, or `None`
+/// after the last page.
+///
+/// # Safety
+/// `index` is an open relation.
+pub unsafe fn sift_lane_next(
+    index: *mut sift_abi::HostRel,
+    generation: u64,
+    cursor: &mut LaneCursor,
+    page: &mut PageBytes,
+    hdrsize: usize,
+    skip: Option<LaneSkip<'_>>,
+) -> Result<Option<bool>, SiftError> {
+    let Some(blk) = cursor.next_block() else {
+        return Ok(None);
+    };
+    let skipped = lane_copy_page_rs(index, generation, blk, page, hdrsize, skip)?;
+    cursor.passed(blk, u32_at(page, SIFT_PAGE_DATA_OFFSET));
+    Ok(Some(skipped))
 }
 pub(crate) fn f1lt_read_next_blk_rs(
     index: *mut sift_abi::HostRel,
@@ -139,80 +171,52 @@ pub(crate) fn f1lt_read_next_blk_rs(
     unsafe { UnlockReleaseBuffer(buf) };
     Ok(next)
 }
+/// Flags the records of dead rows in the write buffer `entry`, adds to `stats`, and returns how many.
+///
+/// # Safety
+/// `index` is an open relation, `dead` can be called with `state`, and `stats` is null or valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
+pub unsafe fn sift_lane_bulkdelete(
     index: *mut sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-    blk: u32,
+    entry: &CSiftSegEntry,
     hdrsize: usize,
-    dst: *mut u8,
-    skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
-    skip_arg: *mut c_void,
-    skipped_out: *mut bool,
-    next_out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let seg = *e;
-        if let Some(skip_fn) = skip {
-            let (buf, page) = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, seg.generation)?;
-            let guard = LockedBuf::new(buf, page);
-            let skipped = pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut u8, p1: skip_arg, p2: page).try_run()?.b0;
-            let used = buf_page_info(buf).used as usize;
-            let copy_len = if skipped { SIFT_PAGE_DATA_OFFSET + hdrsize } else { SIFT_BLCKSZ };
-            sift_pg_base::guard::copy_opt(page, dst, copy_len);
-            drop(guard);
-            sift_pg_base::guard::write_opt(skipped_out, skipped);
-            if used < hdrsize {
-                let msg = format!("Write buffer block {blk} of segment {} is truncated.", seg.generation);
-                return try_raise_store_corrupt(index, &msg);
+    records: LaneRecords<'_>,
+    flag: fn(&mut PageBytes, usize),
+    dead: RowIsDead,
+    state: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+) -> Result<i64, SiftError> {
+    let (mut live, mut removed, mut found) = (0i64, 0i64, Vec::new());
+    let mut page: PageBytes = [0; SIFT_BLCKSZ];
+    // SAFETY: the relation is open.
+    for blk in unsafe { lane_block_list(index, entry) }? {
+        lane_copy_page_rs(index, entry.generation, blk, &mut page, hdrsize, None)?;
+        found.clear();
+        records(&page, &mut found)?;
+        let all = found.len();
+        let rows = &mut found[..];
+        // SAFETY: the callback is valid for `state`, and takes the address of a row that lives here.
+        let ndead = guard(|| unsafe {
+            let mut n = 0;
+            for i in 0..rows.len() {
+                if dead(&raw mut rows[i].1, state) {
+                    rows[n] = rows[i];
+                    n += 1;
+                }
             }
-        } else {
-            lane_copy_page_rs(index, seg.generation, blk, dst, hdrsize)?;
-        }
-        if !next_out.is_null() {
-            *next_out = (*lane_head_ptr(dst)).next;
-        }
-        Ok(())
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
-    index: *mut sift_abi::HostRel,
-    blk: u32,
-    scratch: *mut u8,
-    collect: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut usize, *mut CItemPointerData) -> c_int,
-    flag: unsafe extern "C" fn(*mut c_void, usize),
-    arg: *mut c_void,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    offs: *mut usize,
-    tids: *mut CItemPointerData,
-) -> Result<(i64, i64), SiftError> {
-    unsafe {
-        let n = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut u8, p1: arg, p2: scratch, p3: offs, p4: tids)
-            .try_run()?
-            .i0 as usize;
-        let (mut ndead, mut live) = (0usize, 0i64);
-        for k in 0..n {
-            if pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut u8, p1: tids.add(k), p2: cbstate).try_run()?.b0 {
-                *offs.add(ndead) = *offs.add(k);
-                ndead += 1;
-            } else {
-                live += 1;
-            }
-        }
+            n
+        })?;
         if ndead > 0 {
-            let (buf, pg) = try_lane_read_locked(index, blk, PG_BUF_EXCL as i32)?;
-            let _guard = LockedBuf::new(buf, pg);
-            let mut xs = try_xlog_start(index)?;
-            let wp = try_xlog_register(&mut xs, buf, 0)?;
-            for k in 0..ndead {
-                pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut u8, p1: wp, u0: (*offs.add(k)) as u64).try_call()?;
-            }
-            try_xlog_finish(&mut xs)?;
+            let (buf, ptr) = try_lane_read_locked(index, blk, PG_BUF_EXCL as i32)?;
+            let _held = LockedBuf::new(buf, ptr);
+            try_xlog_edit_one(index, buf, 0, |page| found[..ndead].iter().for_each(|&(at, _)| flag(page, at)))?;
         }
-        Ok((live, ndead as i64))
+        removed += ndead as i64;
+        live += (all - ndead) as i64;
+        try_check_interrupts()?;
     }
+    sift_f1lt_stats_add(stats, live, removed);
+    Ok(removed)
 }
 pub(crate) fn lane_step_rs(index: *mut sift_abi::HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
     try_check_interrupts()?;

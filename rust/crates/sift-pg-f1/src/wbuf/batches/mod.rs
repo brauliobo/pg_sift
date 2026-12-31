@@ -274,7 +274,7 @@ fn fresh_read(
             None => ptr::null_mut(),
         };
         for (l, lane_st) in lane.iter_mut().enumerate() {
-            let head = r.it.head[l];
+            let head = r.it.heads()[l];
             if lane_st.blk == INVALID_BLOCK_NUMBER && head == INVALID_BLOCK_NUMBER {
                 continue;
             }

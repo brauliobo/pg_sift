@@ -56,17 +56,3 @@ pub fn probe_locked<H: UniqueHost>(h: &mut H) -> Result<bool, SiftError> {
         h.wait()?;
     }
 }
-
-/// Whether a write-buffer document, its terms sorted by hash and concatenated in `terms`, holds `term`.
-#[must_use]
-pub fn doc_has_term(hashes: &[u32], lens: &[u8], terms: &[u8], hash: u32, term: &[u8]) -> bool {
-    let mut at = 0;
-    for (&h, &len) in hashes.iter().zip(lens).take_while(|&(&h, _)| h <= hash) {
-        let end = at + usize::from(len);
-        if h == hash && &terms[at..end] == term {
-            return true;
-        }
-        at = end;
-    }
-    false
-}

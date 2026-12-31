@@ -97,4 +97,3 @@ pub(crate) unsafe fn sift_f1lt_rel_nblocks_try(
     }
 }
 pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1lt_check_interrupts_try;
-pub(crate) use crate::store::shims::prelude::f1lt_lane_blocks_rs as sift_f1lt_lane_blocks_try;

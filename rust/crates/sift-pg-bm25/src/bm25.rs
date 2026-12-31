@@ -3,6 +3,8 @@ use crate::seg_abi::*;
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
+use sift_abi::bytes::PageBytes;
+#[cfg(feature = "host-pg")]
 use sift_abi::ffi::CSiftExtent;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CSiftExtent as CExtent;
@@ -11,8 +13,24 @@ use sift_abi::handles::{SiftDirSnapshot, SiftLive2BoundEntry, SiftSegHeaderData,
 #[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
+use sift_f1_store::lane::LaneCursor;
+#[cfg(feature = "host-pg")]
+use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::abi::engine::*;
 use std::sync::OnceLock;
+/// Decides on a page still in its buffer whether to leave its records out.
+#[cfg(feature = "host-pg")]
+pub type LaneSkip<'a> = &'a mut dyn FnMut(&PageBytes) -> Result<bool, SiftError>;
+/// Lists the live records of a page: where each one starts, and its row.
+#[cfg(feature = "host-pg")]
+pub type LaneRecords<'a> = &'a mut dyn FnMut(&PageBytes, &mut Vec<(usize, CItemPointerData)>) -> Result<(), SiftError>;
+/// Checks a page and is told its block.
+#[cfg(feature = "host-pg")]
+pub type LaneCheck<'a> = &'a mut dyn FnMut(&PageBytes, u32) -> Result<(), SiftError>;
+/// PostgreSQL's `IndexBulkDeleteCallback`: whether VACUUM removes the row.
+#[cfg(feature = "host-pg")]
+pub type RowIsDead = unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool;
 static HOST: OnceLock<&'static Bm25Host> = OnceLock::new();
 pub fn register_host(table: &'static Bm25Host) {
     HOST.get_or_init(|| table);
@@ -253,13 +271,34 @@ rs_unsafe fn sift_lane_seal_ex(
     sealed_out: *mut CSiftSegEntry,
 ) -> u64;
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_lane_open(index: *mut sift_abi::HostRel, entry: &CSiftSegEntry) -> Result<LaneCursor, SiftError>;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_lane_next(
+    index: *mut sift_abi::HostRel,
+    generation: u64,
+    cursor: &mut LaneCursor,
+    page: &mut PageBytes,
+    hdrsize: usize,
+    skip: Option<LaneSkip<'_>>,
+) -> Result<Option<bool>, SiftError>;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_lane_bulkdelete(
+    index: *mut sift_abi::HostRel,
+    entry: &CSiftSegEntry,
+    hdrsize: usize,
+    records: LaneRecords<'_>,
+    flag: fn(&mut PageBytes, usize),
+    dead: RowIsDead,
+    state: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+) -> Result<i64, SiftError>;
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_verify(
     index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
+    entry: &CSiftSegEntry,
     hdrsize: usize,
-    check: *const c_void,
-    arg: *mut c_void,
-);
+    check: LaneCheck<'_>,
+) -> Result<(), SiftError>;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
 #[cfg(feature = "host-pg")]

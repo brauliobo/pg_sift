@@ -5,6 +5,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
 use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f1_store::lane::LaneCursor;
 use sift_pg_base::guard::opt_slice;
 pub mod arena;
 pub mod batches;
@@ -173,22 +174,8 @@ pub struct RefRowC {
     pub gone: bool,
     pub got: bool,
 }
-pub use crate::table::col::live::SiftSegEntryC;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftLaneIterC {
-    pub index: *mut HostRel,
-    pub entry: *const SiftSegEntryC,
-    pub head: [u32; SIFT_LANES],
-    pub lane: c_int,
-    pub nextblk: u32,
-    pub blk: u32,
-    pub skip: Option<unsafe extern "C" fn(arg: *mut c_void, src: *mut u8) -> bool>,
-    pub skip_arg: *mut c_void,
-    pub skipped: bool,
-}
-sift_pg_base::from_zeros!(SiftLaneIterC);
 pub use crate::table::col::gorder::StringInfoDataC;
+pub use crate::table::col::live::SiftSegEntryC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCWbufReaderC {
@@ -200,7 +187,8 @@ pub struct SiftCWbufReaderC {
     pub prev_spans: bool,
     pub page_recs: u64,
     pub read_recs: u64,
-    pub it: SiftLaneIterC,
+    pub it: LaneCursor,
+    pub skipped: bool,
     pub pagefn: Option<unsafe extern "C" fn(arg: *mut c_void, blk: u32, page: *mut u8, used: usize)>,
     pub pagearg: *mut c_void,
     pub page: *mut u8,

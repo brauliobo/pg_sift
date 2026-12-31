@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use sift_abi::{
     HostCallInfo, HostIndexOptInfo, HostMemCtx, HostMemTracker, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
     HostWriteTarget, PgBitmapset, PgErrorData, PgList, PgNode, SiftErrBuf, SiftStatus,
@@ -64,38 +64,7 @@ guarded!(read_lane(index: *mut HostRel, block: u64, mode: i64) -> ReadLane);
 record!(ReadHeader, data: *mut c_void, buffer: i64, page_type: u64, pages: u64, used: u64, valid: bool);
 guarded!(read_header(index: *mut HostRel, block: u64, generation: u64) -> ReadHeader);
 guarded!(write_summary(index: *mut HostRel, summary: *mut c_void, buffer: i64, extend: bool));
-guarded!(
-    lane_iter(context: *mut HostMemCtx, index: *mut HostRel, entry: *mut c_void, reader: *mut c_void) -> *mut c_void
-);
-record!(LaneNext, data: *mut c_void, used: u64, valid: bool, skipped: bool, more: bool);
-guarded!(lane_next(iter: *mut c_void, page: *mut c_void, size: u64) -> LaneNext);
-guarded!(
-    lane_delete(
-        index: *mut HostRel,
-        entry: *mut c_void,
-        reader: *mut c_void,
-        state: *mut c_void,
-        callback: *mut c_void,
-        arg: *mut c_void,
-        stats: *mut c_void,
-        size: u64,
-    ) -> i64
-);
 leaf!(bool_arg(fcinfo: *mut HostCallInfo) -> bool);
-pub(crate) fn filter_page(
-    filter: *mut c_void,
-    arg: *mut c_void,
-    data: *mut c_void,
-    count: i64,
-) -> Result<bool, SiftError> {
-    // SAFETY: Caller passes a valid `SiftWbufPageFilter` function pointer and page buffer.
-    unsafe {
-        pg::pg_try_call(|| {
-            let f: unsafe extern "C" fn(*mut u8, *mut u8, c_int) -> bool = *(&raw const filter).cast();
-            f(arg.cast(), data.cast(), count as c_int)
-        })
-    }
-}
 record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields: bool);
 leaf!(wbuf_options(index: *mut HostRel) -> WbufOptions);
 record!(WbufLimit, limit: u64, unique: bool);
@@ -262,7 +231,7 @@ record!(MergeLimits, temp_limit: i64, max_bytes: u64, wide: bool);
 pub(crate) fn merge_limits(index: *mut HostRel) -> Result<MergeLimits, SiftError> {
     #[cfg(feature = "testing")]
     unsafe extern "C" {
-        static sift_test_merge_max_kb: c_int;
+        static sift_test_merge_max_kb: core::ffi::c_int;
     }
     #[cfg(feature = "testing")]
     let max_bytes = {

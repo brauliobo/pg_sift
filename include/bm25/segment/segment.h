@@ -349,32 +349,6 @@ StaticAssertDecl(sizeof(SiftFieldDlTrailer) == 272, "SiftFieldDlTrailer must be 
 extern void sift_wbuf_stage_init(void);
 extern uint64 sift_wbuf_seal(Relation index, bool force);
 extern uint64 sift_wbuf_seal_vacuum(Relation index);
-typedef struct SiftWbufDoc
-{
-	ItemPointerData tid;
-	uint16		dl;
-	uint8		nfields;		/* of field_dl */
-	const uint16 *field_dl;		/* the lengths of the fields of the doc, NULL for a doc written without (an older build) */
-	uint32		nterms;			/* may exceed 64k distinct terms */
-	bool		deleted;
-	bool		has_pos;		/* true when record carried SIFT_WBUF_POS inline positions */
-	const uint32 *hash;
-	const uint8 *tf;
-	const uint8 *len;
-	const char *terms;			/* concatenated, sum(len) bytes */
-	const uint16 *poslen;		/* [nterms] byte length of each term's position record (0 for synthetic), NULL when !has_pos */
-	const uint8 *pos;			/* concatenated, sum(poslen) bytes, NULL when !has_pos */
-} SiftWbufDoc;
-typedef struct SiftWbufReader SiftWbufReader;
-typedef bool (*SiftWbufPageFilter) (void *arg, const uint64 *bloom, int nwords);
-extern bool sift_wbuf_has_field_totals(const SiftSegEntry *entry);
-extern void sift_wbuf_skipped_fields(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum);
-extern bool sift_wbuf_bloom_has(const uint64 *bloom, int nwords, uint32 hash);
-extern void sift_wbuf_note_walked(const SiftWbufReader *r);
-extern SiftWbufReader *sift_wbuf_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, SiftWbufPageFilter filter, void *filter_arg);
-extern bool sift_wbuf_next(SiftWbufReader *r, SiftWbufDoc *doc);
-extern void sift_wbuf_totals(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum_dl);
-extern void sift_wbuf_close(SiftWbufReader *r);
 extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry, IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
 #ifndef SIFT_PARALLEL_H
 #define SIFT_PARALLEL_H

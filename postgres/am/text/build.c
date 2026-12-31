@@ -45,7 +45,7 @@ int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
 #endif
 static SiftCacheKind pg_misc_cache_kinds[4];
 static text doctext_unread;
-#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[25])
+#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[22])
 extern void bm25a_ts_register_hooks(SyscacheCallbackFunction cb, uint64 (*o) (void *), bool (*ev) (void *), Size (*b) (void *));
 extern SiftStatus bm25a_build_table_scan_try(Relation h, Relation idx, IndexInfo *info, SiftBuildShared *sh, bool prog, void (*cb) (void *, uint32, uint16, Datum *, bool *, bool), void *ctx, double *rt, SiftErrBuf *e);
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);

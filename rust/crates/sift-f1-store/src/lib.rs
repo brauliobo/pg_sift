@@ -12,6 +12,7 @@ pub mod dml_scan_reader_abi_types;
 pub mod engine_planner_wire_types;
 pub mod keycols_cube_records;
 pub mod keycols_gorder_point_records;
+pub mod lane;
 pub mod live;
 pub mod pagg_records;
 pub mod root_c_logic_exports_wire_types;

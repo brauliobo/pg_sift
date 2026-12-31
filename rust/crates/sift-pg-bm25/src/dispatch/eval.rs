@@ -2,13 +2,12 @@ use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
 use crate::dispatch::io::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
 use crate::dispatch::{host_try, rs_register_drop};
-use crate::eval_abi::{CSiftIndexState, CSiftWbufDoc, CWbufTermEnt};
+use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
 use crate::posting_tf_api::sift_post_rewind;
 use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
 use crate::{SiftCur, SiftSegEntry};
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -340,91 +339,6 @@ pub(crate) unsafe fn eval_call_page_step(
 ) -> Result<bool, SiftError> {
     unsafe { host_try(|| cb(arg, blk, offmask)) }
 }
-/* ---- Wbuf bridge (PG calls Rust wread directly; embed returns no-op) ---- */
-#[inline]
-pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe { crate::entry::helpers::wbuf_bloom_has_rs(opt_slice(bloom, nwords.max(0) as usize), hash) }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (bloom, nwords, hash);
-        false
-    }
-}
-#[inline]
-pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> bool {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe { (*entry).format >= 2 }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = entry;
-        false
-    }
-}
-#[inline]
-pub(crate) unsafe fn eval_wbuf_open(
-    index: *mut HostRel,
-    entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
-    filter: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool>,
-    arg: *mut c_void,
-    need_pos: bool,
-) -> Result<*mut c_void, SiftError> {
-    #[cfg(feature = "host-pg")]
-    unsafe {
-        let mut out = ptr::null_mut();
-        crate::planner_maintenance::wread::wbuf_open_st(index, entry, mcxt, filter, arg, need_pos, &mut out)?;
-        Ok(out)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (index, entry, mcxt, filter, arg, need_pos);
-        Ok(ptr::null_mut())
-    }
-}
-#[inline]
-pub(crate) unsafe fn eval_wbuf_next(r: *mut c_void, doc: *mut CSiftWbufDoc) -> Result<bool, SiftError> {
-    #[cfg(feature = "host-pg")]
-    unsafe {
-        let mut out = false;
-        crate::planner_maintenance::wread::wbuf_next_st(r.cast(), &mut *doc, &mut out)?;
-        Ok(out)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (r, doc);
-        Ok(false)
-    }
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn eval_wbuf_finish(
-    r: *mut c_void,
-    note_walked: bool,
-    fields: bool,
-    fdocs: *mut u64,
-    fsum: *mut u64,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        #[cfg(feature = "host-pg")]
-        {
-            crate::planner_maintenance::wread::wbuf_finish_st(r.cast(), note_walked, fields, fdocs, fsum, ndocs, sum_dl)
-        }
-        #[cfg(not(feature = "host-pg"))]
-        {
-            let _ = (r, note_walked, fields, fdocs, fsum);
-            sift_pg_base::guard::write_opt(ndocs, 0);
-            sift_pg_base::guard::write_opt(sum_dl, 0);
-            Ok(())
-        }
-    }
-}
 /* ---- Rank & Runs wrappers ---- */
 #[inline]
 pub(crate) fn rank_visit_phase(kind: c_int) {
@@ -482,7 +396,7 @@ pub(crate) unsafe fn rank_hitspill_begin(
     #[cfg(not(feature = "host-pg"))]
     {
         let _ = (mcxt, work_mem_kb, ordered);
-        Ok(ptr::null_mut())
+        Ok(core::ptr::null_mut())
     }
 }
 #[inline]

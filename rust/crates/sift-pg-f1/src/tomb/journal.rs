@@ -1,16 +1,12 @@
 use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::pg_free;
 use crate::common::{host_out, invariant_err};
-use crate::consts::SIFT_LANES;
 use crate::guard::{opt_slice, run_ffi};
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note,
-    sift_f1lt_lane_blocks_try, sift_f1lt_read_tomb_page_try, sift_f1lt_rel_nblocks_try, sift_f1lt_visit_journal_phase,
+    sift_f1lt_read_tomb_page_try, sift_f1lt_rel_nblocks_try, sift_f1lt_visit_journal_phase,
 };
-use crate::store::types::CSiftSegEntry;
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
-use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -18,8 +14,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_maint::pjdir::PjdirError;
 use sift_maint::tomb::{
-    PairJournalSummary, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle,
-    should_skip_journal_page,
+    PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle, should_skip_journal_page,
 };
 use sift_pg_base::host_result;
 const JPAGES_SLOTS: usize = 512;
@@ -58,22 +53,6 @@ pub struct CSiftJournalWalk {
     pub pos: u32,
     pub read: CSiftTombPageRead,
 }
-/// C-ABI `SiftLaneIter` matching `src/core/f1/lane.h` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLaneIter {
-    pub index: *mut HostRel,
-    pub entry: *const CSiftSegEntry,
-    pub head: [u32; SIFT_LANES],
-    pub lane: c_int,
-    pub nextblk: u32,
-    pub blk: u32,
-    pub skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
-    pub skip_arg: *mut c_void,
-    pub skipped: bool,
-    pub _pad: [u8; 7],
-}
-const _: () = assert!(size_of::<CSiftLaneIter>() == 88);
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
 #[inline]
 pub(crate) fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: PairJournalSummary) {
@@ -248,131 +227,6 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             w.pos += 1;
             if let Some(o) = out.as_mut() {
                 *o = &w.read.entries[idx];
-            }
-            Ok(())
-        };
-        run_ffi(err, _f)
-    }
-}
-/* ---- Lane iterator & bulkdelete ---- */
-pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
-    it: *mut CSiftLaneIter,
-    index: *mut HostRel,
-    entry: *const CSiftSegEntry,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
-        let hdr = crate::lane::ops::lane_read_header_rs(index, &*entry)?;
-        *iter = CSiftLaneIter {
-            index,
-            entry,
-            head: [INVALID_BLOCK_NUMBER; SIFT_LANES],
-            lane: 0,
-            nextblk: INVALID_BLOCK_NUMBER,
-            blk: 0,
-            skip: None,
-            skip_arg: ptr::null_mut(),
-            skipped: false,
-            _pad: [0; 7],
-        };
-        for (dst, lane) in iter.head.iter_mut().zip(hdr.lanes.iter()) {
-            *dst = lane.head;
-        }
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
-    it: *mut CSiftLaneIter,
-    dst: *mut u8,
-    hdrsize: usize,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
-        let mut blk = iter.nextblk;
-        while blk == INVALID_BLOCK_NUMBER && (iter.lane as usize) < SIFT_LANES {
-            blk = iter.head[iter.lane as usize];
-            iter.lane += 1;
-        }
-        if blk == INVALID_BLOCK_NUMBER {
-            if let Some(o) = out.as_mut() {
-                *o = false;
-            }
-            return Ok(());
-        }
-        let mut nextblk = INVALID_BLOCK_NUMBER;
-        crate::lane::ops::f1lt_lane_iter_copy_rs(
-            iter.index,
-            iter.entry,
-            blk,
-            hdrsize,
-            dst,
-            iter.skip,
-            iter.skip_arg,
-            &mut iter.skipped,
-            &mut nextblk,
-        )?;
-        iter.blk = blk;
-        iter.nextblk = nextblk;
-        if let Some(o) = out.as_mut() {
-            *o = true;
-        }
-        Ok(())
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
-    index: *mut HostRel,
-    entry: *const CSiftSegEntry,
-    hdrsize: usize,
-    minrec: usize,
-    scratch: *mut u8,
-    collect: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut usize, *mut CItemPointerData) -> c_int,
-    flag: unsafe extern "C" fn(*mut c_void, usize),
-    arg: *mut c_void,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    live_out: *mut i64,
-    removed_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let seg = entry.as_ref().ok_or_else(|| invariant_err("null seg entry"))?;
-            let mut nb: c_int = 0;
-            let blks_ptr: *mut u32 = host_out(ptr::null_mut(), |output, err| {
-                sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, &mut *err)
-            })?;
-            let cap = (SIFT_PAGE_PAYLOAD / minrec.max(1)).max(1);
-            let mut offs = vec![0usize; cap];
-            let mut tids = vec![CItemPointerData::default(); cap];
-            let mut total_removed = 0i64;
-            let mut total_live = 0i64;
-            let blks = opt_slice(blks_ptr, nb.max(0) as usize).to_vec();
-            pg_free(blks_ptr);
-            for blk in blks {
-                crate::lane::ops::lane_copy_page_rs(index, seg.generation, blk, scratch, hdrsize)?;
-                let (live_page, rem_page) = crate::lane::ops::f1lt_lane_bulkdelete_page_rs(
-                    index,
-                    blk,
-                    scratch,
-                    collect,
-                    flag,
-                    arg,
-                    cb,
-                    cbstate,
-                    offs.as_mut_ptr(),
-                    tids.as_mut_ptr(),
-                )?;
-                total_live += live_page;
-                total_removed += rem_page;
-                crate::store::host::try_check_interrupts()?;
-            }
-            if let Some(o) = live_out.as_mut() {
-                *o = total_live;
-            }
-            if let Some(o) = removed_out.as_mut() {
-                *o = total_removed;
             }
             Ok(())
         };

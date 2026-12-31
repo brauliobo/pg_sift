@@ -28,6 +28,7 @@ sift-pg-core.workspace = true
 sift-simd.workspace = true
 sift-bm25.workspace = true
 sift-codec.workspace = true
+sift-f1-store.workspace = true
 sift-f2-wire.workspace = true
 sift-shm.workspace = true
 

@@ -281,18 +281,8 @@ SIFT_PG_LEAF(sift_store_pg_transaction, (uint32 arg_n1, uint32 arg_n0, bool *arg
 	else if (arg_n0 == 3)
 		(*arg_b0) = sift_vis_removable_xid(((Snapshot) arg_p0)->vistest, xid);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_store_pg_callback, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void *arg_p1, void *arg_p2, uint32 arg_n1, int64 *arg_i0, void *arg_p3, void *arg_p4, uint64 arg_u0, SiftErrBuf *err)) {
-	if (arg_n0 == 0)
-		(*arg_b0) = ((bool (*) (void *, Page)) arg_p0) (arg_p1, (Page) arg_p2);
-	else if (arg_n0 == 1)
-		((void (*) (void *, Page, BlockNumber)) arg_p0) (arg_p1, (Page) arg_p2, arg_n1);
-	else if (arg_n0 == 2)
-		(*arg_i0) = ((SiftLaneCollect) arg_p0) (arg_p1, (Page) arg_p2, (Size *) arg_p3, (ItemPointerData *) arg_p4);
-	else if (arg_n0 == 3)
-		(*arg_b0) = ((IndexBulkDeleteCallback) arg_p0) ((ItemPointerData *) arg_p1, arg_p2);
-	else if (arg_n0 == 4)
-		((SiftLaneFlag) arg_p0) ((Page) arg_p1, (Size) arg_u0);
-	else if (arg_n0 == 5)
+SIFT_PG_LEAF(sift_store_pg_callback, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void *arg_p1, void *arg_p2, uint32 arg_n1, void *arg_p3, void *arg_p4, SiftErrBuf *err)) {
+	if (arg_n0 == 5)
 		(*arg_b0) = ((bool (*) (Relation, const SiftSegEntry *)) arg_p0) ((Relation) arg_p1, (const SiftSegEntry *) arg_p2);
 	else if (arg_n0 == 6)
 		(*arg_b0) = ((bool (*) (Relation)) arg_p0) ((Relation) arg_p1);

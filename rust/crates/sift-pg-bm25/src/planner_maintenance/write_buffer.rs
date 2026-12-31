@@ -17,7 +17,7 @@ use crate::analyze::{sift_analyzer_nfields, sift_analyzer_reset, sift_analyzer_s
 use crate::analyze_api::{sift_analyze_doc, sift_analyzer_create, sift_field_dl};
 use crate::bm25::{
     sift_index_quarantined, sift_lane_init_page, sift_lane_link, sift_lane_lock_tail, sift_lane_refresh,
-    sift_lane_seal_ex, sift_lane_verify, sift_quarantine_stopped, sift_store_meta_has_flag, sift_xact_touch,
+    sift_lane_seal_ex, sift_quarantine_stopped, sift_store_meta_has_flag, sift_xact_touch,
 };
 #[cfg(feature = "testing")]
 use crate::chunk::sift_grp_count;
@@ -37,9 +37,7 @@ use crate::index_access::doc::{sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::unique::{sift_bm25_unique_check, sift_bm25_unique_probe, sift_bm25_unique_release};
 use crate::pg::server::sift_page_edit_end;
-use crate::planner_maintenance::exports::{
-    bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, bm25_wbuf_verify_page_cb, sift_wbuf_has_docs,
-};
+use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, sift_wbuf_has_docs};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId, ROW_EXCLUSIVE_LOCK,
     SIFT_MAINT_LOCK_BLKNO, UnlockPage, index_close, memory_context_alloc_zero, pg_try, relation_close,
@@ -66,24 +64,6 @@ struct RsInsertState {
 }
 static OOS_SENTINEL: u8 = 0;
 pg_function!(unlock(buffer: i64) -> () => UnlockReleaseBuffer(buffer as i32));
-pub(super) fn verify_lane(
-    index: *mut HostRel,
-    entry: *mut c_void,
-    reader: *mut c_void,
-    size: u64,
-) -> Result<u64, SiftError> {
-    pg_try(|| unsafe {
-        let mut va = crate::planner_maintenance::exports::VerifyLane { reader, live: 0 };
-        sift_lane_verify(
-            index,
-            entry.cast(),
-            size as usize,
-            (bm25_wbuf_verify_page_cb as *const u8).cast(),
-            (&raw mut va).cast(),
-        );
-        va.live
-    })
-}
 pub(super) fn seal_lane(
     index: *mut HostRel,
     options: *mut c_void,

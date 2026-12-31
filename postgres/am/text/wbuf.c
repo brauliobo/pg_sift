@@ -49,15 +49,12 @@ extern void bm25_stage_subxact(bool commit, bool aborting, uint32 mine, uint32 p
 extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg, ErrorData **rethrow);
 extern void bm25_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern void bm25_join_paths(PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinType kind, JoinPathExtraData *extra);
-#define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[22])
-#define sift_rs_bm25_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_bm25_host_pg[20])
-#define sift_rs_bm25_upper_paths ((void (*)(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel)) sift_vtbl_bm25_host_pg[24])
-#define sift_rs_bm25_score_planner_prep ((void (*)(Query *parse, bool enable_scan, bool has_am)) sift_vtbl_bm25_host_pg[21])
-#define sift_rs_bm25_stage_xact ((void (*)(int kind, int *speculating)) sift_vtbl_bm25_host_pg[23])
-#define bm25_wbuf_dsm_init_cb ((void (*)(void *base, Size stride)) sift_vtbl_bm25_host_pg[3])
-#define bm25_wbuf_page_skip_cb ((bool (*)(void *arg, Page page)) sift_vtbl_bm25_host_pg[5])
-#define bm25_wbuf_collect_docs_cb ((int (*)(void *arg, Page page, Size *offs, ItemPointerData *tids)) sift_vtbl_bm25_host_pg[2])
-#define bm25_wbuf_flag_doc_cb ((void (*)(Page page, Size off)) sift_vtbl_bm25_host_pg[4])
+#define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[19])
+#define sift_rs_bm25_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_bm25_host_pg[17])
+#define sift_rs_bm25_upper_paths ((void (*)(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel)) sift_vtbl_bm25_host_pg[21])
+#define sift_rs_bm25_score_planner_prep ((void (*)(Query *parse, bool enable_scan, bool has_am)) sift_vtbl_bm25_host_pg[18])
+#define sift_rs_bm25_stage_xact ((void (*)(int kind, int *speculating)) sift_vtbl_bm25_host_pg[20])
+#define bm25_wbuf_dsm_init_cb ((void (*)(void *base, Size stride)) sift_vtbl_bm25_host_pg[2])
 extern void bm25_bd_imm_cb(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *s, IndexBulkDeleteResult *st);
 extern void bm25_refresh_dead_cb(Relation i);
 extern Plan *bm25_plan_scan_cb(PlannerInfo *r, RelOptInfo *rel, CustomPath *b, List *tl, List *cl, List *cp);
@@ -291,31 +288,7 @@ BM25_TRY(bm25_pg_write_summary, (Relation index, void *summary, int64 buffer, bo
 		SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData));
 	sift_xlog_finish(&st);
 } BM25_END
-BM25_TRY(bm25_pg_lane_iter, (MemoryContext context, Relation index, const SiftSegEntry *entry, void *reader, void **result, SiftErrBuf *err)) {
-	SiftLaneIter *it = MemoryContextAllocZero(context, sizeof(*it));
-	sift_lane_iter_init(it, index, entry);
-	it->skip = bm25_wbuf_page_skip_cb;
-	it->skip_arg = reader;
-	*result = it;
-} BM25_END
-typedef struct {
-	void *data;
-	uint64 used;
-	bool valid;
-	bool skipped;
-	bool more;
-} LaneNext;
-BM25_TRY(bm25_pg_lane_next, (SiftLaneIter *iter, Page page, uint64 size, LaneNext *result, SiftErrBuf *err)) {
-	SiftLaneIter *it = iter;
-	bool ok = sift_lane_iter_next(it, page, (Size) size);
-	*result = (LaneNext) {.data = ok ? SiftPageGetData(page) : NULL, .used = ok ? SiftPageGetUsed(page) : 0, .valid = ok, .skipped = ok && it->skipped, .more = ok && BlockNumberIsValid(it->nextblk)};
-} BM25_END
-BM25_TRY(bm25_pg_lane_delete, (Relation index, const SiftSegEntry *entry, void *reader, void *state, void *callback, void *arg, void *stats, uint64 size, int64 *result, SiftErrBuf *err)) {
-	*result =
-		sift_lane_bulkdelete(index, entry, (Size) size, sizeof(SiftWbufDocData), reader, bm25_wbuf_collect_docs_cb,
-							 bm25_wbuf_flag_doc_cb, state, (IndexBulkDeleteCallback) callback, arg, stats);
-}
-BM25_END BM25_LEAF(bool, bm25_pg_bool_arg, (FunctionCallInfo fcinfo)) { return DatumGetBool(fcinfo->args[0].value); }
+BM25_LEAF(bool, bm25_pg_bool_arg, (FunctionCallInfo fcinfo)) { return DatumGetBool(fcinfo->args[0].value); }
 typedef struct {
 	void *options;
 	bool narrow;

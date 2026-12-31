@@ -11,7 +11,7 @@ use sift_abi::bytes::u16_at;
 use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
 
-pub(crate) const SIFT_WBUF_DELETED: u16 = 0x0001;
+pub const SIFT_WBUF_DELETED: u16 = 0x0001;
 pub(crate) const SIFT_WBUF_CONT: u16 = 0x0002;
 pub(crate) const SIFT_WBUF_FIELDDL: u16 = 0x0004;
 pub(crate) const SIFT_WBUF_POS: u16 = 0x0008;

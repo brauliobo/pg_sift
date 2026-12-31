@@ -3,7 +3,6 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
     pub(crate) use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
-    pub(crate) use crate::lane::ops::f1lt_lane_blocks_rs;
 
     pub(crate) use crate::store::freelist_ops::{
         sift_rs_f1_recycle, sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate,
@@ -75,13 +74,13 @@ pub(crate) use self::prelude::*;
 use crate::store::host::InspectLimits;
 use crate::store::host::{InspectRuntime, StoreGate, StoreLock, StoreWal};
 pub(crate) use crate::store::relation_hooks::{
-    sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_lane_blocks_try, sift_f1lt_rel_nblocks_try,
-    sift_f1lt_set_page_used, sift_f1s_cut_lock_try, sift_f1s_free_below_try, sift_f1s_free_profile_try,
-    sift_f1s_free_stats_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible,
-    sift_f1s_orphan_sweep_try, sift_f1s_recycle_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index,
-    sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
-    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
-    sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_rel_nblocks_try, sift_f1lt_set_page_used,
+    sift_f1s_cut_lock_try, sift_f1s_free_below_try, sift_f1s_free_profile_try, sift_f1s_free_stats_try,
+    sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
+    sift_f1s_recycle_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
+    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped,
+    sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
+    sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 pub(crate) use crate::tomb::shims::{
     sift_cut_say_relocated, sift_cut_say_truncated, sift_f1lt_clog_committed_try, sift_f1lt_dir_segs,

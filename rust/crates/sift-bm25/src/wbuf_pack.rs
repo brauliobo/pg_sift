@@ -3,51 +3,35 @@
 //! (`src/bm25/{step.c,doctext.c,build/jsonb.c,doc.c,attr.c}`).
 
 use crate::merge_policy::merge_tier;
+use crate::wbuf_asm::WbufDoc;
 
 pub(crate) const PACK_TERM: usize = 6;
 pub(crate) const PACK_TERM_POS: usize = 8;
 pub(crate) const PACK_FLAG_POS: u32 = 0x8000_0000;
 pub(crate) const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
 
-/// Packs one document payload (excluding PostgreSQL `VARHDRSZ`) for tuplesort key ordering
-/// (`src/bm25/step.c:pack_doc`).
-#[allow(clippy::too_many_arguments)]
-pub fn pack_sorted_doc_payload(
-    key: u64,
-    seq: u32,
-    dl: u16,
-    hashes: &[u32],
-    tfs: &[u8],
-    lens: &[u8],
-    terms_bytes: &[u8],
-    poslens: Option<&[u16]>,
-    pos_bytes: &[u8],
-    dst: &mut Vec<u8>,
-) {
-    let nterms = hashes.len();
-    let with_pos = poslens.is_some();
-    let stride = if with_pos { PACK_TERM_POS } else { PACK_TERM };
-    let tbytes: usize = lens.iter().map(|&l| usize::from(l)).sum();
-    let pbytes: usize = poslens.map(|pl| pl.iter().map(|&p| usize::from(p)).sum()).unwrap_or(0);
-    let total = PACK_PAYLOAD_HEAD + nterms * stride + tbytes + pbytes;
+/// Packs a document (without PostgreSQL's `VARHDRSZ`) so that the bytes sort by row address, then by `seq`.
+/// Without `with_terms` only its address and length go in.
+pub fn pack_sorted_doc(doc: &WbufDoc<'_>, seq: u32, with_terms: bool, dst: &mut Vec<u8>) {
+    let with_pos = with_terms && doc.has_pos;
+    let nterms = if with_terms { doc.hashes.len() } else { 0 };
     dst.clear();
-    dst.reserve(total);
-    dst.extend_from_slice(&key.to_be_bytes());
+    dst.extend_from_slice(&doc.key.to_be_bytes());
     dst.extend_from_slice(&seq.to_be_bytes());
-    dst.extend_from_slice(&dl.to_ne_bytes());
-    let raw_nterms = (nterms as u32) | if with_pos { PACK_FLAG_POS } else { 0 };
-    dst.extend_from_slice(&raw_nterms.to_ne_bytes());
+    dst.extend_from_slice(&doc.dl.to_ne_bytes());
+    dst.extend_from_slice(&((nterms as u32) | if with_pos { PACK_FLAG_POS } else { 0 }).to_ne_bytes());
     for i in 0..nterms {
-        dst.push(lens[i]);
-        dst.push(tfs[i]);
-        dst.extend_from_slice(&hashes[i].to_ne_bytes());
-        if let Some(pl) = poslens {
-            dst.extend_from_slice(&pl[i].to_ne_bytes());
+        dst.extend_from_slice(&[doc.lens[i], doc.tfs[i]]);
+        dst.extend_from_slice(&doc.hashes[i]);
+        if with_pos {
+            dst.extend_from_slice(&doc.poslens[i].to_ne_bytes());
         }
     }
-    dst.extend_from_slice(&terms_bytes[..tbytes]);
-    if with_pos && pbytes > 0 {
-        dst.extend_from_slice(&pos_bytes[..pbytes]);
+    if with_terms {
+        dst.extend_from_slice(doc.terms);
+    }
+    if with_pos {
+        dst.extend_from_slice(doc.pos);
     }
 }
 

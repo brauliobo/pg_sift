@@ -1,13 +1,12 @@
 use super::maint::{
     SIFT_GOAL_ANY, SIFT_GOAL_VACUUM, SIFT_STEP_DONE, SIFT_STEP_IDLE, merge_admission, merge_ranges, run_step,
 };
-use super::wread::{wbuf_close, wbuf_next, wbuf_open};
+use super::wread::WbufReader;
 use super::{hook_dispatch, host, sql_workers};
 use crate::SiftSegEntry;
 use crate::consts::{MAX_MERGE_FANIN, SIFT_SEG_POSITIONS, SIFT_SEG_WBUF_SEALED, SIFT_WBUF_FORMAT_POS};
 use crate::dispatch::io::{pg_blob_max, pg_dict_max, pg_dir_segs};
-use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
-use crate::eval_abi::CSiftWbufDoc;
+use crate::dispatch::{pg_check_interrupts, pg_mcxt_delete, pg_pfree};
 use crate::guard::opt_slice;
 use crate::planner_maintenance::{maintenance, write_buffer};
 use crate::seg_abi::CSiftScoreRef;
@@ -17,7 +16,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::wbuf_pack::{
-    SmallestSeg, merge_hard_cap, pack_sorted_doc_payload, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round,
+    SmallestSeg, merge_hard_cap, pack_sorted_doc, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round,
 };
 use sift_host::SiftError;
 pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
@@ -66,47 +65,24 @@ fn still_there(index: *mut sift_abi::HostRel, seg_gen: u64, kind: u8) -> Result<
     maintenance::free_dir(r.snap)?;
     Ok(found)
 }
-fn pack_doc_into(d: &CSiftWbufDoc, seq: u32, with_terms: bool, out: &mut Vec<u8>) {
-    unsafe {
-        out.clear();
-        let nterms = if with_terms { d.nterms as usize } else { 0 };
-        let with_pos = with_terms && d.has_pos;
-        let blk = (u32::from(d.tid.bi_hi) << 16) | u32::from(d.tid.bi_lo);
-        let key = (u64::from(blk) << 16) | u64::from(d.tid.ip_posid);
-        let (hs, ts, ls) = (opt_slice(d.hash, nterms), opt_slice(d.tf, nterms), opt_slice(d.len, nterms));
-        let tbytes: usize = ls.iter().map(|&l| usize::from(l)).sum();
-        let pl_opt = with_pos.then(|| opt_slice(d.poslen, nterms));
-        let pbytes: usize = pl_opt.map(|pl| pl.iter().map(|&p| usize::from(p)).sum()).unwrap_or(0);
-        let (tb, pb) = (opt_slice(d.terms, tbytes), opt_slice(d.pos, pbytes));
-        pack_sorted_doc_payload(key, seq, d.dl, hs, ts, ls, tb, pl_opt, pb, out);
-    }
-}
 fn sort_docs(
     index: *mut sift_abi::HostRel,
     seg: &SiftSegEntry,
     with_terms: bool,
 ) -> Result<(*mut sift_abi::handles::Tuplesortstate, bool), SiftError> {
-    let mcxt = unsafe { pg_mcxt_current() };
-    let r = wbuf_open(index, seg, mcxt, None, ptr::null_mut())?;
+    // SAFETY: the caller holds the relation open.
+    let mut docs = unsafe { WbufReader::open(index, seg, true) }?;
     let sort = maintenance::begin_sort()?;
-    let mut doc = CSiftWbufDoc::zero();
-    let mut seq = 0u32;
     let mut pos_ok = seg.format >= SIFT_WBUF_FORMAT_POS as u8;
-    let mut packed = Vec::with_capacity(1024);
-    let loop_res = (|| -> Result<(), SiftError> {
-        let rr = unsafe { &mut *r };
-        while wbuf_next(rr, &mut doc)? {
-            if !doc.deleted {
-                pos_ok &= doc.has_pos;
-                pack_doc_into(&doc, seq, with_terms, &mut packed);
-                seq += 1;
-                hook_dispatch::sort_put(sort, packed.as_ptr().cast_mut(), packed.len() as u64)?;
-            }
+    let (mut seq, mut packed) = (0u32, Vec::with_capacity(1024));
+    while let Some(doc) = docs.next()? {
+        if !doc.deleted {
+            pos_ok &= doc.has_pos;
+            pack_sorted_doc(&doc, seq, with_terms, &mut packed);
+            seq += 1;
+            hook_dispatch::sort_put(sort, packed.as_ptr().cast_mut(), packed.len() as u64)?;
         }
-        Ok(())
-    })();
-    unsafe { wbuf_close(r) };
-    loop_res?;
+    }
     maintenance::perform_sort(sort)?;
     Ok((sort, pos_ok))
 }

@@ -73,25 +73,6 @@ typedef struct SiftPageEdit
 extern void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen);
 extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);
-typedef struct SiftLaneIter
-{
-	Relation	index;
-	const SiftSegEntry *entry;
-	BlockNumber head[SIFT_LANES];
-	int			lane;			/* next lane to start */
-	BlockNumber nextblk;		/* next page of the current lane */
-	BlockNumber blk;			/* the page last copied */
-	bool		(*skip) (void *arg, Page src);	/* judged on the page in the buffer: true copies only its head (skipped is set) */
-	void	   *skip_arg;
-	bool		skipped;
-} SiftLaneIter;
-extern void sift_lane_iter_init(SiftLaneIter *it, Relation index, const SiftSegEntry *entry);
-extern bool sift_lane_iter_next(SiftLaneIter *it, Page dst, Size hdrsize);
-typedef int (*SiftLaneCollect) (void *arg, Page page, Size *offs, ItemPointerData *tids);
-typedef void (*SiftLaneFlag) (Page page, Size off);
-extern int64 sift_lane_bulkdelete(Relation index, const SiftSegEntry *entry, Size hdrsize, Size minrec, Page scratch,
-								  SiftLaneCollect collect, SiftLaneFlag flag, void *arg,
-								  IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
 extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n);
 extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
 typedef struct SiftPartOf SiftPartOf;

@@ -1,6 +1,8 @@
+use crate::bm25::bm25::LaneSkip;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{pg_free, pg_realloc};
 use crate::core::batch::SiftColRowC;
+use crate::lane::ops::{sift_lane_next, sift_lane_open};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::core_wbuf::{wbuf_cursor_init, wbuf_cursor_set, wbuf_rec_at_impl};
@@ -13,37 +15,17 @@ use crate::wbuf::{
     SiftLanePageHeadC, SiftSegEntryC, WbufLaneC, col_tag_valid, def_has_kinds, get_varint64_n, key_from_tid, page_data,
     unzigzag, wbuf_hs, wbuf_page_misses,
 };
-use core::ffi::c_void;
 use core::ptr;
+use sift_abi::bytes::PageBytes;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_MAX,
     SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
 };
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f1_store::lane::LaneCursor;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-unsafe extern "C" fn keys_skip_cb(arg: *mut c_void, src: *mut u8) -> bool {
-    unsafe {
-        let r = &mut *(arg as *mut SiftCWbufReaderC);
-        let h = &*(page_data(src) as *const SiftColPageHeadC);
-        let spans = (h.lane.flags & SIFT_WBUFPAGE_SPANS) != 0;
-        let skip = !spans && !r.prev_spans && wbuf_page_misses(h, &*r.keys);
-        r.prev_spans = spans;
-        r.page_recs += u64::from(h.lane.nrecs);
-        if !skip {
-            r.read_recs += u64::from(h.lane.nrecs);
-        }
-        skip
-    }
-}
-fn keys_arm(r: &mut SiftCWbufReaderC) {
-    if r.keys.is_null() {
-        return;
-    }
-    r.it.skip = Some(keys_skip_cb);
-    r.it.skip_arg = core::ptr::from_mut(r).cast();
-}
 pub(crate) unsafe fn wbuf_open_lazy_impl(
     index: *mut HostRel,
     entry: &SiftSegEntryC,
@@ -64,24 +46,13 @@ pub(crate) unsafe fn wbuf_open_lazy_impl(
         let ncols = ((*schema).ncols.max(1)) as usize;
         rref.val = pg_alloc(mcxt, ncols * size_of::<SiftColValueC>(), 8, true)?.cast();
         rref.elem = pg_alloc(mcxt, ncols * size_of::<*mut SiftColValueC>(), 8, true)?.cast();
-        rref.it.index = index;
-        rref.it.entry = &rref.entry;
-        rref.it.nextblk = INVALID_BLOCK_NUMBER;
-        rref.it.head = [INVALID_BLOCK_NUMBER; SIFT_LANES];
+        rref.it = LaneCursor::new([INVALID_BLOCK_NUMBER; SIFT_LANES]);
         Ok(r)
     }
 }
 pub(crate) fn wbuf_load_heads_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftError> {
-    {
-        unsafe {
-            crate::tomb::journal::sift_rs_f1_lane_iter_init(
-                (&raw mut r.it).cast(),
-                r.cur.index,
-                (&raw const r.entry).cast(),
-            )
-        }
-    }?;
-    keys_arm(r);
+    // SAFETY: the relation stays open while the reader exists, and the two entries are one struct.
+    r.it = unsafe { sift_lane_open(r.cur.index, &*(&raw const r.entry).cast()) }?;
     Ok(())
 }
 pub(crate) unsafe fn wbuf_open_impl(
@@ -128,25 +99,36 @@ pub unsafe fn wbuf_reader_keys(rr: &mut SiftCWbufReaderC, keys: *const SiftCWbuf
         return;
     }
     rr.keys = keys;
-    keys_arm(rr);
 }
 pub(crate) fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftError> {
     for l in 0..SIFT_LANES {
-        let head = r.it.head[l];
+        let head = r.it.heads()[l];
         if head == INVALID_BLOCK_NUMBER {
             continue;
         }
-        r.it.lane = SIFT_LANES as i32;
-        r.it.nextblk = head;
+        r.it.follow(head);
         r.prev_spans = false;
         while next_lane_page(r)? {}
     }
     Ok(())
 }
 fn next_lane_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
-    sift_pg_base::guard::result_out(false, |output| unsafe {
-        crate::tomb::journal::sift_rs_f1_lane_iter_next((&raw mut r.it).cast(), r.page, r.hs, output)
-    })
+    let (keys, prev_spans, page_recs, read_recs) = (r.keys, &mut r.prev_spans, &mut r.page_recs, &mut r.read_recs);
+    // SAFETY: the header of a write buffer page of this format, and keys that live as long as the reader.
+    let mut misses = |page: &PageBytes| unsafe {
+        let h = &*page_data(page.as_ptr()).cast::<SiftColPageHeadC>();
+        let spans = (h.lane.flags & SIFT_WBUFPAGE_SPANS) != 0;
+        let skip = !spans && !*prev_spans && wbuf_page_misses(h, &*keys);
+        *prev_spans = spans;
+        *page_recs += u64::from(h.lane.nrecs);
+        *read_recs += if skip { 0 } else { u64::from(h.lane.nrecs) };
+        Ok(skip)
+    };
+    let skip: Option<LaneSkip<'_>> = if keys.is_null() { None } else { Some(&mut misses) };
+    // SAFETY: the relation stays open while the reader exists, and `page` is its page buffer.
+    let read = unsafe { sift_lane_next(r.cur.index, r.entry.r#gen, &mut r.it, &mut *r.page.cast(), r.hs, skip) }?;
+    r.skipped = read == Some(true);
+    Ok(read.is_some())
 }
 fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     unsafe {
@@ -156,13 +138,13 @@ fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
         wbuf_cursor_set(&mut r.cur, r.page);
         let pflags = (*(page_data(r.page) as *const SiftLanePageHeadC)).flags;
         r.pflags = pflags;
-        if r.it.skipped {
+        if r.skipped {
             r.cur.used = 0;
             return Ok(true);
         }
         r.refready = false;
         if let Some(cb) = r.pagefn {
-            cb(r.pagearg, r.it.blk, r.page, r.cur.used);
+            cb(r.pagearg, r.it.block(), r.page, r.cur.used);
         }
         Ok(true)
     }
@@ -218,14 +200,14 @@ unsafe fn join_append(r: &mut SiftCWbufReaderC, payload: *const u8, len: usize) 
 }
 impl SiftCWbufReaderC {
     fn damage(&self, detail: String) -> SiftError {
-        let name = crate::store::store::rel_name(self.it.index);
+        let name = crate::store::store::rel_name(self.cur.index);
         crate::common::corrupt_index_err(format!("sift index \"{name}\" is corrupted"), detail)
     }
 }
 fn join_pieces(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     unsafe {
         while r.cur.pos >= r.cur.used && (r.pflags & SIFT_WBUFPAGE_SPANS) != 0 {
-            if r.it.nextblk == INVALID_BLOCK_NUMBER {
+            if !r.it.has_next() {
                 return Err(
                     r.damage(format!("A page of write buffer {} spans past the end of its lane.", r.entry.r#gen))
                 );
@@ -489,13 +471,12 @@ where
     let wblk;
     let wpos;
     let mut first = true;
-    r.it.lane = SIFT_LANES as i32;
-    r.it.nextblk = startblk;
+    r.it.follow(startblk);
     r.prev_spans = false;
     loop {
         if first || r.cur.pos >= r.cur.used {
             if !advance_page(r)? {
-                wblk = r.it.blk;
+                wblk = r.it.block();
                 wpos = r.cur.pos;
                 break;
             }
@@ -505,7 +486,7 @@ where
             first = false;
             continue;
         }
-        let (rowblk, rowpos) = (r.it.blk, r.cur.pos);
+        let (rowblk, rowpos) = (r.it.block(), r.cur.pos);
         r.torn = false;
         let mut rec = RawRecC::default();
         if !next_rec(r, &mut rec)? {
@@ -513,7 +494,7 @@ where
                 wblk = rowblk;
                 wpos = rowpos;
             } else {
-                wblk = r.it.blk;
+                wblk = r.it.block();
                 wpos = r.cur.pos;
             }
             break;

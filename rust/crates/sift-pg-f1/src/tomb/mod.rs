@@ -11,12 +11,9 @@ pub mod tomb;
 pub mod verdict;
 pub mod write;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_tomb: sift_pg_base::FnTable<30> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_tomb: sift_pg_base::FnTable<27> = sift_pg_base::FnTable([
     entry::sift_lane_blocks as *const (),
-    entry::sift_lane_bulkdelete as *const (),
     entry::sift_lane_extents as *const (),
-    entry::sift_lane_iter_init as *const (),
-    entry::sift_lane_iter_next as *const (),
     entry::sift_lane_rotate as *const (),
     entry::sift_tomb_each_begin as *const (),
     entry::sift_tomb_each_next as *const (),

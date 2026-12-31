@@ -1,19 +1,21 @@
 use crate::core::batch::SiftColRowC;
+use crate::lane::ops::{sift_lane_next, sift_lane_open};
+use crate::store::types::CSiftSegEntry;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
     encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl, wbuf_limit_pages, wbuf_new_format, wbuf_payload_key,
     wbuf_ref_to_arena_impl, wbuf_refresh_impl, wbuf_write_row_impl,
 };
 use crate::wbuf::{
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftLaneIterC,
-    SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, lane_flag_sealed_try, lane_rotate_try, lane_seal_try, page_data,
-    pend_check_slots_try, pend_page_room, pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint,
-    rel_set_hint, rel_tablespace, relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags,
-    wbuf_room,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftLanePageHeadC,
+    SiftSegEntryC, WbufKeyC, lane_flag_sealed_try, lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try,
+    pend_page_room, pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
+    relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -413,22 +415,12 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     first_only: bool,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let mut it: SiftLaneIterC = FromZeros::new_zeroed();
-        let mut page = vec![0u8; BLCKSZ];
-        let hs = wbuf_hs(u16::from(entry.format));
-        {
-            crate::tomb::journal::sift_rs_f1_lane_iter_init(
-                (&raw mut it).cast(),
-                index,
-                core::ptr::from_ref(entry).cast(),
-            )
-        }?;
+        let (hs, entry) = (wbuf_hs(u16::from(entry.format)), &*ptr::from_ref(entry).cast::<CSiftSegEntry>());
+        let mut lanes = sift_lane_open(index, entry)?;
+        let mut page: PageBytes = [0; BLCKSZ];
         let mut n = 0u64;
         while !first_only || n == 0 {
-            let has = sift_pg_base::guard::result_out(false, |output| {
-                crate::tomb::journal::sift_rs_f1_lane_iter_next((&raw mut it).cast(), page.as_mut_ptr(), hs, output)
-            })?;
-            if !has {
+            if sift_lane_next(index, entry.generation, &mut lanes, &mut page, hs, None)?.is_none() {
                 break;
             }
             n += u64::from((*(page_data(page.as_ptr()) as *const SiftLanePageHeadC)).nrecs);

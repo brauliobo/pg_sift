@@ -23,6 +23,13 @@ pub struct SiftSegEntry {
     pub sum_dl: u64,
     pub bytes: u64,
 }
+impl From<SiftSegEntry> for sift_abi::engine::CSiftSegEntry {
+    fn from(e: SiftSegEntry) -> Self {
+        let SiftSegEntry { seg_gen: generation, kind, format, flags, header_blk, sb_lo, sb_hi, reserved, pad, .. } = e;
+        let SiftSegEntry { ndocs, sum_dl, bytes, .. } = e;
+        Self { generation, kind, format, flags, header_blk, sb_lo, sb_hi, reserved, pad, ndocs, sum_dl, bytes }
+    }
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

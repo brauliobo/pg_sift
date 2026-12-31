@@ -343,47 +343,6 @@ pub struct CTopTerms {
     pub t: *mut CTopTerm,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWbufDoc {
-    pub tid: CItemPointerData,
-    pub dl: u16,
-    pub nfields: u8,
-    pub field_dl: *const u16,
-    pub nterms: u32,
-    pub deleted: bool,
-    pub has_pos: bool,
-    pub hash: *const u32,
-    pub tf: *const u8,
-    pub len: *const u8,
-    pub terms: *const u8,
-    pub poslen: *const u16,
-    pub pos: *const u8,
-}
-sift_pg_base::from_zeros!(CSiftWbufDoc);
-
-#[cfg(feature = "host-pg")]
-impl CSiftWbufDoc {
-    #[inline]
-    pub(crate) const fn zero() -> Self {
-        Self {
-            tid: CItemPointerData::new(0, 0),
-            dl: 0,
-            nfields: 0,
-            field_dl: core::ptr::null(),
-            nterms: 0,
-            deleted: false,
-            has_pos: false,
-            hash: core::ptr::null(),
-            tf: core::ptr::null(),
-            len: core::ptr::null(),
-            terms: core::ptr::null(),
-            poslen: core::ptr::null(),
-            pos: core::ptr::null(),
-        }
-    }
-}
-
 #[inline]
 pub(crate) fn sum_ub_slack(nleaves: c_int) -> f64 {
     1.0 + f64::from(nleaves + 1) / 8_388_608.0
@@ -425,11 +384,6 @@ pub(crate) use crate::dispatch::eval::eval_query_leaves_err;
 pub(crate) use crate::dispatch::eval::eval_sr_prefetch_multi;
 pub(crate) use crate::dispatch::eval::eval_vis_filter_page;
 pub(crate) use crate::dispatch::eval::eval_vis_sb_mask;
-pub(crate) use crate::dispatch::eval::eval_wbuf_bloom_has;
-pub(crate) use crate::dispatch::eval::eval_wbuf_finish;
-pub(crate) use crate::dispatch::eval::eval_wbuf_has_field_totals;
-pub(crate) use crate::dispatch::eval::eval_wbuf_next;
-pub(crate) use crate::dispatch::eval::eval_wbuf_open;
 pub(crate) use crate::dispatch::stats::eval_prefix_stat;
 pub(crate) use crate::dispatch::stats::eval_tail_stat;
 

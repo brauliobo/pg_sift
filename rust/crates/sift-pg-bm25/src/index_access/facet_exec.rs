@@ -4,19 +4,17 @@ use crate::dict::DictIter;
 use crate::dispatch::live::pg_dir_segs;
 use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::eval::sift_state_close;
-use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
+use crate::eval_abi::{CSiftIndexState, CSiftPlan};
 use crate::eval_api::{
     sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open, sift_state_query,
 };
-use crate::host::{
-    alloc_typed, check_interrupts_err, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close, unwrap_or_raise,
-};
+use crate::host::{alloc_typed, check_interrupts_err, pg_mcxt_reset, pg_pfree, pg_spool_close, unwrap_or_raise};
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
 use crate::index_access::host::facet::bm25a_facet_stat_inc;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
-use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
+use crate::planner_maintenance::wread::WbufReader;
 use crate::posting_api::{sift_post_cursor, sift_post_open};
 use crate::seg_abi::{CItemPointerData, CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_INLINE};
 use crate::seg_api::{sift_seg_docs, sift_seg_open};
@@ -109,38 +107,25 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
         })
     }
 }
-pub(crate) unsafe fn facet_wbuf_scan_rs(
-    fst: *mut CSiftIndexState,
-    cb: unsafe extern "C" fn(*mut c_void, u32, u16, *const u8, c_int) -> SiftStatus,
-    ctx: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guarded_status(err, || {
-            let st = &*fst;
-            let mut nsegs = 0;
-            let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
-            let mcxt = pg_mcxt_current();
-            for en in opt_slice(segs, nsegs.max(0) as usize) {
-                if en.kind == SIFT_SEG_IMMUTABLE {
-                    continue;
-                }
-                let r = sift_wbuf_open(st.index, en, mcxt, None, ptr::null_mut());
-                let mut doc = CSiftWbufDoc::zero();
-                while sift_wbuf_next(r, &mut doc) {
-                    unwrap_or_raise(check_interrupts_err());
-                    if doc.deleted || doc.nterms == 0 {
-                        continue;
-                    }
-                    let rc = cb(ctx, doc.tid.block(), doc.tid.ip_posid, doc.terms, c_int::from(*doc.len));
-                    if rc != SiftStatus::Ok {
-                        break;
-                    }
-                }
-                sift_wbuf_close(r);
+/// Passes the first term of each live document in the write buffers of the index to `visit`, with its row.
+pub(crate) fn facet_wbuf_scan_rs(
+    st: &CSiftIndexState,
+    mut visit: impl FnMut(u64, &[u8]) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let mut nsegs = 0;
+    // SAFETY: the open state keeps its relation open, and a directory with `nsegs` entries.
+    let segs = unsafe { opt_slice(pg_dir_segs(st.dir.cast(), &mut nsegs), nsegs.max(0) as usize) };
+    for entry in segs.iter().filter(|e| e.kind != SIFT_SEG_IMMUTABLE) {
+        // SAFETY: as above.
+        let mut docs = unsafe { WbufReader::open(st.index, entry, false) }?;
+        while let Some(doc) = docs.next()? {
+            check_interrupts_err()?;
+            if let Some(first) = doc.terms().next().filter(|_| !doc.deleted) {
+                visit(doc.key, first.term)?;
             }
-        })
+        }
     }
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_f2_chunk_run_rs(

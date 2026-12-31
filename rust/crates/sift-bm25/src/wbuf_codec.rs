@@ -20,17 +20,6 @@ pub(crate) const fn wbuf_bloom_probes(nwords: usize, hash: u32) -> (usize, usize
     ((hash & mask) as usize, ((hash >> shift) & mask) as usize)
 }
 
-/// Tests whether `hash` matches both probes in `bloom`.
-#[inline]
-#[must_use]
-pub fn wbuf_bloom_has(bloom: &[u64], hash: u32) -> bool {
-    if bloom.is_empty() || !bloom.len().is_power_of_two() {
-        return false;
-    }
-    let (a, b) = wbuf_bloom_probes(bloom.len(), hash);
-    (((bloom[a >> 6] >> (a & 63)) & (bloom[b >> 6] >> (b & 63))) & 1) != 0
-}
-
 /// Sets both probes for `hash` in `bloom`.
 #[inline]
 pub fn wbuf_bloom_add(bloom: &mut [u64], hash: u32) {

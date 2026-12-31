@@ -1,7 +1,6 @@
 use crate::SiftSegEntry;
 use crate::analyze::sift_term_hash;
 use crate::entry::doc_api::sift_bm25_unique_term;
-use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
 use crate::index_access::build::progress::{unique_end_rs, unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs};
 use crate::index_access::doc::keys_unique_impl;
@@ -16,7 +15,7 @@ use crate::index_access::host::system::{
     bm25a_unique_tsort_put_try, bm25a_work_mem_kb,
 };
 use crate::index_access::{check_interrupts, guarded_call, pack_tid, pg_call, unpack_tid, with_mcxt};
-use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
+use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::CSiftSegment;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -24,10 +23,6 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
 use std::collections::HashSet;
-unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
-    let (words, h) = unsafe { (opt_slice(bloom, nwords.max(0) as usize), arg.cast::<u32>().read_unaligned()) };
-    sift_bm25::wbuf_codec::wbuf_bloom_has(words, h)
-}
 fn scan_seg_candidates(
     seg: *mut CSiftSegment,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
@@ -101,32 +96,18 @@ fn scan_wbuf_candidates(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
-    mut hash: u32,
-    cx: *mut sift_abi::HostMemCtx,
+    hash: u32,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let r = guarded_call(|| sift_wbuf_open(index, entry, cx, Some(unique_bloom_cb), (&raw mut hash).cast()))?;
-        let res = (|| {
-            let mut doc = CSiftWbufDoc::default();
-            while guarded_call(|| sift_wbuf_next(r, &mut doc))? {
-                check_interrupts()?;
-                if doc.deleted {
-                    continue;
-                }
-                let n = doc.nterms as usize;
-                let (hs, ls) = (opt_slice(doc.hash, n), opt_slice(doc.len, n));
-                let total: usize = ls.iter().map(|&l| usize::from(l)).sum();
-                let ts = opt_slice(doc.terms, total);
-                if sift_bm25::mig_heavy::unique::doc_has_term(hs, ls, ts, hash, term) {
-                    found.push(pack_tid(doc.tid.block(), doc.tid.ip_posid));
-                }
-            }
-            Ok(())
-        })();
-        sift_wbuf_close(r);
-        res
+    // SAFETY: the caller holds the relation open.
+    let mut docs = unsafe { WbufReader::open(index, entry, false) }?;
+    while let Some(doc) = docs.next_in(&mut |bloom| bloom.has(hash))? {
+        check_interrupts()?;
+        if !doc.deleted && doc.has_term(hash, term) {
+            found.push(doc.key);
+        }
     }
+    Ok(())
 }
 use crate::consts::{INDEX_MAX_KEYS, SIFT_UNIQUE_TERM_BYTES};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_YES};
@@ -290,7 +271,7 @@ fn scan_candidates(
                 }
                 scan_res?;
             } else if all || seen.is_some() {
-                scan_wbuf_candidates(p.index, &e, &term, hash, segcx, &mut found)?;
+                scan_wbuf_candidates(p.index, &e, &term, hash, &mut found)?;
             }
             unsafe { bm25a_mcxt_reset(segcx) };
         }

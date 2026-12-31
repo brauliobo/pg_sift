@@ -21,9 +21,9 @@ use sift_bm25::planner_cost::{
     compute_push_window, compute_scan_path_costs, generic_query_sel, scan_cost_docs_math, scan_workers_admit,
 };
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
-use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
-use sift_bm25::wbuf_pack::pack_sorted_doc_payload;
-use sift_bm25::wbuf_read::{WbufPackTerm, wbuf_pack_piece_into};
+use sift_bm25::wbuf_asm::{PageFilter, WbufBloom, WbufPage, WbufPageHost, WbufReaderDriver, WbufTotals};
+use sift_bm25::wbuf_pack::pack_sorted_doc;
+use sift_bm25::wbuf_read::{SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, WbufPackTerm, wbuf_pack_piece_into};
 use sift_host::SiftError;
 
 /* ---- 1. Bitmap combinator cursor tests ---- */
@@ -385,49 +385,115 @@ fn facet_chunk_state_and_kway_merge() {
     assert_eq!(emitted, vec![("apple".to_owned(), 5), ("banana".to_owned(), 5), ("cherry".to_owned(), 4)]);
 }
 
-/* ---- 5. WbufReaderDriver single-piece & multi-piece reassembly ---- */
+/* ---- 5. WbufReaderDriver: documents in one page and across pages, totals, page filter ---- */
 
-struct MockWbufPages(Vec<(Vec<u8>, u16)>);
+/// Pages of header and records.
+struct Pages {
+    pages: Vec<Vec<u8>>,
+    at: usize,
+}
 
-impl WbufPageHost for MockWbufPages {
-    fn next_page(&mut self, _force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
-        if self.0.is_empty() {
-            return Ok(None);
+impl WbufPageHost for Pages {
+    fn next_page(&mut self, filter: PageFilter<'_>, totals: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
+        while let Some(page) = self.pages.get(self.at) {
+            self.at += 1;
+            let out = WbufBloom::of_page(page).is_some_and(|bloom| !filter(bloom));
+            totals.add_page(page, out, true);
+            if !out {
+                let flags = u16::from_le_bytes([page[6], page[7]]);
+                return Ok(Some(WbufPage { used: page.len() - HDR, flags, has_next: self.at < self.pages.len() }));
+            }
         }
-        if self.0.len() > 1 && self.0[0].1 == u16::MAX {
-            self.0.remove(0);
-        }
-        let len = self.0[0].0.len();
-        let flags = self.0[0].1;
-        let has_next = self.0.len() > 1;
-        self.0[0].1 = u16::MAX;
-        Ok(Some((len, flags, has_next)))
+        Ok(None)
     }
     fn page_recs(&self) -> &[u8] {
-        &self.0[0].0
+        &self.pages[self.at - 1][HDR..]
     }
 }
 
+const HDR: usize = SIFT_WBUF_HDR_FIELD;
+
+struct Piece<'a> {
+    offset: u16,
+    fields: &'a [u16],
+    terms: &'a [WbufPackTerm<'a>],
+    has_pos: bool,
+    cont: bool,
+}
+
+fn page_of(pieces: &[Piece<'_>], flags: u16, ndocs: u16) -> Vec<u8> {
+    let (mut page, mut bloom) = (vec![0u8; HDR], [0u64; 4]);
+    let mut sum_dl = 0u32;
+    for p in pieces {
+        let mut rec = vec![0u8; 1024];
+        let bytes = p.terms.iter().map(|t| t.term.len()).sum();
+        let pos = p.terms.iter().map(|t| t.pos.len() as u32).sum();
+        let dl = p.fields.iter().sum::<u16>();
+        let tid = [0, 7, p.offset];
+        let cont = p.cont;
+        let used =
+            wbuf_pack_piece_into(&mut rec, tid, dl, p.fields, cont, p.terms, bytes, p.has_pos, pos, false, &mut bloom);
+        page.extend_from_slice(&rec[..used]);
+        sum_dl += u32::from(dl);
+        for (f, dl) in p.fields.iter().enumerate() {
+            let at = SIFT_WBUF_HDR_WIDE + f * 4;
+            let sum = u32::from_le_bytes(page[at..at + 4].try_into().unwrap()) + u32::from(*dl);
+            page[at..at + 4].copy_from_slice(&sum.to_le_bytes());
+        }
+    }
+    page[4..6].copy_from_slice(&ndocs.to_le_bytes());
+    page[6..8].copy_from_slice(&flags.to_le_bytes());
+    page[8..12].copy_from_slice(&sum_dl.to_le_bytes());
+    page[16..48].copy_from_slice(&bloom.map(u64::to_le_bytes).concat());
+    page[HDR - 8..HDR - 4].copy_from_slice(&u32::from(ndocs).to_le_bytes());
+    page
+}
+
+fn term(hash: u32, term: &'static str, pos: &'static [u8]) -> WbufPackTerm<'static> {
+    WbufPackTerm { hash, tf: 2, term: term.as_bytes(), pos }
+}
+
 #[test]
-fn wbuf_reader_driver_decodes_packed_doc() {
-    let tid = [0u16, 1, 1];
-    let term = WbufPackTerm { hash: 0x1234_5678, tf: 2, term: b"hello", pos: &[] };
-    let mut rec = vec![0u8; 64];
-    let mut bloom = [0u64; 4];
-    let used = wbuf_pack_piece_into(&mut rec, tid, 5, &[], false, &[term], 5, false, 0, false, &mut bloom);
-    rec.truncate(used);
-    let mut host = MockWbufPages(vec![(rec, 0)]);
-    let mut drv = WbufReaderDriver::new(1);
-    drv.note_page(1, 5, false, 0, &[]);
-    let doc = drv.next_doc(&mut host).unwrap().unwrap();
-    assert_eq!(doc.dl, 5);
-    assert_eq!(doc.nterms, 1);
-    assert!(!doc.assembled);
-    assert_eq!(drv.ndocs, 1);
-    assert_eq!(drv.sum_dl, 5);
-    let mut out = Vec::new();
-    pack_sorted_doc_payload(1, 0, 5, &[1], &[1], &[1], b"a", None, &[], &mut out);
-    assert!(!out.is_empty());
+fn wbuf_reader_joins_the_pieces_of_a_document() {
+    let whole = [term(1, "ab", &[4]), term(9, "cde", &[6])];
+    let (first, second) = whole.split_at(1);
+    let piece = |terms, cont| Piece { offset: 3, fields: &[4, 1], terms, has_pos: true, cont };
+    let layouts = [
+        vec![page_of(&[piece(&whole, false)], 0, 1)],
+        vec![page_of(&[piece(first, false)], 0x0002, 1), page_of(&[piece(second, true)], 0, 0)],
+    ];
+    let mut packed = Vec::new();
+    for pages in layouts {
+        let mut host = Pages { pages, at: 0 };
+        let mut reader = WbufReaderDriver::new(1, true);
+        let doc = reader.next_doc(&mut host, &mut |_| true).unwrap().unwrap();
+        assert_eq!((doc.key, doc.dl, doc.deleted, doc.has_pos), (7 << 16 | 3, 5, false, true));
+        assert_eq!(doc.field_lens().collect::<Vec<_>>(), [4, 1]);
+        let terms: Vec<_> = doc.terms().map(|t| (t.hash, t.tf, t.term, t.pos)).collect();
+        assert_eq!(terms, [(1, 2, &b"ab"[..], &[4u8][..]), (9, 2, b"cde", &[6])]);
+        let has =
+            [(1, "ab"), (1, "zz"), (5, "ab"), (9, "cde"), (10, "cde")].map(|(h, t)| doc.has_term(h, t.as_bytes()));
+        assert_eq!(has, [true, false, false, true, false]);
+        let mut out = Vec::new();
+        pack_sorted_doc(&doc, 0, true, &mut out);
+        packed.push(out);
+        assert!(reader.next_doc(&mut host, &mut |_| true).unwrap().is_none());
+    }
+    assert_eq!(packed[0], packed[1]);
+}
+
+#[test]
+fn wbuf_reader_adds_the_totals_of_pages_left_out() {
+    let (one, two) = ([term(0x11, "a", &[])], [term(0xFFFF, "b", &[])]);
+    let piece = |terms, fields| Piece { offset: 1, fields, terms, has_pos: false, cont: false };
+    let pages = vec![page_of(&[piece(&one, &[3])], 0, 1), page_of(&[piece(&two, &[5, 2])], 0, 1)];
+    let mut host = Pages { pages, at: 0 };
+    let mut reader = WbufReaderDriver::new(1, false);
+    assert!(reader.next_doc(&mut host, &mut |bloom| bloom.has(0x11)).unwrap().unwrap().has_term(0x11, b"a"));
+    assert!(reader.next_doc(&mut host, &mut |bloom| bloom.has(0x11)).unwrap().is_none());
+    let t = reader.totals();
+    assert_eq!((t.ndocs, t.sum_dl, t.nwalked, t.skipped_fdocs), (2, 10, 1, 1));
+    assert_eq!(t.skipped_fsum[..3], [5, 2, 0]);
 }
 
 /* ---- 6. PostwDriver in-memory inline + grouped blob ---- */

@@ -1,16 +1,12 @@
 use crate::lane::lane::{
     sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains, sift_rs_f1_lane_refresh,
-    sift_rs_f1_lane_seal_open, sift_rs_f1_lane_verify,
+    sift_rs_f1_lane_seal_open,
 };
-use crate::store::shims::sift_f1lt_stats_add;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::tomb::abi::{CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombMemo, CSiftTombWalk};
 use crate::tomb::iter::{
     sift_rs_f1_tomb_each_begin, sift_rs_f1_tomb_each_next, sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next,
     sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_rs_f1_tomb_walk_next_rec,
-};
-use crate::tomb::journal::{
-    CSiftLaneIter, sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
 };
 use crate::tomb::runtime::{
     sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_offsets, sift_rs_f1_tomb_hot_pred,
@@ -22,61 +18,10 @@ use crate::tomb::verdict::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 /* ---- F1 Lane entrypoints ---- */
-pub unsafe extern "C" fn sift_lane_iter_init(
-    it: *mut CSiftLaneIter,
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-) {
-    unsafe { pg_result(index, || sift_rs_f1_lane_iter_init(it, index, entry)) };
-}
-pub unsafe extern "C" fn sift_lane_iter_next(it: *mut CSiftLaneIter, dst: *mut u8, hdrsize: usize) -> bool {
-    unsafe {
-        let (mut ok, rel) = (false, (*it).index);
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f1_lane_iter_next(it, dst, hdrsize, &mut ok));
-        ok
-    }
-}
-pub unsafe extern "C" fn sift_lane_bulkdelete(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-    hdrsize: usize,
-    minrec: usize,
-    scratch: *mut u8,
-    collect: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut usize, *mut CItemPointerData) -> c_int,
-    flag: unsafe extern "C" fn(*mut c_void, usize),
-    arg: *mut c_void,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    stats: *mut c_void,
-) -> i64 {
-    let (mut live, mut removed) = (0i64, 0i64);
-    unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_lane_bulkdelete(
-                index,
-                entry,
-                hdrsize,
-                minrec,
-                scratch,
-                collect,
-                flag,
-                arg,
-                cb,
-                cbstate,
-                &mut live,
-                &mut removed,
-                eb,
-            )
-        });
-        sift_f1lt_stats_add(stats.cast(), live, removed);
-    }
-    removed
-}
 pub unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(index, entry, false)) };
 }
@@ -234,15 +179,6 @@ pub unsafe extern "C" fn sift_lane_extents(
         pg_global::result(|| sift_rs_f1_blocks_to_extents(blks, nb, hdr, n, &mut ext));
         ext
     }
-}
-pub unsafe fn sift_lane_verify(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-    hdrsize: usize,
-    check: *const c_void,
-    arg: *mut c_void,
-) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_verify(index, entry, hdrsize, check, arg)) };
 }
 pub unsafe extern "C" fn sift_tomb_hot_pred(t: *const CSiftTombLog, key: u64, pred: *mut u64) -> bool {
     // SAFETY: caller passes valid tomb log and pred out pointer.

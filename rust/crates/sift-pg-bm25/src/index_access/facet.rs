@@ -1,5 +1,6 @@
 use crate::chunk::sift_grp_and_count;
 use crate::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};
+use crate::eval_abi::CSiftIndexState;
 use crate::guard::opt_slice;
 use crate::index_access::facet_access::{
     facet_fwd_close_rs, facet_fwd_open_rs, facet_fwd_visit_rs, facet_rls_close_rs, facet_rls_spi_rs, facet_sort_kb_rs,
@@ -293,7 +294,9 @@ impl FacetSession {
         if self.nseg < dir_nsegs {
             let mut hits: Vec<Vec<u8>> = Vec::new();
             let fc_ref = &self.fc;
-            self.buffer.count(fst.cast(), cutoff, self.sort_kb, |key, term| {
+            // SAFETY: `facet_state_open_rs` opened the state, and it is closed after the last chunk.
+            let st = unsafe { &*fst.cast::<CSiftIndexState>() };
+            self.buffer.count(st, cutoff, self.sort_kb, |key, term| {
                 if fc_ref.query_has_key(key) {
                     hits.push(term.to_vec());
                 }

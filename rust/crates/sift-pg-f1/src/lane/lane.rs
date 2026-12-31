@@ -1,3 +1,4 @@
+use crate::bm25::bm25::LaneCheck;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
 use crate::store::shims::sift_f1lt_set_page_used;
@@ -6,6 +7,7 @@ use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bytes::u32_at;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
@@ -182,23 +184,30 @@ fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<()
     }
     Ok(())
 }
+/// The pages of the write buffer `entry`, lane after lane.
+///
+/// # Safety
+/// `index` is an open relation.
+pub(crate) unsafe fn lane_block_list(index: *mut HostRel, entry: &CSiftSegEntry) -> Result<Vec<u32>, SiftError> {
+    let hdr = crate::lane::ops::lane_read_header_rs(index, entry)?;
+    let mut blks: Vec<u32> = Vec::with_capacity(64);
+    let mut steps = 0u32;
+    for lane in &hdr.lanes {
+        let mut blk = lane.head;
+        while blk != INVALID_BLOCK_NUMBER {
+            lane_step(index, entry.generation, &mut steps)?;
+            blks.push(blk);
+            blk = crate::lane::ops::f1lt_read_next_blk_rs(index, blk, entry.generation)?;
+        }
+    }
+    Ok(blks)
+}
 pub(crate) unsafe fn try_lane_blocks(
     index: *mut HostRel,
     entry: *const CSiftSegEntry,
 ) -> Result<(i32, *mut u32), SiftError> {
     unsafe {
-        let e = &*entry;
-        let hdr = crate::lane::ops::lane_read_header_rs(index, e)?;
-        let mut blks: Vec<u32> = Vec::with_capacity(64);
-        let mut steps = 0u32;
-        for l in 0..SIFT_LANES {
-            let mut blk = hdr.lanes[l].head;
-            while blk != INVALID_BLOCK_NUMBER {
-                lane_step(index, e.generation, &mut steps)?;
-                blks.push(blk);
-                blk = crate::lane::ops::f1lt_read_next_blk_rs(index, blk, e.generation)?;
-            }
-        }
+        let blks = lane_block_list(index, &*entry)?;
         let out_p = pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?.cast::<u32>();
         sift_pg_base::guard::write_slice(out_p, blks.as_ref());
         Ok((blks.len() as i32, out_p))
@@ -220,57 +229,57 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f1_lane_verify(
+/// Checks the chains of the write buffer `e` and passes each page, with its block, to `check`.
+///
+/// # Safety
+/// `index` is an open relation.
+pub unsafe fn sift_lane_verify(
     index: *mut HostRel,
-    entry: *const CSiftSegEntry,
+    e: &CSiftSegEntry,
     hdrsize: usize,
-    check: *const c_void,
-    arg: *mut c_void,
+    check: LaneCheck<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let e = &*entry;
-        let hdr = crate::lane::ops::lane_read_header_rs(index, e)?;
-        if hdr.generation != e.generation {
+    let hdr = crate::lane::ops::lane_read_header_rs(index, e)?;
+    if hdr.generation != e.generation {
+        return Err(corrupt_index_err(
+            format!("sift index \"{}\" is corrupted", rel_name(index)),
+            format!("Write buffer header of segment {} carries generation {}.", e.generation, hdr.generation),
+        ));
+    }
+    let mut page = [0u8; SIFT_BLCKSZ];
+    let rel_nb = crate::store::host::try_rel_nblocks(index)?;
+    for l in 0..SIFT_LANES {
+        let mut blk = hdr.lanes[l].head;
+        if blk == INVALID_BLOCK_NUMBER {
             return Err(corrupt_index_err(
                 format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!("Write buffer header of segment {} carries generation {}.", e.generation, hdr.generation),
+                format!("Lane {l} of write buffer {} has no pages.", e.generation),
             ));
         }
-        let mut page = [0u8; SIFT_BLCKSZ];
-        let rel_nb = crate::store::host::try_rel_nblocks(index)?;
-        for l in 0..SIFT_LANES {
-            let mut blk = hdr.lanes[l].head;
-            if blk == INVALID_BLOCK_NUMBER {
+        let mut npages = 0u32;
+        while blk != INVALID_BLOCK_NUMBER {
+            if npages > rel_nb {
                 return Err(corrupt_index_err(
                     format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!("Lane {l} of write buffer {} has no pages.", e.generation),
+                    format!("Lane {l} of write buffer {} is a cycle.", e.generation),
                 ));
             }
-            let mut npages = 0u32;
-            while blk != INVALID_BLOCK_NUMBER {
-                if npages > rel_nb {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!("Lane {l} of write buffer {} is a cycle.", e.generation),
-                    ));
-                }
-                crate::lane::ops::lane_copy_page_rs(index, e.generation, blk, page.as_mut_ptr(), hdrsize)?;
-                crate::lane::write::f1lt_lane_verify_cb_rs(check, arg, page.as_mut_ptr(), blk)?;
-                blk = ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());
-                npages += 1;
-            }
-            if npages < hdr.lanes[l].npages {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!(
-                        "Lane {l} of write buffer {} has {npages} pages, its header {}.",
-                        e.generation, hdr.lanes[l].npages
-                    ),
-                ));
-            }
+            crate::lane::ops::lane_copy_page_rs(index, e.generation, blk, &mut page, hdrsize, None)?;
+            check(&page, blk)?;
+            blk = u32_at(&page, SIFT_PAGE_DATA_OFFSET);
+            npages += 1;
         }
-        Ok(())
+        if npages < hdr.lanes[l].npages {
+            return Err(corrupt_index_err(
+                format!("sift index \"{}\" is corrupted", rel_name(index)),
+                format!(
+                    "Lane {l} of write buffer {} has {npages} pages, its header {}.",
+                    e.generation, hdr.lanes[l].npages
+                ),
+            ));
+        }
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
     index: *mut HostRel,

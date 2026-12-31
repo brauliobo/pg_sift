@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             wbuf_load_heads_impl(&mut *s.r)?;
             let mut rec_buf = Vec::<u8>::with_capacity(256);
             for (l, lane_st) in lanes.iter_mut().enumerate() {
-                let head = (*s.r).it.head[l];
+                let head = (*s.r).it.heads()[l];
                 if head == INVALID_BLOCK_NUMBER {
                     continue;
                 }

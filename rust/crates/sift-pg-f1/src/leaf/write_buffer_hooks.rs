@@ -41,12 +41,6 @@ pub(crate) struct PieceArgC {
     pub(crate) _pad2: [u8; 7],
 }
 #[repr(C)]
-pub(crate) struct PageWalkC {
-    pub(crate) index: *mut HostRel,
-    pub(crate) hs: usize,
-    pub(crate) schema: *const SiftColSchema,
-}
-#[repr(C)]
 pub(crate) struct B3RefFetchEnvC {
     pub(crate) raw: [usize; 12],
 }

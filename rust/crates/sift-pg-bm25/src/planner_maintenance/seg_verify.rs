@@ -1,5 +1,5 @@
 use super::seg_sql::{meta_ref_from_snap, open_seg_rs, seg_walk_op};
-use super::wread::{wbuf_close, wbuf_next, wbuf_open, wbuf_verify};
+use super::wread::{WbufReader, wbuf_verify};
 use super::{host, sql_workers};
 use crate::analyze::{RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop};
 use crate::analyze_doc::{
@@ -8,10 +8,7 @@ use crate::analyze_doc::{
 use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::{pg_dir_segs, seg_maint_budget};
 use crate::dispatch::live::pg_analyzer_cfg_from_index;
-use crate::dispatch::{
-    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
-};
-use crate::eval_abi::CSiftWbufDoc;
+use crate::dispatch::{pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8, sift_bm25_host_ts_open};
 use crate::guard::opt_slice;
 use crate::liveness::seg_page_live_rs;
 use crate::livestream::sift_rs_r3_seg_stream;
@@ -417,63 +414,47 @@ pub(crate) fn verify_step_heap(
                     pg_mcxt_delete(scx);
                     sr?;
                 } else {
-                    let cur = pg_mcxt_current();
-                    let r = wbuf_open(index, e, cur, None, ptr::null_mut())?;
-                    let mut doc = CSiftWbufDoc::zero();
-                    let wr = (|| -> Result<(), SiftError> {
-                        while wbuf_next(&mut *r, &mut doc)? {
-                            if doc.deleted {
-                                continue;
-                            }
-                            let blk = (u32::from(doc.tid.bi_hi) << 16) | u32::from(doc.tid.bi_lo);
-                            let key = (u64::from(blk) << 16) | u64::from(doc.tid.ip_posid);
-                            ctx.bf.add(0, key, 0);
-                            let nt = doc.nterms as usize;
-                            let (lens, tfs, hashes) =
-                                (opt_slice(doc.len, nt), opt_slice(doc.tf, nt), opt_slice(doc.hash, nt));
-                            if !ctx.pfx_an.is_null() && nt > 0 {
-                                let spare = sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize);
-                                let mut off = 0usize;
-                                for i in 0..nt {
-                                    *spare.add(i) = SiftTermFreq {
-                                        term: doc.terms.add(off).cast(),
-                                        len: u16::from(lens[i]),
-                                        tf: tfs[i],
-                                        hash: hashes[i],
-                                        pos: ptr::null(),
-                                        poslen: 0,
-                                        r#ref: 0,
-                                    };
-                                    off += usize::from(lens[i]);
-                                }
-                                let (mut out_t, mut out_n) = (ptr::null_mut(), 0i32);
-                                host_status!(
-                                    sift_rs_analyzer_expand_prefixes,
-                                    ctx.pfx_an,
-                                    spare,
-                                    doc.nterms as i32,
-                                    &raw const lim,
-                                    &raw mut out_t,
-                                    &raw mut out_n
-                                )?;
-                                for tf in opt_slice(out_t, out_n.max(0) as usize) {
-                                    let tb = opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
-                                    ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tf.tf);
-                                }
-                                sift_analyzer_reset(ctx.pfx_an);
-                            } else {
-                                let mut off = 0usize;
-                                for i in 0..nt {
-                                    let tb = opt_slice(doc.terms.add(off), usize::from(lens[i]));
-                                    ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tfs[i]);
-                                    off += usize::from(lens[i]);
-                                }
-                            }
+                    let mut docs = WbufReader::open(index, e, false)?;
+                    while let Some(doc) = docs.next()? {
+                        if doc.deleted {
+                            continue;
                         }
-                        Ok(())
-                    })();
-                    wbuf_close(r);
-                    wr?;
+                        let nt = doc.hashes.len();
+                        ctx.bf.add(0, doc.key, 0);
+                        if ctx.pfx_an.is_null() || nt == 0 {
+                            for t in doc.terms() {
+                                ctx.bf.add(sift_bm25::varint::term_hash64(t.term), doc.key, t.tf);
+                            }
+                            continue;
+                        }
+                        let spare = sift_analyzer_spare_terms(ctx.pfx_an, nt);
+                        for (i, t) in doc.terms().enumerate() {
+                            *spare.add(i) = SiftTermFreq {
+                                term: t.term.as_ptr().cast(),
+                                len: t.term.len() as _,
+                                tf: t.tf,
+                                hash: t.hash,
+                                pos: ptr::null(),
+                                poslen: 0,
+                                r#ref: 0,
+                            };
+                        }
+                        let (mut out_t, mut out_n) = (ptr::null_mut(), 0i32);
+                        host_status!(
+                            sift_rs_analyzer_expand_prefixes,
+                            ctx.pfx_an,
+                            spare,
+                            nt as i32,
+                            &raw const lim,
+                            &raw mut out_t,
+                            &raw mut out_n
+                        )?;
+                        for tf in opt_slice(out_t, out_n.max(0) as usize) {
+                            let tb = opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
+                            ctx.bf.add(sift_bm25::varint::term_hash64(tb), doc.key, tf.tf);
+                        }
+                        sift_analyzer_reset(ctx.pfx_an);
+                    }
                 }
             }
             sql_workers::verify_heap(index, snapshot, cxt, (&raw mut ctx).cast())?;
