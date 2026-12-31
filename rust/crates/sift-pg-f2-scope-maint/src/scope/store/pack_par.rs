@@ -89,9 +89,12 @@ impl PackQueue {
         }
         unsafe extern "C" fn loop_cb<F: Fn(i32, u32)>(thread: i32, arg: *mut c_void) {
             let ctx = unsafe { &*arg.cast::<PackQueueRunCtx<'_, F>>() };
-            while let Some(i) = ctx.queue.next(ctx.total, thread) {
-                (ctx.work)(thread, i);
-            }
+            sift_pg_base::ffi_catch_keep!(
+                (),
+                while let Some(i) = ctx.queue.next(ctx.total, thread) {
+                    (ctx.work)(thread, i);
+                }
+            );
         }
         let ctx = PackQueueRunCtx { queue: self, total, work: &work };
         let arg = core::ptr::from_ref(&ctx) as *mut core::ffi::c_void;

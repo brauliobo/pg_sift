@@ -23,11 +23,10 @@ pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
 fn worker_fails() -> bool {
     sift_pg_col::test::gucs::SIFT_TEST_STREAM_WORKER_FAIL.load(core::sync::atomic::Ordering::Relaxed)
 }
-/// Folds queued batches until the stream stops. A panic stops the stream: no other thread finishes the batch of this worker.
+/// Folds queued batches until the stream stops. The pool stops it when a worker panics, because no other thread finishes that batch.
 pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
-    let mut finished = false;
-    unsafe {
-        sift_pg_base::ffi_catch_keep!((), {
+    sift_pg_base::ffi_catch_keep!((), {
+        unsafe {
             let p = &*arg.cast::<StreamParState>();
             let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
             while !q.stopped {
@@ -48,12 +47,8 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
                     q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             }
-            finished = true;
-        });
-        if !finished {
-            stream_stop_cb(arg);
         }
-    }
+    })
 }
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize) -> Result<(), SiftError> {

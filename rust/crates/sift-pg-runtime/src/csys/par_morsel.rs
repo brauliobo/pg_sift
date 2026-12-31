@@ -464,19 +464,18 @@ const fn zero_shm_err() -> CShmErr {
 }
 unsafe extern "C" fn tramp_phase1(worker: c_int, arg: *mut c_void) {
     let r = unsafe { &*(arg as *const ParRun) };
-    if r.mode == SIFT_PAR_MODE_RING {
-        r.ring_helper(worker);
-    } else {
-        r.phase1_loop(worker);
-    }
+    sift_pg_base::ffi_catch_keep!(
+        (),
+        if r.mode == SIFT_PAR_MODE_RING { r.ring_helper(worker) } else { r.phase1_loop(worker) }
+    );
 }
 unsafe extern "C" fn tramp_prepare(_worker: c_int, arg: *mut c_void) {
     let r = unsafe { &*(arg as *const ParRun) };
-    r.job_prepare();
+    sift_pg_base::ffi_catch_keep!((), r.job_prepare());
 }
 unsafe extern "C" fn tramp_phase2(worker: c_int, arg: *mut c_void) {
     let r = unsafe { &*(arg as *const ParRun) };
-    r.phase2_loop(worker);
+    sift_pg_base::ffi_catch_keep!((), r.phase2_loop(worker));
 }
 unsafe extern "C" fn tramp_stop(arg: *mut c_void) {
     let r = unsafe { &*(arg as *const ParRun) };

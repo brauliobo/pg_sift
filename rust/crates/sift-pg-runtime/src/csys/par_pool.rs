@@ -254,12 +254,17 @@ fn worker_main(slot_idx: usize) {
                 break;
             }
             seen = guard.epoch;
-            let (fn_ptr, ctx) = (guard.fn_ptr, guard.ctx as *mut u8);
+            let (fn_ptr, stop_ptr, ctx) = (guard.fn_ptr, guard.stop_ptr, guard.ctx as *mut c_void);
             drop(guard);
             if let Some(f) = fn_ptr {
-                f(id, ctx.cast());
+                f(id, ctx);
             }
             let panicked = sift_pg_base::kept::take();
+            if panicked.is_some()
+                && let Some(stop) = stop_ptr
+            {
+                stop(ctx);
+            }
             guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
             guard.panicked = guard.panicked.take().or(panicked);
             guard.finished_n += 1;

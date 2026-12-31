@@ -836,7 +836,7 @@ pub(super) fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
 pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
     let batch = unsafe { &*arg.cast::<TwoPreaggBatchBox>() };
     let wi = if batch.can_reduce && worker < batch.nworkers_prepared { worker } else { -1 };
-    while prep_next(batch, wi) {}
+    sift_pg_base::ffi_catch_keep!((), while prep_next(batch, wi) {});
 }
 pub(super) unsafe extern "C" fn batch_stop(arg: *mut c_void) {
     let batch = unsafe { &*arg.cast::<TwoPreaggBatchBox>() };

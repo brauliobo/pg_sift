@@ -112,7 +112,7 @@ struct BsParSortJob {
     stop: AtomicU32,
 }
 unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
-    unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         let job = &*ctx.cast::<BsParSortJob>();
         let o = BsOrder { s: ptr::null_mut(), arena: job.arena, cmp: job.cmp, arg: job.arg.cast(), stop: &job.stop };
         loop {
@@ -130,7 +130,7 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
                     fallible_introsort_stoppable(sub, job.depth, &mut |a, b| o.cmp_entries(a, b), &mut || o.stopped());
             }
         }
-    }
+    })
 }
 unsafe extern "C" fn bsort_par_stop(ctx: *mut c_void) {
     let job = unsafe { &*ctx.cast::<BsParSortJob>() };
