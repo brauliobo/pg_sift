@@ -259,9 +259,9 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
                 if sp.is_null() {
                     continue;
                 }
-                let it = gspill_iter_begin_res(sp.cast(), g.budget / 4 * 3, false)?;
+                let it = gspill_iter_begin_res(&mut *sp.cast(), g.budget / 4 * 3, false)?;
                 loop {
-                    let ht = gspill_iter_next_res(it)?;
+                    let ht = gspill_iter_next_res(&mut *it)?;
                     if ht.is_null() {
                         break;
                     }
