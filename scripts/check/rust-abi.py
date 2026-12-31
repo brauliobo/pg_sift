@@ -7,7 +7,7 @@ truth compiled from src/**/*.h, src/**/*.c, and PostgreSQL server headers:
   1. Constants & enums: numeric/bool Rust `const NAME: TY = EXPR;` matching a C
      `#define`, C `enum` enumerator, or PostgreSQL server constant.
   2. #[repr(C)] structs/unions: mirrors of C structs verified against C `sizeof`,
-     `_Alignof`, and matching field `offsetof` (prefix mirrors verify field offsets).
+     `_Alignof`, and `offsetof` and `sizeof` of matching fields (prefix mirrors and views verify the fields only).
   3. Explicit layout assertions: `size_of`, `align_of`, `offset_of!` checked vs C.
   4. `extern "C"` function signatures (C<->Rust imports & exports): parameter count,
      return type, and parameter ABI class/width/signedness/pointer/struct-size.
@@ -33,7 +33,7 @@ from pg_leaves import c_leaves, rust_leaves
 from rust_abi_selftest import run_selftest
 from rust_abi_tramp import check_trampolines, leaf_imports
 
-PROBE_VERSION, ALLOW_FILE, CACHE_DIR_NAME = "8", "scripts/check/rust-abi.allow", "sift-rust-abi"
+PROBE_VERSION, ALLOW_FILE, CACHE_DIR_NAME = "9", "scripts/check/rust-abi.allow", "sift-rust-abi"
 SKIP_CFG_FEATURES = frozenset({"testing", "sb-shift-3"})
 PROBE_FLAVOURS = ((), ("-DSIFT_TESTING",), ("-DSIFT_VULKAN",))
 PG_HEADERS = (
@@ -159,7 +159,7 @@ CAST_PAT = re.compile(
     r"\bas\s+(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize|f32|f64|"
     r"c_int|c_uint|c_long|c_ulong|c_char|c_uchar|c_short|c_ushort|c_float|c_double|bool)\b"
 )
-PREFIX_SUFFIXES = ("Prefix", "PrefixC", "Hdr", "HdrC", "Header", "HeaderC", "Head", "HeadC")
+PREFIX_SUFFIXES = ("Prefix", "PrefixC", "Hdr", "HdrC", "Header", "HeaderC", "Head", "HeadC", "View")
 PREFIX_RE = re.compile(f"(?:{'|'.join(PREFIX_SUFFIXES)})$")
 align_up = lambda v, a: (v + a - 1) & ~(a - 1) if a > 1 else v
 strip_c = lambda text: C_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
@@ -217,6 +217,8 @@ def has_skipped_cfg(lines, line_1based):
         break
     return False
 
+FLEXIBLE = set()  # C fields without a size, by name
+
 def parse_c_struct_fields(body):
     fields, stmt, depth = [], [], 0
     for c in body:
@@ -228,6 +230,7 @@ def parse_c_struct_fields(body):
             for decl in s.split(","):
                 decl = decl.split(":")[0].strip()
                 if (fp := re.search(r"\(\s*\*\s*([A-Za-z_]\w*)\s*\)", decl)): fields.append(fp.group(1)); continue
+                if (fm := re.search(r"([A-Za-z_]\w*)\s*\[\s*(?:FLEXIBLE_ARRAY_MEMBER)?\s*\]", decl)): FLEXIBLE.add(fm.group(1))
                 if (m := re.search(r"([A-Za-z_]\w*)\s*$", re.sub(r"\[[^\]]*\]", "", decl).strip())): fields.append(m.group(1))
         elif depth == 0: stmt.append(c)
     return fields
@@ -542,8 +545,8 @@ def resolve_all_rust(consts, aliases, structs, enums):
                 ba, pk, off, ma, offs = st["explicit_align"] or 1, st["packed"], 0, st["explicit_align"] or 1, {}
                 for fn, (fs, fa) in flays:
                     ea = min(fa, pk) if pk else fa
-                    if st["kind"] == "union": off, ma, offs[fn] = max(off, fs), max(ma, ea), 0
-                    else: off = align_up(off, ea); offs[fn], off, ma = off, off + fs, max(ma, ea)
+                    if st["kind"] == "union": off, ma, offs[fn] = max(off, fs), max(ma, ea), (0, fs)
+                    else: off = align_up(off, ea); offs[fn], off, ma = (off, fs), off + fs, max(ma, ea)
                 lay = (align_up(off, ma), ma, offs)
             slays[i] = l_file[(st["file"], st["name"])] = l_crate[st["crate"]][st["name"]] = lay
             l_glob[st["name"]].add(lay[:2]); changed = True
@@ -557,7 +560,7 @@ C_PREAMBLE = (
     'static void _eu(const char *h,const char *n,unsigned long long v){printf("C\\t%s\\t%s\\tu\\t%llu\\n",h,n,v);}\n'
     'static void _ef(const char *h,const char *n,double v){printf("C\\t%s\\t%s\\tf\\t%.17g\\n",h,n,v);}\n'
     'static void _es(const char *h,const char *n,size_t s,size_t a){printf("S\\t%s\\t%s\\t%zu\\t%zu\\n",h,n,s,a);}\n'
-    'static void _eo(const char *h,const char *n,const char *f,size_t o){printf("F\\t%s\\t%s\\t%s\\t%zu\\n",h,n,f,o);}\n'
+    'static void _eo(const char *h,const char *n,const char *f,size_t o,size_t s){printf("F\\t%s\\t%s\\t%s\\t%zu,%zu\\n",h,n,f,o,s);}\n'
     "#define _EMIT(H,N,X) _Generic((X),_Bool:_eu,char:_ei,signed char:_ei,unsigned char:_eu,short:_ei,"
     "unsigned short:_eu,int:_ei,unsigned int:_eu,long:_ei,unsigned long:_eu,long long:_ei,unsigned long long:_eu,"
     "float:_ef,double:_ef,long double:_ef)(H,N,(X))\n"
@@ -584,7 +587,7 @@ def parse_probe(out):
         if len(p := line.split("\t")) != 5: continue
         if p[0] == "C": cv[(p[1], p[2])] = (p[3], float(p[4]) if p[3] == "f" else int(p[4]))
         elif p[0] == "S": cs.setdefault((p[1], p[2]), [int(p[3]), int(p[4]), {}])
-        elif p[0] == "F" and (p[1], p[2]) in cs: cs[(p[1], p[2])][2][p[3]] = int(p[4])
+        elif p[0] == "F" and (p[1], p[2]) in cs: cs[(p[1], p[2])][2][p[3]] = tuple(map(int, p[4].split(",")))
     return cv, {k: tuple(v) for k, v in cs.items()}
 
 def probe_code(items, include_pg=True, context=()):
@@ -596,7 +599,7 @@ def probe_code(items, include_pg=True, context=()):
         for sn, is_td, is_u, flds in sts:
             ct = sn if is_td else (("union " if is_u else "struct ") + sn)
             ls.append(f'_es("{hdr}","{sn}",sizeof({ct}),_Alignof({ct}));')
-            ls.extend(f'_eo("{hdr}","{sn}","{f}",offsetof({ct},{f}));' for f in flds)
+            ls.extend(f'_eo("{hdr}","{sn}","{f}",offsetof({ct},{f}),{"0" if f in FLEXIBLE else f"sizeof((({ct} *) 0)->{f})"});' for f in flds)
     return "\n".join(ls + ["return 0;}"])
 
 def probe_one_header(item, src_dir, pg_inc, pg_cpp, context=(), flags=()):
@@ -674,7 +677,7 @@ def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache
     if use_cache and cfile.is_file():
         try:
             d = json.loads(cfile.read_text(encoding="utf-8"))
-            return ({(a, b): tuple(v) for a, b, v in d["vals"]}, {(a, b): (sz, al, offs) for a, b, sz, al, offs in d["structs"]})
+            return ({(a, b): tuple(v) for a, b, v in d["vals"]}, {(a, b): (sz, al, {f: tuple(v) for f, v in offs.items()}) for a, b, sz, al, offs in d["structs"]})
         except (OSError, ValueError, KeyError): pass
     batches, cur_b, cur_s = [], [], set()
     for item in header_items:
@@ -863,6 +866,10 @@ def pick_hdrs(cands, refs):
             if h == ref or h.endswith("/" + ref): return [h]
     return cands
 
+def same_field(rust, c):
+    """Offset and size agree; a flexible array has no size in C."""
+    return rust[0] == c[0] and (rust[1] == c[1] or not c[1])
+
 def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     src_dir, rust_dir, allow = root / "src", root / "rust", load_allowlist(allow_path)
     c_macros, c_enums, c_st_idx, hdr_bytes = scan_c_headers(src_dir)
@@ -941,7 +948,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
             rec("unprobed", st["file"], st["line"], st["name"], f"struct {cn}", "no value", ",".join(f"src/{d[0]}" for d in cdefs))
             continue
         n_structs += 1
-        if any((is_pre or (rs_sz == csz and rs_al == cal)) and all(rs_offs[f] == co for f, co in cofs.items() if f in rs_offs)
+        if any((is_pre or (rs_sz == csz and rs_al == cal)) and all(same_field(rs_offs[f], co) for f, co in cofs.items() if f in rs_offs)
                for _, (csz, cal, cofs) in ccands): n_fields += len(ccands[0][1][2]); continue
         hdr, (csz, cal, cofs) = ccands[0]
         if not is_pre:
@@ -950,7 +957,9 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         for fld, coff in sorted(cofs.items()):
             if fld in rs_offs:
                 n_fields += 1
-                if rs_offs[fld] != coff: rec("struct_offset", st["file"], st["line"], f"{st['name']}.{fld} (C: {cn}.{fld})", rs_offs[fld], coff, f"src/{hdr}")
+                if not same_field(rs_offs[fld], coff):
+                    at = int(rs_offs[fld][0] == coff[0])
+                    rec(("struct_offset", "field_size")[at], st["file"], st["line"], f"{st['name']}.{fld} (C: {cn}.{fld})", rs_offs[fld][at], coff[at], f"src/{hdr}")
 
     for kind, fl, cr, line, stn, fld, expr in rs_asserts:
         if stn not in by_name: continue
@@ -962,7 +971,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         hdr, (csz, cal, cofs) = ccands[0]
         if not is_pre and kind == "size_of" and val != csz: rec("assert_size", fl, line, f"{stn} (C: {cn})", val, csz, f"src/{hdr}")
         elif not is_pre and kind == "align_of" and val != cal: rec("assert_align", fl, line, f"{stn} (C: {cn})", val, cal, f"src/{hdr}")
-        elif kind == "offset_of" and fld in cofs and val != cofs[fld]: rec("assert_offset", fl, line, f"{stn}.{fld} (C: {cn}.{fld})", val, cofs[fld], f"src/{hdr}")
+        elif kind == "offset_of" and fld in cofs and val != cofs[fld][0]: rec("assert_offset", fl, line, f"{stn}.{fld} (C: {cn}.{fld})", val, cofs[fld][0], f"src/{hdr}")
 
     sig_findings, n_sigs = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow)
     if check_sigs: findings.extend(sig_findings)

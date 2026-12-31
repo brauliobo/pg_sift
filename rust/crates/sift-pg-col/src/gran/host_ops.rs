@@ -103,7 +103,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             return SiftStatus::Ok;
         }
         let cap_n = cap as usize;
-        let mut reqs = vec![CBlockReq { blkno: 0, logical_page: 0, slice_first: 0, slice_count: 0 }; cap_n];
+        let mut reqs = vec![CBlockReq::default(); cap_n];
         let mut slices = vec![CCopySlice { dst_off: 0, page_off: 0, len: 0 }; cap_n];
         let nreqs = sift_part_slice_ranges(part.cast(), sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
         if nreqs <= 1 {

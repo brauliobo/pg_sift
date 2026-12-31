@@ -176,7 +176,7 @@ pub unsafe fn sift_r3_part_read_single_req_try(
         let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
         let rq = &*req;
         let data = read_page_cached_into(rel, part, rq.blkno, &mut scratch)?;
-        for s in rq.slice_first..rq.slice_first + rq.slice_count {
+        for s in rq.slice_first..rq.slice_first + u32::from(rq.slice_count) {
             let sl = &*slices.add(s as usize);
             sift_pg_base::guard::copy_opt(
                 data.add(usize::from(sl.page_off)),

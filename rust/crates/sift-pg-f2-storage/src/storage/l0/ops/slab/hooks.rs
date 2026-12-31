@@ -65,7 +65,7 @@ pub(crate) unsafe fn slab_publish(
         })?;
         if has_part {
             crate::host::sift_col_plan_synopsis_refresh(host_rel, is_table, true);
-            let _ = sift_r3_l0_hot_flush_post_try(host_rel, part_id, true, (part.level & 0xFF) as u8);
+            let _ = sift_r3_l0_hot_flush_post_try(host_rel, part_id, true, part.level);
         }
         Ok(true)
     }

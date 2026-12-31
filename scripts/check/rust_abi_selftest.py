@@ -16,6 +16,7 @@ def run_selftest(run_check, scratch_dir):
             "typedef enum SiftStatus { SIFT_OK = 0 } SiftStatus;\n"
             "typedef struct __attribute__((aligned(64))) SiftDemoRec { uint64_t id; uint32_t flags; uint32_t kind; } SiftDemoRec;\n"
             "typedef struct SiftSmall { uint64_t a; uint64_t b; } SiftSmall;\n"
+            "typedef struct SiftWide { uint32_t n; int cols[2]; char tail[]; } SiftWide;\n"
             "#define demo_slot ((bool (*)(uint32_t x)) sift_vtbl_demo[0])\n"
             "extern SiftStatus demo_leaf(uint64_t x, bool *out, void *err);\n"
             "extern bool demo_ok(const SiftDemoRec *r, int32_t x, size_t n);\n"
@@ -56,15 +57,19 @@ def run_selftest(run_check, scratch_dir):
             "sift_pg_base::pg_status! { fn demo_status(x: i64); }\n"
             "sift_pg_base::pg_extern! { fn demo_direct(x: u64, err: *mut SiftErrBuf) -> SiftStatus; }\n", encoding="utf-8",
         )
+        (root / "rust/crates/sift-pg-core/src").mkdir(parents=True)
+        view = root / "rust/crates/sift-pg-core/src/lib.rs"
+        view.write_text("#[repr(C)]\npub struct SiftWideView { pub n: u32, pub cols: [i16; 2] }\n", encoding="utf-8")
         f, _, _ = run_check(root, use_cache=False, check_sigs=True)
         got = {(x["kind"], x["symbol"]) for x in f}
         for want in (("sig_arg", "demo_slot (callback)"), ("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
                      ("struct_align", "CSiftDemoRec (C: SiftDemoRec)"), ("struct_offset", "CSiftDemoRec.id (C: SiftDemoRec.id)"),
-                     ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
+                     ("field_size", "SiftWideView.cols (C: SiftWide.cols)"), ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
                      ("sig_arg", "demo_request (import)"), ("sig_arg", "demo_status (import)"), ("sig_arg", "demo_direct (import)"),
                      ("sig_arg", "demo_bad_width (import)"), ("sig_arg", "demo_bad_ptr (import)"),
                      ("sig_ret", "demo_bad_ret (import)"), ("sig_arg", "demo_bad_struct_sz (import)"), ("sig_arg", "demo_bad_sign (import)")):
             assert want in got, f"missed {want}: {got}"
+        view.unlink()
 
         allow_p = root / "rust-abi.allow"
         allow_p.write_text("const\trust/crates/demo/src/lib.rs\tSIFT_FLAG_A\ttest\nconst\trust/crates/demo/src/lib.rs\tSIFT_STALE\tstale\n", encoding="utf-8")

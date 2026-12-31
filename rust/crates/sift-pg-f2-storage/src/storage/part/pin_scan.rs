@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
         }
         let rzs = sift_pg_base::guard::opt_slice(rz_ptr, n.max(0) as usize);
         let found = rzs
-            .binary_search_by(|z| z.granule.cmp(&g).then_with(|| z.col.cmp(&col)))
+            .binary_search_by(|z| z.granule.cmp(&g).then_with(|| i32::from(z.col).cmp(&col)))
             .ok()
             .filter(|&i| rzs[i].type_oid == type_oid)
             .map_or(ptr::null(), |i| rz_ptr.add(i));

@@ -199,12 +199,10 @@ pub unsafe extern "C" fn sift_gpu_part_eligible(
 ) -> bool {
     unsafe {
         let desc = &*d;
-        let level = (desc.level & 0xFF) as u8;
-        let ext_flags = (desc.level >> 8) as u8;
-        if level == 0 {
+        if desc.level == 0 {
             return refuse(why, c"a level 0 part is read on the CPU");
         }
-        if (ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+        if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
             return refuse(why, c"a part in object storage is read on the CPU");
         }
         *cls = sift_vis_part_class(d, false, snap_xmin);

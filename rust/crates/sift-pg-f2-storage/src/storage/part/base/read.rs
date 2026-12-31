@@ -303,6 +303,7 @@ pub unsafe fn sift_part_slice_ranges(
                         logical_page: page as u32,
                         slice_first: nslices,
                         slice_count: 0,
+                        tag: 0,
                     };
                     nreqs += 1;
                 }

@@ -24,8 +24,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::copy_opt;
 #[inline]
 fn desc_is_slab(d: &CPartDesc) -> bool {
-    let ext_flags = (d.level >> 8) as u8;
-    (ext_flags & SIFT_PART_EXT_SLAB) != 0
+    (d.ext_flags & SIFT_PART_EXT_SLAB) != 0
 }
 sift_pg_base::pg_backend_local! {
     static PIN_CACHE: RefCell<PinCacheTable<usize>> = RefCell::new(PinCacheTable::new());

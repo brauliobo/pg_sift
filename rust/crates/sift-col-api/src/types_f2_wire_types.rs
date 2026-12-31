@@ -51,7 +51,8 @@ pub struct CBlockReq {
     pub blkno: u32,
     pub logical_page: u32,
     pub slice_first: u32,
-    pub slice_count: u32,
+    pub slice_count: u16,
+    pub tag: u16,
 }
 
 /// C-ABI mirror of `SiftCopySlice` (8 bytes).

@@ -19,7 +19,8 @@ pub struct CColPromo {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRangeZone {
     pub granule: u32,
-    pub col: i32,
+    pub col: u16,
+    pub pad: u16,
     pub type_oid: u32,
     pub nvalues: u32,
     pub min: [i64; 2],

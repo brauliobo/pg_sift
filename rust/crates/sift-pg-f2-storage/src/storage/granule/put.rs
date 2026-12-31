@@ -382,7 +382,8 @@ pub unsafe fn sift_rs_range_zone_build(
                 if tslice[c] != 0 {
                     let mut z = CRangeZone {
                         granule: g,
-                        col: c as i32,
+                        col: c as u16,
+                        pad: 0,
                         type_oid: tslice[c],
                         nvalues: 0,
                         min: [0; 2],

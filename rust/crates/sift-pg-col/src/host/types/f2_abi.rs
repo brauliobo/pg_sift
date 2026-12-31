@@ -105,7 +105,8 @@ sift_pg_base::from_zeros!(CPartBuf);
 #[derive(Copy, Clone, Debug)]
 pub struct CPartDesc {
     pub part_gen: u64,
-    pub level: u16,
+    pub level: u8,
+    pub ext_flags: u8,
     pub flags: u16,
     pub header_blk: u32,
     pub dv_blk: u32,

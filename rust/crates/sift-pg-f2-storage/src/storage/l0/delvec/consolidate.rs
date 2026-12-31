@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 h.ndirty_granules,
                 h.ndead_total,
                 (*d).flags,
-                ((*d).level >> 8) as u8,
+                (*d).ext_flags,
                 (*d).header_blk,
                 base.add(224).cast::<u32>().read_unaligned(),
                 base.add(160).cast::<i64>().read_unaligned(),
