@@ -48,21 +48,15 @@ typedef struct BrQuery
 	int			(*recheck) (void *ctx, int64 doc, const char **text, size_t *len);
 } BrQuery;
 
-typedef struct BrBuild BrBuild;
-
 extern void br_temp_dir(const char *dir);
 
 /* The handle of an index; `check` only looks whether the engine accepts the options */
 extern SiftRel *br_open(const char *name, const char *dir, uint32 dpp, const BrOptions *o, bool check, char *err);
 extern void br_close(SiftRel *sr);
 extern int	br_map(const char *path, BrSegment *s, char *err);
+/* Maps a copy of these pages */
+extern int	br_map_memory(const void *pages, size_t len, BrSegment *s, char *err);
 extern void br_unmap(const BrSegment *s);
-
-/* Documents into a segment: the file new-<slot>.tmp of the index, synced, or memory (mapped) */
-extern BrBuild *br_build(const SiftRel *sr, size_t budget, char *err);
-extern int	br_build_add(BrBuild *b, int64 doc, const char *text, size_t len, char *err);
-extern int	br_build_end(BrBuild *b, uint64 gen, bool mem, BrSegment *s, char *err);
-extern void br_build_free(BrBuild *b);
 
 /* Segments of the index directory into the file new-<slot>.tmp, without the dead */
 typedef struct BrMerge
@@ -86,6 +80,5 @@ extern int	br_count(const SiftRel *sr, const BrQuery *q, int64 *count, char *err
 extern int	br_matches(const SiftRel *sr, const BrQuery *q, int (*take) (void *ctx, const int64 *docs, size_t n), char *err);
 /* The best k. take answers how many of the hits count: that many are missing from k are ranked next */
 extern int	br_rank(const SiftRel *sr, const BrQuery *q, size_t k, int64 (*take) (void *ctx, const int64 *docs, const float *scores, size_t n), char *err);
-extern int	br_tokens(const SiftRel *sr, const char *text, size_t len, void *ctx, int (*take) (void *ctx, const char *word, size_t len), char *err);
 
 #endif							/* SIFT_MDB_BRIDGE_H */

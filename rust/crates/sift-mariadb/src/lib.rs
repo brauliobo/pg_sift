@@ -4,6 +4,7 @@
 use old_engine as _;
 
 mod bridge;
+mod build;
 #[cfg(feature = "plugin")]
 mod cli;
 pub mod definition;
@@ -18,6 +19,7 @@ mod merge;
 mod query;
 mod registry;
 pub mod server;
+mod store;
 mod table;
 
 /// The server whose headers this library was built with, and the release: the build gives both.

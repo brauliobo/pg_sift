@@ -69,9 +69,7 @@ struct CQuery {
 
 #[repr(C)]
 struct CIndex(core::cell::UnsafeCell<[u8; 0]>);
-#[repr(C)]
-struct CBuild(core::cell::UnsafeCell<[u8; 0]>);
-/// What a callback gets back: the `Context` of a search, or the words of a text.
+/// What a callback gets back: the `Context` of a search.
 #[repr(C)]
 struct CContext(core::cell::UnsafeCell<[u8; 0]>);
 
@@ -87,17 +85,8 @@ unsafe extern "C" {
     ) -> *mut CIndex;
     fn br_close(index: *mut CIndex);
     fn br_map(path: *const c_char, segment: *mut CSegment, err: *mut c_char) -> c_int;
+    fn br_map_memory(pages: *const u8, len: usize, segment: *mut CSegment, err: *mut c_char) -> c_int;
     fn br_unmap(segment: *const CSegment);
-    fn br_build(index: *const CIndex, budget: usize, err: *mut c_char) -> *mut CBuild;
-    fn br_build_add(build: *mut CBuild, doc: i64, text: *const c_char, len: usize, err: *mut c_char) -> c_int;
-    fn br_build_end(
-        build: *mut CBuild,
-        generation: u64,
-        memory: bool,
-        segment: *mut CSegment,
-        err: *mut c_char,
-    ) -> c_int;
-    fn br_build_free(build: *mut CBuild);
     fn br_merge(index: *const CIndex, merge: *mut CMerge, err: *mut c_char) -> c_int;
     fn br_holds(
         index: *const CIndex,
@@ -119,14 +108,6 @@ unsafe extern "C" {
         query: *const CQuery,
         k: usize,
         take: unsafe extern "C" fn(*mut CContext, *const i64, *const f32, usize) -> i64,
-        err: *mut c_char,
-    ) -> c_int;
-    fn br_tokens(
-        index: *const CIndex,
-        text: *const c_char,
-        len: usize,
-        context: *mut CContext,
-        take: unsafe extern "C" fn(*mut CContext, *const c_char, usize) -> c_int,
         err: *mut c_char,
     ) -> c_int;
 }
@@ -227,6 +208,14 @@ impl Mapped {
         Ok(Self(segment))
     }
 
+    /// Maps a copy of the pages of a segment.
+    pub fn of_memory(pages: &[u8], entry: SegmentEntry, slot: u32) -> Result<Self, SiftError> {
+        let mut segment = CSegment { entry, slot, ..CSegment::default() };
+        // SAFETY: the bridge copies as many bytes as the slice has and fills `segment`.
+        run(|err| unsafe { br_map_memory(pages.as_ptr(), pages.len(), &raw mut segment, err) })?;
+        Ok(Self(segment))
+    }
+
     pub const fn entry(&self) -> &SegmentEntry {
         &self.0.entry
     }
@@ -244,50 +233,6 @@ impl Drop for Mapped {
     fn drop(&mut self) {
         // SAFETY: mapped by the bridge, unmapped once. Whoever reads it holds a reference to this value.
         unsafe { br_unmap(&raw const self.0) };
-    }
-}
-
-/// Documents on their way into a segment.
-#[derive(Debug)]
-pub struct Builder {
-    build: NonNull<CBuild>,
-    // the build points into it
-    _engine: Arc<Engine>,
-}
-
-impl Builder {
-    pub fn new(engine: &Arc<Engine>, budget: usize) -> Result<Self, SiftError> {
-        // SAFETY: the handle is open, and `Self` keeps it open.
-        let build = make(|err| unsafe { br_build(engine.0.as_ptr(), budget, err) })?;
-        Ok(Self { build, _engine: Arc::clone(engine) })
-    }
-
-    pub fn add(&mut self, doc: DocId, text: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: the build is alive; the text is as long as it says and is read before the call returns.
-        run(|err| unsafe { br_build_add(self.build.as_ptr(), doc, text.as_ptr().cast(), text.len(), err) })
-    }
-
-    /// Writes `new-<slot>.tmp` in the directory of the index, synced.
-    pub fn write(self, generation: u64, slot: u32) -> Result<SegmentEntry, SiftError> {
-        self.end(generation, slot, false).map(|segment| segment.entry)
-    }
-
-    pub fn into_memory(self, generation: u64, slot: u32) -> Result<Mapped, SiftError> {
-        self.end(generation, slot, true).map(Mapped)
-    }
-
-    fn end(self, generation: u64, slot: u32, memory: bool) -> Result<CSegment, SiftError> {
-        let mut segment = CSegment { slot, ..CSegment::default() };
-        // SAFETY: the build is alive; the bridge fills `segment`.
-        run(|err| unsafe { br_build_end(self.build.as_ptr(), generation, memory, &raw mut segment, err) })?;
-        Ok(segment)
-    }
-}
-
-impl Drop for Builder {
-    fn drop(&mut self) {
-        // SAFETY: the build of `new`, freed once.
-        unsafe { br_build_free(self.build.as_ptr()) };
     }
 }
 
@@ -453,25 +398,5 @@ impl Engine {
     pub fn best(&self, search: &mut Search<'_>, k: usize, take: Take<'_>) -> Result<(), SiftError> {
         // SAFETY: as in `count`.
         self.search(search, take, |index, query, err| unsafe { br_rank(index, query, k, take_hits, err) })
-    }
-}
-
-unsafe extern "C" fn take_word(words: *mut CContext, word: *const c_char, len: usize) -> c_int {
-    // SAFETY: `Engine::tokens` passes its vector and nothing else uses it during the call; the word has `len` bytes.
-    unsafe {
-        let words = &mut *words.cast::<Vec<Vec<u8>>>();
-        words.push(core::slice::from_raw_parts(word.cast(), len).to_vec());
-    }
-    0
-}
-
-impl Engine {
-    /// The words the index makes of a text, in order.
-    pub fn tokens(&self, text: &[u8]) -> Result<Vec<Vec<u8>>, SiftError> {
-        let mut words: Vec<Vec<u8>> = Vec::new();
-        let context = (&raw mut words).cast();
-        // SAFETY: the handle is open; the text is as long as it says; the callback gets the vector it expects.
-        run(|err| unsafe { br_tokens(self.0.as_ptr(), text.as_ptr().cast(), text.len(), context, take_word, err) })?;
-        Ok(words)
     }
 }

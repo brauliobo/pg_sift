@@ -9,9 +9,11 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use sift_bm25::analyze::{AnalyzerConfig, Stemmer};
 use sift_host::SiftError;
 
 use crate::bridge::{Engine, Mapped, Options, SegmentEntry};
+use crate::build::Recipe;
 use crate::definition::Definition;
 use crate::documents::{Documents, Event};
 use crate::files;
@@ -53,6 +55,7 @@ pub struct Index {
     pub dir: String,
     pub definition: Definition,
     pub engine: Arc<Engine>,
+    pub recipe: Recipe,
     /// Queries read the queue, so they see rows that no drain has taken yet.
     pub fresh: bool,
     /// Queries ask the table whether the rows they found still exist.
@@ -80,6 +83,18 @@ fn options(definition: &Definition) -> Options {
         positions: definition.flag("positions", true),
         keyword: definition.value("analyzer") == Some("keyword"),
     }
+}
+
+fn recipe(definition: &Definition, docs_per_page: u32) -> Result<Recipe, SiftError> {
+    let options = options(definition);
+    let stemmer = Stemmer::builtin(&options.stemmer)
+        .ok_or_else(|| SiftError::invalid(format!("unknown sift stemmer \"{}\"", options.stemmer)))?;
+    let mut analyzer = AnalyzerConfig::new(options.case_folding, options.accent_folding, stemmer);
+    analyzer.prefix_len = options.prefix_index as u8;
+    analyzer.fields = options.fields.split(',').filter(|name| !name.is_empty()).map(str::to_owned).collect();
+    analyzer.keyword = options.keyword;
+    analyzer.refresh_hash();
+    Ok(Recipe { analyzer, docs_per_page, positions: options.positions, k1: options.k1 as f32, b: options.b as f32 })
 }
 
 /// A lock after a panic: what it guards is replaced as a whole or not at all, so it is as good as before.
@@ -139,6 +154,7 @@ impl Index {
             fresh: has_rows && definition.flag("fresh", true),
             recheck: has_rows && definition.flag("recheck", true),
             fan_in: definition.number("merge_fanin", DEFAULT_FAN_IN) as i32,
+            recipe: recipe(&definition, manifest.docs_per_page)?,
             definition,
             engine,
             merging: Mutex::default(),
@@ -263,9 +279,14 @@ pub struct NewSegment<'i> {
 }
 
 impl NewSegment<'_> {
+    /// The file to write.
+    pub fn path(&self) -> String {
+        self.index.path(&format!("new-{}.tmp", self.slot))
+    }
+
     /// Gives the written file its name and maps it.
     pub fn finish(&mut self, entry: SegmentEntry) -> Result<Arc<Mapped>, SiftError> {
-        let written = self.index.path(&format!("new-{}.tmp", self.slot));
+        let written = self.path();
         let path = self.index.path(&segment_file(self.generation));
         self.file = Some(written.clone());
         files::rename(&self.index.dir, &written, &path)?;

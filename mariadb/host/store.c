@@ -299,21 +299,19 @@ struct SiftWriteTarget
 {
 	int			slot;
 	int			fd;
-	bool		mem;			/* an anonymous memory file, which the caller maps and closes */
 	uint32		next;			/* next free block of the file */
 	char		path[600];
 };
 
 SiftWriteTarget *
-sift_wt_begin_at(const SiftRel *sr, int slot, bool mem)
+sift_wt_begin_at(const SiftRel *sr, int slot)
 {
 	SiftWriteTarget *wt = palloc0(sizeof(SiftWriteTarget));
 
 	wt->slot = slot;
-	wt->mem = mem;
 	wt->next = FIRST_BLK;
 	snprintf(wt->path, sizeof(wt->path), "%s/new-%d.tmp", sr->dir, slot);
-	wt->fd = mem ? memfd_create("sift-live", 0) : open(wt->path, O_CREAT | O_TRUNC | O_RDWR, 0644);
+	wt->fd = open(wt->path, O_CREAT | O_TRUNC | O_RDWR, 0644);
 	if (wt->fd < 0)
 		elog(ERROR, "could not create \"%s\": %m", wt->path);
 	return wt;
@@ -335,30 +333,10 @@ wt_base(const SiftWriteTarget *wt)
 void
 sift_wt_finish(SiftWriteTarget *wt)
 {
-	if (ftruncate(wt->fd, (off_t) wt->next * BLCKSZ) != 0 || (!wt->mem && fsync(wt->fd) != 0))
+	if (ftruncate(wt->fd, (off_t) wt->next * BLCKSZ) != 0 || fsync(wt->fd) != 0)
 		elog(ERROR, "could not sync \"%s\": %m", wt->path);
-	if (wt->mem)
-		return;
 	close(wt->fd);
 	wt->fd = -1;
-}
-
-int
-sift_wt_slot(const SiftWriteTarget *wt)
-{
-	return wt->slot;
-}
-
-const char *
-sift_wt_path(const SiftWriteTarget *wt)
-{
-	return wt->path;
-}
-
-int
-sift_wt_fd(const SiftWriteTarget *wt)
-{
-	return wt->fd;
 }
 
 void
@@ -366,8 +344,7 @@ sift_wt_abort(SiftWriteTarget *wt)
 {
 	if (wt->fd >= 0)
 		close(wt->fd);
-	if (!wt->mem)
-		unlink(wt->path);
+	unlink(wt->path);
 }
 
 BlockNumber

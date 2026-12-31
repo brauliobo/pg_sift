@@ -372,6 +372,7 @@ dependencies = [
  "sift-bm25",
  "sift-ffi",
  "sift-host",
+ "sift-page",
 ]
 
 [[package]]

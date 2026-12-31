@@ -4,6 +4,7 @@
 #include "bridge.h"
 
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "bm25/query/query.h"
@@ -166,6 +167,31 @@ br_map(const char *path, BrSegment *s, char *err)
 	return RUN(err, s->map = sift_map_path(path, s->slot, &s->blocks));
 }
 
+static void
+map_memory(int fd, const void *pages, size_t len, BrSegment *s)
+{
+	for (size_t done = 0; done < len;)
+	{
+		ssize_t		n = write(fd, (const char *) pages + done, len - done);
+
+		if (n <= 0)
+			elog(ERROR, "sift: could not write a segment in memory: %m");
+		done += n;
+	}
+	s->map = sift_map_fd(fd, s->slot, &s->blocks);
+}
+
+int
+br_map_memory(const void *pages, size_t len, BrSegment *s, char *err)
+{
+	int			fd = memfd_create("sift-live", 0);
+	int			rc = RUN(err, map_memory(fd, pages, len, s));
+
+	if (fd >= 0)
+		close(fd);
+	return rc;
+}
+
 void
 br_unmap(const BrSegment *s)
 {
@@ -188,130 +214,6 @@ static SiftScoreRef
 score_ref(const SiftRel *sr)
 {
 	return (SiftScoreRef) {sr->opts.k1, sr->opts.b, 0};
-}
-
-/* ------------------------------------------------ building */
-
-struct BrBuild
-{
-	const SiftRel *sr;
-	MemoryContext cx;
-	SiftAnalyzer *an;
-	SiftInvBuf *inv;
-	SiftRun   **runs;
-	int			nruns,
-				maxruns;
-};
-
-static void
-build_init(BrBuild *b, size_t budget)
-{
-	SiftAnalyzerConfig cfg;
-
-	sift_analyzer_config_from_options(&b->sr->opts, &cfg);
-	b->an = sift_analyzer_create(&cfg, b->cx);
-	sift_analyzer_set_positions(b->an, b->sr->opts.positions);
-	b->inv = sift_inv_create(budget, b->cx, b->sr->opts.positions);
-	b->maxruns = 16;
-	b->runs = palloc(b->maxruns * sizeof(SiftRun *));
-}
-
-BrBuild *
-br_build(const SiftRel *sr, size_t budget, char *err)
-{
-	BrBuild    *b = calloc(1, sizeof(BrBuild));
-
-	if (b == NULL)
-	{
-		snprintf(err, BR_ERR, "sift: out of memory");
-		return NULL;
-	}
-	b->sr = sr;
-	b->cx = enter();
-	if (TRY_IN(b->cx, err, build_init(b, budget)) == 0)
-		return b;
-	br_build_free(b);
-	return NULL;
-}
-
-void
-br_build_free(BrBuild *b)
-{
-	enter_thread();
-	MemoryContextDelete(b->cx);
-	free(b);
-}
-
-static void
-build_spill(BrBuild *b)
-{
-	if (b->nruns == b->maxruns)
-		b->runs = repalloc(b->runs, (b->maxruns *= 2) * sizeof(SiftRun *));
-	b->runs[b->nruns++] = sift_inv_spill(b->inv);
-}
-
-static void
-build_add(BrBuild *b, int64 doc, const char *text, size_t len)
-{
-	SiftTermFreq *terms;
-	uint32		dl;
-	ItemPointerData tid;
-	int			n;
-
-	sift_key_to_tid(sift_docid_key(b->sr, doc), &tid);
-	n = sift_analyze_doc(b->an, text, len, &terms, &dl);
-	sift_inv_add(b->inv, &tid, terms, n, dl);
-	sift_analyzer_reset(b->an);
-	if (sift_inv_full(b->inv))
-		build_spill(b);
-}
-
-int
-br_build_add(BrBuild *b, int64 doc, const char *text, size_t len, char *err)
-{
-	enter_thread();
-	return TRY_IN(b->cx, err, build_add(b, doc, text, len));
-}
-
-/* Runs or the buffer into the segment s; the caller names or closes the file */
-static void
-write_segment(const SiftRel *sr, SiftInvBuf *inv, SiftRun **runs, int nruns, uint64 gen, bool mem, BrSegment *s, SiftWriteTarget **wt)
-{
-	SiftScoreRef ref = score_ref(sr);
-
-	*wt = sift_wt_begin_at(sr, s->slot, mem);
-	if (nruns == 0)
-		sift_inv_write(inv, *wt, gen, &ref, &s->e);
-	else
-		sift_runs_write(runs, nruns, *wt, gen, &ref, &s->e);
-	sift_wt_finish(*wt);
-	if (mem)
-	{
-		s->map = sift_map_fd(sift_wt_fd(*wt), s->slot, &s->blocks);
-		close(sift_wt_fd(*wt));
-	}
-	*wt = NULL;
-}
-
-static void
-build_end(BrBuild *b, uint64 gen, bool mem, BrSegment *s, SiftWriteTarget **wt)
-{
-	if (b->nruns > 0 && !sift_inv_empty(b->inv))
-		build_spill(b);
-	write_segment(b->sr, b->inv, b->runs, b->nruns, gen, mem, s, wt);
-}
-
-int
-br_build_end(BrBuild *b, uint64 gen, bool mem, BrSegment *s, char *err)
-{
-	SiftWriteTarget *wt = NULL;
-	int			rc;
-
-	enter_thread();
-	rc = TRY_IN(b->cx, err, build_end(b, gen, mem, s, &wt));
-	if (wt)
-		sift_wt_abort(wt);
-	return rc;
 }
 
 /* ------------------------------------------------ merging */
@@ -353,8 +255,12 @@ merge(SiftRel *own, BrMerge *m, SiftWriteTarget **wt)
 			nruns++;
 		sift_seg_close(seg);
 	}
-	if (nruns > 0)
-		write_segment(own, NULL, runs, nruns, m->gen, false, &m->s, wt);
+	if (nruns == 0)
+		return;
+	*wt = sift_wt_begin_at(own, m->s.slot);
+	sift_runs_write(runs, nruns, *wt, m->gen, &ref, &m->s.e);
+	sift_wt_finish(*wt);
+	*wt = NULL;
 }
 
 int
@@ -523,23 +429,4 @@ int
 br_rank(const SiftRel *sr, const BrQuery *q, size_t k, int64 (*take) (void *ctx, const int64 *docs, const float *scores, size_t n), char *err)
 {
 	return SEARCH(sr, q, SIFT_BIND_SCORE, err, rank(&s, k, take));
-}
-
-static void
-tokens(const SiftRel *sr, const char *text, size_t len, void *ctx, int (*take) (void *ctx, const char *word, size_t len))
-{
-	SiftAnalyzerConfig cfg;
-	SiftToken  *toks;
-	int			n;
-
-	sift_analyzer_config_from_options(&sr->opts, &cfg);
-	n = sift_analyze_tokens(sift_analyzer_create(&cfg, CurrentMemoryContext), text, len, &toks);
-	for (int i = 0; i < n; i++)
-		CALLBACK(take(ctx, toks[i].str, toks[i].len));
-}
-
-int
-br_tokens(const SiftRel *sr, const char *text, size_t len, void *ctx, int (*take) (void *ctx, const char *word, size_t len), char *err)
-{
-	return RUN(err, tokens(sr, text, len, ctx, take));
 }

@@ -6,6 +6,7 @@ use std::thread::{self, JoinHandle};
 use sift_host::SiftError;
 
 use crate::index::{self, Index};
+use crate::store::TEMPORARY_DIR;
 use crate::{bridge, files, merge, server};
 
 const MAX_OPEN: usize = 256;
@@ -17,6 +18,7 @@ static BASE: OnceLock<Result<String, SiftError>> = OnceLock::new();
 fn set_up(base: String, temporary: &str) -> Result<String, SiftError> {
     std::fs::create_dir_all(&base).map_err(files::failed("create", &base))?;
     bridge::set_temp_dir(temporary)?;
+    TEMPORARY_DIR.get_or_init(|| temporary.to_owned());
     Ok(base)
 }
 

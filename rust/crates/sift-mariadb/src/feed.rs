@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use sift_host::SiftError;
 
-use crate::bridge::{Builder, Mapped};
+use crate::bridge::Mapped;
+use crate::build::Builder;
 use crate::documents::{Change, Documents, Event, Key};
 use crate::files;
 use crate::index::{Feeding, Index, NewSegment};
@@ -93,7 +94,7 @@ impl Feed {
     fn add(&mut self, event: Event, text: &[u8]) -> Result<(), SiftError> {
         let builder = match &mut self.builder {
             Some(builder) => builder,
-            none => none.insert(Builder::new(&self.feeding.index().engine, BUDGET)?),
+            none => none.insert(Builder::new(&self.feeding.index().recipe, BUDGET)?),
         };
         builder.add(event.doc, text)?;
         self.events.push(event);
@@ -111,7 +112,7 @@ impl Feed {
             None => None,
             Some(builder) => {
                 let mut new = index.new_segment()?;
-                let entry = builder.write(new.generation, new.slot)?;
+                let entry = builder.write(new.generation, new.slot, &new.path())?;
                 let segment = new.finish(entry)?;
                 Some((new, segment))
             }

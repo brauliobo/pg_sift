@@ -65,7 +65,7 @@ fn run(args: &[&str]) -> Result<bool, SiftError> {
         ("merge", []) => merge::merge(&index, false)?,
         ("merge", [_]) => merge::merge(&index, true)?,
         ("tokens", [text]) => {
-            println!("{}", String::from_utf8_lossy(&index.engine.tokens(text.as_bytes())?.join(&b' ')));
+            println!("{}", String::from_utf8_lossy(&index.recipe.words(text.as_bytes())?.join(&b' ')));
         }
         ("run", [file, k]) => answer(&index, file, number(k)?)?,
         ("time", [file, k]) => time(&index, file, number(k)?)?,

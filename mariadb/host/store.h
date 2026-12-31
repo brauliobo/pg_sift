@@ -75,13 +75,9 @@ extern void sift_slot_map(SiftRel *sr, int slot, const char *path);
 extern void sift_slot_unmap(SiftRel *sr, int slot);
 
 /*
- * A segment being written at a local slot: to the file new-<slot>.tmp of the index directory, or (mem) to an anonymous
- * memory file that outlives the target (fd) for the live segment.
+ * A segment being written at a local slot: to the file new-<slot>.tmp of the index directory.
  */
-extern SiftWriteTarget *sift_wt_begin_at(const SiftRel *sr, int slot, bool mem);
-extern int	sift_wt_slot(const SiftWriteTarget *wt);
-extern const char *sift_wt_path(const SiftWriteTarget *wt);
-extern int	sift_wt_fd(const SiftWriteTarget *wt);
+extern SiftWriteTarget *sift_wt_begin_at(const SiftRel *sr, int slot);
 extern void sift_wt_abort(SiftWriteTarget *wt);
 
 /* A filter of the documents (ascending docids) a ranked scan may return, in the masks the ranker takes */

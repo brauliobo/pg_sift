@@ -19,6 +19,7 @@ simd-none = ["old-engine?/simd-none"]
 sift-abi.workspace = true
 sift-bm25.workspace = true
 sift-host.workspace = true
+sift-page.workspace = true
 old-engine = { package = "sift-ffi", path = "../sift-ffi", optional = true, default-features = false, features = ["host-embed"] }
 
 # The interface of the server: `src/server` is the only module that allows unsafe code.

@@ -185,7 +185,7 @@ impl Function for Tokens {
         let Some(text) = args.text(1) else {
             return Ok(None);
         };
-        let words = open(args)?.engine.tokens(text)?;
+        let words = open(args)?.recipe.words(text)?;
         Ok(Some(words.join(&b' ')))
     }
 }

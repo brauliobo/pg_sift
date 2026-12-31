@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_host::SiftError;
 
-use crate::bridge::{Builder, Mapped};
+use crate::bridge::Mapped;
+use crate::build::Builder;
 use crate::documents::{Change, DocId, Key, KeyMap, contains, union};
 use crate::index::Index;
 use crate::table::{QueueRow, Table, Waiting};
@@ -60,7 +61,7 @@ impl Part {
         if documents.is_empty() {
             return Ok(Self::default());
         }
-        let mut builder = Builder::new(&index.engine, BUDGET)?;
+        let mut builder = Builder::new(&index.recipe, BUDGET)?;
         documents.iter().try_for_each(|document| builder.add(document.doc, &document.text))?;
         let generation = GENERATION | (MADE.fetch_add(1, Ordering::Relaxed) + 1);
         let segment = Some(Arc::new(builder.into_memory(generation, slot)?));

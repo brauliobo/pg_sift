@@ -16,6 +16,15 @@ pub enum Stemmer {
 }
 
 impl Stemmer {
+    /// The stemmer this crate has under a name. `None` when it has none.
+    pub fn builtin(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "" | "none" => Some(Self::None),
+            "en" | "english" | "english_stem" => Some(Self::En),
+            _ => None,
+        }
+    }
+
     pub(crate) const fn code(&self) -> u8 {
         match self {
             Self::None => 0,
