@@ -42,31 +42,19 @@ pub use rebind::{
     sift_opt_get_group_frame, sift_opt_skip_dim_sparse, sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
 };
 #[cfg(feature = "testing")]
-#[repr(transparent)]
-#[derive(Debug)]
-pub struct SyncOptStats(core::cell::UnsafeCell<crate::f2::cube::abi::SiftScopeOptStreamStatsC>);
-#[cfg(feature = "testing")]
-unsafe impl Sync for SyncOptStats {}
-#[cfg(feature = "testing")]
-impl SyncOptStats {
-    #[inline]
-    pub const fn as_ptr(&self) -> *mut crate::f2::cube::abi::SiftScopeOptStreamStatsC {
-        self.0.get()
-    }
-}
-#[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_f2_scope_opt_stats: SyncOptStats =
-    SyncOptStats(core::cell::UnsafeCell::new(crate::f2::cube::abi::SiftScopeOptStreamStatsC {
-        dset_stream_reads: 0,
-        dset_stream_bytes: 0,
-        lazy_group_reads: 0,
-        lazy_group_bytes: 0,
-        dset_packed_bytes: 0,
-        lazy_group_packed_bytes: 0,
-        fanout_folds: 0,
-        membership_spills: 0,
-    }));
+pub static sift_f2_scope_opt_stats: sift_pg_base::backend_cell::PgBackendRaw<
+    crate::f2::cube::abi::SiftScopeOptStreamStatsC,
+> = sift_pg_base::backend_cell::PgBackendRaw::new(crate::f2::cube::abi::SiftScopeOptStreamStatsC {
+    dset_stream_reads: 0,
+    dset_stream_bytes: 0,
+    lazy_group_reads: 0,
+    lazy_group_bytes: 0,
+    dset_packed_bytes: 0,
+    lazy_group_packed_bytes: 0,
+    fanout_folds: 0,
+    membership_spills: 0,
+});
 use crate::abi::consts::MAXIMUM_ALIGNOF;
 unsafe fn writer_init_one(
     w: *mut SiftOptStreamWriterC,

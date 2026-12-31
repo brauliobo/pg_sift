@@ -25,6 +25,7 @@ Hard ratchet gates (default mode exits 1 on any violation):
             temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr() dangling pointers.
   (at) Ratcheted caught PostgreSQL errors dropped with `let _ =`, .is_ok()/.is_err(), .ok(), or .unwrap_or*().
   (au)-(av) Ratcheted calls of the old error guards (Rust and C), zero owning values made inside guard/guard_with.
+  (aw) Zero unlocked state that hides behind a hand-made `Sync`.
             Only the spelled-out constructors are seen: a value that a called function returns is not.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
@@ -143,6 +144,7 @@ def print_audit(gates, audit, elapsed):
         ("dropped_pg_error", "(at) caught PostgreSQL error that never reaches the caller"),
         ("old_guard", "(au) call of an error guard that `guard` replaces"),
         ("guard_owned_local", "(av) owning value made inside guard/guard_with"),
+        ("shared_cell", "(aw) unlocked state behind a hand-made `Sync`"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -630,7 +632,18 @@ def run_selftest():
         _, audit = scan_rust_safety(root)
         assert len(audit["guard_owned_local"]) == 5, f"expected 5 guard_owned_local, got {audit['guard_owned_local']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-av)")
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "struct Memo(UnsafeCell<u32>);\nunsafe impl Sync for Memo {}\n"
+            "struct Slot<T> {\n    v: RefCell<T>,\n}\nunsafe impl<T> Sync for Slot<T> {}\n"
+            "static RAW: sift_pg_base::backend_cell::PgBackendCell<u8> = PgBackendCell::new(0);\n"
+            "struct Ops {\n    f: *const u8,\n}\nunsafe impl Sync for Ops {}\n"
+            "static OK: PgBackendRaw<u8> = PgBackendRaw::new(0);\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["shared_cell"]) == 3, f"expected 3 shared_cell, got {audit['shared_cell']}"
+
+    print("rust-ffi-safety: selftest passed (gates a-aw)")
     return 0
 
 
@@ -701,6 +714,7 @@ def main():
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
             ("cstring_as_ptr_dangling", "as_cstr_ptr"), ("dropped_pg_error", "at_dropped"),
             ("old_guard", "au_old_guard"), ("guard_owned_local", "av_guard_local"),
+            ("shared_cell", "aw_shared_cell"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

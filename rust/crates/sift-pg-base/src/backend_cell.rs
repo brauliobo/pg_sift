@@ -10,7 +10,7 @@
 //! [`PgBackendTls`], so multi-threaded unit tests and TSan stay race-free and a
 //! pool worker that uses backend state fails.
 
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell, UnsafeCell};
 use core::convert::Infallible;
 use core::fmt;
 use core::ops::Deref;
@@ -266,6 +266,35 @@ pub fn mark_pool_worker() {
     POOL_WORKER.set(true);
 }
 
+/// Backend state behind a pointer, for state that C reads by name or that is too large to copy.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct PgBackendRaw<T>(UnsafeCell<T>);
+
+// SAFETY: `as_ptr` is the only way in, and test builds stop a pool worker that calls it.
+unsafe impl<T> Sync for PgBackendRaw<T> {}
+
+impl<T> PgBackendRaw<T> {
+    /// Creates the state from its first value.
+    pub const fn new(value: T) -> Self {
+        Self(UnsafeCell::new(value))
+    }
+
+    /// Pointer to the state, for the backend thread only.
+    #[inline]
+    #[track_caller]
+    pub fn as_ptr(&self) -> *mut T {
+        #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
+        assert_backend_thread(core::any::type_name::<T>());
+        self.0.get()
+    }
+}
+
+#[track_caller]
+fn assert_backend_thread(state: &str) {
+    assert!(!POOL_WORKER.get(), "a pool worker used {state}, state of the backend thread");
+}
+
 /// Per-thread backend state of test builds, where production has one static.
 pub struct PgBackendTls<T: 'static> {
     slot: &'static LocalKey<T>,
@@ -284,7 +313,7 @@ impl<T> Deref for PgBackendTls<T> {
 
     #[track_caller]
     fn deref(&self) -> &LocalKey<T> {
-        assert!(!POOL_WORKER.get(), "a pool worker used {}, state of the backend thread", self.name);
+        assert_backend_thread(self.name);
         self.slot
     }
 }

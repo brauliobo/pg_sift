@@ -17,12 +17,12 @@ use crate::track::{
     sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
     xid_is_normal,
 };
-use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_col::settings::SIFT_CATALOG_MEMO_HITS;
 const TRACKED_RELATION_SLOTS: usize = 8;
 #[derive(Copy, Clone)]
@@ -55,9 +55,7 @@ impl BackendTrackingState {
         }
     }
 }
-struct SyncGlobals(UnsafeCell<BackendTrackingState>);
-unsafe impl Sync for SyncGlobals {}
-static TRACK_G: SyncGlobals = SyncGlobals(UnsafeCell::new(BackendTrackingState::new()));
+static TRACK_G: PgBackendRaw<BackendTrackingState> = PgBackendRaw::new(BackendTrackingState::new());
 fn channel_read(heap: *mut HostRel, index: *mut HostRel) -> Result<([bool; 2], [u32; 2]), SiftError> {
     let mut h = [HearC::default(); 2];
     unsafe { sift_r3_trk_hear_channel(heap, index, h.as_mut_ptr())? };
@@ -107,7 +105,7 @@ fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool,
 }
 fn track_state(heap: *mut HostRel, index: *mut HostRel) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     unsafe {
-        let g = &mut *TRACK_G.0.get();
+        let g = &mut *TRACK_G.as_ptr();
         let ring = g.ring_buf.as_mut_ptr().cast();
         let memo_gen = sift_r3_trk_catmemo_begin(ring);
         let heap_oid = sift_r3_trk_relid(heap);
@@ -257,7 +255,7 @@ pub unsafe fn sift_rs_col_track_ask(index: *mut HostRel, heap: *mut HostRel, eb:
             let now = sift_r3_trk_now_us();
             let nap_us = i64::from(sift_r3_trk_naptime_ms()) * 1000;
             let relid = sift_r3_trk_relid(index);
-            let g = &mut *TRACK_G.0.get();
+            let g = &mut *TRACK_G.as_ptr();
             if g.asked == relid && now.saturating_sub(g.asked_at) < nap_us {
                 return Ok(());
             }

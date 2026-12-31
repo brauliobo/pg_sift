@@ -10,7 +10,7 @@ use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::opt_stream::sift_f2_scope_opt_stats;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-use crate::scope::store::CStaticCell;
+use crate::scope::store::PgBackendRaw;
 use crate::scope::store::abi::{CScopeStorageFull, SIFT_F2_SCOPE_REFRESHES, SIFT_TEST_F2_SCOPE_CAS_MISSES};
 use crate::scope::store::pg::phase_stats::{
     sift_pg_mcxt_create, sift_pg_rel_name, sift_pg_rel_nblocks, sift_pg_rel_oid, sift_pg_w4_index_close_nolock,
@@ -36,7 +36,7 @@ pub struct CScopeProjEmTestStats {
     pub em_sparse_drops: i64,
     pub em_slot_cache_hits: i64,
 }
-pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: CStaticCell<CScopeBuildStatsIn> = CStaticCell::new(CScopeBuildStatsIn {
+pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: PgBackendRaw<CScopeBuildStatsIn> = PgBackendRaw::new(CScopeBuildStatsIn {
     granules: 0,
     skipped: 0,
     pure: 0,
@@ -62,13 +62,14 @@ pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: CStaticCell<CScopeBuildStatsIn> = CS
     internal_rebuild_reason: ptr::null(),
 });
 #[unsafe(no_mangle)]
-pub static sift_f2_scope_proj_em_stats: CStaticCell<CScopeProjEmTestStats> = CStaticCell::new(CScopeProjEmTestStats {
-    non_member_payload_decodes: 0,
-    member_first_skips: 0,
-    em_post_sparse_cube_reads: 0,
-    em_sparse_drops: 0,
-    em_slot_cache_hits: 0,
-});
+pub static sift_f2_scope_proj_em_stats: PgBackendRaw<CScopeProjEmTestStats> =
+    PgBackendRaw::new(CScopeProjEmTestStats {
+        non_member_payload_decodes: 0,
+        member_first_skips: 0,
+        em_post_sparse_cube_reads: 0,
+        em_sparse_drops: 0,
+        em_slot_cache_hits: 0,
+    });
 pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     data: *const c_char,
     len: usize,

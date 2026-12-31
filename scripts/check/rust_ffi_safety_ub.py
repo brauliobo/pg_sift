@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(av) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(aw) for rust-ffi-safety.py."""
 
 import re
 
@@ -115,6 +115,28 @@ def _find_balanced(text, open_idx, op="{", cl="}"):
                 return i
         i += 1
     return -1
+
+
+SYNC_IMPL_RE = re.compile(r"\bunsafe\s+impl\s*(?:<[^>{]*>)?\s*Sync\s+for\s+(\w+)")
+BACKEND_CELL_STATIC_RE = re.compile(r"\bstatic\s+\w+\s*:\s*(?:\w+::)*PgBackend(?:Cell|Lazy|Tls)\b")
+BACKEND_CELL_RS = "sift-pg-base/src/backend_cell.rs"
+SHARED_CELL_DETAIL = (
+    "state that only looks safe to share: a pool worker can use it without a lock and no test build sees it. Give each "
+    "thread its own (`thread_local!`), use an atomic, or declare backend state with `pg_backend_local!` or `PgBackendRaw`"
+)
+
+
+def scan_shared_cells(prod, rel, crate, line_of, audit):
+    """(aw) Record `Sync` promised by hand for a type with a cell, and backend cells declared without their checked macro."""
+    if rel.endswith(BACKEND_CELL_RS):
+        return
+    hits = [m.start() for m in BACKEND_CELL_STATIC_RE.finditer(prod)]
+    for m in SYNC_IMPL_RE.finditer(prod):
+        body = re.search(rf"\bstruct\s+{m.group(1)}\b[^;{{]*(?:;|\{{[^}}]*\}})", prod)
+        if body and re.search(r"\b\w*Cell\b", body.group(0)):
+            hits.append(m.start())
+    for at in hits:
+        audit["shared_cell"].append({"file": rel, "crate": crate, "line": line_of(at), "detail": SHARED_CELL_DETAIL})
 
 
 def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):

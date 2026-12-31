@@ -3,10 +3,10 @@ use crate::track::{
     INVALID_OID, TrackTriggerEventC, oid_is_valid, sift_r3_trk_index_close, sift_r3_trk_index_get_relation,
     sift_r3_trk_index_open, sift_r3_trk_table_close,
 };
-use core::cell::UnsafeCell;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 struct RowMemoState {
     trigger: u32,
     index: u32,
@@ -19,9 +19,7 @@ impl RowMemoState {
         Self { trigger: INVALID_OID, index: INVALID_OID, index_hash: [0, 0], live: false, hooked: false }
     }
 }
-struct RowMemoCell(UnsafeCell<RowMemoState>);
-unsafe impl Sync for RowMemoCell {}
-static ROW_MEMO: RowMemoCell = RowMemoCell(UnsafeCell::new(RowMemoState::new()));
+static ROW_MEMO: PgBackendRaw<RowMemoState> = PgBackendRaw::new(RowMemoState::new());
 use super::transaction_hooks::{
     sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired, sift_r3_rows_quarantine_skips,
     sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded, sift_r3_rows_table_open, sift_r3_rows_test_no_supersede,
@@ -40,7 +38,7 @@ pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut core::ffi::c_vo
     0
 }
 pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
-    let m = unsafe { &mut *ROW_MEMO.0.get() };
+    let m = unsafe { &mut *ROW_MEMO.as_ptr() };
     let slot = usize::from(is_indexrelid);
     if hashvalue == 0 || hashvalue == m.index_hash[slot] {
         m.trigger = INVALID_OID;
@@ -51,7 +49,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         if sift_r3_rows_test_no_track() {
             return Ok(());
         }
-        let m = &mut *ROW_MEMO.0.get();
+        let m = &mut *ROW_MEMO.as_ptr();
         if !m.hooked {
             sift_r3_rows_register_hooks()?;
             m.hooked = true;

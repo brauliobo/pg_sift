@@ -4,12 +4,12 @@ use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
 use crate::root::pg_callbacks::{NO_LOCK, list_free, opt_str, pg_notice, rel_meta_info, xid_op};
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
-use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::handles::Tuplestorestate;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const DEAD_SHARE_MAX: usize = 4 << 20;
@@ -42,9 +42,7 @@ impl DeadShareState {
         self.keys.clear();
     }
 }
-struct SyncDeadShare(UnsafeCell<DeadShareState>);
-unsafe impl Sync for SyncDeadShare {}
-static DEAD_SHARE: SyncDeadShare = SyncDeadShare(UnsafeCell::new(DeadShareState::new()));
+static DEAD_SHARE: PgBackendRaw<DeadShareState> = PgBackendRaw::new(DeadShareState::new());
 fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         return b"";
@@ -204,7 +202,7 @@ pub unsafe fn row_key_attno_impl(index: *mut sift_abi::HostRel, rel: *mut sift_a
 }
 /* ---- Internal Dead-Share Helpers (zero C micro-FFIs) ---- */
 pub(crate) fn dead_share_reset_impl() {
-    unsafe { (*DEAD_SHARE.0.get()).reset() };
+    unsafe { (*DEAD_SHARE.as_ptr()).reset() };
 }
 pub(crate) fn dead_share_get_impl(
     heap_oid: u32,
@@ -215,7 +213,7 @@ pub(crate) fn dead_share_get_impl(
     out_keys: &mut *const u64,
     out_n: &mut c_int,
 ) -> bool {
-    let ds = unsafe { &*DEAD_SHARE.0.get() };
+    let ds = unsafe { &*DEAD_SHARE.as_ptr() };
     if ds.whole && ds.heap == heap_oid && ds.uoid == uoid && ds.old == old_rows && ds.cid == cid && ds.sub == sub {
         *out_keys = ds.keys.as_ptr();
         *out_n = ds.keys.len() as i32;
@@ -225,7 +223,7 @@ pub(crate) fn dead_share_get_impl(
 }
 pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
     unsafe {
-        let ds = &mut *DEAD_SHARE.0.get();
+        let ds = &mut *DEAD_SHARE.as_ptr();
         if !ds.registered {
             let _r = pg_leaf!(RootCallbacks; i32s_0: 3).try_run()?;
             ds.registered = true;
@@ -235,7 +233,7 @@ pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
     }
 }
 pub(crate) fn dead_share_push_impl(key: u64) -> bool {
-    let ds = unsafe { &mut *DEAD_SHARE.0.get() };
+    let ds = unsafe { &mut *DEAD_SHARE.as_ptr() };
     if ds.keys.len() >= DEAD_SHARE_MAX {
         return false;
     }
@@ -243,7 +241,7 @@ pub(crate) fn dead_share_push_impl(key: u64) -> bool {
     true
 }
 pub(crate) fn dead_share_finish_impl(keep: bool, heap_oid: u32, uoid: u32, old_rows: *mut c_void, cid: u32, sub: u32) {
-    let ds = unsafe { &mut *DEAD_SHARE.0.get() };
+    let ds = unsafe { &mut *DEAD_SHARE.as_ptr() };
     if keep && heap_oid != INVALID_OID {
         ds.heap = heap_oid;
         ds.uoid = uoid;

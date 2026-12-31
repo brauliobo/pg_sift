@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{
     SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
 };
 pub(crate) use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
-use crate::scope::store::CStaticCell;
+use crate::scope::store::PgBackendRaw;
 use crate::scope::store::cfg::structs::CScopeMapMeasures;
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::shared::SiftPartDesc;
@@ -37,7 +37,7 @@ pub(crate) use crate::f2::consts::{SCOPE_REFRESH_PHASE, SIFT_F2_PHASE_SCOPE, SIF
 pub(crate) const SIFT_SCOPE_OVERLAY_MAX_ROWS: u32 = 4_194_304;
 pub(crate) const SIFT_BRIDGE_MAX_HOPS: u32 = 4;
 pub(crate) use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
-pub(crate) static SIFT_F2_SCOPE_REFRESHES: CStaticCell<CScopeRefreshes> = CStaticCell::new(CScopeRefreshes {
+pub(crate) static SIFT_F2_SCOPE_REFRESHES: PgBackendRaw<CScopeRefreshes> = PgBackendRaw::new(CScopeRefreshes {
     full: 0,
     parts: 0,
     dirty: 0,
@@ -54,7 +54,7 @@ pub(crate) static SIFT_F2_SCOPE_REFRESHES: CStaticCell<CScopeRefreshes> = CStati
     merge_peak_bytes: 0,
 });
 #[cfg(feature = "testing")]
-pub(crate) static SIFT_TEST_F2_SCOPE_CAS_MISSES: CStaticCell<i32> = CStaticCell::new(0);
+pub(crate) static SIFT_TEST_F2_SCOPE_CAS_MISSES: PgBackendRaw<i32> = PgBackendRaw::new(0);
 #[inline]
 pub(crate) fn with_refreshes<R>(f: impl FnOnce(&mut CScopeRefreshes) -> R) -> R {
     f(unsafe { &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr() })

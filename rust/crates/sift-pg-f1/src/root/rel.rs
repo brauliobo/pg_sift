@@ -13,11 +13,11 @@ use crate::root::relation_access::{
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
-use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const SIFT_COL_DICT_AUTO: c_int = 0;
@@ -50,9 +50,7 @@ struct RollupSkipSaid {
     relid: u32,
     xid: u32,
 }
-struct SyncSaid(UnsafeCell<RollupSkipSaid>);
-unsafe impl Sync for SyncSaid {}
-static ROLLUP_SAID: SyncSaid = SyncSaid(UnsafeCell::new(RollupSkipSaid { relid: 0, xid: 0 }));
+static ROLLUP_SAID: PgBackendRaw<RollupSkipSaid> = PgBackendRaw::new(RollupSkipSaid { relid: 0, xid: 0 });
 pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
     unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as i32 }
 }
@@ -83,7 +81,7 @@ unsafe fn f1_init_rel_impl(
         let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
         let pagg = &mut *view.pagg;
         if !pagg.skipped.is_null() && relid == building {
-            let said = &mut *ROLLUP_SAID.0.get();
+            let said = &mut *ROLLUP_SAID.as_ptr();
             if !(said.relid == building && said.xid == top_xid) {
                 said.relid = building;
                 said.xid = top_xid;

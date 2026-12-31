@@ -39,7 +39,7 @@ const SLOT_BATCH_MAX_BYTES: usize = 131_072;
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::SEC_VARIANT_EXC;
 #[cfg(feature = "testing")]
-pub(crate) static SIFT_F2S_META_PROBE_STEPS: super::CStaticCell<i64> = super::CStaticCell::new(0);
+pub(crate) static SIFT_F2S_META_PROBE_STEPS: super::PgBackendRaw<i64> = super::PgBackendRaw::new(0);
 pub(crate) unsafe fn sift_f2s_slot_of(p_ptr: *mut CScopeParts, gidx: u32, g: &mut u32) -> *mut CScopeSlot {
     unsafe {
         let (p, mut idx) = (&*p_ptr, 0u32);

@@ -182,8 +182,8 @@ impl CSiftScopeExecStats {
 #[unsafe(no_mangle)]
 pub static sift_scope_xs_on: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[unsafe(no_mangle)]
-pub static sift_scope_xs: crate::scope::store::CStaticCell<CSiftScopeExecStats> =
-    crate::scope::store::CStaticCell::new(CSiftScopeExecStats::zero());
+pub static sift_scope_xs: crate::scope::store::PgBackendRaw<CSiftScopeExecStats> =
+    crate::scope::store::PgBackendRaw::new(CSiftScopeExecStats::zero());
 #[inline]
 pub(crate) fn xs_on() -> bool {
     sift_scope_xs_on.load(core::sync::atomic::Ordering::Relaxed)

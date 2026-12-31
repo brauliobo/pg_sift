@@ -3,10 +3,10 @@ use crate::track::{
     INVALID_OID, INVALID_XID, TrackTriggerC, oid_is_valid, sift_r3_trk_now_us, sift_r3_trk_recovery_in_progress,
     xid_is_valid,
 };
-use core::cell::UnsafeCell;
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use std::collections::HashSet;
 const ORPHAN_RETRY_MAX_US: i64 = 30 * 1_000_000;
 const ORPHAN_NAP_START_MS: i32 = 25;
@@ -22,9 +22,7 @@ impl DropState {
         Self { loaded_stmt: 0, concurrent_index: INVALID_OID, concurrent_heap: INVALID_OID }
     }
 }
-struct SyncDrop(UnsafeCell<DropState>);
-unsafe impl Sync for SyncDrop {}
-static DROP_ST: SyncDrop = SyncDrop(UnsafeCell::new(DropState::new()));
+static DROP_ST: PgBackendRaw<DropState> = PgBackendRaw::new(DropState::new());
 use super::transaction_hooks::{
     sift_r3_drop_ask_orphans, sift_r3_drop_cci, sift_r3_drop_clean_heap_orphans, sift_r3_drop_cond_lock_delete,
     sift_r3_drop_convert_impl, sift_r3_drop_delete_trigger, sift_r3_drop_finish_concurrent,
@@ -87,7 +85,7 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     }
 }
 pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
-    let st = unsafe { &*DROP_ST.0.get() };
+    let st = unsafe { &*DROP_ST.as_ptr() };
     oid_is_valid(st.concurrent_index)
 }
 pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32) -> Result<(), SiftError> {
@@ -97,7 +95,7 @@ pub unsafe fn sift_rs_col_track_dropping(indexoid: u32, heapoid: u32, concurrent
     unsafe {
         sift_r3_drop_on_dropping(indexoid, heapoid, concurrent)?;
         if concurrent {
-            let st = &mut *DROP_ST.0.get();
+            let st = &mut *DROP_ST.as_ptr();
             st.concurrent_index = indexoid;
             st.concurrent_heap = heapoid;
         }
@@ -117,7 +115,7 @@ pub fn sift_rs_col_track_clean_orphans(heapoid: u32, out_clean: &mut bool) -> Re
 pub unsafe extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            let st = &mut *DROP_ST.0.get();
+            let st = &mut *DROP_ST.as_ptr();
             if event == XACT_EVENT_ABORT {
                 st.concurrent_index = INVALID_OID;
                 st.concurrent_heap = INVALID_OID;
@@ -158,7 +156,7 @@ pub unsafe fn sift_rs_col_track_init() -> Result<(), SiftError> {
     unsafe {
         let (in_xact, stmt_ts) = sift_r3_drop_init_callbacks()?;
         if in_xact {
-            (*DROP_ST.0.get()).loaded_stmt = stmt_ts;
+            (*DROP_ST.as_ptr()).loaded_stmt = stmt_ts;
         }
         Ok(())
     }

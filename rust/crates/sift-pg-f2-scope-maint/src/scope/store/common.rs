@@ -19,25 +19,13 @@ pub use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
 };
 pub use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
+pub use sift_abi::ffi::CRelFileLocator;
 pub use sift_f2_scope_store::store_common_abi_types::{
     CScopeDeltaJournalHdr, CScopeEmSpan, CScopeNewPart, CScopePlaneSpan, CSiftScopeEntityMonthEntry,
     CSiftScopeMemberKey, CSiftScopePartMapEntry, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM, SIFT_SCOPE_EXTENT_BIT,
     SIFT_SCOPE_META_MAGIC,
 };
-#[repr(transparent)]
-#[derive(Debug)]
-pub struct CStaticCell<T>(core::cell::UnsafeCell<T>);
-unsafe impl<T> Sync for CStaticCell<T> {}
-impl<T> CStaticCell<T> {
-    pub const fn new(val: T) -> Self {
-        Self(core::cell::UnsafeCell::new(val))
-    }
-    #[inline]
-    pub const fn as_ptr(&self) -> *mut T {
-        self.0.get()
-    }
-}
-pub use sift_abi::ffi::CRelFileLocator;
+pub use sift_pg_base::backend_cell::PgBackendRaw;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeSection {

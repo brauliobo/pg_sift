@@ -5,10 +5,10 @@ use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test
 use crate::root::tomblog::col_log_appender_impl;
 use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
-use core::cell::UnsafeCell;
 use core::ffi::c_int;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const TOMB_HOLD: usize = 2048;
@@ -60,9 +60,7 @@ impl SupersedeGlobals {
         }
     }
 }
-struct SyncSup(UnsafeCell<SupersedeGlobals>);
-unsafe impl Sync for SyncSup {}
-static SUP_G: SyncSup = SyncSup(UnsafeCell::new(SupersedeGlobals::new()));
+static SUP_G: PgBackendRaw<SupersedeGlobals> = PgBackendRaw::new(SupersedeGlobals::new());
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SupPrepC {
     pub skip: bool,
@@ -102,21 +100,21 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn tombs_flush_impl() -> Result<(), SiftError> {
-    let g = unsafe { &mut *SUP_G.0.get() };
+    let g = unsafe { &mut *SUP_G.as_ptr() };
     for slot in &mut g.held {
         flush_slot(slot)?;
     }
     Ok(())
 }
 pub(crate) fn tombs_end_impl() {
-    let g = unsafe { &mut *SUP_G.0.get() };
+    let g = unsafe { &mut *SUP_G.as_ptr() };
     for slot in &mut g.held {
         slot.ents.clear();
         slot.ents.shrink_to_fit();
     }
 }
 pub(crate) fn tombs_discard_impl() {
-    let g = unsafe { &mut *SUP_G.0.get() };
+    let g = unsafe { &mut *SUP_G.as_ptr() };
     for slot in &mut g.held {
         slot.ents.clear();
     }
@@ -128,7 +126,7 @@ pub(crate) fn tomb_hold_impl(index: *mut sift_abi::HostRel, ent: &SiftTombC) -> 
             return Ok(());
         }
         batch_hook_impl()?;
-        let g = &mut *SUP_G.0.get();
+        let g = &mut *SUP_G.as_ptr();
         let mut found_idx: Option<usize> = None;
         for (i, slot) in g.held.iter().enumerate() {
             if !slot.ents.is_empty() && slot.index == meta.oid && slot.relnumber == meta.relnum {
@@ -198,7 +196,7 @@ pub(crate) unsafe fn supersede_impl(
         }
         let succ = tid_to_key(new_blk, new_off);
         {
-            let pr = &(*SUP_G.0.get()).probed;
+            let pr = &(*SUP_G.as_ptr()).probed;
             if pr.heap == p.heap_oid
                 && pr.att == p.hatt
                 && pr.new_blk == new_blk
@@ -229,7 +227,7 @@ pub(crate) unsafe fn supersede_impl(
         }
         let xid2 = xid_op(1)?;
         let cid2 = stmt_cid_impl()?;
-        let pr = &mut (*SUP_G.0.get()).probed;
+        let pr = &mut (*SUP_G.as_ptr()).probed;
         *pr = ProbedCache {
             heap: p.heap_oid,
             att: p.hatt,

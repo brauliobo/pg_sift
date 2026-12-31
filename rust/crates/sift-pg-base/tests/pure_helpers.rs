@@ -261,13 +261,21 @@ fn cpu_registration_keeps_callback_provenance_across_rebinds() {
 #[test]
 #[cfg(not(feature = "host-pg"))]
 fn a_pool_worker_cannot_use_backend_state() {
-    use sift_pg_base::backend_cell::mark_pool_worker;
+    use sift_pg_base::backend_cell::{PgBackendRaw, mark_pool_worker};
+    static RAW: PgBackendRaw<i32> = PgBackendRaw::new(1);
     sift_pg_base::pg_backend_local! {
         static STATE: Cell<i32> = const { Cell::new(1) };
         static LAZY: RefCell<Vec<i32>> = RefCell::new(vec![1]);
     }
     std::thread::spawn(|| assert_eq!((STATE.get(), LAZY.with_borrow(Vec::len)), (1, 1))).join().unwrap();
-    for (name, use_state) in [("STATE", (|| STATE.set(2)) as fn()), ("LAZY", || LAZY.with_borrow(|_| ()))] {
+    let uses: [(&str, fn()); 3] = [
+        ("STATE", || STATE.set(2)),
+        ("LAZY", || LAZY.with_borrow(|_| ())),
+        ("i32", || {
+            std::hint::black_box(RAW.as_ptr());
+        }),
+    ];
+    for (name, use_state) in uses {
         let worker = std::thread::spawn(move || {
             mark_pool_worker();
             use_state();

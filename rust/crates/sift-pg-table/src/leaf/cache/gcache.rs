@@ -1,5 +1,6 @@
 use crate::host::{sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact};
 use crate::leaf::cache::*;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn cc_cd_create_try(
     rel: *mut sift_abi::HostRel,
@@ -174,12 +175,10 @@ struct CF2GcEntry {
     key: GKey,
     hold: CSiftLruHold,
 }
-struct SyncPinLru(core::cell::UnsafeCell<CSiftPinLru>);
-unsafe impl Sync for SyncPinLru {}
-static F2_GC_EVICTION: SyncPinLru = SyncPinLru(core::cell::UnsafeCell::new(CSiftPinLru {
+static F2_GC_EVICTION: PgBackendRaw<CSiftPinLru> = PgBackendRaw::new(CSiftPinLru {
     eligible: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
     held: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
-}));
+});
 unsafe fn dlist_init_if_needed(head: *mut CDlistNode) {
     let h = unsafe { &mut *head };
     if h.next.is_null() {
@@ -214,7 +213,7 @@ fn dlist_delete(node: &mut CDlistNode) {
 }
 fn lru_first_entry() -> *mut CF2GcEntry {
     unsafe {
-        let head = &raw mut (*F2_GC_EVICTION.0.get()).eligible;
+        let head = &raw mut (*F2_GC_EVICTION.as_ptr()).eligible;
         let first = (&*head).next;
         if first.is_null() || first == head {
             return ptr::null_mut();
@@ -317,14 +316,14 @@ pub unsafe fn gc_g_adopt_and_attach_try(k: &GKey, gb: *mut u8, eo: &mut *mut u8)
             g.cached = true;
             let _ = sift_f2_gbuf_ref(gb.cast());
             e.hold = CSiftLruHold {
-                queue: F2_GC_EVICTION.0.get(),
+                queue: F2_GC_EVICTION.as_ptr(),
                 node: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
                 tick: 0,
                 refs: 1,
                 _pad: 0,
             };
             *gb.cast::<*mut CSiftLruHold>() = &raw mut e.hold;
-            dlist_push_tail(&raw mut (*F2_GC_EVICTION.0.get()).held, &raw mut e.hold.node);
+            dlist_push_tail(&raw mut (*F2_GC_EVICTION.as_ptr()).held, &raw mut e.hold.node);
             *eo = raw.cast();
         }
         Ok(())

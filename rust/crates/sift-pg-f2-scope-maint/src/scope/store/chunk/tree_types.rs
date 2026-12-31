@@ -146,8 +146,8 @@ const _: () = {
 };
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_f2_scope_chunk_stats: crate::scope::store::CStaticCell<CSiftScopeChunkStats> =
-    crate::scope::store::CStaticCell::new(CSiftScopeChunkStats {
+pub static sift_f2_scope_chunk_stats: crate::scope::store::PgBackendRaw<CSiftScopeChunkStats> =
+    crate::scope::store::PgBackendRaw::new(CSiftScopeChunkStats {
         last_reused_chunks: 0,
         last_total_chunks: 0,
         decompressed_bytes: 0,
