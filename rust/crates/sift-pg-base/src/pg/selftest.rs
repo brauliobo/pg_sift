@@ -87,19 +87,6 @@ fn current() -> McxtRef<'static> {
     unsafe { McxtRef::from_raw(ptr::null_mut()) }
 }
 
-fn child<'p>(parent: McxtRef<'p>) -> Result<PgMemCtx<'p>, SiftError> {
-    let mut cx = ptr::null_mut();
-    // SAFETY: the new context belongs to this owner and lives under `parent`.
-    unsafe {
-        crate::host_result!(externs::sift_host_pg_mcxt_create_small(
-            parent.as_ptr(),
-            c"sift selftest".as_ptr(),
-            &raw mut cx
-        ))?;
-        PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("no context"))
-    }
-}
-
 /// The guard fails, and so does the entry that ignored it.
 fn fails_after_a_kept_panic() -> Result<i64, PgError> {
     kept::keep("in a callback".into());
@@ -112,7 +99,7 @@ fn through_sift_error(calls: Calls) -> Result<i64, SiftError> {
 
 fn error_in_switched_context(calls: Calls) -> Result<bool, PgError> {
     let outer = current();
-    let mut owner = child(outer)?;
+    let mut owner = PgMemCtx::small(outer, c"sift selftest")?;
     let failed = {
         let cx = owner.mcxt();
         let mut values = PgVec::new_in(cx);
@@ -129,7 +116,7 @@ fn error_in_switched_context(calls: Calls) -> Result<bool, PgError> {
 fn owned_state() -> Result<bool, PgError> {
     let start = DROPS.load(Ordering::Relaxed);
     let dropped = || DROPS.load(Ordering::Relaxed) - start;
-    let owner = child(current())?;
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
     let opaque = owner.mcxt().own(Counted)?.as_opaque();
     // SAFETY: the state is alive, and nothing else borrows it.
     let types_checked = unsafe {
@@ -138,12 +125,12 @@ fn owned_state() -> Result<bool, PgError> {
     let alive = dropped() == 0;
     drop(owner);
     let with_context = dropped() == 1;
-    let owner = child(current())?;
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
     drop(owner.mcxt().own(Counted)?.take());
     let taken = dropped() == 2;
     drop(owner);
     let once = dropped() == 2;
-    let owner = child(current())?;
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
     owner.mcxt().own(CallsPostgres)?;
     drop(owner);
     Ok(types_checked && alive && with_context && taken && once && dropped() == 102)
@@ -236,7 +223,7 @@ impl Drop for RaisesDirectly {
 
 /// A destructor that breaks the rules: guards fail until the transaction ends.
 fn guard_fails_after_a_raising_destructor() -> Result<bool, PgError> {
-    let owner = child(current())?;
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
     owner.mcxt().own(RaisesDirectly)?;
     drop(owner);
     Ok(failed(guard(|| ())))

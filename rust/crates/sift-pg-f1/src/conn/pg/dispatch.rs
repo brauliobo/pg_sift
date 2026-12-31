@@ -8,10 +8,13 @@ use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::store::ops::dir_read_rs;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
+use core::ops::Range;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{TableRow, TableRows, guard};
+use sift_pg_sys::pg::{GetActiveSnapshot, GetLatestSnapshot, IsInParallelMode, RegisterSnapshot};
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 #[repr(C)]
 #[derive(Debug)]
@@ -85,8 +88,12 @@ pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC)
     unsafe { pg::hook(head.cast()) };
 }
 pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::latest_snapshot(err) })?;
-    Ok((core::ptr::with_exposed_provenance_mut::<HostSnap>(c.0 as usize), c.1))
+    // SAFETY: the backend is in a transaction, and the body owns no value.
+    Ok(guard(|| unsafe {
+        let parallel = IsInParallelMode();
+        let snapshot = if parallel { GetActiveSnapshot() } else { RegisterSnapshot(GetLatestSnapshot()) };
+        (snapshot.cast(), parallel)
+    })?)
 }
 pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut HostSnap) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap, err) })
@@ -234,7 +241,7 @@ unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bo
         let ctx = &mut *arg.cast::<ProbeCollectCtx<'_>>();
         let mut got = None;
         pg_global::result(|| {
-            got = conn_slot_code_rs(slot.cast(), ctx.out_att, ctx.km)?;
+            got = conn_slot_code_rs(TableRow::new(&mut *slot.cast()), ctx.out_att, ctx.km)?;
             Ok(())
         });
         if let Some(k) = got {
@@ -320,69 +327,42 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
     let c = pg::run(|err| unsafe { pg::raw::scope_count(index.cast(), heap, err) })?;
     Ok((c.1 as c_int, c.0 as u32))
 }
-pub(crate) unsafe fn sift_r3_scope_sample_open(
-    heap: *mut HostRel,
-) -> Result<(*mut HostSnap, *mut HostSlot), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::snapshot_slot_create(heap, err) })?;
-    Ok((core::ptr::with_exposed_provenance_mut::<HostSnap>(c.0 as usize), c.1.cast()))
+/// The members of one scope in the rows of a run of blocks, and a bit for each row that has none.
+#[derive(Debug, Default)]
+pub(crate) struct ScopeMembers {
+    pub(crate) keys: Vec<i64>,
+    pub(crate) nulls: Vec<u64>,
 }
-pub(crate) unsafe fn sift_r3_scope_sample_close(snap: *mut HostSnap, slot: *mut HostSlot) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::snapshot_slot_drop(slot.cast(), snap.cast(), err) })
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_r3_scope_sample_run(
-    fill: *mut SiftScopeFillHeadC,
-    scope: c_int,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    slot: *mut HostSlot,
-    start: u32,
-    nblocks: u32,
-    fk: &mut *mut i64,
-    nulls: &mut *mut u64,
-    cap: &mut u32,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let ac = pg::run(|err| pg::raw::scope_attribute(index.cast(), heap, i64::from(scope), err))?;
-        let (attno, typid) = (ac.1 as i16, ac.0 as u32);
-        let scan =
-            pg::run(|err| pg::raw::heap_scan_begin(heap, snap, u64::from(start), u64::from(nblocks), false, err))?.0;
-        let res = (|| -> Result<u32, SiftError> {
-            let mut n = 0u32;
-            loop {
-                if pg::run(|err| pg::raw::heap_scan_next(scan, slot.cast(), err))? == 0 {
-                    break;
+impl ScopeMembers {
+    pub(crate) unsafe fn read(
+        &mut self,
+        table: TableRows<'_>,
+        blocks: Range<u32>,
+        attribute: i16,
+        mut member: impl FnMut(u32, usize) -> Result<i64, SiftError>,
+    ) -> Result<(), SiftError> {
+        self.keys.clear();
+        self.nulls.clear();
+        // SAFETY: the closure owns no value while it reads the row.
+        unsafe {
+            table.try_scan(Some(blocks), |token, row| {
+                let value = row.value(token, attribute);
+                let bit = self.keys.len() % 64;
+                if bit == 0 {
+                    self.nulls.push(0);
                 }
-                let dc = pg::run(|err| pg::raw::slot_getattr(slot.cast(), i64::from(attno), err))?;
-                let (isnull, datum) = (dc.2, dc.1 as usize);
-                if n >= *cap {
-                    let ncap = (*cap * 2).max(1024);
-                    let fk_bytes = (ncap as usize) * size_of::<i64>();
-                    let nl_bytes = ((ncap as usize).div_ceil(64)) * size_of::<u64>();
-                    let new_fk = crate::leaf::helpers::cpg_grow_huge((*fk).cast(), fk_bytes)?;
-                    let new_nl = crate::leaf::helpers::cpg_grow_huge((*nulls).cast(), nl_bytes)?;
-                    *cap = ncap;
-                    *fk = new_fk.cast();
-                    *nulls = new_nl.cast();
+                if let (None, Some(word)) = (value, self.nulls.last_mut()) {
+                    *word |= 1 << bit;
                 }
-                if n % 64 == 0 {
-                    *(*nulls).add((n / 64) as usize) = 0;
-                }
-                if isnull {
-                    *(*nulls).add((n / 64) as usize) |= 1u64 << (n % 64);
-                } else {
-                    let mut m = 0i64;
-                    crate::scope::fill::sift_rs_scope_fill_member(fill, scope, typid, datum, &mut m)?;
-                    *(*fk).add(n as usize) = m;
-                }
-                n += 1;
-            }
-            Ok(n)
-        })();
-        let _ = pg::run(|err| pg::raw::heap_scan_end(ptr::null_mut(), scan, err));
-        res
+                self.keys.push(value.map_or(Ok(0), |value| member(value.type_id(), value.datum()))?);
+                Ok(())
+            })
+        }
     }
+}
+pub(crate) unsafe fn scope_attribute(index: *mut HostRel, heap: *mut HostRel, scope: c_int) -> Result<i16, SiftError> {
+    let (_, attribute) = pg::run(|err| unsafe { pg::raw::scope_attribute(index, heap, i64::from(scope), err) })?;
+    Ok(attribute as i16)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(

@@ -39,7 +39,6 @@ opaque!(
     ExprContext_CB,
     ExprEvalStep,
     FdwRoutine,
-    FormData_pg_index,
     GenericCosts,
     GenericXLogState,
     HASHCTL,
@@ -628,6 +627,17 @@ pub struct varlena {
 }
 pub type bytea = varlena;
 pub type text = varlena;
+#[repr(C)]
+#[derive(Debug)]
+pub struct int2vector {
+    pub vl_len_: int32,
+    pub ndim: ::core::ffi::c_int,
+    pub dataoffset: int32,
+    pub elemtype: Oid,
+    pub dim1: ::core::ffi::c_int,
+    pub lbound1: ::core::ffi::c_int,
+    pub values: __IncompleteArrayField<int16>,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct nameData {
@@ -1689,6 +1699,26 @@ pub struct FormData_pg_class {
     pub relminmxid: TransactionId,
 }
 pub type Form_pg_class = *mut FormData_pg_class;
+#[repr(C)]
+#[derive(Debug)]
+pub struct FormData_pg_index {
+    pub indexrelid: Oid,
+    pub indrelid: Oid,
+    pub indnatts: int16,
+    pub indnkeyatts: int16,
+    pub indisunique: bool,
+    pub indnullsnotdistinct: bool,
+    pub indisprimary: bool,
+    pub indisexclusion: bool,
+    pub indimmediate: bool,
+    pub indisclustered: bool,
+    pub indisvalid: bool,
+    pub indcheckxmin: bool,
+    pub indisready: bool,
+    pub indislive: bool,
+    pub indisreplident: bool,
+    pub indkey: int2vector,
+}
 pub type Form_pg_index = *mut FormData_pg_index;
 impl LockWaitPolicy {}
 #[repr(transparent)]
@@ -4800,6 +4830,31 @@ impl AclResult {
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AclResult(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct FormData_pg_statistic {
+    pub starelid: Oid,
+    pub staattnum: int16,
+    pub stainherit: bool,
+    pub stanullfrac: float4,
+    pub stawidth: int32,
+    pub stadistinct: float4,
+    pub stakind1: int16,
+    pub stakind2: int16,
+    pub stakind3: int16,
+    pub stakind4: int16,
+    pub stakind5: int16,
+    pub staop1: Oid,
+    pub staop2: Oid,
+    pub staop3: Oid,
+    pub staop4: Oid,
+    pub staop5: Oid,
+    pub stacoll1: Oid,
+    pub stacoll2: Oid,
+    pub stacoll3: Oid,
+    pub stacoll4: Oid,
+    pub stacoll5: Oid,
+}
 impl CommandTag {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -5488,6 +5543,19 @@ impl JsonPathItemType {
 pub struct JsonPathItemType(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct AttStatsSlot {
+    pub staop: Oid,
+    pub stacoll: Oid,
+    pub valuetype: Oid,
+    pub values: *mut Datum,
+    pub nvalues: ::core::ffi::c_int,
+    pub numbers: *mut float4,
+    pub nnumbers: ::core::ffi::c_int,
+    pub values_arr: *mut ::core::ffi::c_void,
+    pub numbers_arr: *mut ::core::ffi::c_void,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct RangeBound {
     pub val: Datum,
     pub infinite: bool,
@@ -5513,7 +5581,9 @@ pub struct VariableStatData {
     pub acl_ok: bool,
 }
 impl SysCacheIdentifier {
+    pub const INDEXRELID: SysCacheIdentifier = SysCacheIdentifier(32);
     pub const RELOID: SysCacheIdentifier = SysCacheIdentifier(55);
+    pub const STATRELATTINH: SysCacheIdentifier = SysCacheIdentifier(63);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -5967,6 +6037,7 @@ unsafe extern "C-unwind" {
     pub fn ExitParallelMode();
     pub fn IsInParallelMode() -> bool;
     pub static TTSOpsVirtual: TupleTableSlotOps;
+    pub static TTSOpsHeapTuple: TupleTableSlotOps;
     pub static TTSOpsMinimalTuple: TupleTableSlotOps;
     pub static TTSOpsBufferHeapTuple: TupleTableSlotOps;
     pub fn MakeSingleTupleTableSlot(tupdesc: TupleDesc, tts_ops: *const TupleTableSlotOps) -> *mut TupleTableSlot;
@@ -5997,6 +6068,7 @@ unsafe extern "C-unwind" {
     pub fn shm_toc_allocate(toc: *mut shm_toc, nbytes: Size) -> *mut ::core::ffi::c_void;
     pub fn shm_toc_insert(toc: *mut shm_toc, key: uint64, address: *mut ::core::ffi::c_void);
     pub fn shm_toc_lookup(toc: *mut shm_toc, key: uint64, noError: bool) -> *mut ::core::ffi::c_void;
+    pub fn heap_setscanlimits(sscan: TableScanDesc, startBlk: BlockNumber, numBlks: BlockNumber);
     pub fn heap_fetch(
         relation: Relation,
         snapshot: Snapshot,
@@ -6173,6 +6245,7 @@ unsafe extern "C-unwind" {
     pub fn make_const(pstate: *mut ParseState, aconst: *mut A_Const) -> *mut Const;
     pub fn BuildIndexInfo(index: Relation) -> *mut IndexInfo;
     pub fn IndexGetRelation(indexId: Oid, missing_ok: bool) -> Oid;
+    pub fn ReindexIsProcessingHeap(heapOid: Oid) -> bool;
     pub fn ReindexIsProcessingIndex(indexOid: Oid) -> bool;
     pub fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
@@ -6234,6 +6307,11 @@ unsafe extern "C-unwind" {
         nullsp: *mut *mut bool,
         nelemsp: *mut ::core::ffi::c_int,
     );
+    pub fn array_create_iterator(
+        arr: *mut ArrayType,
+        slice_ndim: ::core::ffi::c_int,
+        mstate: *mut ArrayMetaState,
+    ) -> ArrayIterator;
     pub fn array_iterate(iterator: ArrayIterator, value: *mut Datum, isnull: *mut bool) -> bool;
     pub fn array_free_iterator(iterator: ArrayIterator);
     pub fn ArrayGetNItems(ndim: ::core::ffi::c_int, dims: *const ::core::ffi::c_int) -> ::core::ffi::c_int;
@@ -6422,6 +6500,11 @@ unsafe extern "C-unwind" {
     );
     pub fn SPI_connect() -> ::core::ffi::c_int;
     pub fn SPI_finish() -> ::core::ffi::c_int;
+    pub fn SPI_execute(
+        src: *const ::core::ffi::c_char,
+        read_only: bool,
+        tcount: ::core::ffi::c_long,
+    ) -> ::core::ffi::c_int;
     pub fn SPI_execute_with_args(
         src: *const ::core::ffi::c_char,
         nargs: ::core::ffi::c_int,
@@ -7219,6 +7302,14 @@ unsafe extern "C-unwind" {
     pub fn getBaseTypeAndTypmod(typid: Oid, typmod: *mut int32) -> Oid;
     pub fn get_typavgwidth(typid: Oid, typmod: int32) -> int32;
     pub fn get_attavgwidth(relid: Oid, attnum: AttrNumber) -> int32;
+    pub fn get_attstatsslot(
+        sslot: *mut AttStatsSlot,
+        statstuple: HeapTuple,
+        reqkind: ::core::ffi::c_int,
+        reqop: Oid,
+        flags: ::core::ffi::c_int,
+    ) -> bool;
+    pub fn free_attstatsslot(sslot: *mut AttStatsSlot);
     pub fn get_namespace_name(nspid: Oid) -> *mut ::core::ffi::c_char;
     pub fn make_range(
         typcache: *mut TypeCacheEntry,
@@ -7290,6 +7381,8 @@ pub const ALLOCSET_SMALL_MAXSIZE: i32 = 8192;
 pub const ALLOCSET_SMALL_MINSIZE: i32 = 0;
 pub const AM: i32 = 0;
 pub const ANYELEMENTOID: Oid = 2283;
+pub const ATTSTATSSLOT_NUMBERS: i32 = 2;
+pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
 pub const AccessShareLock: i32 = 1;
 pub const BITOID: Oid = 1560;
@@ -7500,6 +7593,8 @@ pub const SK_SEARCHNOTNULL: i32 = 128;
 pub const SK_SEARCHNULL: i32 = 64;
 pub const SPI_OK_CONNECT: i32 = 1;
 pub const SPI_OK_SELECT: i32 = 5;
+pub const STATISTIC_KIND_CORRELATION: i32 = 3;
+pub const STATISTIC_KIND_HISTOGRAM: i32 = 2;
 pub const ShareLock: i32 = 5;
 pub const ShareRowExclusiveLock: i32 = 6;
 pub const ShareUpdateExclusiveLock: i32 = 4;
@@ -7553,6 +7648,7 @@ pub const WJB_VALUE: i32 = 2;
 pub const XIDOID: Oid = 28;
 pub const XLR_INFO_MASK: i32 = 15;
 layout!(varlena, 4, 1, [vl_len_ 0, vl_dat 4]);
+layout!(int2vector, 24, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12, dim1 16, lbound1 20, values 24]);
 layout!(nameData, 64, 1, [data 0]);
 layout!(PGIOAlignedBlock, 8192, 4096, [data 0, force_align_d 0, force_align_i64 0]);
 layout!(StringInfoData, 24, 8, [data 0, len 8, maxlen 12, cursor 16]);
@@ -7595,6 +7691,7 @@ layout!(WALSegmentContext, 1028, 4, [ws_dir 0, ws_segsize 1024]);
 layout!(XLogReaderRoutine, 24, 8, [page_read 0, segment_open 8, segment_close 16]);
 layout!(XLogReaderState, 1320, 8, [routine 0, system_identifier 24, private_data 32, ReadRecPtr 40, EndRecPtr 48, abortedRecPtr 56, missingContrecPtr 64, overwrittenRecPtr 72, DecodeRecPtr 80, NextRecPtr 88, PrevRecPtr 96, record 104, decode_buffer 112, decode_buffer_size 120, free_decode_buffer 128, decode_buffer_head 136, decode_buffer_tail 144, decode_queue_head 152, decode_queue_tail 160, readBuf 168, readLen 176, segcxt 180, seg 1208, segoff 1232, latestPagePtr 1240, latestPageTLI 1248, currRecPtr 1256, currTLI 1264, currTLIValidUntil 1272, nextTLI 1280, readRecordBuf 1288, readRecordBufSize 1296, errormsg_buf 1304, errormsg_deferred 1312, nonblocking 1313]);
 layout!(FormData_pg_class, 140, 4, [oid 0, relname 4, relnamespace 68, reltype 72, reloftype 76, relowner 80, relam 84, relfilenode 88, reltablespace 92, relpages 96, reltuples 100, relallvisible 104, reltoastrelid 108, relhasindex 112, relisshared 113, relpersistence 114, relkind 115, relnatts 116, relchecks 118, relhasrules 120, relhastriggers 121, relhassubclass 122, relrowsecurity 123, relforcerowsecurity 124, relispopulated 125, relreplident 126, relispartition 127, relrewrite 128, relfrozenxid 132, relminmxid 136]);
+layout!(FormData_pg_index, 48, 4, [indexrelid 0, indrelid 4, indnatts 8, indnkeyatts 10, indisunique 12, indnullsnotdistinct 13, indisprimary 14, indisexclusion 15, indimmediate 16, indisclustered 17, indisvalid 18, indcheckxmin 19, indisready 20, indislive 21, indisreplident 22, indkey 24]);
 layout!(Alias, 24, 8, [type_ 0, aliasname 8, colnames 16]);
 layout!(RangeVar, 56, 8, [type_ 0, catalogname 8, schemaname 16, relname 24, inh 32, relpersistence 33, alias 40, location 48]);
 layout!(TableFunc, 128, 8, [type_ 0, functype 4, ns_uris 8, ns_names 16, docexpr 24, rowexpr 32, colnames 40, coltypes 48, coltypmods 56, colcollations 64, colexprs 72, coldefexprs 80, colvalexprs 88, passingvalexprs 96, notnulls 104, plan 112, ordinalitycol 120, location 124]);
@@ -7785,6 +7882,7 @@ layout!(SemiAntiJoinFactors, 16, 8, [outer_match_frac 0, match_count 8]);
 layout!(JoinPathExtraData, 56, 8, [restrictlist 0, mergeclause_list 8, inner_unique 16, sjinfo 24, semifactors 32, param_source_rels 48]);
 layout!(JoinCostWorkspace, 88, 8, [startup_cost 0, total_cost 8, run_cost 16, inner_run_cost 24, inner_rescan_run_cost 32, outer_rows 40, inner_rows 48, outer_skip_rows 56, inner_skip_rows 64, numbuckets 72, numbatches 76, inner_rows_total 80]);
 layout!(ValidateIndexState, 32, 8, [tuplesort 0, htups 8, itups 16, tups_inserted 24]);
+layout!(FormData_pg_statistic, 72, 4, [starelid 0, staattnum 4, stainherit 6, stanullfrac 8, stawidth 12, stadistinct 16, stakind1 20, stakind2 22, stakind3 24, stakind4 26, stakind5 28, staop1 32, staop2 36, staop3 40, staop4 44, staop5 48, stacoll1 52, stacoll2 56, stacoll3 60, stacoll4 64, stacoll5 68]);
 layout!(QueryCompletion, 16, 8, [commandTag 0, nprocessed 8]);
 layout!(_DestReceiver, 40, 8, [receiveSlot 0, rStartup 8, rShutdown 16, rDestroy 24, mydest 32]);
 layout!(ArrayType, 16, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12]);
@@ -7813,6 +7911,7 @@ layout!(JsonbValue__bindgen_ty_1__bindgen_ty_5, 24, 8, [value 0, typid 8, typmod
 layout!(JsonbValue__bindgen_ty_1, 24, 8, [numeric 0, boolean 0, string 0, array 0, object 0, binary 0, datetime 0]);
 layout!(JsonbValue, 32, 8, [type_ 0, val 8]);
 layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
+layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalues 24, numbers 32, nnumbers 40, values_arr 48, numbers_arr 56]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);

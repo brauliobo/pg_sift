@@ -246,6 +246,7 @@ TESTING_REGRESS += col/rename
 TESTING_REGRESS += col/rewrite_cut
 TESTING_REGRESS += col/rewrite_roll
 TESTING_REGRESS += col/rollup_auto
+TESTING_REGRESS += col/sampled_choices
 TESTING_REGRESS += col/same_layout_notice
 TESTING_REGRESS += col/scan/key_range
 TESTING_REGRESS += col/scan/unit_order

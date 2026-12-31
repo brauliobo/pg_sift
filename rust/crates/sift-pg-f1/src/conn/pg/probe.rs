@@ -8,6 +8,7 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::{TableRow, TableRows, guard_with};
 const PROBE_IXSCAN_ROW: c_int = -1;
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 pub(crate) type SiftConnProbeFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
@@ -28,41 +29,31 @@ unsafe fn conn_ix_each_slot(
     }
     Ok(())
 }
+fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftError> {
+    // SAFETY: the body owns no value.
+    let value = unsafe { guard_with(|token| row.value(token, att)) }?;
+    Ok(value.map(|value| (value.type_id(), value.datum() as u64)))
+}
 pub(crate) unsafe fn conn_slot_code_rs(
-    slot: *mut sift_abi::HostSlot,
+    row: TableRow<'_>,
     att: i16,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<Option<i64>, SiftError> {
-    unsafe {
-        let c = pg::run(|eb| pg::raw::slot_getattr(slot.cast(), i64::from(att), eb))?;
-        if c.2 {
-            return Ok(None);
-        }
-        let (typid, datum) = (c.0 as u32, c.1);
-        if !km.is_null() {
-            let kc = pg::run(|eb| pg::raw::keymap_code(km, datum, eb))?;
-            return Ok((kc.0 != 0).then_some(kc.1));
-        }
-        conn_int_code(typid, datum)
+    let Some((typid, datum)) = row_value(row, att)? else { return Ok(None) };
+    if km.is_null() {
+        return unsafe { conn_int_code(typid, datum) };
     }
+    let (known, code) = unsafe { pg::run(|eb| pg::raw::keymap_code(km, datum, eb))? };
+    Ok((known != 0).then_some(code))
 }
-pub(crate) unsafe fn conn_slot_word_rs(slot: *mut sift_abi::HostSlot, att: i16) -> Result<Option<i64>, SiftError> {
-    unsafe {
-        let c = pg::run(|eb| pg::raw::slot_getattr(slot.cast(), i64::from(att), eb))?;
-        if c.2 {
-            return Ok(None);
-        }
-        let (typid, datum) = (c.0 as u32, c.1);
-        let hc = pg::run(|eb| pg::raw::keymap_type(u64::from(typid), datum, eb))?;
-        if hc.0 != 0 {
-            return Ok(Some(hc.1));
-        }
-        conn_int_code(typid, datum)
-    }
+pub(crate) unsafe fn conn_slot_word_rs(row: TableRow<'_>, att: i16) -> Result<Option<i64>, SiftError> {
+    let Some((typid, datum)) = row_value(row, att)? else { return Ok(None) };
+    let (hashed, word) = unsafe { pg::run(|eb| pg::raw::keymap_type(u64::from(typid), datum, eb))? };
+    if hashed != 0 { Ok(Some(word)) } else { unsafe { conn_int_code(typid, datum) } }
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_slot_pair(
-    slot: *mut sift_abi::HostSlot,
+    slot: TableRow<'_>,
     key: i16,
     km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     key2: i16,
@@ -121,7 +112,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                             if sl.is_null() {
                                 break;
                             }
-                            emit_slot_pair(sl.cast(), key, km1, key2, km2, f, arg)?;
+                            emit_slot_pair(TableRow::new(&mut *sl.cast()), key, km1, key2, km2, f, arg)?;
                         }
                         Ok(())
                     })();
@@ -131,24 +122,8 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let _ = pg::run(|eb| pg::raw::index_close(idx, eb));
                 ires
             } else {
-                let scan = pg::run(|eb| pg::raw::table_beginscan(rel, snap, eb))?;
-                let slc = match pg::run(|eb| pg::raw::snapshot_slot_create(rel, eb)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = pg::run(|eb| pg::raw::heap_scan_end(ptr::null_mut(), scan, eb));
-                        return Err(e);
-                    }
-                };
-                let (tmp_snap, slot) = (ptr::with_exposed_provenance_mut::<c_void>(slc.0 as usize), slc.1);
-                let sres = (|| -> Result<(), SiftError> {
-                    while pg::run(|eb| pg::raw::heap_scan_next(scan, slot.cast(), eb))? != 0 {
-                        emit_slot_pair(slot.cast(), key, km1, key2, km2, f, arg)?;
-                    }
-                    Ok(())
-                })();
-                let _ = pg::run(|eb| pg::raw::heap_scan_end(ptr::null_mut(), scan, eb));
-                let _ = pg::run(|eb| pg::raw::snapshot_slot_drop(slot.cast(), tmp_snap.cast(), eb));
-                sres
+                TableRows::new(rel.cast(), snap.cast())
+                    .try_scan(None, |_, row| emit_slot_pair(row, key, km1, key2, km2, f, arg))
             }
         })();
         for km in [km1, km2] {

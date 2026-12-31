@@ -1,4 +1,4 @@
-use super::plan::order::{CSiftColSample, SampleVisitFn};
+use super::plan::order::SampleVisitFn;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc};
 use crate::f2::storage::l0::ops::CL0Bounds;
 use core::ffi::{c_char, c_void};
@@ -6,6 +6,7 @@ use sift_abi::{
     HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus,
 };
 use sift_f2_wire::cost_est::NativeOrderCol;
+use sift_pg_base::abi::engine::CSiftColSample;
 use sift_pg_table::types::CTxnStage;
 mod outputs;
 pub(super) use outputs::*;

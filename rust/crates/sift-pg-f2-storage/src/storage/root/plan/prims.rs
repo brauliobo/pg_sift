@@ -4,11 +4,12 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart, CSiftPartDesc,
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::cache::CPlanPartStats;
 use crate::f2::storage::root::leaf;
-use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, SampleVisitFn};
+use crate::f2::storage::root::plan::order::{CAutoCandInfo, SampleVisitFn};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostPlannerInfo, HostRel};
 use sift_f2_wire::cost_est::NativeOrderCol;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftColSample;
 use sift_pg_base::guard::host_out;
 
 pub(super) unsafe fn choices_rel_info(

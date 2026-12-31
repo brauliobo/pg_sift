@@ -474,3 +474,20 @@ impl Default for CApiSpace {
         FromZeros::new_zeroed()
     }
 }
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftColSampleRow {
+    pub tuple: *mut sift_abi::handles::HeapTupleData,
+    pub range: c_int,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftColSample {
+    pub pages: u32,
+    pub page_budget: u32,
+    pub tuples: f64,
+    pub capacity: c_int,
+    pub nranges: c_int,
+    pub nrows: c_int,
+    pub rows: *mut CSiftColSampleRow,
+}

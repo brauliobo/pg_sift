@@ -12,8 +12,6 @@ pub const ARR_AUTO_GROWTH_PCT: f64 = 25.0;
 
 pub const ARR_DISTINCT_PCT: u64 = 50;
 
-pub const ARR_MAX_CANDS: usize = 16;
-
 pub const ARR_INT_BYTES: f64 = 0.1;
 
 pub const ARR_TEXT_BYTES: f64 = 1.0;

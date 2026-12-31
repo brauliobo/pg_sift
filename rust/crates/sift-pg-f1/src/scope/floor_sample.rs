@@ -7,13 +7,15 @@ use crate::common::host_out;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
-    sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
+    sift_rs_scope_fill_expand, sift_rs_scope_fill_member, sift_scope_fill_stamps, sift_scope_stamp_older,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{TableRows, guard};
+use sift_pg_sys::pg::{GetTransactionSnapshot, RegisterSnapshot, UnregisterSnapshot};
 const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
 const SCOPE_SAMPLE_RUNS: usize = 32;
 const SCOPE_SAMPLE_RUN_BLOCKS: u32 = 8;
@@ -24,9 +26,9 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
-    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_pg_prng_range,
-    sift_r3_pg_prng_seed, sift_r3_scope_carry_info, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
-    sift_r3_scope_sample_check_refuse, sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+    ScopeMembers, scope_attribute, sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get,
+    sift_r3_meta_floor_put, sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter().any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
@@ -235,14 +237,15 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
             let mut fill = ptr::null_mut();
             let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
             { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill) }?;
-            let (snap, slot) = sift_r3_scope_sample_open(heap)?;
-            let mut fk: *mut i64 = ptr::null_mut();
-            let mut nulls: *mut u64 = ptr::null_mut();
+            let snap = guard(|| RegisterSnapshot(GetTransactionSnapshot()))?;
+            let table = TableRows::new(heap.cast(), snap);
+            let mut members = ScopeMembers::default();
             let mut row: *mut u32 = ptr::null_mut();
             let mut key: *mut i64 = ptr::null_mut();
-            let (mut fkcap, mut rowcap) = (0u32, 0u32);
+            let mut rowcap = 0u32;
             let run_res = (|| -> Result<(), SiftError> {
                 for s in 0..(nscopes as usize) {
+                    let attribute = scope_attribute(index, heap, s as c_int)?;
                     let mut prng = [0u64; 2];
                     sift_r3_pg_prng_seed(prng.as_mut_ptr(), SCOPE_SAMPLE_SEED);
                     let mut runs = [(0u32, 0u32); SCOPE_SAMPLE_RUNS];
@@ -251,19 +254,13 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
                         let start =
                             sift_r3_pg_prng_range(prng.as_mut_ptr(), 0, u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS))
                                 as u32;
-                        let nrows = sift_r3_scope_sample_run(
-                            fill,
-                            s as c_int,
-                            heap,
-                            index,
-                            snap,
-                            slot.cast(),
-                            start,
-                            SCOPE_SAMPLE_RUN_BLOCKS,
-                            &mut fk,
-                            &mut nulls,
-                            &mut fkcap,
-                        )?;
+                        let blocks = start..start + SCOPE_SAMPLE_RUN_BLOCKS;
+                        members.read(table, blocks, attribute, |type_id, datum| {
+                            let mut member = 0;
+                            sift_rs_scope_fill_member(fill, s as c_int, type_id, datum, &mut member)?;
+                            Ok(member)
+                        })?;
+                        let nrows = members.keys.len() as u32;
                         crate::pg::error::check_interrupts()?;
                         if nrows == 0 {
                             continue;
@@ -272,8 +269,8 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
                             sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
                                 f: fill,
                                 scope: s as c_int,
-                                fk,
-                                nulls,
+                                fk: members.keys.as_ptr().cast_mut(),
+                                nulls: members.nulls.as_ptr().cast_mut(),
                                 nrows,
                                 row_out: &mut row,
                                 key_out: &mut key,
@@ -310,9 +307,10 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
                 }
                 Ok(())
             })();
-            let _ = sift_r3_scope_sample_close(snap, slot.cast());
+            let closed = guard(|| UnregisterSnapshot(snap));
             let _ = crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill));
-            run_res
+            run_res?;
+            Ok(closed?)
         })();
         drop(_old_mcxt);
         let _ = sift_r3_mcxt_delete(cx, &mut eb);

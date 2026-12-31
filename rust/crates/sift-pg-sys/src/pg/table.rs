@@ -52,6 +52,28 @@ pub unsafe fn table_beginscan(
     unsafe { scan_begin(relation, snapshot, key_count, keys, SCAN_FLAGS) }
 }
 
+/// # Safety
+/// As [`table_beginscan`].
+#[inline]
+pub unsafe fn table_beginscan_strat(
+    relation: Relation,
+    snapshot: Snapshot,
+    key_count: c_int,
+    keys: *mut ScanKeyData,
+    allow_strategy: bool,
+    allow_sync: bool,
+) -> TableScanDesc {
+    let mut flags = ScanOptions::SO_TYPE_SEQSCAN.0 | ScanOptions::SO_ALLOW_PAGEMODE.0;
+    if allow_strategy {
+        flags |= ScanOptions::SO_ALLOW_STRAT.0;
+    }
+    if allow_sync {
+        flags |= ScanOptions::SO_ALLOW_SYNC.0;
+    }
+    // SAFETY: the caller upholds the contract of the access method.
+    unsafe { scan_begin(relation, snapshot, key_count, keys, ScanOptions(flags)) }
+}
+
 unsafe fn scan_begin(
     relation: Relation,
     snapshot: Snapshot,

@@ -8,44 +8,9 @@ use sift_f1_col::engine_logic::{
     RollupMetaRef, dict_count_cmp_op, filter_json_type_bits, init_batch_mask, pred_cmp_op_name, rollup_spec_covers,
     scatter_json_type_tag,
 };
-use sift_f1_col::sample_sets::{arr_set_insert, cube_set_insert, rows_pair_count_cells};
 use sift_f1_col::scan_filters::{
     rollup_count_db_reqs, rollup_drop_busy_for_db, rollup_new_gen, rollup_release_worker_slot,
 };
-/* ---- keycols/pg_sample.c ---- */
-pub unsafe fn sift_rs_kc_cube_set_insert(set: *mut u64, slots: u32, seen: &mut u32, k: u64) -> bool {
-    if set.is_null() || slots == 0 {
-        return false;
-    }
-    let (s, sr) = unsafe { (crate::guard::opt_slice_mut(set, slots as usize), &mut *seen) };
-    cube_set_insert(s, sr, k)
-}
-pub(crate) fn sift_rs_kc_rows_pair_count(
-    kx: &[u64],
-    ky: &[u64],
-
-    limit: u32,
-    tab: &mut [u64],
-    slots: u32,
-    cells_out: &mut u32,
-) -> bool {
-    if tab.is_empty() || slots == 0 {
-        return false;
-    }
-    let (sx, sy, st) = (kx, ky, tab);
-    let Some(cells) = rows_pair_count_cells(sx, sy, limit, st) else {
-        return false;
-    };
-    *cells_out = cells;
-    true
-}
-pub unsafe fn sift_rs_kc_arr_set_add(slot: *mut u64, nslots: u64, n: *mut u64, h: u64) -> bool {
-    if slot.is_null() || n.is_null() || nslots == 0 {
-        return false;
-    }
-    let (s, nr) = unsafe { (crate::guard::opt_slice_mut(slot, nslots as usize), &mut *n) };
-    arr_set_insert(s, nr, h)
-}
 /* ---- rowfile.c ---- */
 /* ---- scan/pg2.c ---- */
 /* ---- rollup.c ---- */

@@ -10,6 +10,8 @@ use sift_abi::handles::SiftConnPred;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::guard;
+use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode, RegisterSnapshot};
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 use crate::conn::pg::probe::{
     SiftConnProbeFn, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs,
@@ -116,19 +118,18 @@ unsafe fn open_conn_ctx<T>(
             return Err(e);
         }
     };
-    let sc = pg::run(|err| unsafe {
-        if register {
-            pg::raw::register_transaction_snapshot(err)
-        } else {
-            let (st, snap) = pg::raw::transaction_snapshot(err);
-            (st, (snap, false))
-        }
+    // SAFETY: the backend is in a transaction, and the body owns no value.
+    let sc = guard(|| unsafe {
+        let parallel = IsInParallelMode();
+        let snapshot = if parallel { GetActiveSnapshot() } else { GetTransactionSnapshot() };
+        let snapshot = if register && !parallel { RegisterSnapshot(snapshot) } else { snapshot };
+        (snapshot.cast(), register && parallel)
     });
     match sc {
         Ok(sc) => Ok((heap, ptr_t, sc)),
         Err(e) => {
             unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
-            Err(e)
+            Err(e.into())
         }
     }
 }
@@ -275,7 +276,7 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC) -> Result<(), Sif
 pub unsafe extern "C" fn sift_conn_slot_word(slot: *mut sift_abi::HostSlot, att: i16, w: *mut i64) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |ok| {
-            if let Some(v) = conn_slot_word_rs(slot, att)? {
+            if let Some(v) = conn_slot_word_rs(sift_pg_base::pg::TableRow::new(&mut *slot.cast()), att)? {
                 *w = v;
                 *ok = true;
             }

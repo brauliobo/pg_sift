@@ -6,27 +6,11 @@ use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftColSample;
 use std::collections::HashSet;
 const F2_AUTO_SAMPLE: u32 = 4096;
 const F2_AUTO_MIN_SAMPLE: u32 = 64;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSampleRow {
-    pub tuple: *mut sift_abi::handles::HeapTupleData,
-    pub range: c_int,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSample {
-    pub pages: u32,
-    pub page_budget: u32,
-    pub tuples: f64,
-    pub capacity: c_int,
-    pub nranges: c_int,
-    pub nrows: c_int,
-    pub rows: *mut CSiftColSampleRow,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CAutoCandInfo {

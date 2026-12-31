@@ -15,8 +15,8 @@ use sift_abi::handles::{
     SiftTombWalk, TIDBitmap, Tuplestorestate,
 };
 use sift_abi::{
-    HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot,
-    HostSnap, PgBitmapset, PgExecutorState, PgList, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
+    HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
+    PgBitmapset, PgExecutorState, PgList, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::{ast, buf, externs as pg_externs, server as pg_server};
@@ -31,8 +31,6 @@ pub(crate) mod raw_direct {
         pub(crate) memory_context_strdup(cx: *mut HostMemCtx, qc: *mut c_char) -> (*mut c_char, ptr::null_mut()) => pg_externs::MemoryContextStrdup(cx, qc);
         pub(crate) maint_release_buffer(vmbuf: i64) -> ((), ()) => { if (vmbuf as c_int) != 0 { sift_pg_sys::pg::ReleaseBuffer(vmbuf as c_int); } };
         pub(crate) list_free_deep(trigs: *mut PgList) -> ((), ()) => pg_externs::list_free_deep(trigs.cast());
-        pub(crate) slot_drop(slot: *mut HostSlot) -> ((), ()) => pg_server::ExecDropSingleTupleTableSlot(slot);
-        pub(crate) snapshot_slot_drop(slot: *mut HostSlot, tmp_snap: *mut HostSnap) -> ((), ()) => { pg_server::ExecDropSingleTupleTableSlot(slot); pg_externs::UnregisterSnapshot(tmp_snap); };
         pub(crate) table_open(relid: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::table_open(relid as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
         pub(crate) index_open(pred_index: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::index_open(pred_index as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
         pub(crate) index_get_relation(indexoid: u64, flag: bool) -> (u64, 0) => sift_pg_sys::pg::IndexGetRelation(indexoid as u32, flag) as u64;

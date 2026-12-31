@@ -61,7 +61,7 @@ unsafe fn unsupported_length(length: i32) -> ! {
 /// # Safety
 /// Raises an error: nothing with a destructor may be live.
 #[cold]
-pub(super) unsafe fn raise(report: impl FnOnce()) -> ! {
+pub unsafe fn raise(report: impl FnOnce()) -> ! {
     // SAFETY: errstart(ERROR) always starts a report, which errfinish ends with a jump.
     unsafe {
         super::errstart(super::ERROR, core::ptr::null());

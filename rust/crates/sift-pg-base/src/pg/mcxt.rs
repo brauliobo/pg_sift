@@ -3,7 +3,7 @@ use super::externs::{
     CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset,
 };
-use super::{PgError, guard};
+use super::{Pg, PgError, guard};
 use core::{
     ffi::{CStr, c_void},
     marker::PhantomData,
@@ -12,7 +12,9 @@ use core::{
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_sys::pg;
+use sift_pg_sys::pg::{
+    self, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE, AllocSetContextCreateInternal,
+};
 #[inline]
 pub unsafe fn mcxt_current() -> *mut HostMemCtx {
     unsafe { CurrentMemoryContext }
@@ -119,6 +121,37 @@ impl<'p> PgMemCtx<'p> {
     #[inline]
     pub unsafe fn from_owned(cx: *mut HostMemCtx) -> Option<Self> {
         NonNull::new(cx).map(|cx| Self { cx, parent: PhantomData })
+    }
+
+    /// Creates a context for a few kilobytes under `parent`.
+    pub fn small(parent: McxtRef<'p>, name: &'static CStr) -> Result<Self, PgError> {
+        let [min, initial, max] = [ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE];
+        // SAFETY: the parent is live for `'p`, and the new context belongs to this owner only.
+        unsafe {
+            let cx = guard(|| {
+                AllocSetContextCreateInternal(
+                    parent.as_ptr().cast(),
+                    name.as_ptr(),
+                    min as usize,
+                    initial as usize,
+                    max as usize,
+                )
+            })?;
+            Self::from_owned(cx.cast()).ok_or_else(|| SiftError::invariant("no memory context").into())
+        }
+    }
+
+    /// Runs `body` with this context current and then frees everything in it. For the rows of a loop
+    /// under one guard, which restores the caller's context after an error.
+    #[inline]
+    pub fn scratch(&mut self, _: Pg<'_>, body: impl FnOnce()) {
+        // SAFETY: the exclusive borrow proves that no allocation is live, and `body` returns none.
+        unsafe {
+            let outer = mcxt_switch(self.cx.as_ptr());
+            body();
+            mcxt_switch(outer);
+            MemoryContextReset(self.cx.as_ptr());
+        }
     }
 
     /// Borrows the context for allocation and [`McxtRef::switch`].

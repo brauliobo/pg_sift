@@ -10,7 +10,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_f1_store::keycols_cube_records::{
     ARR_AUTO_GROWTH_PCT, ARR_AUTO_ROWS, ARR_DISTINCT_PCT, ARR_ELEM_ROW_INSTR, ARR_IMAGE_ROW_INSTR, ARR_INT_BYTES,
-    ARR_MAX_CANDS, ARR_TEXT_BYTES, ROWS_AGREE_PCT, SIFT_COL_ARRLEN_AUTO,
+    ARR_TEXT_BYTES, ROWS_AGREE_PCT, SIFT_COL_ARRLEN_AUTO,
 };
 pub(super) use sift_f1_store::keycols_cube_records::{CUBE_STRETCH_BLOCKS, CUBE_STRETCHES};
 pub use sift_f1_store::keycols_cube_records::{CubeCandC, RowsPairC};
@@ -29,10 +29,8 @@ pub struct ArrCandResC {
     pub distinct_arrs: u64,
     pub distinct_els: u64,
 }
-use crate::keycols::pg::{
-    sift_r3_kc_arr_sample, sift_r3_kc_arrlen_has_array, sift_r3_kc_cube_sample, sift_r3_kc_heap_nblocks,
-    sift_r3_kc_rows_sample,
-};
+use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
+use crate::keycols::pg_sample::{array_sample, cube_sample, heap_stretches, rows_sample};
 unsafe fn cube_cands(index: *mut sift_abi::HostRel, schema: *const SiftColSchema) -> Option<Vec<CubeCandC>> {
     unsafe {
         let sr = &*schema;
@@ -74,20 +72,18 @@ pub(crate) unsafe fn auto_array_specs_impl(
             (false, false, false, false, 0, false);
         sift_r3_kc_opt_flags(index, &mut ko_auto, &mut kc_auto, &mut dl_auto, &mut rk_on, &mut arrlen, &mut has_scope);
         let rows = sift_r3_kc_heap_rows(heap)?;
-        let nblocks = sift_r3_kc_heap_nblocks(heap)?;
-        let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
-        if arrlen != SIFT_COL_ARRLEN_ON || rows < ARR_AUTO_ROWS || nst == 0 {
+        let stretches = heap_stretches(heap)?;
+        if arrlen != SIFT_COL_ARRLEN_ON || rows < ARR_AUTO_ROWS || stretches.is_empty() {
             return Ok(String::new());
         }
-        let mut cands = [ArrCandResC::default(); ARR_MAX_CANDS];
-        let n = sift_r3_kc_arr_sample(heap, index, sample, cands.as_mut_ptr())?;
-        if n == 0 {
+        let cands = array_sample(heap, index, &stretches, sample.cast())?;
+        if cands.is_empty() {
             return Ok(String::new());
         }
         let base = sift_r3_kc_est_index_bytes(heap, index)?;
         let base_denom = base.max(1.0);
         let mut spec = String::new();
-        for c in &cands[..(n as usize)] {
+        for c in &cands {
             if c.rows < 100 || c.elems == 0 {
                 continue;
             }
@@ -136,7 +132,7 @@ pub unsafe fn sift_rs_col_auto_cube(
         if (cands.len() as i32) <= slots || slots <= 0 {
             return Ok(());
         }
-        if sample_cube_cands(heap, &mut cands)? == 0 {
+        if cube_sample(heap, &mut cands)?.is_empty() {
             return Ok(());
         }
         sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
@@ -150,9 +146,6 @@ pub unsafe fn sift_rs_col_auto_cube(
         let v = format!("auto: {list}");
         set_opt(index, c"preagg", Some(&v))
     }
-}
-unsafe fn sample_cube_cands(heap: *mut sift_abi::HostRel, cands: &mut [CubeCandC]) -> Result<c_int, SiftError> {
-    unsafe { sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as i32) }
 }
 pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -182,8 +175,8 @@ pub unsafe fn sift_rs_col_auto_rows(
         if cands.len() < 2 {
             return Ok(());
         }
-        let nst = sample_cube_cands(heap, &mut cands)?;
-        if nst == 0 {
+        let stretches = cube_sample(heap, &mut cands)?;
+        if stretches.is_empty() {
             return Ok(());
         }
         sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
@@ -191,20 +184,19 @@ pub unsafe fn sift_rs_col_auto_rows(
         });
         let top: Vec<CubeCandC> = cands
             .into_iter()
-            .filter(|c| c.fit * 100 >= (nst as u32) * ROWS_AGREE_PCT)
+            .filter(|c| c.fit * 100 >= (stretches.len() as u32) * ROWS_AGREE_PCT)
             .take(SIFT_PAGG_MAX_RDIMS)
             .collect();
         let m = top.len();
         if m < 2 {
             return Ok(());
         }
-        let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
-        sift_r3_kc_rows_sample(heap, top.as_ptr(), m as i32, nst, pr.as_mut_ptr())?;
+        let pr = rows_sample(heap, &stretches, &top)?;
         let mut best: Option<(usize, usize)> = None;
         for x in 0..m {
             for y in (x + 1)..m {
                 let p = pr[x * m + y];
-                if p.ok * 100 < (nst as u32) * ROWS_AGREE_PCT {
+                if p.ok * 100 < (stretches.len() as u32) * ROWS_AGREE_PCT {
                     continue;
                 }
                 let better = match best {

@@ -91,6 +91,14 @@ unsafe fn foreach_cell(list: *const List) -> ListCells {
 }
 
 /// # Safety
+/// See [`foreach_cell`]; the list must hold OIDs.
+#[inline(always)]
+pub unsafe fn foreach_oid(list: *const List) -> impl Iterator<Item = super::Oid> {
+    // SAFETY: the caller keeps the list of OIDs for as long as the iterator.
+    unsafe { foreach_cell(list).map(|cell| (*cell).oid_value) }
+}
+
+/// # Safety
 /// See [`foreach_cell`]; the list must hold pointers.
 #[inline(always)]
 pub unsafe fn foreach<T>(list: *const List) -> impl Iterator<Item = *mut T> {

@@ -95,7 +95,7 @@ unsafe extern "C" fn sc_scan_pair_cb(arg: *mut c_void, m: i64, k: i64) {
 unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     unsafe {
         let ps = &mut *arg.cast::<PairScanRs>();
-        match conn_slot_code_rs(slot.cast(), ps.member, ps.kma) {
+        match conn_slot_code_rs(sift_pg_base::pg::TableRow::new(&mut *slot.cast()), ps.member, ps.kma) {
             Ok(Some(member)) => ps.out.push(CSiftScopePair { member, key: ps.cur }),
             Ok(None) => {}
             Err(e) => ps.err = Some(e),

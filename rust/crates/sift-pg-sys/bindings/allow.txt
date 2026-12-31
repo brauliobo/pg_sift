@@ -18,6 +18,8 @@ AND_EXPR
 ANYELEMENTOID
 ANY_SUBLINK
 ARRAY_SUBLINK
+ATTSTATSSLOT_NUMBERS
+ATTSTATSSLOT_VALUES
 AbortCurrentTransaction
 AcceptInvalidationMessages
 AccessExclusiveLock
@@ -38,6 +40,7 @@ ArrayGetNItems
 ArrayIteratorData
 ArrayMetaState
 ArrayType
+AttStatsSlot
 AttrNumber
 BAS_BULKREAD
 BAS_VACUUM
@@ -326,6 +329,8 @@ FmgrInfo
 ForkNumber
 FormData_pg_attribute
 FormData_pg_class
+FormData_pg_index
+FormData_pg_statistic
 ForwardScanDirection
 FreeAccessStrategy
 FreeErrorData
@@ -400,6 +405,7 @@ HeapTuple
 HeapTupleData
 HeapTupleHeaderData
 HistoricSnapshotActive
+INDEXRELID
 INDEX_ATTR_BITMAP_IDENTITY_KEY
 INDEX_MAX_KEYS
 INDEX_VAR
@@ -768,6 +774,7 @@ RegisterCustomScanMethods
 RegisterSnapshot
 RegisterSubXactCallback
 RegisterXactCallback
+ReindexIsProcessingHeap
 ReindexIsProcessingIndex
 ReindexStmt
 ReinitializeParallelWorkers
@@ -825,11 +832,15 @@ SO_TYPE_TIDRANGESCAN
 SPI_OK_CONNECT
 SPI_OK_SELECT
 SPI_connect
+SPI_execute
 SPI_execute_with_args
 SPI_finish
 SQLValueFunction
 SS_make_initplan_from_plan
 SS_make_initplan_output_param
+STATISTIC_KIND_CORRELATION
+STATISTIC_KIND_HISTOGRAM
+STATRELATTINH
 SUBXACT_EVENT_ABORT_SUB
 SUBXACT_EVENT_COMMIT_SUB
 SUBXACT_EVENT_START_SUB
@@ -906,6 +917,7 @@ TIMETZOID
 TOAST_PGLZ_COMPRESSION_ID
 TOTAL_COST
 TTSOpsBufferHeapTuple
+TTSOpsHeapTuple
 TTSOpsMinimalTuple
 TTSOpsVirtual
 TTS_FLAG_EMPTY
@@ -1064,6 +1076,7 @@ adjust_appendrel_attrs_multilevel
 amvalidate
 appendBinaryStringInfo
 appendStringInfoString
+array_create_iterator
 array_free_iterator
 array_in
 array_iterate
@@ -1257,6 +1270,7 @@ fmgr_info_cxt
 format_type
 format_type_be
 free_attrmap
+free_attstatsslot
 func_parallel
 func_strict
 func_volatile
@@ -1274,6 +1288,7 @@ get_array_type
 get_attavgwidth
 get_attname
 get_attnum
+get_attstatsslot
 get_atttype
 get_atttypetypmodcoll
 get_base_element_type
@@ -1350,6 +1365,7 @@ heap_form_tuple
 heap_free_minimal_tuple
 heap_freetuple
 heap_getsysattr
+heap_setscanlimits
 heap_tuple_from_minimal_tuple
 hot_standby_feedback
 index_beginscan

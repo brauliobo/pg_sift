@@ -2382,6 +2382,7 @@ col/rename	0.86
 col/rewrite_cut	8.19
 col/rewrite_roll	53.79
 col/rollup_auto	2.00
+col/sampled_choices	0.80
 col/same_layout_notice	0.19
 col/scan/basic	4.99
 col/scan/key_range	11.97

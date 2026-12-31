@@ -11,6 +11,8 @@ pub mod catalog;
 #[cfg(feature = "host-pg")]
 mod caught;
 #[cfg(feature = "host-pg")]
+pub mod column_stats;
+#[cfg(feature = "host-pg")]
 pub mod custom_scan;
 #[cfg(feature = "host-pg")]
 pub mod entry;
@@ -55,6 +57,8 @@ pub mod sql_call;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod step;
 #[cfg(feature = "host-pg")]
+pub mod table_scan;
+#[cfg(feature = "host-pg")]
 pub mod try_call;
 #[cfg(feature = "host-pg")]
 pub mod types;
@@ -64,6 +68,8 @@ pub mod vec;
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 #[cfg(feature = "host-pg")]
 pub use caught::{OnRelation, PgError};
+#[cfg(feature = "host-pg")]
+pub use column_stats::ColumnStats;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
@@ -88,6 +94,8 @@ pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use sql_call::SqlCall;
+#[cfg(feature = "host-pg")]
+pub use table_scan::{ArrayValue, RowValue, TableRow, TableRows};
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]
