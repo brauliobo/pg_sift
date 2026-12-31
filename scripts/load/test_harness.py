@@ -40,12 +40,14 @@ class FakeDb:
         self.problems, self.error, self.dead, self.left, self.sqls = problems, error, dead, left, []
 
     def run(self, sql: str) -> list:
+        if 'sift.check' in sql:
+            return ['a problem'] * self.problems
         if self.error:
             raise RuntimeError(self.error)
         return ['42'] if 'pg_am' in sql else []
 
     def val(self, sql: str) -> str:
-        return str(self.problems) if 'sift.check' in sql else self.row(sql)[0]
+        return self.row(sql)[0]
 
     def row(self, sql: str) -> list:
         if self.error:

@@ -162,11 +162,13 @@ def sift_rels(db) -> list:
 def checks(db, damaged: tuple = ()) -> dict:
     """what a case may not leave in the database of DB: problems found by sift.check, quarantines and errors of sift.health outside DAMAGED (oids), failed maintenance"""
     skip = ','.join(damaged) or '0'
-    problems = sum(int(db.val(f"SELECT count(*) FROM sift.check({r}::regclass, true)")) for r in sift_rels(db) if r not in damaged)
+    found = [row for r in sift_rels(db) if r not in damaged for row in db.run(f"SELECT * FROM sift.check({r}::regclass, true)")]
+    for row in found[:5]:
+        print(f'sift.check: {row}', file=sys.stderr)
     q = int(db.val(f"SELECT count(*) FROM sift.quarantine WHERE index::oid {IN_CASE} AND index::oid NOT IN ({skip})"))
     health = int(db.val(f"SELECT count(*) FROM sift.health() WHERE severity = 'error' AND relation::oid {IN_CASE} AND relation::oid NOT IN ({skip})"))
     failures = int(db.val(f"SELECT coalesce(sum(maint_failures), 0) FROM sift.status() WHERE relation::oid {IN_CASE} AND relation::oid NOT IN ({skip})"))
-    return {'verify_errors': problems, 'false_quarantines': q, 'health_errors': health, 'maint_failures': failures}
+    return {'verify_errors': len(found), 'false_quarantines': q, 'health_errors': health, 'maint_failures': failures}
 
 
 def hygiene(db, damaged: tuple = ()) -> dict:
