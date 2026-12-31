@@ -7,7 +7,6 @@ use crate::crt::host::leaf::{op_io, q};
 use crate::crt::host::{pg, pg_syms, write_out_res, write_res};
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::handles::BufferAccessStrategyData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
@@ -320,10 +319,6 @@ pub unsafe extern "C" fn sift_sr_release(sr_ptr: *mut CStreamReader) {
         sr.cold = false;
         sr.slow = 0;
     }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sr_set_strategy(sr: *mut CStreamReader, bas: *mut BufferAccessStrategyData) {
-    unsafe { (*sr).bas = bas.cast() };
 }
 pub unsafe fn sift_rs_r3_sr_read_ranges(
     sr: *const CStreamReader,
