@@ -72,12 +72,6 @@ pub fn make_var(
 
     Ok(v)
 }
-pub fn cat_ap_make_var(value0: u64, value1: u64, value2: u64, value4: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let v = pg::make_var(4294967293, value4 as i64, value0, i64::from(value1 as i32), value2, 0)?;
-    fd_set(v, FD_VAR_VARNOSYN, 4294967293);
-    fd_set(v, FD_VAR_VARATTNOSYN, value4);
-    Ok(v)
-}
 pub fn nulltest_arg_fields(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nt = new_node(9, [(FD_NULLTEST_ARG, (a) as usize as u64), (FD_NULLTEST_NULLTESTTYPE, u64::from(1 != 0))])?;
     Ok(nt)

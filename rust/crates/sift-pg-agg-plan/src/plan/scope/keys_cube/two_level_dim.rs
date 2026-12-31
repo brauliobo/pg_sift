@@ -1,5 +1,5 @@
+use super::dim_expr::{DerivedDims, derived_dims, derived_over_scan};
 use super::two_level::{ST_VAR, addr_ptr};
-use super::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::abi::scope::{CScopeDimGroup, ScopePlan};
 use crate::plan::consts::{SIFT_SLDIM_DICT_BYTE, SIFT_SLDIM_INT_BYTE};
 use crate::plan::scope::compile::KIND_DIM;
@@ -10,6 +10,7 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, strip_relabel, tag};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 
 const SLC_GRP_HAS_DIM: u8 = 8;
 
@@ -58,18 +59,17 @@ pub(super) fn match_fact_dim_expr(cand: &ScopePlan<'_>, expr: u64) -> Result<Opt
         }
         return Ok(Some(FactDimMatch { dim_idx: d, is_derived: false, expr, out_type: ty, coll }));
     }
-    let mut dd = -1i32;
-    let mut dmask = 0u32;
-    if derived_dim_match(cand, addr_ptr(expr), &mut dd, &mut dmask)?
-        && dd >= 0
-        && dmask == (1u32 << (dd as u32))
-        && layout_dim_supported(cand, dd)
+    // SAFETY: the expression is a live part of the query.
+    let dims = unsafe { PgRef::from_raw(addr_ptr(expr)) }.map_or(Ok(None), |expr| derived_dims(cand, expr))?;
+    if let Some(DerivedDims { first, mask }) = dims
+        && mask == 1 << first
+        && layout_dim_supported(cand, first)
     {
         let (ty, _, coll) = expr_type_mod_coll(expr)?;
         if nodes::collation_deterministic(u64::from(coll))? == 0 {
             return Ok(None);
         }
-        return Ok(Some(FactDimMatch { dim_idx: dd, is_derived: true, expr, out_type: ty, coll }));
+        return Ok(Some(FactDimMatch { dim_idx: first, is_derived: true, expr, out_type: ty, coll }));
     }
     Ok(None)
 }
@@ -117,11 +117,10 @@ pub(super) fn register_outer_fact_dim(
         return Ok(true);
     }
     let (join, derived_node) = if fd.is_derived {
-        let re = derived_dim_rewrite(cand, addr_ptr(fd.expr))?;
-        if re.is_null() {
-            return Ok(false);
-        }
-        (-2i32, re)
+        // SAFETY: the expression is a live part of the query.
+        let expr = unsafe { PgRef::from_raw(addr_ptr(fd.expr)) };
+        let Some(expr) = expr.map_or(Ok(None), |expr| derived_over_scan(cand, expr))? else { return Ok(false) };
+        (-2i32, expr.as_ptr().cast())
     } else {
         (-1i32, ptr::null_mut())
     };

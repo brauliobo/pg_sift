@@ -15,7 +15,7 @@ use crate::plan::scope::keys_cube::keys::{
     BinFilter, bin_filter, case_count, distinct_count, key_bound, key_count, key_count_ok, key_filter, key_var,
     runtime_stable_expr, scan_by_key_ok,
 };
-use crate::plan::scope::keys_cube::{list_cube_agg, list_cube_finalize, list_cube_group, list_cube_prepare};
+use crate::plan::scope::keys_cube::list_cube::{list_cube_agg, list_cube_finalize, list_cube_group, list_cube_prepare};
 use crate::plan::scope::lookup_graph::{
     sift_agg_scope_add_lookup_out_exprs, sift_agg_scope_compile_lookups, sift_agg_scope_finalize_lookups,
 };
@@ -144,9 +144,10 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, written: *mut sift_abi::PgNode) -> 
         let handled_map = plan.spec.map_each && sift_agg_scope_map_each_agg(plan, written.cast(), a.cast(), &mut g);
         if !handled_map {
             if plan.spec.list_cube {
-                if is_star_folded || !list_cube_agg(plan, written, a, &mut g)? {
-                    return Ok(false);
-                }
+                let calls = PgRef::from_raw(written.cast()).zip(PgRef::from_raw(a.cast()));
+                let Some((written, call)) = calls else { return Ok(false) };
+                let Some(call) = list_cube_agg(plan, written, call)? else { return Ok(false) };
+                g = call;
             } else if is_star_folded {
                 g.kind = SAGG_COUNT_STAR;
                 if !aggfilter.is_null() {
@@ -318,8 +319,8 @@ fn compile_groups(plan: &mut ScopePlan<'_>, periods: &mut Periods<'_>) -> Result
                 } else if plan.spec.map_each && sift_agg_scope_map_each_group(plan, g) {
                     let s = plan.spec.nmap_groups - 1;
                     sift_rs_scope_plan_add_col(plan, g, scope_col_slot(KIND_MAP_KEY, s))?;
-                } else if plan.spec.list_cube && list_cube_group(plan, g, &mut slot_idx)? {
-                    sift_rs_scope_plan_add_col(plan, g, scope_col_slot(KIND_LC_STR, slot_idx))?;
+                } else if let Some(slot) = list_cube_group(plan, PgRef::from_raw(g.cast())) {
+                    sift_rs_scope_plan_add_col(plan, g, scope_col_slot(KIND_LC_STR, slot))?;
                 } else if plan.nlookup_rels > 0 && sift_agg_scope_compile_lookup_group(plan, g, &mut slot_idx) {
                     sift_rs_scope_plan_add_col(plan, g, scope_col_slot(KIND_LOOKUP, slot_idx))?;
                 } else if PgRef::from_raw(g_base.cast()).map_or(Ok(false), |group| compile_bin_band(plan, group))? {
@@ -510,7 +511,7 @@ pub fn compile_target(
             }
             && sift_agg_scope_finalize_dims(plan)
             && (!plan.spec.map_each || sift_agg_scope_map_each_finalize(plan))
-            && (!plan.spec.list_cube || list_cube_finalize(plan)?)
+            && list_cube_finalize(plan)
             && sift_agg_scope_finalize_lookups(plan)
             && finalize_bin_bands(plan)?
             && { gset_flags_ok(plan, plan.spec.cols(), plan.spec.aggs()) }

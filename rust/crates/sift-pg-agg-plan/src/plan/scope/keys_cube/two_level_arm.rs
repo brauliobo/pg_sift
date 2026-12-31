@@ -1,17 +1,17 @@
+use super::list_cube::{bind_lists, text_column};
 use super::two_level::{
-    AP_RTE_RELATION, InnerCol, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref, compile_lc_br_quals,
+    AP_RTE_RELATION, InnerCol, NotNullColumns, ST_AGGREF, ST_VAR, add_list_clauses, addr_ptr, classify_inner_aggregate,
     init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, strip_oj_relids,
 };
 use super::two_level_lookup::{
-    LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
-    pairs_joined_for_lmap_rti, verify_lmap_not_null_filter, verify_lookup_entity_join,
+    LookupRels, find_lmap_subquery, make_lookup_rel_slot, mapped_text_column, not_null_texts, outer_join_ok_for_lookup,
+    pairs_joined_for_lmap_rti, verify_lookup_entity_join,
 };
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
-use super::{lc_prepare_schema_ex, lc_var_col_idx};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::compile::compile_fact_quals;
 use crate::plan::scope::keys_cube::keys::key_filter;
-use crate::plan::scope::lookup_map::map_each::fn_rel_path;
+use crate::plan::scope::lookup_map::document::document_rel;
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
 use crate::plan::scope::periods::cover::{folded_rel, semi_ok};
@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::IndexOptInfo;
+use sift_pg_sys::pg::PlannerInfo;
 
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
@@ -94,31 +95,6 @@ fn find_unmapped_entity_rel(
     Ok(None)
 }
 
-fn lmap_str_nn_mask(
-    cand: &ScopePlan<'_>,
-    fid: u64,
-    lmap_rel: *mut sift_abi::PgNode,
-    lmap_rti: u64,
-) -> Result<u8, SiftError> {
-    let mut mask = 0u8;
-    let lji = scope_pg::relation_shape(lmap_rel)?.2;
-    for ri in crate::plan::scope::pg_leaf::list_ptrs(lji) {
-        let rinfo = nodes::restrict_info_fields(ri)?;
-        let (t, bare) = strip_relabel(rinfo.0)?;
-        if t == ST_NULLTEST {
-            let nt = nodes::nulltest_arg_fields(bare)?;
-            if nt.1 == 1
-                && nt.2 == 0
-                && let Some(sidx) = match_lookup_case_str(cand, nt.0, fid, lmap_rti)?
-            {
-                mask |= 1u8 << sidx;
-            }
-        }
-    }
-    Ok(mask)
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn compile_direct_arm<'p>(
     tc: &TryAuxCtx<'p>,
     arm: &MappedArm,
@@ -135,15 +111,16 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         if !(3..=6).contains(&nrels) {
             return Ok(None);
         }
+        let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(None) };
         let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
         let mut lc_rti = 0i32;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
-            let rel = rel_at(subroot.cast(), r)?;
-            if !rel.is_null() && fn_rel_path(subroot, rel.cast(), None, true, true, None, None, None, None)? {
+            let Some(rel) = query.rel(r as u32) else { continue };
+            if document_rel(query, rel, true, true)?.is_some() {
                 if !lc_rel.is_null() {
                     return Ok(None);
                 }
-                lc_rel = rel;
+                lc_rel = rel.as_ptr().cast();
                 lc_rti = r;
             }
         }
@@ -289,7 +266,6 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                             subroot,
                             arm,
                             f_rti,
-                            lc_rel,
                             lmap,
                             period_rel_rti,
                             period_rows: period_rows.clone(),
@@ -311,7 +287,6 @@ pub(super) struct ArmBody<'a> {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
     pub(super) arm: &'a MappedArm,
     pub(super) f_rti: i32,
-    pub(super) lc_rel: *mut sift_abi::PgNode,
     pub(super) lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
     pub(super) period_rel_rti: u64,
     pub(super) period_rows: Vec<Vec<u64>>,
@@ -323,7 +298,7 @@ pub(super) fn compile_arm_body<'p>(
     cand: &mut ScopePlan<'p>,
     body: ArmBody<'_>,
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
-    let ArmBody { subroot, arm, f_rti, lc_rel, lmap, period_rel_rti, period_rows, sub_ncols, member_ctx } = body;
+    let ArmBody { subroot, arm, f_rti, lmap, period_rel_rti, period_rows, sub_ncols, member_ctx } = body;
     unsafe {
         let mut periods = Periods::with_arms(cand)?;
         let fid = f_rti as u64;
@@ -331,18 +306,21 @@ pub(super) fn compile_arm_body<'p>(
         let mut arm_uses_lookup = false;
         let mut matched_gi = -1i32;
         let mut arm_str_nn_mask = 0u8;
-        if let Some((lmap_rel, lmap_rti, _)) = lmap
-            && let Some(mgi) = lc_prepare_schema_ex(cand, true, true)?
-            && verify_lmap_not_null_filter(cand, fid, lmap_rel, lmap_rti as u64)?
+        if let Some((lmap_rel, ..)) = lmap
+            && let Some(lookup) = PgRef::from_raw(lmap_rel.cast())
+            && let Some(mgi) = bind_lists(cand, true, true)?
         {
-            arm_uses_lookup = true;
-            matched_gi = mgi;
-            if !is_member {
-                arm_str_nn_mask = lmap_str_nn_mask(cand, fid, lmap_rel, lmap_rti as u64)?;
+            let texts = not_null_texts(cand, lookup);
+            if texts & 1 != 0 {
+                arm_uses_lookup = true;
+                matched_gi = mgi;
+                if !is_member {
+                    arm_str_nn_mask = texts;
+                }
             }
         }
         if !arm_uses_lookup {
-            let Some(rgi) = lc_prepare_schema_ex(cand, false, true)? else {
+            let Some(rgi) = bind_lists(cand, false, true)? else {
                 return Ok(None);
             };
             matched_gi = rgi;
@@ -354,10 +332,10 @@ pub(super) fn compile_arm_body<'p>(
         {
             return Ok(None);
         }
-        let str_nn_out = (!arm_uses_lookup && !is_member).then_some(&mut arm_str_nn_mask);
-        let Some(val_nn_mask) = compile_lc_br_quals(cand, lc_rel, str_nn_out)? else {
-            return Ok(None);
-        };
+        let Some(NotNullColumns { numbers: val_nn_mask, texts }) = add_list_clauses(cand)? else { return Ok(None) };
+        if !arm_uses_lookup && !is_member {
+            arm_str_nn_mask = texts;
+        }
         cand.spec.list_cube = true;
         cand.spec.lc_group_idx = matched_gi as u8;
 
@@ -379,11 +357,11 @@ pub(super) fn compile_arm_body<'p>(
         for gi in 0..ng {
             let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
             if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                if let Some(sidx) = match_lookup_case_str(cand, ptr_addr(expr), fid, lmap_rti as u64)? {
+                if let Some(sidx) = mapped_text_column(cand, PgRef::from_raw(expr.cast()), lmap_rti as u32) {
                     inner_mask |= 1u8 << sidx;
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(cand, expr, false)? {
+            } else if let Some(sidx) = text_column(cand, PgRef::from_raw(expr.cast())) {
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
@@ -447,11 +425,11 @@ pub(super) fn compile_arm_body<'p>(
                 continue;
             }
             if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                if let Some(sidx) = match_lookup_case_str(cand, e, fid, lmap_rti as u64)? {
+                if let Some(sidx) = mapped_text_column(cand, PgRef::from_raw(addr_ptr(e)), lmap_rti as u32) {
                     cols[sub_i] = InnerCol::LcStr(sidx);
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(cand, addr_ptr(e), false)? {
+            } else if let Some(sidx) = text_column(cand, PgRef::from_raw(addr_ptr(e))) {
                 cols[sub_i] = InnerCol::LcStr(sidx as u8);
                 continue;
             }
@@ -505,7 +483,8 @@ pub(super) fn compile_arm_body<'p>(
                 }
             }
             if t == ST_AGGREF
-                && let Some(ic) = classify_inner_aggref(cand, bare, fid, id_attno, id_notnull, val_nn_mask)?
+                && let Some(call) = PgRef::from_raw(addr_ptr(bare))
+                && let Some(ic) = classify_inner_aggregate(cand, call, id_notnull.then_some(id_attno), val_nn_mask)?
             {
                 cols[sub_i] = ic;
             }

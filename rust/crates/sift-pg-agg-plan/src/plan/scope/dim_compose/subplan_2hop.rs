@@ -16,9 +16,13 @@ use crate::plan::host::fields::{
 };
 use crate::plan::host::pg as host_pg;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
+use crate::plan::scope::lookup_map::document::single_function;
 use crate::plan::scope::lookup_map::lookup_unique_covered;
 use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty, raw};
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg::Var;
 use sift_scope_plan::lookup::op_matches_key_types;
 
 fn lookup_subplans_ok(root: *mut PgNode, n: *mut PgNode) -> Result<bool, SiftError> {
@@ -137,24 +141,22 @@ fn is_member_lateral_unnest(root: *mut PgNode, p_id: u32, d_id: u32, d_lat: u64,
     if d_ji != 0 || bms_count(d_lat)? != 1 || !bms_is_member(p_id as i32, d_lat)? {
         return Ok(false);
     }
-    let Some((_, ri)) = crate::plan::scope::lookup_map::map_each::single_func_rte(root, d_id)? else {
+    // SAFETY: the planner gives the root of the query.
+    let found = unsafe { PgRef::from_raw(root.cast()) }.and_then(|root| single_function(root, d_id));
+    let Some((_, call)) = found.filter(|(function, call)| function.funccoltypes().is_empty() && call.args().len() == 1)
+    else {
         return Ok(false);
     };
-    if ri.2 != 0 {
-        return Ok(false);
-    }
-    let fe = nodes::func_expr_fields(ri.0)?;
-    let fname = unsafe { guard::cstr_or_empty(cat::tail::function_name(fe.1)?.cast::<c_char>()) };
-    if list_len(fe.0)? != 1 || cat::tail::function_info(fe.1)? as u32 != PG_CATALOG_NS || fname != "unnest" {
-        return Ok(false);
-    }
-    let (at, arg) = strip_relabel(list_nth(fe.0, 0)?)?;
-    if at != 1 {
-        return Ok(false);
-    }
-    let v0 = scope_pg::variable(arg, 0)?;
-    let ok = v0[0] == u64::from(p_id) && v0[2] == 0 && (v0[1] as i16) > 0 && bms_is_empty(v0[3])?;
-    Ok(ok)
+    let array = call.args().get(0).and_then(exprs::unrelabeled).and_then(PgRef::cast::<Var>);
+    let is_column = array.is_some_and(|array| {
+        array.varno() as u32 == p_id
+            && array.varlevelsup() == 0
+            && array.varattno() > 0
+            && array.varnullingrels().is_empty()
+    });
+    Ok(is_column
+        && cat::tail::function_info(u64::from(call.funcid()))? as u32 == PG_CATALOG_NS
+        && exprs::function_name(call.funcid())?.as_deref() == Some("unnest"))
 }
 
 fn validate_member_2hop_rel(

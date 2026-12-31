@@ -6,7 +6,7 @@ use super::two_level_union::MappedArm;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
-use crate::plan::scope::lookup_map::map_each::fn_rel_path;
+use crate::plan::scope::lookup_map::document::document_rel;
 use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
 use crate::plan::scope::periods::cover::folded_rel;
 use crate::plan::scope::periods::{ConstRows, find_period_rel};
@@ -22,7 +22,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
-use sift_pg_sys::pg::IndexOptInfo;
+use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
 
 pub(super) struct MemberArmMeta {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
@@ -195,11 +195,12 @@ pub(super) fn compile_member_arm<'p>(
         if !(3..=8).contains(&rel_cnt) {
             return Ok(None);
         }
+        let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(None) };
         let mut lc_found: Option<(*mut sift_abi::PgNode, i32)> = None;
         for r in bms_vec(inner_rels) {
-            let rel = rel_at(subroot.cast(), r)?;
-            let is_lc = !rel.is_null() && fn_rel_path(subroot, rel.cast(), None, true, true, None, None, None, None)?;
-            if is_lc && lc_found.replace((rel, r)).is_some() {
+            let Some(rel) = query.rel(r as u32) else { continue };
+            let is_lc = document_rel(query, rel, true, true)?.is_some();
+            if is_lc && lc_found.replace((rel.as_ptr().cast(), r)).is_some() {
                 return Ok(None);
             }
         }
@@ -322,7 +323,6 @@ pub(super) fn compile_member_arm<'p>(
                         subroot,
                         arm,
                         f_rti,
-                        lc_rel,
                         lmap,
                         period_rel_rti,
                         period_rows: period_rows.clone(),

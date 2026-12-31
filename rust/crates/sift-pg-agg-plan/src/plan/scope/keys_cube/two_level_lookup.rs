@@ -1,16 +1,18 @@
-use super::lc_var_col_idx;
-use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr};
+use super::list_cube::text_column;
+use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{
-    bms_count, bms_is_member, list_first, list_len, list_nth, raw, rel_at, rte_fetch, strip_relabel,
-};
+use crate::plan::scope::pg_leaf::{bms_count, bms_is_member, list_len, raw, rel_at, rte_fetch, strip_relabel};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{JOIN_LEFT, JOIN_SEMI};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::{CaseExpr, CaseWhen, Const, FuncExpr, NullTest, NullTestType, RelOptInfo, RestrictInfo, Var};
 
 const ST_FUNCEXPR: u64 = 4;
 const ST_CASEEXPR: u64 = 10;
@@ -210,64 +212,39 @@ pub(super) fn verify_lookup_entity_join(
     Ok(false)
 }
 
-/// Match `CASE WHEN jsonb_exists(fact.doc, 'bypass') THEN lc.col ELSE lmap.out_col END`
-/// and return the corresponding `str_idx` (`0` or `1`) on the mapped list-cube group.
-pub(super) fn match_lookup_case_str(
-    p: &ScopePlan<'_>,
-    expr: u64,
-    fact_rti: u64,
-    lmap_rti: u64,
-) -> Result<Option<u8>, SiftError> {
-    let (t, bare) = strip_relabel(expr)?;
-    if t != ST_CASEEXPR {
-        return Ok(None);
+/// The text column of the mapped lists that `expr` gives, 0 or 1. The form is
+/// `CASE WHEN jsonb_exists(fact.document, 'bypass') THEN lists.column ELSE lookup.column END`.
+pub(super) fn mapped_text_column(plan: &ScopePlan<'_>, expr: Option<PgRef<'_, Node>>, lookup: u32) -> Option<u8> {
+    let choice = expr.and_then(exprs::unrelabeled)?.cast::<CaseExpr>()?;
+    let branch = choice.args().get(0).filter(|_| choice.arg().is_none() && choice.args().len() == 1)?;
+    let branch = branch.cast::<CaseWhen>()?;
+    let test = branch.expr().and_then(exprs::unrelabeled)?.cast::<FuncExpr>()?;
+    let args = test.args();
+    if test.funcid() != F_JSONB_EXISTS || args.len() != 2 {
+        return None;
     }
-    let ce = scope_pg::node_fields(bare, 0, 4)?;
-    // Require searched CASE (arg == 0) with 1 WHEN arm and a non-null ELSE.
-    if ce[0] != 0 || ce[2] == 0 || list_len(ce[1])? != 1 {
-        return Ok(None);
-    }
-    let cw = scope_pg::node_fields(list_first(ce[1])?, 0, 5)?;
-    // Verify WHEN condition is `jsonb_exists(fact_var, text_const)`.
-    let (wt, wbare) = strip_relabel(cw[0])?;
-    if wt != ST_FUNCEXPR {
-        return Ok(None);
-    }
-    let fe = scope_pg::node_fields(wbare, 0, 2)?;
-    if fe[1] as u32 != F_JSONB_EXISTS || list_len(fe[0])? != 2 {
-        return Ok(None);
-    }
-    let (a0t, a0b) = strip_relabel(list_first(fe[0])?)?;
-    let (a1t, a1b) = strip_relabel(list_nth(fe[0], 1)?)?;
-    if a0t != ST_VAR || a1t != ST_CONST {
-        return Ok(None);
-    }
-    let v_doc = scope_pg::variable(a0b, 0)?;
-    if v_doc[0] != fact_rti || v_doc[2] != 0 {
-        return Ok(None);
-    }
-    let c_key = scope_pg::constant(a1b, 0)?;
-    if c_key[0] != 0 || c_key[1] as u32 != OID_TEXT {
-        return Ok(None);
-    }
-    // THEN result must be a list-cube string column (`cat` -> 0 or `sub` -> 1).
-    let Some(sidx) = lc_var_col_idx(p, addr_ptr(cw[1]), false)? else {
-        return Ok(None);
-    };
-    if !(0..2).contains(&sidx) {
-        return Ok(None);
-    }
-    // ELSE result must be `lmap.att` with `att == sidx + 1`.
-    let (dt, dbare) = strip_relabel(ce[2])?;
-    if dt != ST_VAR {
-        return Ok(None);
-    }
-    let v_else = scope_pg::variable(dbare, 0)?;
-    let att = v_else[1] as i16 as i32;
-    if v_else[0] != lmap_rti || v_else[2] != 0 || att != sidx + 1 {
-        return Ok(None);
-    }
-    Ok(Some(sidx as u8))
+    let document = args.get(0).and_then(exprs::unrelabeled)?.cast::<Var>()?;
+    let key = args.get(1).and_then(exprs::unrelabeled)?.cast::<Const>()?;
+    let found = text_column(plan, branch.result())?;
+    let mapped = choice.defresult().and_then(exprs::unrelabeled)?.cast::<Var>()?;
+    let reads = |column: PgRef<'_, Var>, rti: u32| column.varno() as u32 == rti && column.varlevelsup() == 0;
+    (reads(document, plan.fact.relid())
+        && !key.constisnull()
+        && key.consttype() == OID_TEXT
+        && found < 2
+        && reads(mapped, lookup)
+        && i32::from(mapped.varattno()) == found + 1)
+        .then_some(found as u8)
+}
+
+/// The text columns of the mapped lists that a join clause of `lookup` tests with `IS NOT NULL`, one bit for each.
+pub(super) fn not_null_texts(plan: &ScopePlan<'_>, lookup: PgRef<'_, RelOptInfo>) -> u8 {
+    let clauses = lookup.joininfo().of::<RestrictInfo>();
+    let tests = clauses.filter_map(|clause| clause.clause().and_then(exprs::unrelabeled)?.cast::<NullTest>());
+    tests
+        .filter(|test| test.nulltesttype() == NullTestType::IS_NOT_NULL && !test.argisrow())
+        .filter_map(|test| mapped_text_column(plan, test.arg(), lookup.relid()))
+        .fold(0, |mask, column| mask | (1 << column))
 }
 
 pub(super) fn pairs_joined_for_lmap_rti(
@@ -303,35 +280,4 @@ pub(super) fn pairs_joined_for_lmap_rti(
 /// the `JOIN_LEFT` to `lk.lmap_rti` (which `join_pairs` rejects).
 pub(super) fn pairs_joined_for_lookup(p: &mut ScopePlan<'_>, lk: LookupRels) -> Result<bool, SiftError> {
     pairs_joined_for_lmap_rti(p, lk.lmap_rti, true)
-}
-
-pub(super) fn verify_lmap_not_null_filter(
-    p: &ScopePlan<'_>,
-    fact_rti: u64,
-    lmap_rel: *mut sift_abi::PgNode,
-    lmap_rti: u64,
-) -> Result<bool, SiftError> {
-    let lji = scope_pg::relation_shape(lmap_rel)?.2;
-    for ri in crate::plan::scope::pg_leaf::list_ptrs(lji) {
-        let rinfo = nodes::restrict_info_fields(ri)?;
-        let (t, bare) = strip_relabel(rinfo.0)?;
-        if t == ST_NULLTEST {
-            let nt = nodes::nulltest_arg_fields(bare)?;
-            // IS_NOT_NULL == 1, !argisrow
-            if nt.1 == 1 && nt.2 == 0 && match_lookup_case_str(p, nt.0, fact_rti, lmap_rti)? == Some(0) {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Verify that `lmap_rel->joininfo` carries `CASE(...) IS NOT NULL` on slot 0
-/// (`mi.cat IS NOT NULL`), matching the mapped list-cube's NULL-cat filter.
-pub(super) fn verify_lookup_not_null_filter(
-    p: &ScopePlan<'_>,
-    fact_rti: u64,
-    lk: LookupRels,
-) -> Result<bool, SiftError> {
-    verify_lmap_not_null_filter(p, fact_rti, lk.lmap_rel, lk.lmap_rti as u64)
 }

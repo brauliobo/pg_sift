@@ -10,7 +10,7 @@ use crate::plan::pb::scope::scope_shape_why_rs;
 use crate::plan::rewrites::partition::{sift_agg_live_leaves, partitioned_rel_ok_impl};
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::keys::key_count_ok;
-use crate::plan::scope::keys_cube::try_list_cube;
+use crate::plan::scope::keys_cube::list_cube::try_list_cube;
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::multi_driver::{try_deferred_lookup, try_dim_compose, try_map_each};

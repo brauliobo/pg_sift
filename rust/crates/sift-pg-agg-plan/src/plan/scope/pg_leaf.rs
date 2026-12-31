@@ -6,7 +6,7 @@ use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::planning::Planning;
 use sift_pg_sys::pg::RelOptInfo;
@@ -303,6 +303,13 @@ pub struct TryAuxCtx<'p> {
     pub out: *mut sift_abi::PgNode,
     pub extra: *mut sift_abi::PgGroupPathExtra,
     pub semi: &'p CSiftScopeSemi,
+}
+impl<'p> TryAuxCtx<'p> {
+    /// The relations of the query without a folded one.
+    pub fn relations(&self) -> PgSet<'p> {
+        // SAFETY: the set lives as long as the query.
+        unsafe { PgSet::from_raw(self.semi.rels.cast()) }
+    }
 }
 /// A plan of the facts and the pairs of these positions, when the query has both.
 pub fn init_aux_scope_plan<'p>(tc: &TryAuxCtx<'p>, fact: i32, pairs: i32, outer: bool) -> Option<Box<ScopePlan<'p>>> {

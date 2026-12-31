@@ -1,4 +1,6 @@
-use sift_abi::PgNode;
+use sift_abi::{PgBitmapset, PgNode};
+#[cfg(feature = "host-pg")]
+pub mod document;
 #[cfg(feature = "host-pg")]
 pub mod map_each;
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, CSiftScopeSemi, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
@@ -9,7 +11,6 @@ use crate::plan::scope::dim_compose::{
     attach_member_2hop_jrel, empty_lookup_rel, expr_quiet_or_lookup_subplan, is_int_or_bool, is_text_oid,
     lookup_map_key_idx, make_lookup_key_var, pack_special_joins, rewrite_lookup_subplans, scope_ec_equality,
 };
-use crate::plan::scope::keys_cube::map_arg_chain;
 use crate::plan::scope::lookup_graph::sift_rs_scope_lookup_register_out;
 use crate::plan::scope::map_summary::SiftRsMapMeasCand;
 use crate::plan::scope::matching::pairs::plain_table;
@@ -18,15 +19,20 @@ use crate::plan::scope::periods::{PlannedRel, eval_const_node};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member, bms_is_subset,
-    bms_overlap, bms_singleton, bms_singleton_member, collect_rtis, copy_obj, expr_eq, expr_type_mod_coll,
-    extract_plain_var_op2, guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, list_nth,
-    make_text_const_cstr, raw, rel_at, rte_fetch, strip_relabel, tag, u2p,
+    TryAuxCtx, bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
+    bms_is_subset, bms_singleton, bms_singleton_member, copy_obj, expr_eq, expr_type_mod_coll, extract_plain_var_op2,
+    guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, list_nth, make_text_const_cstr, p2u, raw,
+    rel_at, rte_fetch, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use document::{has_placeholder, reads_column, reads_rel};
+use map_each::MappedRels;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::{EquivalenceClass, EquivalenceMember, PlannerInfo, RelOptInfo, RestrictInfo};
 use sift_scope_plan::join_graph::{
     RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, map_each_fact_joininfo_ok, rel_sjs_isolated,
 };
@@ -39,27 +45,14 @@ const OID_TEXTARRAY: u32 = 1009;
 const OID_CSTRING: u32 = 2275;
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID,
-    F_JSONB_EACH_OID as F_JSONB_EACH, F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT, F_JSONB_EXTRACT_PATH_TEXT,
-    F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET, F_NUMERIC_JSONB,
-    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID, TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
+    F_JSONB_EXTRACT_PATH_TEXT, F_NUMERIC_JSONB, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
 };
 use crate::plan::consts::{F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB};
 /* ---- Lookup engine (`agg_plan_scope_lookup.c`) ---- */
-fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
-    if n == 0 {
-        return Ok(false);
-    }
-    if tag(n)? == 1 {
-        let v0 = scope_pg::variable(n, 0)?;
-        return Ok(v0[0] as u32 == map_relid && v0[2] == 0 && v0[1] as i16 != 1);
-    }
-    let kids = cat::walk_expr_children(n)?;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-        if map_val_var_bad(item, map_relid)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+/// Whether `expr` reads a value of the relation that lists the members of a document.
+fn reads_member_value(expr: Option<PgRef<'_, Node>>, members: u32) -> Result<bool, SiftError> {
+    reads_column(expr, members, |attno| attno != 1)
 }
 pub(crate) fn lookup_unique_covered(lrel: *mut PgNode, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
     let ixs = scope_pg::relation_size(lrel)?[2];
@@ -299,7 +292,8 @@ fn post_oj_lookup_filter_info(
     let mut vnos = nodes::base_expression_relids(root, cl)?;
     let mut has_map = false;
     if m_id != 0 && bms_is_member(m_id as i32, vnos)? {
-        if map_val_var_bad(cl, m_id)? {
+        // SAFETY: the clause is a live part of the query.
+        if reads_member_value(unsafe { PgRef::from_raw(u2p(cl)) }, m_id)? {
             bms_free(vnos)?;
             return Ok(None);
         }
@@ -418,80 +412,58 @@ fn add_lookup_rel(
     *lookup_relids = bms_add(*lookup_relids, l_id as i32)?;
     Ok(true)
 }
+/// Whether only the fact table and the lookups depend on the rows of `members`, and only on their keys.
 fn lookup_map_isolated(
-    root: *mut PgNode,
-    map_rel: *mut PgNode,
-    fact_relid: u32,
-    all_rels: u64,
-    lookup_relids: u64,
-    pool: &[u32],
-    sjs: &[SpecialJoinDesc],
+    root: PgRef<'_, PlannerInfo>,
+    members: PgRef<'_, RelOptInfo>,
+    fact: u32,
+    rels: PgSet<'_>,
+    lookups: PgSet<'_>,
+    sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
-    let mid = scope_pg::relation_base(map_rel)?.0 as u32;
-    let allowed = bms_add(bms_copy(lookup_relids)?, fact_relid as i32)?;
-    let finish = |ok: bool| -> Result<bool, SiftError> {
-        bms_free(allowed)?;
-        Ok(ok)
-    };
-    if nodes::rel_has_placeholder(root, u64::from(mid))? != 0 || !rel_sjs_isolated(pool, mid, sjs) {
-        return finish(false);
+    let (rti, base) = (members.relid(), root.all_baserels());
+    if has_placeholder(root, rti) || !rel_sjs_isolated(&sj.pool, rti, &sj.sjs) {
+        return Ok(false);
     }
-    let all_base = scope_pg::planner_query(root)?.1;
-    let ecs = scope_pg::planner_join_info(root)?.0;
-    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
-        let e0 = scope_pg::equivalence(ec, 0)?;
-        if !bms_is_member(mid as i32, e0[2])? {
+    let within = |relids: PgSet<'_>, allowed: &dyn Fn(u32) -> bool| {
+        relids.iter().filter(|&other| other != rti && base.contains(other)).all(allowed)
+    };
+    for class in root.eq_classes().of::<EquivalenceClass>().filter(|class| class.ec_relids().contains(rti)) {
+        if class.ec_broken() || class.ec_has_volatile() || !within(class.ec_relids(), &|other| lookups.contains(other))
+        {
+            return Ok(false);
+        }
+        for member in class.ec_members().of::<EquivalenceMember>() {
+            if !member.em_is_const() && !member.em_is_child() && reads_member_value(member.em_expr(), rti)? {
+                return Ok(false);
+            }
+        }
+    }
+    for clause in members.joininfo().of::<RestrictInfo>() {
+        if !within(clause.required_relids(), &|other| other == fact || lookups.contains(other))
+            || reads_member_value(clause.clause(), rti)?
+        {
+            return Ok(false);
+        }
+    }
+    for other in rels.iter().filter(|&other| other != rti).filter_map(|other| root.rel(other)) {
+        for clause in other.baserestrictinfo().of::<RestrictInfo>() {
+            if reads_rel(clause.clause(), rti)? {
+                return Ok(false);
+            }
+        }
+        if lookups.contains(other.relid()) {
             continue;
         }
-        if (e0[0] & (1 | 4)) != 0 {
-            return finish(false);
-        }
-        let others = bms_del(bms_intersect(e0[2], all_base)?, mid as i32)?;
-        let sub = bms_is_subset(others, lookup_relids)?;
-        bms_free(others)?;
-        if !sub {
-            return finish(false);
-        }
-        let mems = scope_pg::equivalence(ec, 1)?[1];
-        for j in 0..list_len(mems)? {
-            let em = scope_pg::equivalence(list_nth(mems, j)?, 3)?;
-            if (em[1] & 3) == 0 && map_val_var_bad(em[0], mid)? {
-                return finish(false);
+        for clause in other.joininfo().of::<RestrictInfo>() {
+            if reads_rel(clause.clause(), rti)?
+                && (!clause.required_relids().overlaps(lookups) || reads_member_value(clause.clause(), rti)?)
+            {
+                return Ok(false);
             }
         }
     }
-    let m_ji = scope_pg::relation_shape(map_rel)?.2;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(m_ji) {
-        let ri = nodes::restrict_info_fields(item)?;
-        let req = bms_del(bms_intersect(ri.2, all_base)?, mid as i32)?;
-        let ok = bms_is_subset(req, allowed)? && !map_val_var_bad(ri.0, mid)?;
-        bms_free(req)?;
-        if !ok {
-            return finish(false);
-        }
-    }
-    for r in crate::plan::scope::pg_leaf::bms_members(all_rels) {
-        let other = rel_at(root, r)?;
-        if !other.is_null() && other != map_rel {
-            let obr = scope_pg::relation_base(other)?.1;
-            for item in crate::plan::scope::pg_leaf::list_ptrs(obr) {
-                let cl = nodes::restrict_info_fields(item)?.0;
-                if mentions_rel(cl, mid)? {
-                    return finish(false);
-                }
-            }
-            if !bms_is_member(r, lookup_relids)? {
-                let oji = scope_pg::relation_shape(other)?.2;
-                for item in crate::plan::scope::pg_leaf::list_ptrs(oji) {
-                    let ri = nodes::restrict_info_fields(item)?;
-                    if mentions_rel(ri.0, mid)? && (!bms_overlap(ri.2, lookup_relids)? || map_val_var_bad(ri.0, mid)?) {
-                        return finish(false);
-                    }
-                }
-            }
-        }
-    }
-    finish(true)
+    Ok(true)
 }
 pub(crate) fn period_rel_ok_lookup(
     root: *mut PgNode,
@@ -522,47 +494,10 @@ pub struct LookupSjCtx {
     pub pool: Vec<u32>,
     pub sjs: Vec<SpecialJoinDesc>,
 }
-pub fn lookup_setup(
-    root: *mut sift_abi::HostPlannerInfo,
-    semi: *const CSiftScopeSemi,
-    map_rel_out: &mut *mut PgNode,
-    period_rel_out: &mut *mut PgNode,
-    rtis_out: &mut Vec<i32>,
-    sj_out: &mut Option<LookupSjCtx>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let (rels, folded) = (((*semi).rels) as usize as u64, (*semi).folded);
-        if bms_count(rels)? < 3 {
-            return Ok(false);
-        }
-        let (mut map_rel, mut period_rel): (*mut PgNode, *mut PgNode) = (ptr::null_mut(), ptr::null_mut());
-        rtis_out.clear();
-        for r in crate::plan::scope::pg_leaf::bms_members(rels) {
-            let rel = rel_at(root.cast(), r)?;
-            if fn_rel_path(root, rel.cast(), None, true, false, None, None, None, None)? {
-                if !map_rel.is_null() {
-                    return Ok(false);
-                }
-                map_rel = rel;
-            } else if !rel.is_null() && (PlannedRel { root, rel }).values_rows()?.is_some() {
-                if !period_rel.is_null() {
-                    return Ok(false);
-                }
-                period_rel = rel;
-            } else {
-                rtis_out.push(r);
-            }
-        }
-        let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
-        if rtis_out.len() < 3 || jlen >= rtis_out.len() as i32 + i32::from(folded != 0) {
-            return Ok(false);
-        }
-        let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
-        *map_rel_out = map_rel;
-        *period_rel_out = period_rel;
-        *sj_out = Some(LookupSjCtx { pool, sjs });
-        Ok(true)
-    }
+pub fn lookup_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<(MappedRels<'p>, LookupSjCtx)>, SiftError> {
+    let Some(found) = MappedRels::of(tc, true)?.filter(|found| found.others.len() >= 3) else { return Ok(None) };
+    let (pool, sjs) = pack_special_joins(p2u(tc.query.root().join_info_list().as_ptr()))?;
+    Ok(Some((found, LookupSjCtx { pool, sjs })))
 }
 pub fn lookup_try_pair_rels(
     p: &mut ScopePlan<'_>,
@@ -601,19 +536,13 @@ pub fn lookup_try_pair_rels(
     if !period_rel.is_null() {
         allowed = bms_add(allowed, scope_pg::relation_base(period_rel)?.0 as i32)?;
     }
-    let all_rels = unsafe { (*semi).rels };
+    // SAFETY: both sets live until the end of this call.
+    let (rels, lookups) =
+        unsafe { (PgSet::from_raw((*semi).rels.cast()), PgSet::from_raw(u2p::<PgBitmapset>(lookup_relids).cast())) };
+    let isolated = |members| lookup_map_isolated(pl.root, members, f_id, rels, lookups, sj);
     let res = ok
         && pl.nlookup_rels > 0
-        && (map_rel.is_null()
-            || lookup_map_isolated(
-                root.cast(),
-                map_rel,
-                f_id,
-                (all_rels) as usize as u64,
-                lookup_relids,
-                &sj.pool,
-                &sj.sjs,
-            )?)
+        && pl.map_rel.map_or(Ok(true), isolated)?
         && rel_joininfo_subset(root.cast(), pl.fact.as_ptr().cast(), allowed)?;
     bms_free(allowed)?;
     bms_free(lookup_relids)?;
@@ -647,7 +576,8 @@ fn find_lookup_for_expr(p: &ScopePlan<'_>, n: u64) -> Result<(i32, bool), SiftEr
     if p.map_rel.is_some() && p.spec.map_each {
         let m_id = scope_pg::relation_base(raw(p.map_rel))?.0 as u32;
         if bms_is_member(m_id as i32, vnos)? && bms_count(vnos)? == 2 {
-            if map_val_var_bad(n, m_id)? {
+            // SAFETY: the expression is a live part of the query.
+            if reads_member_value(unsafe { PgRef::from_raw(u2p(n)) }, m_id)? {
                 bms_free(vnos)?;
                 return Ok((-1, false));
             }
@@ -804,7 +734,8 @@ pub fn lookup_build_path(pl: &ScopePlan<'_>, k: i32) -> Result<*mut PgNode, Sift
     let m_id = if pl.map_rel.is_some() { scope_pg::relation_base(raw(pl.map_rel))?.0 as u32 } else { 0 };
     for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
         let mut pe = if l_id != 0 { strip_nullingrels(item)? } else { copy_obj(item)? };
-        if pl.map_rel.is_some() && mk_idx >= 0 && mentions_rel(pe, m_id)? {
+        // SAFETY: the copy is live.
+        if pl.map_rel.is_some() && mk_idx >= 0 && reads_rel(unsafe { PgRef::from_raw(u2p(pe)) }, m_id)? {
             let mk = &lr.keys[mk_idx as usize];
             let dv = make_lookup_key_var(l_id, mk)?;
             let repl = if mk.r#type != OID_TEXT || mk.coll != DEFAULT_COLLATION_OID as u32 {

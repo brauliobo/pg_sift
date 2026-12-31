@@ -56,10 +56,10 @@ pub fn integer(expr: Option<Expr<'_>>) -> Option<i64> {
     }
 }
 
-/// The value of a constant of type text that is not NULL.
-pub fn text(constant: PgRef<'_, sys::Const>) -> Result<Option<String>, SiftError> {
-    let Some(value) = constant.value().filter(|_| constant.consttype() == TEXTOID) else { return Ok(None) };
-    // SAFETY: the value of a text constant is a varlena.
+/// # Safety
+/// `value` must be a value of type text.
+unsafe fn string_of(value: sys::Datum) -> Result<String, SiftError> {
+    // SAFETY: a text value is a varlena.
     let packed = guard(|| unsafe { super::server::pg_detoast_datum_packed(value as *mut _) })?;
     let mut len = 0;
     // SAFETY: the call gives the bytes of the packed value, which lives in the current memory context.
@@ -67,7 +67,61 @@ pub fn text(constant: PgRef<'_, sys::Const>) -> Result<Option<String>, SiftError
         let start = externs::sift_f2e_pg_varlena_bytes(packed.cast(), &raw mut len);
         opt_slice(start.cast::<u8>(), len as usize)
     };
-    Ok(Some(String::from_utf8_lossy(bytes).into_owned()))
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+fn text_value(constant: PgRef<'_, sys::Const>) -> Option<sys::Datum> {
+    constant.value().filter(|_| constant.consttype() == TEXTOID)
+}
+/// The value of a constant of type text that is not NULL.
+pub fn text(constant: PgRef<'_, sys::Const>) -> Result<Option<String>, SiftError> {
+    // SAFETY: the constant is of this type.
+    text_value(constant).map(|value| unsafe { string_of(value) }).transpose()
+}
+/// A string node with the value of a constant of type text that is not NULL.
+pub fn text_node<'a>(constant: PgRef<'a, sys::Const>) -> Result<Option<Expr<'a>>, SiftError> {
+    let Some(value) = text_value(constant) else { return Ok(None) };
+    // SAFETY: the constant is of type text, and the new node lives in the current memory context.
+    unsafe { live(guard(|| sys::makeString(sys::text_to_cstring(value as *const _)))?).map(Some) }
+}
+
+/// The type, its modifier and the collation of the values of an expression.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ValueType {
+    pub typid: u32,
+    pub typmod: i32,
+    pub collation: u32,
+}
+pub fn value_type(expr: Expr<'_>) -> Result<ValueType, SiftError> {
+    let node = raw(expr);
+    // SAFETY: the expression is live.
+    Ok(guard(|| unsafe {
+        ValueType { typid: sys::exprType(node), typmod: sys::exprTypmod(node), collation: sys::exprCollation(node) }
+    })?)
+}
+/// Whether equal strings of the collation have equal bytes; true for no collation.
+pub fn is_deterministic(collation: u32) -> Result<bool, SiftError> {
+    // SAFETY: the catalog lookup takes any OID.
+    Ok(collation == 0 || guard(|| unsafe { sys::get_collation_isdeterministic(collation) })?)
+}
+/// Whether the node itself gives and compares strings only with deterministic collations.
+pub fn is_deterministic_node(expr: Expr<'_>) -> Result<bool, SiftError> {
+    if matches!(expr.tag(), NodeTag::T_List | NodeTag::T_TargetEntry | NodeTag::T_CaseWhen) {
+        return Ok(true);
+    }
+    let node = raw(expr);
+    // SAFETY: the expression is live.
+    let (result, input) = guard(|| unsafe { (sys::exprCollation(node), sys::exprInputCollation(node)) })?;
+    Ok(is_deterministic(result)? && is_deterministic(input)?)
+}
+pub fn returns_set(expr: Expr<'_>) -> Result<bool, SiftError> {
+    // SAFETY: the expression is live.
+    Ok(guard(|| unsafe { sys::expression_returns_set(raw(expr)) })?)
+}
+/// A column of the row that a scan gives to its expressions.
+pub fn scan_column<'a>(column: i16, value: ValueType) -> Result<Expr<'a>, SiftError> {
+    let ValueType { typid, typmod, collation } = value;
+    // SAFETY: the new node lives in the current memory context.
+    unsafe { live(guard(|| sys::makeVar(sys::INDEX_VAR, column, typid, typmod, collation, 0))?) }
 }
 
 /// The items of an AND or of a list, below each other AND and list; an expression of another kind is its only item.
@@ -298,19 +352,36 @@ pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Optio
         INT8OID => |item| item as i64,
         _ => return Ok(None),
     };
+    // SAFETY: the value is an array of this type.
+    unsafe { array_items(value, kind, |item| Ok(read(item))).map(Some) }
+}
+/// The items of a constant array of texts; `None` for NULL and for a constant of another type.
+pub fn text_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<String>>>, SiftError> {
+    let Some(value) = constant.value().filter(|_| constant.consttype() == sys::TEXTARRAYOID) else { return Ok(None) };
+    // SAFETY: the value is an array of texts, and so is each of its items.
+    unsafe { array_items(value, TEXTOID, |item| string_of(item)).map(Some) }
+}
+/// # Safety
+/// `value` must be an array with items of the built-in type `kind`.
+unsafe fn array_items<T>(
+    value: sys::Datum,
+    kind: u32,
+    read: impl Fn(sys::Datum) -> Result<T, SiftError>,
+) -> Result<Vec<Option<T>>, SiftError> {
     let (mut items, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
-    // SAFETY: the value is an array of this type; the call gives two new arrays with an item for each of its own.
+    // SAFETY: the caller gives the type; the call gives two new arrays with an item for each of the value.
     unsafe {
         guard(|| {
             let array = sys::pg_detoast_datum(value as *mut _).cast();
             sys::deconstruct_array_builtin(array, kind, &raw mut items, &raw mut nulls, &raw mut count);
         })?;
         let (values, is_null) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
-        let owned = values.iter().zip(is_null).map(|(&item, &is_null)| (!is_null).then(|| read(item))).collect();
+        let item = |(&item, &is_null): (&sys::Datum, &bool)| (!is_null).then(|| read(item)).transpose();
+        let owned = values.iter().zip(is_null).map(item).collect::<Result<_, _>>()?;
         guard(|| {
             sys::pfree(items.cast());
             sys::pfree(nulls.cast());
         })?;
-        Ok(Some(owned))
+        Ok(owned)
     }
 }

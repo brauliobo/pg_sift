@@ -7,7 +7,7 @@ use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{add_dim_str, dim_build_join_path, dim_extract_pred, dim_fk_col, scalar_dim};
 use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
-use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
+use crate::plan::scope::keys_cube::dim_expr::{derived_dims, derived_over_scan};
 use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, tag, u2p};
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -172,11 +172,9 @@ pub unsafe fn sift_agg_scope_finalize_dims(plan: &mut ScopePlan<'_>) -> bool {
             for s in 0..ng {
                 let dg = &mut opt_slice_mut(plan.spec.dim_groups, ng)[s];
                 if dg.join == -2 {
-                    let re = derived_dim_rewrite(plan, dg.expr.cast())?;
-                    if re.is_null() {
-                        return Ok(());
-                    }
-                    let idx = append_dim_str_node(plan, re)?;
+                    let Some(expr) = PgRef::from_raw(dg.expr.cast()) else { return Ok(()) };
+                    let Some(expr) = derived_over_scan(plan, expr)? else { return Ok(()) };
+                    let idx = append_dim_str_node(plan, expr.as_ptr().cast())?;
                     opt_slice_mut(plan.spec.dim_groups, ng)[s].attr = idx;
                 }
             }
@@ -365,15 +363,13 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: *mut
                 return Ok(());
             }
             let mut kind = 0u8;
-            let mut d = scalar_dim(plan, g, &mut kind)?;
-            let (dmask, derived) = if d < 0 {
-                let mut dm = 0u32;
-                if !derived_dim_match(plan, g, &mut d, &mut dm)? {
-                    return Ok(());
-                }
-                (dm, true)
+            let d = scalar_dim(plan, g, &mut kind)?;
+            let (d, dmask, derived) = if d < 0 {
+                let Some(expr) = PgRef::from_raw(g.cast()) else { return Ok(()) };
+                let Some(dims) = derived_dims(plan, expr)? else { return Ok(()) };
+                (dims.first, dims.mask, true)
             } else {
-                (1u32 << (d as u32), false)
+                (d, 1u32 << (d as u32), false)
             };
             let slot = sift_agg_scope_add_dim_group(plan);
             let (ty, _, coll) = expr_type_mod_coll((g) as usize as u64)?;

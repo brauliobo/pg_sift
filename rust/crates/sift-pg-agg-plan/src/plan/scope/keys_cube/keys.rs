@@ -1,18 +1,37 @@
-use super::*;
+use super::mm_test;
+use crate::guard;
 use crate::plan::abi::scope::CSiftScopeOpsPrefix;
+use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan, plain_agg_col};
+use crate::plan::consts::OID_INT8;
 use crate::plan::pb::backend::query::catalog_oids;
+use crate::plan::scope::dim_compose::scalar_dim;
+use crate::plan::scope::lookup_map::map_each::const_double;
 use crate::plan::scope::match_driver::{match_two_paths, open_legs, single_pairs};
+use crate::plan::scope::matching::pairs::{cte_query, plain_table};
+use crate::plan::scope::matching::{key_clause, plain_rel_rte};
+use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf;
-use crate::plan::scope::pg_leaf::raw;
-use core::ffi::c_void;
+use crate::plan::scope::pg_leaf::{
+    PgScopeHost, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, list_first, list_len, list_make1,
+    list_nth, p2u, raw, rte_fetch, tag, u2p,
+};
+use crate::plan::scope::plan_path::{fact_attno, index_col, measure_of};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo};
+use sift_host::SiftError;
+use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planning::planning;
 use sift_pg_sys::pg::IndexOptInfo;
 use sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs;
+use sift_vec::scope_plan::keys_engine::{
+    key_count_ok_pure, run_bin_filter, run_distinct_count, run_key_filter, run_scan_by_key_ok,
+};
+use sift_vec::scope_plan::route_engine::run_route_match_query;
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
 pub fn refuse_plan(plan: &mut ScopePlan<'_>, why: *const c_char) {
     if plan.why.is_null() {

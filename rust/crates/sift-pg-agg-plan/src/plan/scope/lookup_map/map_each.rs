@@ -1,3 +1,4 @@
+use super::document::{document_rel, is_isolated};
 use super::*;
 use crate::guard;
 use crate::plan::scope::columns::column_path;
@@ -6,185 +7,52 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
 use core::mem;
-use sift_abi::ffi::CSiftColDef;
 use sift_pg_base::pg::ast::list_iter_oid;
+use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
-pub(crate) fn single_func_rte(
-    root: *mut sift_abi::PgNode,
-    rel_id: u32,
-) -> Result<Option<(*mut sift_abi::PgNode, (u64, u64, u64))>, SiftError> {
-    let rte = rte_fetch(root, rel_id)?;
-    let re0 = scope_pg::range_entry(rte)?;
-    let re2 = scope_pg::range_details(rte)?;
-    if (re0.0 & 0xF) != 4 || (re2.0 & 4) != 0 || (re0.0 & 32) != 0 || list_len(re2.1)? != 1 {
-        return Ok(None);
-    }
-    let rtf = list_nth(re2.1, 0)? as usize as *mut sift_abi::PgNode;
-    let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
-    if ri.0 == 0 || tag(ri.0)? != 4 {
-        return Ok(None);
-    }
-    Ok(Some((rtf, ri)))
+/// The relations of a query over the members of a document: the one that lists them, the one with the periods and the others.
+#[derive(Debug)]
+pub struct MappedRels<'p> {
+    pub members: Option<PgRef<'p, RelOptInfo>>,
+    pub periods: Option<PgRef<'p, RelOptInfo>>,
+    pub others: Vec<i32>,
 }
-
-pub fn fn_rel_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::PgNode,
-    plan: Option<&ScopePlan<'_>>,
-    allow_join: bool,
-    want_recordset: bool,
-    col_out: Option<&mut i32>,
-    is_text_out: Option<&mut bool>,
-    path_out: Option<&mut u64>,
-    rtf_out: Option<&mut *mut sift_abi::PgNode>,
-) -> Result<bool, SiftError> {
-    if rel.is_null() {
-        return Ok(false);
+impl<'p> MappedRels<'p> {
+    /// `None` when two relations have the same part. With `joined`, others may refer to the members.
+    pub fn of(tc: &TryAuxCtx<'p>, joined: bool) -> Result<Option<Self>, SiftError> {
+        let root = tc.query.root();
+        let mut found = Self { members: None, periods: None, others: Vec::new() };
+        for rti in tc.relations().iter() {
+            let part = match root.rel(rti) {
+                Some(rel) if document_rel(root, rel, joined, false)?.is_some() => found.members.replace(rel),
+                Some(rel) if planned(root, rel).values_rows()?.is_some() => found.periods.replace(rel),
+                _ => {
+                    found.others.push(rti as i32);
+                    None
+                }
+            };
+            if part.is_some() {
+                return Ok(None);
+            }
+        }
+        let joins = tc.query.root().join_info_list().len();
+        Ok((joins < found.others.len() + usize::from(tc.semi.folded != 0)).then_some(found))
     }
-    let r0 = scope_pg::relation_base(rel.cast_mut())?;
-    let r3 = scope_pg::relation_shape(rel.cast_mut())?;
-    if (r3.0 & 1) == 0 || (!allow_join && (r3.2 != 0 || r0.3 != 0)) || bms_is_empty(r0.2)? || bms_count(r0.2)? != 1 {
-        return Ok(false);
-    }
-    let Some((rtf, ri)) = single_func_rte(root.cast(), r0.0 as u32)? else {
-        return Ok(false);
+}
+fn planned(root: PgRef<'_, PlannerInfo>, rel: PgRef<'_, RelOptInfo>) -> PlannedRel {
+    PlannedRel { root: root.as_ptr().cast(), rel: rel.as_ptr().cast() }
+}
+pub fn map_each_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<MappedRels<'p>>, SiftError> {
+    let root = tc.query.root();
+    let Some(found) = MappedRels::of(tc, false)? else { return Ok(None) };
+    let is_free = |rel: PgRef<'_, RelOptInfo>| {
+        rel.baserestrictinfo().is_empty() && !rel.has_eclass_joins() && rel.lateral_relids().is_empty()
     };
-    if want_recordset {
-        if ri.1 == 0 || ri.2 == 0 {
-            return Ok(false);
-        }
-    } else if ri.2 != 0 {
-        return Ok(false);
-    }
-    let fe = nodes::func_expr_fields(ri.0)?;
-    if list_len(fe.0)? != 1 {
-        return Ok(false);
-    }
-    let fid = fe.1 as u32;
-    let fn_ok =
-        if want_recordset { fid == F_JSONB_TO_RECORDSET } else { fid == F_JSONB_EACH || fid == F_JSONB_EACH_TEXT };
-    if !fn_ok {
-        return Ok(false);
-    }
-    let mut path = 0u64;
-    let var = map_arg_chain(list_first(fe.0)?, if path_out.is_some() { Some(&mut path) } else { None })?;
-    if var == 0 || !bms_is_member(scope_pg::variable(var, 0)?[0] as i32, r0.2)? {
-        return Ok(false);
-    }
-    let mut col = 0i32;
-    if let Some(plan) = plan {
-        col = index_col(plan, u2p(var))?;
-        if col < 1 {
-            return Ok(false);
-        }
-    }
-    if let Some(co) = col_out {
-        *co = col;
-    }
-    if let Some(ito) = is_text_out {
-        *ito = fid == F_JSONB_EACH_TEXT;
-    }
-    if let Some(po) = path_out {
-        *po = path;
-    }
-    if let Some(ro) = rtf_out {
-        *ro = rtf;
-    }
-    Ok(true)
-}
-pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
-    if n == 0 {
-        return Ok(false);
-    }
-    if tag(n)? == 1 {
-        let v0 = scope_pg::variable(n, 0)?;
-        return Ok(v0[0] as u32 == relid && v0[2] == 0);
-    }
-    let kids = cat::walk_expr_children(n)?;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-        if mentions_rel(item, relid)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-pub fn fn_rel_isolated(
-    root: *mut sift_abi::HostPlannerInfo,
-    map_rel: *const sift_abi::PgNode,
-    all_rels: u64,
-) -> Result<bool, SiftError> {
-    let mid = scope_pg::relation_base(map_rel.cast_mut())?.0 as u32;
-    let r1 = scope_pg::planner_join_info(root.cast())?;
-    let (pool, sjs) = pack_special_joins(r1.1)?;
-    if nodes::rel_has_placeholder(root.cast(), u64::from(mid))? != 0 || !rel_sjs_isolated(&pool, mid, &sjs) {
-        return Ok(false);
-    }
-    for item in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
-        let e0 = scope_pg::equivalence(item, 0)?;
-        if bms_is_member(mid as i32, e0[2])? && ((e0[0] & (1 | 4)) != 0 || bms_count(e0[2])? != 1) {
-            return Ok(false);
-        }
-    }
-    for r in crate::plan::scope::pg_leaf::bms_members(all_rels) {
-        let other = rel_at(root.cast(), r)?;
-        if !other.is_null() && other != map_rel.cast_mut() {
-            for br in [scope_pg::relation_base(other)?.1, scope_pg::relation_shape(other)?.2] {
-                for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
-                    if mentions_rel(nodes::restrict_info_fields(item)?.0, mid)? {
-                        return Ok(false);
-                    }
-                }
-            }
-        }
-    }
-    Ok(true)
-}
-pub fn map_each_setup(
-    root: *mut sift_abi::HostPlannerInfo,
-    semi: *const CSiftScopeSemi,
-    map_rel_out: &mut *mut sift_abi::PgNode,
-    period_rel_out: &mut *mut sift_abi::PgNode,
-    rtis_out: &mut Vec<i32>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let (rels, folded) = (((*semi).rels) as usize as u64, (*semi).folded);
-        if bms_count(rels)? < 3 {
-            return Ok(false);
-        }
-        let (mut map_rel, mut period_rel): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
-            (ptr::null_mut(), ptr::null_mut());
-        for r in crate::plan::scope::pg_leaf::bms_members(rels) {
-            let rel = rel_at(root.cast(), r)?;
-            if fn_rel_path(root, rel, None, false, false, None, None, None, None)? {
-                if !map_rel.is_null() {
-                    return Ok(false);
-                }
-                map_rel = rel;
-            } else if !rel.is_null() && (PlannedRel { root, rel }).values_rows()?.is_some() {
-                let p0 = scope_pg::relation_base(rel)?;
-                if !period_rel.is_null() || p0.1 != 0 || p0.3 != 0 || p0.2 != 0 {
-                    return Ok(false);
-                }
-                period_rel = rel;
-            }
-        }
-        if map_rel.is_null() || !fn_rel_isolated(root, map_rel, rels)? {
-            return Ok(false);
-        }
-        let mut no_mp = bms_del(bms_copy(rels)?, scope_pg::relation_base(map_rel)?.0 as i32)?;
-        if !period_rel.is_null() {
-            no_mp = bms_del(no_mp, scope_pg::relation_base(period_rel)?.0 as i32)?;
-        }
-        let nm = bms_count(no_mp)?;
-        let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
-        if nm < 2 || (!period_rel.is_null() && outer_join(root)?) || jlen >= nm + i32::from(folded != 0) {
-            return Ok(false);
-        }
-        *rtis_out = collect_rtis(no_mp)?;
-        *map_rel_out = map_rel;
-        *period_rel_out = period_rel;
-        Ok(true)
-    }
+    let ok = found.members.map_or(Ok(false), |rel| is_isolated(root, rel, tc.relations()))?
+        && found.periods.is_none_or(is_free)
+        && found.others.len() >= 2
+        && (found.periods.is_none() || !outer_join(root.as_ptr().cast())?);
+    Ok(ok.then_some(found))
 }
 pub fn map_fact_ji_check(
     root: *mut sift_abi::HostPlannerInfo,
@@ -349,47 +217,21 @@ pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> R
     .0;
     eval_const_node(sub, expr)
 }
-/// The path of the columns that hold a document of the table column `att` below `path`.
-pub fn expected_path(columns: &[CSiftColDef], att: i32, path: u64, suffix: &str) -> Result<Option<String>, SiftError> {
-    let Some(column) = columns.iter().find(|column| i32::from(column.attno) == att && !column.name.is_null()) else {
-        return Ok(None);
-    };
-    // SAFETY: the names of a column and the strings of a list end with a zero byte.
-    unsafe {
-        let mut out = guard::cstr_or_empty(column.name).to_owned();
-        for item in crate::plan::scope::pg_leaf::list_ptrs(path) {
-            out.push('.');
-            out.push_str(guard::cstr_or_empty(nodes::string_value(item)?.cast::<c_char>()));
-        }
-        out.push_str(suffix);
-        Ok(Some(out))
-    }
-}
 pub fn map_prepare_cands(
     pl: &mut ScopePlan<'_>,
     cands_out: *mut SiftRsMapMeasCand,
     ncands_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (mut map_path, mut map_col, mut map_is_text) = (0u64, 0i32, false);
-        if !fn_rel_path(
-            pl.root.as_ptr().cast(),
-            raw(pl.map_rel),
-            Some(pl),
-            pl.nlookup_rels > 0,
-            false,
-            Some(&mut map_col),
-            Some(&mut map_is_text),
-            Some(&mut map_path),
-            None,
-        )? {
+        let Some(rel) = pl.map_rel else { return Ok(false) };
+        let Some(members) = document_rel(pl.root, rel, pl.nlookup_rels > 0, false)? else { return Ok(false) };
+        let attno = index_col(pl, members.document.column.as_ptr().cast())?;
+        if attno < 1 {
             return Ok(false);
         }
-        (pl.map_col, pl.map_is_text) = (map_col, map_is_text);
+        (pl.map_col, pl.map_is_text) = (attno, members.as_text);
         let columns = pl.columns()?;
-        let Some(want_path) = expected_path(columns, pl.map_col, map_path, ".*")? else {
-            return Ok(false);
-        };
+        let Some(want_path) = members.document.stored_path(columns, attno, ".*") else { return Ok(false) };
         let br = scope_pg::relation_base(raw(pl.map_rel))?.1;
         for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
             let ri = nodes::restrict_info_fields(item)?;

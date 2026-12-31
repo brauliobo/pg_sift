@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::pg::Node;
+use sift_pg_sys::pg::{Node, Var};
 #[inline]
 fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() { Ok(0) } else { pg_node_list(items, false) }
@@ -343,6 +343,14 @@ pub fn doc_chain(e: *const PgNode) -> Result<(*const PgNode, *mut PgNode), SiftE
         return Ok((ptr::null(), ptr::null_mut()));
     };
     Ok((crate::pg::u64_const::<PgNode>(p.doc.0), crate::pg::node_ptr(keys_to_pg_list(&p.keys)?)))
+}
+/// The document column that a chain of accessors reads, and the keys of the chain.
+pub fn document_keys<'a>(expr: PgRef<'a, Node>) -> Result<Option<(PgRef<'a, Var>, Vec<String>)>, SiftError> {
+    let Some((found, _)) = jq_run(2, 0, ptr::null(), u64_p(expr.as_ptr()))? else { return Ok(None) };
+    // SAFETY: the document is a part of the expression.
+    let document = unsafe { PgRef::<Node>::from_raw(crate::pg::u64_const(found.doc.0)) };
+    let keys = found.keys.iter().map(|key| String::from_utf8_lossy(key).into_owned()).collect();
+    Ok(document.and_then(PgRef::cast).map(|column| (column, keys)))
 }
 pub fn json_qual(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let Some((p, _)) = jq_run(3, 0, rel, u64_p(clause))? else {

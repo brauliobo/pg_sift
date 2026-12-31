@@ -86,26 +86,6 @@ pub fn catalog_state() -> Result<(u64, u64, u64, u64), SiftError> {
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup, ap.flags, ap.type_id))
 }
-pub fn array_info(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let out;
-
-    let ap = pg::array_info(a)?;
-    let arr = ap.array;
-    let ndim = ap.dimensions;
-    if 1 == 1 && ndim != 1 {
-        out = [u64::from(ndim <= 1), 0, 0, 0];
-    } else {
-        let da = pg::array_values(arr, 25, -1, 0, i64::from(b'i'))?;
-        out = [1, da.count as u64, (da.values) as usize as u64, (da.nulls) as usize as u64];
-    }
-    Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn cte_columns(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApCteColumns::default();
-
-    host_op!(ap, cte_columns, u = [8], p[2] = [a])?;
-    Ok((ap.kind, ap.numeric_paths))
-}
 pub fn array_is_empty(a: u64) -> Result<u64, SiftError> {
     let ap = pg::array_info(a)?;
     Ok(u64::from(ap.dimensions == 0 || ap.count == 0))

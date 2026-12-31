@@ -1,13 +1,13 @@
+use super::list_cube::{add_filter, add_predicate, aggregate_of, bind_lists, number_column, text_column};
 use super::two_level_lookup::{
-    LookupRels, detect_lookup_rels, match_lookup_case_str, pairs_joined_for_lookup, verify_lookup_entity_join,
-    verify_lookup_not_null_filter,
+    LookupRels, detect_lookup_rels, mapped_text_column, not_null_texts, pairs_joined_for_lookup,
+    verify_lookup_entity_join,
 };
 use super::two_level_outer::walk_outer_expr;
-use super::{lc_prepare_schema_ex, lc_var_col_idx, with_lc_host};
-use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C, ScopePlan};
+use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals, scope_col_slot};
 use crate::plan::scope::keys_cube::keys::key_filter;
-use crate::plan::scope::lookup_map::map_each::{fn_rel_isolated, fn_rel_path};
+use crate::plan::scope::lookup_map::document::{document_rel, has_placeholder, is_isolated};
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
 use crate::plan::scope::periods::cover::{folded_rel, outer_join, semi_ok, table_col_is_unique};
@@ -27,10 +27,14 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::{Aggref, IndexOptInfo, NullTest, NullTestType, PlannerInfo, RelOptInfo, RestrictInfo, Var};
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
+
+type Expr<'a> = PgRef<'a, Node>;
 
 pub(super) const ST_VAR: u64 = 1;
 pub(super) const ST_CONST: u64 = 2;
@@ -42,6 +46,7 @@ pub(super) const RTE_KIND_SUBQUERY: u64 = 2;
 pub(super) const AP_RTE_CTE: u64 = 3;
 pub(super) const AP_RTE_RELATION: u64 = 5;
 
+use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 pub(super) use sift_f2_agg::scope::exec::{SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL};
 pub(super) use sift_vec::scope_plan::{ST_BOOLEXPR, ST_RTREF};
 pub(in crate::plan::scope) const QUERY_HAS_SET_RETURNING: u64 = 1 << 2;
@@ -111,29 +116,21 @@ pub(super) fn resolve_sub_var(expr: u64, sub_rti: u64, cols: &[InnerCol]) -> Res
     Ok(Some(cols[(att - 1) as usize]))
 }
 
-pub(super) fn compile_lc_pred_on(pl: &mut ScopePlan<'_>, pred: u64, is_where: bool) -> Result<Option<i32>, SiftError> {
-    // Check `en.val IS NOT NULL` for WHERE predicates first.
-    if is_where {
-        let (t, n) = strip_relabel(pred)?;
-        if t == ST_NULLTEST {
-            let nt = nodes::nulltest_arg_fields(n)?;
-            // nt.1 == 1 => IS_NOT_NULL, nt.2 == 0 => !argisrow
-            if nt.1 == 1
-                && nt.2 == 0
-                && let Some(vidx) = lc_var_col_idx(pl, addr_ptr(nt.0), true)?
-            {
-                if usize::from(pl.spec.lc_nfilters) >= SCOPE_MAX_LC_FILTERS_C {
-                    return Ok(None);
-                }
-                let fidx = pl.spec.lc_nfilters as usize;
-                pl.spec.lc_filters[fidx] =
-                    CScopeListCubeFilter { str_idx: vidx as u8, op: SLC_FLT_VAL_NOT_NULL, is_where: 1, val_idx: -1 };
-                pl.spec.lc_nfilters += 1;
-                return Ok(Some(fidx as i32));
-            }
+/// The filter that `predicate` is, added to the plan. Of the numbers it can only test for NULL, in a `WHERE` clause.
+pub(super) fn add_list_predicate(
+    plan: &mut ScopePlan<'_>,
+    predicate: Option<Expr<'_>>,
+    is_where: bool,
+) -> Result<Option<i32>, SiftError> {
+    let test = predicate.filter(|_| is_where).and_then(exprs::unrelabeled).and_then(PgRef::cast::<NullTest>);
+    let test = test.filter(|test| test.nulltesttype() == NullTestType::IS_NOT_NULL && !test.argisrow());
+    match test.and_then(|test| number_column(plan, test.arg())) {
+        Some(column) => {
+            let op = SLC_FLT_VAL_NOT_NULL;
+            Ok(add_filter(plan, CScopeListCubeFilter { str_idx: column as u8, op, is_where: 1, val_idx: -1 }))
         }
+        None => add_predicate(plan, predicate, is_where),
     }
-    with_lc_host(|h| sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(h, ptr_addr(pl), pred, is_where))
 }
 
 pub(in crate::plan::scope) fn query_plain_select_shape(
@@ -187,86 +184,64 @@ pub(super) fn cand_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
         || cand.spec.map_each
 }
 
-pub(super) unsafe fn classify_inner_aggref(
-    p: &mut ScopePlan<'_>,
-    bare: u64,
-    fid: u64,
-    id_attno: i16,
-    id_notnull: bool,
-    val_nn_mask: u8,
+/// What an aggregate of the inner query gives; `value_mask` has the numbers that a filter holds to be not NULL.
+pub(super) fn classify_inner_aggregate(
+    plan: &mut ScopePlan<'_>,
+    call: PgRef<'_, Aggref>,
+    id: Option<i16>,
+    value_mask: u8,
 ) -> Result<Option<InnerCol>, SiftError> {
-    let af = nodes::aggref_args_fields(addr_ptr(bare))?;
-    if (af.3 & 3) != 0 {
+    if !call.aggdistinct().is_empty() || !call.aggorder().is_empty() {
         return Ok(None);
     }
-    let mut fclause = 0i32;
-    if af.1 != 0 {
-        let Some(fidx) = compile_lc_pred_on(p, af.1, false)? else {
-            return Ok(None);
-        };
-        fclause = 1 + fidx;
+    let mut fclause = 0;
+    if call.aggfilter().is_some() {
+        let Some(filter) = add_list_predicate(plan, call.aggfilter(), false)? else { return Ok(None) };
+        fclause = 1 + filter;
     }
-    if (af.3 & 4) != 0 {
+    if call.aggstar() {
         return Ok(Some(InnerCol::ElemCount { fclause }));
     }
-    if list_len(af.0)? != 1 {
-        return Ok(None);
-    }
-    let ak = cat::tail::unfiltered_aggregate_kind(addr_ptr(bare))?;
-    if ak.0 == 0 {
-        return Ok(None);
-    }
-    let kind = ak.1 as u32;
-    let arg = nodes::target_entry_fields(list_nth(af.0, 0)?)?.0;
-    if kind == SAGG_AVG && fclause == 0 {
-        if let Some(vidx) = lc_var_col_idx(p, addr_ptr(arg), true)? {
-            return Ok(Some(InnerCol::FactAvg(vidx as u8)));
+    let Some((kind, argument)) = aggregate_of(call)? else { return Ok(None) };
+    let number = number_column(plan, argument);
+    let is_id = || {
+        argument.and_then(exprs::unrelabeled).and_then(PgRef::cast::<Var>).is_some_and(|column| {
+            column.varno() as u32 == plan.fact.relid() && column.varlevelsup() == 0 && Some(column.varattno()) == id
+        })
+    };
+    Ok(match kind {
+        SAGG_AVG if fclause == 0 => number.map(|column| InnerCol::FactAvg(column as u8)),
+        SAGG_COUNT if is_id() || number.is_some_and(|column| value_mask & (1 << column) != 0) => {
+            Some(InnerCol::ElemCount { fclause })
         }
-    } else if kind == SAGG_COUNT {
-        let (at, abare) = strip_relabel(arg)?;
-        if at == ST_VAR {
-            let v0 = scope_pg::variable(abare, 0)?;
-            let att = v0[1] as i16;
-            if v0[0] == fid && v0[2] == 0 && att == id_attno && id_notnull {
-                return Ok(Some(InnerCol::ElemCount { fclause }));
-            }
-        }
-        if let Some(vidx) = lc_var_col_idx(p, addr_ptr(arg), true)?
-            && (val_nn_mask & (1u8 << (vidx as u8))) != 0
-        {
-            return Ok(Some(InnerCol::ElemCount { fclause }));
-        }
-    }
-    Ok(None)
+        _ => None,
+    })
 }
 
-pub(super) fn compile_lc_br_quals(
-    cand: &mut ScopePlan<'_>,
-    lc_rel: *mut sift_abi::PgNode,
-    mut str_nn_out: Option<&mut u8>,
-) -> Result<Option<u8>, SiftError> {
-    let lc_br = scope_pg::relation_base(lc_rel)?.1;
-    let mut val_nn_mask = 0u8;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(lc_br) {
-        let ri = nodes::restrict_info_fields(item)?;
-        if ri.1 != 0 {
+/// Which list columns the clauses on the lists hold to be not NULL, one bit for each.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct NotNullColumns {
+    pub(super) numbers: u8,
+    pub(super) texts: u8,
+}
+
+/// Adds the clauses on the lists as filters; `None` when one is no filter.
+pub(super) fn add_list_clauses(plan: &mut ScopePlan<'_>) -> Result<Option<NotNullColumns>, SiftError> {
+    let Some(lists) = plan.lc_rel else { return Ok(None) };
+    let mut found = NotNullColumns::default();
+    for clause in lists.baserestrictinfo().of::<RestrictInfo>() {
+        if clause.pseudoconstant() {
             return Ok(None);
         }
-        let Some(fidx) = compile_lc_pred_on(cand, ri.0, true)? else {
-            return Ok(None);
-        };
-        let flt = cand.spec.lc_filters[fidx as usize];
-        if flt.op == SLC_FLT_VAL_NOT_NULL {
-            val_nn_mask |= 1u8 << flt.str_idx;
-        } else if let Some(ref mut sm) = str_nn_out
-            && flt.op == sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL
-            && flt.is_where != 0
-            && flt.str_idx < 3
-        {
-            **sm |= 1u8 << flt.str_idx;
+        let Some(filter) = add_list_predicate(plan, clause.clause(), true)? else { return Ok(None) };
+        let filter = plan.spec.lc_filters[filter as usize];
+        match filter.op {
+            SLC_FLT_VAL_NOT_NULL => found.numbers |= 1 << filter.str_idx,
+            SLC_FLT_IS_NOT_NULL if filter.str_idx < 3 => found.texts |= 1 << filter.str_idx,
+            _ => {}
         }
     }
-    Ok(Some(val_nn_mask))
+    Ok(Some(found))
 }
 
 pub(super) fn match_fact_id_or_member_var(
@@ -338,20 +313,17 @@ unsafe fn compile_inner_spec(
     fact_dim_out: &mut Option<super::two_level_dim::FactDimMatch>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(matched) = lc_prepare_schema_ex(pl, lookup.is_some(), true)? else {
+        let Some(matched) = bind_lists(pl, lookup.is_some(), true)? else {
             return Ok(false);
         };
         let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
         if let Some(lk) = lookup
-            && (!verify_lookup_entity_join(subroot, fid as i32, lk)? || !verify_lookup_not_null_filter(pl, fid, lk)?)
+            && (!verify_lookup_entity_join(subroot, fid as i32, lk)?
+                || !PgRef::from_raw(lk.lmap_rel.cast()).is_some_and(|rel| not_null_texts(pl, rel) & 1 != 0))
         {
             return Ok(false);
         }
-        // Check lc_rel baserestrictinfo.
-        let lc_rel = raw(pl.lc_rel);
-        let Some(val_nn_mask) = compile_lc_br_quals(pl, lc_rel, None)? else {
-            return Ok(false);
-        };
+        let Some(NotNullColumns { numbers: val_nn_mask, .. }) = add_list_clauses(pl)? else { return Ok(false) };
         pl.spec.list_cube = true;
         pl.spec.lc_group_idx = matched as u8;
 
@@ -371,11 +343,11 @@ unsafe fn compile_inner_spec(
         for i in 0..ng {
             let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), i)?, tlist)?;
             if let Some(lk) = lookup {
-                if let Some(sidx) = match_lookup_case_str(pl, ptr_addr(expr), fid, lk.lmap_rti as u64)? {
+                if let Some(sidx) = mapped_text_column(pl, PgRef::from_raw(expr.cast()), lk.lmap_rti as u32) {
                     inner_mask |= 1u8 << sidx;
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(pl, expr, false)? {
+            } else if let Some(sidx) = text_column(pl, PgRef::from_raw(expr.cast())) {
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
@@ -414,11 +386,11 @@ unsafe fn compile_inner_spec(
             let resno = (i as usize) + 1;
             let e = tf.0;
             if let Some(lk) = lookup {
-                if let Some(sidx) = match_lookup_case_str(pl, e, fid, lk.lmap_rti as u64)? {
+                if let Some(sidx) = mapped_text_column(pl, PgRef::from_raw(addr_ptr(e)), lk.lmap_rti as u32) {
                     cols_out[resno - 1] = InnerCol::LcStr(sidx);
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(pl, addr_ptr(e), false)? {
+            } else if let Some(sidx) = text_column(pl, PgRef::from_raw(addr_ptr(e))) {
                 cols_out[resno - 1] = InnerCol::LcStr(sidx as u8);
                 continue;
             }
@@ -462,7 +434,8 @@ unsafe fn compile_inner_spec(
                 }
             }
             if t == ST_AGGREF
-                && let Some(ic) = classify_inner_aggref(pl, bare, fid, id_attno, id_notnull, val_nn_mask)?
+                && let Some(call) = PgRef::from_raw(addr_ptr(bare))
+                && let Some(ic) = classify_inner_aggregate(pl, call, id_notnull.then_some(id_attno), val_nn_mask)?
             {
                 cols_out[resno - 1] = ic;
             }
@@ -775,14 +748,15 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
         if jlen > max_jlen {
             return Ok(false);
         }
+        let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(false) };
         let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
-            let rel = rel_at(subroot.cast(), r)?;
-            if fn_rel_path(subroot, rel.cast(), None, nrels >= 5, true, None, None, None, None)? {
+            let Some(rel) = query.rel(r as u32) else { continue };
+            if document_rel(query, rel, nrels >= 5, true)?.is_some() {
                 if !lc_rel.is_null() {
                     return Ok(false);
                 }
-                lc_rel = rel;
+                lc_rel = rel.as_ptr().cast();
             }
         }
         if lc_rel.is_null() {
@@ -795,13 +769,15 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             let Some(lk) = detect_lookup_rels(subroot, lc_rel, rem)? else {
                 return Ok(false);
             };
-            if nodes::rel_has_placeholder(subroot.cast(), lc_relid as u64)? != 0 {
+            if has_placeholder(query, lc_relid as u32) {
                 return Ok(false);
             }
             rem = bms_del(rem, lk.lmap_rti)?;
             rem = bms_del(rem, lk.entity_rti)?;
             lookup = Some(lk);
-        } else if !fn_rel_isolated(subroot, lc_rel.cast(), inner_rels)? {
+        } else if let Some(lists) = PgRef::from_raw(lc_rel.cast())
+            && !is_isolated(query, lists, PgSet::from_raw(addr_ptr(inner_rels)))?
+        {
             return Ok(false);
         }
         let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
