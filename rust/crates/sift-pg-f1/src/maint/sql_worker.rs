@@ -1,18 +1,12 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_pfree,
-    sift_cpg_srf_init, sift_cpg_tuple_form_datum,
-};
+use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_pfree};
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::maint::inspect_orch::{
-    SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan, sift_rs_maint_leaves_emit,
-    sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan, sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
-};
+use crate::maint::inspect_orch::{SiftIndexStatsC, sift_rs_maint_stats_scan};
 use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
-use crate::maint::ops::{sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb};
+use crate::maint::ops::{sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_pagg_rewrite_cb};
 use crate::maint::{
     maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows, sift_rs_maint_reindex_wanted,
     sift_rs_maint_unit_floor_applies,
@@ -30,304 +24,167 @@ use crate::wbuf::stream::{
     SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact, sift_cwbuf_stream_rows,
     sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
 use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 use crate::bm25::pg_b::maint::SIFT_STEP_FAILED;
 use crate::consts::{SIFT_SEG_ROOTS, SIFT_SEG_XPENDING, SIFT_STEP_IDLE};
-#[inline]
-fn cstr_datum(s: *const c_char) -> Result<usize, SiftError> {
-    unsafe {
-        let bytes = if s.is_null() { b"" as &[u8] } else { CStr::from_ptr(s).to_bytes() };
-        host_out(0, |output, err| sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err))
-    }
-}
-#[inline]
-fn str_datum(s: &str) -> Result<usize, SiftError> {
-    host_out(0, |output, err| unsafe { sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, err) })
-}
-#[inline]
-fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    host_out(0, |output, err| unsafe { sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err) })
+fn text(value: &[u8]) -> Result<usize, SiftError> {
+    host_out(0, |out, err| unsafe { sift_cpg_cstr_to_text(value.as_ptr().cast(), value.len() as c_int, out, err) })
 }
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
-fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, SiftError> {
-    host_out(ptr::null_mut(), |output, err| unsafe { sift_cpg_srf_init(fcinfo, output, err) })
-}
-fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {
-    unsafe { worker::open_inspect(relid, usage) }
-}
+use worker::{IndexCall, InspectedIndex};
 fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, SiftError> {
     unsafe { worker::read_directory(index, col_dir) }
 }
+/// Why the server does not maintain an index now, as an array of texts.
+fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftError> {
+    let mut blockers = Vec::with_capacity(4);
+    if !status.async_on {
+        blockers.push(text(b"sift.async_maintenance is off")?);
+    }
+    if status.recovery {
+        blockers.push(text(b"standby")?);
+    }
+    if status.temporary {
+        blockers.push(text(b"temporary table")?);
+    }
+    if let Some(why) = status.rewrite
+        && unsafe { sift_rs_maint_reindex_wanted(why.as_ptr()) }
+    {
+        let (why, name) = (why.to_string_lossy(), status.name.to_string_lossy());
+        blockers.push(text(format!("REINDEX recommended ({why}): the server does not rewrite an index by itself, REINDEX INDEX CONCURRENTLY {name} does").as_bytes())?);
+    }
+    let (first, count) = (blockers.as_ptr(), blockers.len() as i64);
+    let array = crate::leaf::pg::run(|eb| unsafe { crate::leaf::pg::raw::construct_array(first.cast(), count, eb) })?;
+    Ok(array as usize)
+}
 pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    unsafe {
-        let relid = sift_cpg_arg_oid(fcinfo, 0);
-        match which {
-            0 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = crate::maint::worker_dispatch::sql_status_aux(index, true);
-                worker::close_inspection(index);
-                let why = res?.why;
-                if why.is_null() {
-                    crate::leaf::pg::isnull(fcinfo);
-                    Ok(0)
-                } else {
-                    cstr_datum(why)
-                }
-            }
-            1 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = (|| -> Result<usize, SiftError> {
-                    let s = crate::maint::worker_dispatch::sql_status_aux(index, false)?;
-                    let mut bl: Vec<usize> = Vec::with_capacity(4);
-                    if !s.async_on {
-                        bl.push(str_datum("sift.async_maintenance is off")?);
-                    }
-                    if s.recovery {
-                        bl.push(str_datum("standby")?);
-                    }
-                    if s.is_temp {
-                        bl.push(str_datum("temporary table")?);
-                    }
-                    if !s.why.is_null() && sift_rs_maint_reindex_wanted(s.why) {
-                        let ws = CStr::from_ptr(s.why).to_string_lossy();
-                        let rs = if s.idx_ref.is_null() {
-                            String::new()
-                        } else {
-                            CStr::from_ptr(s.idx_ref).to_string_lossy().into_owned()
-                        };
-                        bl.push(str_datum(&format!(
-                            "REINDEX recommended ({ws}): the server does not rewrite an index by itself, REINDEX INDEX CONCURRENTLY {rs} does"
-                        ))?);
-                    }
-                    let arr = crate::leaf::pg::run(|eb| {
-                        crate::leaf::pg::raw::construct_array(bl.as_ptr().cast(), bl.len() as i64, eb)
-                    })?;
-                    let vals: [usize; 7] = [
-                        s.heap_oid as usize,
-                        s.last_vac as usize,
-                        s.ch as usize,
-                        s.th as usize,
-                        if s.why.is_null() { 0 } else { cstr_datum(s.why)? },
-                        s.maint_req_at as usize,
-                        arr as usize,
-                    ];
-                    let nulls: [bool; 7] = [
-                        false,
-                        !s.has_ch || s.last_vac == 0,
-                        !s.has_ch,
-                        !s.has_ch,
-                        s.why.is_null(),
-                        s.maint_req_at == 0,
-                        false,
-                    ];
-                    form_row(fcinfo, &vals, &nulls)
-                })();
-                worker::close_inspection(index);
-                res
-            }
-            2 => Ok(usize::from(crate::maint::worker_dispatch::sql_maintain_run(relid)?)),
-            3 => {
-                let dry = sift_cpg_arg_bool(fcinfo, 1);
-                let mut rsi = ptr::null_mut();
-                let index = crate::maint::worker_dispatch::sql_repair_lock(relid)?;
-                let res = (|| -> Result<(), SiftError> {
-                    host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
-                    let dc = dir_read(index, false)?;
-                    let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_repair_scan(
-                        index,
-                        mcxt,
-                        opt_slice(dc.segments, dc.nsegs.max(0) as usize),
-                        dry,
-                        rsi.cast(),
-                    )
-                })();
-                let unlocked = crate::maint::worker_dispatch::sql_repair_unlock(index);
-                res.and(unlocked)?;
-                Ok(0)
-            }
-            4 => {
-                let index = open_inspect(relid, c"index_info".as_ptr())?;
-                let res = (|| -> Result<usize, SiftError> {
-                    let dc = dir_read(index, true)?;
-                    let (segs, nsegs, nblocks, high_water) = (dc.segments, dc.nsegs, dc.nblocks, dc.high_water);
-                    let ic = crate::maint::worker_dispatch::sql_info_aux_begin(index, nsegs)?;
-                    let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
-                    let mut nwbuf: c_int = 0;
-                    let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_index_info_scan(
-                        index,
-                        mcxt,
-                        opt_slice(segs, nsegs.max(0) as usize),
-                        ic.plain_segs,
-                        ic.nplain_ptr,
-                        &mut rows,
-                        &mut bytes,
-                        &mut units,
-                        &mut pb,
-                        &mut pu,
-                        &mut nwbuf,
-                    )?;
-                    units += crate::maint::worker_dispatch::sql_info_aux_end(ic.plain);
-                    let vals: [usize; 16] = [
-                        nblocks as usize,
-                        high_water as usize,
-                        ic.fs_blocks as usize,
-                        ic.fs_reusable as usize,
-                        ic.fs_records as usize,
-                        nsegs as usize,
-                        SIFT_DIR_POLICY_MAX as usize,
-                        rows as usize,
-                        bytes as usize,
-                        units as usize,
-                        nwbuf as usize,
-                        ic.ncols as usize,
-                        usize::from(!ic.rec && ic.busy),
-                        cstr_datum(ic.simd_name)?,
-                        pb as usize,
-                        pu as usize,
-                    ];
-                    let mut nulls = [false; 16];
-                    nulls[12] = ic.rec;
-                    form_row(fcinfo, &vals, &nulls)
-                })();
-                worker::close_inspection(index);
-                res
-            }
-            5 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = (|| -> Result<(), SiftError> {
-                    let rsi = init_srf(fcinfo)?;
-                    let (rows, n) = crate::maint::worker_dispatch::sql_extents(index)?;
-                    sift_rs_maint_extents_emit(rsi.cast(), rows, n)
-                })();
-                worker::close_inspection(index);
-                res?;
-                Ok(0)
-            }
-            6 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = (|| -> Result<usize, SiftError> {
-                    let dc = dir_read(index, false)?;
-                    let (t, to_blk, shrink_rem) = crate::maint::worker_dispatch::sql_space(index)?;
-                    let vals: [usize; 12] = [
-                        dc.nblocks as usize,
-                        dc.high_water as usize,
-                        t.used as usize,
-                        t.reusable as usize,
-                        t.pending as usize,
-                        t.extents as usize,
-                        t.largest as usize,
-                        if t.tail_what.is_null() { str_datum("none")? } else { cstr_datum(t.tail_what)? },
-                        t.tail_gen as usize,
-                        t.tail_end as usize,
-                        to_blk as usize,
-                        shrink_rem as usize,
-                    ];
-                    let mut nulls = [false; 12];
-                    nulls[8] = t.tail_gen == 0;
-                    form_row(fcinfo, &vals, &nulls)
-                })();
-                worker::close_inspection(index);
-                res
-            }
-            7 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = (|| -> Result<usize, SiftError> {
-                    let dc = dir_read(index, false)?;
-                    let (blocked_name, blocked_code) = (dc.blocked_name, dc.blocked_code);
-                    let last_shrink = dc.last_shrink;
-                    let vals: [usize; 2] = [cstr_datum(blocked_name)?, last_shrink as usize];
-                    let nulls: [bool; 2] = [blocked_code == SIFT_SHRINK_OPEN as i64, last_shrink == 0];
-                    form_row(fcinfo, &vals, &nulls)
-                })();
-                worker::close_inspection(index);
-                res
-            }
-            8 => {
-                let index = open_inspect(relid, c"segments".as_ptr())?;
-                let res = (|| -> Result<(), SiftError> {
-                    let rsi = init_srf(fcinfo)?;
-                    let dc = dir_read(index, false)?;
-                    let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_segments_sql(
-                        rsi.cast(),
-                        index,
-                        mcxt,
-                        opt_slice(dc.segments, dc.nsegs.max(0) as usize),
-                        dc.tomb_segment,
-                    )
-                })();
-                worker::close_inspection(index);
-                res?;
-                Ok(0)
-            }
-            9 => {
-                let index = open_inspect(relid, ptr::null())?;
-                let res = (|| -> Result<(), SiftError> {
-                    let rsi = init_srf(fcinfo)?;
-                    let dc = dir_read(index, false)?;
-                    let (sc, nsegs) = (dc.schema, dc.nsegs);
-                    let ncols = dc.ncols.max(1);
-                    let mut ch = vec![0i64; ncols * 5];
-                    let mut by = vec![0i64; ncols];
-                    let mut dn = vec![0i64; ncols];
-                    let mut db = vec![0i64; ncols];
-                    let mut paths: Vec<*const c_char> = vec![ptr::null(); ncols];
-                    let mut types: Vec<*const c_char> = vec![ptr::null(); ncols];
-                    let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_leaves_scan(
-                        index,
-                        mcxt,
-                        sc,
-                        opt_slice(dc.segments, nsegs.max(0) as usize),
-                        sift_cpg_mnt_leaves_unit_cb,
-                        ch.as_mut_ptr(),
-                        by.as_mut_ptr(),
-                        dn.as_mut_ptr(),
-                        db.as_mut_ptr(),
-                    )?;
-                    crate::maint::worker_dispatch::sql_leaves_names(index, sc, &mut paths, &mut types)?;
-                    sift_rs_maint_leaves_emit(
-                        rsi.cast(),
-                        sc,
-                        paths.as_ptr(),
-                        types.as_ptr(),
-                        ch.as_ptr(),
-                        by.as_ptr(),
-                        db.as_ptr(),
-                    )
-                })();
-                worker::close_inspection(index);
-                res?;
-                Ok(0)
-            }
-            _ => Ok(0),
+    let call = unsafe { IndexCall::new(fcinfo) };
+    let relid = call.index_id();
+    match which {
+        0 => {
+            let index = InspectedIndex::open(relid, None)?;
+            index.rewrite_reason()?.map_or_else(|| Ok(call.null()), |why| text(why.to_bytes()))
         }
+        1 => {
+            let index = InspectedIndex::open(relid, None)?;
+            let s = index.status()?;
+            let [vacuumed, changed, threshold] = s.table.unwrap_or_default();
+            let blockers = maintenance_blockers(&s)?;
+            let why = s.rewrite.map_or(Ok(0), |why| text(why.to_bytes()))?;
+            let (table, requested) = (s.table.is_some(), s.requested_at);
+            call.record(
+                [
+                    s.heap as usize,
+                    vacuumed as usize,
+                    changed as usize,
+                    threshold as usize,
+                    why,
+                    requested as usize,
+                    blockers,
+                ],
+                [false, !table || vacuumed == 0, !table, !table, s.rewrite.is_none(), requested == 0, false],
+            )
+        }
+        2 => Ok(usize::from(worker::sql_maintain_run(relid)?)),
+        3 => {
+            let index = InspectedIndex::open_for_repair(relid)?;
+            let rows = call.rows()?;
+            index.repair(&index.directory(false)?, call.flag(1), rows)?;
+            Ok(0)
+        }
+        4 => {
+            let index = InspectedIndex::open(relid, Some(c"index_info"))?;
+            let dir = index.directory(true)?;
+            let size = index.size(&dir)?;
+            let mut nulls = [false; 16];
+            nulls[12] = size.busy.is_none();
+            call.record(
+                [
+                    dir.nblocks as usize,
+                    dir.high_water as usize,
+                    size.free_blocks[0] as usize,
+                    size.free_blocks[1] as usize,
+                    size.free_blocks[2] as usize,
+                    dir.nsegs as usize,
+                    SIFT_DIR_POLICY_MAX as usize,
+                    size.rows as usize,
+                    size.bytes as usize,
+                    size.units as usize,
+                    size.buffers as usize,
+                    size.columns as usize,
+                    usize::from(size.busy.unwrap_or(false)),
+                    text(size.simd.to_bytes())?,
+                    size.preagg[0] as usize,
+                    size.preagg[1] as usize,
+                ],
+                nulls,
+            )
+        }
+        5 => {
+            let index = InspectedIndex::open(relid, None)?;
+            index.list_extents(call.rows()?)?;
+            Ok(0)
+        }
+        6 => {
+            let index = InspectedIndex::open(relid, None)?;
+            let dir = index.directory(false)?;
+            let (space, shrink_to, shrink_by) = index.space()?;
+            let tail = if space.tail_what.is_null() { c"none" } else { unsafe { CStr::from_ptr(space.tail_what) } };
+            let mut nulls = [false; 12];
+            nulls[8] = space.tail_gen == 0;
+            call.record(
+                [
+                    dir.nblocks as usize,
+                    dir.high_water as usize,
+                    space.used as usize,
+                    space.reusable as usize,
+                    space.pending as usize,
+                    space.extents as usize,
+                    space.largest as usize,
+                    text(tail.to_bytes())?,
+                    space.tail_gen as usize,
+                    space.tail_end as usize,
+                    shrink_to as usize,
+                    shrink_by as usize,
+                ],
+                nulls,
+            )
+        }
+        7 => {
+            let index = InspectedIndex::open(relid, None)?;
+            let dir = index.directory(false)?;
+            let open = dir.blocked_code == i64::from(SIFT_SHRINK_OPEN);
+            call.record([text(dir.blocked_by().to_bytes())?, dir.last_shrink as usize], [open, dir.last_shrink == 0])
+        }
+        8 => {
+            let index = InspectedIndex::open(relid, Some(c"segments"))?;
+            let rows = call.rows()?;
+            index.list_segments(&index.directory(false)?, rows)?;
+            Ok(0)
+        }
+        9 => {
+            let index = InspectedIndex::open(relid, None)?;
+            let rows = call.rows()?;
+            index.list_leaves(&index.directory(false)?, rows)?;
+            Ok(0)
+        }
+        _ => Ok(0),
     }
 }
 pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
-    unsafe {
-        sift_rs_maint_stats_scan(
-            index,
-            mcxt,
-            opt_slice(dc.segments, dc.nsegs.max(0) as usize),
-            &mut *st.cast::<SiftIndexStatsC>(),
-        )
-    }
+    unsafe { sift_rs_maint_stats_scan(index, mcxt, dc.segments(), &mut *st.cast::<SiftIndexStatsC>()) }
 }
 pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -336,10 +193,9 @@ pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Resu
             sift_cpg_dir_free(dc.snapshot);
             return Ok(());
         }
-        let (segs, nsegs) = (dc.segments, dc.nsegs as usize);
         let mut gens: Vec<u64> = Vec::new();
         let mut nd = 0u64;
-        for e in opt_slice(segs, nsegs) {
+        for e in dc.segments() {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
                 gens.push(e.seg_gen);
                 nd += e.ndocs;
@@ -381,12 +237,10 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
     unsafe {
         let dc = dir_read(index, true)?;
         let snap = dc.snapshot;
-        let segs = dc.segments;
-        let nsegs = dc.nsegs as usize;
         let mut sealed_idx: Option<usize> = None;
         let mut imm: Vec<SiftSegEntry> = Vec::new();
         let mut xpend: Vec<usize> = Vec::new();
-        for (i, &e) in opt_slice(segs, nsegs).iter().enumerate() {
+        for (i, &e) in dc.segments().iter().enumerate() {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 imm.push(e);
                 if (e.flags & SIFT_SEG_XPENDING) != 0 {

@@ -2,17 +2,21 @@ use super::maintenance_hooks::*;
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
-    sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_rel_open, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish,
+    sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_log_maint,
+    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
+    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks,
+    sift_cpg_rel_open, sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tuple_form_datum,
+    sift_cpg_wt_begin, sift_cpg_wt_finish,
 };
 use crate::core::batch::sift_cbatch_create;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::maintenance_callbacks::{seg_set_xstamp_entry, seg_xstamp_of_entry};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
-use crate::maint::inspect_orch::ExtRowC;
+use crate::maint::inspect_orch::{
+    ExtRowC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan, sift_rs_maint_leaves_emit,
+    sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan, sift_rs_maint_segments_sql,
+};
 use crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx;
 use crate::maint::merge::step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
@@ -39,18 +43,233 @@ use crate::wbuf::stream::{
 };
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
-use std::ffi::{CString, c_char, c_int};
-pub(super) unsafe fn open_inspect(relid: u32, usage: *const core::ffi::c_char) -> Result<*mut HostRel, SiftError> {
-    let index = unsafe { pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb))? };
-    Ok(core::ptr::with_exposed_provenance_mut::<HostRel>(index as usize))
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+/// The call of an SQL function.
+#[derive(Copy, Clone)]
+pub(super) struct IndexCall(*mut HostCallInfo);
+/// The rows that a set-returning function gives back.
+#[derive(Copy, Clone)]
+pub(super) struct SqlRows(*mut c_void);
+impl IndexCall {
+    /// # Safety
+    /// `call` is the live call of a function whose first argument is the OID of an index.
+    pub(super) const unsafe fn new(call: *mut HostCallInfo) -> Self {
+        Self(call)
+    }
+    pub(super) fn index_id(self) -> u32 {
+        unsafe { sift_cpg_arg_oid(self.0, 0) }
+    }
+    pub(super) fn flag(self, argument: c_int) -> bool {
+        unsafe { sift_cpg_arg_bool(self.0, argument) }
+    }
+    pub(super) fn null(self) -> usize {
+        unsafe { pg::isnull(self.0) };
+        0
+    }
+    pub(super) fn record<const N: usize>(self, values: [usize; N], nulls: [bool; N]) -> Result<usize, SiftError> {
+        host_out(0, |out, eb| unsafe { sift_cpg_tuple_form_datum(self.0, values.as_ptr(), nulls.as_ptr(), out, eb) })
+    }
+    pub(super) fn rows(self) -> Result<SqlRows, SiftError> {
+        let rows = host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_srf_init(self.0, out, eb) })?;
+        Ok(SqlRows(rows.cast()))
+    }
 }
-pub(super) unsafe fn close_inspection(index: *mut HostRel) {
-    unsafe { sift_cpg_index_close(index, ACCESS_SHARE_LOCK) };
+/// An index that an SQL function has open. Dropping it closes it, and ends the maintenance lock of a repair.
+pub(super) struct InspectedIndex {
+    index: *mut HostRel,
+    repair: bool,
+}
+impl Drop for InspectedIndex {
+    fn drop(&mut self) {
+        unsafe {
+            if self.repair {
+                let _ = host_result!(sift_cpg_maint_unlock(self.index));
+            }
+            sift_cpg_index_close(self.index, if self.repair { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
+        }
+    }
+}
+/// What the status of an index says about its maintenance.
+pub(super) struct IndexStatus<'a> {
+    pub(super) rewrite: Option<&'a CStr>,
+    pub(super) name: &'a CStr,
+    pub(super) heap: u32,
+    /// The last vacuum of the table, its changes since then, and how many bring the next one.
+    pub(super) table: Option<[i64; 3]>,
+    pub(super) requested_at: i64,
+    pub(super) async_on: bool,
+    pub(super) recovery: bool,
+    pub(super) temporary: bool,
+}
+/// The size of an index and of what it stores.
+pub(super) struct IndexSize<'a> {
+    pub(super) simd: &'a CStr,
+    pub(super) free_blocks: [i64; 3],
+    pub(super) columns: i64,
+    /// Whether maintenance runs on it now, none on a standby.
+    pub(super) busy: Option<bool>,
+    pub(super) rows: i64,
+    pub(super) bytes: i64,
+    pub(super) units: i64,
+    pub(super) preagg: [i64; 2],
+    pub(super) buffers: c_int,
+}
+unsafe fn name_of<'a>(name: *const c_char) -> Option<&'a CStr> {
+    (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) })
+}
+impl InspectedIndex {
+    /// Opens an index of Format 1. `usage` names the function in the error for another relation.
+    pub(super) fn open(relid: u32, usage: Option<&'static CStr>) -> Result<Self, SiftError> {
+        let usage = usage.map_or(ptr::null(), CStr::as_ptr);
+        let index = pg::run(|eb| unsafe { pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb) })?;
+        Ok(Self { index: ptr::with_exposed_provenance_mut(index as usize), repair: false })
+    }
+    pub(super) fn open_for_repair(relid: u32) -> Result<Self, SiftError> {
+        let command = c"sift.col_repair()".as_ptr().cast();
+        pg::run(|eb| unsafe { pg::raw::prevent_command_if_read_only(command, eb) })?;
+        let index = pg::run(|eb| unsafe { pg::raw::mops_open_maintain(u64::from(relid), eb) })?.cast();
+        if let Err(err) = unsafe { host_result!(sift_cpg_maint_lock(index, true, ptr::null_mut())) } {
+            unsafe { sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK) };
+            return Err(err);
+        }
+        Ok(Self { index, repair: true })
+    }
+    pub(super) fn directory(&self, col_dir: bool) -> Result<Directory, SiftError> {
+        unsafe { read_directory(self.index, col_dir) }
+    }
+    /// Why the index needs a rewrite, none when it does not.
+    pub(super) fn rewrite_reason(&self) -> Result<Option<&CStr>, SiftError> {
+        let mut why = ptr::null();
+        unsafe {
+            sift_rs_maint_rewrite_due_idx(self.index, &mut why)?;
+            Ok(name_of(why))
+        }
+    }
+    pub(super) fn status(&self) -> Result<IndexStatus<'_>, SiftError> {
+        let rewrite = self.rewrite_reason()?;
+        unsafe {
+            let heapoid = sift_cpg_rel_indrelid(self.index);
+            let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, o, eb))?;
+            let read = cpg_dir_read(self.index).map(|CpgDirRead { snap, meta, .. }| {
+                let mut eb = SiftErrBuf::default();
+                let (_, name) = pg::raw::col_index_ref(self.index.cast(), &mut eb);
+                let (_, table) = pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), &mut eb);
+                let status = IndexStatus {
+                    rewrite,
+                    name: name_of(name.cast()).unwrap_or_default(),
+                    heap: heapoid,
+                    table: (table.0 != 0).then_some([table.1, table.2, table.3]),
+                    requested_at: pg::maint_requested_at(meta.cast()).4,
+                    async_on: pg::worker_env().5,
+                    recovery: pg::recovery_in_progress() != 0,
+                    temporary: pg::relpersistence(self.index.cast()) != 0,
+                };
+                sift_cpg_dir_free(snap);
+                status
+            });
+            sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
+            read
+        }
+    }
+    pub(super) fn size(&self, dir: &Directory) -> Result<IndexSize<'_>, SiftError> {
+        let (index, segments) = (self.index, dir.segments());
+        unsafe {
+            let plain = pg::run(|eb| pg::raw::dir_alloc(i64::from(dir.nsegs), eb))?;
+            let free = pg::run(|eb| pg::raw::store_free_stats(index.cast(), eb))?;
+            let recovery = pg::recovery_in_progress() != 0;
+            let busy = (!recovery)
+                .then(|| pg::run(|eb| pg::raw::maintenance_busy(index.cast(), eb)).is_ok_and(|busy| busy != 0));
+            let mut size = IndexSize {
+                simd: name_of(ptr::with_exposed_provenance(free.0 as usize)).unwrap_or_default(),
+                free_blocks: [free.1, free.2, free.3],
+                columns: free.4,
+                busy,
+                rows: 0,
+                bytes: 0,
+                units: 0,
+                preagg: [0; 2],
+                buffers: 0,
+            };
+            let IndexSize { rows, bytes, units, preagg: [groups, group_units], buffers, .. } = &mut size;
+            let mut listed = 0;
+            let plain_segments = sift_r3_dir_segs(plain.cast(), &mut listed);
+            let count = &raw mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs;
+            let cx = sift_cpg_mcxt_current();
+            sift_rs_maint_index_info_scan(
+                index,
+                cx,
+                segments,
+                plain_segments,
+                count,
+                rows,
+                bytes,
+                units,
+                groups,
+                group_units,
+                buffers,
+            )?;
+            size.units += pg::cseg_dir_units(plain) as i64;
+            sift_cpg_dir_free(plain);
+            Ok(size)
+        }
+    }
+    pub(super) fn space(&self) -> Result<(SpaceC, u64, i64), SiftError> {
+        let mut space = SpaceC::default();
+        let target = unsafe {
+            pg::run(|eb| pg::raw::store_extent_map(self.index.cast(), true, (&raw mut space).cast(), eb))?;
+            pg::run(|eb| pg::raw::maint_shrink_target(self.index.cast(), eb))?
+        };
+        Ok((space, target.0, target.1))
+    }
+    pub(super) fn repair(&self, dir: &Directory, dry: bool, rows: SqlRows) -> Result<(), SiftError> {
+        unsafe { sift_rs_maint_repair_scan(self.index, sift_cpg_mcxt_current(), dir.segments(), dry, rows.0) }
+    }
+    pub(super) fn list_extents(&self, rows: SqlRows) -> Result<(), SiftError> {
+        unsafe {
+            let size = 256 * size_of::<ExtRowC>();
+            let list = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), size, false, o, eb))?;
+            let mut extents = ExtRowsC { row: list.cast(), n: 0, max: 256 };
+            pg::run(|eb| pg::raw::store_extent_map(self.index.cast(), false, (&raw mut extents).cast(), eb))?;
+            sift_rs_maint_extents_emit(rows.0, extents.row, extents.n)
+        }
+    }
+    pub(super) fn list_segments(&self, dir: &Directory, rows: SqlRows) -> Result<(), SiftError> {
+        let (segments, tombs) = (dir.segments(), dir.tomb_segment);
+        unsafe { sift_rs_maint_segments_sql(rows.0, self.index, sift_cpg_mcxt_current(), segments, tombs) }
+    }
+    pub(super) fn list_leaves(&self, dir: &Directory, rows: SqlRows) -> Result<(), SiftError> {
+        let columns = dir.ncols.max(1);
+        let (mut chunks, mut bytes) = (vec![0i64; columns * 5], vec![0i64; columns]);
+        let (mut dicts, mut dict_bytes) = (vec![0i64; columns], vec![0i64; columns]);
+        let (mut paths, mut types) = (vec![ptr::null(); columns], vec![ptr::null(); columns]);
+        unsafe {
+            sift_rs_maint_leaves_scan(
+                self.index,
+                sift_cpg_mcxt_current(),
+                dir.schema,
+                dir.segments(),
+                crate::maint::ops::sift_cpg_mnt_leaves_unit_cb,
+                chunks.as_mut_ptr(),
+                bytes.as_mut_ptr(),
+                dicts.as_mut_ptr(),
+                dict_bytes.as_mut_ptr(),
+            )?;
+            let schema = &*dir.schema;
+            let leaves = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+            for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
+                let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
+                let names = pg::run(|eb| pg::raw::col_leaf_path(self.index.cast(), leaf, eb))?;
+                (*path, *kind) = (names.0.cast_const().cast(), names.1.cast_const().cast());
+            }
+            let (chunks, bytes, dict_bytes) = (chunks.as_ptr(), bytes.as_ptr(), dict_bytes.as_ptr());
+            sift_rs_maint_leaves_emit(rows.0, schema, paths.as_ptr(), types.as_ptr(), chunks, bytes, dict_bytes)
+        }
+    }
 }
 pub(super) unsafe fn prepare_promotion(
     index: *mut HostRel,
@@ -368,9 +587,9 @@ pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int) -> Result<(), Sift
 #[derive(Default)]
 pub(super) struct Directory {
     pub(super) snapshot: *mut sift_abi::handles::SiftDirSnapshot,
-    pub(super) segments: *mut SiftSegEntry,
-    pub(super) blocked_name: *mut core::ffi::c_char,
-    pub(super) schema: *mut SiftColSchema,
+    segments: *mut SiftSegEntry,
+    blocked_name: *mut core::ffi::c_char,
+    schema: *mut SiftColSchema,
     pub(super) nsegs: c_int,
     pub(super) nblocks: i64,
     pub(super) high_water: i64,
@@ -379,6 +598,16 @@ pub(super) struct Directory {
     pub(super) tomb_segment: i64,
     pub(super) ncols: usize,
     pub(super) recovery: bool,
+}
+impl Directory {
+    /// The segments, which stay in the memory context of the read.
+    pub(super) fn segments(&self) -> &[SiftSegEntry] {
+        unsafe { opt_slice(self.segments, self.nsegs.max(0) as usize) }
+    }
+    /// What keeps the index from giving back its free end.
+    pub(super) fn blocked_by(&self) -> &CStr {
+        unsafe { name_of(self.blocked_name) }.unwrap_or_default()
+    }
 }
 pub(super) unsafe fn directory_segments(index: *mut HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
     if !column {
@@ -421,175 +650,13 @@ pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Resul
         recovery: unsafe { pg::recovery_in_progress() != 0 },
     })
 }
-pub(crate) struct SqlStatusOut {
-    pub(crate) why: *const c_char,
-    pub(crate) idx_ref: *const c_char,
-    pub(crate) heap_oid: u32,
-    pub(crate) last_vac: i64,
-    pub(crate) ch: i64,
-    pub(crate) th: i64,
-    pub(crate) maint_req_at: i64,
-    pub(crate) has_ch: bool,
-    pub(crate) async_on: bool,
-    pub(crate) recovery: bool,
-    pub(crate) is_temp: bool,
-}
-pub(crate) unsafe fn sql_status_aux(index: *mut HostRel, why_only: bool) -> Result<SqlStatusOut, sift_host::SiftError> {
-    unsafe {
-        let mut why = ptr::null();
-        sift_rs_maint_rewrite_due_idx(index, &mut why)?;
-        let mut out = SqlStatusOut {
-            why,
-            idx_ref: ptr::null(),
-            heap_oid: 0,
-            last_vac: 0,
-            ch: 0,
-            th: 0,
-            maint_req_at: 0,
-            has_ch: false,
-            async_on: false,
-            recovery: false,
-            is_temp: false,
-        };
-        if !why_only {
-            let heapoid = sift_cpg_rel_indrelid(index);
-            let heap =
-                crate::common::host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, o, eb))?;
-            let CpgDirRead { snap, meta, .. } = match cpg_dir_read(index) {
-                Ok(d) => d,
-                Err(e) => {
-                    sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-                    return Err(e);
-                }
-            };
-            let mut eb = SiftErrBuf::default();
-            let (_, rc) = pg::raw::col_index_ref(index.cast(), &mut eb);
-            let (_, tc) = pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), &mut eb);
-            let env = pg::worker_env();
-            let mq = pg::maint_requested_at(meta.cast());
-            out.idx_ref = rc.cast();
-            out.heap_oid = heapoid;
-            out.maint_req_at = mq.4;
-            out.has_ch = tc.0 != 0;
-            out.async_on = env.5;
-            out.recovery = pg::recovery_in_progress() != 0;
-            out.is_temp = pg::relpersistence(index.cast()) != 0;
-            if out.has_ch {
-                out.last_vac = tc.1;
-                out.ch = tc.2;
-                out.th = tc.3;
-            }
-            sift_cpg_dir_free(snap);
-            sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-        }
-        Ok(out)
-    }
-}
-pub(crate) unsafe fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError> {
+pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::prevent_command_if_read_only(c"sift.col_maintain()".as_ptr().cast(), eb))?;
         let idx = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?;
         let res = pg::run(|eb| pg::raw::mops_rewrite(idx, eb));
         sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
         Ok(res? != 0)
-    }
-}
-pub(crate) unsafe fn sql_repair_lock(relid: u32) -> Result<*mut HostRel, sift_host::SiftError> {
-    unsafe {
-        pg::run(|eb| pg::raw::prevent_command_if_read_only(c"sift.col_repair()".as_ptr().cast(), eb))?;
-        let idx = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?;
-        if let Err(e) = sift_pg_base::host_result!(sift_cpg_maint_lock(idx.cast(), true, ptr::null_mut())) {
-            sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-            return Err(e);
-        }
-        Ok(idx.cast())
-    }
-}
-pub(crate) unsafe fn sql_repair_unlock(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    let res = unsafe { sift_pg_base::host_result!(sift_cpg_maint_unlock(index)) };
-    unsafe { sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK) };
-    res
-}
-pub(crate) struct SqlInfoAuxOut {
-    pub(crate) plain: *mut sift_abi::handles::SiftDirSnapshot,
-    pub(crate) plain_segs: *mut SiftSegEntry,
-    pub(crate) nplain_ptr: *mut c_int,
-    pub(crate) simd_name: *const c_char,
-    pub(crate) fs_blocks: i64,
-    pub(crate) fs_reusable: i64,
-    pub(crate) fs_records: i64,
-    pub(crate) ncols: i64,
-    pub(crate) rec: bool,
-    pub(crate) busy: bool,
-}
-pub(crate) unsafe fn sql_info_aux_begin(
-    index: *mut HostRel,
-    nsegs: c_int,
-) -> Result<SqlInfoAuxOut, sift_host::SiftError> {
-    unsafe {
-        let plain = pg::run(|eb| pg::raw::dir_alloc(i64::from(nsegs), eb))?;
-        let fc = pg::run(|eb| pg::raw::store_free_stats(index.cast(), eb))?;
-        let mut n = 0;
-        let segs = sift_r3_dir_segs(plain.cast(), &mut n);
-        let in_rec = pg::recovery_in_progress() != 0;
-        let bc = if !in_rec { pg::run(|eb| pg::raw::maintenance_busy(index.cast(), eb)).unwrap_or(0) } else { 0 };
-        Ok(SqlInfoAuxOut {
-            plain,
-            plain_segs: segs,
-            nplain_ptr: &raw mut (&mut *plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs,
-            simd_name: ptr::with_exposed_provenance(fc.0 as usize),
-            fs_blocks: fc.1,
-            fs_reusable: fc.2,
-            fs_records: fc.3,
-            ncols: fc.4,
-            rec: in_rec,
-            busy: !in_rec && bc != 0,
-        })
-    }
-}
-pub(crate) unsafe fn sql_info_aux_end(plain: *mut sift_abi::handles::SiftDirSnapshot) -> i64 {
-    let uc = unsafe { pg::cseg_dir_units(plain) };
-    unsafe { sift_cpg_dir_free(plain) };
-    uc as i64
-}
-pub(crate) unsafe fn sql_extents(index: *mut HostRel) -> Result<(*mut ExtRowC, c_int), sift_host::SiftError> {
-    unsafe {
-        let buf = crate::common::host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_palloc(ptr::null_mut(), 256 * size_of::<ExtRowC>(), false, o, eb)
-        })?;
-        let mut rs = ExtRowsC { row: buf.cast(), n: 0, max: 256 };
-        pg::run(|eb| pg::raw::store_extent_map(index.cast(), false, (&raw mut rs).cast(), eb))?;
-        Ok((rs.row, rs.n))
-    }
-}
-pub(crate) unsafe fn sql_space(index: *mut HostRel) -> Result<(SpaceC, u64, i64), sift_host::SiftError> {
-    unsafe {
-        let mut t = SpaceC::default();
-        pg::run(|eb| pg::raw::store_extent_map(index.cast(), true, (&raw mut t).cast(), eb))?;
-        let sc = pg::run(|eb| pg::raw::maint_shrink_target(index.cast(), eb))?;
-        Ok((t, sc.0, sc.1))
-    }
-}
-pub(crate) unsafe fn sql_leaves_names(
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    paths: &mut [*const c_char],
-    types: &mut [*const c_char],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sc_r = &*sc;
-        for (k, col) in opt_slice(sc_r.cols, sc_r.ncols.max(0) as usize).iter().enumerate() {
-            let lc = pg::run(|eb| {
-                pg::raw::col_leaf_path(
-                    index.cast(),
-                    ptr::from_ref(col).cast::<sift_abi::ffi::CSiftColDef>().cast_mut(),
-                    eb,
-                )
-            })?;
-            paths[k] = lc.0.cast();
-            types[k] = lc.1.cast();
-        }
-        Ok(())
     }
 }
 pub(crate) unsafe fn scope_stamp_conc(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
