@@ -252,16 +252,16 @@ fn same_value(
     }
     Ok(())
 }
-fn check_row(sc: *const SiftColSchema, seed: u64, got: &SiftColRowC, exact: bool) -> Result<u64, SiftError> {
+fn check_row(sc: &SiftColSchema, seed: u64, got: &SiftColRowC, exact: bool) -> Result<u64, SiftError> {
     unsafe {
         let id = (*got.val).v as u64;
-        let want = gen_row(&*(sc), seed, id);
+        let want = gen_row(sc, seed, id);
         let tid_eq =
             got.tid.bi_hi == want.tid.bi_hi && got.tid.bi_lo == want.tid.bi_lo && got.tid.ip_posid == want.tid.ip_posid;
         if got.ncols != TEST_ROW_COLUMNS as i32 || !tid_eq {
             return Err(differs("tid", id, 0, 0));
         }
-        let cols = crate::guard::opt_slice((*sc).cols_ptr(), TEST_ROW_COLUMNS);
+        let cols = sc.cols();
         for c in 0..TEST_ROW_COLUMNS {
             let def = &cols[c];
             if def.parent < 0 {
@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                     if !more {
                         break;
                     }
-                    let id = check_row(sc, seed, &row, true)?;
+                    let id = check_row(&*sc, seed, &row, true)?;
                     put_row(rsinfo.cast(), [e.r#gen as usize, id as usize, usize::from(deleted)], [false; 3])?;
                 }
                 Ok(())
@@ -491,7 +491,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                         continue;
                     }
                     sift_cbatch_row(b, x, &raw mut row);
-                    let id = check_row(sc, seed, &row, false)?;
+                    let id = check_row(&*sc, seed, &row, false)?;
                     put_row(rsinfo.cast(), [e.r#gen as usize, sb as usize, id as usize], [false; 3])?;
                 }
             }
@@ -563,7 +563,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                     }
                     sift_cbatch_row(b, x, &raw mut row);
                     let rr = &row;
-                    let id = check_row(sc, seed, rr, false)?;
+                    let id = check_row(&*sc, seed, rr, false)?;
                     let kv = &*rr.val.add(key_leaf as usize);
                     put_row(
                         rsinfo.cast(),

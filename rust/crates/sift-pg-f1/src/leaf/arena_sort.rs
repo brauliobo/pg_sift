@@ -11,7 +11,7 @@ use crate::leaf::write_buffer_hooks::*;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
-use crate::wbuf::lookup::{sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page};
+use crate::wbuf::lookup::{sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, wbuf_verify_page_ref};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -113,7 +113,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
 ) -> Result<i64, SiftError> {
     // SAFETY: the caller's.
     unsafe {
-        let mut records = |page: &PageBytes, rows: &mut Vec<_>| sift_rs_wbuf_collect_rows(index, hs, page, rows);
+        let mut records = |page: &PageBytes, rows: &mut Vec<_>| sift_rs_wbuf_collect_rows(hs, page, rows);
         let dead = DeadRows(cb, cbstate);
         sift_lane_bulkdelete(index, &*entry.cast(), hs, &mut records, sift_rs_wbuf_flag_row, dead, stats)
     }
@@ -156,7 +156,8 @@ pub(crate) unsafe fn lane_verify_try(
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index, entry, and schema pointers.
     unsafe {
-        let mut check = |page: &PageBytes, blk| sift_rs_wbuf_verify_page(index, hs, schema, page, blk);
+        let sref = schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?;
+        let mut check = |page: &PageBytes, blk| wbuf_verify_page_ref(hs, sref, page, blk);
         sift_lane_verify(index, &*entry.cast(), hs, &mut check)
     }
 }

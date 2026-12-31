@@ -1,12 +1,15 @@
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::ptr::{self, NonNull};
+use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::pg::INVALID_XID;
+use sift_abi::pg::{BLCKSZ, INVALID_XID};
 use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_store::lane::LaneCursor;
-use sift_pg_base::guard::opt_slice;
+use sift_host::SiftError;
+use sift_page::page::page_used;
 pub mod arena;
 pub mod batches;
 pub mod core_wbuf;
@@ -85,8 +88,7 @@ pub const fn tid_valid(tid: CItemPointerData) -> bool {
 }
 #[inline]
 pub const fn tid_cmp(a: CItemPointerData, b: CItemPointerData) -> core::cmp::Ordering {
-    let ka = key_from_tid(a);
-    let kb = key_from_tid(b);
+    let (ka, kb) = (key_from_tid(a), key_from_tid(b));
     if ka < kb {
         core::cmp::Ordering::Less
     } else if ka > kb {
@@ -102,9 +104,8 @@ pub const fn xid_advance(x: u32) -> u32 {
 }
 pub use sift_abi::varint::unzigzag;
 #[inline]
-pub unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
-    let left = unsafe { opt_slice(p, (end as usize).saturating_sub(p as usize)) };
-    get_varint_upto(left, u64::BITS).map(|(x, n)| (left[n..].as_ptr(), x))
+pub(crate) fn get_varint_slice(buf: &[u8]) -> Option<(&[u8], u64)> {
+    get_varint_upto(buf, u64::BITS).map(|(x, n)| (&buf[n..], x))
 }
 pub use sift_pg_col::host::types::{SiftCWbufHintC, SiftWbufSetStatsC};
 #[repr(C)]
@@ -155,15 +156,6 @@ pub struct WbufKeyC {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct PageCursorC {
-    pub index: *mut HostRel,
-    pub page: *mut u8,
-    pub hs: usize,
-    pub pos: usize,
-    pub used: usize,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct RefRowC {
     pub pos: usize,
     pub tid: CItemPointerData,
@@ -176,47 +168,134 @@ pub struct RefRowC {
 }
 pub use crate::table::col::gorder::StringInfoDataC;
 pub use crate::table::col::live::SiftSegEntryC;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCWbufReaderC {
-    pub entry: SiftSegEntryC,
-    pub schema: *const SiftColSchema,
-    pub mcxt: *mut HostMemCtx,
-    pub hs: usize,
-    pub keys: *const SiftCWbufKeysC,
-    pub prev_spans: bool,
-    pub page_recs: u64,
-    pub read_recs: u64,
-    pub it: LaneCursor,
-    pub skipped: bool,
-    pub pagefn: Option<unsafe extern "C" fn(arg: *mut c_void, blk: u32, page: *mut u8, used: usize)>,
-    pub pagearg: *mut c_void,
-    pub page: *mut u8,
-    pub cur: PageCursorC,
-    pub pflags: u16,
-    pub torn: bool,
-    pub ref_rows: *mut RefRowC,
-    pub nref: c_int,
-    pub refcap: c_int,
-    pub refnext: c_int,
-    pub refready: bool,
-    pub refpay: StringInfoDataC,
-    pub joined: *mut u8,
-    pub joinedlen: usize,
-    pub joinedcap: usize,
-    pub val: *mut SiftColValueC,
-    pub elem: *mut *mut SiftColValueC,
-    pub evals: *mut SiftColValueC,
-    pub evalcap: usize,
+/// Safe cursor over the record payload region of one write-buffer page.
+pub(crate) struct PageCursor<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) pos: usize,
 }
-#[repr(C)]
+impl<'a> PageCursor<'a> {
+    pub(crate) fn new(page: &'a PageBytes, hs: usize) -> Self {
+        let used = page_used(page).saturating_sub(hs);
+        let start = SIFT_PAGE_DATA_OFFSET + hs;
+        let end = (start + used).min(BLCKSZ);
+        Self { bytes: &page[start..end], pos: 0 }
+    }
+    #[inline]
+    pub(crate) fn used(&self) -> usize {
+        self.bytes.len()
+    }
+    pub(crate) fn next_rec(&mut self) -> Result<(SiftColRecHeadC, &'a [u8], usize), SiftError> {
+        let hsz = size_of::<SiftColRecHeadC>();
+        if self.pos + hsz > self.bytes.len() {
+            return Err(SiftError::corrupt_index(format!(
+                "A record header at byte {} overruns the {} used bytes of a write buffer page.",
+                self.pos,
+                self.bytes.len()
+            )));
+        }
+        let h = unsafe { ptr::read_unaligned(self.bytes.as_ptr().add(self.pos).cast::<SiftColRecHeadC>()) };
+        let rlen = h.len as usize;
+        let sz = recsize(rlen);
+        if self.pos + sz > self.bytes.len() {
+            return Err(SiftError::corrupt_index(format!(
+                "A record of {sz} bytes at byte {} overruns the {} used bytes of a write buffer page.",
+                self.pos,
+                self.bytes.len()
+            )));
+        }
+        let payload = &self.bytes[self.pos + hsz..self.pos + hsz + rlen];
+        let at = self.pos;
+        self.pos += sz;
+        Ok((h, payload, at))
+    }
+}
+/// Encapsulated write-buffer reader owning its page, decode, join, and ref buffers.
+#[derive(Debug)]
+pub struct SiftCWbufReaderC {
+    pub(crate) index: NonNull<HostRel>,
+    pub(crate) entry: SiftSegEntryC,
+    schema: NonNull<SiftColSchema>,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) hs: usize,
+    pub(crate) keys: Option<SiftCWbufKeysC>,
+    pub(crate) prev_spans: bool,
+    pub(crate) page_recs: u64,
+    pub(crate) read_recs: u64,
+    pub(crate) it: LaneCursor,
+    pub(crate) skipped: bool,
+    pub(crate) page: Box<PageBytes>,
+    pub(crate) pos: usize,
+    pub(crate) used: usize,
+    pub(crate) pflags: u16,
+    pub(crate) torn: bool,
+    pub(crate) ref_rows: Vec<RefRowC>,
+    pub(crate) refnext: usize,
+    pub(crate) refready: bool,
+    pub(crate) refpay: StringInfoDataC,
+    pub(crate) joined: Vec<u8>,
+    pub(crate) val: Vec<SiftColValueC>,
+    pub(crate) elem: Vec<*mut SiftColValueC>,
+    pub(crate) evals: Vec<SiftColValueC>,
+}
+impl Drop for SiftCWbufReaderC {
+    fn drop(&mut self) {
+        if !self.refpay.data.is_null() {
+            unsafe { crate::common::pg_free(self.refpay.data) };
+            self.refpay.data = ptr::null_mut();
+        }
+    }
+}
+impl SiftCWbufReaderC {
+    #[inline]
+    pub(crate) fn index(&self) -> &HostRel {
+        unsafe { self.index.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn schema(&self) -> &SiftColSchema {
+        unsafe { self.schema.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn new_boxed(
+        index: &HostRel,
+        entry: SiftSegEntryC,
+        schema: &SiftColSchema,
+        mcxt: Option<&HostMemCtx>,
+    ) -> Box<Self> {
+        let ncols = schema.ncols.max(1) as usize;
+        Box::new(Self {
+            index: NonNull::from(index),
+            entry,
+            schema: NonNull::from(schema),
+            mcxt: mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
+            hs: wbuf_hs(u16::from(entry.format)),
+            keys: None,
+            prev_spans: false,
+            page_recs: 0,
+            read_recs: 0,
+            it: LaneCursor::new([sift_abi::pg::INVALID_BLOCK_NUMBER; SIFT_LANES]),
+            skipped: false,
+            page: Box::new([0u8; BLCKSZ]),
+            pos: 0,
+            used: 0,
+            pflags: 0,
+            torn: false,
+            ref_rows: Vec::new(),
+            refnext: 0,
+            refready: false,
+            refpay: StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 },
+            joined: Vec::new(),
+            val: vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols],
+            elem: vec![ptr::null_mut(); ncols],
+            evals: Vec::new(),
+        })
+    }
+}
+/// Decoded raw record header paired with its borrowed payload slice.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct RawRecC {
-    pub tid: CItemPointerData,
-    pub deleted: bool,
-    pub xmin: u32,
-    pub payload: *const u8,
-    pub len: usize,
+pub(crate) struct RawRec<'a> {
+    pub(crate) tid: CItemPointerData,
+    pub(crate) xmin: u32,
+    pub(crate) payload: &'a [u8],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -225,12 +304,12 @@ pub struct WbufLaneC {
     pub pos: usize,
 }
 #[inline]
-pub unsafe fn page_data(page: *const u8) -> *const u8 {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET) }
+pub(crate) fn lane_page_head(page: &PageBytes) -> SiftLanePageHeadC {
+    unsafe { ptr::read_unaligned(page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast::<SiftLanePageHeadC>()) }
 }
 #[inline]
-pub unsafe fn page_data_mut(page: *mut u8) -> *mut u8 {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET) }
+pub(crate) fn col_page_head(page: &PageBytes) -> SiftColPageHeadC {
+    unsafe { ptr::read_unaligned(page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast::<SiftColPageHeadC>()) }
 }
 #[inline]
 pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {

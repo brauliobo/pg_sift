@@ -83,7 +83,7 @@ pub(crate) unsafe fn scan_view_load_impl(
             return Ok(hdr.ends);
         }
         let (index, flags) = (sp.index, sp.flags);
-        let _ = cwbuf_flush_impl(index)?;
+        let _ = cwbuf_flush_impl(&*index)?;
         let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
         let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| dir_read_try(index, scope, keys, output, err))?;

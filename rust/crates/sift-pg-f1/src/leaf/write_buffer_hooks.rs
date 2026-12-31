@@ -7,11 +7,10 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::sift_r3_dir_segs_raw_ptr;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::wbuf::arena::{ArenaC, sift_rs_wbuf_arena_put};
+use crate::wbuf::arena::{ArenaC, wbuf_arena_put_impl};
 use crate::wbuf::core_wbuf::{sift_rs_cwbuf_invalidate_plans, sift_rs_wbuf_encode_row};
 use crate::wbuf::{
-    ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC, WbufKeyC, wbuf_hs,
-    wbuf_room,
+    RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, StringInfoDataC, WbufKeyC, wbuf_hs, wbuf_room,
 };
 pub(crate) use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 use core::ffi::{c_int, c_void};
@@ -353,21 +352,21 @@ pub(crate) unsafe fn col_tag_valid(v: *const SiftColValueC) -> bool {
             vr.tag <= 3
         }
 }
-pub(crate) unsafe fn ref_fetch_try(
-    r: *mut SiftCWbufReaderC,
-    ord: *const *mut RefRowC,
-    n: c_int,
+pub(crate) fn ref_fetch_try(
+    index: &HostRel,
+    seg_gen: u64,
+    rows: &mut [RefRowC],
+    ord: &[usize],
+    refpay: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rr = &mut *r;
-        let index = rr.cur.index;
         let mut env = B3RefFetchEnvC { raw: [0; 12] };
         let schema = core::ptr::with_exposed_provenance::<SiftColSchema>(pg::run(|err| {
-            pg::raw::fetch_begin(index.cast(), (&raw mut env).cast(), err)
+            pg::raw::fetch_begin(index.as_ptr().cast(), (&raw mut env).cast(), err)
         })? as usize);
         let res = (|| -> Result<(), SiftError> {
-            for i in 0..(n.max(0) as usize) {
-                let x = &mut **ord.add(i);
+            for &idx in ord {
+                let x = &mut rows[idx];
                 let mut row = SiftColRowC::default();
                 let what = pg::run(|err| {
                     pg::raw::fetch_tuple(
@@ -381,36 +380,17 @@ pub(crate) unsafe fn ref_fetch_try(
                 if what != 0 {
                     x.gone = what == 1;
                     if x.gone {
-                        let mut put_out = 0;
-                        let _ = sift_rs_wbuf_arena_put(
-                            index,
-                            rr.entry.r#gen,
-                            &x.tid,
-                            x.xmin,
-                            ptr::null(),
-                            ARENA_GONE,
-                            usize::MAX,
-                            &mut put_out,
-                        );
+                        let _ = wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, None, usize::MAX);
                     }
                     continue;
                 }
-                x.off = rr.refpay.len as usize;
+                x.off = refpay.len as usize;
                 let (mut jnull, mut enc_out) = (0u32, 0u32);
-                sift_rs_wbuf_encode_row(&mut rr.refpay, &*schema, &row, &mut jnull, &mut enc_out)?;
-                x.len = (rr.refpay.len as usize) - x.off;
+                sift_rs_wbuf_encode_row(refpay, &*schema, &row, &mut jnull, &mut enc_out)?;
+                x.len = (refpay.len as usize) - x.off;
                 x.live = true;
-                let mut put_out = 0;
-                sift_rs_wbuf_arena_put(
-                    index,
-                    rr.entry.r#gen,
-                    &x.tid,
-                    x.xmin,
-                    rr.refpay.data.add(x.off).cast(),
-                    x.len,
-                    usize::MAX,
-                    &mut put_out,
-                )?;
+                let vals = sift_pg_base::guard::opt_slice(refpay.data.add(x.off).cast::<u8>(), x.len);
+                wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, Some(vals), usize::MAX)?;
                 pg::run(|err| pg::raw::fetch_reset((&raw mut env).cast(), err))?;
             }
             Ok(())

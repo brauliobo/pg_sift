@@ -1,119 +1,92 @@
 use crate::abi::bm::sift_r3_si_init;
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::wbuf::arena::{wbuf_arena_read_impl, wbuf_arena_rebuild_enter_impl, wbuf_arena_rebuild_exit_impl};
 use crate::wbuf::core_wbuf::corrupt_index;
-use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_rec_at_impl};
 use crate::wbuf::{
-    ARENA_REBUILD_NO_SLOT, PageCursorC, RawRecC, RefRowC, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN,
-    SiftCWbufReaderC, ref_fetch_try, ref_rebuild_gate_try, tid_cmp,
+    ARENA_REBUILD_NO_SLOT, PageCursor, RefRowC, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SiftCWbufReaderC,
+    ref_fetch_try, ref_rebuild_gate_try, tid_cmp,
 };
-use core::ffi::c_int;
-use core::ptr;
+use core::ops::Range;
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_current_mcxt;
 use sift_pg_base::string_info;
 fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
-    unsafe {
-        let mut c = PageCursorC { index: r.cur.index, page: ptr::null_mut(), hs: r.hs, pos: 0, used: 0 };
-        wbuf_cursor_set(&mut c, r.page);
-        c.pos = from;
-        r.nref = 0;
-        r.refnext = 0;
-        while c.pos < c.used {
-            let mut sz = 0usize;
-            let h = &*wbuf_rec_at_impl(&c, &mut sz)?;
-            if (h.flags & SIFT_COLR_REF) != 0 && (h.flags & SIFT_COLR_DELETED) == 0 {
-                if (h.flags & SIFT_COLR_XMIN) == 0 || (h.len as usize) != size_of::<u32>() {
-                    return Err(corrupt_index(format!(
-                        "A reference record of segment {} has flags {:x} and {} payload bytes.",
-                        r.entry.r#gen, h.flags, h.len
-                    )));
-                }
-                if r.nref == r.refcap {
-                    let grown = 64.max(2 * r.refcap);
-                    let bytes = (grown as usize) * size_of::<RefRowC>();
-                    r.ref_rows = if r.ref_rows.is_null() {
-                        pg_alloc(r.mcxt, bytes, 8, true)?.cast()
-                    } else {
-                        pg_realloc(r.ref_rows.cast(), bytes)?.cast()
-                    };
-                    r.refcap = grown;
-                }
-                let xmin = ptr::read_unaligned(core::ptr::from_ref(h).cast::<u8>().add(12) as *const u32);
-                *r.ref_rows.add(r.nref as usize) =
-                    RefRowC { pos: c.pos, tid: h.tid, xmin, off: 0, len: 0, live: false, gone: false, got: false };
-                r.nref += 1;
+    let mut c = PageCursor::new(&r.page, r.hs);
+    c.pos = from;
+    r.ref_rows.clear();
+    r.refnext = 0;
+    while c.pos < c.used() {
+        let (h, pay, at) = c.next_rec()?;
+        if (h.flags & SIFT_COLR_REF) != 0 && (h.flags & SIFT_COLR_DELETED) == 0 {
+            if (h.flags & SIFT_COLR_XMIN) == 0 || pay.len() != size_of::<u32>() {
+                return Err(corrupt_index(format!(
+                    "A reference record of segment {} has flags {:x} and {} payload bytes.",
+                    r.entry.r#gen, h.flags, h.len
+                )));
             }
-            c.pos += sz;
+            let xmin = u32::from_ne_bytes(pay[..4].try_into().unwrap_or([0; 4]));
+            r.ref_rows.push(RefRowC {
+                pos: at,
+                tid: h.tid,
+                xmin,
+                off: 0,
+                len: 0,
+                live: false,
+                gone: false,
+                got: false,
+            });
         }
-        Ok(())
     }
+    Ok(())
 }
-fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
-    unsafe {
-        let mut ord = Vec::<*mut RefRowC>::new();
-        for i in 0..(r.nref as usize) {
-            let row = r.ref_rows.add(i);
-            let rr = &*row;
-            if !rr.live && !rr.gone {
-                ord.push(row);
-            }
-        }
-        sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| tid_cmp((*a).tid, (*b).tid));
-        ord
-    }
+fn ref_missing(rows: &[RefRowC]) -> Vec<usize> {
+    let mut ord: Vec<usize> =
+        rows.iter().enumerate().filter_map(|(i, rr)| (!rr.live && !rr.gone).then_some(i)).collect();
+    sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| tid_cmp(rows[a].tid, rows[b].tid));
+    ord
 }
 fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         if r.refpay.data.is_null() {
             let cx = if r.mcxt.is_null() { sift_host_current_mcxt() } else { r.mcxt };
-            sift_r3_si_init(cx, (&raw mut r.refpay))?;
+            sift_r3_si_init(cx, &raw mut r.refpay)?;
         }
         string_info::reset((&raw mut r.refpay).cast());
-        ref_collect(r, from)?;
-        let index = r.cur.index;
-        wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
-        let mut ord = ref_missing(r);
-        if !ord.is_empty() {
-            let mut slot: c_int = -1;
-            let state = wbuf_arena_rebuild_enter_impl(index, r.entry.r#gen, &mut slot)?;
-            let mut rebuilt: u64 = ord.len() as u64;
-            let res = (|| -> Result<(), SiftError> {
-                ref_rebuild_gate_try()?;
-                if state != ARENA_REBUILD_NO_SLOT {
-                    wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
-                    ord = ref_missing(r);
-                    rebuilt = ord.len() as u64;
-                }
-                if !ord.is_empty() {
-                    ref_fetch_try(r, ord.as_ptr(), ord.len() as i32)?;
-                }
-                Ok(())
-            })();
-            wbuf_arena_rebuild_exit_impl(slot, rebuilt);
-            res?;
-        }
-        r.refready = true;
-        Ok(())
     }
-}
-pub(crate) fn wbuf_ref_values_impl(r: &mut SiftCWbufReaderC, pos: usize, rec: &mut RawRecC) -> Result<bool, SiftError> {
-    unsafe {
-        if !r.refready {
-            ref_page(r, pos)?;
-        }
-        while r.refnext < r.nref {
-            if (*r.ref_rows.add(r.refnext as usize)).pos < pos {
-                r.refnext += 1;
-            } else {
-                break;
+    ref_collect(r, from)?;
+    let idx_ptr = r.index;
+    let index = unsafe { idx_ptr.as_ref() };
+    let seg_gen = r.entry.r#gen;
+    wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
+    let mut ord = ref_missing(&r.ref_rows);
+    if !ord.is_empty() {
+        let (state, slot) = wbuf_arena_rebuild_enter_impl(index, seg_gen)?;
+        let mut rebuilt = ord.len() as u64;
+        let res = (|| -> Result<(), SiftError> {
+            unsafe { ref_rebuild_gate_try()? };
+            if state != ARENA_REBUILD_NO_SLOT {
+                wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
+                ord = ref_missing(&r.ref_rows);
+                rebuilt = ord.len() as u64;
             }
-        }
-        let idx = r.refnext as usize;
-        r.refnext += 1;
-        let x = &*r.ref_rows.add(idx);
-        rec.payload = (r.refpay.data as *const u8).add(x.off);
-        rec.len = x.len;
-        Ok(x.live)
+            if !ord.is_empty() {
+                ref_fetch_try(index, seg_gen, &mut r.ref_rows, &ord, &mut r.refpay)?;
+            }
+            Ok(())
+        })();
+        wbuf_arena_rebuild_exit_impl(slot, rebuilt);
+        res?;
     }
+    r.refready = true;
+    Ok(())
+}
+pub(crate) fn wbuf_ref_values_impl(r: &mut SiftCWbufReaderC, pos: usize) -> Result<Option<Range<usize>>, SiftError> {
+    if !r.refready {
+        ref_page(r, pos)?;
+    }
+    while r.refnext < r.ref_rows.len() && r.ref_rows[r.refnext].pos < pos {
+        r.refnext += 1;
+    }
+    let x = r.ref_rows[r.refnext];
+    r.refnext += 1;
+    Ok(x.live.then_some(x.off..x.off + x.len))
 }

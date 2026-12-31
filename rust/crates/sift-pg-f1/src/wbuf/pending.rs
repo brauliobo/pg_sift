@@ -3,17 +3,16 @@ use crate::lane::ops::{sift_lane_next, sift_lane_open};
 use crate::store::types::CSiftSegEntry;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
-    encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl, wbuf_limit_pages, wbuf_new_format, wbuf_payload_key,
-    wbuf_ref_to_arena_impl, wbuf_refresh_impl, wbuf_write_row_impl,
+    RowWriteSpec, encode_row_vec, lock_lane_tail_ref, wbuf_flag_overflow_impl, wbuf_key_leaf_ref, wbuf_limit_pages,
+    wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl, wbuf_write_row_impl,
 };
 use crate::wbuf::{
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftLanePageHeadC,
-    SiftSegEntryC, WbufKeyC, lane_flag_sealed_try, lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try,
-    pend_page_room, pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC, WbufKeyC,
+    lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try, pend_page_room,
+    pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
     relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 use core::cell::RefCell;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
@@ -75,45 +74,54 @@ pub fn sift_cwbuf_discard(index: u32) {
         }
     });
 }
-pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(), SiftError> {
-    unsafe {
-        for i in 0..PEND_SLOTS {
-            let (oid, spc, relnum) = PEND.with(|cell| {
-                let p = &cell.borrow().slots[i];
-                (p.index, p.tablespace, p.loc.rel_number)
-            });
-            if oid == 0 {
-                continue;
-            }
-            if crate::leaf::write_buffer_hooks::HistoricSnapshotActive() {
-                *index = oid;
-                *out = true;
-                return Ok(());
-            }
-            let file_oid = relid_by_filenumber_try(spc, relnum)?;
-            if file_oid != 0 {
-                *index = file_oid;
-                *out = true;
-                return Ok(());
-            }
-            let exists = reloid_exists_try(oid)?;
-            if exists {
-                *index = oid;
-                *out = true;
-                return Ok(());
-            }
-            PEND.with(|cell| slot_clear(&mut cell.borrow_mut(), i));
-        }
-        *out = false;
-        Ok(())
-    }
+fn slot_meta(i: usize) -> (u32, u32, u32) {
+    PEND.with(|cell| {
+        let p = &cell.borrow().slots[i];
+        (p.index, p.tablespace, p.loc.rel_number)
+    })
 }
-unsafe fn pend_find(index: *mut HostRel) -> Result<Option<usize>, SiftError> {
+fn cwbuf_pending_impl() -> Result<Option<u32>, SiftError> {
+    for i in 0..PEND_SLOTS {
+        let (oid, spc, relnum) = slot_meta(i);
+        if oid == 0 {
+            continue;
+        }
+        if unsafe { crate::leaf::write_buffer_hooks::HistoricSnapshotActive() } {
+            return Ok(Some(oid));
+        }
+        let file_oid = relid_by_filenumber_try(spc, relnum)?;
+        if file_oid != 0 {
+            return Ok(Some(file_oid));
+        }
+        if reloid_exists_try(oid)? {
+            return Ok(Some(oid));
+        }
+        PEND.with(|cell| slot_clear(&mut cell.borrow_mut(), i));
+    }
+    Ok(None)
+}
+pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(), SiftError> {
+    let got = cwbuf_pending_impl()?;
+    unsafe {
+        if let Some(oid) = got {
+            sift_pg_base::guard::write_opt(index, oid);
+            sift_pg_base::guard::write_opt(out, true);
+        } else {
+            sift_pg_base::guard::write_opt(out, false);
+        }
+    }
+    Ok(())
+}
+fn rel_loc_oid_spc(index: &HostRel) -> (CRelFileLocator, u32, u32) {
     let mut loc = CRelFileLocator::default();
     let (oid, spc) = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        (crate::col::pg_prim::sift_cpg_rel_oid(index), rel_tablespace(index.cast()))
+        rel_locator(index.as_ptr().cast(), &mut loc);
+        (crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr()), rel_tablespace(index.as_ptr().cast()))
     };
+    (loc, oid, spc)
+}
+fn pend_find(index: &HostRel) -> Result<Option<usize>, SiftError> {
+    let (loc, oid, spc) = rel_loc_oid_spc(index);
     let direct = PEND.with(|cell| {
         let st = cell.borrow();
         (0..PEND_SLOTS).find(|&i| st.slots[i].index != 0 && st.slots[i].loc == loc)
@@ -122,20 +130,14 @@ unsafe fn pend_find(index: *mut HostRel) -> Result<Option<usize>, SiftError> {
         return Ok(direct);
     }
     for i in 0..PEND_SLOTS {
-        let (slot_oid, slot_spc, slot_relnum) = PEND.with(|cell| {
-            let p = &cell.borrow().slots[i];
-            (p.index, p.tablespace, p.loc.rel_number)
-        });
-        if slot_oid == oid {
-            let file_oid = relid_by_filenumber_try(slot_spc, slot_relnum)?;
-            if file_oid == 0 {
-                PEND.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    st.slots[i].tablespace = spc;
-                    st.slots[i].loc = loc;
-                });
-                return Ok(Some(i));
-            }
+        let (slot_oid, slot_spc, slot_relnum) = slot_meta(i);
+        if slot_oid == oid && relid_by_filenumber_try(slot_spc, slot_relnum)? == 0 {
+            PEND.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.slots[i].tablespace = spc;
+                st.slots[i].loc = loc;
+            });
+            return Ok(Some(i));
         }
     }
     Ok(None)
@@ -148,61 +150,52 @@ struct PendRec {
     len: usize,
     off: usize,
 }
-unsafe fn parse_pend_rec(
-    index: *mut HostRel,
+fn parse_pend_rec(
+    index: &HostRel,
     h: &SiftCWbufHintC,
     rows: &[u8],
     pos: usize,
     crossed: &mut bool,
 ) -> Result<PendRec, SiftError> {
-    unsafe {
-        let (tid, stored_word) = (
-            ptr::read_unaligned(rows.as_ptr().add(pos) as *const CItemPointerData),
-            ptr::read_unaligned(rows.as_ptr().add(pos + size_of::<CItemPointerData>()) as *const u32),
-        );
-        let mut flags = pend_flags(stored_word);
-        let stored = (stored_word & !PEND_FLAGS) as usize;
-        let (mut len, pay_off) = (stored, pos + PEND_HEAD);
-        *crossed |= wbuf_ref_to_arena_impl(index, h.seg_gen, &tid, rows.as_ptr().add(pay_off), &mut len, &mut flags)?;
-        Ok(PendRec { tid, flags, stored, len, off: pay_off })
-    }
+    let tid = unsafe { ptr::read_unaligned(rows[pos..].as_ptr().cast::<CItemPointerData>()) };
+    let stored_word =
+        u32::from_ne_bytes(rows[pos + size_of::<CItemPointerData>()..pos + PEND_HEAD].try_into().unwrap_or([0; 4]));
+    let mut flags = pend_flags(stored_word);
+    let stored = (stored_word & !PEND_FLAGS) as usize;
+    let (mut len, pay_off) = (stored, pos + PEND_HEAD);
+    *crossed |= wbuf_ref_to_arena_impl(index, h.seg_gen, &tid, &rows[pay_off..pay_off + stored], &mut len, &mut flags)?;
+    Ok(PendRec { tid, flags, stored, len, off: pay_off })
 }
-unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
+fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     unsafe {
         let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
-        let schema = rel_schema_and_hint(index, &mut h)?;
-        let keyleaf = sift_cwbuf_key_leaf(index);
+        let schema = &*rel_schema_and_hint(index.as_ptr(), &mut h)?;
+        let keyleaf = wbuf_key_leaf_ref(index);
         let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
             let p = &mut st.slots[slot_idx];
-            let data = core::mem::take(&mut p.buf);
-            let res = (data, p.ovf, p.jnull, p.has_ref);
+            let res = (core::mem::take(&mut p.buf), p.ovf, p.jnull, p.has_ref);
             slot_clear(&mut st, slot_idx);
             res
         });
-        pend_check_slots_try(index, rows.as_ptr(), rows.len())?;
+        pend_check_slots_try(index.as_ptr(), rows.as_ptr(), rows.len())?;
         wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
         let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
         let mut next_rec: Option<(u64, PendRec)> = None;
-        let mut batch_tids = Vec::<CItemPointerData>::new();
-        let mut batch_flags = Vec::<u16>::new();
-        let mut batch_pays = Vec::<*const u8>::new();
-        let mut batch_lens = Vec::<usize>::new();
-        let mut batch_keys = Vec::<WbufKeyC>::new();
+        let (mut batch_tids, mut batch_flags, mut batch_pays, mut batch_lens, mut batch_keys) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         loop {
             if cur >= total {
                 break;
             }
-            let mut lane: c_int = 0;
-            let mut tailbuf: c_int = 0;
-            loop {
+            let (lane, tailbuf) = loop {
                 if h.seg_gen == 0 {
-                    wbuf_refresh_impl(index, &*schema, &mut h)?;
+                    wbuf_refresh_impl(index, schema, &mut h)?;
                 }
-                if super::core_wbuf::lock_lane_tail_ref(index, &mut h, has_ref, &mut lane, &mut tailbuf)? {
-                    break;
+                if let Some(got) = lock_lane_tail_ref(index, &mut h, has_ref)? {
+                    break got;
                 }
-            }
+            };
             let first = match next_rec.take() {
                 Some((ng, nr)) if ng == h.seg_gen => nr,
                 _ => parse_pend_rec(index, &h, &rows, cur, &mut crossed)?,
@@ -210,29 +203,20 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
             let mut room = pend_page_room(tailbuf) & !3usize;
             let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY as u16;
             if recsize(first.len) > room {
-                let mut key = WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 };
-                wbuf_payload_key(
-                    schema,
-                    keyleaf,
-                    first.flags,
-                    rows.as_ptr().add(first.off).cast(),
-                    first.stored,
-                    &mut key,
-                );
-                let key_ptr = if has_keys { &key as *const WbufKeyC } else { ptr::null() };
-                let mut tail = 0u32;
-                crossed |= wbuf_write_row_impl(
+                let key = wbuf_payload_key(schema, keyleaf, first.flags, &rows[first.off..first.off + first.stored]);
+                let (wc, tail) = wbuf_write_row_impl(
                     index,
                     &h,
-                    lane,
-                    tailbuf,
-                    &first.tid,
-                    first.flags,
-                    rows.as_ptr().add(first.off),
-                    first.len,
-                    key_ptr,
-                    &mut tail,
+                    &RowWriteSpec {
+                        lane,
+                        cur_buf: tailbuf,
+                        tid: first.tid,
+                        flags: first.flags,
+                        payload: &rows[first.off..first.off + first.len],
+                        key: has_keys.then_some(&key),
+                    },
                 )?;
+                crossed |= wc;
                 h.tail[lane as usize] = tail;
                 cur += PEND_HEAD + first.stored;
             } else {
@@ -244,13 +228,13 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                 let mut push_rec = |rec: &PendRec| {
                     batch_tids.push(rec.tid);
                     batch_flags.push(rec.flags);
-                    let p = rows.as_ptr().add(rec.off);
-                    batch_pays.push(p);
+                    batch_pays.push(rows[rec.off..].as_ptr());
                     batch_lens.push(rec.len);
-                    let mut key = WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 };
-                    if has_keys {
-                        wbuf_payload_key(schema, keyleaf, rec.flags, p.cast(), rec.stored, &mut key);
-                    }
+                    let key = if has_keys {
+                        wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored])
+                    } else {
+                        WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 }
+                    };
                     batch_keys.push(key);
                 };
                 push_rec(&first);
@@ -270,7 +254,7 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     end += PEND_HEAD + r.stored;
                 }
                 let tail = pend_write_batch_try(
-                    index,
+                    index.as_ptr(),
                     tailbuf,
                     wbuf_hs(h.format),
                     batch_tids.as_ptr(),
@@ -285,31 +269,110 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                 cur = end;
             }
         }
-        rel_set_hint(index, &h);
+        rel_set_hint(index.as_ptr(), &h);
         Ok(crossed)
     }
 }
-pub(crate) unsafe fn cwbuf_flush_impl(index: *mut HostRel) -> Result<bool, SiftError> {
-    unsafe {
-        if let Some(slot) = pend_find(index)? {
-            return pend_flush_slot(index, slot);
-        }
-        Ok(false)
+pub(crate) fn cwbuf_flush_impl(index: &HostRel) -> Result<bool, SiftError> {
+    if let Some(slot) = pend_find(index)? {
+        return pend_flush_slot(index, slot);
     }
+    Ok(false)
 }
-pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut HostRel) -> Result<(), SiftError> {
-    let any = PEND.with(|cell| cell.borrow().used > 0);
-    if any {
-        let _ = unsafe { cwbuf_flush_impl(index)? };
+pub(crate) fn wbuf_flush_for_read_impl(index: &HostRel) -> Result<(), SiftError> {
+    if PEND.with(|cell| cell.borrow().used > 0) {
+        let _ = cwbuf_flush_impl(index)?;
     }
     Ok(())
 }
 pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result<(), SiftError> {
     unsafe {
-        let crossed = cwbuf_flush_impl(index)?;
-        *out = crossed;
+        let idx = index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?;
+        sift_pg_base::guard::write_opt(out, cwbuf_flush_impl(idx)?);
         Ok(())
     }
+}
+fn cwbuf_pend_ref(
+    index: &HostRel,
+    href: &mut SiftCWbufHintC,
+    schema: &SiftColSchema,
+    row: &SiftColRowC,
+    xmin: u32,
+    is_ref: bool,
+) -> Result<(bool, bool), SiftError> {
+    let flags = wbuf_rec_flags(xmin, is_ref);
+    let empty = wbuf_room(wbuf_hs(wbuf_new_format(index)));
+    let (ovf, jnull, len, too_big) = PEND.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.enc.clear();
+        if (flags & SIFT_COLR_XMIN) != 0 {
+            st.enc.extend_from_slice(&xmin.to_ne_bytes());
+        }
+        let (ovf, jnull) = encode_row_vec(&mut st.enc, schema, row);
+        let len = st.enc.len();
+        let big = recsize(len) > empty;
+        if big && st.enc.capacity() > empty * 4 {
+            st.enc = Vec::new();
+        }
+        (ovf, jnull, len, big)
+    });
+    if too_big {
+        return Ok((false, false));
+    }
+    let slot_idx = match pend_find(index)? {
+        Some(i) => i,
+        None => {
+            let (loc, oid, spc) = rel_loc_oid_spc(index);
+            let alloc = PEND.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if st.used == PEND_SLOTS {
+                    return None;
+                }
+                let i = (0..PEND_SLOTS).find(|&i| st.slots[i].index == 0)?;
+                st.slots[i].index = oid;
+                st.slots[i].tablespace = spc;
+                st.slots[i].loc = loc;
+                st.used += 1;
+                Some(i)
+            });
+            let Some(i) = alloc else {
+                return Ok((false, false));
+            };
+            i
+        }
+    };
+    if href.seg_gen == 0 {
+        wbuf_refresh_impl(index, schema, href)?;
+    }
+    wbuf_flag_overflow_impl(index, href, ovf, jnull)?;
+    let stored = (len as u32)
+        | (if (flags & SIFT_COLR_XMIN) != 0 { PEND_XMIN } else { 0 })
+        | (if (flags & SIFT_COLR_REF) != 0 { PEND_REF } else { 0 });
+    let tid = row.tid;
+    let need_flush = PEND.with(|cell| {
+        let st = &mut *cell.borrow_mut();
+        let (slots, enc) = (&mut st.slots, &st.enc);
+        let p = &mut slots[slot_idx];
+        p.buf.reserve(PEND_HEAD + enc.len());
+        let tid_bytes =
+            unsafe { crate::guard::opt_slice((&raw const tid).cast::<u8>(), size_of::<CItemPointerData>()) };
+        p.buf.extend_from_slice(tid_bytes);
+        p.buf.extend_from_slice(&stored.to_ne_bytes());
+        p.buf.extend_from_slice(enc);
+        p.ovf |= ovf;
+        p.jnull |= jnull;
+        p.has_ref |= (flags & SIFT_COLR_REF) != 0;
+        p.buf.len() >= empty
+    });
+    let mut crossed = false;
+    if need_flush {
+        unsafe {
+            rel_set_hint(index.as_ptr(), href);
+            crossed = pend_flush_slot(index, slot_idx)?;
+            let _ = rel_schema_and_hint(index.as_ptr(), href)?;
+        }
+    }
+    Ok((true, crossed))
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_pend(
@@ -323,107 +386,30 @@ pub unsafe fn sift_rs_cwbuf_pend(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        *crossed = false;
-        let flags = wbuf_rec_flags(xmin, is_ref);
-        let empty = wbuf_room(wbuf_hs(wbuf_new_format(index)));
-        let (ovf, jnull, len, too_big) = PEND.with(|cell| {
-            let mut st = cell.borrow_mut();
-            st.enc.clear();
-            if (flags & SIFT_COLR_XMIN) != 0 {
-                st.enc.extend_from_slice(&xmin.to_ne_bytes());
-            }
-            let (ovf, jnull) = encode_row_vec(&mut st.enc, &*schema, &*row);
-            let len = st.enc.len();
-            let big = recsize(len) > empty;
-            if big && st.enc.capacity() > empty * 4 {
-                st.enc = Vec::new();
-            }
-            (ovf, jnull, len, big)
-        });
-        if too_big {
-            *out = false;
-            return Ok(());
-        }
-        let slot_idx = match pend_find(index)? {
-            Some(i) => i,
-            None => {
-                let mut loc = CRelFileLocator::default();
-                let (oid, spc) = {
-                    rel_locator(index.cast(), &mut loc);
-                    (crate::col::pg_prim::sift_cpg_rel_oid(index), rel_tablespace(index.cast()))
-                };
-                let alloc = PEND.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if st.used == PEND_SLOTS {
-                        return None;
-                    }
-                    for i in 0..PEND_SLOTS {
-                        if st.slots[i].index == 0 {
-                            st.slots[i].index = oid;
-                            st.slots[i].tablespace = spc;
-                            st.slots[i].loc = loc;
-                            st.used += 1;
-                            return Some(i);
-                        }
-                    }
-                    None
-                });
-                let Some(i) = alloc else {
-                    *out = false;
-                    return Ok(());
-                };
-                i
-            }
-        };
-        let href = &mut *h;
-        if href.seg_gen == 0 {
-            wbuf_refresh_impl(index, &*schema, href)?;
-        }
-        wbuf_flag_overflow_impl(index, href, ovf, jnull)?;
-        let stored: u32 = (len as u32)
-            | (if (flags & SIFT_COLR_XMIN) != 0 { PEND_XMIN } else { 0 })
-            | (if (flags & SIFT_COLR_REF) != 0 { PEND_REF } else { 0 });
-        let tid = (*row).tid;
-        let need_flush = PEND.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let (enc_ptr, enc_len) = (st.enc.as_ptr(), st.enc.len());
-            let p = &mut st.slots[slot_idx];
-            p.buf.reserve(PEND_HEAD + enc_len);
-            let tid_bytes = crate::guard::opt_slice((&raw const tid).cast::<u8>(), size_of::<CItemPointerData>());
-            p.buf.extend_from_slice(tid_bytes);
-            p.buf.extend_from_slice(&stored.to_ne_bytes());
-            let enc_slice = crate::guard::opt_slice(enc_ptr, enc_len);
-            p.buf.extend_from_slice(enc_slice);
-            p.ovf |= ovf;
-            p.jnull |= jnull;
-            p.has_ref |= (flags & SIFT_COLR_REF) != 0;
-            p.buf.len() >= empty
-        });
-        if need_flush {
-            rel_set_hint(index, href);
-            let c = pend_flush_slot(index, slot_idx)?;
-            *crossed = c;
-            let _ = rel_schema_and_hint(index, href)?;
-        }
-        *out = true;
+        let (idx, href, sref, rref) = (
+            index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
+            h.as_mut().ok_or_else(|| SiftError::invalid("null hint"))?,
+            schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
+            row.as_ref().ok_or_else(|| SiftError::invalid("null row"))?,
+        );
+        let (pended, did_cross) = cwbuf_pend_ref(idx, href, sref, rref, xmin, is_ref)?;
+        sift_pg_base::guard::write_opt(crossed, did_cross);
+        sift_pg_base::guard::write_opt(out, pended);
         Ok(())
     }
 }
-pub(crate) unsafe fn wbuf_count_rows_impl(
-    index: *mut HostRel,
-    entry: &SiftSegEntryC,
-    first_only: bool,
-) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_count_rows_impl(index: &HostRel, entry: &SiftSegEntryC, first_only: bool) -> Result<u64, SiftError> {
+    let hs = wbuf_hs(u16::from(entry.format));
     unsafe {
-        let (hs, entry) = (wbuf_hs(u16::from(entry.format)), &*ptr::from_ref(entry).cast::<CSiftSegEntry>());
-        let mut lanes = sift_lane_open(index, entry)?;
+        let cs = &*ptr::from_ref(entry).cast::<CSiftSegEntry>();
+        let mut lanes = sift_lane_open(index.as_ptr(), cs)?;
         let mut page: PageBytes = [0; BLCKSZ];
         let mut n = 0u64;
         while !first_only || n == 0 {
-            if sift_lane_next(index, entry.generation, &mut lanes, &mut page, hs, None)?.is_none() {
+            if sift_lane_next(index.as_ptr(), cs.generation, &mut lanes, &mut page, hs, None)?.is_none() {
                 break;
             }
-            n += u64::from((*(page_data(page.as_ptr()) as *const SiftLanePageHeadC)).nrecs);
+            n += u64::from(lane_page_head(&page).nrecs);
         }
         Ok(n)
     }
@@ -434,40 +420,40 @@ pub unsafe fn sift_rs_wbuf_count_rows(
     first_only: bool,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let n = wbuf_count_rows_impl(index, &*entry, first_only)?;
-        *out = n;
-        Ok(())
-    }
+    *out = wbuf_count_rows_impl(unsafe { &*index }, unsafe { &*entry }, first_only)?;
+    Ok(())
+}
+fn prepare_wbuf_op(index: &HostRel) -> Result<(u16, usize), SiftError> {
+    let format = wbuf_new_format(index);
+    wbuf_flush_for_read_impl(index)?;
+    Ok((format, wbuf_hs(format)))
 }
 pub unsafe fn sift_rs_cwbuf_seal(index: *mut HostRel, force: bool, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let format = wbuf_new_format(index);
-        wbuf_flush_for_read_impl(index)?;
-        let limit_pages = wbuf_limit_pages(index);
-        let limit = seal_limit_try(index, limit_pages)?;
-        *out = lane_seal_try(index, force, wbuf_hs(format), format, limit, false)?;
+        let idx = &*index;
+        let (format, hs) = prepare_wbuf_op(idx)?;
+        let limit = seal_limit_try(index, wbuf_limit_pages(idx))?;
+        sift_pg_base::guard::write_opt(out, lane_seal_try(index, force, hs, format, limit, false)?);
         Ok(())
     }
 }
 pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let format = wbuf_new_format(index);
-        wbuf_flush_for_read_impl(index)?;
-        *out = lane_rotate_try(index, wbuf_hs(format), format)?;
+        let (format, hs) = prepare_wbuf_op(&*index)?;
+        sift_pg_base::guard::write_opt(out, lane_rotate_try(index, hs, format)?);
         Ok(())
     }
 }
 pub unsafe fn sift_rs_cwbuf_seal_vacuum(index: *mut HostRel, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let format = wbuf_new_format(index);
-        wbuf_flush_for_read_impl(index)?;
-        let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
-        let mut seg_gen = lane_seal_try(index, false, wbuf_hs(format), format, lim, false)?;
+        let idx = &*index;
+        let (format, hs) = prepare_wbuf_op(idx)?;
+        let lim = (wbuf_limit_pages(idx) / 4).max((2 * SIFT_LANES) as u32);
+        let mut seg_gen = lane_seal_try(index, false, hs, format, lim, false)?;
         if seg_gen == 0 {
-            seg_gen = lane_seal_try(index, true, wbuf_hs(format), format, 0, true)?;
+            seg_gen = lane_seal_try(index, true, hs, format, 0, true)?;
         }
-        *out = seg_gen;
+        sift_pg_base::guard::write_opt(out, seg_gen);
         Ok(())
     }
 }
