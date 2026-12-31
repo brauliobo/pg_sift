@@ -691,8 +691,8 @@ pub fn check_release_owner_via<H: Host>(
     extents: &[(u32, u32)],
     check_unheld: bool,
 ) -> Result<(), SiftError> {
-    use crate::coalesce::{release_guard_check_batch, release_guard_check_unheld};
-    use crate::repack::walk_list_pages;
+    use crate::coalesce::ReleaseCheck;
+    use crate::repack::visit_list_pages;
     use crate::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q};
 
     let ranges: Vec<ExtentRange> = if single_blocks {
@@ -700,13 +700,12 @@ pub fn check_release_owner_via<H: Host>(
     } else {
         extents.iter().map(|&(s, n)| ExtentRange::new(BlockNo::new(s), n)).collect::<Result<_, _>>()?
     };
-    release_guard_check_batch(&ranges)?;
+    let check = ReleaseCheck::new(ranges)?;
     if !check_unheld {
         return Ok(());
     }
     let root = read_root_via(host, rel)?;
     let max_steps = u32::MAX as usize;
-    let mut held: Vec<ExtentRange> = Vec::new();
     let mut read_pg = |blk: u32| -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
         host.read_page(rel, blk, &mut buf)?;
@@ -722,10 +721,7 @@ pub fn check_release_owner_via<H: Host>(
     lists.push((root.meta.quarantine_head, SIFT_FSM_CLASS_QUEUE));
     lists.push((root.struct_queue.head, SIFT_FSM_CLASS_STRUCT_Q));
     for (head, cls) in lists {
-        let (_, exts, _) = walk_list_pages(head, cls, max_steps, &mut read_pg, &mut chk)?;
-        for e in exts {
-            held.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
-        }
+        visit_list_pages(head, cls, max_steps, &mut read_pg, &mut chk, |_, page| check.check_unheld(&page.entries))?;
     }
-    release_guard_check_unheld(&ranges, &held)
+    Ok(())
 }

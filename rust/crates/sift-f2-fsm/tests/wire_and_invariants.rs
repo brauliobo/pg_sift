@@ -5,10 +5,11 @@
 
 use sift_abi::SiftStatus;
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET};
-use sift_host::BlockNo;
+use sift_host::{BlockNo, ExtentRange};
 
 use sift_f2_fsm::{
-    FsmRootPage, SIFT_FSM_ROOT_V2_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF, SiftFsmStructFence,
+    FsmRootPage, ReleaseCheck, SIFT_FSM_ROOT_V2_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF, SiftFsmExtent,
+    SiftFsmStructFence,
 };
 
 #[test]
@@ -51,4 +52,17 @@ fn fsm_root_trailer_crc_and_fence_roundtrip() {
     let mut bad_fence = page;
     bad_fence[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF + 4] ^= 0x80;
     assert_eq!(FsmRootPage::decode(&bad_fence).unwrap_err().status(), SiftStatus::ErrCorruptIndex);
+}
+
+#[test]
+fn a_release_is_refused_exactly_when_a_list_holds_one_of_its_blocks() {
+    let released = [(40, 3), (10, 5), (20, 1)];
+    let ranges = released.iter().map(|&(start, n)| ExtentRange::new(BlockNo::new(start), n).unwrap());
+    let check = ReleaseCheck::new(ranges.collect()).unwrap();
+    let is_released = |block: u32| released.iter().any(|&(start, n)| (start..start + n).contains(&block));
+    for (start, nblocks) in (2..50).flat_map(|start| (0..12).map(move |n| (start, n))) {
+        let held = [SiftFsmExtent { start: 100, nblocks: 9, fence: 0 }, SiftFsmExtent { start, nblocks, fence: 0 }];
+        let twice = (start..start + nblocks).any(is_released);
+        assert_eq!(check.check_unheld(&held).is_err(), twice, "{start} {nblocks}");
+    }
 }

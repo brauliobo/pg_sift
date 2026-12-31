@@ -5,7 +5,7 @@
 use sift_f2_wire::page::{SIFT_F2_LOCK_FLOOR, SIFT_FSM_BLKNO};
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
-use crate::wire::{SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, class_blocks, class_floor};
+use crate::wire::{SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SiftFsmExtent, class_blocks, class_floor};
 
 /// Sorts extents by start block, rejects any overlap with `Err(CorruptIndex)`,
 /// and coalesces contiguous runs (`coalesce` in `coalesce.c`).
@@ -192,29 +192,32 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
     Ok(())
 }
 
-/// Double-free guard checking that none of `extents` overlaps any block already
-/// present in free lists, MVCC quarantine, or structural queue (`check_unheld`).
-pub fn release_guard_check_unheld(extents: &[ExtentRange], existing_held: &[ExtentRange]) -> Result<(), SiftError> {
-    release_guard_check_batch(extents)?;
-    if existing_held.is_empty() || extents.is_empty() {
-        return Ok(());
-    }
-    let mut held = existing_held.to_vec();
-    sift_host::sort::sort_by_key(&mut held[..], |e| e.start.as_u32());
+/// The blocks of one release in block order, compared with the lists of the allocator page by page.
+#[derive(Debug)]
+pub struct ReleaseCheck(Vec<ExtentRange>);
 
-    for &e in extents {
-        let e_start = u64::from(e.start.as_u32());
-        let e_end = e_start + u64::from(e.nblocks);
-        let idx = held.partition_point(|h| u64::from(h.start.as_u32()) + u64::from(h.nblocks) <= e_start);
-        if idx < held.len() && u64::from(held[idx].start.as_u32()) < e_end {
-            return Err(SiftError::corrupt_index(format!(
-                "A release of block {} frees a block that is free or queued already (duplicate release of block {}).",
-                e.start.as_u32(),
-                held[idx].start.as_u32()
-            )));
-        }
+impl ReleaseCheck {
+    pub fn new(mut extents: Vec<ExtentRange>) -> Result<Self, SiftError> {
+        release_guard_check_batch(&extents)?;
+        sift_host::sort::sort_by_key(&mut extents[..], |e| e.start.as_u32());
+        Ok(Self(extents))
     }
-    Ok(())
+
+    /// Refuses a release of blocks that `held` names as free, in quarantine or queued already.
+    pub fn check_unheld(&self, held: &[SiftFsmExtent]) -> Result<(), SiftError> {
+        for h in held.iter().filter(|h| h.nblocks > 0) {
+            let (start, end) = (u64::from(h.start), u64::from(h.start) + u64::from(h.nblocks));
+            let at = self.0.partition_point(|e| u64::from(e.start.as_u32()) + u64::from(e.nblocks) <= start);
+            if let Some(e) = self.0.get(at).filter(|e| u64::from(e.start.as_u32()) < end) {
+                return Err(SiftError::corrupt_index(format!(
+                    "A release of block {} frees a block that is free or queued already (duplicate release of block {}).",
+                    e.start.as_u32(),
+                    h.start
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------

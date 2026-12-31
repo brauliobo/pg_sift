@@ -299,33 +299,46 @@ fn walk_list_via<H: RepackHost>(
     Ok((pages, entries))
 }
 
-/// Walks any FSM class, quarantine, or structural list via a page-reading callback
-/// (`sift_fsm_walk_list` in `lists.c`).
-pub fn walk_list_pages(
+/// Hands every page of an FSM class, quarantine, or structural list to `visit`; returns the last page.
+pub fn visit_list_pages(
     head: u32,
     cls: u16,
     max_steps: usize,
     mut read_page: impl FnMut(u32) -> Result<[u8; BLCKSZ], SiftError>,
     mut check_interrupts: impl FnMut() -> Result<(), SiftError>,
-) -> Result<(u32, Vec<SiftFsmExtent>, Vec<u32>), SiftError> {
+    mut visit: impl FnMut(u32, &FsmListPage) -> Result<(), SiftError>,
+) -> Result<u32, SiftError> {
     let mut blk = head;
     let mut left = max_steps;
     let mut tail = INVALID_BLK;
-    let mut entries = Vec::new();
-    let mut pages = Vec::new();
     while blk != INVALID_BLK {
         check_interrupts()?;
         if left == 0 {
             return Err(SiftError::corrupt_index("An allocator list loops."));
         }
         left -= 1;
-        let buf = read_page(blk)?;
-        let page = FsmListPage::decode(&buf, cls)?;
-        entries.extend_from_slice(&page.entries);
-        pages.push(blk);
+        let page = FsmListPage::decode(&read_page(blk)?, cls)?;
+        visit(blk, &page)?;
         tail = blk;
         blk = page.next_blk;
     }
+    Ok(tail)
+}
+
+/// The last page, the entries and the pages of a list (`sift_fsm_walk_list` in `lists.c`).
+pub fn walk_list_pages(
+    head: u32,
+    cls: u16,
+    max_steps: usize,
+    read_page: impl FnMut(u32) -> Result<[u8; BLCKSZ], SiftError>,
+    check_interrupts: impl FnMut() -> Result<(), SiftError>,
+) -> Result<(u32, Vec<SiftFsmExtent>, Vec<u32>), SiftError> {
+    let (mut entries, mut pages) = (Vec::new(), Vec::new());
+    let tail = visit_list_pages(head, cls, max_steps, read_page, check_interrupts, |blk, page| {
+        entries.extend_from_slice(&page.entries);
+        pages.push(blk);
+        Ok(())
+    })?;
     Ok((tail, entries, pages))
 }
 

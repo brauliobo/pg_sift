@@ -1,6 +1,4 @@
 use crate::c::CAbiHost;
-use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
-use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
 use crate::guard::opt_slice_mut;
 use crate::manifest::fsm::rt_reclaim::{repack_commit_rs, repack_op_rs};
 use crate::manifest::fsm::rt_slab::claim_slab_inner;
@@ -8,14 +6,13 @@ use crate::manifest::fsm::tree::{read_list_page_copy, root_snapshot_copy};
 use crate::manifest::page_ref_and_out;
 use crate::manifest::pg_io::{CFsmCtx, rel_nblocks};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use sift_abi::HostRel;
+use sift_f2_fsm::pages::FsmListPage;
 use sift_f2_fsm::quarantine::quarantine_lag;
 use sift_f2_fsm::repack::{
     RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, coalesce_lists_should_repack,
-    eval_quarantine_head_eligible, queue_head_has_room, repack_lists, root_is_maintenance_idle, walk_list_pages,
+    eval_quarantine_head_eligible, queue_head_has_room, repack_lists, root_is_maintenance_idle, visit_list_pages,
 };
-use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
 #[repr(C)]
@@ -54,27 +51,6 @@ impl From<CRsRepackEnv> for RepackEnv {
     }
 }
 use crate::manifest::core_f2_wrap_f2i::sift_fsm_repack_phase_visit;
-fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Result<(), SiftError> {
-    unsafe {
-        if ev.is_null() {
-            return Ok(());
-        }
-        let vec = &mut *ev;
-        if vec.n == vec.max {
-            let new_max = if vec.max == 0 { 64 } else { vec.max * 2 };
-            let bytes = new_max * size_of::<SiftFsmExtent>();
-            vec.v = if vec.v.is_null() {
-                try_alloc(sift_r3_current_mcxt(), bytes, false, false)?.cast()
-            } else {
-                try_realloc(vec.v.cast(), bytes, false)?.cast()
-            };
-            vec.max = new_max;
-        }
-        *vec.v.add(vec.n) = SiftFsmExtent { start, nblocks, fence };
-        vec.n += 1;
-        Ok(())
-    }
-}
 struct PgRepackHost {
     ctx: *mut c_void,
     rel: *mut HostRel,
@@ -181,42 +157,20 @@ pub unsafe fn sift_rs_fsm_repack_lists(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_fsm_walk_list(
+/// Hands every page of an allocator list to `visit`; returns the last page.
+pub fn fsm_visit_list(
     rel: *mut HostRel,
     head: u32,
     size_class: u16,
-    rel_nblocks: u32,
-    out_ext: *mut CFsmExtVec,
-    out_pages: *mut CFsmExtVec,
-    out_tail: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
-        return Err(SiftError::invalid("sift_rs_fsm_walk_list: out_tail must not be null"));
+    visit: impl FnMut(u32, &FsmListPage) -> Result<(), SiftError>,
+) -> Result<u32, SiftError> {
+    let read = |blk| {
+        let mut buf = [0u8; BLCKSZ];
+        read_list_page_copy(rel, blk, c_int::from(size_class), &mut buf)?;
+        Ok(buf)
     };
-    let (tail, entries, pages) = walk_list_pages(
-        head,
-        size_class,
-        rel_nblocks as usize,
-        |blk| {
-            let mut buf = [0u8; BLCKSZ];
-            read_list_page_copy(rel, blk, c_int::from(size_class), &mut buf)?;
-            Ok(buf)
-        },
-        || {
-            if CAbiHost.interrupt_pending() {
-                CAbiHost.check_interrupts_slow()?;
-            }
-            Ok(())
-        },
-    )?;
-    for e in entries {
-        extvec_push(out_ext, e.start, e.nblocks, e.fence)?;
-    }
-    for blk in pages {
-        extvec_push(out_pages, blk, 1, 0)?;
-    }
-    *tail_dst = tail;
-    Ok(())
+    let interrupts = || if CAbiHost.interrupt_pending() { CAbiHost.check_interrupts_slow() } else { Ok(()) };
+    visit_list_pages(head, size_class, rel_nblocks(rel)? as usize, read, interrupts, visit)
 }
 pub unsafe fn sift_rs_fsm_queue_head_has_room(
     page: *const u8,

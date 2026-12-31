@@ -224,8 +224,11 @@ pub fn walk_struct_queue<H: Host>(
 }
 
 /// Validates walked structural queue entries against `struct_epoch` (`sift_fsm_walk_struct_queue`).
-pub fn validate_struct_queue_entries(entries: &[SiftFsmExtent], struct_epoch: u64) -> Result<(), SiftError> {
-    let mut prev_epoch = 0u64;
+pub fn validate_struct_queue_entries(
+    entries: &[SiftFsmExtent],
+    mut prev_epoch: u64,
+    struct_epoch: u64,
+) -> Result<u64, SiftError> {
     for e in entries {
         if e.nblocks != 1 || e.fence == 0 || e.fence < prev_epoch || e.fence > struct_epoch {
             return Err(SiftError::corrupt_index(format!(
@@ -236,7 +239,7 @@ pub fn validate_struct_queue_entries(entries: &[SiftFsmExtent], struct_epoch: u6
         }
         prev_epoch = e.fence;
     }
-    Ok(())
+    Ok(prev_epoch)
 }
 
 /// Appends `ext` into a raw `SiftFsmPageData` buffer (quarantine or structural queue),

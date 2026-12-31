@@ -499,7 +499,7 @@ pub fn walk_allocator_blocks(
     {
         return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root."));
     }
-    validate_struct_queue_entries(&st_exts, root.struct_queue.struct_epoch)?;
+    validate_struct_queue_entries(&st_exts, 0, root.struct_queue.struct_epoch)?;
     list_pages.extend(st_pgs);
     list_pages.extend(chain_blks);
 

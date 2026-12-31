@@ -4,7 +4,7 @@ use crate::f2::manifest::fsm::rt_release::{
     alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet, sift_fsm_release_unpublished_quiet,
 };
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
-use crate::f2::manifest::fsm::tree::{collect_held, release_quiet};
+use crate::f2::manifest::fsm::tree::{check_unheld, release_quiet};
 use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
 use crate::manifest::{INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 use core::ffi::c_int;
@@ -12,9 +12,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_fsm::coalesce::release_guard_check_unheld;
-use sift_f2_fsm::wire::SiftFsmExtent;
+use sift_f2_fsm::coalesce::ReleaseCheck;
 use sift_host::{BlockNo, ExtentRange, SiftError};
+use sift_pg_base::guard::opt_slice;
 const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
 const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
 const SIFT_PART_DESC_SIZE: usize = 312;
@@ -46,13 +46,6 @@ pub struct CSiftUncommittedGuard {
     pub may_orphan: bool,
 }
 sift_pg_base::from_zeros!(CSiftUncommittedGuard);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFsmExtVec {
-    pub v: *mut SiftFsmExtent,
-    pub n: usize,
-    pub max: usize,
-}
 use crate::manifest::fm::{
     sift_r3_fsm_release_part_quiet, sift_r3_fsm_testing_assert_enabled, sift_r3_hold_interrupts,
     sift_r3_resume_interrupts,
@@ -66,24 +59,8 @@ pub unsafe fn sift_rs_fsm_release_guard(
     unsafe {
         sift_rs_fsm_release_guard_check_batch(ext, n)?;
         if sift_r3_fsm_testing_assert_enabled() && n > 0 {
-            let mut held = CFsmExtVec { v: ptr::null_mut(), n: 0, max: 0 };
-            if let Err(e) = collect_held(rel, root, &mut held) {
-                if !held.v.is_null() {
-                    sift_r3_pfree(held.v);
-                }
-                return Err(e);
-            }
-            let slice = if held.n == 0 { &[] } else { sift_pg_base::guard::opt_slice(held.v, held.n) };
-            let ext_slice = sift_pg_base::guard::opt_slice(ext, n.max(0) as usize);
-            let held_ranges: Vec<ExtentRange> =
-                slice.iter().filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok()).collect();
-            let check_ranges: Vec<ExtentRange> =
-                ext_slice.iter().filter_map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks).ok()).collect();
-            let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
-            if !held.v.is_null() {
-                sift_r3_pfree(held.v);
-            }
-            check_res?;
+            let blocks = opt_slice(ext, n as usize).iter().map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks));
+            check_unheld(rel, root, &ReleaseCheck::new(blocks.collect::<Result<_, _>>()?)?)?;
         }
         Ok(())
     }

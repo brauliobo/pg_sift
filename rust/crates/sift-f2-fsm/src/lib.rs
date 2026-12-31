@@ -25,7 +25,7 @@ pub mod sweep;
 pub mod wire;
 
 pub use coalesce::{
-    coalesce_extents, cut_into_classes, extents_contain_block, release_guard_check_batch, release_guard_check_unheld,
+    ReleaseCheck, coalesce_extents, cut_into_classes, extents_contain_block, release_guard_check_batch,
     sort_extents_and_max_end,
 };
 pub use engine::FsmEngine;

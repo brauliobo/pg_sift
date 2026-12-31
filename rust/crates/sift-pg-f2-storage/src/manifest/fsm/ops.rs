@@ -12,7 +12,6 @@ use sift_f2_fsm::slab_ops::plan_online_reclaim_coalesced;
 use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_host_move, plan_suffix_trims};
 use sift_f2_fsm::struct_queue::{
     StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain, record_replay_fence,
-    validate_struct_queue_entries,
 };
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent, SiftFsmMetaPageData,
@@ -275,15 +274,6 @@ pub unsafe fn sift_rs_fsm_append_queue_entries(
         append_entries_to_page_buf(buf, &ranges, fence, f24_ext_write_allowed, format_version)
     }
 }
-pub fn sift_rs_fsm_validate_struct_entries(
-    entries: &[SiftFsmExtent],
-
-    struct_epoch: u64,
-) -> Result<(), sift_host::SiftError> {
-    let slice = entries;
-    validate_struct_queue_entries(slice, struct_epoch)
-}
-
 pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
     root_page: *const u8,
     head_page: *const u8,

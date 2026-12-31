@@ -5,10 +5,11 @@ use crate::f2::manifest::fsm::alloc::sift_rs_fsm_struct_release_room;
 use crate::f2::manifest::fsm::core::sift_fsm_quarantine_note;
 use crate::f2::manifest::fsm::ops::{
     CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_append_queue_entries,
-    sift_rs_fsm_eval_struct_head_drain, sift_rs_fsm_validate_struct_entries,
+    sift_rs_fsm_eval_struct_head_drain,
 };
 use crate::f2::manifest::fsm::page::sift_fsm_root_seal;
-use crate::f2::manifest::fsm::release_guard::{CFsmExtVec, sift_rs_fsm_release_guard};
+use crate::f2::manifest::fsm::release_guard::sift_rs_fsm_release_guard;
+use crate::f2::manifest::fsm::repack::fsm_visit_list;
 use crate::f2::manifest::fsm::rt::{
     ctx_exclusive_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut, push_free_run_inner, read_list_page_inner,
     read_root_inner, set_chain_flag_inner, set_high_water_inner, sift_fsm_high_water, sift_fsm_init_list_page,
@@ -37,6 +38,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_f2_fsm::pages::FsmListPage;
+use sift_f2_fsm::struct_queue::validate_struct_queue_entries;
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_PAGE_STRUCT_BATCH,
     SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_VERSION, SiftFsmExtent,
@@ -46,7 +49,6 @@ use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 const SIFT_F24_FSM_STRUCT_HEAD: u64 = 1 << 51;
 use crate::f2::manifest::fsm::rt_slab::{fsm_struct_mut, root_slabs_hdr};
 #[inline]
@@ -89,30 +91,32 @@ pub(crate) unsafe fn xlog_root_inner(rel: *mut sift_abi::HostRel, x: *mut CSiftX
         Ok(page)
     }
 }
-pub(crate) unsafe fn walk_struct_queue_inner(
+/// Hands every page of the structural queue to `visit`, and compares the queue with the allocator root.
+pub(crate) unsafe fn visit_struct_queue(
     rel: *mut sift_abi::HostRel,
     root: *mut u8,
-    out: *mut CFsmExtVec,
-    pages: &mut CFsmExtVec,
+    mut visit: impl FnMut(&FsmListPage) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
-            return Ok(());
-        }
-        let (first, q) = ((*out).n, *fsm_struct_mut(root));
-        let tail = crate::manifest::fsm::rt_lists::walk_list_inner(rel, q.head, SIFT_FSM_CLASS_STRUCT_Q, out, pages)?;
-        let got = ({ (*out).n } - first) as u64;
-        let bad_fence = root_has_replay_fence(root) && fsm_fence_mut(root).epoch > q.struct_epoch;
-        if tail != q.tail
-            || got != u64::from(q.extents)
-            || u64::from(q.extents) != q.blocks
-            || q.reserved != 0
-            || bad_fence
-        {
-            return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root."));
-        }
-        sift_rs_fsm_validate_struct_entries(opt_slice((*out).v.add(first), (*out).n - first), q.struct_epoch)
+    if unsafe { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
+        return Ok(());
     }
+    let q = unsafe { *fsm_struct_mut(root) };
+    let (mut extents, mut epoch) = (0_u64, 0);
+    let tail = fsm_visit_list(rel, q.head, SIFT_FSM_CLASS_STRUCT_Q, |_, page| {
+        extents += page.entries.len() as u64;
+        epoch = validate_struct_queue_entries(&page.entries, epoch, q.struct_epoch)?;
+        visit(page)
+    })?;
+    let bad_fence = unsafe { root_has_replay_fence(root) && fsm_fence_mut(root).epoch > q.struct_epoch };
+    if tail != q.tail
+        || extents != u64::from(q.extents)
+        || u64::from(q.extents) != q.blocks
+        || q.reserved != 0
+        || bad_fence
+    {
+        return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root."));
+    }
+    Ok(())
 }
 pub(crate) fn struct_release_room_inner(
     rel: *mut sift_abi::HostRel,

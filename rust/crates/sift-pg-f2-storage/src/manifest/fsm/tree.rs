@@ -1,6 +1,6 @@
+use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm::rehome_coalesce::CR3WindowSwap;
-use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
-use crate::f2::manifest::{CSiftExtent, sift_r3_pfree};
+use crate::f2::manifest::fsm::repack::fsm_visit_list;
 use crate::manifest::fsm::core::sift_fsm_slab_used;
 use crate::manifest::fsm::page::sift_fsm_root_seal;
 use crate::manifest::fsm::rt::{
@@ -10,11 +10,11 @@ use crate::manifest::fsm::rt::{
 use crate::manifest::fsm::rt_chain::{
     dir_put_inner, dir_read_inner, dir_take_inner, sift_fsm_dir_find, sift_fsm_dir_fits, sift_fsm_dir_free,
 };
-use crate::manifest::fsm::rt_lists::{note_shrink_inner, slab_mark_inner, walk_list_inner};
+use crate::manifest::fsm::rt_lists::{note_shrink_inner, slab_mark_inner};
 use crate::manifest::fsm::rt_reclaim::{reclaim_locked_inner, repack_lists_inner};
 use crate::manifest::fsm::rt_release::{meta_pool_drain_inner, release_inner};
 use crate::manifest::fsm::rt_slab::adopt_slabs_inner;
-use crate::manifest::fsm::rt_struct::{fsm_fence_mut, page_lsn, root_has_replay_fence, walk_struct_queue_inner};
+use crate::manifest::fsm::rt_struct::{fsm_fence_mut, page_lsn, root_has_replay_fence, visit_struct_queue};
 use crate::manifest::fsm::rt_sweep::{sift_fsm_note_orphans, sift_fsm_sweep_due, sweep_orphans_inner};
 use crate::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmPageHdr, GENERIC_XLOG_FULL_IMAGE, PgBuf, PgXlog,
@@ -26,6 +26,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_f2_fsm::coalesce::ReleaseCheck;
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DIRECTORY,
     SIFT_FSM_STRUCT_OFF, SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmStructQueue,
@@ -179,28 +180,19 @@ pub(crate) fn peek_struct_head(rel: *mut sift_abi::HostRel, struct_head: u32) ->
         Ok(out)
     }
 }
-pub(crate) unsafe fn collect_held(
+/// Refuses a release of blocks that a list of the allocator holds already.
+pub(crate) unsafe fn check_unheld(
     rel: *mut sift_abi::HostRel,
     root: *const u8,
-    out_held: &mut CFsmExtVec,
+    check: &ReleaseCheck,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut pages = CFsmExtVec { v: ptr::null_mut(), n: 0, max: 0 };
-        let root_mut = root.cast_mut();
-        let res = (|| -> Result<(), SiftError> {
-            let m = fsm_meta_mut(root_mut);
-            for k in 0..SIFT_FSM_NCLASSES {
-                let _ = walk_list_inner(rel, m.class_head[k], k as u16, out_held, &mut pages)?;
-            }
-            let _ = walk_list_inner(rel, m.quarantine_head, SIFT_FSM_CLASS_QUEUE, out_held, &mut pages)?;
-            walk_struct_queue_inner(rel, root_mut, out_held, &mut pages)?;
-            Ok(())
-        })();
-        if !pages.v.is_null() {
-            sift_r3_pfree(pages.v);
-        }
-        res
+    let root = root.cast_mut();
+    let m = unsafe { fsm_meta_mut(root) };
+    let classes = (0..SIFT_FSM_NCLASSES).map(|k| (m.class_head[k], k as u16));
+    for (head, class) in classes.chain([(m.quarantine_head, SIFT_FSM_CLASS_QUEUE)]) {
+        fsm_visit_list(rel, head, class, |_, page| check.check_unheld(&page.entries))?;
     }
+    unsafe { visit_struct_queue(rel, root, |page| check.check_unheld(&page.entries)) }
 }
 pub(crate) unsafe fn release_quiet(
     rel: *mut sift_abi::HostRel,

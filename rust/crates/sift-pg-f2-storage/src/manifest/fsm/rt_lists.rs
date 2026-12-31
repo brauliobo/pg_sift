@@ -3,8 +3,6 @@ use crate::f2::manifest::fsm::core::sift_fsm_class_floor;
 use crate::f2::manifest::fsm::ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
 use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
-use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
-use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
 use crate::f2::manifest::fsm::rt::{read_list_page_inner, read_root_inner};
 use crate::f2::manifest::fsm::rt_chain::{
     chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp, root_slabs_hdr,
@@ -17,7 +15,7 @@ use crate::f2::manifest::fsm::slab_sweep::{
 };
 use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf, PgXlog,
-    XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release, sift_f2_pg_now_us, sift_f2_pg_run_cb_try,
+    XLOG_PAGE_LIMIT, pg_call_res, sift_f2_pg_buf_unlock_release, sift_f2_pg_now_us, sift_f2_pg_run_cb_try,
     sift_f2_pg_xlog_register_try,
 };
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, SIFT_FSM_BLKNO, sift_f2_pg_rel_locator};
@@ -144,18 +142,6 @@ pub(crate) fn note_shrink_inner(rel: *mut HostRel, buf_guard: PgBuf, blocked: u1
         meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
     }
     x.finish()
-}
-pub(crate) fn walk_list_inner(
-    rel: *mut HostRel,
-    head: u32,
-    size_class: u16,
-    out: *mut CFsmExtVec,
-    pages: *mut CFsmExtVec,
-) -> Result<u32, SiftError> {
-    let nblocks = rel_nblocks(rel)?;
-    let mut tail = INVALID_BLOCK_NUMBER;
-    unsafe { sift_rs_fsm_walk_list(rel, head, size_class, nblocks, out.cast(), pages.cast(), &mut tail) }?;
-    Ok(tail)
 }
 unsafe fn slab_owner_inner(rel: *mut HostRel, root: *mut u8, x: *mut CSiftXlog, blk: u32) -> Result<u32, SiftError> {
     unsafe {
