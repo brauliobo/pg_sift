@@ -329,7 +329,7 @@ pub(super) fn bridge_search(call: &HostCallInfo) -> Result<Option<u64>, SiftErro
 
 fn search_listed(
     index: &HostRel,
-    args: &host::BridgeArgs,
+    args: &host::BridgeArgs<'_>,
     tids: &[CItemPointerData],
     cx: McxtRef<'_>,
     rows: &ResultSet<'_>,
@@ -345,7 +345,13 @@ fn search_listed(
         keys.sort_unstable();
         host_status!(sift_rs_r3_state_open_dir, index.as_ptr(), cx.as_ptr(), ptr::null(), &raw mut state)?;
         let found = (|| {
-            host_status!(sift_rs_r3_state_query, state, args.query.cast(), args.len as c_int, &raw mut query)?;
+            host_status!(
+                sift_rs_r3_state_query,
+                state,
+                args.query.as_ptr().cast(),
+                args.query.len() as c_int,
+                &raw mut query
+            )?;
             let (one, none) = (&raw mut query, ptr::null());
             host_status!(sift_rs_r3_plan_bind, state, one, 1, SIFT_BIND_SCORE, none, ptr::null(), &raw mut plan)?;
             sift_plan_set_tidbridge(plan, bridge.cast());

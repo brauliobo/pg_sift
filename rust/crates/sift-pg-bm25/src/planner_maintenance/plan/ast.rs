@@ -41,10 +41,7 @@ pg_function!(safe make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
     pg::make_const(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
 #[inline]
 pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(host::make_set(
-        if set.is_empty() { ptr::null_mut() } else { crate::host::ffi_input(set.as_ptr()) },
-        set.len() as i64,
-    )?)
+    host::make_set(set)
 }
 #[inline]
 pub(crate) fn strip_relabel(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {

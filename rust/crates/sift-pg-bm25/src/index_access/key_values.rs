@@ -23,8 +23,8 @@ impl<'a> RowKeys<'a> {
         slot: *mut TupleTableSlot,
         cx: McxtRef<'a>,
     ) -> Result<Self, PgError> {
-        // SAFETY: the caller holds the index open.
-        let keys = unsafe { KeyColumns::open(index, cx) }?;
+        // SAFETY: the caller holds the index open for `'a`.
+        let keys = KeyColumns::open(unsafe { &*index }, cx)?;
         let (info, executor, expressions) = cx.switch(|| {
             // SAFETY: as above.
             guard(|| unsafe {

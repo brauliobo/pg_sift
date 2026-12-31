@@ -1,6 +1,4 @@
 use super::{hook_dispatch, host, planner, planner_costs};
-use crate::dispatch::pg_pfree;
-use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, BTEQUAL_STRAT, BTGREATER_STRAT, BTGREATEREQUAL_STRAT, BTLESS_STRAT, BTLESSEQUAL_STRAT, BTREE_AM_OID,
     NT_BITMAPAND, NT_BITMAPANDPATH, NT_BITMAPHEAPPATH, NT_BITMAPINDEXSCAN, NT_BITMAPOR, NT_BITMAPORPATH, NT_BOOLEXPR,
@@ -49,15 +47,9 @@ pub(crate) fn scan_include_col(
         return Ok((-1, 0));
     }
     let nkey = idx.nkeys as usize;
-    let ncols = idx.columns as usize;
-    let keys = unsafe {
-        {
-            let ptr: *const i32 = idx.keys.cast();
-            opt_slice(ptr, ncols)
-        }
-    };
-    let end = ncols.min(nkey + SIFT_ATTR_MAXCOLS);
-    for (j, &k) in keys[nkey..end].iter().enumerate() {
+    let keys = idx.keys();
+    let end = keys.len().min(nkey + SIFT_ATTR_MAXCOLS);
+    for (j, &k) in keys.get(nkey..end).unwrap_or_default().iter().enumerate() {
         if k == varattno {
             return Ok((j as i32, vartype));
         }
@@ -196,27 +188,17 @@ fn qual_test(
                 if !attr_type_compat(ty, elem_ty) {
                     return Ok(false);
                 }
-                let arr = planner::attr_set(ri.value)?;
-                let m = arr.count as i32;
-                let set_ptr = arr.values.cast::<i64>();
-                let any_null = arr.has_null;
-                if m < 0 {
+                let Some(arr) = planner::attr_set(ri.value)? else {
                     return Ok(false);
-                }
-                if op == SIFT_AT_NOT_IN && any_null {
-                    if !set_ptr.is_null() {
-                        unsafe { pg_pfree(set_ptr) };
-                    }
+                };
+                if op == SIFT_AT_NOT_IN && arr.has_null {
                     *tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, &[], -1)?;
                     return Ok(true);
                 }
-                if m == 0 {
+                if arr.values.is_empty() {
                     return Ok(false);
                 }
-                let slice = unsafe { opt_slice(set_ptr, m.max(0) as usize) };
-                let res = add_test(*tests, col, op, 0, slice, -1);
-                unsafe { pg_pfree(set_ptr) };
-                *tests = res?;
+                *tests = add_test(*tests, col, op, 0, &arr.values, -1)?;
                 return Ok(true);
             }
             let p = attr_param_node(rhs, ty, true)?;
@@ -533,7 +515,7 @@ fn path_span(
         NT_INDEXPATH => {
             let ii = pi.child;
             let idx = crate::planner_maintenance::plan::ast::idx_info(ii.cast());
-            let key0 = if idx.columns > 0 { unsafe { idx.keys.cast::<i32>().read_unaligned() } } else { 0 };
+            let key0 = idx.key0();
             if idx.am as u32 != BTREE_AM_OID || key0 == 0 {
                 return Ok(WHOLE_HEAP);
             }
@@ -574,7 +556,7 @@ fn saop_saving_calc(
     if idx.am as u32 != BTREE_AM_OID {
         return Ok(0.0);
     }
-    let key0 = if idx.columns > 0 { unsafe { idx.keys.cast::<i32>().read_unaligned() } } else { 0 };
+    let key0 = idx.key0();
     let mut scans = 1.0f64;
     let mut range = 1.0f64;
     for item in list_iter(pi.detail.cast()) {

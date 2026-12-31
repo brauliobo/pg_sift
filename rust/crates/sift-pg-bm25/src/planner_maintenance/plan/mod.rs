@@ -566,7 +566,8 @@ fn has_score_column(mt: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     for node in list_iter(host::modify_targets(mt)) {
         let te = node_inspect(node);
         if te.tag == NT_TARGETENTRY && te.junk && !te.detail.is_null() {
-            let bytes = unsafe { core::ffi::CStr::from_ptr(te.detail.cast()).to_bytes() };
+            // SAFETY: `TargetEntry.resname` is a NUL-terminated C string when non-null.
+            let bytes = unsafe { sift_pg_base::guard::opt_cstr_bytes(te.detail.cast()) };
             if post_returning_score_idx(bytes).is_some() {
                 return Ok(true);
             }

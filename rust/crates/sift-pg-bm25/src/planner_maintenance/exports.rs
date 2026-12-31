@@ -9,17 +9,9 @@ use crate::planner_maintenance::write_buffer::InsertCall;
 use crate::text_index::TextIndex;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
+use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg;
-#[inline]
-unsafe fn page_data_used(page: *mut PgPageHeader) -> (*mut u8, usize) {
-    unsafe {
-        let hdr = &*page.cast::<PgPageHeader>();
-        let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
-        (page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET), used)
-    }
-}
 #[inline]
 pub(super) unsafe fn call_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, f)) };
@@ -69,7 +61,7 @@ pub(super) use bm25_exports;
 bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> u64 => val(index, 0, wbuf::wbuf_seal(TextIndex::from_raw(index), force));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 => val(index, 0, wbuf::wbuf_seal_vacuum(TextIndex::from_raw(index)));
-    pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(&InsertCall { index: TextIndex::from_raw(index.cast()), heap: &*heap.cast(), values: values.cast(), nulls, tid: row.cast(), info: info.cast(), check: check_unique.0 as c_int }));
+    pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(&InsertCall { index: TextIndex::from_raw(index.cast()), heap: &*heap.cast(), values: values.cast(), nulls, tid: &*row.cast(), info: info.cast(), check: check_unique.0 as c_int }));
     pub unsafe extern "C" fn sift_wbuf_has_docs(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry) -> bool => val(index, false, wread::wbuf_has_docs(TextIndex::from_raw(index), &*entry));
     pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(TextIndex::from_raw(index), &*entry, DeadRows(cb, cbstate), stats.cast()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool => val(index, false, step::claim(&*index, seg_gen, wait));
@@ -81,8 +73,8 @@ bm25_exports! {
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_run_step(index: *mut sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(index, 0, run_step_callback(&*index, propagate, callback, arg));
 }
 bm25_exports! {
-    pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(cp: *mut c_void, _np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), { let (cp_data, cp_used) = page_data_used(cp.cast()); wbuf::fill_piece_cb(cp.cast(), cp_data.cast(), arg.cast(), cp_used as u64) });
-    pub(crate) unsafe extern "C" fn bm25_wbuf_fill_stage_cb(cp: *mut c_void, np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), { let (cp_data, _) = page_data_used(cp.cast()); let (np_data, np_used) = page_data_used(np.cast()); wbuf::fill_stage_cb( np, cp_data.cast(), arg.cast(), np_data.cast(), np_used as u64, ) });
+    pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(cp: *mut c_void, _np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), wbuf::fill_piece_cb(&mut *cp.cast::<PageBytes>(), &*arg.cast()));
+    pub(crate) unsafe extern "C" fn bm25_wbuf_fill_stage_cb(cp: *mut c_void, np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), wbuf::fill_stage_cb(&mut *cp.cast::<PageBytes>(), &mut *np.cast::<PageBytes>(), &*arg.cast()));
     pub unsafe extern "C" fn sift_maint_worker_main(main_arg: usize) => void(ptr::null_mut(), { maint::worker_main(main_arg as u64, false) });
     pub unsafe extern "C" fn sift_read_promote_worker_main(main_arg: usize) => void(ptr::null_mut(), { maint::worker_main(main_arg as u64, true) });
     pub unsafe extern "C" fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) => void(index, step::unclaim(&*index, seg_gen));

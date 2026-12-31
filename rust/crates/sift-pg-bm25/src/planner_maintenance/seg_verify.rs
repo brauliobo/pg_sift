@@ -3,18 +3,17 @@ use super::host;
 use super::open_segment::TextSegment;
 use super::pg_syms::{bm25a_rel_must_exist, pg_try};
 use super::sql_open::{open_inspected, with_index};
-use super::wbuf_open::read_summary_from_page;
+use super::wbuf_open::{header_payload, index_pages, read_summary_from_page, write_summary_to_page};
 use super::wread::{WbufReader, wbuf_verify};
 use crate::analyze::RsAnalyzer;
 use crate::bm25::{sift_check_maintain, sift_inspect_expect};
-use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
+use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::dispatch::io::seg_maint_budget;
 use crate::dispatch::live::index_analyzer_config;
 use crate::guard::opt_slice;
 use crate::index_access::document::{BuildRow, KeyColumns};
-use crate::index_access::{child_context, in_context, unpack_tid};
-use crate::inv_api::tid_to_key;
-use crate::seg_abi::{CSiftDocChunk, CSiftSegSink};
+use crate::index_access::{child_context, in_context, pack_tid, unpack_tid};
+use crate::seg_abi::{CItemPointerData, CSiftDocChunk, CSiftSegSink};
 use crate::text_index::TextIndex;
 use crate::{SiftSegEntry, SiftTermFreq, SiftTermInfo};
 use core::ffi::{c_int, c_void};
@@ -356,8 +355,7 @@ fn table_of(index: &TextIndex) -> Result<OpenRel, SiftError> {
 
 fn verify_heap(index: &TextIndex, snapshot: &HostSnap, held: HeldRows) -> Result<(), SiftError> {
     in_context(c"sift verify heap", false, |cx| {
-        // SAFETY: the index is open, and the context lives until the check has ended.
-        let keys = unsafe { KeyColumns::open(index.as_ptr(), cx) }?;
+        let keys = KeyColumns::open(index, cx)?;
         let row = child_context(cx, c"sift verify heap row")?;
         let mut check = HeapCheck { keys, row, held };
         let heap = table_of(index)?;
@@ -380,7 +378,8 @@ unsafe extern "C" fn check_row(
             unsafe {
                 let check = &mut *state.cast::<HeapCheck<'_>>();
                 let row = check.keys.row(values, isnull);
-                check.check(tid_to_key(tid.cast()), row)
+                let tid = &*tid.cast::<CItemPointerData>();
+                check.check(pack_tid(tid.block(), tid.ip_posid), row)
             }
         });
     }
@@ -424,14 +423,14 @@ pub(super) fn test_legacy_summary(call: &HostCallInfo) -> Result<Option<u64>, Si
 }
 
 fn clear_summary(index: &TextIndex, entry: &SiftSegEntry) -> Result<bool, SiftError> {
-    let page = host::read_lane(index, u64::from(entry.header_blk), i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE))?;
-    let is_header = page.valid && page.page_type == u64::from(SIFT_PT_WBUFHEADER) && page.generation == entry.seg_gen;
-    // SAFETY: the page is locked.
-    let summary = is_header.then(|| unsafe { read_summary_from_page(page.data.cast(), page.used as usize) }).flatten();
+    use sift_page::{PageAt, PageEdit, PageEditor};
+    let mut edit = index_pages(index).edit()?;
+    let slot = edit.change(PageAt::main(entry.header_blk))?;
+    let summary = header_payload(edit.page(slot), entry.seg_gen).and_then(read_summary_from_page);
     if let Some(mut summary) = summary {
         summary.flags = 0;
-        host::write_summary(index, (&raw mut summary).cast(), page.buffer, false)?;
+        write_summary_to_page(edit.page_mut(slot), &summary, false);
+        edit.commit()?;
     }
-    super::write_buffer::unlock(page.buffer)?;
     Ok(summary.is_some())
 }

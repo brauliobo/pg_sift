@@ -4,11 +4,8 @@ use crate::analyze_doc::DocTerms;
 use crate::dispatch::live::index_analyzer_config;
 use crate::planner_maintenance::host;
 use core::ffi::{c_int, c_void};
-#[cfg(feature = "testing")]
-use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::{McxtOps, PgOwned};
-use sift_pg_sys::pg::UnlockReleaseBuffer;
 
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
@@ -31,24 +28,23 @@ use crate::consts::SIFT_MAX_FIELDS;
 use crate::consts::SIFT_SIMD_ALIGN;
 #[cfg(feature = "testing")]
 use crate::consts::{SIFT_GRP_MAXTIDS, SIFT_KERN_PAD};
-use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
-use crate::host::{check_interrupts_err, pg_alloc, pg_alloc_aligned};
+use crate::host::{check_interrupts_err, pg_alloc, pg_alloc_aligned, pg_mcxt_current};
 use crate::index_access::document::KeyColumns;
 #[cfg(feature = "testing")]
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::unique::{Prober, release_key};
-use crate::inv_api::tid_to_key;
+use crate::index_access::{pack_tid, with_current};
 use crate::pg::server::sift_page_edit_end;
 use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, sift_wbuf_has_docs};
 use crate::planner_maintenance::pg_syms::{
-    GetCurrentSubTransactionId, memory_context_alloc_zero, pg_try, sift_maint_after_seal, sift_maint_make_room,
-    sift_maint_self_promote,
+    GetCurrentSubTransactionId, pg_try, sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote,
 };
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::seg_abi::CItemPointerData;
 use crate::text_index::TextIndex;
 use sift_bm25::planner_maintenance_write_buffer_records::RsWbufHint;
 pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
@@ -68,7 +64,6 @@ pub(super) struct InsertState {
     lengths: [u16; SIFT_MAX_FIELDS],
 }
 static OOS_SENTINEL: u8 = 0;
-pg_function!(unlock(buffer: i64) -> () => UnlockReleaseBuffer(buffer as i32));
 pub(super) fn seal_lane(
     index: &TextIndex,
     sealed: &mut SiftSegEntry,
@@ -184,7 +179,7 @@ pub(super) struct InsertCall<'a> {
     pub heap: &'a HostRel,
     pub values: *const usize,
     pub nulls: *const bool,
-    pub tid: *mut c_void,
+    pub tid: &'a CItemPointerData,
     pub info: *mut c_void,
     pub check: c_int,
 }
@@ -207,30 +202,28 @@ pub(super) enum Prepared<'s> {
 }
 /// Tells if an index that takes no writes may skip the row.
 unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
-    // SAFETY: `call` holds the arguments of `aminsert`, whose index and values stay valid.
-    let row = unsafe {
-        KeyColumns::open(call.index.as_ptr(), McxtRef::from_raw(pg_mcxt_current()))?.row(call.values.cast(), call.nulls)
-    };
-    if row.is_indexed() {
-        // SAFETY: as above.
+    let indexed = with_current(|cx| {
+        let keys = KeyColumns::open(call.index, cx)?;
+        // SAFETY: `call` holds values and nulls for every key column of `call.index`.
+        let row = unsafe { keys.row(call.values.cast(), call.nulls) };
+        Ok::<_, SiftError>(row.is_indexed())
+    })?;
+    if indexed {
+        // SAFETY: `call` holds a valid `IndexInfo` and open index.
         pg_try(|| unsafe {
             host::set_insert_cache(call.info, crate::host::ffi_input(&raw const OOS_SENTINEL));
             sift_quarantine_stopped(call.index.as_ptr(), SIFT_SKIP_WRITE);
         })?;
     }
-    Ok(!row.is_indexed())
+    Ok(!indexed)
 }
 unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<*mut c_void, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
     unsafe {
         let mut config = index_analyzer_config(call.index.as_ptr())?;
+        let hint_ptr = host::wbuf_cache(call.index, core::mem::size_of::<RsWbufHint>() as u64)?;
         let wide = pg_try(|| {
-            let mut hint = info.amcache;
-            if hint.is_null() {
-                hint = memory_context_alloc_zero(info.index_context, size_of::<RsWbufHint>()).cast();
-                host::set_index_cache(call.index.as_ptr(), hint.cast());
-            }
-            let hint = &mut *hint.cast::<RsWbufHint>();
+            let hint = &mut *hint_ptr.cast::<RsWbufHint>();
             if !hint.has_bm25_64bit {
                 hint.bm25_64bit = sift_store_meta_has_flag(call.index.as_ptr(), SIFT_META_BM25_64BIT);
                 hint.has_bm25_64bit = true;
@@ -241,7 +234,8 @@ unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Resul
         config.set_prefix_len(0);
         let state = context.own(InsertState {
             analyzer: RsAnalyzer::open(config)?,
-            keys: KeyColumns::open(call.index.as_ptr(), context)?,
+            // SAFETY: PostgreSQL keeps the index open for the statement that owns `InsertState`.
+            keys: KeyColumns::open(&*call.index.as_ptr(), context)?,
             prober: ptr::null_mut(),
             layout,
             stmt_docs: 0,
@@ -288,35 +282,42 @@ pub(super) unsafe fn prepare_insert<'s>(
     let InsertState { analyzer, prober, lengths, .. } = state;
     // SAFETY: the caller passes the arguments of `aminsert`.
     let row = unsafe { state.keys.row(values.cast(), nulls) };
-    // SAFETY: the values live in the context of the statement.
-    let Some(document) = row.document(unsafe { McxtRef::from_raw(pg_mcxt_current()) })? else {
-        return Ok(Prepared::Answer(true));
-    };
     let unique_key = row.unique_key()?;
     let layout = state.layout;
+    let tid_key = pack_tid(tid.block(), tid.ip_posid);
     let mut is_unique = |key| -> Result<bool, SiftError> {
         // SAFETY: the caller passes the arguments of `aminsert`, and the prober belongs to its statement.
         unsafe {
             if prober.is_null() {
                 *prober = Prober::begin(heap.as_ptr(), index.as_ptr(), info.context)?;
             }
-            (**prober).check(values.cast(), nulls, tid_to_key(tid.cast()), check, key, layout)
+            (**prober).check(values.cast(), nulls, tid_key, check, key, layout)
         }
     };
     let checked = unique_key.filter(|_| check != UNIQUE_CHECK_NO);
-    if let Some(key) = checked.filter(|_| check == UNIQUE_CHECK_EXISTING) {
-        return Ok(Prepared::Answer(is_unique(key)?));
-    }
     let positions = state.pos_eligible && !info.narrow;
-    analyzer.set_positions(positions);
-    let Some(document) = analyzer.document(document.bytes(), unique_key)? else {
-        return Err(SiftError::invariant("an insert has no memory budget"));
+    let analyzed = with_current(|cx| -> Result<Option<Result<bool, DocTerms<'s>>>, SiftError> {
+        let Some(document) = row.document(cx)? else {
+            return Ok(None);
+        };
+        if let Some(key) = checked.filter(|_| check == UNIQUE_CHECK_EXISTING) {
+            return Ok(Some(Ok(is_unique(key)?)));
+        }
+        analyzer.set_positions(positions);
+        let Some(document) = analyzer.document(document.bytes(), unique_key)? else {
+            return Err(SiftError::invariant("an insert has no memory budget"));
+        };
+        Ok(Some(Err(document)))
+    })?;
+    let document = match analyzed {
+        None => return Ok(Prepared::Answer(true)),
+        Some(Ok(answer)) => return Ok(Prepared::Answer(answer)),
+        Some(Err(document)) => document,
     };
     let lengths = &mut lengths[..usize::from(state.fields)];
     field_lengths(document.terms, lengths);
     let unique = checked.map_or(Ok(true), is_unique)?;
-    // SAFETY: as above.
-    let stage = !info.speculating || pg_try(|| host::heap_committed(heap.as_ptr(), tid))?;
+    let stage = !info.speculating || pg_try(|| host::heap_committed(heap.as_ptr(), crate::host::ffi_input(tid)))?;
     state.stmt_docs += 1;
     Ok(Prepared::Write(Insertion {
         document,
@@ -358,14 +359,13 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
     pg_try(|| {
         // SAFETY: walks posting blob in testing mode inside `SIFT_HOST_TRY`.
         unsafe {
-            let args = crate::host::unwrap_or_raise(host::walk_args(call));
-            let raw_ptr = args.data.cast::<u8>();
-            let len = args.len as usize;
+            let (bytes, a, b, c, d) = crate::host::unwrap_or_raise(host::walk_args(call));
+            let len = bytes.len();
             let mut info = SiftTermInfo::default();
-            info.flags = args.a as u8;
-            info.df = args.b as u32;
-            info.codec_len = args.c as u64;
-            info.nnib = args.d as u32;
+            info.flags = a as u8;
+            info.df = b as u32;
+            info.codec_len = c as u64;
+            info.nnib = d as u32;
             info.post_len = len as u64;
             let mcxt = pg_mcxt_current();
             let mut eb = SiftErrBuf::default();
@@ -373,7 +373,7 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
             check_st(pg_alloc_aligned(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, true, &mut blob_raw, &mut eb), &eb);
             check_st(pg_alloc(mcxt, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false, &mut tf_raw, &mut eb), &eb);
             if len > 0 {
-                sift_pg_base::guard::copy_opt(raw_ptr, blob_raw.cast::<u8>(), len);
+                sift_pg_base::guard::opt_slice_mut(blob_raw.cast::<u8>(), len).copy_from_slice(bytes);
             }
             let pc = sift_post_open_blob(&info, blob_raw.cast(), mcxt);
             let cur = sift_post_cursor(pc);
@@ -393,8 +393,8 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
                 }
                 crate::host::unwrap_or_raise(check_interrupts_err());
                 sift_post_group_tf(pc, tf);
-                for i in 0..(cnt as usize) {
-                    tfsum += u64::from(*tf.add(i));
+                for &v in sift_pg_base::guard::opt_slice(tf, cnt as usize) {
+                    tfsum += u64::from(v);
                 }
                 posts += cnt;
             }

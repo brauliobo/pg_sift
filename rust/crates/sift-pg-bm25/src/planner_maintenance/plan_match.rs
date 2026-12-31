@@ -1,5 +1,4 @@
 use super::{hook_dispatch, host, planner_costs};
-use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{
     BTEQUAL_STRAT, BTREE_AM_OID, FLOAT8OID, INT8OID, INTERNALOID, NT_CONST, NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHER,
     NT_GATHERMERGE, NT_INCREMENTALSORT, NT_LIMIT, NT_MERGEAPPEND, NT_OPEXPR, NT_PARAM, NT_RESTRICTINFO, NT_RESULT,
@@ -78,14 +77,8 @@ pub(crate) fn index_matches_key(
     if idx.am as u32 != cat.am {
         return Ok(false);
     }
-    let nkey = idx.nkeys.max(0) as usize;
-    let keys = unsafe {
-        {
-            let ptr: *const i32 = idx.keys.cast();
-            opt_slice(ptr, nkey)
-        }
-    };
-    key_is_whole(nkey, keys, idx.expressions, idx.relid as u32, expr)
+    let keys = idx.key_cols();
+    key_is_whole(keys.len(), keys, idx.expressions, idx.relid as u32, expr)
 }
 fn unwrap_promotable_clause(
     mut clause: *mut sift_abi::PgNode,

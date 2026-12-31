@@ -4,7 +4,6 @@ use crate::bm25::{
     sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_db_has_extension, sift_store_meta_has_flag,
     sift_store_ops_any,
 };
-#[cfg(feature = "testing")]
 use crate::guard::opt_slice;
 use crate::host::rs_register_drop;
 use crate::host::unwrap_or_raise;
@@ -15,7 +14,7 @@ use crate::planner_maintenance::pg_syms::{
     get_typlenbyvalalign, lappend, list_member, pg_try,
 };
 #[cfg(feature = "testing")]
-use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID, cstring_to_text};
+use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID};
 use crate::planner_maintenance::plan::ast::list_iter;
 use crate::planner_maintenance::plan::bm25_scans_only;
 use crate::text_index::TextIndex;
@@ -218,11 +217,11 @@ pub(super) fn qual_range(
         let mut fl = [0usize; 8];
         fmgr_info(cmp, fl.as_mut_ptr().cast());
         let (mut mn, mut mx, mut any) = (0usize, 0usize, false);
-        for i in 0..(n.max(0) as usize) {
-            if *nl.add(i) {
+        let count = n.max(0) as usize;
+        for (&v, &is_null) in opt_slice(el, count).iter().zip(opt_slice(nl, count)) {
+            if is_null {
                 continue;
             }
-            let v = *el.add(i);
             if !any || host::compare_values(fl.as_mut_ptr().cast(), u64::from(coll), v as u64, mn as u64) < 0 {
                 mn = v;
             }
@@ -309,15 +308,21 @@ pub(super) fn group_keys(
         result.valid = false;
         return Ok(result);
     }
-    let mut gexprs = ptr::null_mut();
-    for sgc in list_iter(info.group) {
-        let ge = pg_try(|| unsafe { get_sortgroupclause_expr(sgc.cast(), info.targets) })?;
-        if ge.is_null() {
-            result.valid = false;
-            return Ok(result);
+    let gexprs = pg_try(|| unsafe {
+        let mut gexprs = ptr::null_mut();
+        for sgc in list_iter(info.group) {
+            let ge = get_sortgroupclause_expr(sgc.cast(), info.targets);
+            if ge.is_null() {
+                return None;
+            }
+            gexprs = lappend(gexprs, ge.cast());
         }
-        gexprs = pg_try(|| unsafe { lappend(gexprs, ge.cast()) })?;
-    }
+        Some(gexprs)
+    })?;
+    let Some(gexprs) = gexprs else {
+        result.valid = false;
+        return Ok(result);
+    };
     result.planner = root;
     result.source = input;
     result.target = output.cast();
@@ -393,4 +398,9 @@ pub(super) unsafe fn array_tids(array: *mut c_void) -> Result<Vec<CItemPointerDa
     Ok(unsafe { opt_slice(items, count.max(0) as usize).iter().map(|&at| *(at as *const CItemPointerData)).collect() })
 }
 #[cfg(feature = "testing")]
-pg_function!(text_datum(data: *mut c_void) -> u64 => cstring_to_text(data.cast()) as usize as u64);
+pub(super) fn text_datum(text: &str) -> Result<u64, SiftError> {
+    // SAFETY: `text` holds `text.len()` readable UTF-8 bytes copied by `cstring_to_text_with_len`.
+    pg_try(|| unsafe {
+        crate::pg::server::cstring_to_text_with_len(text.as_ptr().cast(), text.len() as c_int) as usize as u64
+    })
+}

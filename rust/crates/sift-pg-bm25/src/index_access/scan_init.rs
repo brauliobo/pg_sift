@@ -17,7 +17,7 @@ use crate::seg_abi::{
 use crate::seg_api::{sift_seg_attr_ncols, sift_seg_block_attr, sift_seg_docs};
 use crate::seg_live_api::sift_seg_page_live;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -28,29 +28,37 @@ use crate::consts::SIFT_BIND_SCORE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+const KEYED_ROW_BYTES: usize = SIFT_OFFMASK_WORDS * 64 * 9 + 8;
+
 #[inline]
-fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
-    unsafe {
-        if a.norows || a.row[pg].is_null() {
-            return SIFT_AV_UNKNOWN;
-        }
-        if a.width == c_int::from(SIFT_ATTR_RAW) {
-            sift_pg_base::guard::copy_opt(a.row[pg].add(slot * 8), core::ptr::from_mut(v).cast::<u8>(), 8);
-            return *a.row[pg].add((a.nslots[pg] as usize) * 8 + slot);
-        }
-        let w = a.width as u64;
-        let (bit, mut code) = ((slot as u64) * w, 0u64);
-        sift_pg_base::guard::copy_opt(a.row[pg].add((bit >> 3) as usize), (&raw mut code).cast::<u8>(), 8);
-        code = (code >> (bit & 7)) & ((1u64 << w) - 1);
-        if code == 0 {
-            return SIFT_AV_NULL;
-        }
-        if code == a.unk {
-            return SIFT_AV_UNKNOWN;
-        }
-        *v = (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64;
-        SIFT_AV_VALUE
+fn attr_get_rs(a: &CSiftAttrBlock, row: &[u8], pg: usize, slot: usize, v: &mut i64) -> u8 {
+    if a.norows || a.row.get(pg).is_none_or(|p| p.is_null()) {
+        return SIFT_AV_UNKNOWN;
     }
+    if a.width == c_int::from(SIFT_ATTR_RAW) {
+        let (Some(val), Some(&tag)) =
+            (sift_abi::bytes::try_i64_at(row, slot * 8), row.get((a.nslots[pg] as usize) * 8 + slot))
+        else {
+            return SIFT_AV_UNKNOWN;
+        };
+        *v = val;
+        return tag;
+    }
+    let w = a.width as u64;
+    let bit = (slot as u64) * w;
+    let Some(raw) = (1..64).contains(&w).then(|| sift_abi::bytes::try_u64_at(row, (bit >> 3) as usize)).flatten()
+    else {
+        return SIFT_AV_UNKNOWN;
+    };
+    let code = (raw >> (bit & 7)) & ((1u64 << w) - 1);
+    if code == 0 {
+        return SIFT_AV_NULL;
+    }
+    if code == a.unk {
+        return SIFT_AV_UNKNOWN;
+    }
+    *v = (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64;
+    SIFT_AV_VALUE
 }
 #[repr(C)]
 struct RsKeyedPage {
@@ -122,7 +130,10 @@ pub(crate) unsafe fn csc_bind_queries_inner(
         }
     }
 }
-fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
+/// # Safety
+/// `h.plan` and the slices pointed to by `kc` must be live for `h.nkeys` keys.
+unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
+    // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live.
     unsafe {
         let pl = &*h.plan;
         let blk = (key >> 16) as u32;
@@ -137,10 +148,9 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
         let nsegs = pl.nsegs.max(0) as usize;
         let segs = opt_slice(pl.seg, nsegs);
         let nkeys = h.nkeys.max(0) as usize;
-        let nb = SIFT_OFFMASK_WORDS * 64 * 9 + 8;
         let attrs_sl = opt_slice_mut(kc.attrs, nkeys);
         let keyinclude_sl = opt_slice(kc.keyinclude, nkeys);
-        let rows_sl = opt_slice_mut(kc.rows, nkeys * nb);
+        let rows_sl = opt_slice_mut(kc.rows, nkeys * KEYED_ROW_BYTES);
         for i in 0..nsegs {
             let s = ((kc.hint as usize) + i) % nsegs;
             let seg = segs[s];
@@ -163,7 +173,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                     }
                     sift_seg_block_attr(&mut *seg, &dc, (page / SIFT_BLK_PAGES) as c_int, 1u32 << pg, col, ab);
                     if !ab.row[pg].is_null() {
-                        let row_chunk = &mut rows_sl[k * nb..(k + 1) * nb];
+                        let row_chunk = &mut rows_sl[k * KEYED_ROW_BYTES..(k + 1) * KEYED_ROW_BYTES];
                         let bs = if ab.width == c_int::from(SIFT_ATTR_RAW) {
                             (ab.nslots[pg] as usize) * 9
                         } else {
@@ -219,7 +229,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 if h.kincluded {
                     let nk = h.nkeys.max(0) as usize;
                     kc.attrs = palloc0(nk * core::mem::size_of::<CSiftAttrBlock>()).cast();
-                    kc.rows = palloc(nk * (SIFT_OFFMASK_WORDS * 64 * 9 + 8)).cast();
+                    kc.rows = palloc(nk * KEYED_ROW_BYTES).cast();
                 }
                 h.kcache_rs = kc_ptr.cast();
                 h.it = sift_iter_begin(h.plan);
@@ -230,13 +240,18 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 let off = ((key & 0xFFFF) as usize).saturating_sub(1);
                 let nk = h.nkeys.max(0) as usize;
                 let attrs_sl = opt_slice(kc.attrs, nk);
+                let rows_sl = opt_slice(kc.rows, nk * KEYED_ROW_BYTES);
                 let knull_sl = opt_slice_mut(kc.knull, nk);
                 let kkey_sl = opt_slice_mut(kc.kkey, nk);
                 let keytype_sl = opt_slice(kc.keytype, nk);
                 for i in 0..nk {
                     let mut v = 0i64;
-                    let stv =
-                        if pg < 0 { SIFT_AV_UNKNOWN } else { attr_get_rs(&attrs_sl[i], pg as usize, off, &mut v) };
+                    let stv = if pg < 0 || rows_sl.is_empty() {
+                        SIFT_AV_UNKNOWN
+                    } else {
+                        let row = &rows_sl[i * KEYED_ROW_BYTES..(i + 1) * KEYED_ROW_BYTES];
+                        attr_get_rs(&attrs_sl[i], row, pg as usize, off, &mut v)
+                    };
                     if stv != SIFT_AV_UNKNOWN {
                         let isn = stv == SIFT_AV_NULL;
                         knull_sl[i] = isn;
@@ -262,15 +277,15 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
         })
     }
 }
+/// # Safety
+/// `node` and `estate` must be live PostgreSQL custom scan and executor state pointers.
 pub(crate) unsafe fn fb_begin_rs(
     node: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
-    nclause_out: &mut c_int,
-    need_max_out: &mut bool,
-    pg_handles_out: &mut *mut CScanHead,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(usize, bool, NonNull<CScanHead>), SiftError> {
+    // SAFETY: the caller supplies live PostgreSQL scan and executor pointers.
+    let (nclause, need_max, raw) = unsafe {
         guarded_call(|| {
             let td = CreateTemplateTupleDesc(1);
             TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
@@ -297,11 +312,11 @@ pub(crate) unsafe fn fb_begin_rs(
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
                 PredicateLockRelation(heap.cast(), snap.cast());
             }
-            *nclause_out = a.count as c_int;
-            *need_max_out = a.valid;
-            *pg_handles_out = h.cast();
+            (a.count.max(0) as usize, a.valid, h.cast::<CScanHead>())
         })
-    }
+    }?;
+    let handles = NonNull::new(raw).ok_or_else(|| SiftError::invariant("fallback scan returned no handles"))?;
+    Ok((nclause, need_max, handles))
 }
 pub(super) unsafe fn query_array(datum: u64) -> (*mut usize, *mut bool, c_int) {
     let request = unsafe { requests::ArrayInfo::run_checked(|r| r.datum = datum) };

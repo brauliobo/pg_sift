@@ -170,7 +170,7 @@ unsafe fn text_of(
 ) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     // SAFETY: the caller passes an open index, the values of a row of it and a live context.
     unsafe {
-        let row = KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values.cast(), isnull);
+        let row = KeyColumns::open(&*index, McxtRef::from_raw(ptr::null_mut()))?.row(values.cast(), isnull);
         Ok(row.document(McxtRef::from_raw(cx))?.map_or(ptr::null_mut(), Document::as_ptr))
     }
 }

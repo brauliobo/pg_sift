@@ -4,9 +4,10 @@ use crate::bm25::{
     sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level,
     sift_agg_upper_paths, sift_query_touches_sift,
 };
+use crate::index_access::with_current;
 use crate::planner_maintenance::pg_syms::{
     CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
-    makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
+    makeTargetEntry, makeVar, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::planner_maintenance::plan::ast::{list_iter, list_len};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -14,6 +15,8 @@ use core::ptr::{self, NonNull};
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
+use sift_pg_base::guard::opt_cstr_bytes;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::{AbortCurrentTransaction, FlushErrorState, PopActiveSnapshot};
 const SIFT_ADAPTIVE_SMALL: c_int = 1;
@@ -33,23 +36,14 @@ fn append_score_target_entries(
     for (i, e) in list_iter(found).enumerate() {
         added = true;
         tlen += 1;
-        let nm = if named {
-            Some(std::ffi::CString::new(format!("sift_returning_score_{i}")).unwrap_or_default())
+        let ps = if named {
+            let s = std::ffi::CString::new(format!("sift_returning_score_{i}")).unwrap_or_default();
+            with_current(|cx| Ok::<_, SiftError>(cx.alloc_slice(s.as_bytes_with_nul())?.as_mut_ptr().cast::<c_char>()))?
         } else {
-            None
+            ptr::null_mut()
         };
-        tl = pg_try(|| unsafe {
-            let ps = match nm.as_ref() {
-                Some(s) => {
-                    let b = s.as_bytes_with_nul();
-                    let p = palloc(b.len()).cast::<c_char>();
-                    sift_pg_base::guard::copy_opt(s.as_ptr(), p, b.len());
-                    p
-                }
-                None => ptr::null_mut(),
-            };
-            lappend(tl, makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast())
-        })?;
+        // SAFETY: `tl` and `e` are live planner nodes; `ps` is null or palloc'd in the current context.
+        tl = pg_try(|| unsafe { lappend(tl, makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast()) })?;
     }
     if added {
         host::set_targets(query.cast(), tl);
@@ -88,12 +82,11 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
 ) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let err = pg_try(|| unsafe {
-            let e = {
-                let _mcxt = crate::dispatch::PgMcxtGuard::switch(cx.cast());
+            let e = McxtRef::from_raw(cx).switch(|| {
                 let e = CopyErrorData();
                 FlushErrorState();
                 e
-            };
+            });
             AbortCurrentTransaction();
             e
         })?;
@@ -121,11 +114,8 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         let want = format!("sift_returning_score_{idx}");
         for te in list_iter(tlist) {
             let ti = host::node_info(te);
-            if ti.junk && !ti.detail.is_null() {
-                let nm = core::ffi::CStr::from_ptr(ti.detail.cast()).to_str().unwrap_or("");
-                if nm == want {
-                    return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
-                }
+            if ti.junk && opt_cstr_bytes(ti.detail.cast()) == want.as_bytes() {
+                return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
             }
         }
         ptr::null_mut()

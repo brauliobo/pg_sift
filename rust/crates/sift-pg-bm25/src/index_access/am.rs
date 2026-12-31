@@ -6,14 +6,14 @@ use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_state_open, sift_sta
 use crate::index_access::host::system::bm25a_now_us;
 use crate::index_access::requests::{IndexFlags, Request};
 use crate::index_access::safe_requests::index_info;
-use crate::index_access::{create_sub_mcxt, unique, unpack_tid, with_errctx};
+use crate::index_access::{child_context, unique, unpack_tid, with_current, with_errctx};
 use crate::iter::{iter_next_rs, sift_iter_end};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::{
-    IndexScan, McxtOps, McxtRef, NewKeys, Pg, PgError, PgMemCtx, RelFields, SqlState, StartedScan, TidBitmap, guard,
-    guard_with, pg_entry,
+    IndexScan, LockMode, McxtOps, McxtRef, NewKeys, OpenRel, Pg, PgError, RelFields, SqlState, StartedScan, TidBitmap,
+    guard, guard_with, pg_entry,
 };
 use sift_pg_base::sys::pg::{
     self, BlockIdData, ItemPointerData, ItemPointerSet, SK_ISNULL, ScanDirection, ScanKeyData, VARDATA_ANY,
@@ -75,11 +75,10 @@ pub fn sift_amendscan(mut scan: IndexScan<'_>) -> Result<(), PgError> {
 
 /// Runs `body` in a memory context of its own, which is gone afterwards.
 fn in_work_context<T>(body: impl FnOnce(McxtRef<'_>) -> Result<T, PgError>) -> Result<T, PgError> {
-    let context = create_sub_mcxt(c"sift scan", true)?;
-    // SAFETY: nothing else owns the new context, and its parent is current for the whole callback.
-    let context = unsafe { PgMemCtx::from_owned(context) }
-        .ok_or_else(|| SiftError::invariant("PostgreSQL created no memory context"))?;
-    context.mcxt().switch(|| body(context.mcxt()))
+    with_current(|parent| {
+        let context = child_context(parent, c"sift scan")?;
+        context.mcxt().switch(|| body(context.mcxt()))
+    })
 }
 
 enum Search {
@@ -219,13 +218,12 @@ unsafe fn add_pages(
 
 /// The executor then checks the condition on every row of the table.
 fn add_every_page(table: u32, bitmap: &mut TidBitmap<'_>) -> Result<i64, PgError> {
-    // SAFETY: the table of an open index exists, and only plain values are live here.
+    let table = OpenRel::<sift_pg_base::pg::TableRel>::open(table, LockMode::ACCESS_SHARE)?;
+    // SAFETY: `table` is open for the duration of the guard, and only plain values are live inside it.
     unsafe {
         guard_with(|token| {
-            let table = pg::table_open(table, pg::AccessShareLock);
-            let blocks = crate::pg::server::sift_vis_nblocks(table.cast());
+            let blocks = crate::pg::server::sift_vis_nblocks(table.as_ptr());
             (0..blocks).for_each(|block| bitmap.add_page(token, block));
-            pg::table_close(table, pg::AccessShareLock);
             i64::from(blocks)
         })
     }

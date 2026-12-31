@@ -7,12 +7,13 @@ use crate::bm25::{
 };
 use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pos_text_slice;
+use crate::guard::opt_slice;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bm25a_relid_is_sift_table, bms_overlap, clause_selectivity, construct_array,
     copyObjectImpl, create_empty_pathtarget, exprCollation, get_func_namespace, get_opfamily_member, get_typlenbyval,
-    index_close, index_open, lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const,
-    make_opclause, makeTargetEntry, makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try,
-    pull_var_clause, set_opfuncid, set_pathtarget_cost_width, sift_agg_semi_paths,
+    lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const, make_opclause, makeTargetEntry,
+    makeVar, mark_partial_aggref, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
+    set_pathtarget_cost_width, sift_agg_semi_paths,
 };
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_iter, list_len, list_ptr_at, node_inspect,
@@ -22,6 +23,7 @@ use core::ptr;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::{get_atttypetypmodcoll, get_func_name, get_namespace_oid, get_tablespace_page_costs};
 const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;
@@ -94,7 +96,7 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
                 let (mut l1, mut l2) = (0i32, 0i32);
                 pos_text_slice(s1.cast(), &mut p1, &mut l1);
                 pos_text_slice(s2.cast(), &mut p2, &mut l2);
-                l1 == 1 && *p1.cast::<u8>() == SIFT_FIELD_SEP && l2 == 0
+                opt_slice(p1.cast::<u8>(), l1.max(0) as usize) == [SIFT_FIELD_SEP] && l2 == 0
             })?;
             if sep_ok {
                 output_value = a0.child;
@@ -110,18 +112,18 @@ pub(super) fn build_text_array(queries: *mut PgList, constant: bool) -> Result<*
         let output_value = host::array_expr(queries, u64::from(coll))?;
         return Ok(output_value);
     }
-    let n = list_len(queries);
-    let ts: *mut usize = pg_try(|| unsafe { palloc0(n.max(1) * size_of::<usize>()).cast() })?;
+    let mut ts: Vec<usize> = Vec::with_capacity(list_len(queries));
     let mut coll = 0u32;
     for (i, q) in list_iter(queries).enumerate() {
         let ni = node_inspect(q);
         if i == 0 {
             coll = ni.collation as u32;
         }
-        unsafe { *ts.add(i) = ni.value as usize };
+        ts.push(ni.value as usize);
     }
+    // SAFETY: `ts` holds `ts.len()` text datums copied by `construct_array`.
     pg_try(|| unsafe {
-        let arr = construct_array(ts, n as c_int, TEXTOID, -1, false, b'i' as c_char);
+        let arr = construct_array(ts.as_mut_ptr(), ts.len() as c_int, TEXTOID, -1, false, b'i' as c_char);
         make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
     })
 }
@@ -140,34 +142,36 @@ pub(super) fn amcost_est(
     index: *mut HostIndexOptInfo,
     loops: f64,
 ) -> Result<AmcostEst, SiftError> {
-    pg_try(|| unsafe {
-        let ii_inf = host::idx_info(index);
-        let idx = index_open(ii_inf.oid as u32, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
-        let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-        let out = sift_quarantine_cost(idx, ii_inf.pages as f64, &mut st, &mut tot, &mut sel, &mut cor, &mut pg);
-        let mut other = false;
-        if !out && ii_inf.nkeys > 1 {
-            let mut config = crate::host::unwrap_or_raise(index_analyzer_config(idx));
-            config.clear_fields();
-            other = !config.agrees(&SiftAnalyzerConfig::default());
-        }
-        index_close(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
-        if !out && !other {
-            let gc = host::generic_cost(root, path, loops);
-            st = gc.startup;
-            tot = gc.total;
-            sel = gc.selectivity;
-            pg = gc.pages;
-        }
-        AmcostEst {
-            startup: st,
-            total: tot,
-            selectivity: sel,
-            correlation: cor,
-            quarantine: out,
-            other,
-            pages: pg.to_bits(),
-        }
+    let ii_inf = host::idx_info(index);
+    let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(ii_inf.oid as u32, LockMode::NO_LOCK)?;
+    let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    // SAFETY: `idx` is open for the duration of the call.
+    let out = pg_try(|| unsafe {
+        sift_quarantine_cost(idx.as_ptr(), ii_inf.pages as f64, &mut st, &mut tot, &mut sel, &mut cor, &mut pg)
+    })?;
+    let mut other = false;
+    if !out && ii_inf.nkeys > 1 {
+        // SAFETY: `idx` is open.
+        let mut config = unsafe { index_analyzer_config(idx.as_ptr()) }?;
+        config.clear_fields();
+        other = !config.agrees(&SiftAnalyzerConfig::default());
+    }
+    drop(idx);
+    if !out && !other {
+        let gc = pg_try(|| host::generic_cost(root, path, loops))?;
+        st = gc.startup;
+        tot = gc.total;
+        sel = gc.selectivity;
+        pg = gc.pages;
+    }
+    Ok(AmcostEst {
+        startup: st,
+        total: tot,
+        selectivity: sel,
+        correlation: cor,
+        quarantine: out,
+        other,
+        pages: pg.to_bits(),
     })
 }
 pub(super) struct FetchPagesCost {
@@ -245,21 +249,22 @@ pub(super) fn build_scan_tlist(
         let l3 = list_concat(l2, list_copy(cuts.cast()));
         pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders)
     })?;
-    let mut exprs = ptr::null_mut();
-    for v in list_iter(vars) {
-        let ni = node_inspect(v);
-        if ni.tag == NT_VAR && ni.kind == rel_id {
-            exprs = pg_try(|| unsafe { list_append_unique(exprs, v.cast()) })?;
+    // SAFETY: `vars` and `scores` are live PostgreSQL lists in the planner context.
+    pg_try(|| unsafe {
+        let mut exprs = ptr::null_mut();
+        for v in list_iter(vars) {
+            let ni = node_inspect(v);
+            if ni.tag == NT_VAR && ni.kind == rel_id {
+                exprs = list_append_unique(exprs, v.cast());
+            }
         }
-    }
-    exprs = pg_try(|| unsafe { list_concat(exprs, scores) })?;
-    let mut tl = ptr::null_mut();
-    for (i, e) in list_iter(exprs).enumerate() {
-        tl = pg_try(|| unsafe {
-            lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast())
-        })?;
-    }
-    Ok(tl)
+        exprs = list_concat(exprs, scores);
+        let mut tl = ptr::null_mut();
+        for (i, e) in list_iter(exprs).enumerate() {
+            tl = lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
+        }
+        tl
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn join_agg_paths(

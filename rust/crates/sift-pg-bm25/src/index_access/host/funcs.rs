@@ -15,12 +15,14 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub(crate) unsafe fn bm25a_fcinfo_inspect(fcinfo: *mut sift_abi::HostCallInfo, out: *mut Bm25aFuncArgs) {
-    let mut a = requests::FunctionArgs { call: fcinfo.cast(), args: out.cast() };
+pub(crate) fn bm25a_fcinfo_inspect(fcinfo: &sift_abi::HostCallInfo, out: &mut Bm25aFuncArgs) {
+    let mut a = requests::FunctionArgs { call: fcinfo.as_ptr().cast(), args: core::ptr::from_mut(out).cast() };
+    // SAFETY: `fcinfo` is the active PostgreSQL function call and `out` is writable.
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
-pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: *mut sift_abi::HostCallInfo, extra: *mut c_void) {
-    let mut a = requests::FunctionExtra { call: fcinfo.cast(), extra: extra.cast() };
+pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: &sift_abi::HostCallInfo, extra: *mut c_void) {
+    let mut a = requests::FunctionExtra { call: fcinfo.as_ptr().cast(), extra: extra.cast() };
+    // SAFETY: `fcinfo` is active and caller ensures `extra` lives as long as `fn_mcxt`.
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
 /// The query of `text`, in the current context.
@@ -34,22 +36,30 @@ pub(crate) fn bm25a_query_parse_analyze_try(
         crate::query_api::sift_query_analyze(raw, analyzer)
     })
 }
-pub(crate) unsafe fn bm25a_query_deparse_try(q: *const SiftQuery) -> Result<*mut c_char, SiftError> {
-    guarded_call(|| unsafe { crate::query_api::sift_query_deparse(q) })
-}
-pub(crate) unsafe fn bm25a_query_weigh_try(
-    text: *const u8,
-    len: c_int,
-    n: c_int,
-    names: *const *const c_char,
-    weights: *const f64,
-) -> Result<*mut c_char, SiftError> {
+/// # Safety
+/// `q` must be a live parsed or analyzed `SiftQuery`.
+pub(crate) unsafe fn bm25a_query_deparse_try(q: *const SiftQuery) -> Result<Vec<u8>, SiftError> {
+    // SAFETY: `q` is live; `sift_query_deparse` returns a NUL-terminated C string in the current context.
     unsafe {
-        guarded_call(|| {
-            let raw = crate::query_api::sift_query_parse(text.cast(), len);
-            let w = crate::query_api::sift_query_weigh(raw, n, names, weights);
+        let dep = guarded_call(|| crate::query_api::sift_query_deparse(q))?;
+        Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
+    }
+}
+pub(crate) fn bm25a_query_weigh_try(
+    text: &[u8],
+    names: &[std::ffi::CString],
+    weights: &[f64],
+) -> Result<Vec<u8>, SiftError> {
+    let n = names.len().min(weights.len());
+    let name_ptrs: Vec<*const c_char> = names[..n].iter().map(|s| s.as_ptr()).collect();
+    // SAFETY: `text`, `name_ptrs`, and `weights` all stay live for the guarded C-ABI calls.
+    unsafe {
+        let dep = guarded_call(|| {
+            let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
+            let w = crate::query_api::sift_query_weigh(raw, n as c_int, name_ptrs.as_ptr(), weights.as_ptr());
             crate::query_api::sift_query_deparse(w)
-        })
+        })?;
+        Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }
 }
 /// # Safety

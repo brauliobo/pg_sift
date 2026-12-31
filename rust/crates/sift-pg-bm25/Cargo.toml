@@ -31,6 +31,7 @@ sift-codec.workspace = true
 sift-f1-store.workspace = true
 sift-f2-wire.workspace = true
 sift-maint.workspace = true
+sift-page.workspace = true
 sift-shm.workspace = true
 
 # C-ABI unsafe boundary of the BM25 engine.

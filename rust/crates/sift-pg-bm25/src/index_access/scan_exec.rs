@@ -9,12 +9,12 @@ use crate::eval_api::{
     sift_dir_export, sift_eval_count_grouped, sift_eval_count_ranges, sift_iter_begin, sift_iter_next, sift_plan_docs,
     sift_plan_export, sift_state_open, sift_state_open_dir,
 };
-use crate::host::{alloc_typed, pg_mcxt_delete, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
+use crate::host::{alloc_typed, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aScanStats;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
-use crate::index_access::{guarded_call, requests};
+use crate::index_access::{guarded_call, in_context, requests};
 use crate::iter::{sift_iter_end, sift_iter_ranges};
 use crate::parallel::{
     CSiftPar, sift_par_estimate, sift_par_get_bind, sift_par_init, sift_par_next_range, sift_par_reinit,
@@ -30,9 +30,12 @@ use crate::views::FilterView;
 use crate::wbind::scoring::sift_shared_dir;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_PAGEMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftFilter;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::root::filter::{sift_filter_add_page, sift_filter_create};
 const PREFETCH_PAGES: usize = 16;
 const PREFETCH_GAP: u32 = 8;
@@ -141,86 +144,72 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 }
                 *empty_io = h.filter.is_null() || (*h.filter).nsb == 0;
             } else if op == 1 {
-                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
-                let par = &*h.par_ptr;
-                let mut len = 0usize;
-                let sh = if !par.sh.is_null() { sift_par_get_bind(par, &mut len) } else { ptr::null() };
-                let dir_ptr = if !sh.is_null() { sift_shared_dir(sh).cast_mut() } else { ptr::null_mut() };
-                h.st = sift_state_open_dir(h.index, h.cxt, dir_ptr);
-                h.plan = crate::index_access::scan_init::csc_bind_queries_inner(
-                    pg_handles,
-                    h.st,
-                    mode,
-                    if mode == SIFT_MODE_RANKED { sh } else { ptr::null() },
-                );
-                *empty_io = h.plan.is_null();
-                drop(_old_mcxt);
+                McxtRef::from_raw(h.cxt).switch(|| {
+                    let par = &*h.par_ptr;
+                    let mut len = 0usize;
+                    let sh = if !par.sh.is_null() { sift_par_get_bind(par, &mut len) } else { ptr::null() };
+                    let dir_ptr = if !sh.is_null() { sift_shared_dir(sh).cast_mut() } else { ptr::null_mut() };
+                    h.st = sift_state_open_dir(h.index, h.cxt, dir_ptr);
+                    h.plan = crate::index_access::scan_init::csc_bind_queries_inner(
+                        pg_handles,
+                        h.st,
+                        mode,
+                        if mode == SIFT_MODE_RANKED { sh } else { ptr::null() },
+                    );
+                    *empty_io = h.plan.is_null();
+                });
             } else if op == 3 && !h.plan.is_null() && h.nattr > 0 {
-                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
-                if h.has_attr_param {
-                    let (empty, ptr_at, n_at) =
-                        crate::index_access::scan_recheck::cscan_eval_param_attrs_inner(pg_handles.cast());
-                    if empty {
-                        *empty_io = true;
-                    } else if n_at > 0 {
-                        sift_plan_set_attrs(h.plan, ptr_at, n_at);
+                McxtRef::from_raw(h.cxt).switch(|| {
+                    if h.has_attr_param {
+                        let (empty, ptr_at, n_at) =
+                            crate::index_access::scan_recheck::cscan_eval_param_attrs_inner(pg_handles.cast());
+                        if empty {
+                            *empty_io = true;
+                        } else if n_at > 0 {
+                            sift_plan_set_attrs(h.plan, ptr_at, n_at);
+                        }
+                    } else {
+                        sift_plan_set_attrs(h.plan, h.attr_ptr.cast(), h.nattr);
                     }
-                } else {
-                    sift_plan_set_attrs(h.plan, h.attr_ptr.cast(), h.nattr);
-                }
-                drop(_old_mcxt);
+                });
             } else if op == 4 {
-                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
-                let dir_ver = crate::eval_api::sift_plan_dir_version(h.plan);
-                let _ = csc_op20(3, |a| {
-                    a.scan = pg_handles.cast();
-                    a.value = u64::from(dir_ver);
+                McxtRef::from_raw(h.cxt).switch(|| {
+                    let dir_ver = crate::eval_api::sift_plan_dir_version(h.plan);
+                    let _ = csc_op20(3, |a| {
+                        a.scan = pg_handles.cast();
+                        a.value = u64::from(dir_ver);
+                    });
+                    h.vis_open = true;
+                    let _ = csc_op20(7, |a| {
+                        a.scan = pg_handles.cast();
+                        a.state = verify_cb.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
+                        a.data = verify_arg.cast();
+                    });
+                    *need_heap_out = h.ncols > 0 || !h.quals.is_null() || sift_plan_recheck_needed(h.plan);
+                    if mode == SIFT_MODE_RANKED && nkeys == 0 {
+                        if !h.filter.is_null() {
+                            sift_plan_set_filter(h.plan, h.filter.cast());
+                        }
+                        h.rank = sift_rank_begin(h.plan, k, h.vcb, h.varg);
+                        if ties {
+                            sift_rank_ties(h.rank);
+                        }
+                        if !h.group_floor.is_null() {
+                            sift_rank_group_floor(&*h.rank, h.group_floor);
+                        }
+                        if !(*h.par_ptr).sh.is_null() {
+                            sift_rank_parallel(h.rank, h.par_ptr.cast());
+                        }
+                        if need_max {
+                            *max_score_out = sift_rank_max_score(h.rank);
+                        }
+                    } else if mode == SIFT_MODE_UNORDERED {
+                        h.it = sift_iter_begin(h.plan);
+                        if !(*h.par_ptr).sh.is_null() {
+                            sift_iter_ranges(h.it, Some(sift_par_next_range), h.par_ptr.cast());
+                        }
+                    }
                 });
-                h.vis_open = true;
-                let vcb_typed: Option<
-                    unsafe extern "C" fn(
-                        *mut c_void,
-                        *mut CItemPointerData,
-                        bool,
-                        *mut *mut sift_abi::handles::Varlena,
-                    ) -> bool,
-                > = if let Some(f) = verify_cb {
-                    let _ = f;
-                    None
-                } else {
-                    None
-                };
-                let _ = vcb_typed;
-                let _ = csc_op20(7, |a| {
-                    a.scan = pg_handles.cast();
-                    a.state = verify_cb.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
-                    a.data = verify_arg.cast();
-                });
-                *need_heap_out = h.ncols > 0 || !h.quals.is_null() || sift_plan_recheck_needed(h.plan);
-                if mode == SIFT_MODE_RANKED && nkeys == 0 {
-                    if !h.filter.is_null() {
-                        sift_plan_set_filter(h.plan, h.filter.cast());
-                    }
-                    h.rank = sift_rank_begin(h.plan, k, h.vcb, h.varg);
-                    if ties {
-                        sift_rank_ties(h.rank);
-                    }
-                    if !h.group_floor.is_null() {
-                        sift_rank_group_floor(&*h.rank, h.group_floor);
-                    }
-                    if !(*h.par_ptr).sh.is_null() {
-                        sift_rank_parallel(h.rank, h.par_ptr.cast());
-                    }
-                    if need_max {
-                        *max_score_out = sift_rank_max_score(h.rank);
-                    }
-                } else if mode == SIFT_MODE_UNORDERED {
-                    h.it = sift_iter_begin(h.plan);
-                    if !(*h.par_ptr).sh.is_null() {
-                        sift_iter_ranges(h.it, Some(sift_par_next_range), h.par_ptr.cast());
-                    }
-                }
-                drop(_old_mcxt);
             } else if op == 5 {
                 let ps = if !h.plan.is_null() { sift_plan_stats(h.plan) } else { ptr::null() };
                 let (hchecks, hpages) = if h.vis_open {
@@ -325,17 +314,17 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                 sift_par_init(par.sh.cast(), nw, hsbs);
             }
             if mode == SIFT_MODE_RANKED {
-                let (tmp, old) = crate::index_access::ranges_exec::mcxt_enter_small(c"sift parallel bind");
-                let ist = sift_state_open(h.index, tmp.cast());
-                let pl = crate::index_access::scan_init::csc_bind_queries_inner(pg_handles, ist, mode, ptr::null());
-                if !pl.is_null() {
-                    let mut len = 0usize;
-                    let d = sift_plan_export(pl, &mut len);
-                    sift_par_set_bind(par.sh.cast(), par.area.cast(), d.cast(), len);
-                }
-                sift_state_close(ist);
-                drop(old);
-                pg_mcxt_delete(tmp.cast());
+                crate::host::unwrap_or_raise(in_context(c"sift parallel bind", false, |tmp| {
+                    let ist = sift_state_open(h.index, tmp.as_ptr());
+                    let pl = crate::index_access::scan_init::csc_bind_queries_inner(pg_handles, ist, mode, ptr::null());
+                    if !pl.is_null() {
+                        let mut len = 0usize;
+                        let d = sift_plan_export(pl, &mut len);
+                        sift_par_set_bind(par.sh.cast(), par.area.cast(), d.cast(), len);
+                    }
+                    sift_state_close(ist);
+                    Ok(())
+                }));
             } else {
                 let dir = unwrap_or_raise(eval_dir_read(h.index));
                 let mut len = 0usize;
@@ -395,9 +384,9 @@ pub(crate) unsafe fn cscan_iter_next_rs(
 pub(crate) unsafe fn cscan_vis_filter_page_rs(
     pg_handles: *mut CScanHead,
     blk: u32,
-    offmask: *mut u64,
+    offmask: &mut [u64; SIFT_OFFMASK_WORDS],
     vm_sb_io: &mut u32,
-    allvis: *mut u64,
+    allvis: &mut [u64; SIFT_PAGEMASK_WORDS],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -408,10 +397,10 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
                 let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
                 if sb != *vm_sb_io {
                     *vm_sb_io = sb;
-                    eval_vis_sb_mask(h.vis_ptr, sb, allvis)?;
+                    eval_vis_sb_mask(h.vis_ptr, sb, allvis.as_mut_ptr())?;
                 }
-                if ((*allvis.add(pg / 64) >> (pg % 64)) & 1) == 0 {
-                    eval_vis_filter_page(h.vis_ptr, blk, offmask)?;
+                if ((allvis[pg / 64] >> (pg % 64)) & 1) == 0 {
+                    eval_vis_filter_page(h.vis_ptr, blk, offmask.as_mut_ptr())?;
                 }
                 Ok(())
             })(),
@@ -468,17 +457,17 @@ pub(crate) unsafe fn cscan_count_rs(
             *scalar_out = 0;
             if !empty {
                 if grouped {
-                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
-                    *scalar_out = sift_eval_count_grouped(
-                        h.plan,
-                        h.vis_ptr,
-                        h.gcol.as_ptr(),
-                        h.ngcols,
-                        bm25a_csc_group_verify,
-                        pg_handles.cast(),
-                        gcounts_out.cast(),
-                    );
-                    drop(_old_mcxt);
+                    McxtRef::from_raw(h.cxt).switch(|| {
+                        *scalar_out = sift_eval_count_grouped(
+                            h.plan,
+                            h.vis_ptr,
+                            h.gcol.as_ptr(),
+                            h.ngcols,
+                            bm25a_csc_group_verify,
+                            pg_handles.cast(),
+                            gcounts_out.cast(),
+                        );
+                    });
                 } else {
                     let next_fn = if !(*h.par_ptr).sh.is_null() {
                         Some(sift_par_next_range as unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool)
@@ -499,13 +488,14 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     unsafe {
         guarded_call(|| {
             let h = &*pg_handles;
-            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.tmpcx);
-            let doc = csc_op20(6, |a| a.scan = pg_handles.cast()).state;
-            let mut sc = 0.0f32;
-            let ok = !doc.is_null() && sift_plan_eval_doc(h.plan, doc.cast(), &mut sc);
+            let (ok, sc) = McxtRef::from_raw(h.tmpcx).switch(|| {
+                let doc = csc_op20(6, |a| a.scan = pg_handles.cast()).state;
+                let mut sc = 0.0f32;
+                let ok = !doc.is_null() && sift_plan_eval_doc(h.plan, doc.cast(), &mut sc);
+                (ok, sc)
+            });
             *ok_out = ok;
             *score_out = sc;
-            drop(_old_mcxt);
             pg_mcxt_reset(h.tmpcx);
         })
     }

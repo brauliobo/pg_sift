@@ -13,7 +13,6 @@ use crate::index_access::unpack_tid;
 use crate::seg_abi::{SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::text_index::{self, TextIndex};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::HostCallInfo;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -190,22 +189,17 @@ pub(super) fn upgrade_format(call: &HostCallInfo) -> Result<Option<u64>, SiftErr
 
 /// Tells what is wrong with a blob; null when nothing is.
 pub(super) fn check_blob(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
-    let blob = host::blob_arg(call)?;
-    // SAFETY: the argument has `len` bytes, and stays until the call ends.
-    let source = unsafe { opt_slice(blob.data.cast::<u8>(), blob.len as usize) };
+    let source = host::blob_arg(call)?;
     let mut padded = vec![0; source.len() + 64];
     padded[..source.len()].copy_from_slice(source);
-    // SAFETY: the bytes have the padding that the function may read.
-    let detail = unsafe { crate::blob::sift_blob_check(padded.as_ptr(), source.len()) };
-    // SAFETY: the detail is null or a constant text.
-    ptr::NonNull::new(detail.cast_mut()).map(|text| super::hook_dispatch::text_datum(text.as_ptr().cast())).transpose()
+    // SAFETY: `padded` has the 64-byte SIMD pad; `sift_blob_check` returns null or a static C string.
+    let detail = unsafe { sift_pg_base::guard::opt_cstr(crate::blob::sift_blob_check(padded.as_ptr(), source.len())) };
+    detail.map(super::hook_dispatch::text_datum).transpose()
 }
 
 pub(super) fn term_blob(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     with_index(call, None, |index, dir| {
         let term = host::text_arg(call)?;
-        // SAFETY: as in `check_blob`.
-        let term = unsafe { opt_slice(term.data.cast::<u8>(), term.len as usize) };
         let mut row = None;
         for entry in dir.immutable() {
             row = crate::index_access::in_context(c"sift sql", true, |cx| {

@@ -1,21 +1,22 @@
+use crate::dispatch::pg_pfree;
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
+use crate::guard::opt_slice;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity,
-    contain_leaked_vars, contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array,
-    estimate_array_length, estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type,
-    get_negator, get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name, index_close,
-    index_open, lappend, list_copy, makeTargetEntry, palloc0, pg_detoast_datum_packed, pg_try, pull_varnos,
-    restriction_is_securely_promotable, sift_attr_datum, tlist_member,
+    add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity, contain_leaked_vars,
+    contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array, estimate_array_length,
+    estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator,
+    get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name, lappend, list_copy,
+    makeTargetEntry, pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum,
+    tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_iter, list_len, node_inspect};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_char, c_int};
 use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
-use sift_pg_base::pg::SqlState;
-use sift_pg_base::{pg::PgError, sys::pg_layout};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, SqlState};
+use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
@@ -36,18 +37,26 @@ pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as 
 pg_function!(attr_value(oid: u64, datum: u64) -> i64 => sift_attr_datum(oid as u32, datum as usize));
 pub(super) struct AttrSet {
     pub has_null: bool,
-    pub count: i64,
-    pub values: *mut c_void,
+    pub values: Vec<i64>,
 }
-pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
-    pg_try(|| {
+pub(super) fn attr_set(datum: u64) -> Result<Option<AttrSet>, SiftError> {
+    let (count, set, has_null) = pg_try(|| {
         let (mut set, mut any_null) = (ptr::null_mut(), false);
-        AttrSet {
-            count: i64::from(crate::index_access::doc::sift_attr_array_set(datum, 65536, &mut set, &mut any_null)),
-            values: set.cast(),
-            has_null: any_null,
+        let count = crate::index_access::doc::sift_attr_array_set(datum, 65536, &mut set, &mut any_null);
+        (count, set, any_null)
+    })?;
+    if count < 0 {
+        return Ok(None);
+    }
+    // SAFETY: `sift_attr_array_set` palloc'd `count` `i64` values when `count > 0` (or null when 0).
+    let values = unsafe {
+        let out = opt_slice(set, count as usize).to_vec();
+        if !set.is_null() {
+            pg_pfree(set);
         }
-    })
+        out
+    };
+    Ok(Some(AttrSet { has_null, values }))
 }
 pg_function!(volatile(node: *mut sift_abi::PgNode) -> bool => contain_volatile_functions(node));
 pg_function!(family_member(family: u64, lhs: u64, rhs: u64, strategy: i64) -> u64 =>
@@ -77,70 +86,61 @@ pub(super) fn estimate_src(
     index: u64,
     tablespace: u64,
 ) -> Result<EstimateSrc, SiftError> {
-    let mut result: EstimateSrc = Default::default();
-    let nq = list_len(queries);
-    let idx_oid = index as u32;
-    let spc_oid = tablespace as u32;
-    let srcs: *mut CSiftQuerySrc = pg_try(|| unsafe { palloc0(nq.max(1) * size_of::<CSiftQuerySrc>()).cast() })?;
-    let mut ok = true;
-    for (i, raw) in list_iter(queries).enumerate() {
+    let mut query_vecs: Vec<(Vec<*mut sift_abi::handles::Varlena>, bool)> = Vec::with_capacity(list_len(queries));
+    for raw in list_iter(queries) {
         let arg = pg_try(|| unsafe { crate::bm25::sift_strip_relabel(raw) })?;
         let ni = node_inspect(arg);
         if ni.tag != NT_CONST || ni.is_null {
-            ok = false;
-            break;
+            return Ok(EstimateSrc::default());
         }
         let val = ni.value as usize;
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
+        let mut texts = Vec::new();
         if is_arr {
-            let cnt = pg_try(|| unsafe {
+            let (el, nl, n) = pg_try(|| unsafe {
                 let arr = pg_detoast_datum_packed((val as *mut u8).cast());
-                let mut el = ptr::null_mut();
-                let mut nl = ptr::null_mut();
-                let mut n: c_int = 0;
+                let (mut el, mut nl, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                 deconstruct_array(arr.cast(), 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
-                let texts = palloc0((n.max(1) as usize) * size_of::<*mut c_void>()).cast::<*mut c_void>();
-                let mut nt: c_int = 0;
-                for j in 0..(n.max(0) as usize) {
-                    if !*nl.add(j) {
-                        *texts.add(nt as usize) = pg_detoast_datum_packed(((*el.add(j)) as *mut u8).cast());
-                        nt += 1;
-                    }
-                }
-                *srcs.add(i) = CSiftQuerySrc { texts: texts.cast(), ntexts: nt, any: true };
-                nt
+                (el, nl, n.max(0) as usize)
             })?;
-            if cnt == 0 {
-                ok = false;
-                break;
+            // SAFETY: `deconstruct_array` populated `n` elements and null flags.
+            let (elems, nulls) = unsafe { (opt_slice(el, n), opt_slice(nl, n)) };
+            for (&elem, &is_null) in elems.iter().zip(nulls) {
+                if !is_null {
+                    // SAFETY: each non-null element is a text datum.
+                    texts.push(pg_try(|| unsafe { pg_detoast_datum_packed((elem as *mut u8).cast()).cast() })?);
+                }
+            }
+            if texts.is_empty() {
+                return Ok(EstimateSrc::default());
             }
         } else {
-            pg_try(|| unsafe {
-                let texts = palloc0(size_of::<*mut c_void>()).cast::<*mut c_void>();
-                *texts = pg_detoast_datum_packed((val as *mut u8).cast());
-                *srcs.add(i) = CSiftQuerySrc { texts: texts.cast(), ntexts: 1, any: false };
-            })?;
+            // SAFETY: `val` is a non-null text datum.
+            texts.push(pg_try(|| unsafe { pg_detoast_datum_packed((val as *mut u8).cast()).cast() })?);
         }
+        query_vecs.push((texts, is_arr));
     }
-    result.valid = ok;
-    if ok {
-        pg_try(|| unsafe {
-            let mut est = CSiftEstimate::default();
-            let (mut rc, mut sc) = (0.0f64, 0.0f64);
-            let idx = index_open(idx_oid, ACCESS_SHARE_LOCK);
-            sift_estimate_cached_src(idx, srcs, nq as c_int, &mut est);
-            index_close(idx, ACCESS_SHARE_LOCK);
-            get_tablespace_page_costs(spc_oid, &mut rc, &mut sc);
-            result.seq_cost = (sc * 1e6) as u64;
-            result.docs = (est.docs * 1e6) as u64;
-            result.terms = est.terms;
-            result.range_terms = est.range_terms;
-            result.postings = est.postings;
-            result.random_cost = rc;
-            result.valid = true;
-        })?;
-    }
-    Ok(result)
+    let srcs: Vec<CSiftQuerySrc> = query_vecs
+        .iter_mut()
+        .map(|(ts, any)| CSiftQuerySrc { texts: ts.as_mut_ptr(), ntexts: ts.len() as c_int, any: *any })
+        .collect();
+    let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(index as u32, LockMode::ACCESS_SHARE)?;
+    // SAFETY: `idx` is open and `srcs` points to live detoasted texts in `query_vecs`.
+    let (est, random_cost, sc) = pg_try(|| unsafe {
+        let (mut est, mut rc, mut sc) = (CSiftEstimate::default(), 0.0f64, 0.0f64);
+        sift_estimate_cached_src(idx.as_ptr(), srcs.as_ptr().cast_mut(), srcs.len() as c_int, &mut est);
+        get_tablespace_page_costs(tablespace as u32, &mut rc, &mut sc);
+        (est, rc, sc)
+    })?;
+    Ok(EstimateSrc {
+        valid: true,
+        seq_cost: (sc * 1e6) as u64,
+        docs: (est.docs * 1e6) as u64,
+        terms: est.terms,
+        range_terms: est.range_terms,
+        postings: est.postings,
+        random_cost,
+    })
 }
 pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     for q in list_iter(queries) {
@@ -151,11 +151,11 @@ pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftErro
     Ok(false)
 }
 pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
+    let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(oid as u32, LockMode::ACCESS_SHARE)?;
+    // SAFETY: `idx` is open for the duration of the call.
     pg_try(|| unsafe {
-        let idx = index_open(oid as u32, ACCESS_SHARE_LOCK);
         let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
-        let ok = crate::bm25::sift_dir_corpus_stats(idx, &mut nd, &mut dl, &mut sb);
-        index_close(idx, ACCESS_SHARE_LOCK);
+        let ok = crate::bm25::sift_dir_corpus_stats(idx.as_ptr(), &mut nd, &mut dl, &mut sb);
         CorpusStats { docs: nd, length: dl, bytes: sb, valid: ok }
     })
 }

@@ -4,21 +4,22 @@ use crate::bm25::{DeadRows, sift_lane_bulkdelete, sift_lane_next, sift_lane_open
 use crate::consts::{
     SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_DELETED,
 };
-use crate::dispatch::pg_check_interrupts;
+use crate::index_access::check_interrupts;
 use crate::seg_abi::CItemPointerData;
 use crate::text_index::TextIndex;
 use core::cell::Cell;
 use sift_abi::HostCallInfo;
-use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
+use sift_abi::bytes::{PageBytes, put_u16_at, put_u32_at, put_u64_at, u16_at, u32_at, u64_at};
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_asm::{PageFilter, WbufBloom, WbufDoc, WbufPage, WbufPageHost, WbufReaderDriver, WbufTotals};
 use sift_bm25::wbuf_read::{
     SIFT_WBUF_DELETED, SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
-    wbuf_collect_page_docs, wbuf_verify_page,
+    wbuf_accum_recs_fields, wbuf_collect_page_docs, wbuf_verify_page,
 };
 use sift_f1_store::lane::LaneCursor;
-use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_used};
+use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
+pub(super) use sift_f2_wire::page::{page_set_used, page_used};
 use sift_host::SiftError;
 #[repr(C)]
 pub(super) struct WbufPageHeader {
@@ -43,52 +44,31 @@ pub(super) struct WbufFieldHeader {
 pub(super) const HDR_BASE: usize = core::mem::size_of::<WbufPageHeader>();
 pub(super) const HDR_WIDE: usize = core::mem::size_of::<WbufWideHeader>();
 pub(super) const HDR_FIELD: usize = core::mem::size_of::<WbufFieldHeader>();
-const _: () = assert!(HDR_BASE == 48 && HDR_BASE == SIFT_WBUF_HDR_BASE);
-const _: () = assert!(core::mem::offset_of!(WbufPageHeader, bloom) == 16);
-const _: () = assert!(HDR_WIDE == 1072 && HDR_WIDE == SIFT_WBUF_HDR_WIDE);
-const _: () = assert!(core::mem::offset_of!(WbufWideHeader, wide) == 48);
-const _: () = assert!(HDR_FIELD == 1136 && HDR_FIELD == SIFT_WBUF_HDR_FIELD);
-const _: () = assert!(core::mem::offset_of!(WbufFieldHeader, sum_fdl) == 1072);
-const _: () = assert!(core::mem::offset_of!(WbufFieldHeader, nfdocs) == 1128);
 const _: () = assert!(
-    hdr_size(0) == 48
+    HDR_BASE == 48
+        && HDR_BASE == SIFT_WBUF_HDR_BASE
+        && core::mem::offset_of!(WbufPageHeader, bloom) == 16
+        && HDR_WIDE == 1072
+        && HDR_WIDE == SIFT_WBUF_HDR_WIDE
+        && core::mem::offset_of!(WbufWideHeader, wide) == 48
+        && HDR_FIELD == 1136
+        && HDR_FIELD == SIFT_WBUF_HDR_FIELD
+        && core::mem::offset_of!(WbufFieldHeader, sum_fdl) == 1072
+        && core::mem::offset_of!(WbufFieldHeader, nfdocs) == 1128
+        && hdr_size(0) == 48
         && hdr_size(SIFT_WBUF_FORMAT_WIDE) == 1072
         && hdr_size(SIFT_WBUF_FORMAT_FIELDS) == 1136
         && hdr_size(SIFT_WBUF_FORMAT_POS) == 1136
 );
-/// On-disk wbuf page header variants (1.4 base 48B, 1.6 wide 1072B, 1.8+ field-DL 1136B).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum WbufHeaderKind {
-    Base,
-    Wide,
-    Field,
-}
-
-impl WbufHeaderKind {
-    #[inline]
-    pub(crate) const fn from_format(format: u16) -> Self {
-        if format >= SIFT_WBUF_FORMAT_FIELDS {
-            Self::Field
-        } else if format >= SIFT_WBUF_FORMAT_WIDE {
-            Self::Wide
-        } else {
-            Self::Base
-        }
-    }
-
-    #[inline]
-    pub(crate) const fn size(self) -> usize {
-        match self {
-            Self::Base => HDR_BASE,
-            Self::Wide => HDR_WIDE,
-            Self::Field => HDR_FIELD,
-        }
-    }
-}
-
 #[inline]
 pub(crate) const fn hdr_size(format: u16) -> usize {
-    WbufHeaderKind::from_format(format).size()
+    if format >= SIFT_WBUF_FORMAT_FIELDS {
+        HDR_FIELD
+    } else if format >= SIFT_WBUF_FORMAT_WIDE {
+        HDR_WIDE
+    } else {
+        HDR_BASE
+    }
 }
 sift_pg_base::pg_backend_local! {
     static TEST_WBUF_WALKS: Cell<u64> = const { Cell::new(0) };
@@ -105,8 +85,48 @@ struct WbufPages<'r> {
     page: Box<PageBytes>,
     used: usize,
 }
-fn page_data(page: &PageBytes) -> &[u8] {
+pub(super) fn page_data(page: &PageBytes) -> &[u8] {
     &page[SIFT_PAGE_DATA_OFFSET..]
+}
+pub(super) fn page_data_mut(page: &mut PageBytes) -> &mut [u8] {
+    &mut page[SIFT_PAGE_DATA_OFFSET..]
+}
+pub(super) fn header_ndocs(d: &[u8]) -> u16 {
+    u16_at(d, core::mem::offset_of!(WbufPageHeader, ndocs))
+}
+pub(super) fn header_sum_dl(d: &[u8]) -> u32 {
+    u32_at(d, core::mem::offset_of!(WbufPageHeader, sum_dl))
+}
+pub(super) fn header_bloom(d: &[u8]) -> [u64; 4] {
+    core::array::from_fn(|i| u64_at(d, core::mem::offset_of!(WbufPageHeader, bloom) + i * 8))
+}
+pub(super) fn header_or_bloom(d: &mut [u8], bloom: &[u64; 4]) {
+    let b = core::mem::offset_of!(WbufPageHeader, bloom);
+    bloom.iter().enumerate().for_each(|(i, &w)| put_u64_at(d, b + i * 8, u64_at(d, b + i * 8) | w));
+}
+pub(super) fn header_add_docs(d: &mut [u8], nd: u16, dl: u32) {
+    let (no, doff) = (core::mem::offset_of!(WbufPageHeader, ndocs), core::mem::offset_of!(WbufPageHeader, sum_dl));
+    put_u16_at(d, no, u16_at(d, no).wrapping_add(nd));
+    put_u32_at(d, doff, u32_at(d, doff).wrapping_add(dl));
+}
+pub(super) fn header_set_flag(d: &mut [u8], f: u16) {
+    let o = core::mem::offset_of!(WbufPageHeader, flags);
+    put_u16_at(d, o, u16_at(d, o) | f);
+}
+pub(super) fn header_set_wide(d: &mut [u8], wide: &[u64; SIFT_WBUF_WIDE_WORDS]) {
+    let b = core::mem::offset_of!(WbufWideHeader, wide);
+    wide.iter().enumerate().for_each(|(i, &w)| put_u64_at(d, b + i * 8, w));
+}
+pub(super) fn header_add_fields(d: &mut [u8], fdl: &[u16]) {
+    let (nf, s) = (core::mem::offset_of!(WbufFieldHeader, nfdocs), core::mem::offset_of!(WbufFieldHeader, sum_fdl));
+    put_u32_at(d, nf, u32_at(d, nf) + 1);
+    fdl.iter().enumerate().for_each(|(i, &v)| put_u32_at(d, s + i * 4, u32_at(d, s + i * 4) + u32::from(v)));
+}
+pub(super) fn header_accum_fields(d: &mut [u8], recs: &[u8]) {
+    let (nf, s) = (core::mem::offset_of!(WbufFieldHeader, nfdocs), core::mem::offset_of!(WbufFieldHeader, sum_fdl));
+    let mut sum_fdl: [u32; SIFT_MAX_FIELDS] = core::array::from_fn(|i| u32_at(d, s + i * 4));
+    put_u32_at(d, nf, u32_at(d, nf) + wbuf_accum_recs_fields(recs, &mut sum_fdl));
+    sum_fdl.iter().enumerate().for_each(|(i, &v)| put_u32_at(d, s + i * 4, v));
 }
 impl WbufPageHost for WbufPages<'_> {
     fn next_page(&mut self, filter: PageFilter<'_>, totals: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
@@ -139,8 +159,7 @@ impl WbufPageHost for WbufPages<'_> {
                     has_next: self.lanes.has_next(),
                 }));
             }
-            // SAFETY: a backend thread that holds no buffer lock.
-            unsafe { host_status!(pg_check_interrupts) }?;
+            check_interrupts()?;
         }
     }
     fn page_recs(&self) -> &[u8] {

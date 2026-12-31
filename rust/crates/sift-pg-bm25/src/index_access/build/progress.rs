@@ -245,32 +245,28 @@ pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut HostSlot, esta
         })
     };
 }
-pub(crate) unsafe fn unique_lock_tid_rs(heap: *mut HostRel, blk: u32, off: u16, unlock: bool) -> Result<(), SiftError> {
+pub(crate) fn unique_lock_tid_rs(heap: &HostRel, blk: u32, off: u16, unlock: bool) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
+    // SAFETY: `heap` is open and `tid` is a 6-byte ItemPointerData.
     unsafe {
         guarded_call(|| {
             if unlock {
-                UnlockTuple(heap, tid.as_mut_ptr().cast(), EXCLUSIVE_LOCK);
+                UnlockTuple(heap.as_ptr(), tid.as_mut_ptr().cast(), EXCLUSIVE_LOCK);
             } else {
-                LockTuple(heap, tid.as_mut_ptr().cast(), EXCLUSIVE_LOCK);
+                LockTuple(heap.as_ptr(), tid.as_mut_ptr().cast(), EXCLUSIVE_LOCK);
             }
         })
     }
 }
-pub(crate) unsafe fn unique_wait_rs(
-    heap: *mut HostRel,
-    xid: u32,
-    spec_token: u32,
-    blk: u32,
-    off: u16,
-) -> Result<(), SiftError> {
+pub(crate) fn unique_wait_rs(heap: &HostRel, xid: u32, spec_token: u32, blk: u32, off: u16) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
+    // SAFETY: `heap` is open and `tid` is a 6-byte ItemPointerData.
     unsafe {
         guarded_call(|| {
             if spec_token != 0 {
                 SpeculativeInsertionWait(xid, spec_token);
             } else {
-                XactLockTableWait(xid, heap, tid.as_mut_ptr().cast(), XLTW_INSERT_INDEX);
+                XactLockTableWait(xid, heap.as_ptr(), tid.as_mut_ptr().cast(), XLTW_INSERT_INDEX);
             }
         })
     }

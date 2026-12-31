@@ -173,7 +173,7 @@ pub(crate) fn build_begin<'a>(
             let positions = info.positions && !cfg.keyword;
             let key_space = bm25a_build_key_space(index);
             let analyzer = build_analyzer(cfg, positions, scan_budget)?;
-            let keys = KeyColumns::open(index, McxtRef::from_raw(scancxt))?;
+            let keys = KeyColumns::open(&*index, McxtRef::from_raw(scancxt))?;
             let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
             let attr_layout = build_attr_layout(&*index, &mut attr_types)?;
             let inv = bm25a_build_inv_create_try(

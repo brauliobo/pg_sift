@@ -1,6 +1,6 @@
 use crate::consts::INDEX_MAX_KEYS;
 use crate::guard::{opt_cstr_bytes, opt_slice};
-use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_rel_name, bm25a_varhdrsz};
+use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_varhdrsz};
 use crate::index_access::sqlstate::{PROGRAM_LIMIT_EXCEEDED, UNDEFINED_FUNCTION};
 use crate::index_access::stored::{Stored, payload};
 use core::cell::UnsafeCell;
@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::Varlena;
 use sift_bm25::SIFT_FIELD_SEP;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, PgVec, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError, PgVec, RelFields, guard};
 use sift_pg_base::sys::pg::{self, Datum, FmgrInfo, Oid, Relation, varlena};
 
 /// How the text of a key value is made.
@@ -31,7 +31,7 @@ struct IndexedColumn {
 /// The functions that turn the key columns of an open index into its documents.
 #[derive(Clone, Copy)]
 pub(crate) struct KeyColumns<'a> {
-    index: Relation,
+    index: &'a HostRel,
     columns: &'a [IndexedColumn],
     unique: bool,
     nulls_equal: bool,
@@ -109,16 +109,25 @@ impl IndexedColumn {
 }
 
 impl<'a> KeyColumns<'a> {
-    /// # Safety
-    /// `index` must be an index that stays open for `'a`.
-    pub(crate) unsafe fn open(index: *mut HostRel, cx: McxtRef<'a>) -> Result<Self, PgError> {
-        let index: Relation = index.cast();
-        // SAFETY: the relation cache keeps the catalog row of an open index.
-        let form = unsafe { &*(*index).rd_index };
-        let (unique, nulls_equal, count) = (form.indisunique, form.indnullsnotdistinct, form.indnkeyatts as usize);
+    pub(crate) fn open(index: &'a HostRel, cx: McxtRef<'a>) -> Result<Self, PgError> {
+        let rel: Relation = index.as_ptr().cast();
+        // SAFETY: `index` is open; validate `rd_index`, `rd_att`, and `natts` before reading key metadata.
+        let (unique, nulls_equal, count) = unsafe {
+            let Some(form) = (*rel).rd_index.as_ref() else {
+                return Err(sift_host::SiftError::invariant("sift: relation is not an index").into());
+            };
+            let count = form.indnkeyatts.max(0) as usize;
+            let Some(desc) = (*rel).rd_att.as_ref() else {
+                return Err(sift_host::SiftError::invariant("sift: index has no tuple descriptor").into());
+            };
+            if count > desc.natts.max(0) as usize || (count > 0 && (*rel).rd_indcollation.is_null()) {
+                return Err(sift_host::SiftError::invariant("sift: invalid index key metadata").into());
+            }
+            (form.indisunique, form.indnullsnotdistinct, count)
+        };
         let mut columns = PgVec::with_capacity_in(cx, count)?;
-        // SAFETY: the positions are those of the key columns.
-        guard(|| (0..count).try_for_each(|k| columns.push(unsafe { IndexedColumn::open(index, k, unique, cx) })))??;
+        // SAFETY: the positions are validated key columns of the open index.
+        guard(|| (0..count).try_for_each(|k| columns.push(unsafe { IndexedColumn::open(rel, k, unique, cx) })))??;
         Ok(Self { index, columns: columns.into_slice()?.leak(), unique, nulls_equal })
     }
 
@@ -222,8 +231,7 @@ impl<'r> BuildRow<'r> {
 
     #[cold]
     fn too_long(self, length: usize, limit: usize) -> PgError {
-        // SAFETY: the index is open.
-        let name = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(self.keys.index.cast())) };
+        let name = self.keys.index.name();
         let (needed, held) = (length / 1024, limit / 1024);
         PgError::new(
             PROGRAM_LIMIT_EXCEEDED,

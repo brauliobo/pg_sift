@@ -62,11 +62,6 @@ record!(NodeInfo, child: *mut PgNode, detail: *mut c_void, extra: *mut PgList, l
 leaf!(node_info(node: *mut PgNode) -> NodeInfo);
 record!(JoinWbuf, base: *mut c_void, stride: u64);
 guarded!(join_wbuf() -> JoinWbuf);
-record!(ReadLane, data: *mut c_void, buffer: i64, page_type: u64, generation: u64, used: u64, valid: bool);
-guarded!(read_lane(index: &HostRel, block: u64, mode: i64) -> ReadLane);
-record!(ReadHeader, data: *mut c_void, buffer: i64, page_type: u64, pages: u64, used: u64, valid: bool);
-guarded!(read_header(index: &HostRel, block: u64, generation: u64) -> ReadHeader);
-guarded!(write_summary(index: &HostRel, summary: *mut c_void, buffer: i64, extend: bool));
 leaf!(bool_arg(fcinfo: &HostCallInfo) -> bool);
 record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields: bool);
 leaf!(wbuf_options(index: &HostRel) -> WbufOptions);
@@ -89,48 +84,11 @@ pub(crate) fn wbuf_cache(index: &HostRel, size: u64) -> Result<*mut c_void, Sift
         })
     }
 }
-record!(BufferPage, page: *mut c_void, data: *mut c_void, used: u64);
-pub(crate) fn buffer_page(buffer: i64) -> BufferPage {
-    unsafe extern "C" {
-        fn sift_peek_pg_page(out: *mut *mut u8, buf: i64);
-    }
-    let mut page = core::ptr::null_mut();
-    // SAFETY: `buffer` is a valid pinned PostgreSQL buffer.
-    unsafe {
-        sift_peek_pg_page(&raw mut page, buffer);
-        let pv = page_view(page.cast());
-        BufferPage { page: page.cast(), data: pv.data, used: pv.used }
-    }
-}
-pub(crate) fn set_used(page: *mut c_void, used: u64) {
-    // SAFETY: `page` is a writable PostgreSQL page header.
-    unsafe {
-        sys::pg_set_page_hdr_lower(
-            page.cast(),
-            (sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET + used as usize) as u16,
-        );
-    }
-}
 record!(EditPage, edit: *mut c_void, page: *mut c_void, data: *mut c_void, used: u64);
 guarded!(edit_page(format: u64, buffer: i64) -> EditPage);
-record!(PageView, data: *mut c_void, used: u64);
-pub(crate) fn page_view(page: *mut c_void) -> PageView {
-    // SAFETY: `page` is a live PostgreSQL page with initialized `pd_lower`.
-    unsafe {
-        let off = sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
-        let lower = u64::from(sys::pg_page_hdr_lower(page.cast()));
-        PageView { data: page.byte_add(off), used: lower.wrapping_sub(off as u64) }
-    }
-}
 record!(InsertInfo, cache: *mut c_void, context: *mut HostMemCtx, amcache: *mut HostMemCtx, index_context: *mut HostMemCtx, relid: u64, unique: bool, positions: bool, narrow: bool, speculating: bool);
 leaf!(insert_info(index: *mut HostRel, info: *mut c_void) -> InsertInfo);
 leaf!(set_insert_cache(info: *mut c_void, cache: *mut c_void) -> ());
-pub(crate) fn set_index_cache(index: *mut HostRel, cache: *mut c_void) {
-    // SAFETY: `index` is a live `Relation` and `relation_cache` is the offset of `rd_amcache`.
-    unsafe {
-        index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>().write(cache.cast());
-    }
-}
 checked!(heap_committed(relation: *mut HostRel, tid: *mut c_void) -> bool);
 record!(NoteDecoded, now: i64, naptime: i64, oid: u64, enabled: bool);
 guarded!(note_decoded(index: &HostRel, generation: u64, docs: u64) -> NoteDecoded);
@@ -267,20 +225,23 @@ pub(crate) fn list_set_nth_int(list: *mut c_void, pos: usize, value: i32) {
         }
     }
 }
-pub(crate) fn make_set(data: *mut c_void, count: i64) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn make_set(set: &[i64]) -> Result<*mut PgNode, SiftError> {
     unsafe extern "C" {
         fn bm25_make_bytea_try(p: *const u8, n: usize, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     }
-    let datum = if count != 0 {
-        let len = (count as usize) * core::mem::size_of::<i64>();
-        sift_pg_base::guard::host_out(0u64, |out, err| unsafe { bm25_make_bytea_try(data.cast(), len, out, err) })?
+    let datum = if !set.is_empty() {
+        let len = core::mem::size_of_val(set);
+        sift_pg_base::guard::host_out(0u64, |out, err| {
+            // SAFETY: `set` holds `len` readable bytes for the duration of the call.
+            unsafe { bm25_make_bytea_try(set.as_ptr().cast(), len, out, err) }
+        })?
     } else {
         0
     };
-    // SAFETY: `datum` is a valid bytea datum when `count != 0`; `makeConst` runs inside `pg_try_call`.
+    // SAFETY: `datum` is a valid bytea datum when `!set.is_empty()`; `makeConst` runs inside `pg_try_call`.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, datum, count == 0, false).cast()
+            sift_pg_base::pg::server::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, datum, set.is_empty(), false).cast()
         })
     }
 }
@@ -364,8 +325,39 @@ record!(RelPaths, paths: *mut PgList, partial: *mut PgList);
 leaf!(rel_paths(rel: *mut HostRelOptInfo) -> RelPaths);
 record!(RootInfo, baserels: *mut PgBitmapset, joins: *mut PgList, classes: *mut PgList, targets: *mut PgNode, having: *mut PgNode, pathkeys: *mut PgList, security: u64, limit: f64, fraction: f64);
 leaf!(root_info(root: *mut HostPlannerInfo) -> RootInfo);
-record!(IdxInfo, keys: *mut c_void, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
-leaf!(idx_info(index: *mut HostIndexOptInfo) -> IdxInfo);
+record!(RawIdxInfo, keys: *mut c_void, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct IdxInfo {
+    raw: RawIdxInfo,
+    keys: [i32; crate::consts::INDEX_MAX_KEYS],
+}
+impl core::ops::Deref for IdxInfo {
+    type Target = RawIdxInfo;
+    fn deref(&self) -> &RawIdxInfo {
+        &self.raw
+    }
+}
+impl IdxInfo {
+    pub(crate) fn keys(&self) -> &[i32] {
+        &self.keys[..(self.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS)]
+    }
+    pub(crate) fn key_cols(&self) -> &[i32] {
+        &self.keys[..(self.nkeys.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS)]
+    }
+    pub(crate) fn key0(&self) -> i32 {
+        self.keys().first().copied().unwrap_or(0)
+    }
+}
+pub(crate) fn idx_info(index: *mut HostIndexOptInfo) -> IdxInfo {
+    leaf!(idx_info(index: *mut HostIndexOptInfo) -> RawIdxInfo);
+    let raw = idx_info(index);
+    let mut keys = [0i32; crate::consts::INDEX_MAX_KEYS];
+    let ncols = (raw.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS);
+    // SAFETY: PostgreSQL `IndexOptInfo.indexkeys` holds `raw.columns` attribute numbers.
+    let src = unsafe { sift_pg_base::guard::opt_slice(raw.keys.cast::<i32>(), ncols) };
+    keys[..src.len()].copy_from_slice(src);
+    IdxInfo { raw, keys }
+}
 record!(RangeInfo, rel: *mut HostRelOptInfo, restricts: *mut PgList, kind: i64, rtekind: i64, relkind: i64, max_set: i64, oid: u64, pages: u64, tuples: f64, rows: f64, inherit: bool);
 leaf!(range_info(root: *mut HostPlannerInfo, rti: u64) -> RangeInfo);
 record!(JoinInfo, min_left: *mut PgBitmapset, left: *mut PgBitmapset, min_right: *mut PgBitmapset, right: *mut PgBitmapset, kind: i64);
@@ -521,13 +513,26 @@ guarded!(
 );
 guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, config: *const c_char, layout: u64));
 #[cfg(feature = "testing")]
-record!(BlobArg, data: *mut c_void, len: u64);
+record!(RawBytesArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
-guarded!(blob_arg(call_info: &HostCallInfo) -> BlobArg);
+unsafe fn raw_slice<'a>(data: *mut c_void, len: u64) -> &'a [u8] {
+    // SAFETY: caller guarantees detoasted argument bytes stay alive for `'a`.
+    unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) }
+}
 #[cfg(feature = "testing")]
-record!(TextArg, data: *mut c_void, len: u64);
+pub(crate) fn blob_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
+    guarded!(blob_arg(call_info: &HostCallInfo) -> RawBytesArg);
+    let r = blob_arg(call_info)?;
+    // SAFETY: detoasted argument bytes stay alive for `call_info`.
+    Ok(unsafe { raw_slice(r.data, r.len) })
+}
 #[cfg(feature = "testing")]
-guarded!(text_arg(call_info: &HostCallInfo) -> TextArg);
+pub(crate) fn text_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
+    guarded!(text_arg(call_info: &HostCallInfo) -> RawBytesArg);
+    let r = text_arg(call_info)?;
+    // SAFETY: detoasted argument bytes stay alive for `call_info`.
+    Ok(unsafe { raw_slice(r.data, r.len) })
+}
 #[cfg(feature = "testing")]
 record!(PositionArgs, count: i64, value: u64);
 #[cfg(feature = "testing")]
@@ -538,13 +543,36 @@ pub(crate) fn bytea(bytes: &[u8]) -> Result<u64, SiftError> {
     bytea(bytes.as_ptr(), bytes.len() as u64)
 }
 #[cfg(feature = "testing")]
-record!(WalkArgs, data: *mut c_void, a: i64, b: i64, c: i64, d: i64, len: u64);
+pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i64, i64), SiftError> {
+    record!(RawWalkArgs, data: *mut c_void, a: i64, b: i64, c: i64, d: i64, len: u64);
+    guarded!(walk_args(call_info: &HostCallInfo) -> RawWalkArgs);
+    let r = walk_args(call_info)?;
+    // SAFETY: detoasted argument bytes stay alive for `call_info`.
+    Ok((unsafe { raw_slice(r.data, r.len) }, r.a, r.b, r.c, r.d))
+}
 #[cfg(feature = "testing")]
-guarded!(walk_args(call_info: &HostCallInfo) -> WalkArgs);
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BridgeArgs<'a> {
+    pub query: &'a [u8],
+    pub array: *mut c_void,
+    pub limit: i64,
+    pub oid: u64,
+    pub flags: u64,
+}
 #[cfg(feature = "testing")]
-record!(BridgeArgs, query: *mut c_void, array: *mut c_void, limit: i64, oid: u64, len: u64, flags: u64);
-#[cfg(feature = "testing")]
-guarded!(bridge_args(call_info: &HostCallInfo) -> BridgeArgs);
+pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeArgs<'_>, SiftError> {
+    record!(RawBridgeArgs, query: *mut c_void, array: *mut c_void, limit: i64, oid: u64, len: u64, flags: u64);
+    guarded!(bridge_args(call_info: &HostCallInfo) -> RawBridgeArgs);
+    let r = bridge_args(call_info)?;
+    // SAFETY: detoasted query text stays alive for `call_info`.
+    Ok(BridgeArgs {
+        query: unsafe { raw_slice(r.query, r.len) },
+        array: r.array,
+        limit: r.limit,
+        oid: r.oid,
+        flags: r.flags,
+    })
+}
 #[cfg(feature = "testing")]
 leaf!(read_stats(output: &mut [u64; super::hook_dispatch::READ_COUNTERS], reset: bool) -> ());
 #[cfg(feature = "testing")]
