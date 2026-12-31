@@ -5,7 +5,7 @@ use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
 use core::ptr::NonNull;
 #[cfg(feature = "host-pg")]
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "host-pg")]
 use sift_table_f1::relcache::{F1RelCache, F1RelXactPlan};
 #[cfg(feature = "host-pg")]
@@ -30,13 +30,22 @@ sift_pg_base::pg_backend_local! {
     static F1_REL_CACHE: RefCell<F1HostRelCache> = RefCell::new(F1HostRelCache::default());
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn relcache_lookup(relid: u32, relnumber: u32, has_amcache: bool, tick: u64) -> Option<&'static F1TblRel> {
+pub(crate) fn relcache_lookup(
+    _rel: &HostRel,
+    relid: u32,
+    relnumber: u32,
+    has_amcache: bool,
+    tick: u64,
+) -> Option<&F1TblRel> {
     let entry = F1_REL_CACHE.with(|c| c.borrow_mut().cache.lookup_or_retire(relid, relnumber, has_amcache, tick))?;
     // SAFETY: live relcache entries stay valid until transaction end retirement.
     Some(unsafe { entry.0.as_ref() })
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn relcache_install(relid: u32, relnumber: u32, tick: u64, st: &'static F1TblRel, cxt: &'static HostMemCtx) {
+/// # Safety
+/// The backend owns both allocations until the cache retires the entry.
+/// The state must live in this context and belong to this relation.
+pub(crate) unsafe fn relcache_install(relid: u32, relnumber: u32, tick: u64, st: &F1TblRel, cxt: &HostMemCtx) {
     F1_REL_CACHE.with(|c| {
         c.borrow_mut().cache.install(
             relid,

@@ -103,7 +103,7 @@ pub(crate) struct GscanState {
     pub(crate) cached: bool,
     plain: bool,
     hidden: bool,
-    want: Option<core::ptr::NonNull<sift_pg_sys::pg::Bitmapset>>,
+    want: Option<Vec<bool>>,
     tids: Vec<CItemPointerData>,
     ord: Vec<u32>,
     useg: *mut SiftColSegmentC,
@@ -119,7 +119,7 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
         tbl_pg_void(v.rel, || {
             let (table, versions) = (
                 F1Table::with_state(&*v.rel, F1TblRel::from_host(v.ss.st.cast())),
-                &*v.ss.vers.cast::<SegmentVersions>(),
+                &*v.ss.vers.cast::<SegmentVersions<'_>>(),
             );
             let pl = sb_is_plain(table, versions, v.ss.snapshot.as_ref(), sb)?;
             opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
@@ -130,7 +130,7 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
 /// Whether the snapshot sees every row of a superblock.
 pub(crate) fn sb_is_plain(
     mut table: F1Table<'_>,
-    versions: &SegmentVersions,
+    versions: &SegmentVersions<'_>,
     snap: Option<&HostSnap>,
     sb: u32,
 ) -> Result<bool, SiftError> {
@@ -282,9 +282,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                 crate::dml::stor_direct::col_sel_all((&raw const unit).cast(), (&raw mut sel).cast())?;
                 let n = sel.count;
                 let ix = if g.point {
-                    core::ptr::with_exposed_provenance_mut::<crate::scan::read::SiftColUnitIndexC>(
-                        crate::dml::stor_direct::col_unit_index((&raw const unit).cast())? as usize,
-                    )
+                    crate::dml::stor_direct::col_unit_index((&raw const unit).cast())?
                 } else {
                     ptr::null_mut()
                 };
@@ -482,16 +480,15 @@ pub(crate) fn gscan_begin_rs(
         let sbs = (dir_ref.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
         let mut sources = Vec::with_capacity(schemas.len());
         for &sc in &schemas {
-            let src =
-                core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(crate::dml::stor_direct::col_open_table(
-                    rel_ptr,
-                    sc.cast(),
-                    own.cast(),
-                    layouts.as_mut_ptr().cast(),
-                    (&raw const vis).cast(),
-                    cxt.cast(),
-                    u64::from(sbs),
-                )? as usize);
+            let src = crate::dml::stor_direct::col_open_table(
+                rel_ptr,
+                sc.cast(),
+                own.cast(),
+                layouts.as_mut_ptr().cast(),
+                (&raw const vis).cast(),
+                cxt.cast(),
+                u64::from(sbs),
+            )?;
             // SAFETY: `sc` is a live `SiftColSchema`.
             let sv = unsafe { F1SchemaView::from_ref(&*sc) };
             let cols = sv.cols();
@@ -590,8 +587,16 @@ pub(crate) fn gscan_range_rs(gs: &mut GscanState, sb_lo: u32, sb_hi: u32) {
 pub(crate) fn gscan_plain_rs(gs: &GscanState) -> bool {
     gs.plain
 }
-pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: Option<&sift_pg_sys::pg::Bitmapset>) {
-    gs.want = want.map(core::ptr::NonNull::from);
+pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: Option<&sift_pg_sys::pg::Bitmapset>) -> Result<(), SiftError> {
+    gs.want = want
+        .map(|attrs| {
+            let raw = ptr::from_ref(attrs).cast_mut().cast();
+            (1..=gs.natts)
+                .map(|col| crate::table::f2::leaf_fast::attr_member(col as i64, raw).map(|v| v != 0))
+                .collect::<Result<Vec<_>, SiftError>>()
+        })
+        .transpose()?;
+    Ok(())
 }
 pub(crate) fn gscan_cursor_rs(gs: &GscanState) -> (u32, CItemPointerData, u32) {
     let idx = gs.nav.last_row_idx() as usize;
@@ -616,10 +621,7 @@ pub(crate) fn gscan_fill_rs(
     }
     let res = (|| -> Result<(), SiftError> {
         for col in (from + 1)..=to {
-            let need = match gs.want {
-                None => true,
-                Some(w) => crate::table::f2::leaf_fast::attr_member(i64::from(col), w.as_ptr().cast())? != 0,
-            };
+            let need = gs.want.as_ref().is_none_or(|attrs| attrs[(col - 1) as usize]);
             let (v, nl) = if need { fill_attr_rs(gs, pos, col as usize)? } else { (0, true) };
             vals_sl[(col - 1) as usize] = v;
             isn_sl[(col - 1) as usize] = nl;

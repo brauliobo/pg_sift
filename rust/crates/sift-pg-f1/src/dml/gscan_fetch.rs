@@ -50,7 +50,8 @@ pub(crate) fn schema_of_rs<'a>(
                 .ok_or_else(|| SiftError::invariant("schema_create returned null"))?
         }
     };
-    gcache_schema_put(st, gen_id, hash, sc);
+    // SAFETY: both cached and newly copied schemas live in st.cxt.
+    unsafe { gcache_schema_put(st, gen_id, hash, sc) };
     Ok(sc)
 }
 fn fetch_scan_rs<'a>(rel: &HostRel, st: &'a F1TblRel, sb: u32) -> Result<&'a mut GscanState, SiftError> {

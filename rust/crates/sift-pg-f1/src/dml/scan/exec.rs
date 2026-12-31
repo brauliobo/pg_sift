@@ -394,7 +394,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     let want = s.want;
     let g = s.gscan_mut();
     // SAFETY: `s.want` is null or a live PostgreSQL `Bitmapset` of needed columns.
-    gscan_want_rs(g, unsafe { want.cast::<sift_pg_sys::pg::Bitmapset>().as_ref() });
+    gscan_want_rs(g, unsafe { want.cast::<sift_pg_sys::pg::Bitmapset>().as_ref() })?;
     Ok(g)
 }
 fn scan_version_tuple_rs(
@@ -591,7 +591,7 @@ pub(crate) unsafe fn filter_page_vers_rs(
     };
     if t.page.is_none() {
         // SAFETY: caller guarantees `ss.vers` is a live `SegmentVersions` with exclusive access here.
-        let versions = unsafe { &mut *ss.vers.cast::<SegmentVersions>() };
+        let versions = unsafe { &mut *ss.vers.cast::<SegmentVersions<'_>>() };
         let state = versions.superblock_state(Some(snap), vblock / SIFT_SB_PAGES)?;
         if state == VerState::None {
             offmask.fill(0);

@@ -385,17 +385,15 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     if t.parts.iter().any(|p| (*p.schema).hash == sc_hash) {
                         continue;
                     }
-                    let src = core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(
-                        crate::dml::stor_direct::col_open_table(
-                            heap,
-                            sc.cast(),
-                            dir.cast(),
-                            layouts.as_mut_ptr().cast(),
-                            (&raw mut vis).cast(),
-                            mcxt,
-                            u64::from(sbs),
-                        )? as usize,
-                    );
+                    let src = crate::dml::stor_direct::col_open_table(
+                        heap,
+                        sc.cast(),
+                        dir.cast(),
+                        layouts.as_mut_ptr().cast(),
+                        (&raw mut vis).cast(),
+                        mcxt,
+                        u64::from(sbs),
+                    )?;
                     let sc_sv = F1SchemaView::from_ref(&*sc);
                     let sc_cols = sc_sv.cols();
                     let mut col = vec![-1i32; nl];
@@ -765,11 +763,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_tids(
         let u = &*unit.cast::<SiftSrcUnitC>();
         tbl_pg_void(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs>();
-            let ords = core::ptr::with_exposed_provenance_mut::<u32>(crate::dml::stor_direct::srcsel_ords(
-                i64::from(n),
-                (&raw mut t.sel).cast(),
-                rows.cast(),
-            )? as usize);
+            let ords = crate::dml::stor_direct::srcsel_ords(i64::from(n), (&raw mut t.sel).cast(), rows.cast())?;
             let res =
                 crate::dml::stor_direct::col_row_tids(i64::from(n), (&raw mut p.unit).cast(), ords.cast(), tids.cast());
             pfree(ords.cast());

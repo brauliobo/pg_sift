@@ -22,11 +22,11 @@ struct VersionGroup {
 }
 /// The unfrozen segments of one directory. It reads the versions of one unit at a time.
 #[derive(Debug)]
-pub(crate) struct SegmentVersions {
-    rel: *mut HostRel,
-    cxt: *mut HostMemCtx,
+pub(crate) struct SegmentVersions<'a> {
+    rel: &'a HostRel,
+    cxt: &'a HostMemCtx,
     groups: Vec<VersionGroup>,
-    open: Option<(usize, OpenSegment<'static>)>,
+    open: Option<(usize, OpenSegment<'a>)>,
     unit: Option<(usize, u32)>,
     xmin: Vec<u32>,
     cmin: Vec<u32>,
@@ -41,13 +41,17 @@ fn read_group(rel: &HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftEr
     let sums = (0..sbs.len() as u32).map(|u| seg.version_summary(u)).collect::<Result<_, _>>()?;
     Ok(F1VerGroup { gen_id: entry.generation, sbs, sums })
 }
-impl SegmentVersions {
+impl<'a> SegmentVersions<'a> {
     /// The versions of the segments of `dir`, kept in `cxt`.
-    pub(crate) fn build(
-        rel: &HostRel,
+    ///
+    /// # Safety
+    /// The scan must drop its context before closing the relation. The returned
+    /// pointer belongs to that context and expires on reset.
+    pub(crate) unsafe fn build(
+        rel: &'a HostRel,
         st: &F1TblRel,
         dir: &SiftDirSnapshotC,
-        cxt: &HostMemCtx,
+        cxt: &'a HostMemCtx,
     ) -> Result<*mut Self, SiftError> {
         let (segs, current) = (segs_of(dir), st.dir_segs_copy());
         let mut groups = Vec::new();
@@ -60,15 +64,7 @@ impl SegmentVersions {
         }
         let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
         gcache_retain_ver_groups(st, &live);
-        let versions = Self {
-            rel: rel.as_ptr(),
-            cxt: cxt.as_ptr(),
-            groups,
-            open: None,
-            unit: None,
-            xmin: Vec::new(),
-            cmin: Vec::new(),
-        };
+        let versions = Self { rel, cxt, groups, open: None, unit: None, xmin: Vec::new(), cmin: Vec::new() };
         // SAFETY: the context drops the value before its memory goes.
         unsafe { Ok(crate::pg::mcxt::pg_own_box(cxt.as_ptr(), versions)?.0) }
     }
@@ -81,15 +77,12 @@ impl SegmentVersions {
         let Some((g, u)) = self.find(sb) else {
             return Ok(VerState::All);
         };
-        // SAFETY: the relation stays open as long as the context of this value.
-        unit_inserts(unsafe { &*self.rel }, snap, &self.groups[g].units.sums[u as usize])
+        unit_inserts(self.rel, snap, &self.groups[g].units.sums[u as usize])
     }
-    fn segment(&mut self, group: usize) -> Result<&mut OpenSegment<'static>, SiftError> {
+    fn segment(&mut self, group: usize) -> Result<&mut OpenSegment<'a>, SiftError> {
         if self.open.as_ref().is_none_or(|(g, _)| *g != group) {
             self.open = None;
-            // SAFETY: `self.rel` and `self.cxt` outlive this `SegmentVersions` (dropped by `cxt` before `rel` closes).
-            let (rel, cxt) = unsafe { (&*self.rel, self.cxt.as_ref()) };
-            let seg = OpenSegment::open(rel, &self.groups[group].entry, cxt)?;
+            let seg = OpenSegment::open(self.rel, &self.groups[group].entry, Some(self.cxt))?;
             return Ok(&mut self.open.insert((group, seg)).1);
         }
         self.open.as_mut().map(|(_, seg)| seg).ok_or_else(|| SiftError::invariant("no open segment"))

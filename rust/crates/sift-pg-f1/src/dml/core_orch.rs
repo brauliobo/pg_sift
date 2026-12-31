@@ -290,7 +290,7 @@ fn register_callbacks() {
         sift_cache_register((&raw const sift_f1_tbl_cache_kind).cast());
     }
 }
-fn new_state(relid: u32, relnumber: u32) -> Result<(&'static F1TblRel, &'static HostMemCtx), SiftError> {
+fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F1TblRel, SiftError> {
     let cxt = host::cache_context()?;
     // SAFETY: `cxt` is a newly allocated cache memory context owned by the backend relcache.
     let cxt_ref = unsafe { cxt.as_ref() }.ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
@@ -310,7 +310,9 @@ fn new_state(relid: u32, relnumber: u32) -> Result<(&'static F1TblRel, &'static 
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).spill = true };
     st.opts.set(f1_opts_load_rs(relid, cxt.cast())?);
-    Ok((st, cxt_ref))
+    // SAFETY: the new cache context owns this state until the backend retires it.
+    unsafe { relcache_install(relid, relnumber, tick, st, cxt_ref) };
+    Ok(st)
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
     let rel_ptr = rel.as_ptr();
@@ -330,12 +332,10 @@ pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
     register_callbacks();
     let tick = sift_cache_tick();
     let (relid, relnumber) = (table.id as u32, table.number as u32);
-    if let Some(st) = relcache_lookup(relid, relnumber, table.cached != 0, tick) {
+    if let Some(st) = relcache_lookup(rel, relid, relnumber, table.cached != 0, tick) {
         return Ok(st);
     }
-    let (st, cxt) = new_state(relid, relnumber)?;
-    relcache_install(relid, relnumber, tick, st, cxt);
-    Ok(st)
+    new_state(rel, relid, relnumber, tick)
 }
 pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
     // SAFETY: caller passes an open relation.

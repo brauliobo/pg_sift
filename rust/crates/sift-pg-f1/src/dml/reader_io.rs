@@ -50,7 +50,7 @@ pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mu
         tbl_pg_void(t.rel, || {
             let (table, versions) = (
                 F1Table::with_state(&*t.rel, crate::dml::core_orch::F1TblRel::from_host(t.st)),
-                &*t.vers.cast::<SegmentVersions>(),
+                &*t.vers.cast::<SegmentVersions<'_>>(),
             );
             let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi) && sb_is_plain(table, versions, t.snapshot.as_ref(), sb)?;
             opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
@@ -66,7 +66,7 @@ pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *m
     }
 }
 #[inline]
-fn column_def<'a>(part: &TblPartRs, col: c_int) -> &'a SiftColDef {
+fn column_def(part: &TblPartRs, col: c_int) -> &SiftColDef {
     // SAFETY: `part.schema` is a live `SiftColSchema` and `col` is a valid column index.
     unsafe { &F1SchemaView::from_ref(&*part.schema).cols()[col as usize] }
 }
@@ -171,7 +171,7 @@ fn prep_src_buf(cxt: &HostMemCtx, lbuf: &mut SiftSrcLeafBufC, n: u64) -> Result<
     crate::dml::stor_direct::srcsel_leaf_buf(cxt.as_ptr(), ptr::from_mut(lbuf).cast(), n)?;
     Ok(SiftSrcBufC { data: lbuf.data, isnull: lbuf.isnull, ovf: lbuf.ovf })
 }
-pub(crate) unsafe fn unit_part_col<'a>(unit: &SiftSrcUnitC, leaf: c_int) -> Option<(&'a mut TblPartRs, c_int)> {
+pub(crate) unsafe fn unit_part_col(unit: &SiftSrcUnitC, leaf: c_int) -> Option<(&mut TblPartRs, c_int)> {
     // SAFETY: `unit.priv_ptr` points to the live `TblPartRs` placed by `sift_rs_f1_rdr_next`.
     let p = unsafe { &mut *unit.priv_ptr.cast::<TblPartRs>() };
     let col = p.col[leaf as usize];

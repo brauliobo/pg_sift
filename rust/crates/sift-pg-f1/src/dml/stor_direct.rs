@@ -74,15 +74,15 @@ stor_fns! {
     pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32) -> sift_table_f1::mvcc::VerSum => sift_rs_cseg_ver_sum(seg, u);
     pub cseg_ver_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, xmin: *mut u32, cmin: *mut u32, u: u64) -> () => sift_rs_cseg_ver_unit(seg, u as u32, xmin, cmin);
     pub cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg, out));
-    pub col_open_table(rel: *mut sift_abi::HostRel, schema: *const sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *const c_void, vis: *const c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> u64 =>
-        host_out(ptr::null_mut(), |output, err| sift_rs_col_open_table(rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32, mcxt, output, err)).map(|out| out as usize as u64);
+    pub col_open_table(rel: *mut sift_abi::HostRel, schema: *const sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *const c_void, vis: *const c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> *mut crate::abi::src::SiftColSourceC =>
+        host_out(ptr::null_mut(), |output, err| sift_rs_col_open_table(rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32, mcxt, output, err)).map(|out| out.cast());
     pub col_close(src: *mut crate::abi::src::SiftColSourceC) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
     pub col_begin_zones(npreds: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *const crate::core::ctest::SiftColPredC, sb_lo: u64, sb_hi: u64) -> () =>
         call_host(|eb| sift_rs_col_begin_zones(SiftRsColBeginZonesArgs { src: src.cast(), preds, npreds: npreds as c_int, zones: ptr::null(), nzones: 0, sb_lo: sb_lo as u32, sb_hi: sb_hi as u32, err: eb }));
     pub col_next(src: *mut crate::abi::src::SiftColSourceC, unit: *mut crate::abi::ws::SiftColUnitC) -> u64 => host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err)).map(u64::from);
     pub col_sel_all(unit: *const crate::abi::ws::SiftColUnitC, sel: *mut crate::abi::ws::SiftColSelC) -> () => call_host(|eb| sift_rs_col_sel_all(unit, sel, eb));
     pub col_tids(unit: *const crate::abi::ws::SiftColUnitC, sel: *const crate::abi::ws::SiftColSelC, tids: *mut sift_abi::ffi::CItemPointerData) -> () => call_host(|eb| sift_rs_col_tids(unit, sel, tids, eb));
-    pub col_unit_index(unit: *const crate::abi::ws::SiftColUnitC) -> u64 => sift_rs_col_unit_index(unit).map(|out| out as usize as u64);
+    pub col_unit_index(unit: *const crate::abi::ws::SiftColUnitC) -> *mut crate::scan::read::SiftColUnitIndexC => sift_rs_col_unit_index(unit);
     pub col_unit_index_find(ix: *const crate::scan::read::SiftColUnitIndexC, sb: u64, key: u64) -> u64 => Ok(u64::from(sift_rs_col_unit_index_find(ix, sb as u32, key)));
     pub col_leaf_windowed(col: i64, unit: *const crate::abi::ws::SiftColUnitC) -> u64 => host_out(false, |output, err| sift_rs_col_leaf_windowed(unit, col as c_int, output, err)).map(u64::from);
     pub col_read(col: i64, unit: *const crate::abi::ws::SiftColUnitC, sel: *const crate::abi::ws::SiftColSelC, vec: *mut crate::abi::ws::SiftColVecC) -> () => sift_pg_base::host_result!(sift_rs_col_read(unit, col as c_int, sel, vec));
@@ -125,7 +125,7 @@ stor_fns! {
     pub init_selection(selection: *mut crate::abi::ws::SiftSrcSelC, context: *mut sift_abi::HostMemCtx, relid: u64) -> () => { sift_srcsel_init(selection, context, relid as u32); Ok(()) };
     pub srcsel_read_lane(col: i64, a: *mut crate::abi::ws::SiftSrcSelC, cu: *mut crate::abi::ws::SiftColUnitC, l: *const crate::core::store_card::SiftSrcLeafC, buf: *mut u8, dict: *mut crate::abi::ws::SiftSrcDictC, vec: *mut crate::abi::ws::SiftSrcVecC) -> () => sift_rs_srcsel_read_lane(a, cu, col as c_int, l, buf.cast(), dict, vec);
     pub srcsel_fill(a: *mut crate::abi::ws::SiftSrcSelC, l: *const crate::core::store_card::SiftSrcLeafC, v: *const crate::abi::ws::SiftColVecC, buf: *mut u8, dict: *mut crate::abi::ws::SiftSrcDictC, vec: *mut crate::abi::ws::SiftSrcVecC) -> () => sift_rs_srcsel_fill(a, l, v, buf.cast(), dict, vec);
-    pub srcsel_ords(n: i64, a: *mut crate::abi::ws::SiftSrcSelC, rows: *const u32) -> u64 => sift_rs_srcsel_ords(a, rows, n as c_int).map(|out| out as usize as u64);
+    pub srcsel_ords(n: i64, a: *mut crate::abi::ws::SiftSrcSelC, rows: *const u32) -> *mut u32 => sift_rs_srcsel_ords(a, rows, n as c_int);
     pub col_lane_n(col: i64, unit: *const crate::abi::ws::SiftColUnitC) -> u64 => host_out(0u32, |output, err| sift_rs_col_lane_n(unit, col as c_int, output, err)).map(u64::from);
     pub srcsel_vet_needed(cu: *const crate::abi::ws::SiftColUnitC) -> u64 => sift_pg_base::guard::result_out(false, |out| sift_rs_srcsel_vet_needed(cu, out)).map(u64::from);
     pub cbatch_reset(b: *mut crate::core::SiftColBatchC, sb: u64) -> () => { sift_cbatch_reset(b, sb as u32); Ok(()) };

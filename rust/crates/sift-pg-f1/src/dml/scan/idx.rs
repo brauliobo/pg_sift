@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             let s = SiftTblScan::from_raw(scan_raw);
             s.want = index_attrs;
             if !s.g.is_null() {
-                gscan_want_rs(&mut *s.g, index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref());
+                gscan_want_rs(&mut *s.g, index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref())?;
             }
             let mvcc = if mvcc { snapshot.cast::<HostSnap>().as_ref() } else { None };
             let rules = BuildRules { oldest, any_visible: anyvisible, mvcc };
