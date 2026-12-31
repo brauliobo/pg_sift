@@ -100,17 +100,15 @@ pub unsafe fn cc_cd_fits_read_try(
                 head_mask: ptr::null_mut(),
             };
             let r = sift_col_delta_disk_reader(&mut d);
-            let (mut rows, mut why) = (0u64, ptr::null());
-            (sift_rs_walk_reverse_run(
-                &*a_p,
-                ptr::from_ref(&r),
-                sift_pg_cd_walk_rev_read_try,
-                sift_pg_cd_walk_rev_visit_try,
-                (cc_cnt_rows_cb as *mut u8).cast(),
-                ptr::from_mut(&mut rows).cast(),
-                &mut why,
-            ))?;
-            if why.is_null() {
+            let mut rows = 0u64;
+            let mut host = PgWalkReverseHost {
+                reader: ptr::from_ref(&r),
+                read_try: sift_pg_cd_walk_rev_read_try,
+                visit_try: sift_pg_cd_walk_rev_visit_try,
+                visit_fn: (cc_cnt_rows_cb as *mut u8).cast(),
+                visit_arg: ptr::from_mut(&mut rows).cast(),
+            };
+            if run_walk_reverse(&mut host, to_walk_anchor(a))?.is_none() {
                 *rows_out = rows;
                 *ok_out = true;
             }

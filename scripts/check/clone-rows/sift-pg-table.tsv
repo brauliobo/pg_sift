@@ -94,6 +94,7 @@
 9	fn	fi_coarse_conflicts
 7	fn	fmix64
 2	fn	fmt
+5	fn	forget_db
 3	fn	from
 14	fn	from
 14	fn	from
@@ -260,7 +261,6 @@
 8	struct	SiftCRunC
 9	struct	SiftCSetC
 7	struct	SiftF2CellC
-11	struct	VmStoreReq
 1	text	% refs % granules % staged % rows
 1	text	BRIN indexes are not supported on sift_table \"%\
 1	text	Block %: % (partition %).

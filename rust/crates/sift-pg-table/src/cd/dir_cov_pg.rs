@@ -1,9 +1,9 @@
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
+use crate::cd::dir_cov::sift_cddir_cov_page_check;
 pub use crate::cd::dir_cov::{
     sift_cddir_cov_extract_page, sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr, sift_cddir_cov_page_items,
     sift_cddir_cov_sort_merge, sift_cddir_page_is_v2,
 };
-use crate::cd::dir_cov::{sift_cddir_cov_mark_pages, sift_cddir_cov_page_check};
 pub use crate::cd::exec::sift_rs_decode_cd_page_prev_xids;
 pub use crate::col_delta_abi::CSiftCdCoverage;
 use crate::common::SIFT_PT_COL_DELTA_DIR;
@@ -20,7 +20,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{
     SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_init, page_layout_ok, page_seal, page_set_used, page_sum_ok, page_used,
 };
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 const SIFT_CDDIR_VER_V2: u16 = 2;
 const SIFT_CDDIR_HAS_COV: u16 = 1 << 1;
 pub const SIFT_CDDIR_MAX_ENTRIES: u32 = 250;
@@ -423,14 +423,13 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
         let count = n.max(0) as usize;
         let mut wanted = vec![0u8; count.max(1)];
         let pr = &*prune;
-        let _ = sift_cddir_cov_mark_pages(
+        let _ = sift_table_f2::col_delta::dir_cov::cov_mark_pages(
             opt_slice(cov, ncov as usize),
             pr.part_gen,
             pr.by_granule,
             pr.granule_lo,
             pr.granule_hi,
-            opt_slice_mut(wanted.as_mut_ptr(), n.max(0) as usize),
-            n,
+            &mut wanted[..count],
         );
         let mut keep = 0;
         for (i, w) in wanted.iter_mut().enumerate().take(count) {

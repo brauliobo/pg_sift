@@ -1,6 +1,7 @@
 use crate::leaf::vm::*;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
+use sift_table_f2::vm::state::VmDesiredMeta;
 fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
     let has = a.delta_head_blkno != INVALID_BLOCK_NUMBER;
     a.magic == SIFT_COL_DELTA_ANCHOR_MAGIC
@@ -161,17 +162,18 @@ pub unsafe fn vm_io_try(
                         let _ = sift_ttl_rearm_rocompat(rel);
                     }
                     2 => io.b = sift_tbl_vm_recycle_gen(rel),
-                    3 => vm_store_try(VmStoreReq {
+                    3 => vm_store_try(
                         rel,
-                        en: false,
-                        cnt: false,
-                        av: 0,
-                        af: 0,
-                        tot: 0,
-                        sf: 1u32 << 4,
-                        cf: 0,
-                        chk: sift_rs_vm_counts_stored,
-                    })?,
+                        VmDesiredMeta {
+                            enable_vm: false,
+                            counts: false,
+                            all_visible: 0,
+                            all_frozen: 0,
+                            total: 0,
+                            set_flags: 1u32 << 4,
+                            clear_flags: 0,
+                        },
+                    )?,
                     4 => sift_tbl_vm_recycle_drain_runs(rel),
                     5 => {
                         let floor = sift_rs_shm_tid_lease_floor(&sloc, io.a)?;
@@ -420,17 +422,18 @@ pub unsafe fn vm_io_try(
                     io.u0 = vio.u2 as u32;
                     io.u1 = (vio.u2 >> 32) as u32;
                 }
-                3 => vm_store_try(VmStoreReq {
+                3 => vm_store_try(
                     rel,
-                    en: io.b0,
-                    cnt: true,
-                    av: io.u0,
-                    af: io.u1,
-                    tot: io.a,
-                    sf: io.u2,
-                    cf: io.u3,
-                    chk: sift_rs_vm_counts_stored,
-                })?,
+                    VmDesiredMeta {
+                        enable_vm: io.b0,
+                        counts: true,
+                        all_visible: io.u0,
+                        all_frozen: io.u1,
+                        total: io.a,
+                        set_flags: io.u2,
+                        clear_flags: io.u3,
+                    },
+                )?,
                 _ => {}
             },
             16 => {

@@ -301,7 +301,6 @@
 2	fn	has_unguarded_member
 8	fn	has_unstable_node
 3	fn	hash_value
-4	fn	ht_init_radix
 5	fn	hybrid_par_hdr_init_core
 7	fn	hybrid_par_hdr_totals_core
 6	fn	index

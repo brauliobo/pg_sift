@@ -14,7 +14,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::dir_cov::PAGE_DATA_OFF;
 use sift_table_f2::col_delta::watch_exec::{
-    WalkAnchor, WalkReverseHost, WatchDirEntry, WatchReadHost, WatchSnapshot, run_walk_reverse, run_watch_read,
+    WalkAnchor, WalkReverseHost, WatchDirEntry, WatchReadHost, WatchSnapshot, run_watch_read,
 };
 use sift_table_f2::col_delta::{WatchFields, WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields};
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
@@ -52,7 +52,7 @@ const fn from_raw_head(h: WatchHeadSeenRaw) -> CSiftColDeltaHeadSeen {
     }
 }
 #[inline]
-const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
+pub const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
     WalkAnchor {
         magic: a.magic,
         version: a.version,
@@ -62,27 +62,15 @@ const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
         pad: a.pad,
     }
 }
-pub unsafe fn sift_rs_col_delta_watch_matches_fields(
-    w: *const CSiftColDeltaWatch,
-    manifest_blk: u32,
-    manifest_gen: u64,
-    tail_blk: u32,
-    delta_head_blkno: u32,
-    npages: c_int,
-) -> bool {
-    let Some(watch) = (unsafe { w.as_ref() }) else {
-        return false;
+pub fn watch_matches(watch: &CSiftColDeltaWatch, now: WatchFields) -> bool {
+    let seen = WatchFields {
+        npages: watch.npages,
+        manifest_blk: watch.manifest_blk,
+        manifest_gen: watch.manifest_gen,
+        tail_blk: watch.tail_blk,
+        delta_head_blkno: watch.delta_head_blkno,
     };
-    watch_matches_fields(
-        WatchFields {
-            npages: watch.npages,
-            manifest_blk: watch.manifest_blk,
-            manifest_gen: watch.manifest_gen,
-            tail_blk: watch.tail_blk,
-            delta_head_blkno: watch.delta_head_blkno,
-        },
-        WatchFields { npages, manifest_blk, manifest_gen, tail_blk, delta_head_blkno },
-    )
+    watch_matches_fields(seen, now)
 }
 pub unsafe fn sift_col_delta_watch_cover(
     w: *mut CSiftColDeltaWatch,
@@ -346,12 +334,12 @@ pub type WalkReadTryFn = unsafe fn(
 ) -> Result<*const c_char, SiftError>;
 pub type WalkRevVisitTryFn =
     unsafe fn(visit_fn: *mut c_void, arg: *mut c_void, page: *const c_char, depth: c_int) -> Result<(), SiftError>;
-struct PgWalkReverseHost {
-    reader: *const CSiftColDeltaPageReader,
-    read_try: WalkReadTryFn,
-    visit_try: WalkRevVisitTryFn,
-    visit_fn: *mut c_void,
-    visit_arg: *mut c_void,
+pub(crate) struct PgWalkReverseHost {
+    pub(crate) reader: *const CSiftColDeltaPageReader,
+    pub(crate) read_try: WalkReadTryFn,
+    pub(crate) visit_try: WalkRevVisitTryFn,
+    pub(crate) visit_fn: *mut c_void,
+    pub(crate) visit_arg: *mut c_void,
 }
 impl WalkReverseHost for PgWalkReverseHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
@@ -406,27 +394,5 @@ impl WalkReverseHost for PgWalkReverseHost {
     }
     fn visit_reverse(&mut self, data_buf: &[u8], depth: i32) -> Result<(), SiftError> {
         unsafe { (self.visit_try)(self.visit_fn, self.visit_arg, data_buf.as_ptr().cast::<c_char>(), depth) }
-    }
-}
-pub unsafe fn sift_rs_walk_reverse_run(
-    anchor: &CSiftColDeltaAnchor,
-    reader: *const CSiftColDeltaPageReader,
-    read_try: WalkReadTryFn,
-    visit_try: WalkRevVisitTryFn,
-    visit_fn: *mut c_void,
-    visit_arg: *mut c_void,
-    why_out: *mut *const c_char,
-) -> Result<(), SiftError> {
-    unsafe {
-        let anc = {
-            *why_out = ptr::null();
-            to_walk_anchor(anchor)
-        };
-        let mut host = PgWalkReverseHost { reader, read_try, visit_try, visit_fn, visit_arg };
-        let why = run_walk_reverse(&mut host, anc)?;
-        if let Some(msg) = why {
-            *why_out = msg.as_ptr();
-        }
-        Ok(())
     }
 }

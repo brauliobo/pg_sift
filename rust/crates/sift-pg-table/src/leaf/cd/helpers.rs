@@ -1,5 +1,4 @@
 use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
-use crate::cd::bridge::sift_rs_cddir_apply_tail_anchor;
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, sift_cddir_page_append_batch, sift_cddir_page_init,
@@ -32,6 +31,7 @@ use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_table_f2::col_delta::chain::{AnchorXidState, cddir_apply_tail_anchor};
 sift_pg_base::pg_backend_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static FOREIGN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -118,7 +118,15 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         if !cd_anchor_sane(&a) {
             cd_invariant_fail(c"PartTail column delta anchor is invalid during CDDIR append".as_ptr());
         }
-        sift_rs_cddir_apply_tail_anchor(ptr::from_mut(&mut a), dblk, ntot, rec.flags, rec.min_xid, rec.max_xid);
+        let upd = cddir_apply_tail_anchor(
+            AnchorXidState { flags: a.flags, min_xid: a.min_xid, max_xid: a.max_xid },
+            dblk,
+            ntot,
+            AnchorXidState { flags: rec.flags, min_xid: rec.min_xid, max_xid: rec.max_xid },
+        );
+        a.delta_head_blkno = upd.delta_head_blkno;
+        a.npages = upd.npages;
+        (a.flags, a.min_xid, a.max_xid) = (upd.flags, upd.min_xid, upd.max_xid);
         let opq = crate::leaf::cd_page_opaque_lsn(tpage.cast());
         let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
         tset.pgen = opq.part_gen;

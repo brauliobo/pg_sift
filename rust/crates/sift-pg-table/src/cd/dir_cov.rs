@@ -104,22 +104,6 @@ pub fn sift_cddir_cov_granule_dirty(cov: &[CSiftCdCoverage], part_gen: u64, gran
     let slice = cov;
     dir_cov::cov_granule_dirty(slice, part_gen, granule_id)
 }
-pub fn sift_cddir_cov_mark_pages(
-    cov: &[CSiftCdCoverage],
-
-    part_gen: u64,
-    by_granule: bool,
-    granule_lo: u32,
-    granule_hi: u32,
-    page_wanted: &mut [u8],
-    npages: c_int,
-) -> c_int {
-    if npages <= 0 {
-        return 0;
-    }
-    let (slice, wanted) = (cov, page_wanted);
-    dir_cov::cov_mark_pages(slice, part_gen, by_granule, granule_lo, granule_hi, wanted) as i32
-}
 pub unsafe fn sift_rs_par_cdview_append(
     shared: *mut c_void,
     entries: *const CSiftColDeltaDirEntry,

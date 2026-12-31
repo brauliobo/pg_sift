@@ -25,9 +25,8 @@ use sift_pg_table::am::vac::sift_rs_tbl_f2_fetch_cost;
 use sift_pg_table::am::vac::sift_rs_tbl_vacuum_tid_limit;
 use sift_pg_table::am::vm_clear_orphan::{
     COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_clear_batch_hit, sift_rs_vm_clear_batch_invalidate,
-    sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_counts_stored, sift_rs_vm_merge_ranges,
-    sift_rs_vm_orphan_add_val, sift_rs_vm_orphan_clear_val, sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val,
-    sift_rs_vm_record_locked,
+    sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_merge_ranges, sift_rs_vm_orphan_add_val,
+    sift_rs_vm_orphan_clear_val, sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val, sift_rs_vm_record_locked,
 };
 use sift_pg_table::am::vm_recycle::{
     CSiftVblkRelPool, CSiftVblkResv, CSiftVblkRun, CSiftVmClearRange, SIFT_VBLK_MAX_RESV, SIFT_VBLK_RUNS_PER_REL,
@@ -40,8 +39,7 @@ use sift_pg_table::am::wal::{
     sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
 };
 use sift_pg_table::cd::dir_cov::{
-    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty, sift_cddir_cov_mark_pages,
-    sift_cddir_cov_sort_merge,
+    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty, sift_cddir_cov_sort_merge,
 };
 use sift_pg_table::cd::epq::{
     CSiftColDeltaLast, sift_epq_ack_drop, sift_epq_ack_drop_unscoped, sift_epq_ack_matches, sift_epq_ack_scope_id,
@@ -56,7 +54,7 @@ use sift_pg_table::cd::foreign::{
     CSiftColDeltaEntryHdr, SiftRsForeignPrepareArgs, sift_col_delta_foreign_forget, sift_rs_foreign_begin_follow,
     sift_rs_foreign_finish, sift_rs_foreign_keep, sift_rs_foreign_prepare, sift_rs_foreign_scan_writers,
 };
-use sift_pg_table::cd::watch::sift_rs_col_delta_watch_matches_fields;
+use sift_pg_table::cd::watch::watch_matches;
 use sift_pg_table::col_delta_abi::{CSiftCdCoverage, CSiftColDeltaWatch};
 use sift_pg_table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use sift_pg_table::lock::mxid::{
@@ -73,6 +71,8 @@ use sift_pg_table::lock::touched::{
     sift_touched_sub_of,
 };
 use sift_shm::RelFileLocator;
+use sift_table_f2::col_delta::dir_cov::cov_mark_pages;
+use sift_table_f2::col_delta::watch::WatchFields;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, rowlock_dirty_probe_entry, rowlock_stage_range, spec_aborted, spec_end, spec_flushed,
     spec_stage, spec_succeeded,
@@ -293,10 +293,10 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
 
     // Watch & CDDIR coverage
     let w = CSiftColDeltaWatch::default();
-    // SAFETY: `&w` is valid.
-    unsafe {
-        assert!(!sift_rs_col_delta_watch_matches_fields(&w, 1, 2, 3, 4, 1));
-    }
+    assert!(!watch_matches(
+        &w,
+        WatchFields { npages: 1, manifest_blk: 1, manifest_gen: 2, tail_blk: 3, delta_head_blkno: 4 }
+    ));
     let mut cov = [
         CSiftCdCoverage { part_gen: 7, word_no: 0, page_ordinal: 1, flags: 0, granules: 1u64 << 2 },
         CSiftCdCoverage { part_gen: 7, word_no: 0, page_ordinal: 1, flags: 0, granules: 1u64 << 5 },
@@ -311,18 +311,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         assert!(sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 5));
         assert!(!sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 3));
         let mut wanted = [0u8; 4];
-        assert_eq!(
-            sift_cddir_cov_mark_pages(
-                opt_slice(cov.as_ptr(), merged as usize),
-                7,
-                true,
-                4,
-                6,
-                opt_slice_mut(wanted.as_mut_ptr(), 4),
-                4
-            ),
-            1
-        );
+        assert_eq!(cov_mark_pages(&cov[..merged as usize], 7, true, 4, 6, &mut wanted), 1);
         assert_eq!(wanted, [0, 1, 0, 0]);
         let mut empty_out = [CSiftCdCoverage::default(); 4];
         assert_eq!(sift_cddir_cov_extract_records(&[], 0, opt_slice_mut(empty_out.as_mut_ptr(), 4),), 0);
@@ -521,7 +510,6 @@ fn vm_vac_col_am_wal_and_utility() {
         assert_eq!((seen.orphans, seen.swept, seen.made), (1, false, 42));
         assert!(sift_rs_vm_orphan_clear_val(&cnt, &seen));
     }
-    assert!(sift_rs_vm_counts_stored(1, 1, 3, 10, 5, 20, true, true, 10, 5, 20, 1, 4));
     assert_eq!(sift_rs_tbl_vacuum_tid_limit(false, false, 0, 1000, 1), u64::MAX);
     assert!(sift_rs_tbl_f2_fetch_cost(true, 100.0, 4, false) == 0.0);
     assert!(sift_rs_tbl_f2_fetch_cost(false, 100.0, 4, true) > 0.0);

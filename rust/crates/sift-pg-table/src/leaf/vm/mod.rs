@@ -2,9 +2,7 @@ use crate::common::{SyncCacheKind, sift_f2_invalidator_register, sift_f2_pg_tran
 use crate::host::{sift_f2_pin_unhold, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_register_before_exit};
 mod sweep;
 use crate::am::vac::sift_tbl_vacuum_tid_limit;
-use crate::am::vm_clear_orphan::{
-    COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_counts_stored, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read,
-};
+use crate::am::vm_clear_orphan::{COrphanCount, CSiftVmOrphanSeen, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read};
 use crate::am::vm_recycle::{
     CSiftVblkRelPool, CSiftVmClearRange, sift_tbl_vm_recycle_drain_runs, sift_tbl_vm_recycle_exit_cb,
     sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor, sift_tbl_vm_recycle_sweep,
@@ -28,7 +26,7 @@ use crate::host::{
     sift_tbl_vm_lease_exit_cb, sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat,
     sift_xact_callback, slab_tids, store_open_impl,
 };
-use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
+pub use crate::leaf::dispatch::vm_store_try;
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
     CSiftF2PgIo, col_meta_shm, hold_pin_try, sift_f2_pg_my_db, sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
@@ -546,25 +544,4 @@ pub unsafe fn vmo_visit(
         let mut s = cell.borrow_mut();
         unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
     })
-}
-pub struct VmStoreReq {
-    pub rel: *mut HostRel,
-    pub en: bool,
-    pub cnt: bool,
-    pub av: u32,
-    pub af: u32,
-    pub tot: u64,
-    pub sf: u32,
-    pub cf: u32,
-    pub chk: extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
-}
-impl core::fmt::Debug for VmStoreReq {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("VmStoreReq").finish_non_exhaustive()
-    }
-}
-pub fn vm_store_try(
-    VmStoreReq { rel, en, cnt, av, af, tot, sf, cf, chk }: VmStoreReq,
-) -> Result<(), sift_host::SiftError> {
-    vm_store_meta_inner(VmStoreMetaReq { rel, en, cnt, av, af, tot, sf, cf, chk })
 }

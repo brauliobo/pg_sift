@@ -1,5 +1,4 @@
 use crate::cd::decoded::{self, DecodedPage, PageCopy, PageKey};
-use crate::cd::dir_cov::sift_cddir_cov_mark_pages;
 use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPrune, sift_cddir_entry_wanted};
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
@@ -14,6 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
+use sift_table_f2::col_delta::dir_cov::cov_mark_pages;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 #[derive(Copy, Clone, Debug, Default)]
@@ -327,9 +327,10 @@ pub unsafe fn sift_rs_col_delta_point(
                     granule_hi: granule,
                     attnum_bloom: u64::from(collector.is_null()),
                 };
-                let nent = c_int::from(tvi.anchor.npages);
                 let mut wanted = vec![0u8; entries.len()];
-                sift_cddir_cov_mark_pages(cov, target.part_gen, true, granule, granule, &mut wanted, nent);
+                if tvi.anchor.npages > 0 {
+                    cov_mark_pages(cov, target.part_gen, true, granule, granule, &mut wanted);
+                }
                 let wanted: Vec<usize> = (0..entries.len())
                     .filter(|&i| wanted[i] != 0 && sift_cddir_entry_wanted(&entries[i], &prune))
                     .collect();

@@ -13,29 +13,6 @@ pub struct CPlaced {
     pub pad: u16,
 }
 const _: () = assert!(core::mem::size_of::<CPlaced>() == 24);
-pub unsafe fn sift_rs_cddir_apply_tail_anchor(
-    anchor: *mut CSiftColDeltaAnchor,
-    dblk: u32,
-    ntot: u32,
-    rec_flags: u16,
-    rec_min_xid: u64,
-    rec_max_xid: u64,
-) {
-    let Some(a) = (unsafe { anchor.as_mut() }) else {
-        return;
-    };
-    let upd = chain::cddir_apply_tail_anchor(
-        chain::AnchorXidState { flags: a.flags, min_xid: a.min_xid, max_xid: a.max_xid },
-        dblk,
-        ntot,
-        chain::AnchorXidState { flags: rec_flags, min_xid: rec_min_xid, max_xid: rec_max_xid },
-    );
-    a.delta_head_blkno = upd.delta_head_blkno;
-    a.npages = upd.npages;
-    a.flags = upd.flags;
-    a.min_xid = upd.min_xid;
-    a.max_xid = upd.max_xid;
-}
 pub use chain::cd_page_append_room as sift_rs_cd_page_append_room;
 pub use chain::disk_new_page_use_data_alloc as sift_rs_disk_new_page_data_alloc;
 pub use chain::replace_segment_release_valid as sift_rs_replace_segment_release_valid;

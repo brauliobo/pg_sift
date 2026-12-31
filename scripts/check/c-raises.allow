@@ -657,7 +657,6 @@ sift_quarantine_plan_init
 sift_r3_cfilt_shm_ensure
 sift_r3_f1_limit_get
 sift_r3_host_read_next_fxid
-sift_r3_mask_to_sel16
 sift_r3_mcxt_delete
 sift_r3_mcxt_reset
 sift_r3_pg_explain_init

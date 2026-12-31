@@ -497,7 +497,6 @@
 9	fn	sift_mf_pg_lease_take_gen_try
 8	fn	sift_mf_pg_publish_lock_try
 8	fn	sift_mstats_joint_ndv
-14	fn	sift_p1_build_shared_codecs
 10	fn	sift_page_expect
 11	fn	sift_part_codecs_train
 4	fn	sift_part_has_time

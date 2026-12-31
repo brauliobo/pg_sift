@@ -1,4 +1,4 @@
-3	fn	group_set_needs_check
+2	fn	group_set_needs_check
 4	fn	sift_agg_col_same
 2	fn	sift_agg_folds_overflow
 6	fn	sift_agg_spec_rows_dim_fetch

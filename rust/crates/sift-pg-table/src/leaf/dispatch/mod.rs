@@ -8,6 +8,7 @@ use sift_pg_base::pg::externs::{
 };
 use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
+use sift_table_f2::vm::state::{VmDesiredMeta, VmStoredMeta, vm_counts_stored};
 pub mod cd;
 mod d;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
@@ -98,51 +99,27 @@ where
         r
     }
 }
-pub struct VmStoreMetaReq {
-    pub rel: *mut HostRel,
-    pub en: bool,
-    pub cnt: bool,
-    pub av: u32,
-    pub af: u32,
-    pub tot: u64,
-    pub sf: u32,
-    pub cf: u32,
-    pub chk: extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
-}
-impl core::fmt::Debug for VmStoreMetaReq {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("VmStoreMetaReq").finish_non_exhaustive()
-    }
-}
-pub fn vm_store_meta_inner(
-    VmStoreMetaReq { rel, en, cnt, av, af, tot, sf, cf, chk }: VmStoreMetaReq,
-) -> Result<(), SiftError> {
+pub fn vm_store_try(rel: *mut HostRel, want: VmDesiredMeta) -> Result<(), SiftError> {
     col_meta_update_raw(rel, |m| {
-        if chk(
-            m.common.ro_compat_flags,
-            SIFT_ROCOMPAT_TABLE_VM,
-            m.state_flags,
-            m.vm_all_visible_vblocks,
-            m.vm_all_frozen_vblocks,
-            m.vm_total_vblocks,
-            en,
-            cnt,
-            av,
-            af,
-            tot,
-            sf,
-            cf,
-        ) {
+        let stored = VmStoredMeta {
+            ro_compat_flags: m.common.ro_compat_flags,
+            rocompat_table_vm: SIFT_ROCOMPAT_TABLE_VM,
+            state_flags: m.state_flags,
+            all_vis: m.vm_all_visible_vblocks,
+            all_frz: m.vm_all_frozen_vblocks,
+            total: m.vm_total_vblocks,
+        };
+        if vm_counts_stored(stored, want) {
             return false;
         }
-        if en {
+        if want.enable_vm {
             m.common.ro_compat_flags |= SIFT_ROCOMPAT_TABLE_VM;
         }
-        m.state_flags = (m.state_flags | sf) & !cf;
-        if cnt {
-            m.vm_all_visible_vblocks = av;
-            m.vm_all_frozen_vblocks = af;
-            m.vm_total_vblocks = tot;
+        m.state_flags = (m.state_flags | want.set_flags) & !want.clear_flags;
+        if want.counts {
+            m.vm_all_visible_vblocks = want.all_visible;
+            m.vm_all_frozen_vblocks = want.all_frozen;
+            m.vm_total_vblocks = want.total;
         }
         true
     })

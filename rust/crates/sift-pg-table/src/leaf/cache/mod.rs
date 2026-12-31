@@ -2,14 +2,16 @@ use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_used};
 use sift_pg_base::zero::FromZeros;
+use sift_table_f2::col_delta::watch::WatchFields;
+use sift_table_f2::col_delta::watch_exec::run_walk_reverse;
 mod gcache;
 mod row_index;
 use self::row_index::{PgRowIndex, cx_resize_array};
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
-    CSiftColDeltaWatchRead, WatchReadRunReq, sift_col_delta_watch_release, sift_rs_col_delta_watch_matches_fields,
-    sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run, sift_rs_watch_read_run,
+    CSiftColDeltaWatchRead, PgWalkReverseHost, WatchReadRunReq, sift_col_delta_watch_release,
+    sift_rs_col_delta_watch_set, sift_rs_watch_read_run, to_walk_anchor, watch_matches,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_abi::CSiftColDeltaWatch;
@@ -533,13 +535,15 @@ pub unsafe fn cc_cd_watch_matches(log: *const u8, entry: *const u8, tv: *const u
         let (l, e, t) =
             (&*log.cast::<ColDeltaLogRs>(), &*entry.cast::<CSiftPartitionEntry>(), &*tv.cast::<CSiftPartTailView>());
         let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
-        let m = sift_rs_col_delta_watch_matches_fields(
+        let m = watch_matches(
             &l.watch,
-            e.manifest_blk,
-            e.manifest_gen,
-            partentry_disk_tail_blk(e),
-            a.delta_head_blkno,
-            c_int::from(a.npages),
+            WatchFields {
+                npages: c_int::from(a.npages),
+                manifest_blk: e.manifest_blk,
+                manifest_gen: e.manifest_gen,
+                tail_blk: partentry_disk_tail_blk(e),
+                delta_head_blkno: a.delta_head_blkno,
+            },
         );
         if m {
             sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);

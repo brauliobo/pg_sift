@@ -92,7 +92,6 @@
 12	fn	am_heap_str
 11	fn	arena_rebuild_release_cb
 4	fn	attribute_name
-6	fn	bit_at
 3	fn	bit_clear
 3	fn	bit_get
 3	fn	bit_test

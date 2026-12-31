@@ -14,8 +14,8 @@ use crate::cd::foreign::{
 use crate::cd::mapcache::CSiftColDeltaWatch;
 use crate::cd::point::CSiftColDeltaTarget;
 use crate::cd::watch::{
-    CSiftColDeltaWatchRead, WatchReadRunReq, sift_col_delta_watch_release, sift_rs_col_delta_watch_matches_fields,
-    sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run, sift_rs_watch_read_run,
+    CSiftColDeltaWatchRead, PgWalkReverseHost, WatchReadRunReq, sift_col_delta_watch_release,
+    sift_rs_col_delta_watch_set, sift_rs_watch_read_run, to_walk_anchor, watch_matches,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::sift_col_delta_gran_map;
@@ -35,6 +35,8 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::RelFileLocator;
+use sift_table_f2::col_delta::watch::WatchFields;
+use sift_table_f2::col_delta::watch_exec::run_walk_reverse;
 /* =========================================================================
  * 3. EPQ, Watch, Walk-Reverse, FoldIdx, Foreign direct C-ABI exports
  * ========================================================================= */
@@ -61,7 +63,14 @@ pub unsafe fn sift_col_delta_watch_matches(
     let (mut pid, mut mblk, mut mgen, mut tblk) = (0u64, 0u32, 0u64, 0u32);
     unsafe {
         cd_entry_watch_fields(entry.cast(), &mut pid, &mut mblk, &mut mgen, &mut tblk);
-        sift_rs_col_delta_watch_matches_fields(w, mblk, mgen, tblk, (*a).delta_head_blkno, c_int::from((*a).npages))
+        let now = WatchFields {
+            npages: c_int::from((*a).npages),
+            manifest_blk: mblk,
+            manifest_gen: mgen,
+            tail_blk: tblk,
+            delta_head_blkno: (*a).delta_head_blkno,
+        };
+        w.as_ref().is_some_and(|watch| watch_matches(watch, now))
     }
 }
 pub unsafe fn sift_col_delta_watch_read(
@@ -121,15 +130,15 @@ pub unsafe fn sift_col_delta_walk_reverse(
 ) -> *const c_char {
     unsafe {
         pg_global::result_out(ptr::null(), |why| {
-            sift_rs_walk_reverse_run(
-                &*anchor,
+            let mut host = PgWalkReverseHost {
                 reader,
-                sift_pg_cd_walk_rev_read_try,
-                sift_pg_cd_walk_rev_visit_try,
-                visit,
-                arg,
-                why,
-            )
+                read_try: sift_pg_cd_walk_rev_read_try,
+                visit_try: sift_pg_cd_walk_rev_visit_try,
+                visit_fn: visit,
+                visit_arg: arg,
+            };
+            *why = run_walk_reverse(&mut host, to_walk_anchor(&*anchor))?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
+            Ok(())
         })
     }
 }

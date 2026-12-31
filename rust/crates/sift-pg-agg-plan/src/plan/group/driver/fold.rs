@@ -1,9 +1,9 @@
 use super::{CGrpArgs, exact_float, nan_rule, raise_fold_err};
 use crate::guard::opt_slice;
+use crate::hooks::{fold_ext_row, group_sum_f64_batch, sift_rs_group_ext_plain};
 use crate::hooks::{
     group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
-use crate::hooks::{fold_ext_row, group_sum_f64_batch, sift_rs_group_ext_plain};
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
