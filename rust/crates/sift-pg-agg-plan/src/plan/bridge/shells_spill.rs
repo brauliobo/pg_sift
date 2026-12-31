@@ -6,8 +6,7 @@ use crate::plan::abi::star::CSiftStarRow;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
-    agg_plan_seed_fields, column_has_array_length, const_fields, err_limit, func_expr_fields, list_first, list_len,
-    list_nth, node_kind, sift_bytes_free, sift_rs_owned_drop, var_fields,
+    agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_bytes_free, sift_rs_owned_drop,
 };
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
@@ -19,8 +18,11 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as pg_sys;
 /* ---- Grace Hash Join shells ---- */
 pub unsafe fn sift_gjoin_create(
     cx: *mut sift_abi::PgNode,
@@ -104,7 +106,8 @@ pub unsafe fn sift_star_radix_stream_nulls(
 ) -> Result<(), SiftError> {
     unsafe {
         let radix = &*rx;
-        let cx = planner::mem_allocset_create(radix.cx.cast(), c"sift agg star NULL keys".as_ptr())?;
+        let cx =
+            planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(radix.cx), c"sift agg star NULL keys")?;
         let outer = sift_pg_base::pg::mcxt_current();
         let nulls = radix.nulls;
         let res = (|| -> Result<(), SiftError> {
@@ -211,7 +214,7 @@ pub unsafe fn sift_agg_elems_seed(
             if typ == 0 {
                 return Ok(());
             }
-            let a = planner::lappend_str(ptr::null_mut(), c"value".as_ptr())?;
+            let a = planner::lappend_str(PgListRef::NIL, c"value")?;
             elem.ncols = 1;
             *names = a.cast();
             ok = true;
@@ -220,19 +223,16 @@ pub unsafe fn sift_agg_elems_seed(
         ok
     }
 }
-fn length_lane(funcid: u32, args: *const sift_abi::PgNode) -> c_int {
+fn length_lane(funcid: u32, args: PgListRef<'_, pg_sys::Node>) -> c_int {
     if funcid == F_CARDINALITY {
         return 1;
     }
-    if funcid == F_ARRAY_LENGTH && list_len(args) >= 2 {
-        let dim = list_nth(args, 1);
-        if node_kind(dim) == 2 {
-            let mut c = [0u64; 4];
-            let _ = const_fields(dim, c.as_mut_ptr().cast());
-            if c[0] == 0 && (c[3] as i64) == 1 {
-                return 2;
-            }
-        }
+    if funcid == F_ARRAY_LENGTH
+        && let Some(dim) = args.get(1).and_then(PgRef::cast::<pg_sys::Const>)
+        && !dim.constisnull()
+        && const_int_value(dim) as i64 == 1
+    {
+        return 2;
     }
     0
 }
@@ -240,59 +240,51 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
     unsafe {
         let mut out = ptr::null_mut();
         crate::plan::bridge::support::pg_call(|| {
-            if !n.is_null() && node_kind(n.cast_const().cast()) == 3 {
-                let mut fi = [0u64; 5];
-                let _ = func_expr_fields(n.cast_const().cast(), fi.as_mut_ptr().cast());
-                let args = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
-                let lane = length_lane(fi[0] as u32, args.cast());
-                if lane != 0 && list_len(args.cast()) >= 1 {
-                    let arg = list_first(args.cast());
+            if let Some(fe) = PgRef::<pg_sys::Node>::from_raw(n.cast()).and_then(PgRef::cast::<pg_sys::FuncExpr>) {
+                let args = fe.args();
+                let lane = length_lane(fe.funcid(), args);
+                if lane != 0
+                    && let Some(var) = args.get(0).and_then(PgRef::cast::<pg_sys::Var>)
+                {
                     let mut pi = [0u64; 11];
                     let _ = agg_plan_seed_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
                     let relid = pi[4] as u32;
-                    if node_kind(arg) == 1 {
-                        let mut vi = [0u64; 6];
-                        let _ = var_fields(arg, vi.as_mut_ptr().cast());
-                        let varno = vi[0] as u32;
-                        let varattno = vi[1] as i64 as i16;
-                        let levelsup = vi[2] as u32;
-                        if varno == relid && levelsup == 0 && varattno > 0 {
-                            let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
-                            let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
-                            let first_p = crate::pg::u64_const::<c_int>(pi[8]);
-                            let schema_p = crate::pg::u64_const::<sift_abi::PgNode>(pi[9]);
-                            let mut first = [0; INDEX_MAX_KEYS];
-                            let mut arrlen = [false; INDEX_MAX_KEYS];
-                            for a_i in 0..nc {
-                                let f = sift_pg_base::guard::opt_slice(first_p, nc + 1)[a_i + 1];
-                                first[a_i] = f;
-                                arrlen[a_i] = column_has_array_length(
-                                    schema_p,
-                                    crate::pg::u64_const::<sift_abi::PgNode>(f as u64),
-                                ) != 0;
-                            }
-                            let leaf = sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
-                                is_table: ikeys.is_null(),
-                                varattno,
-                                elem_attno: pi[3] as c_int,
-                                elem_group_leaf: pi[2] as c_int,
-                                lane,
-                                index_keys: ikeys,
-                                first_leaves: first.as_ptr(),
-                                is_arrlen_head: arrlen.as_ptr(),
-                                ncols: nc as c_int,
-                            });
-                            if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                                out = crate::plan::host::pg::make_var(
-                                    u64::from(relid),
-                                    i64::from(SIFT_AGG_JHELD_VATT + leaf),
-                                    u64::from(INT4OID),
-                                    -1,
-                                    0,
-                                    0,
-                                )?;
-                                return Ok(());
-                            }
+                    let (varno, varattno, levelsup) = (var.varno() as u32, var.varattno(), var.varlevelsup());
+                    if varno == relid && levelsup == 0 && varattno > 0 {
+                        let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
+                        let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
+                        let first_p = crate::pg::u64_const::<c_int>(pi[8]);
+                        let schema_p = crate::pg::u64_const::<sift_abi::PgNode>(pi[9]);
+                        let mut first = [0; INDEX_MAX_KEYS];
+                        let mut arrlen = [false; INDEX_MAX_KEYS];
+                        for a_i in 0..nc {
+                            let f = sift_pg_base::guard::opt_slice(first_p, nc + 1)[a_i + 1];
+                            first[a_i] = f;
+                            arrlen[a_i] =
+                                column_has_array_length(schema_p, crate::pg::u64_const::<sift_abi::PgNode>(f as u64))
+                                    != 0;
+                        }
+                        let leaf = sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
+                            is_table: ikeys.is_null(),
+                            varattno,
+                            elem_attno: pi[3] as c_int,
+                            elem_group_leaf: pi[2] as c_int,
+                            lane,
+                            index_keys: ikeys,
+                            first_leaves: first.as_ptr(),
+                            is_arrlen_head: arrlen.as_ptr(),
+                            ncols: nc as c_int,
+                        });
+                        if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
+                            out = crate::plan::host::pg::make_var(
+                                u64::from(relid),
+                                i64::from(SIFT_AGG_JHELD_VATT + leaf),
+                                u64::from(INT4OID),
+                                -1,
+                                0,
+                                0,
+                            )?;
+                            return Ok(());
                         }
                     }
                 }

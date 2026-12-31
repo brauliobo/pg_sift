@@ -427,29 +427,23 @@ pub fn add_nulling_relids_impl(
     Ok(())
 }
 
-pub fn col_only_elem_slot0_impl(
-    spec: *const CSiftAggSpec,
-    c: *const CSiftAggCol,
-    reject_empty: bool,
-) -> Result<bool, SiftError> {
-    // SAFETY: caller passes valid `spec` and `c`.
-    let (sp, col) = unsafe { (&*spec, &*c) };
+pub fn col_only_elem_slot0_impl(sp: &CSiftAggSpec, col: &CSiftAggCol, reject_empty: bool) -> Result<bool, SiftError> {
     if col.derive == 0 {
         return Ok(col.src == SAGG_SRC_ELEM && col.slot == 0);
     }
     let d = &sp.derive[(col.derive - 1) as usize];
     if d.kind != SVD_PG_EXPR {
         for i in 0..d.ncond as usize {
-            if !col_only_elem_slot0_impl(spec, &raw const d.cond[i], reject_empty)? {
+            if !col_only_elem_slot0_impl(sp, &d.cond[i], reject_empty)? {
                 return Ok(false);
             }
         }
-        return col_only_elem_slot0_impl(spec, &raw const d.src, reject_empty);
+        return col_only_elem_slot0_impl(sp, &d.src, reject_empty);
     }
     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
     let _ = invoke::void_ptr_ptr_ptr(
         sift_agg_pgexpr_item as *mut sift_abi::PgNode,
-        spec as *mut sift_abi::PgNode,
+        core::ptr::from_ref(sp) as *mut sift_abi::PgNode,
         core::ptr::from_ref(d) as *mut sift_abi::PgNode,
         (&raw mut it).cast(),
     )?;
@@ -457,17 +451,16 @@ pub fn col_only_elem_slot0_impl(
         return Ok(false);
     }
     for i in 0..it.nin as usize {
-        if !col_only_elem_slot0_impl(spec, &raw const it.col[i], reject_empty)? {
+        if !col_only_elem_slot0_impl(sp, &it.col[i], reject_empty)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
+pub fn mapped_distinct_cells_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let ap = &*p;
         if !ap.xseed.is_null() {
             let x = &*ap.xseed;
             for d in 0..x.ndims as usize {
@@ -487,7 +480,7 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
             }
         }
         for key in &*ap.spec.keys {
-            if col_only_elem_slot0_impl(&raw const ap.spec, key, true)? {
+            if col_only_elem_slot0_impl(&ap.spec, key, true)? {
                 return Ok(false);
             }
         }
@@ -664,6 +657,6 @@ pub unsafe fn sift_agg_col_only_elem_slot0(
     c: *const CSiftAggCol,
     reject_empty: bool,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || col_only_elem_slot0_impl(spec, c, reject_empty)) }
+    // SAFETY: zero live Drop locals across `run_pg`; caller passes valid `spec` and `c`.
+    unsafe { run_pg(false, || col_only_elem_slot0_impl(&*spec, &*c, reject_empty)) }
 }

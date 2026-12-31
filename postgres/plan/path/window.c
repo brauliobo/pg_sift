@@ -590,86 +590,10 @@ void * sift_pg_plan_query_state(const void *query, void **plan) {
 	return qd->estate;
 }
 uint64 sift_pg_plan_read_spec(const void *p0) { return (uint64) (((const SiftAggFuseArm *) p0)->spec != NULL && ((const SiftAggFuseArm *) p0)->spec->marker != NULL); }
-uint64 sift_pg_plan_read_planner_rt_fetch(const void *p0, const void *p1) { return (uint64) planner_rt_fetch((Index) (uintptr_t) p1, (PlannerInfo *) p0)->inh; }
 uint64 sift_pg_plan_read_col_def_arrlen_head(const void *p0, const void *p1) { return sift_col_def_arrlen_head(&((const SiftColSchema *) p0)->cols[(uintptr_t) p1]); }
 uint64 sift_pg_plan_read_keymap_type(const void *p0, const void *p1) { return (uint64) sift_keymap_type(TupleDescAttr(RelationGetDescr((Relation) p0), (int) (uintptr_t) p1 - 1)->atttypid); }
 uint64 sift_pg_plan_read_maxalign(void) { return (uint64) (MAXALIGN(sizeof(SiftJoinParDsm))); }
 uint64 sift_pg_plan_read_offsetof(void) { return (uint64) (offsetof(SiftAggFuseCohort, arms)); }
-uint64 sift_pg_plan_read_row_marks(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	const Query *q = p0;
-	uint64 fl = (q->rowMarks != NIL ? 1ULL : 0ULL) | (q->hasModifyingCTE ? 2ULL : 0ULL) |
-				(q->cteList != NIL ? 4ULL : 0ULL) | (q->hasSubLinks ? 8ULL : 0ULL) |
-				(q->hasWindowFuncs ? 16ULL : 0ULL) | (q->groupingSets != NIL ? 32ULL : 0ULL) |
-				(q->distinctClause != NIL ? 64ULL : 0ULL) | (q->havingQual != NULL ? 128ULL : 0ULL) |
-				(q->setOperations != NULL ? 256ULL : 0ULL) | (q->hasRowSecurity ? 512ULL : 0ULL) |
-				(q->hasAggs ? 1024ULL : 0ULL) | (q->hasDistinctOn ? 2048ULL : 0ULL) |
-				(q->hasTargetSRFs ? 4096ULL : 0ULL) | (q->groupClause != NIL ? 8192ULL : 0ULL) |
-				(XactIsoLevel == XACT_SERIALIZABLE ? 16384ULL : 0ULL) | (sift_enable_agg ? 32768ULL : 0ULL) |
-				(sift_agg_scope ? 65536ULL : 0ULL) | (sift_agg_force ? 131072ULL : 0ULL);
-	memcpy(o, (uint64[8]) {q->commandType, fl, (uintptr_t) q->rtable, (uintptr_t) q->targetList, (uintptr_t) q->cteList, (uintptr_t) q->groupClause, (uintptr_t) q->distinctClause, (uintptr_t) (q->jointree ? q->jointree->fromlist : NIL)}, 64);
-	return 1;
-}
-uint64 sift_pg_plan_read_lateral(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	const RangeTblEntry *rte = p0;
-	uint64 fl = (rte->lateral ? 1U : 0U) | (rte->securityQuals != NIL ? 2U : 0U) | (rte->inh ? 4U : 0U) |
-				(rte->security_barrier ? 8U : 0U) | (rte->tablesample != NULL ? 16U : 0U);
-#if PG_VERSION_NUM >= 180000
-	if (rte->rtekind == RTE_GROUP)
-		fl |= 32U;
-#endif
-	memcpy(o,
-		   (uint64[7]){rte->rtekind, rte->relid, fl, rte->ctelevelsup,
-					   (uintptr_t) (rte->eref && rte->eref->aliasname ? rte->eref->aliasname : ""),
-					   (uintptr_t) (rte->rtekind == RTE_CTE ? rte->ctename : NULL), (uintptr_t) rte->subquery},
-		   56);
-	return 1;
-}
-uint64 sift_pg_plan_read_parse(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[5]){(uintptr_t) (p0 ? ((const PlannerInfo *) p0)->parse : NULL),
-					   p0 ? ((const PlannerInfo *) p0)->query_level : 1,
-					   p0 ? ((const PlannerInfo *) p0)->simple_rel_array_size : 0,
-					   (uintptr_t) (p0 ? ((const PlannerInfo *) p0)->simple_rel_array : NULL),
-					   (uintptr_t) (p0 ? ((const PlannerInfo *) p0)->upper_targets[UPPERREL_DISTINCT] : NULL)},
-		   40);
-	return 1;
-}
-uint64 sift_pg_plan_read_max(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[5]){(uintptr_t) ((const CommonTableExpr *) p0)->ctename,
-					   ((const CommonTableExpr *) p0)->cterecursive,
-					   ((const CommonTableExpr *) p0)->ctematerialized == CTEMaterializeAlways	? 1
-					   : ((const CommonTableExpr *) p0)->ctematerialized == CTEMaterializeNever ? 2
-																								: 0,
-					   Max(((const CommonTableExpr *) p0)->cterefcount, 0),
-					   (uintptr_t) ((const CommonTableExpr *) p0)->ctequery},
-		   40);
-	return 1;
-}
-uint64 sift_pg_plan_read_subplan(const void *p0, const void *p1) {
-	Plan	   *p = (Plan *) p0;
-	((SubqueryScan *) p)->subplan = (Plan *) p1;
-	return 1;
-}
-uint64 sift_pg_plan_read_plan_tree(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[3]) {(uintptr_t) ((PlannedStmt *) p0)->planTree, (uintptr_t) ((PlannedStmt *) p0)->subplans, ((PlannedStmt *) p0)->parallelModeNeeded}, 24);
-	return 1;
-}
-uint64 sift_pg_plan_read_plan_tree_5_5(const void *p0, const void *p1) {
-	((PlannedStmt *) p0)->planTree = (Plan *) p1;
-	return 1;
-}
-uint64 sift_pg_plan_read_group_clause(const void *p0, const void *p1) {
-	((Query *) p0)->groupClause = (List *) p1;
-	((Query *) p0)->distinctClause = NIL;
-	((Query *) p0)->hasAggs = true;
-	return 1;
-}
 uint64 sift_pg_plan_read_min(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	const AggPlan *p = p0;

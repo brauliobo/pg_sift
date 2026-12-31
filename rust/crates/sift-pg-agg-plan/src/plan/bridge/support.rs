@@ -60,11 +60,13 @@ pub unsafe fn host_free_ptr<T>(p: *mut T) {
 use crate::plan::abi::star::{
     SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact, star_period,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_abi::vector::CSiftBytes;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as pg_sys;
 unsafe extern "C" {
     /* Non-throwing exported PG helpers and C runtime queries */
     pub fn sift_pg_plan_caps() -> ir::SiftRsPgCaps;
@@ -108,7 +110,6 @@ pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
         *bytes = FromZeros::new_zeroed();
     }
 }
-pub use self::strip_relabel_node as sift_strip_relabel_const;
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
     let _ = add_statistic(
@@ -143,36 +144,24 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     }
 }
 pub(crate) use planner_reads::{
-    add_statistic, agg_plan_fields, agg_plan_seed_fields, aggref_fields, allow_batches, arm_has_marker,
-    array_op_fields, bin_fields, bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_fields,
-    cte_fields, current_context, estate_query_context, expression_kind, func_expr_fields, fuse_cohort_arms_offset,
-    group_by_distinct, has_many_members, heap_vet_stats, in_parallel_worker, index_key_at, join_dsm_add_stats,
-    join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error, join_dsm_init,
-    join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, page_cost_or_alignment,
-    param_fields, path_fields, plan_disabled_cost, plan_fields, planned_statement_fields, planner_fields,
-    prunes_partitions_at_start, query_fields, range_table_fields, relabel_arg, relation_fields,
-    relation_tuples_or_operator_cost, restrict_clause, rte_inherits, scope_show_fields, set_left_plan, set_list_item,
-    set_plan_tree, set_right_plan, set_subquery_plan, spec_part_source, starts_with_const, string_value,
-    sublink_is_any_or_exists, target_entry_fields, two_input_states, var_fields,
+    add_statistic, agg_gucs, agg_plan_fields, agg_plan_seed_fields, allow_batches, arm_has_marker, bin_fields,
+    bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_int_value, cpu_operator_cost,
+    current_context, fuse_cohort_arms_offset, group_by_distinct, heap_vet_stats, in_parallel_worker, index_key_at,
+    join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error,
+    join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, max_align_f64,
+    plan_disabled_cost, prunes_partitions_at_start, scope_show_fields, seq_page_cost, set_left_plan, set_list_item,
+    set_plan_tree, set_right_plan, set_subquery_plan, spec_part_source, two_input_states,
 };
 #[inline]
-pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {
-    if n.is_null() { 0 } else { expression_kind(n) }
-}
-#[inline]
-pub fn strip_relabel_node(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
-    while !n.is_null() && node_kind(n) == 5 {
-        n = crate::pg::u64_const::<sift_abi::PgNode>(relabel_arg(n));
+pub fn strip_relabel_node(mut n: PgRef<'_, pg_sys::Node>) -> PgRef<'_, pg_sys::Node> {
+    while let Some(arg) = n.cast::<pg_sys::RelabelType>().and_then(|r| r.arg()) {
+        n = arg;
     }
     n
 }
 #[inline]
-pub fn pg_str_eq_ci(p: *const c_char, expected: &str) -> bool {
-    if p.is_null() {
-        return false;
-    }
-    let bytes = unsafe { core::ffi::CStr::from_ptr(p) }.to_bytes();
-    bytes.eq_ignore_ascii_case(expected.as_bytes())
+pub fn pg_str_eq_ci(s: &CStr, expected: &str) -> bool {
+    s.to_bytes().eq_ignore_ascii_case(expected.as_bytes())
 }
 #[inline]
 pub const fn pg_sqlstate(c: &[u8; 5]) -> u32 {
@@ -183,20 +172,13 @@ pub const fn pg_sqlstate(c: &[u8; 5]) -> u32 {
         | ((((c[4] - b'0') & 0x3f) as u32) << 24)
 }
 #[inline]
-pub fn text_const_datum(node: *const sift_abi::PgNode) -> Option<u64> {
-    if node.is_null() || node_kind(node) != 2 {
-        return None;
-    }
-    let mut c = [0u64; 4];
-    let _ = const_fields(node, c.as_mut_ptr().cast());
-    if c[0] != 0 || (c[1] as u32) != sift_abi::pg::TEXTOID {
-        return None;
-    }
-    Some(c[2])
+pub fn text_const_datum(node: PgRef<'_, pg_sys::Node>) -> Option<u64> {
+    let c = node.cast::<pg_sys::Const>()?;
+    (!c.constisnull() && c.consttype() == sift_abi::pg::TEXTOID).then(|| c.constvalue() as u64)
 }
 #[inline]
-pub fn leaf_expr_type(node: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    crate::plan::bridge::pg::planner::expr_type(node.cast_mut())
+pub fn leaf_expr_type(node: PgRef<'_, pg_sys::Node>) -> Result<u32, SiftError> {
+    node.expr_type().map_err(Into::into)
 }
 #[inline]
 pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
@@ -218,29 +200,19 @@ pub fn walk_ast_sub(sub: i64, node: *mut sift_abi::PgNode, ctx: *mut sift_abi::P
     })?;
     Ok(v != 0)
 }
-#[inline]
-pub fn var_info(expr: *const sift_abi::PgNode) -> (u32, i16, u32, u32) {
-    let mut vi = [0u64; 6];
-    let _ = var_fields(expr, vi.as_mut_ptr().cast());
-    (vi[0] as u32, vi[1] as i64 as i16, vi[2] as u32, vi[3] as u32)
-}
 #[derive(Debug, Clone, Copy)]
-pub struct BinaryOperator {
+pub struct BinaryOperator<'a> {
     pub opno: u32,
     pub function: u32,
-    pub left: *const sift_abi::PgNode,
-    pub right: *const sift_abi::PgNode,
+    pub left: PgRef<'a, pg_sys::Node>,
+    pub right: PgRef<'a, pg_sys::Node>,
 }
-pub fn binary_operator(op: *const sift_abi::PgNode) -> Option<BinaryOperator> {
-    let mut fields = [0u64; 4];
-    let _ = planner_reads::op_expr_fields(op, fields.as_mut_ptr().cast());
-    let args = crate::plan::join::pg::p_u64::<sift_abi::PgList>(fields[3]);
-    (list_len(args.cast()) == 2).then(|| BinaryOperator {
-        opno: fields[0] as u32,
-        function: fields[1] as u32,
-        left: list_nth(args.cast(), 0),
-        right: list_nth(args.cast(), 1),
-    })
+pub fn binary_operator(op: PgRef<'_, pg_sys::OpExpr>) -> Option<BinaryOperator<'_>> {
+    let args = op.args();
+    if args.len() != 2 {
+        return None;
+    }
+    Some(BinaryOperator { opno: op.opno(), function: op.opfuncid(), left: args.get(0)?, right: args.get(1)? })
 }
 pub fn sift_agg_class(typid: u32) -> c_int {
     agg_class_for_oid(typid) as i32

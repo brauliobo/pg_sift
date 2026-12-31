@@ -3,21 +3,20 @@ use crate::ile::keys_src::rel_scannable_impl;
 use crate::ile::safety::agg_query_reads_rls;
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::{
-    aggref_fields, cur_mcxt, node_kind, query_fields, range_table_fields, target_entry_fields,
-};
+use crate::plan::bridge::support::{agg_gucs, cur_mcxt};
 pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
 };
 use crate::plan::join::pg::u64_p;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as pg_sys;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
 /// Mirror of `ScanMemo` (`src/agg/expr/pg.h`).
@@ -152,9 +151,7 @@ pub fn plan_kept_dimensions(
     kept_done: &mut bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let mut qi = [0u64; 8];
-        let _ = query_fields(parse, qi.as_mut_ptr().cast());
-        let agg_scope = (qi[1] & 65536) != 0;
+        let (_, agg_scope, _) = agg_gucs();
         let dim = cte_plan_dim_alt(pctx, dimensions, parse, dw, agg_scope, dcx, ptr::null_mut(), plain_out, plain_cx)?;
         if !dim.is_null() {
             return Ok(dim);
@@ -171,88 +168,76 @@ pub fn plan_kept_dimensions(
         Ok(kept)
     }
 }
-pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
+pub fn single_plain_rel_rte(rtable: PgListRef<'_, pg_sys::Node>) -> Option<(u32, bool)> {
+    let rte_group = sift_pg_sys::pg_layout().sift_rte_group;
     let mut only: Option<(u32, bool)> = None;
-    for rte in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
-        let mut ri = [0u64; 7];
-        let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
-        if (ri[2] & 32) != 0 {
+    for rte in rtable.of::<pg_sys::RangeTblEntry>() {
+        if rte.rtekind().0 as i32 == rte_group {
             continue;
         }
-        if only.is_some() || ri[0] != RTE_RELATION || (ri[2] & 1) != 0 {
+        if only.is_some() || rte.rtekind() != pg_sys::RTEKind::RTE_RELATION || rte.lateral() {
             return None;
         }
-        only = Some((ri[1] as u32, (ri[2] & 2) != 0));
+        only = Some((rte.relid(), !rte.security_quals().is_empty()));
     }
     only
 }
-pub fn query_has_lateral_rte(rtable: *const PgList) -> bool {
-    for rte in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
-        let mut ri = [0u64; 7];
-        let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
-        if (ri[2] & 1) != 0 {
-            return true;
-        }
-    }
-    false
+pub fn query_has_lateral_rte(rtable: PgListRef<'_, pg_sys::Node>) -> bool {
+    rtable.of::<pg_sys::RangeTblEntry>().any(PgRef::lateral)
 }
-pub fn tlist_has_func_expr(tlist: *const PgList) -> bool {
-    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>(tlist.cast()) } {
-        let mut ti = [ptr::null_mut::<c_void>(); 5];
-        let _ = target_entry_fields(te, ti.as_mut_ptr().cast());
-        let k = node_kind(ti[0].cast_const().cast());
-        if !matches!(k, 1 | 2 | 9) {
-            return true;
-        }
-    }
-    false
+pub fn tlist_has_func_expr(tlist: PgListRef<'_, pg_sys::Node>) -> bool {
+    tlist.of::<pg_sys::TargetEntry>().any(|te| {
+        te.expr().is_none_or(|e| {
+            !matches!(e.tag(), pg_sys::NodeTag::T_Var | pg_sys::NodeTag::T_Const | pg_sys::NodeTag::T_Aggref)
+        })
+    })
 }
 pub fn plan_statement_impl(
     mut parse: *mut sift_abi::PgNode,
     pctx: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let mut qi = [ptr::null_mut::<PgList>(); 8];
-        let _ = query_fields(parse, qi.as_mut_ptr().cast());
-        let cmd = (qi[0]) as usize as u64;
-        let fl = (qi[1]) as usize as u64;
-        let enable_agg = (fl & 32768) != 0;
-        let agg_scope = (fl & 65536) != 0;
-        let agg_force = (fl & 131072) != 0;
-        if !enable_agg || (fl & 1) != 0 || (fl & 2) != 0 || cmd == CMD_UTILITY {
+        let Some(q) = PgRef::<pg_sys::Query>::from_raw(parse.cast()) else {
+            return cte_plan_query_op(pctx, parse);
+        };
+        let cmd = u64::from(q.command_type().0);
+        let (enable_agg, agg_scope, agg_force) = agg_gucs();
+        if !enable_agg || !q.row_marks().is_empty() || q.has_modifying_cte() || cmd == CMD_UTILITY {
             return cte_plan_query_op(pctx, parse);
         }
         let _rls_scope = crate::ile::safety::RlsPlanScope::enter();
-        let flat_mask = 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512;
-        if cmd == CMD_SELECT && (fl & flat_mask) == 0 {
-            let rtable = qi[2].cast_const();
-            let tlist = qi[3].cast_const();
+        let is_flat = q.cte_list().is_empty()
+            && !q.has_sub_links()
+            && !q.has_window_funcs()
+            && q.grouping_sets().is_empty()
+            && q.distinct_clause().is_empty()
+            && q.having_qual().is_none()
+            && q.set_operations().is_none()
+            && !q.has_row_security();
+        if cmd == CMD_SELECT && is_flat {
+            let rtable = q.rtable();
+            let tlist = q.target_list();
             if let Some((relid, has_sec)) = single_plain_rel_rte(rtable) {
                 if !has_sec {
                     let mut may_factor = false;
-                    if (fl & 1024) != 0 {
-                        'outer: for te in list_iter_ptr::<sift_abi::PgNode>(tlist.cast()) {
-                            let mut ti = [ptr::null_mut::<c_void>(); 5];
-                            let _ = target_entry_fields(te, ti.as_mut_ptr().cast());
-                            let expr = ti[0].cast_const();
-                            let k = node_kind(expr.cast());
-                            if k == 9 {
-                                let mut ai = [ptr::null_mut::<PgList>(); 5];
-                                let _ = aggref_fields(expr.cast(), ai.as_mut_ptr().cast());
-                                if !ai[0].is_null() {
+                    if q.has_aggs() {
+                        'outer: for te in tlist.of::<pg_sys::TargetEntry>() {
+                            let Some(expr) = te.expr() else {
+                                may_factor = true;
+                                break;
+                            };
+                            if let Some(agg) = expr.cast::<pg_sys::Aggref>() {
+                                if !agg.aggdistinct().is_empty() {
                                     may_factor = true;
                                     break;
                                 }
-                                let aargs = ai[1].cast_const();
-                                for aarg in list_iter_ptr::<sift_abi::PgNode>(aargs.cast()) {
-                                    let mut ati = [ptr::null_mut::<c_void>(); 5];
-                                    let _ = target_entry_fields(aarg, ati.as_mut_ptr().cast());
-                                    if node_kind(ati[0].cast_const().cast()) == 4 {
+                                for aarg in agg.args().of::<pg_sys::TargetEntry>() {
+                                    if aarg.expr().is_some_and(|e| e.cast::<pg_sys::OpExpr>().is_some()) {
                                         may_factor = true;
                                         break 'outer;
                                     }
                                 }
-                            } else if k != 1 && k != 2 {
+                            } else if !matches!(expr.tag(), pg_sys::NodeTag::T_Var | pg_sys::NodeTag::T_Const) {
                                 may_factor = true;
                                 break;
                             }
@@ -268,7 +253,7 @@ pub fn plan_statement_impl(
                                 })?;
                             }
                             if has_func && sift_json_build_object_calls(parse.cast()) {
-                                planner::json_build_object_swap(parse)?;
+                                planner::json_build_object_swap(q)?;
                             }
                         }
                         return cte_plan_query_op(pctx, parse);
@@ -285,7 +270,9 @@ pub fn plan_statement_impl(
         let disc_res =
             planner::call_host(|e| planner::sift_pg_plan_cte_discover_scans(parse, (&raw mut discovery).cast(), e));
         if disc_res.is_err() || !discovery.scannable {
-            planner::hash_destroy(memo.rels);
+            if let Some(ht) = PgRef::<pg_sys::HTAB>::from_raw(memo.rels.cast()) {
+                planner::hash_destroy(ht);
+            }
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
@@ -295,6 +282,9 @@ pub fn plan_statement_impl(
         let mut plain_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
         let mut best: *mut sift_abi::PgNode = ptr::null_mut();
+        let has_sub_links = q.has_sub_links();
+        let has_gsets = !q.grouping_sets().is_empty();
+        let rtable = q.rtable();
         let run_res = (|| -> Result<(), SiftError> {
             planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.cast()))?;
             let has_cte = discovery.has_cte;
@@ -305,25 +295,27 @@ pub fn plan_statement_impl(
                 dw.join_origins = jo;
                 if !jo.is_null() {
                     postgres = parse;
-                    parse = planner::copy_object(parse)?;
+                    parse = planner::copy_object(PgRef::<pg_sys::Node>::from_raw(parse.cast()).unwrap_or(q.node()))?;
                 }
             }
             if cmd == CMD_SELECT {
-                if has_cte || (fl & 8) != 0 || query_has_lateral_rte(qi[2]) {
+                if has_cte || has_sub_links || query_has_lateral_rte(rtable) {
                     planner::pg_try(|| crate::plan::cte::exports::sift_agg_drop_unused_laterals(parse))?;
                 }
-                if has_cte || (fl & 8) != 0 || (fl & 32) != 0 {
+                if has_cte || has_sub_links || has_gsets {
                     planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse))?;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse.cast()) {
-                planner::json_build_object_swap(parse)?;
+                if let Some(cur_q) = PgRef::<pg_sys::Query>::from_raw(parse.cast()) {
+                    planner::json_build_object_swap(cur_q)?;
+                }
             }
             if agg_query_reads_rls(parse) {
                 best = cte_plan_query_op(pctx, parse)?;
                 return Ok(());
             }
-            if cmd == CMD_SELECT && (has_cte || (fl & 8) != 0 || (fl & 32) != 0) {
+            if cmd == CMD_SELECT && (has_cte || has_sub_links || has_gsets) {
                 if planner::pg_try(|| crate::plan::cte::exports::sift_agg_prune_grouping_sets(parse))? {
                     planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse))?;
                 }
@@ -415,10 +407,16 @@ pub fn plan_statement_impl(
                 }
             }
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
-                lcx = planner::mem_allocset_create(caller.cast(), c"sift shared lateral cte plan".as_ptr())?;
+                lcx = planner::mem_allocset_create(
+                    sift_pg_base::pg::McxtRef::from_raw(caller),
+                    c"sift shared lateral cte plan",
+                )?
+                .cast();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx.cast());
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
-                lat = planner::copy_object(parse)?;
+                if let Some(cur_n) = PgRef::<pg_sys::Node>::from_raw(parse.cast()) {
+                    lat = planner::copy_object(cur_n)?;
+                }
             }
             if !dimensions.is_null() {
                 if !dw.full_join_order_needed {
@@ -531,7 +529,9 @@ pub fn plan_statement_impl(
         if !plain_cx.is_null() && best != plain {
             pg_mcxt_delete(plain_cx);
         }
-        planner::hash_destroy(memo.rels);
+        if let Some(ht) = PgRef::<pg_sys::HTAB>::from_raw(memo.rels.cast()) {
+            planner::hash_destroy(ht);
+        }
         run_res?;
         if !dw.join_origins.is_null() {
             planner::pg_try(|| {

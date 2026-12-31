@@ -2,22 +2,23 @@ use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    const_fields, list_first, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci, sift_agg_param_value,
-    sift_f4_datum_wide, strip_relabel_node,
+    pg_str_eq_ci, sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node, text_const_datum,
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
     sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
     sift_rs_tb_trunc_unit,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
 use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, USECS_PER_DAY,
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    USECS_PER_DAY,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, ExtractYearPlan, MIN_TIMESTAMP, TimeInterval, extract_year_plan};
 pub const SIFT_TB_DATE_MIN: i64 = -2_451_545; // DATETIME_MIN_JULIAN (0) - POSTGRES_EPOCH_JDATE (2451545)
 pub const SIFT_TB_DATE_TS_MAX: i64 = 109_203_528 - 2_451_545 - 1; // TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1
@@ -38,26 +39,15 @@ pub const F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ: u32 = 6178;
 pub fn tb_not_finite(t: u32, v: i64) -> bool {
     if t == DATEOID { v == i64::from(i32::MIN) || v == i64::from(i32::MAX) } else { v == i64::MIN || v == i64::MAX }
 }
-pub fn tb_eval_const(n: *const sift_abi::PgNode, params: *const sift_abi::PgNode) -> Option<(u32, usize)> {
+pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: *const sift_abi::PgNode) -> Option<(u32, usize)> {
     let n = strip_relabel_node(n);
-    if n.is_null() {
-        return None;
+    if let Some(c) = n.cast::<pg_sys::Const>() {
+        return (!c.constisnull()).then(|| (c.consttype(), c.constvalue()));
     }
-    let k = node_kind(n);
-    if k == 2 {
-        let mut c = [0u64; 4];
-        let _ = const_fields(n, c.as_mut_ptr().cast());
-        if c[0] != 0 {
-            return None;
-        }
-        return Some((c[1] as u32, c[2] as usize));
-    }
-    if k == 6 {
+    if let Some(p) = n.cast::<pg_sys::Param>() {
         let (mut val, mut isnull) = (0usize, false);
-        if unsafe { sift_agg_param_value(params, n, &mut val, &mut isnull) } && !isnull {
-            let mut p = [0u64; 3];
-            let _ = param_fields(n, p.as_mut_ptr().cast());
-            return Some((p[0] as u32, val));
+        if unsafe { sift_agg_param_value(params, p.as_ptr().cast(), &mut val, &mut isnull) } && !isnull {
+            return Some((p.paramtype(), val));
         }
     }
     None
@@ -112,21 +102,21 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         Ok(None)
     }
 }
-pub fn tb_text_const_cstring(node: *const sift_abi::PgNode) -> Result<Option<(usize, *mut c_char)>, SiftError> {
-    let Some(datum) = crate::plan::bridge::support::text_const_datum(strip_relabel_node(node)) else {
+pub fn tb_text_const_cstring(node: PgRef<'_, pg_sys::Node>) -> Result<Option<(usize, *mut c_char)>, SiftError> {
+    let Some(datum) = text_const_datum(strip_relabel_node(node)) else {
         return Ok(None);
     };
     let s = planner::text_datum_get_cstring(datum)?;
     Ok(Some((datum as usize, s)))
 }
-pub fn tb_extract_year_init(
+pub fn tb_extract_year_init<'a>(
     funcid: u32,
-    args: *const sift_abi::PgNode,
+    args: PgListRef<'a, pg_sys::Node>,
     strat: c_int,
     rhs_type: u32,
     rhs_val: usize,
-) -> Result<Option<(*const sift_abi::PgNode, TimeInterval)>, SiftError> {
-    if list_len(args) != 2 {
+) -> Result<Option<(PgRef<'a, pg_sys::Node>, TimeInterval)>, SiftError> {
+    if args.len() != 2 {
         return Ok(None);
     }
     let arg_type = match funcid {
@@ -135,10 +125,16 @@ pub fn tb_extract_year_init(
         F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ => TIMESTAMPTZOID,
         _ => return Ok(None),
     };
-    let Some((_, uname)) = tb_text_const_cstring(list_first(args))? else {
+    let (Some(arg0), Some(inner)) = (args.get(0), args.get(1)) else {
         return Ok(None);
     };
-    let is_yr = pg_str_eq_ci(uname, "year") || pg_str_eq_ci(uname, "years");
+    let Some((_, uname)) = tb_text_const_cstring(arg0)? else {
+        return Ok(None);
+    };
+    let is_yr = !uname.is_null() && {
+        let cs = unsafe { CStr::from_ptr(uname) };
+        pg_str_eq_ci(cs, "year") || pg_str_eq_ci(cs, "years")
+    };
     unsafe { sift_host_free(uname) };
     if !is_yr {
         return Ok(None);
@@ -160,7 +156,6 @@ pub fn tb_extract_year_init(
         safe_lo: 0,
         safe_hi: 0,
     };
-    let inner = list_nth(args, 1);
     let (has_lo, ylo, has_hi, yhi) = match extract_year_plan(arg_type, strat, y, has_frac) {
         None => return Ok(None),
         Some(ExtractYearPlan::Empty) => {
@@ -226,35 +221,38 @@ pub fn tb_trunc_bucket(
     }
     Ok(Some((fl, nxt)))
 }
-pub fn tb_peel_trunc(
+pub fn tb_peel_trunc<'a>(
     funcid: u32,
-    args: *const sift_abi::PgNode,
+    args: PgListRef<'a, pg_sys::Node>,
     ti: &mut TimeInterval,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
+) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
     unsafe {
         let mut tz_d = 0usize;
-        let nargs = list_len(args);
+        let nargs = args.len();
         let next = if funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && ti.typ == TIMESTAMPOID && nargs == 2 {
-            list_nth(args, 1)
+            args.get(1)
         } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID && nargs == 2 {
             ti.tz_dependent = true;
-            list_nth(args, 1)
+            args.get(1)
         } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT && ti.typ == TIMESTAMPTZOID && nargs == 3 {
-            let tzc = strip_relabel_node(list_nth(args, 2));
-            if tzc.is_null() || node_kind(tzc) != 2 {
+            let Some(tzc) = args.get(2).map(strip_relabel_node) else {
+                return Ok(None);
+            };
+            let Some(datum) = text_const_datum(tzc) else {
+                return Ok(None);
+            };
+            if !sift_agg_utc_zone(tzc.as_ptr().cast()) {
                 return Ok(None);
             }
-            let mut c = [0u64; 4];
-            let _ = const_fields(tzc, c.as_mut_ptr().cast());
-            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut()) {
-                return Ok(None);
-            }
-            tz_d = c[2] as usize;
-            list_nth(args, 1)
+            tz_d = datum as usize;
+            args.get(1)
         } else {
             return Ok(None);
         };
-        let Some((unit_d, us)) = tb_text_const_cstring(list_first(args))? else {
+        let (Some(arg0), Some(next)) = (args.get(0), next) else {
+            return Ok(None);
+        };
+        let Some((unit_d, us)) = tb_text_const_cstring(arg0)? else {
             return Ok(None);
         };
         let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
@@ -305,13 +303,13 @@ pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
     *bound = if fl == *bound { fl } else { nxt };
     true
 }
-pub fn tb_peel_datebin(
+pub fn tb_peel_datebin<'a>(
     funcid: u32,
-    args: *const sift_abi::PgNode,
+    args: PgListRef<'a, pg_sys::Node>,
     params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
-    if list_len(args) != 3 {
+) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
+    if args.len() != 3 {
         return Ok(None);
     }
     if !((funcid == F_DATE_BIN_INTERVAL_TIMESTAMP_TIMESTAMP && ti.typ == TIMESTAMPOID)
@@ -319,10 +317,13 @@ pub fn tb_peel_datebin(
     {
         return Ok(None);
     }
-    let Some((st_t, st_v)) = tb_eval_const(list_first(args), params) else {
+    let (Some(a0), Some(next), Some(a2)) = (args.get(0), args.get(1), args.get(2)) else {
         return Ok(None);
     };
-    let Some((or_t, or_v)) = tb_eval_const(list_nth(args, 2), params) else {
+    let Some((st_t, st_v)) = tb_eval_const(a0, params) else {
+        return Ok(None);
+    };
+    let Some((or_t, or_v)) = tb_eval_const(a2, params) else {
         return Ok(None);
     };
     if st_t != INTERVALOID || or_t != ti.typ {
@@ -346,7 +347,6 @@ pub fn tb_peel_datebin(
         return Ok(None);
     }
     sift_rs_tb_safe_intersect(ti, slo, shi, true);
-    let next = list_nth(args, 1);
     if ti.empty {
         return Ok(Some(next));
     }
@@ -368,15 +368,17 @@ fn date_bounds(ti: &mut TimeInterval, lower: i64, upper: i64, mode: u64) -> Resu
     ti.safe_hi = hi.0 - 1;
     Ok(true)
 }
-pub fn tb_peel_cast(
+pub fn tb_peel_cast<'a>(
     funcid: u32,
-    args: *const sift_abi::PgNode,
+    args: PgListRef<'a, pg_sys::Node>,
     ti: &mut TimeInterval,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
-    if list_len(args) != 1 {
+) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
+    if args.len() != 1 {
         return Ok(None);
     }
-    let next = list_first(args);
+    let Some(next) = args.get(0) else {
+        return Ok(None);
+    };
     if funcid == F_DATE_TIMESTAMP && ti.typ == DATEOID {
         if ti.may_raise {
             let (lo, hi) = (ti.safe_lo.max(SIFT_TB_DATE_MIN), (ti.safe_hi + 1).min(SIFT_TB_DATE_TS_MAX));

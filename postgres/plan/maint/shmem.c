@@ -573,57 +573,6 @@ static void maint_run_guarded(int64 i_1, uint64 u_1, uint64 u_2, uint64 u_3, uin
 		}
 }
 SiftStatus sift_pg_maint_maint_wake_here(int64 i_1, uint64 u_1, uint64 u_2, uint64 u_3, uint64 u_4, SiftErrBuf *err) { SIFT_LEAF_TRY(maint_run_guarded(i_1, u_1, u_2, u_3, u_4)); }
-extern uint64 sift_pg_plan_read_datum_get_bool(const void *p0, const void *p1);
-uint64 sift_pg_plan_read_datum_get_bool(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	const Const *c = p0;
-	uint64 v = c->constisnull			 ? 0
-			   : c->consttype == BOOLOID ? (uint64) DatumGetBool(c->constvalue)
-			   : c->consttype == INT2OID ? (uint64) (int64) DatumGetInt16(c->constvalue)
-			   : (c->consttype == INT4OID || c->consttype == DATEOID)
-				   ? (uint64) (int64) DatumGetInt32(c->constvalue)
-			   : (c->consttype == INT8OID || c->consttype == TIMESTAMPOID || c->consttype == TIMESTAMPTZOID)
-				   ? (uint64) DatumGetInt64(c->constvalue)
-			   : c->consttype == FLOAT8OID ? (uint64) c->constvalue
-										   : 0;
-	memcpy(o, (uint64[4]) {c->constisnull, c->consttype, (uint64) c->constvalue, v}, 32);
-	return 1;
-}
-uint64 sift_pg_plan_read_funcid(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[5]) {((const FuncExpr *) p0)->funcid, ((const FuncExpr *) p0)->funcresulttype, ((const FuncExpr *) p0)->funcretset, ((const FuncExpr *) p0)->inputcollid, (uintptr_t) ((const FuncExpr *) p0)->args}, 40);
-	return 1;
-}
-uint64 sift_pg_plan_read_opno(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[4]) {((const OpExpr *) p0)->opno, ((const OpExpr *) p0)->opfuncid, ((const OpExpr *) p0)->opresulttype, (uintptr_t) ((const OpExpr *) p0)->args}, 32);
-	return 1;
-}
-uint64 sift_pg_plan_read_varno(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[6]){((const Var *) p0)->varno, (uint64) (int64) ((const Var *) p0)->varattno,
-					   ((const Var *) p0)->varlevelsup, ((const Var *) p0)->vartype,
-					   (uint64) (int64) ((const Var *) p0)->vartypmod, ((const Var *) p0)->varcollid},
-		   48);
-	return 1;
-}
-uint64 sift_pg_plan_read_paramtype(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[3]) {((const Param *) p0)->paramtype, ((const Param *) p0)->paramkind, ((const Param *) p0)->paramid}, 24);
-	return 1;
-}
-uint64 sift_pg_plan_read_aggdistinct(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[5]) {((const Aggref *) p0)->aggdistinct != NIL, (uintptr_t) ((const Aggref *) p0)->args, ((const Aggref *) p0)->aggtype, ((const Aggref *) p0)->aggstar, ((const Aggref *) p0)->aggfnoid}, 40);
-	return 1;
-}
-uint64 sift_pg_plan_read_args(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[4]) {(uintptr_t) ((const ScalarArrayOpExpr *) p0)->args, ((const ScalarArrayOpExpr *) p0)->opno, ((const ScalarArrayOpExpr *) p0)->useOr, ((const ScalarArrayOpExpr *) p0)->inputcollid}, 32);
-	return 1;
-}
-uint64 sift_pg_plan_read_sub_link_type(const void *p0) { return ((const SubLink *) p0)->subLinkType == ANY_SUBLINK || ((const SubLink *) p0)->subLinkType == EXISTS_SUBLINK; }
 uint64 sift_pg_plan_read_maxalign_3_0(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	SiftJoinParDsm *dsm = (SiftJoinParDsm *) p0;

@@ -3,8 +3,8 @@ use crate::c::sift_host_free;
 use crate::hooks::pg_alloc_in;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    arm_has_marker, bms_member, estate_query_context, fuse_cohort_arms_offset, has_many_members, list_len,
-    sift_agg_scope_route_same, sift_agg_spec_part_info, two_input_states,
+    arm_has_marker, bms_member, fuse_cohort_arms_offset, list_len, sift_agg_scope_route_same, sift_agg_spec_part_info,
+    two_input_states,
 };
 pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SIFT_SLDIM_INT};
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
@@ -326,7 +326,8 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             let arms_list = (&*r).arms;
             let nlist = list_len(arms_list.cast()) as usize;
             let hdr_off = fuse_cohort_arms_offset() as usize;
-            let qcxt = crate::pg::node_ptr(estate_query_context(estate.cast()));
+            let qcxt = sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::EState>::from_raw(estate.cast())
+                .map_or(ptr::null_mut(), |es| es.es_query_cxt());
             let c = pg_alloc_in(qcxt.cast(), hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(), true)?
                 .cast::<CSiftAggFuseCohort>();
             {
@@ -434,7 +435,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
     }
 }
 pub unsafe extern "C" fn sift_agg_fuse_keep(c: *mut CSiftAggFuseCohort, mut keep: *const c_void) -> bool {
-    if has_many_members(keep.cast()) == 0 {
+    if unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(keep.cast()) }.iter().nth(1).is_none() {
         keep = ptr::null();
     }
     unsafe {

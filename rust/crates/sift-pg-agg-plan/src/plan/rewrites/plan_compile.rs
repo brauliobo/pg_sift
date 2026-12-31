@@ -270,7 +270,7 @@ fn agg_kind_of(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode, g: &mut CS
         && !ap.elem_rel.is_null()
         && !ap.ext_on_keeps_fact
         && distinct_key_of_row_impl(unfiltered, ap.rel.cast())?
-        && !mapped_distinct_cells_impl(p)?
+        && !mapped_distinct_cells_impl(ap)?
     {
         let a0_e = read::tle_expr(list_first((read::agg_args(unfiltered)).cast())?.cast::<c_void>()).cast::<c_void>();
         let bt = base_type_oid(expr_type_mod_coll(a0_e.cast())?.0)?;

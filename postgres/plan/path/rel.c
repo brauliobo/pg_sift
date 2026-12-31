@@ -67,14 +67,6 @@ static double u64_f64(uint64 b) {
 	memcpy(&v, &b, sizeof(v));
 	return v;
 }
-static uint64 bms_u64(const Bitmapset *bms) {
-	uint64		mask = 0;
-	int			m = -1;
-	while ((m = bms_next_member(bms, m)) >= 0)
-		if (m < 64)
-			mask |= UINT64CONST(1) << m;
-	return mask;
-}
 SiftRsPgCaps sift_pg_plan_caps(void) {
 	SiftRsPgCaps c = {.pg_major = (uint16) (PG_VERSION_NUM / 10000)};
 #if PG_VERSION_NUM < 180000
@@ -618,61 +610,6 @@ SiftStatus sift_pg_plan_agg_doc_chain(void *p_0, void *p_1, void **p_2, int64 *i
 	); }
 SiftStatus sift_pg_plan_list_make5(void **p_0, int64 i_1, int64 i_2, int64 i_3, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = list_make5(makeInteger(JQ_LENGTH), makeInteger((int) i_1), makeInteger((int) i_2),
 									  makeInteger((int) i_3), makeInteger((int) u_0)));
-}
-uint64 sift_pg_plan_read_f64_u64(const void *p0) { return f64_u64(p0 != NULL ? ((const RelOptInfo *) p0)->tuples : cpu_operator_cost); }
-uint64 sift_pg_plan_read_f64_u64_1_7(const void *p0) { return f64_u64(p0 != NULL ? seq_page_cost : (double) MAXIMUM_ALIGNOF); }
-uint64 sift_pg_plan_read_f64_u64_4_4(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[12]){
-			   f64_u64(((const RelOptInfo *) p0)->rows), f64_u64(((const RelOptInfo *) p0)->tuples),
-			   f64_u64((double) ((const RelOptInfo *) p0)->pages), f64_u64(((const RelOptInfo *) p0)->allvisfrac),
-			   ((const RelOptInfo *) p0)->reltarget ? (uint64) (int64) ((const RelOptInfo *) p0)->reltarget->width
-													: 32,
-			   ((const RelOptInfo *) p0)->part_scheme != NULL,
-			   (uintptr_t) ((const RelOptInfo *) p0)->cheapest_total_path,
-			   (uintptr_t) ((const RelOptInfo *) p0)->baserestrictinfo,
-			   (uintptr_t) ((const RelOptInfo *) p0)->pathlist, ((const RelOptInfo *) p0)->reloptkind,
-			   ((const RelOptInfo *) p0)->relid, bms_u64(((const RelOptInfo *) p0)->lateral_relids)},
-		   96);
-	return 1;
-}
-uint64 sift_pg_plan_read_pg_path_disabled_nodes(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[6]){f64_u64(((const Path *) p0)->rows), (uint64) (int64) ((const Path *) p0)->pathtarget->width,
-					   f64_u64(((const Path *) p0)->startup_cost), f64_u64(((const Path *) p0)->total_cost),
-					   (uint64) (int64) sift_pg_path_disabled_nodes(p0), ((const Path *) p0)->pathkeys != NIL},
-		   48);
-	return 1;
-}
-uint64 sift_pg_plan_read_f64_u64_5_0(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	Plan	   *p = (Plan *) p0;
-	memcpy(o,
-		   (uint64[10]){(uintptr_t) p->lefttree, (uintptr_t) p->righttree, f64_u64(p->startup_cost),
-						f64_u64(p->plan_rows), p->parallel_safe,
-						IsA(p, Limit)		   ? 1
-						: IsA(p, SubqueryScan) ? 2
-						: IsA(p, Result)	   ? 3
-						: IsA(p, Gather)	   ? 4
-						: IsA(p, GatherMerge)  ? 5
-						: IsA(p, Append)	   ? 6
-						: IsA(p, MergeAppend)  ? 7
-						: IsA(p, CustomScan)   ? 8
-						: IsA(p, Sort)		   ? 9
-											   : 0,
-						IsA(p, SubqueryScan)  ? (uintptr_t) ((SubqueryScan *) p)->subplan
-						: IsA(p, Append)	  ? (uintptr_t) ((Append *) p)->appendplans
-						: IsA(p, MergeAppend) ? (uintptr_t) ((MergeAppend *) p)->mergeplans
-						: IsA(p, CustomScan)  ? (uintptr_t) ((CustomScan *) p)->custom_plans
-						: IsA(p, Sort)		  ? (uint64) (int64) ((Sort *) p)->numCols
-											  : 0,
-						IsA(p, Sort) ? (uintptr_t) ((Sort *) p)->sortColIdx : 0,
-						IsA(p, Sort) ? (uintptr_t) ((Sort *) p)->sortOperators : 0,
-						IsA(p, Sort) ? (uintptr_t) ((Sort *) p)->collations : 0},
-		   80);
-	return 1;
 }
 uint64 sift_pg_plan_read_plan_disabled(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;

@@ -4,8 +4,7 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggXElem;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    agg_plan_seed_fields, const_fields, func_expr_fields, node_kind, restrict_clause, sift_agg_class, sift_agg_key_bin,
-    sift_f4_datum_wide, sift_strip_relabel_const, string_value, strip_relabel_node, var_fields,
+    agg_plan_seed_fields, const_int_value, sift_agg_class, sift_agg_key_bin, sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::qual::scan_keys::*;
 use crate::plan::qual::time_bounds::{
@@ -24,12 +23,14 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::agg2_time_bounds::TimeInterval;
-fn tb_peel_shift(
-    op_node: *const sift_abi::PgNode,
+fn tb_peel_shift<'a>(
+    op_node: PgRef<'a, pg_sys::OpExpr>,
     params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
+) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
     let Some(op) = binary_operator(op_node) else {
         return Ok(None);
     };
@@ -73,19 +74,16 @@ fn tb_peel_shift(
     Ok(None)
 }
 fn tb_peel_to_var(
-    mut expr: *const sift_abi::PgNode,
+    mut expr: PgRef<'_, pg_sys::Node>,
     relid: u32,
     params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     for _ in 0..SIFT_TB_MAX_DEPTH {
         expr = strip_relabel_node(expr);
-        if expr.is_null() {
-            return Ok(None);
-        }
-        let k = node_kind(expr);
-        if k == 1 {
-            let (varno, varattno, levelsup, vartype) = crate::plan::bridge::support::var_info(expr);
+        if let Some(var) = expr.cast::<pg_sys::Var>() {
+            let (varno, varattno, levelsup, vartype) =
+                (var.varno() as u32, var.varattno(), var.varlevelsup(), var.vartype());
             if varno != relid
                 || levelsup != 0
                 || varattno <= 0
@@ -110,21 +108,19 @@ fn tb_peel_to_var(
                 safe_hi: ti.safe_hi,
             }));
         }
-        let next = if k == 3 {
-            let mut fi = [0u64; 5];
-            let _ = func_expr_fields(expr, fi.as_mut_ptr().cast());
-            let (fid, args) = (fi[0] as u32, crate::pg::u64_const::<sift_abi::PgList>(fi[4]));
-            if let Some(n) = tb_peel_trunc(fid, args.cast(), ti)? {
+        let next = if let Some(fe) = expr.cast::<pg_sys::FuncExpr>() {
+            let (fid, args) = (fe.funcid(), fe.args());
+            if let Some(n) = tb_peel_trunc(fid, args, ti)? {
                 n
-            } else if let Some(n) = tb_peel_datebin(fid, args.cast(), params, ti)? {
+            } else if let Some(n) = tb_peel_datebin(fid, args, params, ti)? {
                 n
-            } else if let Some(n) = tb_peel_cast(fid, args.cast(), ti)? {
+            } else if let Some(n) = tb_peel_cast(fid, args, ti)? {
                 n
             } else {
                 return Ok(None);
             }
-        } else if k == 4 {
-            let Some(n) = tb_peel_shift(expr, params, ti)? else {
+        } else if let Some(op) = expr.cast::<pg_sys::OpExpr>() {
+            let Some(n) = tb_peel_shift(op, params, ti)? else {
                 return Ok(None);
             };
             n
@@ -136,20 +132,20 @@ fn tb_peel_to_var(
     Ok(None)
 }
 fn time_bound_of_impl(
-    mut clause: *const sift_abi::PgNode,
+    mut clause: PgRef<'_, pg_sys::Node>,
     relid: u32,
     params: *const sift_abi::PgNode,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
-    if clause.is_null() {
+    if let Some(rinfo) = clause.cast::<pg_sys::RestrictInfo>() {
+        let Some(inner) = rinfo.clause() else {
+            return Ok(None);
+        };
+        clause = inner;
+    }
+    let Some(op) = clause.cast::<pg_sys::OpExpr>() else {
         return Ok(None);
-    }
-    if node_kind(clause) == 10 {
-        clause = crate::pg::u64_const::<sift_abi::PgNode>(restrict_clause(clause));
-    }
-    if node_kind(clause) != 4 {
-        return Ok(None);
-    }
-    let Some(BinaryOperator { mut opno, left, right, .. }) = binary_operator(clause) else {
+    };
+    let Some(BinaryOperator { mut opno, left, right, .. }) = binary_operator(op) else {
         return Ok(None);
     };
     let (l, r) = (strip_relabel_node(left), strip_relabel_node(right));
@@ -164,7 +160,7 @@ fn time_bound_of_impl(
     } else {
         return Ok(None);
     };
-    if lhs.is_null() || node_kind(lhs) == 1 {
+    if lhs.cast::<pg_sys::Var>().is_some() {
         return Ok(None);
     }
     let lhs_type = crate::plan::bridge::support::leaf_expr_type(lhs)?;
@@ -176,18 +172,10 @@ fn time_bound_of_impl(
     if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
         return Ok(None);
     }
-    if node_kind(lhs) == 3 {
-        let mut fi = [0u64; 5];
-        let _ = func_expr_fields(lhs, fi.as_mut_ptr().cast());
-        if let Some((inner, mut ti)) = tb_extract_year_init(
-            fi[0] as u32,
-            crate::pg::u64_const::<sift_abi::PgList>(fi[4]).cast(),
-            strat,
-            rhs_type,
-            rhs_val,
-        )? {
-            return tb_peel_to_var(inner, relid, params, &mut ti);
-        }
+    if let Some(fe) = lhs.cast::<pg_sys::FuncExpr>()
+        && let Some((inner, mut ti)) = tb_extract_year_init(fe.funcid(), fe.args(), strat, rhs_type, rhs_val)?
+    {
+        return tb_peel_to_var(inner, relid, params, &mut ti);
     }
     if !matches!(lhs_type, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
         return Ok(None);
@@ -248,7 +236,9 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
 ) -> bool {
     let mut found = false;
     crate::plan::bridge::support::pg_call(|| {
-        if let Some(tb) = time_bound_of_impl(clause.cast(), relid, params.cast())? {
+        if let Some(cl) = unsafe { PgRef::<pg_sys::Node>::from_raw(clause.cast()) }
+            && let Some(tb) = time_bound_of_impl(cl, relid, params.cast())?
+        {
             unsafe { *out = tb };
             found = true;
         }
@@ -261,17 +251,17 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
     unsafe {
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
-            let n = sift_strip_relabel_const(n.cast());
-            if n.is_null() || node_kind(n) != 2 {
+            let Some(cn) = PgRef::<pg_sys::Node>::from_raw(n.cast())
+                .map(strip_relabel_node)
+                .and_then(PgRef::cast::<pg_sys::Const>)
+            else {
+                return Ok(());
+            };
+            if cn.constisnull() {
                 return Ok(());
             }
-            let mut c = [0u64; 4];
-            let _ = const_fields(n, c.as_mut_ptr().cast());
-            if c[0] != 0 {
-                return Ok(());
-            }
-            let typ = c[1] as u32;
-            let val = c[2] as usize;
+            let typ = cn.consttype();
+            let val = cn.constvalue();
             let v = match typ {
                 INT2OID => f64::from(val as i16),
                 INT4OID => f64::from(val as i32),
@@ -280,9 +270,9 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
                     return Ok(());
                 }
                 FLOAT4OID => sift_f4_datum_wide(val),
-                FLOAT8OID => f64::from_bits(c[3]),
+                FLOAT8OID => f64::from_bits(const_int_value(cn)),
                 NUMERICOID => {
-                    let (mut ok_v, mut bits) = (c[2], 0);
+                    let (mut ok_v, mut bits) = (val as u64, 0);
                     planner::call_host(|e| planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e))?;
                     if ok_v == 0 {
                         return Ok(());
@@ -301,7 +291,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
     }
 }
 pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) -> *const c_void {
-    let mut ref_var: *const sift_abi::PgNode = ptr::null();
+    let mut ref_var: *const pg_sys::Var = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         if clause.is_null() {
             return Ok(());
@@ -310,26 +300,24 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_contain_volatile_functions(clause as *mut sift_abi::PgNode, &raw mut vars_u64, e)
         })?;
-        let vars = crate::pg::u64_ptr::<sift_abi::PgList>(vars_u64);
+        let vars = crate::pg::u64_ptr::<pg_sys::List>(vars_u64);
         if vars.is_null() {
             return Ok(());
         }
         let mut first = (0u32, 0i16, 0u32);
-        for node in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vars.cast()) } {
-            if node_kind(node) != 1 {
+        for item in unsafe { PgListRef::<pg_sys::Node>::from_raw(vars) } {
+            let Some(var) = item.and_then(PgRef::cast::<pg_sys::Var>) else {
                 ref_var = ptr::null();
                 break;
-            }
-            let mut vi = [0u64; 6];
-            let _ = var_fields(node, vi.as_mut_ptr().cast());
-            let (vno, vatt, lv, vty) = (vi[0] as u32, vi[1] as i64 as i16, vi[2] as u32, vi[3] as u32);
+            };
+            let (vno, vatt, lv, vty) = (var.varno() as u32, var.varattno(), var.varlevelsup(), var.vartype());
             let is_text = sift_agg_class(vty) as u32 == SAGG_C_TEXT;
             if vatt <= 0 || lv != 0 || !is_text || (!ref_var.is_null() && (vno, vatt, vty) != first) {
                 ref_var = ptr::null();
                 break;
             }
             if ref_var.is_null() {
-                ref_var = node;
+                ref_var = var.as_ptr().cast_const();
                 first = (vno, vatt, vty);
             }
         }
@@ -376,13 +364,10 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
             let r = &*rte;
-            if node_kind(r.base.cast()) != 1 {
+            let Some(var) = PgRef::<pg_sys::Node>::from_raw(r.base.cast()).and_then(PgRef::cast::<pg_sys::Var>) else {
                 return Ok(());
-            }
-            let mut vi = [0u64; 6];
-            let _ = var_fields(r.base.cast(), vi.as_mut_ptr().cast());
-            let varattno = vi[1] as i64 as i16;
-            let vartype = vi[3] as u32;
+            };
+            let (varattno, vartype) = (var.varattno(), var.vartype());
             let mut pi = [0u64; 11];
             let _ = agg_plan_seed_fields(p.cast(), pi.as_mut_ptr().cast());
             let natts = pi[7] as i64;
@@ -407,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
             if kind == 2 {
                 let mut ncols = 0;
                 for (c, (t, snode)) in sift_pg_base::pg::ast::list_iter_oid(r.types.cast())
-                    .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r.names.cast()))
+                    .zip(PgListRef::<pg_sys::Node>::from_raw(r.names.cast()).iter())
                     .enumerate()
                 {
                     if !sift_agg_table_elem_type(t) {
@@ -415,9 +400,9 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     }
                     xe.col_leaf[c] = -1;
                     xe.col_type[c] = t;
-                    let sptr = crate::pg::node_ptr(string_value(snode));
-                    let list = *names;
-                    *names = planner::lappend_str(list.cast(), sptr.cast())?.cast();
+                    let sval = snode.and_then(PgRef::cast::<pg_sys::String>).and_then(PgRef::sval).unwrap_or(c"");
+                    let list = PgListRef::from_raw((*names).cast());
+                    *names = planner::lappend_str(list, sval)?.cast();
                     ncols = (c + 1) as i32;
                 }
                 xe.ncols = ncols;
@@ -428,7 +413,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 xe.col_type[0] = TEXTOID;
                 xe.ncols = 1;
                 let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
-                *names = planner::lappend_str(ptr::null_mut(), lbl.as_ptr())?.cast();
+                *names = planner::lappend_str(PgListRef::NIL, lbl)?.cast();
                 ok = true;
                 return Ok(());
             }
