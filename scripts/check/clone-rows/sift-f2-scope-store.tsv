@@ -76,8 +76,6 @@
 1	const	SIFT_TSTRIDE_ROWS
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
 3	fn	compute_flush_order
 8	fn	cow_dir_dead_bytes
 6	fn	decode
@@ -86,7 +84,6 @@
 12	fn	decode
 14	fn	decode
 18	fn	decode
-19	fn	decode
 11	fn	decode_v3_run
 8	fn	encode
 9	fn	encode

@@ -20,7 +20,6 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
-6	enum	TtlVerdict
 6	fn	decode
 14	fn	decode
 16	fn	decode

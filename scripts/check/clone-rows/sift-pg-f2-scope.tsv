@@ -3,7 +3,6 @@
 27	block	fold_cont_batch
 9	block	read_member_partial
 9	block	save_distinct
-10	block	sift_rs_two_scope_build_group_acc
 1	const	BOUND_EMPTY
 1	const	BOUND_FALLBACK
 1	const	BOUND_OK

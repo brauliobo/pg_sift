@@ -158,7 +158,6 @@
 4	fn	ast_type_layout
 5	fn	attach_scan
 5	fn	attach_state
-14	fn	attr_col_ok
 4	fn	attribute_layout
 6	fn	begin_final_call
 3	fn	begin_hybrid
@@ -646,7 +645,6 @@
 5	fn	try_expr_children_fast
 3	fn	two_const_double
 7	fn	two_inner_raises
-5	fn	two_key_input
 10	fn	type_class
 2	fn	type_layout
 2	fn	type_layout

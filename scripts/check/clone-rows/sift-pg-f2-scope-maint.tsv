@@ -134,7 +134,6 @@
 4	fn	dims_mut
 8	fn	dirty_has_cb
 9	fn	drop
-8	fn	dset_mut
 3	fn	em_mem_used
 10	fn	emit_key_bin
 12	fn	excl_acc_free
@@ -219,7 +218,6 @@
 10	fn	refresh_merged
 10	fn	refresh_stale_for_test
 4	fn	return_i64_row_rs
-4	fn	rollups
 4	fn	rollups
 4	fn	rollups_mut
 10	fn	route_it_next

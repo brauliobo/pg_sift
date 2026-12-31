@@ -81,6 +81,16 @@ extern "C" fn sift_pg_raise_status(_frame: *mut c_void, status: SiftStatus, _err
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn sift_rethrow(_caught: *const c_void) -> ! {
+    panic!("the server would raise the caught error again")
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_pg_mcxt_delete(_cx: *mut c_void, _err: *mut c_void) -> SiftStatus {
+    SiftStatus::Ok
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_budget_bytes(_budget_class: u8, _npart: i32, _nops: i32) -> usize {
     64 * 1024 * 1024
 }
