@@ -1,7 +1,7 @@
 use crate::runtime::arena::{
     SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_util_raise,
 };
-use crate::runtime::codec::{CSiftCc, decoder, in_worker, in_worker_arena, strs_room};
+use crate::runtime::codec::{CSiftCc, in_worker, in_worker_arena, strs_room, with_decoder};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::c_char;
 use core::ptr;
@@ -45,6 +45,14 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
         is_valid
     }
 }
+fn decode_in_worker(
+    arena: &mut CShmArena,
+    err: &mut CShmErr,
+    chunk: Option<&CSiftCc>,
+    body: impl FnOnce(&RsCcHandle) -> Result<(), sift_host::SiftError>,
+) -> bool {
+    in_worker_arena(arena, err, || with_decoder(chunk, body))
+}
 pub unsafe extern "C" fn sift_cc_decode_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -52,9 +60,7 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)
         })
     }
@@ -66,13 +72,7 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     w: u32,
     dst: *mut i64,
 ) -> bool {
-    unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
-            h.decode_head(w, dst)
-        })
-    }
+    unsafe { decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| h.decode_head(w, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_u32_a(
     a: *mut CShmArena,
@@ -80,13 +80,7 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     c: *const SiftCc,
     dst: *mut u32,
 ) -> bool {
-    unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
-            h.decode_u32(dst)
-        })
-    }
+    unsafe { decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| h.decode_u32(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_f8_a(
     a: *mut CShmArena,
@@ -94,13 +88,7 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     c: *const SiftCc,
     dst: *mut f64,
 ) -> bool {
-    unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
-            h.decode_f8(dst)
-        })
-    }
+    unsafe { decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| h.decode_f8(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_sel_a(
     a: *mut CShmArena,
@@ -111,9 +99,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)
         })
     }
@@ -126,9 +112,7 @@ pub unsafe extern "C" fn sift_cc_get_a(
     key: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_pg_base::guard::write_opt(key, h.chunk.get(row)?);
             Ok(())
         })
@@ -142,9 +126,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     fits: *mut bool,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_pg_base::guard::write_opt(fits, h.decode_off32(dst)?);
             Ok(())
         })
@@ -159,9 +141,7 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, ptr::null(), bits)
         })
     }
@@ -175,9 +155,7 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             sift_rs_cc_filter_member_live(ptr::from_ref(h).cast(), member, nmember, ptr::null(), bits)
         })
     }
@@ -191,9 +169,7 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     count: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(&mut *a, &mut *err, || {
-            let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
-            let h = &*opened;
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
             let (n, total) = h.sum(bits)?;
             sift_pg_base::guard::write_opt(sum, total);
             sift_pg_base::guard::write_opt(count, n);

@@ -36,7 +36,7 @@ pub struct CSiftCc {
     pub(crate) is_lazy: bool,
 }
 /// The decoder of a chunk: the one it keeps, or one opened for this call.
-pub(crate) enum OpenedChunk<'a> {
+enum OpenedChunk<'a> {
     Kept(&'a RsCcHandle),
     Fresh(Box<RsCcHandle>),
 }
@@ -62,8 +62,12 @@ impl CSiftCc {
         Ok(Some(OpenedChunk::Fresh(handle)))
     }
 }
-pub(crate) fn decoder(c: Option<&CSiftCc>) -> Result<OpenedChunk<'_>, SiftError> {
-    c.map_or(Ok(None), CSiftCc::opened)?.ok_or_else(RsCcHandle::missing)
+pub(crate) fn with_decoder<T>(
+    c: Option<&CSiftCc>,
+    body: impl FnOnce(&RsCcHandle) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let opened = c.map_or(Ok(None), CSiftCc::opened)?.ok_or_else(RsCcHandle::missing)?;
+    body(&opened)
 }
 #[inline]
 fn errbuf_msg_bytes(eb: &SiftErrBuf) -> &[u8] {
@@ -137,16 +141,16 @@ unsafe fn or_raise<T>(body: impl FnOnce() -> Result<T, SiftError>) -> T {
 }
 /// # Safety
 /// `c` is null or a chunk that `sift_cc_open` or its like made, and as [`or_raise`].
-unsafe fn on_chunk<T>(c: *const SiftCc, body: impl FnOnce(&RsCcHandle) -> Result<T, SiftError>) -> T {
-    unsafe { or_raise(|| body(&*decoder(c.cast::<CSiftCc>().as_ref())?)) }
+unsafe fn on_chunk<T>(c: Option<&CSiftCc>, body: impl FnOnce(&RsCcHandle) -> Result<T, SiftError>) -> T {
+    unsafe { or_raise(|| with_decoder(c, body)) }
 }
 /// A property of the chunk, or zero without one.
 ///
 /// # Safety
 /// As [`on_chunk`].
-unsafe fn property<T: Default>(c: *const SiftCc, read: impl FnOnce(&RsCcHandle) -> T) -> T {
+unsafe fn property<T: Default>(c: Option<&CSiftCc>, read: impl FnOnce(&RsCcHandle) -> T) -> T {
     unsafe {
-        match c.cast::<CSiftCc>().as_ref().map_or(Ok(None), CSiftCc::opened) {
+        match c.map_or(Ok(None), CSiftCc::opened) {
             Ok(handle) => handle.map_or_else(T::default, |handle| read(&handle)),
             Err(error) => or_raise(|| Err(error)),
         }
@@ -311,22 +315,22 @@ pub unsafe extern "C" fn sift_cc_close(c: *mut SiftCc) {
     }
 }
 pub unsafe extern "C" fn sift_cc_kind(c: *const SiftCc) -> i32 {
-    unsafe { property(c, |h| h.chunk.kind() as i32) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.kind() as i32) }
 }
 pub unsafe extern "C" fn sift_cc_nrows(c: *const SiftCc) -> u32 {
-    unsafe { property(c, |h| h.chunk.nrows()) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.nrows()) }
 }
 pub unsafe extern "C" fn sift_cc_min(c: *const SiftCc) -> i64 {
-    unsafe { property(c, |h| h.chunk.min()) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.min()) }
 }
 pub unsafe extern "C" fn sift_cc_max(c: *const SiftCc) -> i64 {
-    unsafe { property(c, |h| h.chunk.max()) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.max()) }
 }
 pub unsafe extern "C" fn sift_cc_tag(c: *const SiftCc) -> u8 {
-    unsafe { property(c, |h| h.chunk.tag() as u8) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.tag() as u8) }
 }
 pub unsafe extern "C" fn sift_cc_order(c: *const SiftCc) -> c_int {
-    unsafe { property(c, |h| h.chunk.order().as_i32()) }
+    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.order().as_i32()) }
 }
 pub unsafe extern "C" fn sift_cc_encode(
     out: *mut StringInfoData,
@@ -341,38 +345,41 @@ pub unsafe extern "C" fn sift_cc_encode(
     unsafe { append_or_raise(out, || sift_rs_cc_encode(args)) };
 }
 pub unsafe extern "C" fn sift_cc_decode(c: *const SiftCc, dst: *mut i64) {
-    unsafe { on_chunk(c, |h| sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_head(c: *const SiftCc, w: u32, dst: *mut i64) {
-    unsafe { on_chunk(c, |h| h.decode_head(w, dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_head(w, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_u32(c: *const SiftCc, dst: *mut u32) {
-    unsafe { on_chunk(c, |h| h.decode_u32(dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_u32(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_f8(c: *const SiftCc, dst: *mut f64) {
-    unsafe { on_chunk(c, |h| h.decode_f8(dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_f8(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_range(c: *const SiftCc, start: u32, n: u32, dst: *mut i64) {
-    unsafe { on_chunk(c, |h| sift_rs_cc_decode_range(ptr::from_ref(h).cast(), start, n, dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_range(ptr::from_ref(h).cast(), start, n, dst))
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_sel(c: *const SiftCc, idx: *const u32, m: u32, dst: *mut i64) {
-    unsafe { on_chunk(c, |h| sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_get(c: *const SiftCc, row: u32) -> i64 {
-    unsafe { on_chunk(c, |h| h.chunk.get(row)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.get(row)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const SiftCc, dst: *mut u32) -> bool {
-    unsafe { on_chunk(c, |h| h.decode_off32(dst)) }
-}
-pub unsafe fn sift_cc_filter_live(c: *const CSiftCc, lo: i64, hi: i64, live: *const u64, bits: *mut u64) {
-    unsafe { on_chunk(c.cast(), |h| sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, live, bits)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_off32(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_filter(c: *const SiftCc, lo: i64, hi: i64, bits: *mut u64) {
-    unsafe { sift_cc_filter_live(c.cast(), lo, hi, ptr::null(), bits) };
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, ptr::null(), bits)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_sum(c: *const SiftCc, bits: *const u64, sum: *mut i64) -> u64 {
     unsafe {
-        let (count, total) = on_chunk(c, |h| h.sum(bits));
+        let (count, total) = on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.sum(bits));
         sift_pg_base::guard::write_opt(sum, total);
         count
     }
