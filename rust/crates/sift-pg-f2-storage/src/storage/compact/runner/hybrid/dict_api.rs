@@ -116,7 +116,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
         if ds.is_null() {
             return Ok(());
         }
-        let bad_col = pg_try(move || {
+        let bad_col = sift_pg_base::pg::pg_try_call(move || -> Result<c_int, SiftError> {
             let dsr = &*ds;
             let dpr = &mut *dp;
             let nc_u = nc.max(1) as usize;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             for (i, e) in sift_pg_base::guard::opt_slice(dsr.dir, dsr.n.max(0) as usize).iter().enumerate() {
                 let col = c_int::from(e.col);
                 if col < 0 || col >= nc {
-                    return col;
+                    return Ok(col);
                 }
                 let cu = col as usize;
                 let di = &*dsr.d.add(i);
@@ -156,7 +156,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                     let cd = sift_colz_zstd_create_cdict(di.bytes.cast(), e.len as usize);
                     *(*pc).cdict.add(cu) = cd;
                     if !cd.is_null() {
-                        sift_f2c_hyb_cdict_register((*pc).cx, cd);
+                        sift_f2c_hyb_cdict_register((*pc).cx, cd)?;
                         *(*pc).raw.add(cu) = buf;
                         *(*pc).rawlen.add(cu) = e.len as u32;
                         (*pc).nentries += 1;
@@ -164,8 +164,8 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 }
             }
             dpr.codecs = pc.cast();
-            -1
-        })?;
+            Ok(-1)
+        })??;
         if bad_col >= 0 {
             return Err(corrupt_err(format!("A dictionary names column {bad_col} of {nc}.")));
         }

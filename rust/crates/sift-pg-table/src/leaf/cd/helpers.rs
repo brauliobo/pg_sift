@@ -20,7 +20,6 @@ use crate::leaf::cd_fold::cd_invariant_fail;
 use crate::leaf::lock::sift_rowlock_txn_cx;
 use crate::leaf::scan_prune::sift_rs_f2_prune_new;
 use crate::lock::touched::{CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops};
-use crate::types::sift_host_mcxt_register_cb;
 use crate::types::{CF2KeySet, CF2TimeWin};
 use crate::types::{CSiftF2Store, CSiftKeyPlan};
 use crate::types::{CSiftPartTailPageData, CSiftXlPartTailSet};
@@ -28,7 +27,9 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 sift_pg_base::pg_backend_local! {
@@ -39,15 +40,17 @@ unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     TOUCHED_CB_CX.set(ptr::null_mut());
     sift_rs_touched_cx_gone();
 }
-unsafe fn touched_host_txn_cx() -> *mut HostMemCtx {
+unsafe fn touched_host_txn_cx() -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cx = sift_rowlock_txn_cx();
-        if cx != TOUCHED_CB_CX.get().cast() {
-            TOUCHED_CB_CX.set(cx.cast());
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = sift_host_mcxt_register_cb(cx, touched_cx_gone_cb, ptr::null_mut(), &mut eb);
+        if cx.is_null() {
+            return Err(SiftError::oom("out of memory for the row locks of the transaction", String::new()));
         }
-        cx
+        if cx != TOUCHED_CB_CX.get().cast() {
+            McxtRef::from_raw(cx).on_reset(touched_cx_gone_cb, ptr::null_mut())?;
+            TOUCHED_CB_CX.set(cx.cast());
+        }
+        Ok(cx)
     }
 }
 unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {

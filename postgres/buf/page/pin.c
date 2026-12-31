@@ -2,6 +2,7 @@
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 #include "postgres/callbacks/buf.h"
+#include "postgres/reset.h"
 #ifdef SIFT_TESTING
 #define F2R_STRESS sift_cache_stress
 #define F2R_LEGACY sift_test_legacy_part_tail
@@ -503,13 +504,10 @@ SiftStatus sift_f2s3_pin_win_init_cx_try(void *w_ptr, MemoryContextCallbackFunct
 {
 	SIFT_LEAF_TRY(
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift pin window");
-		MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(*cb));
 #ifdef SIFT_TESTING
 		sift_cfilt_shm_ensure();
 #endif
-		cb->func = drop_cb;
-		cb->arg = w_ptr;
-		MemoryContextRegisterResetCallback(cx, cb);
+		sift_on_reset(cx, drop_cb, w_ptr);
 		*cx_out = cx;
 	); }
 void sift_f2s3_pin_win_release_part(SiftPinPart *c_part) {

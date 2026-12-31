@@ -50,7 +50,14 @@ static void release_on_reset(void *arg) {
 }
 #endif
 
+#ifdef SIFT_TESTING
+int			sift_test_fail_on_reset;
+#endif
 void sift_on_reset(MemoryContext cx, MemoryContextCallbackFunction release, void *arg) {
+#ifdef SIFT_TESTING
+	if (sift_test_fail_on_reset > 0 && --sift_test_fail_on_reset == 0)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
+#endif
 	ResetCall  *call = MemoryContextAlloc(cx, sizeof(*call));
 	*call = (ResetCall) {.cb = {.func = release_on_reset, .arg = call}, .release = release, .arg = arg};
 	MemoryContextRegisterResetCallback(cx, &call->cb);

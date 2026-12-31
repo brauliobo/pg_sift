@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             }
         }
         raw_pool_init(&v, &sp, v.raw0)?;
-        sift_f2a_bld_register_run_cb(b);
+        sift_f2a_bld_register_run_cb(b)?;
         sift_rs_f2a_sbld_run_begin(b)
     }
 }

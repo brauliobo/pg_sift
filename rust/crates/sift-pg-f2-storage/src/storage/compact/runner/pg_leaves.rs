@@ -8,8 +8,10 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct HybCdictCb {
@@ -282,17 +284,19 @@ unsafe fn register_cleanup<T>(
     cx: *mut HostMemCtx,
     data: T,
     callback: unsafe extern "C" fn(*mut c_void),
-) -> Option<*mut T> {
+) -> Result<*mut T, SiftError> {
     unsafe {
-        let p = crate::f2::storage::common::pg_alloc_in(cx, size_of::<T>(), false).ok()?.cast::<T>();
+        let p = crate::f2::storage::common::pg_alloc_in(cx, size_of::<T>(), false)?.cast::<T>();
         p.write(data);
-        let mut eb = SiftErrBuf::default();
-        let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(cx, callback, p.cast(), &mut eb);
-        Some(p)
+        McxtRef::from_raw(cx).on_reset(callback, p.cast()).inspect_err(|_| callback(p.cast()))?;
+        Ok(p)
     }
 }
-pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut sift_abi::handles::ZstdCDict) {
-    unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
+pub(crate) unsafe fn sift_f2c_hyb_cdict_register(
+    cx: *mut HostMemCtx,
+    cdict: *mut sift_abi::handles::ZstdCDict,
+) -> Result<(), SiftError> {
+    unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) }.map(drop)
 }
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
     rel: *mut HostRel,
@@ -340,12 +344,11 @@ pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
         *dir_gen = m.scope_dir_gen;
     }
 }
-pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) {
+pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
     unsafe {
         let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        if let Some(p) = register_cleanup(cur, TransformRootPin { pin_id }, root_pin_cb) {
-            (*out).cache_pin = p.cast();
-        }
+        (*out).cache_pin = register_cleanup(cur, TransformRootPin { pin_id }, root_pin_cb)?.cast();
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_xform_pg_take_pin_id(cache_pin: *mut TransformRootPin) -> u64 {

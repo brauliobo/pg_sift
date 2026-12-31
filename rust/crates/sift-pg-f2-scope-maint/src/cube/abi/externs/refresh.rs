@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::hash_bytes_extended;
 
@@ -264,32 +265,20 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     }
 }
 
+/// Releases what the run took when its context goes.
 #[inline]
-pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut crate::cube::abi::RustScopeBuild) {
+pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let b = &mut *vb;
-        let mut eb = SiftErrBuf::default();
-        let _ = crate::host::sift_host_mcxt_register_cb(
-            b.run_cx,
-            crate::f2::cube::build_time::sift_scope_build_run_reset_cb,
-            vb.cast(),
-            &mut eb,
-        );
+        McxtRef::from_raw((*vb).run_cx).on_reset(crate::f2::cube::build_time::sift_scope_build_run_reset_cb, vb.cast())
     }
 }
+/// Releases what a key took when its context is reset.
 #[inline]
-pub unsafe fn sift_f2a_bld_register_key_cb(vb: *mut crate::cube::abi::RustScopeBuild, key_cx: *mut HostMemCtx) {
-    {
-        let mut eb = SiftErrBuf::default();
-        unsafe {
-            let _ = crate::host::sift_host_mcxt_register_cb(
-                key_cx,
-                crate::f2::cube::build_time::sift_sbld_key_reset_cb,
-                vb.cast(),
-                &mut eb,
-            );
-        }
-    }
+pub unsafe fn sift_f2a_bld_register_key_cb(
+    vb: *mut RustScopeBuild,
+    key_cx: *mut HostMemCtx,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { McxtRef::from_raw(key_cx).on_reset(crate::f2::cube::build_time::sift_sbld_key_reset_cb, vb.cast()) }
 }
 
 pub unsafe fn sift_f2a_bld_run_init_pg(vb: *mut RustScopeBuild) -> Result<(), sift_host::SiftError> {

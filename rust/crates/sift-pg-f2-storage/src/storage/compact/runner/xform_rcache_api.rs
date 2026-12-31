@@ -226,11 +226,11 @@ fn root_parse_err(rc: c_int, ver: u16) -> SiftError {
         corrupt_err("The transformation log root has invalid length.")
     }
 }
-fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) {
+fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
     unsafe {
         sift_xform_pg_cache_counted(true);
         note_root_hit();
-        sift_xform_pg_attach_pin(out, pin_id);
+        sift_xform_pg_attach_pin(out, pin_id)
     }
 }
 
@@ -263,7 +263,7 @@ unsafe fn rcache_lookup_ref_inner(
         )
     }?;
     if hit {
-        attach_pin_hit(out, pin_id);
+        attach_pin_hit(out, pin_id)?;
     }
     Ok(hit)
 }
@@ -320,7 +320,7 @@ pub(crate) unsafe fn rcache_lookup_try(
         )?;
         if hit {
             *found_ref_out = true;
-            attach_pin_hit(out, pin_id);
+            attach_pin_hit(out, pin_id)?;
             return Ok(true);
         }
         let Some(sref) = find_lineage_ref_try(rel, meta_buf)? else {
@@ -418,7 +418,7 @@ pub(crate) unsafe fn rcache_install_try(
             return Err(root_parse_err(rc, ver));
         }
         if !pin_out.is_null() && pin_id != 0 {
-            sift_xform_pg_attach_pin(pin_out, pin_id);
+            sift_xform_pg_attach_pin(pin_out, pin_id)?;
         }
         Ok(true)
     }

@@ -608,6 +608,7 @@ static const SiftTestBoolGuc agg_bool_gucs[] = {
 	{"sift.test_agg_wait", "Testing: a top-N scan waits, once its source is open and before it reads a unit, and an aggregate scan before it offers a part, for the advisory lock (20983, 1) to be free.", &test_agg_wait},
 };
 static const SiftTestIntGuc agg_int_gucs[] = {
+	{"sift.test_fail_on_reset", "Testing: the registration of a reset callback that runs out of memory, counted from the next one (0 = none).", &sift_test_fail_on_reset},
 	{"sift.test_item_gate", "Testing: the participants of a parallel aggregate wait for the advisory lock of this number before each item (0 = none).", &test_item_gate},
 	{"sift.test_agg_par_min_rows", "Testing: rows below which an aggregate scan takes no workers (0 = the workers the settings allow, whatever they save).", &sift_agg_par_min_rows, 80000},
 };

@@ -191,7 +191,7 @@ unsafe fn build_end_emit(
             update_stream_room(b, &sp, &mut *st);
             let mut key_cx = ptr::null_mut();
             sift_f2a_allocset_exact_create(v.run_cx, c"scope build end key".as_ptr(), &mut key_cx)?;
-            sift_f2a_bld_register_key_cb(b, key_cx);
+            sift_f2a_bld_register_key_cb(b, key_cx)?;
             let (nruns, pm_nkeys) = (*v.nruns, (&*v.pm).nkeys);
             if !sp.partial {
                 let total = if nruns > 0 { pm_nkeys } else { nactive as u32 };
@@ -460,7 +460,7 @@ unsafe fn build_end_emit(
                 release_key_acc(k);
                 drop(_key_mcxt);
                 sift_f2a_mcxt_reset(key_cx);
-                sift_f2a_bld_register_key_cb(b, key_cx);
+                let key_res = key_res.and(sift_f2a_bld_register_key_cb(b, key_cx));
                 if key_res.is_err() {
                     loop_res = key_res;
                     break;

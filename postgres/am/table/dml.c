@@ -669,12 +669,9 @@ SiftStatus sift_table_pg_validation_build(BuildSnapshot **out_build, MemoryConte
 			? ActivePortal->portalContext
 			: TopTransactionContext;
 		if (val_builds_cx == NULL || MemoryContextGetParent(val_builds_cx) != parent) {
-			MemoryContextCallback *cl;
-			val_builds_cx = AllocSetContextCreate(parent, "sift validation builds",
-			                                      ALLOCSET_SMALL_SIZES);
-			cl = MemoryContextAlloc(val_builds_cx, sizeof(*cl));
-			*cl = (MemoryContextCallback){.func = val_forget_cx, .arg = val_builds_cx};
-			MemoryContextRegisterResetCallback(val_builds_cx, cl);
+			cx = AllocSetContextCreate(parent, "sift validation builds", ALLOCSET_SMALL_SIZES);
+			sift_on_reset(cx, val_forget_cx, cx);
+			val_builds_cx = cx;
 		}
 		cx = AllocSetContextCreate(val_builds_cx, "sift validation build", ALLOCSET_SMALL_SIZES);
 		b = MemoryContextAllocZero(cx, sizeof(*b));

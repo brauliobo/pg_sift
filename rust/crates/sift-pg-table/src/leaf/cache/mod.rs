@@ -51,6 +51,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_shm::RelFileLocator;
 use sift_table_f2::pending_probe::{PageFault, PendDelRec, PendingProbe};
 use sift_table_f2::row_index::{Delete, probe_delete};
@@ -325,12 +326,13 @@ pub unsafe fn cc_init_host() {
     CACHE_CX.set(s);
     unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
 }
-pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) {
+/// Without the callback the chain cache would keep a context that is gone.
+pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
-        let _ = sift_host_mcxt_register_cb(cx, cb, ptr::null_mut(), &mut eb);
+        McxtRef::from_raw(cx).on_reset(cb, ptr::null_mut())?;
         sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx().cast());
+        Ok(())
     }
 }
 pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {

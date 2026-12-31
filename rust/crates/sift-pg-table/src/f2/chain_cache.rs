@@ -6,6 +6,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
@@ -46,14 +47,17 @@ fn delete_slot_cx(slot: Option<HostSlot>) {
         unsafe { sift_cache_delete_context(s.cx.cast()) };
     }
 }
-fn install_uncached(is_cd: bool, slot: HostSlot) -> *const u8 {
+fn install_uncached(is_cd: bool, slot: HostSlot) -> Result<*const u8, SiftError> {
     let prev = CC.with(|c| c.borrow_mut().take_uncached(is_cd));
     delete_slot_cx(prev);
     let log_ptr = slot.log;
-    unsafe { cc_adopt_uncached(slot.cx.cast(), is_cd) };
+    if let Err(error) = unsafe { cc_adopt_uncached(slot.cx.cast(), is_cd) } {
+        delete_slot_cx(Some(slot));
+        return Err(error);
+    }
     let old = CC.with(|c| c.borrow_mut().replace_uncached(is_cd, slot));
     delete_slot_cx(old);
-    log_ptr
+    Ok(log_ptr)
 }
 fn touch_key(key: &ChainKey) {
     let tick = sift_cache_tick();
@@ -206,7 +210,7 @@ pub unsafe fn sift_rs_pend_del_log(
             tick: 0,
         };
         let ret_ptr =
-            if !stable || is_probe { install_uncached(false, slot) } else { cc_commit_or_uncached(false, slot) };
+            if !stable || is_probe { install_uncached(false, slot)? } else { cc_commit_or_uncached(false, slot)? };
         *out = ret_ptr;
         Ok(())
     }
@@ -355,7 +359,7 @@ pub unsafe fn sift_rs_col_delta_log(
                 let ret_ptr: *const u8 = if committed {
                     found.log
                 } else if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
-                    install_uncached(true, removed)
+                    install_uncached(true, removed)?
                 } else {
                     found.log
                 };
@@ -386,12 +390,12 @@ pub unsafe fn sift_rs_col_delta_log(
             checked_epoch: 0,
             tick: 0,
         };
-        let ret_ptr = cc_commit_or_uncached(true, slot);
+        let ret_ptr = cc_commit_or_uncached(true, slot)?;
         *out = ret_ptr;
         Ok(())
     }
 }
-fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const u8 {
+fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> Result<*const u8, SiftError> {
     unsafe {
         let fits_budget = {
             let limit = sift_cache_limit_bytes();
@@ -411,12 +415,12 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const u8 {
             let displaced = CC.with(|c| c.borrow_mut().insert_slot(s));
             delete_slot_cx(displaced);
             if sift_cache_commit() {
-                return log_ptr;
+                return Ok(log_ptr);
             }
             if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
                 return install_uncached(is_cd, removed);
             }
-            return log_ptr;
+            return Ok(log_ptr);
         }
         install_uncached(is_cd, s)
     }

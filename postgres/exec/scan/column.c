@@ -480,13 +480,9 @@ SiftStatus f2e_morsel_init(IndexScanDesc scan, SiftF2Sink sink, void *arg, const
 		sift_f2_scan_prepare(scan, s);
 		*recheck = s->recheck_all;
 		if (!*recheck) {
-			MemoryContextCallback *cb;
 			if (!s->compiled)
 				compile_preds(s, sift_col_rel(scan->indexRelation)->schema);
-			cb = palloc0(sizeof(*cb));
-			cb->func = drop_cb;
-			cb->arg = morsel;
-			MemoryContextRegisterResetCallback(s->cx, cb);
+			sift_on_reset(s->cx, drop_cb, morsel);
 			s->morsel = morsel;
 			*part_cx = sift_mem_allocset_exact_create(s->cx, "sift f2 morsel part");
 			*part = palloc0(sizeof(PartCx));

@@ -505,10 +505,8 @@ PG_LEAF(
 PG_LEAF(SiftStatus sift_f2s_pg_create_executor_state(void *p0, void *p1, void **out_p2, void **out_p3,
 													 void **out_p4, void **out_p5, SiftErrBuf *error),
 		EState *es = CreateExecutorState();
-		MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
+		sift_on_reset(CurrentMemoryContext, pg_pred_free, es);
 		MemoryContextSetParent(es->es_query_cxt, NULL);
-		*cb = (MemoryContextCallback){.func = pg_pred_free, .arg = es};
-		MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
 		(*out_p2) = es;
 		(*out_p3) = ExecPrepareQual((List *) p0, es);
 		(*out_p4) = GetPerTupleExprContext(es);

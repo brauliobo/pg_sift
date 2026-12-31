@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "postgres/reset.h"
 #include "access/attmap.h"
 #include "access/transam.h"
 #include "catalog/pg_aggregate.h"
@@ -331,10 +332,7 @@ AP_PG_CALL(sift_ap_create_context, (MemoryContext context, const char *label, vo
 AP_PG_CALL(sift_ap_own, (MemoryContext context, void *value, void *dropper, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = sift_rs_own(cx,value,(void (*)(void *))dropper))
 AP_PG_CALL(sift_ap_on_reset, (MemoryContext context, void *callback, void *arg, void **out, SiftErrBuf *err),
 		   MemoryContext cx = context ? context : CurrentMemoryContext;
-		   MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(*cb));
-		   cb->func = (MemoryContextCallbackFunction) callback;
-		   cb->arg = arg ? arg : cx;
-		   MemoryContextRegisterResetCallback(cx, cb); *out = context)
+		   sift_on_reset(cx, (MemoryContextCallbackFunction) callback, arg ? arg : cx); *out = context)
 
 AP_PG_NULL_CALL(sift_ap_ast_has_vars, (Node *n, uint64 *out, SiftErrBuf *err),
 	((n == NULL || IsA(n, Const) || IsA(n, Param)) ? (*out = 0, true) : IsA(n, Var) ? (*out = 1, true) : false),
