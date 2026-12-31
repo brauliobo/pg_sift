@@ -1,0 +1,6 @@
+\set ECHO none
+f8_part_compact|t
+f8_order_kept|t
+f8_exact|t
+f4_part_compact|t
+valid|t

@@ -28,10 +28,10 @@ impl PartEncoder<'_> {
             framed_large: false,
             _pad: [0; 6],
         };
-        let (count, mut chunk) = (picks.len() as i32, CChunkRef::default());
+        let count = picks.len() as i32;
         let tids: Vec<u64> = picks.iter().map(|&row| rows.tids()[row]).collect();
         // SAFETY: `tids` holds `count` addresses.
-        unsafe { sift_r3_rb_chunk_put_tids_try(to, tids.as_ptr(), count, &mut chunk, &options)? };
+        unsafe { sift_r3_rb_chunk_put_tids_try(to, tids.as_ptr(), count, &mut CChunkRef::default(), &options)? };
         cols.iter().try_for_each(|&col| {
             let cells = || picks.iter().map(|&row| rows.cell(col, row));
             let nulls: Vec<bool> = cells().map(|cell| cell.value.is_none()).collect();
@@ -43,7 +43,7 @@ impl PartEncoder<'_> {
             let mut column = describe(self.0, col, kind_code(rows.layout().kinds()[col]));
             (column.i, column.f, column.isnull) = (ints.as_ptr(), floats.as_ptr(), nulls.as_ptr());
             (column.s, column.slen) = (texts.at.as_ptr(), texts.len.as_ptr());
-            chunk_put_impl(to, &column, count, &mut chunk, &options)
+            chunk_put_impl(to, &column, count, &mut CChunkRef::default(), &options)
         })
     }
 }
