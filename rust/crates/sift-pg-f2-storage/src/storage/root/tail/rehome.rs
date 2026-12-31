@@ -258,18 +258,22 @@ impl Host for RehomeHost {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(move_cx);
             let hres = (|| -> Result<(), SiftError> {
                 let n = usize::try_from(self.tail.n).unwrap_or(0);
+                let mut any_moved = false;
                 for i in 0..n {
                     let (part, span, item) =
                         (&*self.tail.part.add(i), &*self.tail.span.add(i), &*self.tail.item.add(i));
                     if part.meta_hi == self.tail.high_water {
                         let mv = tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?;
                         if mv == PIECES_MOVED {
-                            let _ = self.fsm_u64(3, 0, 0)?;
+                            any_moved = true;
                         }
                     }
 
                     sample_tail(&self.tail);
                     pg_mcxt_reset(move_cx);
+                }
+                if any_moved {
+                    let _ = self.fsm_u64(3, 0, 0)?;
                 }
                 Ok(())
             })();

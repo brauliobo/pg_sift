@@ -476,6 +476,7 @@ pub(super) unsafe fn tail_rehome_manifest(
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut relist_reserved = false;
+        let mut any_rehomed = false;
         let nlists = usize::try_from(t.nlists).unwrap_or(0);
         let lists = opt_slice(t.lists, nlists);
         for list in lists {
@@ -502,6 +503,9 @@ pub(super) unsafe fn tail_rehome_manifest(
             } else {
                 sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), act == 3, false)?;
             }
+            any_rehomed = true;
+        }
+        if any_rehomed {
             sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(rel, 3, 0, 0, ptr::null_mut(), ptr::null_mut()))?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {

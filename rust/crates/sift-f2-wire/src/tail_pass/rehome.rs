@@ -227,6 +227,7 @@ struct Rehome {
     finish: bool,
     deferred: bool,
     checkpoint: bool,
+    dirty: bool,
 }
 
 struct Run<'a, H: Host> {
@@ -344,7 +345,9 @@ impl<H: Host> Run<'_, H> {
         }
         self.host.rehome_holders(self.state.cut)?;
         let after = self.host.meta_used_from(self.state.cut)?;
-        self.stats.moved += u64::from(before.saturating_sub(after));
+        let delta = before.saturating_sub(after);
+        self.stats.moved += u64::from(delta);
+        self.state.dirty = delta > 0 || self.host.meta()?.manifest_version != meta.manifest_version;
         self.state.owners = got.directory_done && got.scope == meta.nscopes;
         Ok(Some(u64::from(got.holders.unsigned_abs())))
     }
@@ -356,7 +359,10 @@ impl<H: Host> Run<'_, H> {
             self.state.deferred = self.state.hw != 0;
             return Ok(false);
         }
-        self.host.drain_pool_and_reclaim()?;
+        if self.state.hw == 0 || self.state.dirty || self.state.owners || self.state.finish {
+            self.host.drain_pool_and_reclaim()?;
+            self.state.dirty = false;
+        }
         let meta = self.host.meta()?;
         if !self.resume(&meta)? {
             return Ok(false);

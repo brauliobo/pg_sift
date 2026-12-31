@@ -1,2 +1,3 @@
-9644
+9665
 +2	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
++21	bug fix: run tail rehome and shrink once per relocate cycle instead of every window

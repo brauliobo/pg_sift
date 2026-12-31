@@ -315,18 +315,25 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         Ok((pieces, changed, standby_deferred))
     }
 
-    fn run(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<bool, H::Error> {
+    fn run(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<(bool, bool), H::Error> {
         self.host.open_run()?;
         let moved = self.host.collect(key).and_then(|mut t| self.moves(&mut t));
         self.host.close_run()?;
         let (pieces, changed, standby_deferred) = moved?;
-        self.host.tail_shrink(changed || pieces)?;
-        Ok(standby_deferred)
+        if changed || pieces {
+            self.host.tail_shrink(true)?;
+        }
+        Ok((changed || pieces, standby_deferred))
     }
 
     /// One window from `key`: whether it made progress, and whether the rehome
     /// or standby lag it left to later stops the cycle.
-    fn window(&mut self, key: &mut [u8; SIFT_BOUND_BYTES], lock_skipped: &mut bool) -> Result<(bool, bool), H::Error> {
+    fn window(
+        &mut self,
+        key: &mut [u8; SIFT_BOUND_BYTES],
+        lock_skipped: &mut bool,
+        prev_moved: &mut bool,
+    ) -> Result<(bool, bool), H::Error> {
         let paced = self.host.paced_keeps_dead()?;
         self.window_keeps_dead = self.keep_dead || paced;
         if self.host.xid_unassignable()? {
@@ -337,8 +344,11 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             key.fill(0);
             return Ok((false, true));
         }
+        let at_start = key[0] == 0;
         let hw_before = self.host.high_water()?;
-        self.host.tail_shrink(false)?;
+        if at_start {
+            self.host.tail_shrink(false)?;
+        }
         let hw = self.host.high_water()?;
         let reusable = self.host.reusable_blocks()?;
         let top = self.host.slab_rehome_start(hw)?;
@@ -348,7 +358,8 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         }
         let pinned = if top == INVALID_BLOCK_NUMBER { 0 } else { self.host.meta_used_from(top)? };
         self.host.open_pass()?;
-        let (done, skipped) = self.host.rehome()?;
+        let ran_rehome = top != INVALID_BLOCK_NUMBER && (at_start || reusable == 0);
+        let (done, skipped) = if ran_rehome { self.host.rehome()? } else { (true, false) };
         *lock_skipped |= skipped;
         let goes_on = done || (skipped && self.host.standby_streams()? && self.host.reusable_blocks()? > 0);
         if !goes_on {
@@ -357,13 +368,16 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             return Ok((false, true));
         }
         self.host.reset_pass()?;
-        self.host.reclaim()?;
-        let standby_deferred = if self.host.reusable_blocks()? != 0 {
+        if at_start || ran_rehome || *prev_moved || reusable == 0 {
+            self.host.reclaim()?;
+        }
+        let (did_move, standby_deferred) = if self.host.reusable_blocks()? != 0 {
             self.run(key)?
         } else {
             key.fill(0);
-            false
+            (false, false)
         };
+        *prev_moved = did_move;
         self.host.close_pass(true)?;
         let progress = self.host.high_water()? < hw_before
             || self.host.reusable_blocks()? > reusable
@@ -376,12 +390,13 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
     fn cycles(&mut self, c: &mut Cursor, lock_skipped: &mut bool) -> Result<bool, H::Error> {
         let step = self.host.step_active()?;
         let mut idle = 0;
+        let mut prev_moved = false;
         while !self.host.step_spent()? && (!step || idle < STEP_IDLE_WINDOWS) {
             self.host.check_interrupts()?;
             if c.key[0] == 0 {
                 c.cycle_hw = self.host.high_water()?;
             }
-            let (moved, deferred) = self.window(&mut c.key, lock_skipped)?;
+            let (moved, deferred) = self.window(&mut c.key, lock_skipped, &mut prev_moved)?;
             if deferred {
                 *c = Cursor::default();
                 return Ok(true);

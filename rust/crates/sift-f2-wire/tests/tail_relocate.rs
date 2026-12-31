@@ -443,3 +443,115 @@ fn step_relocate_defers_cleanly_on_sustained_standby_lag() {
     assert!(more, "step relocate must return Ok(true) (deferred) on sustained standby lag");
     assert_eq!(host.waits, 0, "step relocate must not sleep on standby lag");
 }
+
+#[test]
+fn rehome_runs_once_per_cycle_across_multi_window_sweep() {
+    struct MultiWindow {
+        windows_left: usize,
+        rehome_calls: usize,
+        shrink_calls: usize,
+        open: i32,
+    }
+    impl<'t> Host<'t> for MultiWindow {
+        type Error = ();
+        fn step_active(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn step_spent(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn check_interrupts(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn pace(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn standby_blocks_tail(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn standby_streams(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn xid_unassignable(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn paced_keeps_dead(&mut self) -> Result<bool, ()> {
+            Ok(false)
+        }
+        fn high_water(&mut self) -> Result<u32, ()> {
+            Ok(1000)
+        }
+        fn gen_floor(&mut self) -> Result<u64, ()> {
+            Ok(0)
+        }
+        fn nblocks(&mut self) -> Result<u32, ()> {
+            Ok(1000)
+        }
+        fn reusable_blocks(&mut self) -> Result<u64, ()> {
+            Ok(500)
+        }
+        fn slab_rehome_start(&mut self, _: u32) -> Result<u32, ()> {
+            Ok(900)
+        }
+        fn meta_used_from(&mut self, _: u32) -> Result<u32, ()> {
+            Ok(10)
+        }
+        fn tail_shrink(&mut self, _: bool) -> Result<(), ()> {
+            self.shrink_calls += 1;
+            Ok(())
+        }
+        fn reclaim(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn rehome(&mut self) -> Result<(bool, bool), ()> {
+            self.rehome_calls += 1;
+            Ok((true, false))
+        }
+        fn open_pass(&mut self) -> Result<(), ()> {
+            self.open += 1;
+            Ok(())
+        }
+        fn reset_pass(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn close_pass(&mut self, _: bool) -> Result<(), ()> {
+            self.open -= 1;
+            Ok(())
+        }
+        fn open_run(&mut self) -> Result<(), ()> {
+            self.open += 1;
+            Ok(())
+        }
+        fn close_run(&mut self) -> Result<(), ()> {
+            self.open -= 1;
+            Ok(())
+        }
+        fn collect(&mut self, key: &mut [u8; 40]) -> Result<Holders<'t>, ()> {
+            self.windows_left -= 1;
+            key.fill(0);
+            if self.windows_left > 0 {
+                key[0] = self.windows_left as u8;
+            }
+            Ok(Holders { high_water: 1000, complete: false, ..Holders::default() })
+        }
+        fn reset_move(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn move_pieces(&mut self, _: usize, _: u32, _: Option<&Pick>) -> Result<PiecesMove, ()> {
+            Ok(PiecesMove::Skipped)
+        }
+        fn move_below(&mut self, _: usize, _: &Pick, _: bool) -> Result<Rewrite, ()> {
+            Ok(Rewrite::default())
+        }
+        fn refresh_scopes(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+    }
+    let mut host = MultiWindow { windows_left: 16, rehome_calls: 0, shrink_calls: 0, open: 0 };
+    let mut lock_skipped = false;
+    relocate::relocate(&mut host, Policy::default(), &mut Cursor::default(), &mut lock_skipped).unwrap();
+    assert_eq!(host.open, 0);
+    assert_eq!(host.windows_left, 0);
+    assert_eq!(host.rehome_calls, 1, "rehome must run once per cycle, not once per window");
+    assert_eq!(host.shrink_calls, 1, "idle mid-cycle windows must not call tail_shrink");
+}
