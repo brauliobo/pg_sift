@@ -343,7 +343,8 @@ pub(crate) unsafe fn col_net_write_rs(
         let mut fresh = *er;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;
-        fresh.bytes = fresh.bytes.wrapping_add(blocks.wrapping_sub(u64::from(sr_npages - keep_pages)) * 8192);
+        fresh.bytes =
+            fresh.bytes.wrapping_add(blocks.wrapping_sub(u64::from(sr_npages - keep_pages)).wrapping_mul(8192));
         let rel_exts: *mut SiftExtent = rel_p.cast();
         opt_slice_mut(rel_exts, old_next + 1)[nrel as usize] = SiftExtent { start: er.header_blk, nblocks: 1 };
         nrel += 1;
