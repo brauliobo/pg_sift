@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
     // SAFETY: the caller passes an open index.
     in_context(unsafe { &*index }, || {
         tombs_flush_impl()?;
-        let (k, n, cov) = unsafe { crate::conn::pg::io::peek_keys(index)? };
+        let (k, n, cov) = crate::conn::pg::io::peek_keys(unsafe { &*index })?;
         unsafe {
             *gen_out = SiftConnGenC { lineage: k.lineage, records: n, trim: k.trim, _pad: 0 };
             *ok_out = cov && k.lineage != 0;
@@ -439,7 +439,7 @@ pub unsafe fn sift_f1_found_leaf(index: *mut HostRel, lay: *const SiftSrcLayoutC
         pg_result(index, || {
             let ra = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 5, i32s_3: attno).try_run()?;
             let c = ra.i32s_3;
-            let cr = conn_rel_info(index)?;
+            let cr = conn_rel_info(index.as_ref())?;
             if c < 0 || c >= cr.i32s_4 {
                 let im = rel_meta_info(index)?;
                 return Err(SiftError::invariant(format!(
