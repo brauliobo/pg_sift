@@ -30,7 +30,24 @@ SELECT sift._test_shared_spill(2, :files) AS sum_in_worker;
 (1 row)
 
 RESET debug_parallel_query;
+-- One file can be deleted by its name, also when it is gone already.
+SELECT sift._test_shared_spill(6, :files) = :files AS deleted, sift._test_shared_spill(6, :files) = :files AS again;
+ deleted | again 
+---------+-------
+ t       | t
+(1 row)
+
+SET debug_parallel_query = on;
+SELECT sift._test_shared_spill(2, :files);
+ERROR:  58P01
+RESET debug_parallel_query;
 -- The set removes its files.
+SELECT sift._test_shared_spill(1, :files) = :files AS written;
+ written 
+---------
+ t
+(1 row)
+
 SELECT sift._test_shared_spill(4, :files) = :files AS removed;
  removed 
 ---------

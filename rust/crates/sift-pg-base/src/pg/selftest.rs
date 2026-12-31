@@ -743,7 +743,8 @@ fn make_shared_files() -> Result<i64, SiftError> {
 }
 
 /// Works on a file `part` of a file set: 0 makes the set, 1 writes 3000 numbers, 2 returns their sum in another
-/// process, 3 writes to the finished file, 4 removes the files of the set, 5 writes one number.
+/// process, 3 writes to the finished file, 4 removes the files of the set, 5 writes one number,
+/// 6 deletes the file.
 #[pg_entry(sql)]
 pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
     let key = call.arg::<i64>(1).unwrap_or_default();
@@ -771,6 +772,7 @@ pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
             return Ok(sum);
         }
         3 => SpillFile::open_in(set, c"part")?.write(&[0])?,
+        6 => set.delete(c"part")?,
         // SAFETY: the set is valid, and no process has a file of it open.
         4 => guard(|| unsafe { FileSetDeleteAll(&raw mut files) })?,
         _ => return Err(SiftError::invalid("unknown case")),

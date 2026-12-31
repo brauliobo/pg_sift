@@ -10,10 +10,11 @@ use sift_abi::bytes::Record;
 use sift_abi::pg::SEEK_CUR;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    BLCKSZ, BufFile, BufFileClose, BufFileCreateFileSet, BufFileCreateTemp, BufFileExportFileSet, BufFileOpenFileSet,
-    BufFileRead, BufFileSeek, BufFileTell, BufFileWrite, CurrentMemoryContext, CurrentResourceOwner, Datum, FileSet,
-    RELEASE_PRIO_FIRST, ResourceOwner, ResourceOwnerDesc, ResourceOwnerEnlarge, ResourceOwnerForget,
-    ResourceOwnerRemember, ResourceReleasePhase, TopTransactionContext, TopTransactionResourceOwner,
+    BLCKSZ, BufFile, BufFileClose, BufFileCreateFileSet, BufFileCreateTemp, BufFileDeleteFileSet, BufFileExportFileSet,
+    BufFileOpenFileSet, BufFileRead, BufFileSeek, BufFileTell, BufFileWrite, CurrentMemoryContext,
+    CurrentResourceOwner, Datum, FileSet, RELEASE_PRIO_FIRST, ResourceOwner, ResourceOwnerDesc, ResourceOwnerEnlarge,
+    ResourceOwnerForget, ResourceOwnerRemember, ResourceReleasePhase, TopTransactionContext,
+    TopTransactionResourceOwner,
 };
 
 use super::{McxtOps, McxtRef, PgMemCtx, guard};
@@ -68,6 +69,12 @@ impl FileSetRef<'_> {
     /// `set` was initialized, this process is attached to it, and nobody ends or moves it during the lifetime.
     pub const unsafe fn from_raw(set: NonNull<FileSet>) -> Self {
         Self(set, PhantomData)
+    }
+
+    /// Deletes a finished file before the set does. A file that does not exist is no error.
+    pub fn delete(self, name: &CStr) -> Result<(), SiftError> {
+        // SAFETY: the set is valid during the call.
+        Ok(guard(|| unsafe { BufFileDeleteFileSet(self.0.as_ptr(), name.as_ptr(), true) })?)
     }
 }
 

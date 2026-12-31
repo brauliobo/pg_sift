@@ -7595,6 +7595,7 @@ unsafe extern "C-unwind" {
         mode: ::core::ffi::c_int,
         missing_ok: bool,
     ) -> *mut BufFile;
+    pub fn BufFileDeleteFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char, missing_ok: bool);
     pub fn smgr_bulk_start_rel(rel: Relation, forknum: ForkNumber) -> *mut BulkWriteState;
     pub fn smgr_bulk_get_buf(bulkstate: *mut BulkWriteState) -> BulkWriteBuffer;
     pub fn smgr_bulk_finish(bulkstate: *mut BulkWriteState);
