@@ -1,5 +1,6 @@
 //! The insert versions of rows in segments that are not frozen yet.
-use crate::dml::c_prims::mcxt_create_small_here;
+use crate::abi::src::SiftDirSnapshotC;
+use crate::dml::c_prims::small_mcxt;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::with_gcache;
 use crate::dml::leaf::SIFT_SB_PAGES;
@@ -8,10 +9,8 @@ use crate::dml::seg_layout::seg_is_unfrozen;
 use crate::dml::seg_maint::segs_of;
 use crate::dml::segment::OpenSegment;
 use crate::store::types::CSiftSegEntry;
-use core::ffi::c_void;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, HostTableState};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::PgMemCtx;
 use sift_table_f1::gcache_engine::F1VerGroup;
 use sift_table_f1::mvcc::VerState;
 use sift_table_f1::relcache::PageVersions;
@@ -35,46 +34,47 @@ pub(crate) struct SegmentVersions {
 fn is_unfrozen(s: &CSiftSegEntry) -> bool {
     seg_is_unfrozen(u32::from(s.kind), u32::from(s.flags), u32::from(s.format), s.reserved)
 }
-/// # Safety
-/// `rel` is open.
-unsafe fn read_group(rel: *mut HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftError> {
-    let cx = mcxt_create_small_here(c"sift_table versions")?;
-    // SAFETY: the context is new, and the segment closes before it is deleted.
-    let (_own, mut seg) = unsafe { (PgMemCtx::from_owned(cx), OpenSegment::open(rel, entry, cx)?) };
+fn read_group(rel: &HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftError> {
+    let cx = small_mcxt(c"sift_table versions")?;
+    // SAFETY: `rel` is open, `cx` is new, and the segment closes before `cx` is dropped.
+    let mut seg = unsafe { OpenSegment::open(rel.as_ptr(), entry, cx.mcxt().as_ptr())? };
     let sbs: Vec<u32> = seg.units().iter().map(|u| u.id).collect();
     let sums = (0..sbs.len() as u32).map(|u| seg.version_summary(u)).collect::<Result<_, _>>()?;
     Ok(F1VerGroup { gen_id: entry.generation, sbs, sums })
 }
 impl SegmentVersions {
     /// The versions of the segments of `dir`, kept in `cxt`.
-    ///
-    /// # Safety
-    /// `rel` is open with `st` as its state, `dir` is a directory of it, and `rel` stays open as long as `cxt` lives.
-    pub(crate) unsafe fn build(
-        rel: *mut HostRel,
-        st: *mut HostTableState,
-        dir: *const c_void,
-        cxt: *mut HostMemCtx,
+    pub(crate) fn build(
+        rel: &HostRel,
+        st: &F1TblRel,
+        dir: &SiftDirSnapshotC,
+        cxt: &HostMemCtx,
     ) -> Result<*mut Self, SiftError> {
-        // SAFETY: the caller passes a live table state and directory.
-        let (segs, current) = unsafe { (segs_of(dir), F1TblRel::from_host(st).dir_segs_copy()) };
+        let (st_raw, segs, current) = (st.as_host(), segs_of(dir), st.dir_segs_copy());
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
-            let units = match with_gcache(st, |gc| gc.ver_group(entry.generation).cloned()) {
+            let units = match with_gcache(st_raw, |gc| gc.ver_group(entry.generation).cloned()) {
                 Some(units) => units,
                 None => {
-                    // SAFETY: the relation is open.
-                    let group = unsafe { read_group(rel, entry) }?;
-                    with_gcache(st, |gc| gc.insert_ver_group(group))
+                    let group = read_group(rel, entry)?;
+                    with_gcache(st_raw, |gc| gc.insert_ver_group(group))
                 }
             };
             groups.push(VersionGroup { entry: *entry, units });
         }
         let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
-        with_gcache(st, |gc| gc.retain_ver_groups(&live));
-        let versions = Self { rel, cxt, groups, open: None, unit: None, xmin: Vec::new(), cmin: Vec::new() };
+        with_gcache(st_raw, |gc| gc.retain_ver_groups(&live));
+        let versions = Self {
+            rel: rel.as_ptr(),
+            cxt: cxt.as_ptr(),
+            groups,
+            open: None,
+            unit: None,
+            xmin: Vec::new(),
+            cmin: Vec::new(),
+        };
         // SAFETY: the context drops the value before its memory goes.
-        unsafe { Ok(crate::pg::mcxt::pg_own_box(cxt, versions)?.0) }
+        unsafe { Ok(crate::pg::mcxt::pg_own_box(cxt.as_ptr(), versions)?.0) }
     }
     fn find(&self, sb: u32) -> Option<(usize, u32)> {
         let unit = |g: &VersionGroup| g.units.sbs.binary_search(&sb).ok();

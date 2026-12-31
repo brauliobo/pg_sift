@@ -6,6 +6,7 @@ use crate::dml::c_prims::{
     mcxt_create_small, mcxt_delete, mcxt_reset,
 };
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
+use crate::dml::core_orch::F1TblRel;
 use crate::dml::leaf::{SIFT_COL_IDXPAD, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, tid_key};
 use crate::dml::mvcc::{CSiftTblRowVer, unit_inserts};
 use crate::dml::open_table::F1Table;
@@ -37,14 +38,13 @@ fn bit_is_set(words: &[u64], i: u32) -> bool {
     w < words.len() && ((words[w] >> (i & 63)) & 1) != 0
 }
 #[inline]
-fn schema_ncols(schema: *const SiftColSchema) -> usize {
-    // SAFETY: `schema` is a live `SiftColSchema` owned by `GscanState`.
-    unsafe { (*schema).ncols() }
+fn schema_ncols(schema: &SiftColSchema) -> usize {
+    schema.ncols()
 }
 #[inline]
-fn seg_unit_nrows(seg: *const SiftColSegmentC, u: u32) -> u32 {
+fn seg_unit_nrows(seg: &SiftColSegmentC, u: u32) -> u32 {
     // SAFETY: `seg` is an open `SiftColSegmentC` with `nsb > u` entries in `sbdir`.
-    unsafe { opt_slice((*seg).sbdir, (*seg).nsb as usize)[u as usize].nrows }
+    unsafe { opt_slice(seg.sbdir, seg.nsb as usize)[u as usize].nrows }
 }
 #[repr(C)]
 struct VisArg {
@@ -117,7 +117,10 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
     unsafe {
         let v = &*arg.cast::<VisArg>();
         tbl_pg_void(v.rel, || {
-            let (table, versions) = (F1Table::with_state(v.rel, v.ss.st.cast()), &*v.ss.vers.cast::<SegmentVersions>());
+            let (table, versions) = (
+                F1Table::with_state(&*v.rel, F1TblRel::from_host(v.ss.st.cast())),
+                &*v.ss.vers.cast::<SegmentVersions>(),
+            );
             let pl = sb_is_plain(table, versions, v.ss.snapshot.as_ref(), sb)?;
             opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
             Ok(())
@@ -148,8 +151,10 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
         g.vwin[col]
     };
     if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
-        mcxt_reset(g.wincxt)?;
-        let ncols = schema_ncols(g.sources[g.cur].schema);
+        // SAFETY: `g.wincxt` is owned by `g`.
+        mcxt_reset(unsafe { g.wincxt.as_ref() })?;
+        // SAFETY: `g.sources[g.cur].schema` is a live `SiftColSchema`.
+        let ncols = schema_ncols(unsafe { &*g.sources[g.cur].schema });
         for c in 0..ncols {
             if g.vwin[c] {
                 g.vec[c].n = u32::MAX;
@@ -250,7 +255,8 @@ pub(crate) fn row_tuple_rs(g: &mut GscanState, pos: u32, tid: CItemPointerData) 
         tid,
         relid as u32,
     )?;
-    mcxt_reset(g.rowcxt)?;
+    // SAFETY: `g.rowcxt` is owned by `g`.
+    mcxt_reset(unsafe { g.rowcxt.as_ref() })?;
     Ok(tup)
 }
 fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
@@ -298,7 +304,8 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                 // SAFETY: `unit` was populated by `col_next`.
                 if unsafe { sift_col_unit_ref((&raw const unit).cast(), &mut seg, &mut useg) } {
                     if crate::dml::stor_direct::cseg_ver_sum(seg, useg)?.any {
-                        let nrows = seg_unit_nrows(seg, useg) as usize;
+                        // SAFETY: `seg` is open until `cseg_close` below.
+                        let nrows = seg_unit_nrows(unsafe { &*seg }, useg) as usize;
                         xmin.resize(nrows, 0);
                         cmin.resize(nrows, 0);
                         crate::dml::stor_direct::cseg_ver_unit(
@@ -337,7 +344,8 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
             return Err(unit_gone(ordinal, sb));
         }
     }
-    mcxt_reset(g.unitcxt)?;
+    // SAFETY: `g.unitcxt` is owned by `g`.
+    mcxt_reset(unsafe { g.unitcxt.as_ref() })?;
     g.forget_columns();
     g.rd_unit = k as c_int;
     g.rd_serial = g.serial;
@@ -371,24 +379,27 @@ pub(crate) fn find_tid_rs(g: &mut GscanState, tid: CItemPointerData) -> Result<O
 }
 /* ---- Public Rust API for F1 scan/core/slot modules ---- */
 pub(crate) fn gscan_begin_rs(
-    rel: *mut HostRel,
-    desc: *mut PgTupleDesc,
-    st: *mut HostTableState,
-    dir: *const c_void,
-    snapshot: *mut HostSnap,
+    rel: &HostRel,
+    desc: &PgTupleDesc,
+    st: &F1TblRel,
+    dir: &SiftDirSnapshotC,
+    snapshot: Option<&HostSnap>,
     fetch_sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
+    let rel_ptr = rel.as_ptr();
+    let desc_ptr = ptr::from_ref(desc).cast_mut();
+    let st_raw = st.as_host();
+    let snap_ptr = snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr);
     let point = fetch_sb != u32::MAX;
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     // SAFETY: `cxt` is newly allocated and owned by the new `GscanState`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let res = (|| -> Result<*mut GscanState, SiftError> {
-        let dir_ptr = dir.cast::<SiftDirSnapshotC>();
+        let dir_ptr = ptr::from_ref(dir);
         // SAFETY: `dir_ptr` is a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
         let (dir_ref, segs_sl) = unsafe {
-            let d = &*dir_ptr;
             let segs: *const CSiftSegEntry = dir_ptr.add(1).cast();
-            (d, opt_slice(segs, d.nsegs.max(0) as usize))
+            (dir, opt_slice(segs, dir.nsegs.max(0) as usize))
         };
         let own: *mut SiftDirSnapshotC = if point {
             let n = segs_sl
@@ -414,18 +425,23 @@ pub(crate) fn gscan_begin_rs(
             }
             d
         } else {
-            crate::table::f2::pg::dir_copy(dir.cast::<sift_abi::handles::SiftDirSnapshot>().cast_mut())?.cast()
+            crate::table::f2::pg::dir_copy(dir_ptr.cast::<sift_abi::handles::SiftDirSnapshot>().cast_mut())?.cast()
         };
-        // SAFETY: `own` is a live `SiftDirSnapshotC` followed by `own.nsegs` entries.
-        let own_segs = unsafe {
-            let segs: *const CSiftSegEntry = own.add(1).cast();
-            opt_slice(segs, (*own).nsegs.max(0) as usize)
+        // SAFETY: `own` is a live `SiftDirSnapshotC` and `cxt` is the live `GscanState` context.
+        let (own_segs, vers) = unsafe {
+            let own_ref = &*own;
+            (crate::dml::seg_maint::segs_of(own_ref), SegmentVersions::build(rel, st, own_ref, &*cxt.cast())?.cast())
         };
-        // SAFETY: `rel` is open with `st` as its state and `own` stays valid in `cxt`.
-        let vers = unsafe { SegmentVersions::build(rel, st, own.cast(), cxt.cast()) }?.cast();
         let mut vis_arg = Box::new(VisArg {
-            rel,
-            ss: CSiftTblScanState { st: st.cast(), wbuf: ptr::null_mut(), nwbuf: 0, _pad: 0, vers, snapshot },
+            rel: rel_ptr,
+            ss: CSiftTblScanState {
+                st: st_raw.cast(),
+                wbuf: ptr::null_mut(),
+                nwbuf: 0,
+                _pad: 0,
+                vers,
+                snapshot: snap_ptr,
+            },
         });
         let vis = CSiftColVisibility {
             sb: gscan_vis_sb,
@@ -440,7 +456,7 @@ pub(crate) fn gscan_begin_rs(
         let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast();
         let wincxt =
             if point { small(c"sift_table group window")? } else { crate::table::f2::pg::window_context(cxt)?.cast() };
-        let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+        let natts = crate::table::f2::leaf_fast::natts(desc_ptr)? as usize;
         let win_rows =
             sift_rs_f1_gscan_win_rows(point, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64, natts as c_int);
         let mut schemas: Vec<*const SiftColSchema> = Vec::new();
@@ -450,19 +466,20 @@ pub(crate) fn gscan_begin_rs(
             if s.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let sc = schema_of_rs(rel, st, s)?.cast::<SiftColSchema>();
+            let sc_ref = schema_of_rs(rel, st, s)?;
+            let sc: *const SiftColSchema = sc_ref;
             layouts[i] = sc.cast();
             if !schemas.contains(&sc) {
                 schemas.push(sc);
             }
-            ncols = ncols.max(schema_ncols(sc));
+            ncols = ncols.max(schema_ncols(sc_ref));
         }
         let sbs = (dir_ref.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
         let mut sources = Vec::with_capacity(schemas.len());
         for &sc in &schemas {
             let src =
                 core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(crate::dml::stor_direct::col_open_table(
-                    rel,
+                    rel_ptr,
                     sc.cast(),
                     own.cast(),
                     layouts.as_mut_ptr().cast(),
@@ -482,10 +499,10 @@ pub(crate) fn gscan_begin_rs(
         }
         let nav = F1GScanNav::new(sources.len() as c_int);
         let gs = GscanState {
-            rel,
-            st,
-            desc,
-            snapshot,
+            rel: rel_ptr,
+            st: st_raw,
+            desc: desc_ptr,
+            snapshot: snap_ptr,
             cxt: cxt.cast(),
             rowcxt,
             unitcxt,
@@ -525,7 +542,7 @@ pub(crate) fn gscan_begin_rs(
             xm: Vec::new(),
             cm: Vec::new(),
         };
-        box_in_mcxt(cxt.cast(), gs)
+        box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, gs)
     })();
     drop(_old_mcxt);
     res
@@ -536,52 +553,46 @@ pub(crate) fn gscan_park_rs(gs: &GscanState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
+pub(crate) unsafe fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
     // SAFETY: caller passes a live `GscanState` owned by a scan or fetch cache.
     let gs = unsafe { &mut *g };
     gscan_park_rs(gs)?;
     gs.ended = true;
     let (refs, cxt) = (gs.refs, gs.cxt);
     if refs == 0 {
-        mcxt_delete(cxt)?;
+        // SAFETY: `refs == 0`, so `g` has no remaining borrowers and `cxt` owns `g`.
+        unsafe { mcxt_delete(cxt)? };
     }
     Ok(())
 }
 pub(crate) fn gscan_ref_rs(gs: &mut GscanState) {
     gs.refs += 1;
 }
-pub(crate) fn gscan_unref_rs(g: *mut GscanState) {
+pub(crate) unsafe fn gscan_unref_rs(g: *mut GscanState) {
     // SAFETY: `g` is a live `GscanState` with `refs > 0`.
     let gs = unsafe { &mut *g };
     gs.refs -= 1;
     if gs.refs == 0 && gs.ended && !gs.cached {
         let cxt = gs.cxt;
-        let _ = mcxt_delete(cxt);
+        // SAFETY: `refs == 0`, `ended`, and not cached; `cxt` owns `g`.
+        let _ = unsafe { mcxt_delete(cxt) };
     }
 }
-pub(crate) fn gscan_range_rs(g: *mut GscanState, sb_lo: u32, sb_hi: u32) {
-    // SAFETY: caller passes a live `GscanState`.
-    let gs = unsafe { &mut *g };
+pub(crate) fn gscan_range_rs(gs: &mut GscanState, sb_lo: u32, sb_hi: u32) {
     gs.rd_unit = -1;
     gs.nav.set_range(sb_lo, sb_hi);
 }
-pub(crate) fn gscan_plain_rs(g: *const GscanState) -> bool {
-    // SAFETY: caller passes a live `GscanState`.
-    unsafe { (&*g).plain }
+pub(crate) fn gscan_plain_rs(gs: &GscanState) -> bool {
+    gs.plain
 }
-pub(crate) fn gscan_want_rs(g: *mut GscanState, want: *mut c_void) {
-    // SAFETY: caller passes a live `GscanState`.
-    unsafe { (&mut *g).want = want };
+pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: *mut c_void) {
+    gs.want = want;
 }
-pub(crate) fn gscan_cursor_rs(g: *const GscanState) -> (u32, CItemPointerData, u32) {
-    // SAFETY: caller passes a live `GscanState`.
-    let gs = unsafe { &*g };
+pub(crate) fn gscan_cursor_rs(gs: &GscanState) -> (u32, CItemPointerData, u32) {
     let idx = gs.nav.last_row_idx() as usize;
     (gs.token, gs.tids[idx], gs.ord[idx])
 }
-pub(crate) fn gscan_tuple_rs(g: *mut GscanState) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller passes a live `GscanState`.
-    let gs = unsafe { &mut *g };
+pub(crate) fn gscan_tuple_rs(gs: &mut GscanState) -> Result<*mut c_void, SiftError> {
     let idx = gs.nav.last_row_idx() as usize;
     let (pos, tid) = (gs.ord[idx], gs.tids[idx]);
     row_tuple_rs(gs, pos, tid)
@@ -614,24 +625,16 @@ pub(crate) fn gscan_fill_rs(
     Ok(true)
 }
 pub(crate) fn gscan_block_rs(
-    g: *mut GscanState,
+    gs: &mut GscanState,
     vblock: u32,
-    offmask: *const u64,
-    out_tups: *mut *mut c_void,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    lazy: *mut CSiftTblBlockRow,
+    offmask: Option<&[u64]>,
+    mut out_tups: Option<&mut [*mut c_void]>,
+    mut xmin: Option<&mut [u32]>,
+    mut cmin: Option<&mut [u32]>,
+    mut lazy: Option<&mut [CSiftTblBlockRow]>,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller passes a live `GscanState` and valid output buffers for up to `SIFT_TBL_MAX_OFF` rows.
-    let gs = unsafe { &mut *g };
     let sb = vblock / SIFT_SB_PAGES;
     cache_sb_rs(gs, sb)?;
-    let mask_sl = if offmask.is_null() {
-        None
-    } else {
-        // SAFETY: `offmask` holds `SIFT_OFFMASK_WORDS` words when non-null.
-        Some(unsafe { opt_slice(offmask, crate::dml::leaf::SIFT_OFFMASK_WORDS) })
-    };
     let mut nout = 0usize;
     for k in 0..gs.cu.len() {
         let n = gs.cu[k].n as usize;
@@ -641,7 +644,7 @@ pub(crate) fn gscan_block_rs(
         let last = first + gs.cu[k].tid[first..n].iter().take_while(|t| t.block() == vblock).count();
         for j in first..last {
             let tid = gs.cu[k].tid[j];
-            if mask_sl.is_some_and(|m| !bit_is_set(m, u32::from(tid.ip_posid) - 1)) {
+            if offmask.is_some_and(|m| !bit_is_set(m, u32::from(tid.ip_posid) - 1)) {
                 continue;
             }
             unit_load_rs(gs, k, sb)?;
@@ -651,25 +654,19 @@ pub(crate) fn gscan_block_rs(
             } else {
                 (0, 0)
             };
-            if !lazy.is_null() {
-                // SAFETY: caller passes a `SIFT_TBL_MAX_OFF`-sized `lazy` buffer.
-                unsafe {
-                    opt_slice_mut(lazy, nout + 1)[nout] =
-                        CSiftTblBlockRow { tid, _pad: 0, token: gs.token, pos, xmin: xm_v, cmin: cm_v }
-                };
+            if let Some(lazy_sl) = lazy.as_deref_mut() {
+                lazy_sl[nout] = CSiftTblBlockRow { tid, _pad: 0, token: gs.token, pos, xmin: xm_v, cmin: cm_v };
                 nout += 1;
                 continue;
             }
-            if !xmin.is_null() {
-                // SAFETY: caller passes `SIFT_TBL_MAX_OFF`-sized `xmin`/`cmin` buffers.
-                unsafe {
-                    opt_slice_mut(xmin, nout + 1)[nout] = xm_v;
-                    opt_slice_mut(cmin, nout + 1)[nout] = cm_v;
-                }
+            if let (Some(xm_sl), Some(cm_sl)) = (xmin.as_deref_mut(), cmin.as_deref_mut()) {
+                xm_sl[nout] = xm_v;
+                cm_sl[nout] = cm_v;
             }
             let tup = row_tuple_rs(gs, pos, tid)?;
-            // SAFETY: caller passes a `SIFT_TBL_MAX_OFF`-sized `out_tups` buffer.
-            unsafe { opt_slice_mut(out_tups, nout + 1)[nout] = tup };
+            if let Some(tups_sl) = out_tups.as_deref_mut() {
+                tups_sl[nout] = tup;
+            }
             nout += 1;
         }
     }
@@ -700,7 +697,8 @@ impl GscanState {
         if forward { self.navigate(F1GScanNav::step_next) } else { self.navigate(F1GScanNav::step_prev) }
     }
     fn forget_columns(&mut self) {
-        let ncols = schema_ncols(self.sources[self.cur].schema);
+        // SAFETY: `self.sources[self.cur].schema` is a live `SiftColSchema`.
+        let ncols = schema_ncols(unsafe { &*self.sources[self.cur].schema });
         for v in &mut self.vec[..ncols] {
             v.n = u32::MAX;
         }
@@ -722,7 +720,8 @@ impl GscanState {
         Ok(sel.count)
     }
     fn load_versions(&mut self) -> Result<(), SiftError> {
-        let nrows = seg_unit_nrows(self.useg, self.uu) as usize;
+        // SAFETY: `self.useg` is open until `cseg_close` below.
+        let nrows = seg_unit_nrows(unsafe { &*self.useg }, self.uu) as usize;
         self.xm.resize(nrows, 0);
         self.cm.resize(nrows, 0);
         crate::dml::stor_direct::cseg_ver_unit(
@@ -749,7 +748,8 @@ impl F1GScanNavHost for GscanState {
         self.cur = src as usize;
         self.rd_unit = -1;
         self.token = self.token.wrapping_add(1);
-        mcxt_reset(self.unitcxt)?;
+        // SAFETY: `self.unitcxt` is owned by `self`.
+        mcxt_reset(unsafe { self.unitcxt.as_ref() })?;
         self.xm.clear();
         self.cm.clear();
         self.usum = VerSum::default();
@@ -771,7 +771,8 @@ impl F1GScanNavHost for GscanState {
         let n = self.select_unit()?;
         let lo = u64::from(self.unit.sb) * SB_KEYS;
         // SAFETY: the scan holds its table, and nothing else uses the state now.
-        let deleted = unsafe { F1Table::with_state(self.rel, self.st) }.log().any(lo, lo + SB_KEYS - 1)?;
+        let deleted =
+            unsafe { F1Table::with_state(&*self.rel, F1TblRel::from_host(self.st)) }.log().any(lo, lo + SB_KEYS - 1)?;
         self.plain = !deleted && state == VerState::All;
         Ok(n)
     }

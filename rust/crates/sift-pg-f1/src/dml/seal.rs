@@ -3,6 +3,7 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::dml::c_prims::{mcxt_create_default, mcxt_create_small, mcxt_reset};
 use crate::dml::core_fetch::rec_tuple;
+use crate::dml::core_orch::F1TblRel;
 use crate::dml::datum_io::row_in_rs;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::CSiftTblLayout;
@@ -17,7 +18,7 @@ use crate::table::f2::pg as host;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, HostTableState, HostWriteTarget, PgTupleDesc};
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
@@ -56,17 +57,11 @@ pub(crate) struct RowShredder {
 }
 impl RowShredder {
     /// The context of the rows belongs to `parent`.
-    ///
-    /// # Safety
-    /// `rel` stays open, and its `layout` and `parent` live, as long as this value.
-    pub(crate) unsafe fn new(
-        rel: *mut HostRel,
-        layout: *const CSiftTblLayout,
-        parent: *mut HostMemCtx,
-    ) -> Result<Self, SiftError> {
-        let desc = crate::table::f2::leaf_fast::relation_desc(rel).cast();
+    pub(crate) fn new(rel: &HostRel, layout: &CSiftTblLayout, parent: &HostMemCtx) -> Result<Self, SiftError> {
+        let desc = crate::table::f2::leaf_fast::relation_desc(rel.as_ptr()).cast();
         let natts = (crate::table::f2::leaf_fast::natts(desc)? as usize).max(1);
-        let cx = unsafe { mcxt_create_small(parent, c"sift_table row") }?;
+        // SAFETY: `parent` is a live PostgreSQL memory context.
+        let cx = unsafe { mcxt_create_small(parent.as_ptr(), c"sift_table row") }?;
         Ok(Self { layout, desc, cx, values: vec![0; natts], nulls: vec![false; natts] })
     }
     /// Shows the row `tid` to `each`. What it points to is gone when this returns.
@@ -77,7 +72,8 @@ impl RowShredder {
         each: impl FnOnce(&mut SiftColRowC) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         let shown = self.show(tid, source, each);
-        mcxt_reset(self.cx)?;
+        // SAFETY: `self.cx` is owned by this `RowShredder`.
+        mcxt_reset(unsafe { self.cx.as_ref() })?;
         shown
     }
     fn show(
@@ -138,47 +134,30 @@ pub(crate) struct Sealer {
 }
 impl Sealer {
     /// Frees all its memory when dropped.
-    ///
-    /// # Safety
-    /// `rel` stays open, with `st` as its state, as long as this value.
-    pub(crate) unsafe fn new(rel: *mut HostRel, st: *mut HostTableState, spec: SealSpec) -> Result<Self, SiftError> {
+    pub(crate) fn new(rel: &HostRel, st: &F1TblRel, spec: SealSpec) -> Result<Self, SiftError> {
         let cx = mcxt_create_default(ptr::null_mut())?;
-        // SAFETY: the context was just made; the caller keeps the promises about `rel`.
-        unsafe {
-            let own = PgMemCtx::from_owned(cx);
-            Self::build(rel, st, cx, spec).map(|sealer| Self { _own: own, ..sealer })
-        }
+        // SAFETY: the context was just created and is owned by the returned `Sealer`.
+        let (own, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), &*cx) };
+        Self::build(rel, st, cx_ref, spec).map(|sealer| Self { _own: own, ..sealer })
     }
     /// Leaves its memory to `parent`.
-    ///
-    /// # Safety
-    /// As for [`Self::new`], and `parent` lives as long as this value.
-    pub(crate) unsafe fn within(
-        rel: *mut HostRel,
-        st: *mut HostTableState,
-        parent: *mut HostMemCtx,
-        spec: SealSpec,
-    ) -> Result<Self, SiftError> {
-        // SAFETY: the caller keeps the promises.
-        unsafe { Self::build(rel, st, mcxt_create_default(parent)?, spec) }
+    pub(crate) fn within(rel: &HostRel, st: &F1TblRel, parent: &HostMemCtx, spec: SealSpec) -> Result<Self, SiftError> {
+        let cx = mcxt_create_default(parent.as_ptr())?;
+        // SAFETY: `cx` was just allocated under `parent`.
+        Self::build(rel, st, unsafe { &*cx }, spec)
     }
-    unsafe fn build(
-        rel: *mut HostRel,
-        st: *mut HostTableState,
-        cx: *mut HostMemCtx,
-        spec: SealSpec,
-    ) -> Result<Self, SiftError> {
+    fn build(rel: &HostRel, st: &F1TblRel, cx: &HostMemCtx, spec: SealSpec) -> Result<Self, SiftError> {
         let layout = layout_of_rs(rel, st)?;
-        // SAFETY: the context is new and the state of the table keeps its layout.
-        let (_cx, rows, schema) =
-            unsafe { (PgMcxtGuard::switch(cx), RowShredder::new(rel, layout, cx)?, (*layout).schema) };
+        // SAFETY: `cx` is a live memory context.
+        let _cx = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
+        let rows = RowShredder::new(rel, layout, cx)?;
         Ok(Self {
-            rel,
+            rel: rel.as_ptr(),
             layout,
-            policy: layout_policy_rs(rel, layout.cast())?,
-            cx,
+            policy: layout_policy_rs(rel, layout)?,
+            cx: cx.as_ptr(),
             rows,
-            batch: host::batch_create(cx, schema.cast())?.cast(),
+            batch: host::batch_create(cx.as_ptr(), layout.schema.cast())?.cast(),
             pending: false,
             open: None,
             spec,
@@ -240,18 +219,26 @@ impl Sealer {
         colw_add(open.writer, self.batch)
     }
     fn open_segment(&self) -> Result<SegmentWriter, SiftError> {
-        // SAFETY: the state of the table keeps its layout.
-        let schema = unsafe { (*self.layout).schema };
+        // SAFETY: `self.rel` is open and `self.layout` owns a live `SiftColSchema`.
+        let (rel_ref, schema, generation) = unsafe {
+            let schema: &crate::table::col::api::SiftColSchema = &*(*self.layout).schema.cast();
+            (&*self.rel, schema, sift_store_new_gen(self.rel))
+        };
         let target = host::write_begin(self.rel, 1)?;
         host::write_expect(target.cast(), self.spec.expect)?;
-        // SAFETY: the relation is open.
-        let generation = unsafe { sift_store_new_gen(self.rel) };
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
-        let writer = colw_begin(format, target, schema.cast(), self.policy, self.cx, generation, budget)?;
+        let writer = colw_begin(
+            format,
+            target,
+            ptr::from_ref(schema).cast_mut().cast(),
+            self.policy,
+            self.cx,
+            generation,
+            budget,
+        )?;
         let mut spec = SiftCPaggSpecC::new_zeroed();
-        // SAFETY: `self.rel` is open and `schema` belongs to `self.layout`.
-        pagg_spec(unsafe { &*self.rel }, unsafe { &*schema.cast() }, &mut spec)?;
+        pagg_spec(rel_ref, schema, &mut spec)?;
         colw_set_preagg(writer, (&raw const spec).cast())?;
         Ok(SegmentWriter { target, writer })
     }

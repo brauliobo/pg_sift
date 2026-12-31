@@ -12,20 +12,20 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_lock_reload(
-    rel: *mut HostRel,
+    rel: &HostRel,
     st: &crate::dml::core_orch::F1TblRel,
 ) -> Result<(), sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
-    let _ = crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
+    let _ = crate::table::f2::pg::lock_page(rel.as_ptr(), SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     st.reload_dir(rel);
     Ok(())
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn active_unlock(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) fn active_unlock(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
-    crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
+    crate::table::f2::pg::unlock_page(rel.as_ptr(), SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     Ok(())
 }
 #[inline]

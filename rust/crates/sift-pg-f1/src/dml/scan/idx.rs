@@ -27,10 +27,10 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
     // SAFETY: PostgreSQL passes an open relation, tid, snapshot, and slot.
     unsafe {
         tbl_pg_val(rel, || {
-            F1Table::open(rel)?.in_context(|table| {
+            F1Table::open(&*rel)?.in_context(|table| {
                 crate::table::f2::pg::predicate_lock(rel, snap)?;
                 table.sync()?;
-                Ok(table.fetch_visible(*tid, &*snap, &*slot, false, true)?.0)
+                Ok(table.fetch_visible(*tid, &*snap, &mut *slot, false, true)?.0)
             })
         })
     }
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
             return false;
         }
         let rel = SiftTblScan::from_raw(scan).rel();
-        tbl_pg_val(rel, || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
+        tbl_pg_val(rel, || Ok(u64::from(ip.block()) < nvblocks_rs(&*rel)?))
     }
 }
 #[unsafe(no_mangle)]
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
     // SAFETY: PostgreSQL passes an open relation, live slot, and snapshot.
     unsafe {
         tbl_pg_val(rel, || {
-            let mut table = F1Table::open(rel)?;
+            let mut table = F1Table::open(&*rel)?;
             table.sync()?;
             let pg_tid = (*slot.cast::<TupleTableSlot>()).tts_tid;
             let tid = CItemPointerData {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: *mut HostRel, delstat
     unsafe {
         let op = &mut *delstate;
         tbl_pg_val(rel, || {
-            let mut table = F1Table::open(rel)?;
+            let mut table = F1Table::open(&*rel)?;
             table.sync()?;
             let n = usize::try_from(op.ndeltids).unwrap_or(0);
             let (entries, status) = (opt_slice_mut(op.deltids, n), opt_slice_mut(op.status, n));
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             let s = SiftTblScan::from_raw(scan_raw);
             s.want = index_attrs;
             if !s.g.is_null() {
-                gscan_want_rs(s.g, index_attrs);
+                gscan_want_rs(&mut *s.g, index_attrs);
             }
             let mvcc = if mvcc { snapshot.cast::<HostSnap>().as_ref() } else { None };
             let rules = BuildRules { oldest, any_visible: anyvisible, mvcc };
@@ -227,10 +227,10 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                     if let Some(entry) = entry {
                         let mut last = CSiftTblRowVer { key: entry.key, ..Default::default() };
                         table.read_tuple(key_tid(entry.key), &mut last)?;
-                        store_tuple_free_rs(slot.cast(), last.tuple.cast())?;
+                        store_tuple_free_rs(&mut *slot.cast(), last.tuple.cast())?;
                     } else {
                         let in_groups = s.in_groups();
-                        scan_store_rs(s, in_groups, &mut rv, slot.cast())?;
+                        scan_store_rs(s, in_groups, &mut rv, &mut *slot.cast())?;
                     }
                     reltuples += 1.0;
                     crate::table::f2::pg::build_callback(

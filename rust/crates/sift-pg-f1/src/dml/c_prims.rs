@@ -2,12 +2,13 @@ pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub(crate) use crate::store::abi::sift_dir_version;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 unsafe extern "C" {
     static XactIsoLevel: c_int;
@@ -43,28 +44,47 @@ pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
 }
 pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]
+pub(crate) fn window_mcxt() -> Result<PgMemCtx<'static>, SiftError> {
+    let cx = crate::table::f2::pg::window_context(ptr::null_mut())?;
+    // SAFETY: `window_context` allocates a fresh owned memory context under `CurrentMemoryContext`.
+    unsafe { PgMemCtx::from_owned(cx.cast()) }.ok_or_else(|| SiftError::invariant("no memory context"))
+}
+#[inline]
+pub(crate) fn default_mcxt() -> Result<PgMemCtx<'static>, SiftError> {
+    let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
+    // SAFETY: `alloc_context` allocates a fresh owned memory context under `CurrentMemoryContext`.
+    unsafe { PgMemCtx::from_owned(cx.cast()) }.ok_or_else(|| SiftError::invariant("no memory context"))
+}
+#[inline]
+pub(crate) fn small_mcxt(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
+    let cx = mcxt_create_small_here(name)?;
+    // SAFETY: `mcxt_create_small_here` allocates a fresh owned memory context under `CurrentMemoryContext`.
+    unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
+}
+#[inline]
 pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())
 }
 #[inline]
-pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe { host_mcxt_reset(cx) }
+pub(crate) fn mcxt_reset(cx: Option<&HostMemCtx>) -> Result<(), SiftError> {
+    unsafe { host_mcxt_reset(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
 }
 #[inline]
-pub fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe { host_mcxt_delete(cx) }
 }
 #[inline]
-pub(crate) fn mcxt_reg_cb(
-    cx: *mut HostMemCtx,
+pub(crate) unsafe fn mcxt_reg_cb(
+    cx: &HostMemCtx,
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_mcxt_register_cb(cx, func, arg)) }
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx.as_ptr(), func, arg)) }
 }
-pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
-    // SAFETY: Caller passes a valid Postgres `HostMemCtx` (or null for current context).
-    unsafe { crate::pg::mcxt::pg_own_box(cx, val).map(|(p, _)| p) }
+pub(crate) fn box_in_mcxt<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
+    let cx_ptr = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
+    // SAFETY: `cx_ptr` is null (current context) or a valid Postgres `HostMemCtx`.
+    unsafe { crate::pg::mcxt::pg_own_box(cx_ptr, val).map(|(p, _)| p) }
 }
 #[inline]
 pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
@@ -119,24 +139,7 @@ pub mod dir_off {
     pub const SEGS: usize = 736;
 }
 pub(crate) mod col_off {
-    pub const SCHEMA_NCOLS: usize = 0;
-    pub const SCHEMA_COLS: usize = 16;
-    pub const SCHEMA_HASH: usize = 40;
-    pub const DEF_SIZE: usize = 40;
-    pub const DEF_PARENT: usize = 2;
-    pub const DEF_KIND: usize = 4;
-    pub const DEF_STORE: usize = 5;
-    pub const DEF_LANE: usize = 26;
-    pub const DEF_ATTNO: usize = 8;
-    pub const DEF_TYPE: usize = 10;
-    pub const DEF_PATH: usize = 16;
-    pub const SEG_SCHEMA: usize = 304;
     pub const SEG_NSB: usize = 312;
-    pub const VAL_SIZE: usize = 48;
-    pub const VAL_V: usize = 0;
-    pub const VAL_ISNULL: usize = 24;
-    pub const VAL_OVERFLOW: usize = 25;
-    pub const VAL_TAG: usize = 44;
     pub const LEAF_STATS_SIZE: usize = 264;
 }
 pub mod scan_off {

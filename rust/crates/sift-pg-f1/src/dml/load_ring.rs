@@ -211,10 +211,8 @@ pub(crate) fn ring_room(st: &F1TblRel, pending: c_int) -> bool {
 /// Writes group `g` of the rows of a load into a segment.
 pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_int) -> Result<CSiftSegEntry, SiftError> {
     let st = tbl_rel(rel)?;
-    let rel_ptr = ptr::from_ref(rel).cast_mut();
     let spec = SealSpec { vers: r.vers, expect: (LOAD_SBS as u64) * (r.limit_kb as u64) * 1024, budget: load_budget() };
-    // SAFETY: `rel` is open and `st` is its live state.
-    let mut out = unsafe { Sealer::new(rel_ptr, st.as_host(), spec) }?;
+    let mut out = Sealer::new(rel, st, spec)?;
     #[cfg(feature = "testing")]
     crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_LOAD as i32)?;
     let (first, end) = ((g * r.per) as usize, r.units.min((g + 1) * r.per) as usize);
@@ -334,13 +332,13 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
         }
     }
     while ring_reap(rl, rel, false)? {}
-    st.reload_dir(rel_ptr);
+    st.reload_dir(rel);
     let mut pub_ok = true;
     if rl.segs.len() >= load_publish_threshold() {
         #[cfg(feature = "testing")]
         crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_PUBLISH as i32)?;
         crate::table::f2::pg::lock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
-        st.reload_dir(rel_ptr);
+        st.reload_dir(rel);
         let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
         if st.dir_nsegs() + rl.segs.len() as c_int > max_segs - 2 || st.dir_backpressure() {
             let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
@@ -357,23 +355,23 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
 pub(crate) fn ring_start(
     rel: &HostRel,
     st: &F1TblRel,
-    cxt: *mut HostMemCtx,
+    cxt: &HostMemCtx,
     unit_kb: c_int,
     rows_buf: &[u8],
 ) -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
-    let rel_ptr = ptr::from_ref(rel).cast_mut();
+    let rel_ptr = rel.as_ptr();
     // SAFETY: `max_parallel_maintenance_workers` is a plain `c_int` GUC.
     let nw = unsafe { max_parallel_maintenance_workers }.min((LOAD_MAX_GROUPS - 1) as c_int);
     let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
     let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
-    st.reload_dir(rel_ptr);
+    st.reload_dir(rel);
     if !ring_room(st, 0) || !crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)? {
         return Ok(None);
     }
     // SAFETY: `cxt` is the owning load memory context.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
     let start_res = (|| -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
         crate::table::f2::pg::current_xid()?;
         let ldr = crate::table::f2::pg::parallel_enter(false)?;

@@ -152,7 +152,7 @@ pub struct VersionRange {
     pub low: u64,
     pub high: u64,
 }
-pub fn version_range(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Result<VersionRange, SiftError> {
+pub fn version_range(seg: &mut sift_pg_col::host::types::SiftColSegmentC) -> Result<VersionRange, SiftError> {
     // SAFETY: `seg` is a valid segment handle.
     let (lo, hi) = seg_version_range(unsafe { Segment::from_raw(seg) })?;
     Ok(VersionRange { low: u64::from(lo), high: u64::from(hi) })
@@ -163,7 +163,7 @@ pub struct Cube {
     pub data: *mut u8,
     pub length: u64,
 }
-pub fn cube(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u64) -> Result<Cube, SiftError> {
+pub fn cube(seg: &mut sift_pg_col::host::types::SiftColSegmentC, u: u64) -> Result<Cube, SiftError> {
     // SAFETY: `seg` is a valid segment handle.
     let (data, len) = unit_cube(unsafe { Segment::from_raw(seg) }, u as u32)?.address();
     Ok(Cube { data: data.cast_mut(), length: u64::from(len) })
@@ -175,14 +175,15 @@ pub struct ZonePoint {
     pub bits: u64,
 }
 pub fn zone_point(
-    nseg: i64,
     c: i64,
-    segs_ptr: *const *mut sift_pg_col::host::types::SiftColSegmentC,
+    segs: &[&sift_pg_col::host::types::SiftColSegmentC],
     units: u64,
 ) -> Result<ZonePoint, SiftError> {
     let (mut pt, mut ok) = (0.0f64, false);
-    // SAFETY: `segs_ptr` points to `nseg` segment entries.
-    unsafe { sift_rs_col_zone_point(segs_ptr, nseg as c_int, c as c_int, units as i64, &mut pt, &mut ok)? };
+    // SAFETY: `&SiftColSegmentC` has the same representation as `*mut SiftColSegmentC` and stays live for this call.
+    unsafe {
+        sift_rs_col_zone_point(segs.as_ptr().cast(), segs.len() as c_int, c as c_int, units as i64, &mut pt, &mut ok)?;
+    }
     Ok(ZonePoint { found: u64::from(ok), bits: pt.to_bits() })
 }
 
@@ -192,11 +193,11 @@ pub struct SelectionUnit {
     pub rows: u64,
 }
 pub fn selection_unit(
-    a: *mut crate::abi::ws::SiftSrcSelC,
-    cu: *mut crate::abi::ws::SiftColUnitC,
+    a: &mut crate::abi::ws::SiftSrcSelC,
+    cu: &mut crate::abi::ws::SiftColUnitC,
 ) -> Result<SelectionUnit, SiftError> {
     let (mut nrow, mut ok) = (0u32, false);
-    // SAFETY: `a` and `cu` are valid selection and unit pointers.
+    // SAFETY: `a` and `cu` are live references.
     unsafe { sift_rs_srcsel_unit(a, cu, &mut nrow, &mut ok)? };
     Ok(SelectionUnit { found: u64::from(ok), rows: u64::from(nrow) })
 }

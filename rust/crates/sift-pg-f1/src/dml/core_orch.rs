@@ -100,9 +100,9 @@ impl F1TblRel {
         self.dir.as_ptr()
     }
     #[inline]
-    pub(crate) fn reload_dir(&self, rel: *mut HostRel) {
-        // SAFETY: `self.dir_slot()` and `self.cxt` belong to this live table state.
-        unsafe { sift_dir_reload(rel, self.dir_slot().cast(), self.cxt.get()) };
+    pub(crate) fn reload_dir(&self, rel: &HostRel) {
+        // SAFETY: `rel` is open; `self.dir_slot()` and `self.cxt` belong to this live table state.
+        unsafe { sift_dir_reload(rel.as_ptr(), self.dir_slot().cast(), self.cxt.get()) };
     }
     #[inline]
     fn dir_ref(&self) -> &SiftDirSnapshotC {
@@ -110,7 +110,7 @@ impl F1TblRel {
         unsafe { &*self.dir.get() }
     }
     #[inline]
-    fn dir_segs(&self) -> &[CSiftSegEntry] {
+    pub(crate) fn dir_segs(&self) -> &[CSiftSegEntry] {
         let dir = self.dir.get();
         // SAFETY: `dir` points to a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
         unsafe {
@@ -226,20 +226,20 @@ impl F1TblRel {
         unsafe { (*self.tomb.get()).has_hot() }
     }
     #[inline]
-    pub(crate) fn tomb_sync_all_res(&self, rel: *mut HostRel, full: bool) -> Result<(), SiftError> {
+    pub(crate) fn tomb_sync_all_res(&self, rel: &HostRel, full: bool) -> Result<(), SiftError> {
         let tomb = self.tomb_ptr();
         // SAFETY: `rel` is open and `tomb` points to its initialized log and directory slot.
-        unsafe { sift_rs_f1_tomb_sync(rel, tomb, (*(*tomb).dir).cast(), full) }
+        unsafe { sift_rs_f1_tomb_sync(rel.as_ptr(), tomb, (*(*tomb).dir).cast(), full) }
     }
     #[inline]
-    pub(crate) fn tomb_sync_void(&self, rel: *mut HostRel, all: bool) {
+    pub(crate) fn tomb_sync_void(&self, rel: &HostRel, all: bool) {
         let tomb = self.tomb_ptr();
         // SAFETY: `rel` is open and `tomb` is this state's initialized tombstone log.
         unsafe {
             if all {
-                sift_tomb_sync_all(rel, tomb.cast());
+                sift_tomb_sync_all(rel.as_ptr(), tomb.cast());
             } else {
-                sift_tomb_sync(rel, tomb.cast());
+                sift_tomb_sync(rel.as_ptr(), tomb.cast());
             }
         }
     }
@@ -251,7 +251,8 @@ unsafe extern "C" {
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
     while let Some(p) = sift_rs_f1_relcache_pop_delete() {
-        drop(mcxt_delete(p));
+        // SAFETY: `p` is an expired `F1TblRel` context popped from the delete queue.
+        drop(unsafe { mcxt_delete(p) });
     }
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -283,7 +284,7 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
     true
 }
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
-    fetch_trim_rs(st.as_host())?;
+    fetch_trim_rs(st)?;
     // SAFETY: `st` has an initialized tombstone log.
     unsafe { sift_tomb_xact_end(st.tomb_ptr().cast()) };
     Ok(())
@@ -302,7 +303,8 @@ fn register_callbacks() {
 fn new_state(relid: u32, relnumber: u32) -> Result<(*mut HostTableState, *mut HostMemCtx), SiftError> {
     let cxt = host::cache_context()?;
     let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
-    mcxt_reg_cb(cxt.cast(), sift_rs_f1_gcache_drop, raw.cast())?;
+    // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
+    unsafe { mcxt_reg_cb(&*cxt, sift_rs_f1_gcache_drop, raw.cast())? };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     // SAFETY: `raw` is zeroed, aligned, and at least `size_of::<F1TblRel>()` bytes in `cxt`.
     let st = unsafe { &*raw.cast::<F1TblRel>() };

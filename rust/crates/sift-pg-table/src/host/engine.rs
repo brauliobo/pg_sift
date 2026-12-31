@@ -14,14 +14,14 @@ rs_safe fn emit_pg_msg(
     hint: Option<&str>,
 ) -> Result<(), sift_host::SiftError>;
 rs_safe fn key_order_check_rs(
-    rel: *mut sift_abi::HostRel,
-    spec: *const c_char,
+    rel: &sift_abi::HostRel,
+    spec: &core::ffi::CStr,
 ) -> Result<*mut c_char, sift_host::SiftError>;
 rs_safe fn key_order_notice_rs(
-    rel: *mut sift_abi::HostRel,
-    spec: *const c_char,
+    rel: &sift_abi::HostRel,
+    spec: &core::ffi::CStr,
 ) -> Result<(), sift_host::SiftError>;
-rs_safe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
 rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void;
 rs_unsafe fn quar_host_view(

@@ -265,17 +265,11 @@ pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn key_order_check(relation: *mut sift_abi::HostRel, spec: *const core::ffi::c_char) -> Result<u64, SiftError> {
-    let mut output: u64 = Default::default();
-    {
-        key_order_check_rs(relation.cast(), spec.cast()).map(|p| {
-            output = p as usize as u64;
-        })
-    }?;
-    Ok(output)
+pub fn key_order_check(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<u64, SiftError> {
+    key_order_check_rs(relation, spec).map(|p| p as usize as u64)
 }
-pub fn key_order_notice(relation: *mut sift_abi::HostRel, spec: *const core::ffi::c_char) -> Result<(), SiftError> {
-    key_order_notice_rs(relation.cast(), spec.cast()).map(|()| {})
+pub fn key_order_notice(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<(), SiftError> {
+    key_order_notice_rs(relation, spec)
 }
 pub fn ignored_option(
     relation: *mut sift_abi::HostRel,

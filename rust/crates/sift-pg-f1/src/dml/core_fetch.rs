@@ -29,17 +29,13 @@ use sift_pg_base::pg::pages::PgPages;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{F1OverflowPlan, overflow_piece, plan_overflow_write};
 use sift_table_f1::wbuf::{PageRec, is_overflow_page, page_rec};
-pub(crate) fn write_overflow_rs(
-    rel: *mut HostRel,
-    st: &F1TblRel,
-    gen_id: u64,
-    mtup: *mut c_void,
-) -> Result<u32, SiftError> {
-    let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
+pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup: &[u8]) -> Result<u32, SiftError> {
+    let rel_ptr = rel.as_ptr();
+    let t_len = mtup.len() as u32;
     let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, st.wbuf_vcap());
     if wide && !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_WIDE_ROWS) {
         // SAFETY: `rel` is open.
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
+        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
         let lkb = f1_opt_int_rs(st.opts.get(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -56,7 +52,7 @@ pub(crate) fn write_overflow_rs(
         let open = act.is_some_and(|e| e.generation == gen_id);
         let need_fmt = open && act.is_some_and(|e| u32::from(e.format) != SIFT_COL_FORMAT_WIDE_ROWS);
         let res = if need_fmt {
-            update_dir(rel, 0, |dir| {
+            update_dir(rel_ptr, 0, |dir| {
                 dir.generation_mut(gen_id).for_each(|s| s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8);
             })
         } else {
@@ -73,7 +69,7 @@ pub(crate) fn write_overflow_rs(
         refresh(rel, st)?;
         if let Some((_, e)) = st.find_open_wbuf() {
             if e.generation == gen_id {
-                let (b, _) = extend_wbuf_rs(rel, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
+                let (b, _) = extend_wbuf_rs(rel_ptr, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
                 *slot = b;
             }
         }
@@ -85,18 +81,18 @@ pub(crate) fn write_overflow_rs(
         let off = (i as u32) * OVF_PAYLOAD;
         let n = OVF_PAYLOAD.min(t_len - off);
         let next_blk = if i + 1 < blks.len() { blks[i + 1] } else { INVALID_BLOCK_NUMBER };
-        let b = crate::table::f2::pg::read_locked(rel, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
+        let b = crate::table::f2::pg::read_locked(rel_ptr, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
         let res = (|| -> Result<(), SiftError> {
             let mut xs = [0u8; 80];
-            crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
+            crate::table::f2::pg::xlog_start(rel_ptr, xs.as_mut_ptr().cast())?;
             let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)?;
-            // SAFETY: `p` is a pinned WAL-registered page and `mtup` holds `t_len` readable bytes.
+            // SAFETY: `p` is a pinned WAL-registered page and `mtup[off..off + n]` fits inside the payload area.
             unsafe {
-                sift_pg_base::guard::copy_opt(
-                    mtup.cast::<u8>().add(off as usize),
+                sift_pg_base::guard::opt_slice_mut(
                     p.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
                     n as usize,
-                );
+                )
+                .copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
                 let hdr = &mut *p.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>();
                 hdr.ovf_next = next_blk;
             }
@@ -174,14 +170,15 @@ pub(crate) fn free_row_rs(rv: &mut CSiftTblRowVer) {
         rv.tuple = ptr::null_mut();
     }
 }
-pub(crate) fn store_tuple_free_rs(slot: *mut HostSlot, tup: *mut c_void) -> Result<(), SiftError> {
-    slot_store_tuple_rs(slot, tup)?;
+pub(crate) unsafe fn store_tuple_free_rs(slot: &mut HostSlot, tup: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: caller transfers ownership of a palloc'd `HeapTupleData` pointer.
+    slot_store_tuple_rs(slot, unsafe { &*tup.cast() })?;
     // SAFETY: `tup` is a palloc'd `HeapTuple` copied into `slot` above.
     unsafe { heap_freetuple(tup.cast()) };
     Ok(())
 }
 pub(crate) fn fetch_row(
-    rel: *mut HostRel,
+    rel: &HostRel,
     st: &F1TblRel,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
@@ -192,7 +189,7 @@ pub(crate) fn fetch_row(
         return Ok(false);
     }
     // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel) };
+    let pages = unsafe { f1_pages(rel.as_ptr()) };
     for retry in 0..2 {
         // SAFETY: no other code mutates `st`'s write buffer slice during this lookup.
         if let Some(seg) = unsafe { st.wbufs_mut() }.iter_mut().find(|seg| seg.holds(vb)) {
@@ -213,26 +210,17 @@ pub(crate) fn fetch_row(
             break;
         }
     }
-    group_fetch_rs(rel, st.as_host(), tid, rv, lazy)
-}
-pub(crate) fn fetch_row_rs(
-    rel: *mut HostRel,
-    st: *mut HostTableState,
-    tid: CItemPointerData,
-    rv: &mut CSiftTblRowVer,
-) -> Result<bool, SiftError> {
-    // SAFETY: caller passes the live state of `rel`.
-    fetch_row(rel, unsafe { F1TblRel::from_host(st) }, tid, rv, false)
+    group_fetch_rs(rel, st, tid, rv, lazy)
 }
 pub(crate) fn fetch_tuple(
-    rel: *mut HostRel,
+    rel: &HostRel,
     st: &F1TblRel,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<(), SiftError> {
     if rv.tuple.is_null() && !fetch_row(rel, st, tid, rv, false)? {
         // SAFETY: `rel` is open.
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
+        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.as_ptr().cast(), ptr::null(), 0)) };
         let (block, pos) = (tid.block(), tid.ip_posid);
         return Err(raise_pg_err(
             TABLE_ERR_SERIALIZATION_FAILURE,
@@ -244,15 +232,16 @@ pub(crate) fn fetch_tuple(
     Ok(())
 }
 pub(crate) fn slot_locate_rs(
-    sl: *mut HostSlot,
-    rel: *mut HostRel,
-    st: *mut HostTableState,
+    sl: &mut HostSlot,
+    rel: &HostRel,
+    st: &F1TblRel,
     tid: CItemPointerData,
 ) -> Result<bool, SiftError> {
     let Some((g, tok, pos)) = group_locate_rs(rel, st, tid)? else {
         return Ok(false);
     };
-    slot_store_group_rs(sl, rel, tid, g, tok, pos)?;
+    // SAFETY: `g` is a live `GscanState` in `st`'s fetch cache.
+    slot_store_group_rs(sl, rel, tid, unsafe { &mut *g }, tok, pos)?;
     Ok(true)
 }
 /// Copies the data page `blk`; false when it holds the overflow of a row.
@@ -269,11 +258,11 @@ pub(crate) fn read_wbuf_page_copy_rs(
 }
 pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut HostRel, st: *mut HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel, || refresh(rel, F1TblRel::from_host(st))) };
+    unsafe { tbl_pg_void(rel, || refresh(&*rel, F1TblRel::from_host(st))) };
 }
 pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut HostRel, st: *mut HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel, || refresh_full(rel, F1TblRel::from_host(st))) };
+    unsafe { tbl_pg_void(rel, || refresh_full(&*rel, F1TblRel::from_host(st))) };
 }
 pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: *mut HostRel, seg: *mut CSiftTblSeg, idx: u32) -> u32 {
     // SAFETY: caller passes an open relation and a live `CSiftTblSeg`.
@@ -281,5 +270,5 @@ pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: *mut HostRel, seg: *mut CSiftTb
 }
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut HostRel) -> u64 {
     // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel, || nvblocks_rs(rel)) }
+    unsafe { tbl_pg_val(rel, || nvblocks_rs(&*rel)) }
 }

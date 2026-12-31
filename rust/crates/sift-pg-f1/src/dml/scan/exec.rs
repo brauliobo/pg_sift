@@ -131,8 +131,9 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut HostRel) -> us
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_val(rel, || {
-            let st = tbl_rel(&*rel)?;
-            refresh(rel, st)?;
+            let host = &*rel;
+            let st = tbl_rel(host)?;
+            refresh(host, st)?;
             let hook = !PAR_HOOKED.swap(true, Ordering::Relaxed);
             crate::table::f2::leaf_fast::register_callbacks(
                 i64::from(hook),
@@ -146,7 +147,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut HostRel) -> us
             let wbufs = st.wbufs_mut();
             let mut segs = vec![CSiftTblScanSeg::default(); wbufs.len()];
             let mut map = CSiftTblSeg::default();
-            let pages = snap_segs_rs(&*rel, wbufs, &mut segs, &mut map)?;
+            let pages = snap_segs_rs(host, wbufs, &mut segs, &mut map)?;
             let next_vb = dir_next_vb_of(dir);
             let nunits = u64::from(pages) + next_vb / u64::from(SIFT_SB_PAGES) + 1;
             let img = F1ParImage { nunits, nwbuf: u64::from(pages), nsegs: segs.len() as c_int, dir: dir_bytes, segs };
@@ -199,9 +200,9 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut HostRel, 
 /* ---- Scan lifecycle ---- */
 fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
     let rel = s.rel();
-    // SAFETY: `s.st` is the live table state of `rel`.
-    let st = unsafe { F1TblRel::from_host(s.st) };
-    refresh(rel, st)?;
+    // SAFETY: `rel` is an open relation and `s.st` is its live table state.
+    let (host, st) = unsafe { (&*rel, F1TblRel::from_host(s.st)) };
+    refresh(host, st)?;
     // SAFETY: `s.par` is either null or a live parallel scan header in DSM.
     let (nseg, ndpages, nunits, nwbuf_par) = if let Some(par) = unsafe { s.par.as_ref() } {
         let dir = par.dir_ptr();
@@ -219,11 +220,11 @@ fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
         let nw = wbufs.len() as c_int;
         let seg = pg_alloc_in(ptr::null_mut(), wbufs.len().max(1) * size_of::<CSiftTblScanSeg>(), false)?
             .cast::<CSiftTblScanSeg>();
-        st.tomb_sync_void(rel, false);
+        st.tomb_sync_void(host, false);
         let dir = crate::table::f2::pg::dir_copy(st.dir.get().cast())?;
-        // SAFETY: `seg` was allocated for `wbufs.len()` entries and `rel` is open.
-        let (seg_slice, host_rel) = unsafe { (opt_slice_mut(seg, wbufs.len()), &*rel) };
-        let np = snap_segs_rs(host_rel, wbufs, seg_slice, &mut s.map)?;
+        // SAFETY: `seg` was allocated for `wbufs.len()` entries.
+        let seg_slice = unsafe { opt_slice_mut(seg, wbufs.len()) };
+        let np = snap_segs_rs(host, wbufs, seg_slice, &mut s.map)?;
         s.dir = dir.cast();
         s.seg = seg;
         s.nseg = nw;
@@ -271,7 +272,8 @@ fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftErro
     s.seg = ptr::null();
     let g = core::mem::replace(&mut s.g, ptr::null_mut());
     if !g.is_null() {
-        gscan_end_rs(g)?;
+        // SAFETY: `g` was opened by `ensure_scan_gscan_rs` and is cleared above.
+        unsafe { gscan_end_rs(g)? };
     }
     Ok(())
 }
@@ -287,8 +289,9 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
     // SAFETY: PostgreSQL passes an open relation and valid scan parameters.
     unsafe {
         tbl_pg_ptr(rel, || {
-            let st = tbl_rel(&*rel)?;
-            auto_defrag_tick(rel, st)?;
+            let host = &*rel;
+            let st = tbl_rel(host)?;
+            auto_defrag_tick(host, st)?;
             let raw = pg_alloc_in(ptr::null_mut(), size_of::<SiftTblScan>(), true)?;
             let s = SiftTblScan::from_raw(raw);
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
@@ -316,7 +319,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
             let rs = Box::into_raw(Box::new(F1ScanEngine::default()));
             (*bx).rs = rs;
-            if let Err(err) = mcxt_reg_cb(chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
+            if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
                 drop_raw_box(rs);
                 return Err(err);
             }
@@ -374,18 +377,24 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
         });
     }
 }
-pub(crate) fn ensure_scan_gscan_rs(s: &mut SiftTblScan, snap: *mut HostSnap) -> Result<*mut GscanState, SiftError> {
+pub(crate) fn ensure_scan_gscan_rs<'a>(
+    s: &'a mut SiftTblScan,
+    snap_override: Option<&HostSnap>,
+) -> Result<&'a mut GscanState, SiftError> {
     if !s.g.is_null() {
-        return Ok(s.g);
+        return Ok(s.gscan_mut());
     }
     let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
-    // SAFETY: `chunk_cx` is the owning memory context of `s`.
-    let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
-    let g_res = gscan_begin_rs(s.rel(), s.desc.cast(), s.st, s.dir.cast_mut().cast(), snap, u32::MAX);
-    drop(_old_cx_mcxt);
-    let g = g_res?;
-    gscan_want_rs(g, s.want);
-    s.g = g;
+    let snap = snap_override.or_else(|| s.snap_opt());
+    // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
+    let g_res = unsafe {
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
+        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.f1_rel(), &*s.dir.cast(), snap, u32::MAX)
+    };
+    s.g = g_res?;
+    let want = s.want;
+    let g = s.gscan_mut();
+    gscan_want_rs(g, want);
     Ok(g)
 }
 fn scan_version_tuple_rs(
@@ -394,7 +403,7 @@ fn scan_version_tuple_rs(
     rv: &mut CSiftTblRowVer,
 ) -> Result<*mut c_void, SiftError> {
     if in_groups {
-        return gscan_tuple_rs(s.g);
+        return gscan_tuple_rs(s.gscan_mut());
     }
     let generation = s.cur_generation();
     let pages = s.pages();
@@ -408,14 +417,16 @@ pub(crate) fn scan_store_rs(
     s: &mut SiftTblScan,
     in_groups: bool,
     rv: &mut CSiftTblRowVer,
-    slot: *mut HostSlot,
+    slot: &mut HostSlot,
 ) -> Result<(), SiftError> {
-    if in_groups && slot_is_lazy_rs(slot) {
-        let (tok, tid, pos) = gscan_cursor_rs(s.g);
-        slot_store_group_rs(slot, s.rel(), tid, s.g, tok, pos)
+    if in_groups && slot_is_lazy_rs(Some(slot)) {
+        let (tok, tid, pos) = gscan_cursor_rs(s.gscan_ref());
+        let (rel, g) = s.rel_and_gscan();
+        slot_store_group_rs(slot, rel, tid, g, tok, pos)
     } else {
         let tup = scan_version_tuple_rs(s, in_groups, rv)?;
-        store_tuple_free_rs(slot, tup)
+        // SAFETY: `tup` is a freshly copied `HeapTuple` owned by this call.
+        unsafe { store_tuple_free_rs(slot, tup) }
     }
 }
 /// # Safety
@@ -445,10 +456,11 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_ptr(rel, || {
-            let st = tbl_rel(&*rel)?;
-            auto_defrag_tick(rel, st)?;
-            refresh(rel, st)?;
-            st.tomb_sync_void(rel, false);
+            let host = &*rel;
+            let st = tbl_rel(host)?;
+            auto_defrag_tick(host, st)?;
+            refresh(host, st)?;
+            st.tomb_sync_void(host, false);
             let f = pg_alloc_in(ptr::null_mut(), size_of::<F1FetchRs>(), true)?.cast::<F1FetchRs>();
             let fr = &mut *f;
             fr.rel = rel;
@@ -465,9 +477,9 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_reset(data: *mut u8) {
     unsafe {
         let f = &mut *data.cast::<F1FetchRs>();
         tbl_pg_void(ptr::null_mut(), || {
-            let st = F1TblRel::from_host(f.st);
-            refresh(f.rel, st)?;
-            st.tomb_sync_void(f.rel, false);
+            let (host, st) = (&*f.rel, F1TblRel::from_host(f.st));
+            refresh(host, st)?;
+            st.tomb_sync_void(host, false);
             f.fresh = true;
             Ok(())
         });
@@ -501,13 +513,13 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
         *call_again = false;
         let f = &mut *scan.cast::<F1FetchRs>();
         tbl_pg_val(f.rel, || {
-            F1Table::with_state(f.rel, f.st).in_context(|table| {
+            F1Table::with_state(&*f.rel, F1TblRel::from_host(f.st)).in_context(|table| {
                 let fresh = core::mem::replace(&mut f.fresh, false);
                 if fresh && isolation_is_serializable() {
                     crate::table::f2::pg::predicate_lock(f.rel, snap)?;
                     table.sync()?;
                 }
-                let (found, dead) = table.fetch_visible(*tid, &*snap, &*slot, true, !fresh)?;
+                let (found, dead) = table.fetch_visible(*tid, &*snap, &mut *slot, true, !fresh)?;
                 sift_pg_base::guard::write_opt(all_dead, dead);
                 Ok(found)
             })
@@ -579,7 +591,7 @@ pub(crate) unsafe fn filter_page_vers_rs(
     let snap = unsafe { &*ss.snapshot };
     let mut t = VblockTestRs {
         // SAFETY: `ss.st` is the live state of `rel`.
-        table: unsafe { F1Table::with_state(rel_ptr, ss.st.cast()) },
+        table: F1Table::with_state(rel, unsafe { F1TblRel::from_host(ss.st.cast()) }),
         snap,
         page: loaded.ok.then_some((&copy, loaded.generation)),
         versions: PageVersions::default(),
@@ -626,9 +638,9 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
             f.ss.snapshot = snap;
             if f.cxt.is_null() || vblock >= f.vend {
                 let st = F1TblRel::from_host(f.st);
-                refresh(rel, st)?;
+                refresh(&*rel, st)?;
                 if !f.cxt.is_null() {
-                    mcxt_reset(f.cxt)?;
+                    mcxt_reset(f.cxt.as_ref())?;
                 } else {
                     f.cxt = mcxt_create_small(f.parent, c"sift_table fetch state")?;
                 }
@@ -644,7 +656,7 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
                     wbuf: wb.cast(),
                     nwbuf: nw,
                     _pad: 0,
-                    vers: SegmentVersions::build(rel, f.st, dir.cast(), f.cxt)?.cast(),
+                    vers: SegmentVersions::build(&*rel, st, &*dir, &*f.cxt)?.cast(),
                     snapshot: snap,
                 };
                 f.vend = if st.initialized.get() { st.dir_next_vb() as u32 } else { 0 };
@@ -657,9 +669,10 @@ pub unsafe extern "C" fn sift_tbl_chains(rel: *mut HostRel) -> *const c_void {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_cptr(rel, || {
-            let st = tbl_rel(&*rel)?;
-            refresh(rel, st)?;
-            st.tomb_sync_void(rel, false);
+            let host = &*rel;
+            let st = tbl_rel(host)?;
+            refresh(host, st)?;
+            st.tomb_sync_void(host, false);
             Ok(if st.tomb_has_hot() { st.tomb_ptr().cast() } else { ptr::null() })
         })
     }

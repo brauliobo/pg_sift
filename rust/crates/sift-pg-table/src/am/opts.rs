@@ -364,7 +364,8 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 io.b0 = (a as u64) != 0;
             }
             13 => {
-                let a = crate::f2::leaf_fast::key_order_check(io.p0.cast(), io.cp0)?;
+                let spec_cs = if io.cp0.is_null() { c"" } else { core::ffi::CStr::from_ptr(io.cp0) };
+                let a = crate::f2::leaf_fast::key_order_check(&*io.p0.cast::<sift_abi::HostRel>(), spec_cs)?;
                 io.p1 = core::ptr::with_exposed_provenance_mut(a as usize);
             }
             14 => {
@@ -375,7 +376,8 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 opt_invalidate_rs(io.u32_0)?;
                 crate::f2::pg::command_increment()?;
                 if io.b0 {
-                    crate::f2::leaf_fast::key_order_notice(rel.cast(), io.cp1)?;
+                    let spec_cs = if io.cp1.is_null() { c"" } else { core::ffi::CStr::from_ptr(io.cp1) };
+                    crate::f2::leaf_fast::key_order_notice(&*rel.cast::<sift_abi::HostRel>(), spec_cs)?;
                 }
                 crate::f2::pg::close_relation(rel.cast(), 0)?;
             }

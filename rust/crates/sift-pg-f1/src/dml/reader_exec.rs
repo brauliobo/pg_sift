@@ -137,7 +137,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
     unsafe {
         tbl_pg_ptr(rel, || {
             let st = tbl_rel(&*rel)?;
-            let l = layout_of_rs(rel, st.as_host())?;
+            let l = layout_of_rs(&*rel, st)?;
             let schema = &*(*l).schema.cast::<SiftColSchema>();
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as c_int;
@@ -235,9 +235,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
     // SAFETY: caller passes an open table, live snapshot, memory context, and optional view buffer.
     unsafe {
         tbl_pg_ptr(heap, || {
-            let st = tbl_rel(&*heap)?;
-            auto_defrag_tick(heap, st)?;
-            refresh(heap, st)?;
+            let host = &*heap;
+            let st = tbl_rel(host)?;
+            auto_defrag_tick(host, st)?;
+            refresh(host, st)?;
             scan_note(heap, st)?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
@@ -260,7 +261,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     sift_tomb_sync_at(heap, st.tomb_ptr().cast(), d.cast());
                     (d.cast(), wb)
                 } else {
-                    st.tomb_sync_void(heap, false);
+                    st.tomb_sync_void(host, false);
                     let d = crate::table::f2::pg::dir_copy(st.dir.get().cast())?.cast::<SiftDirSnapshotC>();
                     let mut wb = st.wbufs_copy();
                     let pages = f1_pages(heap);
@@ -269,7 +270,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     }
                     (d, wb)
                 };
-                let vers: *mut c_void = SegmentVersions::build(heap, st.as_host(), dir.cast(), mcxt)?.cast();
+                let vers: *mut c_void = SegmentVersions::build(host, st, &*dir, &*mcxt)?.cast();
                 let (mut wbuf_lo, mut wbuf_hi) = (u32::MAX, 0u32);
                 for s in &wbuf {
                     if s.npages > 0 {
@@ -307,7 +308,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let nwbuf_c = wbuf.len() as c_int;
                 let wbuf_ptr = if wbuf.is_empty() { ptr::null_mut() } else { wbuf.as_mut_ptr().cast() };
                 let t_ptr = box_in_mcxt(
-                    mcxt,
+                    mcxt.as_ref(),
                     SiftF1TblRs {
                         rel: heap,
                         st: st.as_host(),
@@ -357,13 +358,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     stream: ptr::null(),
                 };
                 let sbs = ((*dir).meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
-                let cur = (*layout_of_rs(heap, st.as_host())?).schema.cast::<SiftColSchema>();
+                let cur = (*layout_of_rs(host, st)?).schema.cast::<SiftColSchema>();
                 let nsegs = (*dir).nsegs.max(0) as usize;
                 let dir_segs: *const CSiftSegEntry = dir.add(1).cast();
                 let mut layouts: Vec<*const SiftColSchema> = vec![ptr::null(); nsegs.max(1)];
                 for (i, ds) in opt_slice(dir_segs, nsegs).iter().enumerate() {
                     if ds.kind == SIFT_SEG_IMMUTABLE {
-                        layouts[i] = schema_of_rs(heap, st.as_host(), dir.cast(), i)?.cast();
+                        layouts[i] = schema_of_rs(host, st, &*dir, i)?;
                     }
                 }
                 let cur_sv = F1SchemaView::from_ref(&*cur);
@@ -526,15 +527,17 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
         if sb >= sb_lo && sb < sb_hi {
             kept.push((sb, cx));
         } else {
-            let _ = mcxt_delete(cx);
+            // SAFETY: `cx` is a retired write-buffer batch context owned by `t`.
+            let _ = unsafe { mcxt_delete(cx) };
         }
     }
     t.wb = kept;
     let fed = t.wb.iter().any(|&(sb, _)| sb == sb_lo);
     if has_wb && !fed {
         let cx = mcxt_create_default(t.cxt)?;
-        // SAFETY: the reader keeps its table open, with the state of it.
-        let batch = unsafe { wbuf_batch(t.rel, t.st, &mut t.wbuf, sb_lo, cx) }?;
+        // SAFETY: the reader keeps its table open, with its state, and `cx` was just created.
+        let batch =
+            unsafe { wbuf_batch(&*t.rel, crate::dml::core_orch::F1TblRel::from_host(t.st), &mut t.wbuf, sb_lo, &*cx) }?;
         let mut b_arr = [batch];
         let _ = crate::dml::stor_direct::col_add_batches(1, t.parts[0].src, b_arr.as_mut_ptr().cast())?;
         t.wb.push((sb_lo, cx));
@@ -614,8 +617,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, 
                 let best = &mut *t.parts[bk as usize];
                 let mut nrow = best.unit.nrows;
                 if !t.sel.keep.is_null() {
-                    let u_a =
-                        crate::dml::stor_direct::selection_unit((&raw mut t.sel).cast(), (&raw mut best.unit).cast())?;
+                    let u_a = crate::dml::stor_direct::selection_unit(
+                        &mut *(&raw mut t.sel).cast(),
+                        &mut *(&raw mut best.unit).cast(),
+                    )?;
                     if u_a.found == 0 {
                         continue;
                     }

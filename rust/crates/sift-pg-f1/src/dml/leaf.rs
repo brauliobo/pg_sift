@@ -81,11 +81,11 @@ pub(crate) fn key_tid(key: u64) -> CItemPointerData {
 }
 #[inline]
 pub(crate) fn t1_xact_wait_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     xid: u32,
     err: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    unsafe { crate::table::f2::pg::sift_table_pg_wait_xact(rel, core::ptr::null_mut(), xid, 0, err) }
+    unsafe { crate::table::f2::pg::sift_table_pg_wait_xact(rel.as_ptr(), core::ptr::null_mut(), xid, 0, err) }
 }
 pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
 pub(crate) const LOAD_MAX_UNITS: usize = (LOAD_SBS as usize) * LOAD_MAX_GROUPS;

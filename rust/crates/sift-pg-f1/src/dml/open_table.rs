@@ -48,25 +48,20 @@ pub(crate) struct F1Table<'r> {
     st: &'r F1TblRel,
 }
 impl<'r> F1Table<'r> {
-    /// # Safety
-    /// `rel` stays open for the lifetime of the value, which ends before the transaction does. No other value of
-    /// the same table is in use during a call of this one.
-    pub(crate) unsafe fn open(rel: *mut HostRel) -> Result<Self, SiftError> {
-        // SAFETY: the caller passes an open relation.
-        let host = unsafe { &*rel };
-        Ok(Self { rel: host, st: tbl_rel(host)? })
+    pub(crate) fn open(rel: &'r HostRel) -> Result<Self, SiftError> {
+        Ok(Self { rel, st: tbl_rel(rel)? })
     }
-    /// # Safety
-    /// As [`open`](Self::open), and `st` is the state of `rel`.
-    pub(crate) unsafe fn with_state(rel: *mut HostRel, st: *mut HostTableState) -> Self {
-        // SAFETY: the caller keeps the promises.
-        Self { rel: unsafe { &*rel }, st: unsafe { F1TblRel::from_host(st) } }
+    pub(crate) const fn with_state(rel: &'r HostRel, st: &'r F1TblRel) -> Self {
+        Self { rel, st }
     }
     pub(crate) const fn rel(&self) -> *mut HostRel {
         ptr::from_ref(self.rel).cast_mut()
     }
     pub(crate) const fn host(&self) -> &'r HostRel {
         self.rel
+    }
+    pub(crate) const fn f1_rel(&self) -> &'r F1TblRel {
+        self.st
     }
     pub(crate) fn state(&self) -> *mut HostTableState {
         self.st.as_host()
@@ -88,14 +83,14 @@ impl<'r> F1Table<'r> {
     }
     /// Reads the directory and the tombstones that others published.
     pub(crate) fn sync(&mut self) -> Result<(), SiftError> {
-        refresh(self.rel(), self.st)?;
+        refresh(self.host(), self.st)?;
         self.sync_tombs()
     }
     pub(crate) fn sync_tombs(&mut self) -> Result<(), SiftError> {
-        self.st.tomb_sync_all_res(self.rel(), false)
+        self.st.tomb_sync_all_res(self.host(), false)
     }
     pub(crate) fn defrag_tick(&mut self) -> Result<(), SiftError> {
-        auto_defrag_tick(self.rel(), self.st)
+        auto_defrag_tick(self.host(), self.st)
     }
     pub(crate) fn option(&self, option: usize) -> bool {
         f1_opt_bool_rs(self.st.opts.get(), option)
@@ -106,7 +101,7 @@ impl<'r> F1Table<'r> {
     /// The row without its tuple; `None` when it does not exist.
     pub(crate) fn find(&mut self, tid: CItemPointerData) -> Result<Option<CSiftTblRowVer>, SiftError> {
         let mut row = CSiftTblRowVer::default();
-        Ok(fetch_row(self.rel(), self.st, tid, &mut row, true)?.then_some(row))
+        Ok(fetch_row(self.host(), self.st, tid, &mut row, true)?.then_some(row))
     }
     pub(crate) fn exists(&mut self, key: u64) -> Result<bool, SiftError> {
         let mut row = self.find(key_tid(key))?;
@@ -115,24 +110,21 @@ impl<'r> F1Table<'r> {
     }
     /// Reads the tuple of a row that `find` found.
     pub(crate) fn read_tuple(&mut self, tid: CItemPointerData, row: &mut CSiftTblRowVer) -> Result<(), SiftError> {
-        fetch_tuple(self.rel(), self.st, tid, row)
+        fetch_tuple(self.host(), self.st, tid, row)
     }
     /// Appends a row, and the tombstone of the row it replaces.
-    ///
-    /// # Safety
-    /// `tuple` is a minimal tuple.
-    pub(crate) unsafe fn append(
+    pub(crate) fn append(
         &mut self,
-        tuple: *mut core::ffi::c_void,
+        bytes: &[u8],
         stamp: TombStamp,
         replaced: &mut CSiftTomb,
     ) -> Result<CItemPointerData, SiftError> {
         let mut tid = CItemPointerData::default();
-        append(self.rel(), self.st, tuple, stamp.xid, stamp.cid, 0, &mut tid, Some(replaced))?;
+        append(self.host(), self.st, bytes, stamp.xid, stamp.cid, 0, &mut tid, Some(replaced))?;
         Ok(tid)
     }
     pub(crate) fn flag_record(&mut self, tid: CItemPointerData, set: u16, clear: u16) -> Result<(), SiftError> {
-        rec_flag(self.rel(), self.st, tid, set, clear)
+        rec_flag(self.host(), self.st, tid, set, clear)
     }
     pub(crate) fn lock_row(&mut self, mut tid: CItemPointerData) -> Result<(), SiftError> {
         host::lock_tuple(self.rel(), &raw mut tid, EXCLUSIVE_LOCK)

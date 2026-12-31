@@ -1,7 +1,8 @@
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::dml::aux_bulk::key_order_rs;
 use crate::dml::bulk::BulkWriter;
-use crate::dml::core::{ensure_init_rs, fetch_row_rs, free_row_rs, refresh};
+use crate::dml::core::{ensure_init_rs, free_row_rs, refresh};
+use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
@@ -42,17 +43,17 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
             *tups_recently_dead = 0.0;
             let res: Result<(), SiftError> = (|| {
                 new_st.fresh.set(true);
-                layout_adopt_rs(new_table, new_st.as_host().cast(), old_table.cast())?;
-                ensure_init_rs(new_table)?;
-                refresh(old_table, old_st)?;
-                old_st.tomb_sync_all_res(old_table, true)?;
+                layout_adopt_rs(&*new_table, new_st, &*old_table)?;
+                ensure_init_rs(&*new_table)?;
+                refresh(&*old_table, old_st)?;
+                old_st.tomb_sync_all_res(&*old_table, true)?;
                 let mut keep = |rv: &CSiftTblRowVer| counter.classify(&mut oracle, rv.key, rv.flags, rv.xmin);
-                let mut bulk = BulkWriter::begin(new_table, new_st.as_host())?;
+                let mut bulk = BulkWriter::begin(&*new_table, new_st)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_null() {
                     if tbl_q(Q_F1_VAC_FIELDS, old_index.cast(), ptr::null(), 9) != 0 { 1 } else { 2 }
                 } else {
-                    let nk = key_order_rs(old_table, old_st.as_host(), &mut att)?;
+                    let nk = key_order_rs(&*old_table, old_st, &mut att)?;
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
@@ -85,7 +86,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         let mut rv = CSiftTblRowVer::default();
-                        if !fetch_row_rs(old_table, old_st.as_host(), key_tid(tid_a.key), &mut rv)? {
+                        if !fetch_row(&*old_table, old_st, key_tid(tid_a.key), &mut rv, false)? {
                             continue;
                         }
                         if keep(&rv)? {
@@ -122,7 +123,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         r?;
                     }
                     crate::table::f2::tuple::drop_sort(sort, out_slot.cast())?;
-                } else if !bulk.copy_from(old_table, old_st.as_host(), &mut keep)? {
+                } else if !bulk.copy_from(&*old_table, old_st, &mut keep)? {
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = CSiftTblRowVer::default();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {

@@ -45,7 +45,7 @@ impl F1Table<'_> {
         &mut self,
         tid: CItemPointerData,
         snap: &HostSnap,
-        slot: &HostSlot,
+        slot: &mut HostSlot,
         chain: bool,
         sync: bool,
     ) -> Result<(bool, bool), SiftError> {
@@ -65,7 +65,7 @@ impl F1Table<'_> {
         &mut self,
         tid: CItemPointerData,
         snap: &HostSnap,
-        slot: &HostSlot,
+        slot: &mut HostSlot,
     ) -> Result<(bool, bool), SiftError> {
         if self.deleted_by_self(snap, tid_key(tid))? {
             return Ok((false, false));
@@ -79,12 +79,13 @@ impl F1Table<'_> {
             free_row_rs(&mut row);
             return Ok((false, dead));
         }
-        let slot = ptr::from_ref(slot).cast_mut();
-        if row.tuple.is_null() && slot_is_lazy_rs(slot) && slot_locate_rs(slot, self.rel(), self.state(), tid)? {
+        if row.tuple.is_null() && slot_is_lazy_rs(Some(slot)) && slot_locate_rs(slot, self.host(), self.f1_rel(), tid)?
+        {
             return Ok((true, false));
         }
         self.read_tuple(tid, &mut row)?;
-        store_tuple_free_rs(slot, row.tuple.cast())?;
+        // SAFETY: `row.tuple` is a palloc'd `HeapTuple` owned by `row` and freed by `store_tuple_free_rs`.
+        unsafe { store_tuple_free_rs(slot, row.tuple.cast())? };
         Ok((true, false))
     }
     /// The last version of a row for a snapshot.

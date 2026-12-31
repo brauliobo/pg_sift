@@ -167,11 +167,16 @@ struct SlotTuple {
     copied: bool,
 }
 impl SlotTuple {
-    /// # Safety
-    /// `slot` holds a row of `t` as long as this value lives.
-    unsafe fn read(t: &F1Table<'_>, slot: *mut HostSlot) -> Result<Self, SiftError> {
-        let (tuple, copied) = detoast_slot_tuple_rs(t.rel(), slot)?;
+    fn read(t: &F1Table<'_>, slot: &mut HostSlot) -> Result<Self, SiftError> {
+        let (tuple, copied) = detoast_slot_tuple_rs(t.rel(), ptr::from_mut(slot))?;
         Ok(Self { tuple: tuple.cast(), copied })
+    }
+    fn bytes(&self) -> &[u8] {
+        let t_len =
+            crate::table::f2::leaf::tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, self.tuple.cast(), ptr::null(), 0)
+                as usize;
+        // SAFETY: `self.tuple` is a live minimal tuple of `t_len` bytes.
+        unsafe { sift_pg_base::guard::opt_slice(self.tuple.cast::<u8>(), t_len) }
     }
 }
 impl Drop for SlotTuple {
@@ -201,28 +206,24 @@ fn is_hot(
     Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple.cast(), new.tuple.cast())? != 0)
 }
 /// Appends the row of `slot` as the successor of `old`; true when the indexes need no entry.
-///
-/// # Safety
-/// `slot` holds a row of the table.
-unsafe fn update(
+fn update(
     t: &mut F1Table<'_>,
     old: CItemPointerData,
     row: &mut CSiftTblRowVer,
-    slot: *mut HostSlot,
+    slot: &mut HostSlot,
     cid: u32,
     published: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the caller keeps the slot.
-    let new = unsafe { SlotTuple::read(t, slot) }?;
+    let new = SlotTuple::read(t, slot)?;
     let hot = is_hot(t, old, row, &new)?;
     let stamp = TombStamp { xid: host::current_xid()?, cid, kind: i32::from(SIFT_TOMB_UPDATE) };
     let flags = if hot { TOMB_HOT } else { 0 };
     let mut replaced =
         CSiftTomb { key: tid_key(old), xid: stamp.xid, cid, kind: SIFT_TOMB_UPDATE, flags, seq: 0, succ: 0 };
-    // SAFETY: the tuple lives as long as `new`; `slot` is a live `TupleTableSlot`.
+    let tid = t.append(new.bytes(), stamp, &mut replaced)?;
+    // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.
     unsafe {
-        let tid = t.append(new.tuple.cast(), stamp, &mut replaced)?;
-        let pg_slot = &mut *slot.cast::<TupleTableSlot>();
+        let pg_slot = &mut *ptr::from_mut(slot).cast::<TupleTableSlot>();
         ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
         pg_slot.tts_tableOid = sift_r3_host_rel_oid(t.rel());
     }
@@ -237,13 +238,10 @@ unsafe fn update(
     Ok(hot)
 }
 /// Locks the row, following its updates when asked, and stores it in `slot`.
-///
-/// # Safety
-/// `slot` is a slot for rows of the table.
-unsafe fn lock(
+fn lock(
     t: &mut F1Table<'_>,
     tid: &mut CItemPointerData,
-    slot: *mut HostSlot,
+    slot: &mut HostSlot,
     policy: ClaimPolicy,
     follow: bool,
     failure: &mut TM_FailureData,
@@ -268,19 +266,17 @@ unsafe fn lock(
                 }
                 t.unlock_row(*tid)?;
                 t.read_tuple(*tid, &mut row)?;
-                store_tuple_free_rs(slot, row.tuple.cast())?;
+                // SAFETY: `row.tuple` is a palloc'd `HeapTuple` owned by `row`.
+                unsafe { store_tuple_free_rs(slot, row.tuple.cast())? };
                 return Ok(TM_OK);
             }
         }
     }
 }
 /// Keeps or drops a row that was inserted before its unique indexes agreed.
-///
-/// # Safety
-/// `slot` holds the inserted row.
-unsafe fn complete_speculative(t: &mut F1Table<'_>, slot: *mut HostSlot, keep: bool) -> Result<(), SiftError> {
+fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) -> Result<(), SiftError> {
     // SAFETY: `slot` is a live `TupleTableSlot`.
-    let pg_tid = unsafe { (*slot.cast::<TupleTableSlot>()).tts_tid };
+    let pg_tid = unsafe { (*ptr::from_mut(slot).cast::<TupleTableSlot>()).tts_tid };
     let tid =
         CItemPointerData { bi_hi: pg_tid.ip_blkid.bi_hi, bi_lo: pg_tid.ip_blkid.bi_lo, ip_posid: pg_tid.ip_posid };
     if !keep {
@@ -289,11 +285,9 @@ unsafe fn complete_speculative(t: &mut F1Table<'_>, slot: *mut HostSlot, keep: b
     }
     t.flag_record(tid, 0, SIFT_TBL_REC_SPEC)?;
     if is_published(t)? {
+        let tuple = SlotTuple::read(t, slot)?;
         // SAFETY: the slot holds the row, and the table is open.
-        unsafe {
-            let tuple = SlotTuple::read(t, slot)?;
-            log_change(t.rel(), SIFT_TBL_ACT_INSERT as i32, tuple.tuple, ptr::null_mut())?;
-        }
+        unsafe { log_change(t.rel(), SIFT_TBL_ACT_INSERT as i32, tuple.tuple, ptr::null_mut())? };
     }
     Ok(())
 }
@@ -311,7 +305,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
     // SAFETY: PostgreSQL passes an open table, a row address, live snapshots and a record for the failure.
     unsafe {
         tbl_pg_val(rel, || {
-            let (mut t, tid) = (F1Table::open(rel)?, *tid);
+            let (mut t, tid) = (F1Table::open(&*rel)?, *tid);
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
             match claim_for_change(&mut t, tid, policy, crosscheck.as_ref(), &mut *failure)? {
@@ -344,13 +338,13 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
             let old = *tid;
             *lock_mode = LOCK_TUPLE_EXCLUSIVE;
             *index_updates = TU_ALL;
-            let mut t = F1Table::open(rel)?;
+            let mut t = F1Table::open(&*rel)?;
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
             match claim_for_change(&mut t, old, policy, crosscheck.as_ref(), &mut *failure)? {
                 Claim::Refused(result) => Ok(result),
                 Claim::Held { mut row, .. } => {
-                    if update(&mut t, old, &mut row, slot, cid, published)? {
+                    if update(&mut t, old, &mut row, &mut *slot, cid, published)? {
                         *index_updates = TU_NONE;
                     }
                     release(&mut t, old, &mut row)?;
@@ -377,14 +371,14 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
         tbl_pg_val(rel, || {
             let policy = ClaimPolicy { cid, wait: true, wait_policy, locking: true };
             let follow = flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION != 0;
-            lock(&mut F1Table::open(rel)?, &mut *tid, slot, policy, follow, &mut *failure)
+            lock(&mut F1Table::open(&*rel)?, &mut *tid, &mut *slot, policy, follow, &mut *failure)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(rel: *mut HostRel, slot: *mut HostSlot, _token: u32, keep: bool) {
     // SAFETY: PostgreSQL passes an open table and the slot of the inserted row.
-    unsafe { tbl_pg_void(rel, || complete_speculative(&mut F1Table::open(rel)?, slot, keep)) };
+    unsafe { tbl_pg_void(rel, || complete_speculative(&mut F1Table::open(&*rel)?, &mut *slot, keep)) };
 }
 pub unsafe extern "C" fn sift_tbl_f1_chain_end(
     rel: *mut HostRel,
@@ -397,7 +391,7 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
     // SAFETY: the caller passes an open table and four places for the result.
     unsafe {
         tbl_pg_val(rel, || {
-            let ends = F1Table::open(rel)?.chain_end(tid)?;
+            let ends = F1Table::open(&*rel)?.chain_end(tid)?;
             let found = ends.is_some();
             let ends = ends.unwrap_or_default();
             (*xmin, *cmin) = ends.inserted;

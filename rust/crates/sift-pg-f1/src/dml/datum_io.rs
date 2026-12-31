@@ -7,7 +7,7 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::common::pg_alloc_in;
 use crate::table::f2::leaf_fast::TupleAttr;
 use crate::table::f2::pg::base_type;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
@@ -35,11 +35,16 @@ fn f8_from_key_rs(k: i64) -> f64 {
 fn is_uuid(att: &TupleAttr) -> Result<bool, SiftError> {
     Ok(att.length == UUID_LEN as u64 && base_type(att.typid as u32)? == UUIDOID)
 }
-pub(crate) fn att_store_rs(att_ptr: *const c_void, base_typid: u32, attbyval: bool, attlen: i16) -> (u8, u8) {
+pub(crate) fn att_store_rs(
+    att: &sift_pg_sys::pg::FormData_pg_attribute,
+    base_typid: u32,
+    attbyval: bool,
+    attlen: i16,
+) -> (u8, u8) {
     let mut scale = 0u8;
     if base_typid == NUMERICOID {
-        // SAFETY: `att_ptr` is a live `FormData_pg_attribute` pointer.
-        let ok = unsafe { sift_col_numeric_scale(att_ptr.cast(), &mut scale) };
+        // SAFETY: `att` is a valid `FormData_pg_attribute`.
+        let ok = unsafe { sift_col_numeric_scale(ptr::from_ref(att).cast(), &mut scale) };
         return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
     }
     if base_typid == BPCHAROID || base_typid == UUIDOID {

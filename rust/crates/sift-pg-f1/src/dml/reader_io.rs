@@ -48,7 +48,10 @@ pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mu
     unsafe {
         let t = &*arg.cast::<SiftF1TblRs>();
         tbl_pg_void(t.rel, || {
-            let (table, versions) = (F1Table::with_state(t.rel, t.st), &*t.vers.cast::<SegmentVersions>());
+            let (table, versions) = (
+                F1Table::with_state(&*t.rel, crate::dml::core_orch::F1TblRel::from_host(t.st)),
+                &*t.vers.cast::<SegmentVersions>(),
+            );
             let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi) && sb_is_plain(table, versions, t.snapshot.as_ref(), sb)?;
             opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
             Ok(())
@@ -88,7 +91,8 @@ fn rdr_wide_read_rs(
     if t.wcxt[leaf].is_null() {
         t.wcxt[leaf] = mcxt_create_default(t.cxt)?;
     }
-    mcxt_reset(t.wcxt[leaf])?;
+    // SAFETY: `t.wcxt[leaf]` is owned by `t`.
+    mcxt_reset(unsafe { t.wcxt[leaf].as_ref() })?;
     // SAFETY: C string literal.
     let wd_cap =
         unsafe { crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1) as usize };
@@ -443,7 +447,8 @@ fn ensure_hcx(t: &mut SiftF1TblRs) -> Result<*mut HostMemCtx, SiftError> {
     if t.hcx.is_null() {
         t.hcx = crate::table::f2::pg::window_context(t.cxt.cast())?.cast();
     }
-    mcxt_reset(t.hcx)?;
+    // SAFETY: `t.hcx` is owned by `t`.
+    mcxt_reset(unsafe { t.hcx.as_ref() })?;
     Ok(t.hcx)
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
@@ -555,7 +560,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut HostRel, pa: *mut S
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel(&*rel)?;
-            let l = layout_of_rs(rel, st.as_host())?;
+            let l = layout_of_rs(&*rel, st)?;
             let schema = (*l).schema;
             let mut sp = SiftCPaggSpecC::new_zeroed();
             pagg_spec(&*rel, &*schema.cast(), &mut sp)?;
@@ -569,9 +574,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
     // SAFETY: caller passes an open relation and writable `SiftSrcStatsC`.
     unsafe {
         tbl_pg_void(rel, || {
-            let tr = tbl_rel(&*rel)?;
-            refresh(rel, tr)?;
-            let l = layout_of_rs(rel, tr.as_host())?;
+            let host = &*rel;
+            let tr = tbl_rel(host)?;
+            refresh(host, tr)?;
+            let l = layout_of_rs(host, tr)?;
             let cur = &*(*l).schema.cast::<SiftColSchema>();
             let nunits = (tr.dir_next_vb() / u64::from(SIFT_SB_PAGES) + 1) as f64;
             let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
@@ -585,7 +591,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             stats.allvisible_frac = 1.0;
             let wbufs_copy = tr.wbufs_copy();
             let exact_frac = exact_share(wbufs_copy.iter().map(|s| s.vcap), dead, nunits, u64::from(SIFT_SB_PAGES));
-            refresh(rel, tr)?;
+            refresh(host, tr)?;
             let pages_io = f1_pages(rel);
             let mut pages = 0.0f64;
             for seg in tr.wbufs_mut() {
@@ -598,7 +604,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             let mut ls_buf = vec![0u8; SIFT_COL_MAX_COLS * col_off::LEAF_STATS_SIZE];
             let mut wovf = [false; SIFT_COL_MAX_COLS];
             let mut wjnull = [false; SIFT_COL_MAX_COLS];
-            path_stats_rs(rel, tr.as_host(), ls_buf.as_mut_ptr().cast(), wovf.as_mut_ptr(), wjnull.as_mut_ptr())?;
+            path_stats_rs(host, tr, &mut ls_buf, &mut wovf, &mut wjnull)?;
             let nleaves = (cur.ncols_raw() - 1).max(0) as usize;
             crate::dml::stor_direct::leaf_stats(
                 nleaves as i64,

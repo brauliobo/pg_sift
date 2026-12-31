@@ -13,6 +13,8 @@ use crate::abi::src::SiftDirSnapshotC;
 #[cfg(feature = "host-pg")]
 use crate::dml::c_prims::dir_off;
 #[cfg(feature = "host-pg")]
+use crate::dml::core_orch::F1TblRel;
+#[cfg(feature = "host-pg")]
 use crate::dml::gscan_exec::GscanState;
 #[cfg(feature = "host-pg")]
 use crate::dml::leaf::{CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_TUP_FIELDS, SIFT_TBL_MAX_OFF};
@@ -190,6 +192,16 @@ impl SiftTblScan {
         self.base.rs_rd.cast()
     }
     #[inline]
+    pub(super) fn host_rel(&self) -> &HostRel {
+        // SAFETY: a live scan holds its relation open for its entire lifetime.
+        unsafe { &*self.rel() }
+    }
+    #[inline]
+    pub(super) fn f1_rel(&self) -> &F1TblRel {
+        // SAFETY: a live scan holds the live table state of its open relation.
+        unsafe { F1TblRel::from_host(self.st) }
+    }
+    #[inline]
     pub(super) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
         let rel = self.rel();
         // SAFETY: a live scan holds its relation open for its entire lifetime.
@@ -200,9 +212,30 @@ impl SiftTblScan {
         self.base.rs_snapshot.cast()
     }
     #[inline]
+    pub(super) fn snap_opt(&self) -> Option<&HostSnap> {
+        // SAFETY: `rs_snapshot` is either null or a live PostgreSQL snapshot for this scan.
+        unsafe { self.snapshot().as_ref() }
+    }
+    #[inline]
     pub(super) fn snap_ref(&self) -> &HostSnap {
         // SAFETY: a live scan holds a valid PostgreSQL snapshot for its duration.
         unsafe { &*self.snapshot() }
+    }
+    #[inline]
+    pub(super) fn gscan_ref(&self) -> &GscanState {
+        // SAFETY: caller only calls when `self.g` is an active `GscanState` owned by this scan.
+        unsafe { &*self.g }
+    }
+    #[inline]
+    pub(super) fn gscan_mut(&mut self) -> &mut GscanState {
+        // SAFETY: caller only calls when `self.g` is an active `GscanState` owned by this scan.
+        unsafe { &mut *self.g }
+    }
+    #[inline]
+    pub(super) fn rel_and_gscan(&mut self) -> (&HostRel, &mut GscanState) {
+        let (rel, g) = (self.rel(), self.g);
+        // SAFETY: `rel` is open for the scan's lifetime and `g` is exclusively owned by this scan.
+        unsafe { (&*rel, &mut *g) }
     }
     #[inline]
     pub(super) fn pages(&self) -> PgPages<'_> {
@@ -225,8 +258,7 @@ impl SiftTblScan {
     }
     #[inline]
     pub(super) fn table(&self) -> F1Table<'_> {
-        // SAFETY: a live scan holds its open relation and cached state.
-        unsafe { F1Table::with_state(self.rel(), self.st) }
+        F1Table::with_state(self.host_rel(), self.f1_rel())
     }
     #[inline]
     pub(super) fn segs(&self) -> &[CSiftTblScanSeg] {
@@ -338,5 +370,11 @@ impl PgF1ScanHost<'_> {
     #[inline]
     pub(super) fn in_range(&self, blk: u32) -> bool {
         self.range.is_none_or(|(lo, hi)| blk >= lo && blk <= hi)
+    }
+    #[inline]
+    pub(super) fn scan_and_slot(&mut self) -> (&mut SiftTblScan, &mut HostSlot) {
+        let slot = self.slot;
+        // SAFETY: caller holds a live `TupleTableSlot` for this scan step, disjoint from `self.scan`.
+        (self.scan, unsafe { &mut *slot })
     }
 }

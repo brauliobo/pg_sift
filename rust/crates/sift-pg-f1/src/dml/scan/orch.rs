@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
         let s = SiftTblScan::from_raw(scan);
         let (rel, snap) = (s.rel(), s.snapshot());
         tbl_pg_void(rel, || {
-            let mut table = F1Table::open(rel)?;
+            let mut table = F1Table::open(&*rel)?;
             table.sync()?;
             *tid = key_tid(table.latest_version(&*snap, item_ptr_bound_pack(*tid))?);
             Ok(())

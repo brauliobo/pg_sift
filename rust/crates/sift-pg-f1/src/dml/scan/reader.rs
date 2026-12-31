@@ -143,7 +143,7 @@ pub(crate) fn build_verdict(
             if rules.any_visible {
                 return Ok(BUILD_LIVE);
             }
-            sift_pg_base::guard::call_host(|eb| sift_t1_xact_wait_try(table.rel(), row.xmin, eb))?;
+            sift_pg_base::guard::call_host(|eb| sift_t1_xact_wait_try(table.host(), row.xmin, eb))?;
             if !xact::did_commit(row.xmin)? {
                 return Ok(BUILD_SKIP);
             }
