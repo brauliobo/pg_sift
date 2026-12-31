@@ -6,7 +6,7 @@ use core::arch::x86_64::{
     _mm512_srl_epi32,
 };
 
-use super::{for_packed_rows, packed_u32_len, width_mask};
+use super::{pack_stride, packed_u32_len, width_mask};
 use crate::vec_x86::{load256, load512, store256, store512};
 
 macro_rules! unpack_kernel {
@@ -16,7 +16,7 @@ macro_rules! unpack_kernel {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = $features)]
-        pub unsafe fn $name(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut [u32]) {
+        pub fn $name(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut [u32]) {
             if rows == 0 {
                 return;
             }
@@ -27,24 +27,46 @@ macro_rules! unpack_kernel {
             }
             let vmask = $set1(width_mask(width) as i32);
             let vbase = $set1(base as i32);
-            assert!(src.len() >= packed_u32_len(rows, width) && dst.len() >= rows as usize * 32);
-            let (src, dst) = (src.as_ptr(), dst.as_mut_ptr());
-            for_packed_rows(width, rows, |at, out, shift, cross| {
-                let (vs, vrsh) = (_mm_cvtsi32_si128(shift as i32), _mm_cvtsi32_si128((32 - shift) as i32));
-                for q in (0..32).step_by($lanes) {
-                    let group = |from: usize| {
-                        // SAFETY: the assert covers every group the walker visits, the next one too when a row crosses.
-                        unsafe { &*src.add(from + q).cast::<[u32; $lanes]>() }
-                    };
-                    let mut x = $srl($load(group(at)), vs);
-                    if cross {
-                        x = $or(x, $sll($load(group(at + 32)), vrsh));
+            let mut src_g = src[..packed_u32_len(rows, width)].as_chunks::<32>().0;
+            let dst_g = dst[..rows as usize * 32].as_chunks_mut::<32>().0;
+            for dst_blk in dst_g.chunks_mut(32) {
+                let stride = pack_stride(dst_blk.len() as u32, width) / 32;
+                let (sb, next_src) = src_g.split_at(stride);
+                src_g = next_src;
+                let Some((mut s_cur, mut s_rem)) = sb.split_first() else { break };
+                let mut shift = 0u32;
+                for d_row in dst_blk {
+                    let vs = _mm_cvtsi32_si128(shift as i32);
+                    let g0 = s_cur.as_chunks::<$lanes>().0;
+                    let dg = d_row.as_chunks_mut::<$lanes>().0;
+                    let end = shift + width;
+                    if end > 32 {
+                        let Some((s_next, rest)) = s_rem.split_first() else { break };
+                        let vrsh = _mm_cvtsi32_si128((32 - shift) as i32);
+                        let g1 = s_next.as_chunks::<$lanes>().0;
+                        for ((d, a), b) in dg.iter_mut().zip(g0).zip(g1) {
+                            let x = $or($srl($load(a), vs), $sll($load(b), vrsh));
+                            $store(d, $add($and(x, vmask), vbase));
+                        }
+                        s_cur = s_next;
+                        s_rem = rest;
+                        shift = end - 32;
+                    } else {
+                        for (d, a) in dg.iter_mut().zip(g0) {
+                            $store(d, $add($and($srl($load(a), vs), vmask), vbase));
+                        }
+                        if end == 32 {
+                            shift = 0;
+                            if let Some((s_next, rest)) = s_rem.split_first() {
+                                s_cur = s_next;
+                                s_rem = rest;
+                            }
+                        } else {
+                            shift = end;
+                        }
                     }
-                    // SAFETY: the assert covers the `rows * 32` unpacked lanes.
-                    let lanes = unsafe { &mut *dst.add(out + q).cast::<[u32; $lanes]>() };
-                    $store(lanes, $add($and(x, vmask), vbase));
                 }
-            });
+            }
         }
     };
 }
@@ -56,31 +78,55 @@ macro_rules! pack_kernel {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = $features)]
-        pub unsafe fn $name(src: &[u32], width: u32, rows: u32, dst: &mut [u32]) {
+        pub fn $name(src: &[u32], width: u32, rows: u32, dst: &mut [u32]) {
             if width == 0 || rows == 0 {
                 return;
             }
-            dst[..packed_u32_len(rows, width)].fill(0);
-            assert!(src.len() >= rows as usize * 32);
+            let plen = packed_u32_len(rows, width);
+            dst[..plen].fill(0);
             let vmask = $set1(width_mask(width) as i32);
-            let (src, dst) = (src.as_ptr(), dst.as_mut_ptr());
-            for_packed_rows(width, rows, |at, from, shift, cross| {
-                let (vs, vrsh) = (_mm_cvtsi32_si128(shift as i32), _mm_cvtsi32_si128((32 - shift) as i32));
-                for q in (0..32).step_by($lanes) {
-                    // SAFETY: the assert covers the `rows * 32` unpacked lanes.
-                    let raw = unsafe { &*src.add(from + q).cast::<[u32; $lanes]>() };
-                    let x = $and($load(raw), vmask);
-                    let or_into = |group: usize, v| {
-                        // SAFETY: the fill above covers every packed group the walker visits.
-                        let lanes = unsafe { &mut *dst.add(group + q).cast::<[u32; $lanes]>() };
-                        $store(lanes, $or($load(lanes), v));
-                    };
-                    or_into(at, $sll(x, vs));
-                    if cross {
-                        or_into(at + 32, $srl(x, vrsh));
+            let src_g = src[..rows as usize * 32].as_chunks::<32>().0;
+            let mut dst_g = dst[..plen].as_chunks_mut::<32>().0;
+            for src_blk in src_g.chunks(32) {
+                let stride = pack_stride(src_blk.len() as u32, width) / 32;
+                let (db, next_dst) = dst_g.split_at_mut(stride);
+                dst_g = next_dst;
+                let Some((mut d_cur, mut d_rem)) = db.split_first_mut() else { break };
+                let mut shift = 0u32;
+                for s_row in src_blk {
+                    let vs = _mm_cvtsi32_si128(shift as i32);
+                    let sg = s_row.as_chunks::<$lanes>().0;
+                    let end = shift + width;
+                    if end > 32 {
+                        let Some((d_next, rest)) = core::mem::take(&mut d_rem).split_first_mut() else { break };
+                        let vrsh = _mm_cvtsi32_si128((32 - shift) as i32);
+                        let d0 = d_cur.as_chunks_mut::<$lanes>().0;
+                        let d1 = d_next.as_chunks_mut::<$lanes>().0;
+                        for ((s, a), b) in sg.iter().zip(d0).zip(d1) {
+                            let x = $and($load(s), vmask);
+                            $store(a, $or($load(a), $sll(x, vs)));
+                            $store(b, $or($load(b), $srl(x, vrsh)));
+                        }
+                        d_cur = d_next;
+                        d_rem = rest;
+                        shift = end - 32;
+                    } else {
+                        for (s, a) in sg.iter().zip(d_cur.as_chunks_mut::<$lanes>().0) {
+                            let x = $and($load(s), vmask);
+                            $store(a, $or($load(a), $sll(x, vs)));
+                        }
+                        if end == 32 {
+                            shift = 0;
+                            if let Some((d_next, rest)) = core::mem::take(&mut d_rem).split_first_mut() {
+                                d_cur = d_next;
+                                d_rem = rest;
+                            }
+                        } else {
+                            shift = end;
+                        }
                     }
                 }
-            });
+            }
         }
     };
 }

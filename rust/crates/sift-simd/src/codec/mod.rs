@@ -10,7 +10,7 @@ macro_rules! for_i64_kernel {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = $features)]
-        pub unsafe fn $name(src: &[$src], base: i64, dst: &mut [i64]) {
+        pub fn $name(src: &[$src], base: i64, dst: &mut [i64]) {
             let vb = $set1(base);
             let block = |s: &[$src; $lanes], d: &mut [i64; $lanes]| $store(d, $add($widen(s), vb));
             map_chunks(src, dst, block, |s, d| $scalar(s, base, d));
@@ -121,8 +121,8 @@ const fn width_mask(width: u32) -> u32 {
     if width >= 32 { u32::MAX } else { (1u32 << width) - 1 }
 }
 
-/// Visits every row of `rows` vertical 32-lane rows packed at `width` bits: the offset of its first packed group, the
-/// offset of its unpacked lanes, its bit shift, and whether it continues into the next packed group.
+/// Visits every row of `rows` vertical 32-lane rows packed at `width` bits: the index of its first 32-word packed
+/// group, the index of its 32-word unpacked row, its bit shift, and whether it continues into the next packed group.
 #[inline(always)]
 fn for_packed_rows(width: u32, rows: u32, mut row: impl FnMut(usize, usize, u32, bool)) {
     let mut rem = rows;
@@ -133,10 +133,10 @@ fn for_packed_rows(width: u32, rows: u32, mut row: impl FnMut(usize, usize, u32,
         for r in 0..block {
             let bit = r * width;
             let shift = bit & 31;
-            row(packed + ((bit >> 5) as usize) * 32, unpacked + (r as usize) * 32, shift, shift + width > 32);
+            row(packed + (bit >> 5) as usize, unpacked + r as usize, shift, shift + width > 32);
         }
-        packed += pack_stride(block, width);
-        unpacked += (block as usize) * 32;
+        packed += pack_stride(block, width) / 32;
+        unpacked += block as usize;
         rem -= block;
     }
 }
@@ -222,13 +222,20 @@ pub fn unpack32_scalar(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut 
         return;
     }
     let mask = width_mask(width);
+    let src_g = src[..packed_u32_len(rows, width)].as_chunks::<32>().0;
+    let dst_g = dst[..rows as usize * 32].as_chunks_mut::<32>().0;
     for_packed_rows(width, rows, |at, out, shift, cross| {
-        for l in 0..32usize {
-            let mut x = src[at + l] >> shift;
-            if cross {
-                x |= src[at + 32 + l] << (32 - shift);
+        let (g0, d) = (&src_g[at], &mut dst_g[out]);
+        if cross {
+            let g1 = &src_g[at + 1];
+            for l in 0..32usize {
+                let x = (g0[l] >> shift) | (g1[l] << (32 - shift));
+                d[l] = base.wrapping_add(x & mask);
             }
-            dst[out + l] = base.wrapping_add(x & mask);
+        } else {
+            for l in 0..32usize {
+                d[l] = base.wrapping_add((g0[l] >> shift) & mask);
+            }
         }
     });
 }
@@ -238,13 +245,18 @@ pub fn pack32_scalar(src: &[u32], width: u32, rows: u32, dst: &mut [u32]) {
         return;
     }
     let mask = width_mask(width);
-    dst[..packed_u32_len(rows, width)].fill(0);
+    let plen = packed_u32_len(rows, width);
+    dst[..plen].fill(0);
+    let src_g = src[..rows as usize * 32].as_chunks::<32>().0;
+    let dst_g = dst[..plen].as_chunks_mut::<32>().0;
     for_packed_rows(width, rows, |at, from, shift, cross| {
+        let s = &src_g[from];
         for l in 0..32usize {
-            let x = src[from + l] & mask;
-            dst[at + l] |= x << shift;
-            if cross {
-                dst[at + 32 + l] |= x >> (32 - shift);
+            dst_g[at][l] |= (s[l] & mask) << shift;
+        }
+        if cross {
+            for l in 0..32usize {
+                dst_g[at + 1][l] |= (s[l] & mask) >> (32 - shift);
             }
         }
     });

@@ -2,10 +2,11 @@
 
 use core::arch::x86_64::{
     __m128i, __m256, __m256d, __m256i, __m512, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128,
-    _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_ps,
-    _mm256_loadu_si256, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_ps,
-    _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_ps, _mm512_loadu_si512, _mm512_mask_compressstoreu_epi16,
-    _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
+    _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_i32gather_epi64,
+    _mm256_loadu_pd, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd,
+    _mm256_storeu_ps, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_ps, _mm512_loadu_si512,
+    _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_ps,
+    _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -57,6 +58,18 @@ macro_rules! compressstore512 {
 compressstore512!(compressstore512_u32, "avx512f", u32, u16, _mm512_mask_compressstoreu_epi32);
 compressstore512!(compressstore512_u16, "avx512vbmi2", u16, u32, _mm512_mask_compressstoreu_epi16);
 
+/// Gathers four 64-bit lanes from `src` if every index is in bounds and fits a non-negative `i32`.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(crate) fn gather64_4_checked<T: Lane>(src: &[T], idx: [u32; 4]) -> Option<__m256i> {
+    const { assert!(size_of::<T>() == 8) };
+    let lim = src.len().min(i32::MAX as usize);
+    if idx.iter().any(|&i| (i as usize) >= lim) {
+        return None;
+    }
+    // SAFETY: every index is `< src.len()` and non-negative as `i32`.
+    Some(unsafe { _mm256_i32gather_epi64::<8>(src.as_ptr().cast(), load128(&idx)) })
+}
 /// Loads 8 bytes into the low half of a vector.
 #[inline]
 #[target_feature(enable = "sse2")]

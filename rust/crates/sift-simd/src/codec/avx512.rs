@@ -101,7 +101,7 @@ macro_rules! range_avx512 {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-        pub unsafe fn $name(a: &[$elem], lo: $elem, span: $elem, bits: &mut [u64]) {
+        pub fn $name(a: &[$elem], lo: $elem, span: $elem, bits: &mut [u64]) {
             let vlo = $set1(lo as $signed);
             let vspan = $set1(span as $signed);
             let lane = |x: &[$elem; $lanes]| u64::from($le($sub(load512(x), vlo), vspan));

@@ -5,7 +5,7 @@ use super::{
     zone_notnull_scalar, zone_range_scalar, zone_set_by,
 };
 use crate::blocks::{lanes_word, word_blocks};
-use crate::vec_x86::{load128, load256, movemask32, movemask64, zip_word_blocks};
+use crate::vec_x86::{gather64_4_checked, load128, load256, movemask32, movemask64, zip_word_blocks};
 use crate::words::pack_word;
 
 /// # Safety
@@ -81,22 +81,18 @@ pub fn range_u64_avx2(a: &[u64], lo: u64, span: u64, bits: &mut [u64]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn lut_u32_avx2(a: &[u32], lutbits: &[u64], bits: &mut [u64]) {
+pub fn lut_u32_avx2(a: &[u32], lutbits: &[u64], bits: &mut [u64]) {
     use core::arch::x86_64::{
-        _mm256_and_si256, _mm256_cmpeq_epi64, _mm256_cvtepu32_epi64, _mm256_i32gather_epi64, _mm256_set1_epi64x,
-        _mm256_setzero_si256, _mm256_srlv_epi64,
+        _mm256_and_si256, _mm256_cmpeq_epi64, _mm256_cvtepu32_epi64, _mm256_set1_epi64x, _mm256_setzero_si256,
+        _mm256_srlv_epi64,
     };
     let zero = _mm256_setzero_si256();
     let one = _mm256_set1_epi64x(1);
     let m63 = _mm256_set1_epi64x(63);
-    let max_idx = (lutbits.len().saturating_mul(64)).min(i32::MAX as usize) as u32;
     let lane = |x: &[u32; 4]| {
-        if x.iter().any(|&v| v >= max_idx) {
+        let Some(words) = gather64_4_checked(lutbits, x.map(|v| v >> 6)) else {
             return pack_word(x.iter().map(|&v| lut_hit(lutbits, v)));
-        }
-        let vidx = load128(&x.map(|v| (v >> 6) as i32));
-        // SAFETY: every `v >> 6` of this group is below `lutbits.len()` and fits a non-negative `i32`.
-        let words = unsafe { _mm256_i32gather_epi64::<8>(lutbits.as_ptr().cast::<i64>(), vidx) };
+        };
         let shift = _mm256_and_si256(_mm256_cvtepu32_epi64(load128(x)), m63);
         let bit = _mm256_and_si256(_mm256_srlv_epi64(words, shift), one);
         !movemask64(_mm256_cmpeq_epi64(bit, zero)) & 0xF
