@@ -19,8 +19,8 @@ use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relis
 use super::move_ops::tail_move_pieces;
 use super::prims::{
     CTail, CTailIoSnap, CTailLockRes, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY, PIECES_MOVED,
-    SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_io_snap,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
+    SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try,
+    sift_f2s3_tail_io_snap, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
     sift_f2s3_tail_mf_rehome_owners_try, sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try,
     sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel, sift_f2s3_tail_visit,
 };
@@ -263,6 +263,18 @@ impl Host for RehomeHost {
                     let (part, span, item) =
                         (&*self.tail.part.add(i), &*self.tail.span.add(i), &*self.tail.item.add(i));
                     if part.meta_hi == self.tail.high_water {
+                        if any_moved {
+                            let need = (u32::try_from(part.nstream).unwrap_or(0) / 512)
+                                .saturating_add(2)
+                                .saturating_add(SIFT_FSM_REHOME_SLACK.saturating_mul(2));
+                            if crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below(
+                                self.rel, cut, need, true,
+                            )? > 0
+                            {
+                                let _ = self.fsm_u64(3, 0, 0)?;
+                                any_moved = false;
+                            }
+                        }
                         let mv = tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?;
                         if mv == PIECES_MOVED {
                             any_moved = true;

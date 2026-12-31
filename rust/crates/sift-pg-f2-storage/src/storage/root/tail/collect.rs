@@ -488,6 +488,20 @@ pub(super) unsafe fn tail_rehome_manifest(
             if act == 0 {
                 continue;
             }
+            if any_rehomed {
+                let list_pages = if act == 1 { e.nparts.div_ceil(SIFT_PARTLIST_CAP as u32).max(1) } else { 0 };
+                let need = list_pages.saturating_add(SIFT_FSM_REHOME_SLACK.saturating_mul(2));
+                if crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below(rel, lo, need, true)? > 0 {
+                    sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
+                        rel,
+                        3,
+                        0,
+                        0,
+                        ptr::null_mut(),
+                        ptr::null_mut()
+                    ))?;
+                }
+            }
             if act == 1 {
                 if !relist_reserved {
                     let used = fsm_action_u64(rel, 7, u64::from(lo))?;
