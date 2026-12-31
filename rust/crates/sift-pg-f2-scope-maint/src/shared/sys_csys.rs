@@ -21,6 +21,15 @@ pub struct CParRange {
     pub lo: u32,
     pub hi: u32,
 }
+/// How a parallel job ended.
+#[derive(Copy, Clone, Debug)]
+pub enum ParEnd {
+    Whole,
+    /// The memory was too small, and the job did the rest with one thread.
+    Drained,
+    /// A thread could not go on.
+    Refused(sift_pg_core::sys::runtime::shm_par::CShmErr),
+}
 /// Exact C-ABI mirror of `SiftParCfg` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

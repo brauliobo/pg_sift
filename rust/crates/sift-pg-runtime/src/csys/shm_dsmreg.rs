@@ -56,14 +56,14 @@ sift_pg_base::pg_backend_local! {
 
 /// How a table is found, and how long it stays.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Open {
+pub(crate) struct DsmOpen {
     /// Take the table of the name whatever size it has.
     pub(crate) any_size: bool,
     /// The bits of `users` that keep the table while no process uses it.
     pub(crate) keep_warm: u32,
 }
 
-impl Open {
+impl DsmOpen {
     /// Stays after its last user; `area` tells that its first word is the handle of an area.
     pub(crate) fn warm(area: bool) -> Self {
         Self { any_size: false, keep_warm: if area { DSM_DIR_WARM_DSA } else { DSM_DIR_WARM_LEDGER } }
@@ -154,7 +154,12 @@ fn note_held(_entry: &'static DsmDirEnt) {
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub(crate) unsafe fn open(name: &CStr, size: usize, init: SiftDsmInitFn, how: Open) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn open(
+    name: &CStr,
+    size: usize,
+    init: SiftDsmInitFn,
+    how: DsmOpen,
+) -> Result<*mut c_void, SiftError> {
     let Some(directory) = directory()? else { return Ok(ptr::null_mut()) };
     let build = host::code_id();
     let (key, build) = (name.to_bytes(), build.to_bytes());

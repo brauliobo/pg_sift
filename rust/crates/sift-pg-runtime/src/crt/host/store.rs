@@ -2,15 +2,13 @@ use super::leaf::q_sql;
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
-use crate::csys::store::{
-    COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_ops_for_oid, sift_rs_store_ops_register, sift_rs_store_ops_require,
-};
+use crate::csys::store::{COrderOps, CStoreOps, OwnsRelFn, register, require_store_of, store_of};
 use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_qual};
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::handles::SiftStoreSchema;
-use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg::ArrayType;
@@ -21,12 +19,6 @@ pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
 #[inline]
 pub(crate) fn sift_store_host_relid_relam(relid: u32) -> u32 {
     q_sql::store_relid_relam(i64::from(relid)) as u32
-}
-pub(crate) unsafe fn sift_store_host_mcxt_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
-    unsafe { pg::sift_crt_pg_alloc(cx.cast(), bytes as u64) }
-}
-pub(crate) unsafe fn sift_store_host_raise_invariant(msg: *const c_char) -> SiftError {
-    SiftError::invariant(unsafe { cstr_or_empty(msg) })
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
     let lbl = unsafe { cstr_or_empty(crate::crt::host::leaf::q_rt::rel_name(relid)) };
@@ -238,7 +230,7 @@ fn read_store_memo_env() -> CStoreMemoEnv {
     env
 }
 pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
-    unsafe { pg_global::result(|| sift_rs_store_ops_register(ops)) };
+    unsafe { pg_global::result(|| register(ops)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const CStoreOps {
@@ -262,7 +254,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
     }
     let ops = unsafe {
         pg_global::result_out(ptr::null(), |out| {
-            *out = sift_rs_store_ops_for_oid(relid, is_table)?;
+            *out = store_of(relid, is_table)?.map_or(ptr::null(), ptr::from_ref);
             Ok(())
         })
     };
@@ -293,7 +285,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
 pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
     unsafe {
         pg_global::result_out(ptr::null(), |out| {
-            *out = sift_rs_store_ops_require(relid, is_table)?;
+            *out = require_store_of(relid, is_table)?;
             Ok(())
         })
     }

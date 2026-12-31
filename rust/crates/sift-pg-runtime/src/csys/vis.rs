@@ -46,9 +46,9 @@ use crate::crt::vis_dsm::{self as host};
 pub type RowMask = [u64; SIFT_OFFMASK_WORDS];
 
 /// A buffer that stays pinned until the value is dropped.
-struct Pin(i32);
+struct VisBufPin(i32);
 
-impl Pin {
+impl VisBufPin {
     fn new(buffer: i32) -> Option<Self> {
         (buffer != INVALID_BUFFER).then_some(Self(buffer))
     }
@@ -58,14 +58,14 @@ impl Pin {
     }
 }
 
-impl Drop for Pin {
+impl Drop for VisBufPin {
     fn drop(&mut self) {
         host::vis_host_release_buf(self.0);
     }
 }
 
 fn let_go(buffer: &mut i32) {
-    drop(Pin::new(core::mem::replace(buffer, INVALID_BUFFER)));
+    drop(VisBufPin::new(core::mem::replace(buffer, INVALID_BUFFER)));
 }
 
 fn keep_visible(rows: &mut RowMask, visible: &[u64]) -> c_int {
@@ -114,7 +114,7 @@ pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), Sift
     for (mapblk, from) in (0..nbytes).step_by(VM_MAPSIZE).enumerate() {
         // SAFETY: as the caller promises, and the map has the page.
         let page = if (mapblk as u32) < map_pages { Some(unsafe { map_page(heap, mapblk as u32) }?) } else { None };
-        let (_pin, bytes) = page.map_or((None, &NO_MAP.0[..]), |(buffer, bytes)| (Pin::new(buffer), bytes));
+        let (_pin, bytes) = page.map_or((None, &NO_MAP.0[..]), |(buffer, bytes)| (VisBufPin::new(buffer), bytes));
         let bytes = &bytes[..(nbytes - from).min(VM_MAPSIZE)];
         let is_last = from + bytes.len() == nbytes;
         let whole = if is_last { (bytes.len() - 1) / 8 } else { VM_MAP_WORDS };
@@ -415,7 +415,7 @@ impl<'a> Visibility<'a> {
     }
 
     /// The page that the stream has read for the next call of [`filter_page`](Self::filter_page), if it did.
-    fn take_streamed(&mut self) -> Result<Option<Pin>, SiftError> {
+    fn take_streamed(&mut self) -> Result<Option<VisBufPin>, SiftError> {
         let v = &mut *self.0;
         if v.stream.is_null() {
             return Ok(None);
@@ -433,7 +433,7 @@ impl<'a> Visibility<'a> {
         if v.stream_eof || v.stream_buffer_seq != v.stream_consumed {
             return Ok(None);
         }
-        Ok(Pin::new(core::mem::replace(&mut v.stream_buffer, INVALID_BUFFER)))
+        Ok(VisBufPin::new(core::mem::replace(&mut v.stream_buffer, INVALID_BUFFER)))
     }
 
     /// Keeps the rows of the page `blk` that the snapshot sees, and returns how many.
@@ -465,7 +465,7 @@ impl<'a> Visibility<'a> {
             }
         }
         let (mut visible, mask) = ([0; SIFT_OFFMASK_WORDS], rows.as_mut_ptr());
-        let (v, buffer) = (&raw mut *self.0, streamed.map_or(INVALID_BUFFER, Pin::into_buffer));
+        let (v, buffer) = (&raw mut *self.0, streamed.map_or(INVALID_BUFFER, VisBufPin::into_buffer));
         // SAFETY: the record is valid, both masks have their full length, and the call gives the buffer back.
         let left = host_out(0, |out, eb| unsafe {
             host::sift_vis_host_heap_filter_page(v, blk, buffer, whole.is_some(), visible.as_mut_ptr(), mask, out, eb)

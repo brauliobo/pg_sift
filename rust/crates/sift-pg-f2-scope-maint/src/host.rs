@@ -513,7 +513,7 @@ rs_unsafe fn sift_rs_map_preagg_begin(u: *mut CMapUnRun, out: *mut *mut CMapPrea
 rs_unsafe fn sift_rs_map_preagg_cover(m: *mut CMapPreagg, snap: *mut HostSnap, skip: *mut *const u64, nskip: *mut c_int, ret_out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_rs_map_preagg_try_granule(m: *mut CMapPreagg, o: *const CSiftF2GranOffer, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_rs_par_run(cfg: *const CParCfg, ops: *const CParOps, ctx: *mut c_void, arenas: *mut CParArenas, out_ok: *mut bool, out_rethrow_worker: *mut bool, out_worker_err: *mut sift_pg_core::sys::runtime::shm_par::CShmErr, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_par_run(cfg: &CParCfg, ops: &CParOps, ctx: *mut c_void, arenas: *mut CParArenas) -> Result<ParEnd, sift_host::SiftError>;
 rs_unsafe fn sift_rs_r3_cache_adopt_in(cx: *mut HostMemCtx, parent_in: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_r3_cache_room(need: usize, out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;

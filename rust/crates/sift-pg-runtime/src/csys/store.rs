@@ -1,12 +1,13 @@
-pub(crate) use crate::crt::host::store::{
-    sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,
-    sift_store_host_raise_invariant, sift_store_host_raise_no_owner, sift_store_host_relid_relam,
+use crate::crt::host::store::{
+    sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_raise_no_owner,
+    sift_store_host_relid_relam,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-pub const SIFT_STORE_OPS_MAX: usize = 8;
+use sift_pg_base::pg::mcxt::pg_alloc_in;
 pub(crate) type OwnsRelFn = unsafe extern "C" fn(u32, bool) -> bool;
 /// Exact C-ABI mirror of `SiftOrderOps` in `src/core/store/ops.h`.
 #[repr(C)]
@@ -135,313 +136,171 @@ pub struct CStoreOps {
     pub jsonb: *const CJsonbOps,
     pub conn: *const c_void,
 }
-struct OpsRegistry {
-    ops: [*const CStoreOps; SIFT_STORE_OPS_MAX],
-    len: usize,
-    any_am: bool,
-}
-impl OpsRegistry {
-    const fn new() -> Self {
-        Self { ops: [ptr::null(); SIFT_STORE_OPS_MAX], len: 0, any_am: false }
-    }
-    fn refresh_any_am(&mut self) {
-        self.any_am = false;
-        for &p in &self.ops[..self.len] {
-            if unsafe { &*p }.any_am {
-                self.any_am = true;
-                return;
-            }
-        }
-    }
-}
 sift_pg_base::pg_backend_local! {
-    static STORE_OPS: RefCell<OpsRegistry> = const { RefCell::new(OpsRegistry::new()) };
+    static STORES: RefCell<Vec<&'static CStoreOps>> = const { RefCell::new(Vec::new()) };
 }
-pub(crate) unsafe fn sift_rs_store_ops_register(ops: *const CStoreOps) -> Result<(), SiftError> {
-    unsafe {
-        let valid = if ops.is_null() {
-            false
-        } else {
-            let o = &*ops;
-            let order_ok = if o.order.is_null() {
-                true
-            } else {
-                let ord = &*o.order;
-                !ord.sorted_by.is_null() && !ord.lead_att.is_null()
-            };
-            !o.name.is_null()
-                && o.owns_rel.is_some()
-                && !o.schema.is_null()
-                && !o.stats.is_null()
-                && !o.open.is_null()
-                && !o.leaf_holds.is_null()
-                && order_ok
-        };
-        if !valid {
-            return Err(sift_store_host_raise_invariant(c"sift: incomplete SiftStoreOps registration".as_ptr()));
-        }
-        let overflow = STORE_OPS.with(|cell| {
-            let mut reg = cell.borrow_mut();
-            for i in 0..reg.len {
-                if reg.ops[i] == ops {
-                    return false;
-                }
-            }
-            if reg.len >= SIFT_STORE_OPS_MAX {
-                return true;
-            }
-            let idx = reg.len;
-            reg.ops[idx] = ops;
-            reg.len += 1;
-            if (&*ops).any_am {
-                reg.any_am = true;
-            }
-            false
-        });
-        if overflow {
-            return Err(sift_store_host_raise_invariant(c"sift: too many SiftStoreOps providers".as_ptr()));
-        }
-        Ok(())
+impl CStoreOps {
+    /// Whether the store can do what every caller relies on.
+    fn is_complete(&self) -> bool {
+        // SAFETY: a store names null or its own operations.
+        let order = unsafe { self.order.as_ref() };
+        let required = [self.name.cast(), self.schema, self.stats, self.open, self.leaf_holds];
+        self.owns_rel.is_some()
+            && required.iter().all(|call| !call.is_null())
+            && order.is_none_or(|order| !order.sorted_by.is_null() && !order.lead_att.is_null())
     }
 }
-pub unsafe extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
-    STORE_OPS.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        for i in 0..reg.len {
-            if reg.ops[i] == ops {
-                for j in (i + 1)..reg.len {
-                    reg.ops[j - 1] = reg.ops[j];
-                }
-                reg.len -= 1;
-                let last = reg.len;
-                reg.ops[last] = ptr::null();
-                reg.refresh_any_am();
-                return;
-            }
+fn store_at(at: usize) -> Option<&'static CStoreOps> {
+    STORES.with_borrow(|stores| stores.get(at).copied())
+}
+/// # Safety
+/// `ops` must be null or a store that stays valid and unchanged until [`sift_store_ops_unregister`].
+pub(crate) unsafe fn register(ops: *const CStoreOps) -> Result<(), SiftError> {
+    // SAFETY: as the caller promises.
+    let ops = unsafe { ops.as_ref() }.filter(|ops| ops.is_complete());
+    let ops = ops.ok_or_else(|| SiftError::invariant("sift: incomplete SiftStoreOps registration"))?;
+    STORES.with_borrow_mut(|stores| {
+        if !stores.iter().any(|known| ptr::eq(*known, ops)) {
+            stores.push(ops);
         }
     });
+    Ok(())
+}
+pub extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
+    STORES.with_borrow_mut(|stores| stores.retain(|known| !ptr::eq(*known, ops)));
 }
 pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
-    let cat_am = sift_store_host_catalog_am(is_table);
-    if relam != 0 && relam == cat_am {
-        return true;
-    }
-    STORE_OPS.with(|cell| cell.borrow().any_am)
+    relam != 0 && relam == sift_store_host_catalog_am(is_table) || sift_store_ops_any_am()
 }
 pub extern "C" fn sift_store_ops_any() -> bool {
-    STORE_OPS.with(|cell| cell.borrow().len > 0)
+    store_at(0).is_some()
 }
 pub extern "C" fn sift_store_ops_any_am() -> bool {
-    STORE_OPS.with(|cell| cell.borrow().any_am)
+    STORES.with_borrow(|stores| stores.iter().any(|store| store.any_am))
 }
 pub extern "C" fn sift_store_ops_count() -> c_int {
-    STORE_OPS.with(|cell| cell.borrow().len as i32)
+    STORES.with_borrow(Vec::len) as c_int
 }
-pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
-    STORE_OPS.with(|cell| {
-        let reg = cell.borrow();
-        if i < 0 || (i as usize) >= reg.len { ptr::null() } else { reg.ops[i as usize] }
-    })
+pub extern "C" fn sift_store_ops_at(at: c_int) -> *const CStoreOps {
+    usize::try_from(at).ok().and_then(store_at).map_or(ptr::null(), ptr::from_ref)
 }
-pub(crate) unsafe fn sift_rs_store_ops_for_oid(relid: u32, is_table: bool) -> Result<*const CStoreOps, SiftError> {
-    unsafe {
-        if relid == 0 {
-            return Ok(ptr::null());
+/// The store of a relation, or `None` when it is stored by none.
+pub(crate) fn store_of(relid: u32, is_table: bool) -> Result<Option<&'static CStoreOps>, SiftError> {
+    if relid == 0 || !sift_store_ops_may_own(sift_store_host_relid_relam(relid), is_table) {
+        return Ok(None);
+    }
+    for store in (0..).map_while(store_at) {
+        let Some(owns) = store.owns_rel else { continue };
+        // SAFETY: a store names a function that takes any relation.
+        if unsafe { sift_store_host_call_owns_rel(owns, relid, is_table) }? {
+            return Ok(Some(store));
         }
-        let relam = sift_store_host_relid_relam(relid);
-        if !sift_store_ops_may_own(relam, is_table) {
-            return Ok(ptr::null());
-        }
-        let (snapshot, len) = STORE_OPS.with(|cell| {
-            let reg = cell.borrow();
-            (reg.ops, reg.len)
-        });
-        for &p in &snapshot[..len] {
-            let Some(owns_fn) = (&*p).owns_rel else {
-                continue;
-            };
-            if sift_store_host_call_owns_rel(owns_fn, relid, is_table)? {
-                return Ok(p);
-            }
-        }
-        Ok(ptr::null())
+    }
+    Ok(None)
+}
+pub(crate) fn require_store_of(relid: u32, is_table: bool) -> Result<&'static CStoreOps, SiftError> {
+    // SAFETY: the error reads the name of the relation from the catalog.
+    store_of(relid, is_table)?.ok_or_else(|| unsafe { sift_store_host_raise_no_owner(relid) })
+}
+/// What two stores have in common: the operation of the first when the second has it too.
+trait Common {
+    fn common(self, other: Self) -> Self;
+}
+impl Common for bool {
+    fn common(self, other: Self) -> Self {
+        self && other
     }
 }
-pub(crate) unsafe fn sift_rs_store_ops_require(relid: u32, is_table: bool) -> Result<*const CStoreOps, SiftError> {
-    unsafe {
-        let ops = sift_rs_store_ops_for_oid(relid, is_table)?;
-        if ops.is_null() {
-            return Err(sift_store_host_raise_no_owner(relid));
-        }
-        Ok(ops)
+impl<T> Common for *const T {
+    fn common(self, other: Self) -> Self {
+        if other.is_null() { other } else { self }
     }
 }
-#[inline]
-fn both_ptr<T>(a: *const T, b: *const T) -> *const T {
-    if !b.is_null() { a } else { ptr::null() }
-}
-unsafe fn alloc_copy<T: Copy>(cx: *mut sift_abi::HostMemCtx, val: T) -> Result<*mut T, SiftError> {
-    let raw = unsafe { sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>())? };
-    let typed = raw as *mut T;
-    unsafe { ptr::write(typed, val) };
-    Ok(typed)
-}
-unsafe fn order_intersect(
-    a: *const COrderOps,
-    b: *const COrderOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*const COrderOps, SiftError> {
-    if a == b || a.is_null() || b.is_null() {
-        return Ok(if a == b { a } else { ptr::null() });
+impl<T> Common for Option<T> {
+    fn common(self, other: Self) -> Self {
+        other.and(self)
     }
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    o.scan_rows = both_ptr(ar.scan_rows, br.scan_rows);
-    o.rows_serves = if !o.scan_rows.is_null() { ar.rows_serves & br.rows_serves } else { 0 };
-    o.topn_open = both_ptr(ar.topn_open, br.topn_open);
-    unsafe { alloc_copy(cx, o) }.map(|p| p as *const COrderOps)
 }
-unsafe fn zone_intersect(
-    a: *const CZoneOps,
-    b: *const CZoneOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*const CZoneOps, SiftError> {
-    if a == b || a.is_null() || b.is_null() {
-        return Ok(if a == b { a } else { ptr::null() });
-    }
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    o.table_text = ar.table_text && br.table_text;
-    o.table_star = ar.table_star && br.table_star;
-    o.table_json = ar.table_json && br.table_json;
-    o.batch_cols = if ar.batch_cols == 0 {
-        br.batch_cols
-    } else if br.batch_cols == 0 {
-        ar.batch_cols
-    } else {
-        ar.batch_cols.min(br.batch_cols)
+/// A copy of `$a` in which the named operations are only those that `$b` has too.
+macro_rules! common {
+    ($ops:ident, $a:ident, $b:ident: $($field:ident)*) => {
+        $ops { $($field: $a.$field.common($b.$field),)* ..*$a }
     };
-    o.in_keys_max = ar.in_keys_max.min(br.in_keys_max);
-    o.scan_table = both_ptr(ar.scan_table, br.scan_table);
-    o.scan_run = both_ptr(ar.scan_run, br.scan_run);
-    o.scan_arms = both_ptr(ar.scan_arms, br.scan_arms);
-    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CZoneOps)
 }
-unsafe fn jsonb_intersect(
-    a: *const CJsonbOps,
-    b: *const CJsonbOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*const CJsonbOps, SiftError> {
-    if a == b || a.is_null() || b.is_null() {
-        return Ok(if a == b { a } else { ptr::null() });
+fn order(a: &COrderOps, b: &COrderOps) -> COrderOps {
+    let both = common!(COrderOps, a, b: scan_rows topn_open);
+    COrderOps { rows_serves: if both.scan_rows.is_null() { 0 } else { a.rows_serves & b.rows_serves }, ..both }
+}
+fn zone(a: &CZoneOps, b: &CZoneOps) -> CZoneOps {
+    CZoneOps {
+        batch_cols: if a.batch_cols == 0 || b.batch_cols == 0 {
+            a.batch_cols.max(b.batch_cols)
+        } else {
+            a.batch_cols.min(b.batch_cols)
+        },
+        in_keys_max: a.in_keys_max.min(b.in_keys_max),
+        ..common!(CZoneOps, a, b: table_text table_star table_json scan_table scan_run scan_arms)
     }
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    o.key_exists = ar.key_exists && br.key_exists;
-    o.key_presence = ar.key_presence && br.key_presence;
-    o.exact_values = ar.exact_values && br.exact_values;
-    o.array_length = ar.array_length && br.array_length;
-    o.unnest_keys = ar.unnest_keys && br.unnest_keys;
-    o.int_casts = ar.int_casts && br.int_casts;
-    o.doc_presence = ar.doc_presence && br.doc_presence;
-    o.row_quals = ar.row_quals && br.row_quals;
-    o.path_casts = ar.path_casts && br.path_casts;
-    o.raise_after_quals = ar.raise_after_quals && br.raise_after_quals;
-    o.raise_after_filter = ar.raise_after_filter && br.raise_after_filter;
-    o.raise_in_groups = ar.raise_in_groups && br.raise_in_groups;
-    o.unnest_raise_rows = ar.unnest_raise_rows && br.unnest_raise_rows;
-    o.tests_raise_in_groups = ar.tests_raise_in_groups && br.tests_raise_in_groups;
-    o.streams = ar.streams && br.streams;
-    o.where_flags = ar.where_flags && br.where_flags;
-    o.table_elems = ar.table_elems && br.table_elems;
-    o.paths_plan_cheap = both_ptr(ar.paths_plan_cheap, br.paths_plan_cheap);
-    o.paths_exact = both_ptr(ar.paths_exact, br.paths_exact);
-    o.float8_paths_bounded = both_ptr(ar.float8_paths_bounded, br.float8_paths_bounded);
-    o.unnest_run = both_ptr(ar.unnest_run, br.unnest_run);
-    o.unnest_arms = both_ptr(ar.unnest_arms, br.unnest_arms);
-    o.unnest_two_level = both_ptr(ar.unnest_two_level, br.unnest_two_level);
-    o.unnest_two_level_multi = both_ptr(ar.unnest_two_level_multi, br.unnest_two_level_multi);
-    o.two_lookup_distinct_ok = both_ptr(ar.two_lookup_distinct_ok, br.two_lookup_distinct_ok);
-    o.two_gran_set_new = both_ptr(ar.two_gran_set_new, br.two_gran_set_new);
-    o.unnest_par = both_ptr(ar.unnest_par, br.unnest_par);
-    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CJsonbOps)
 }
-unsafe fn scope_intersect(
-    a: *const CScopeOps,
-    b: *const CScopeOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*const CScopeOps, SiftError> {
-    if a == b || a.is_null() || b.is_null() {
-        return Ok(if a == b { a } else { ptr::null() });
+fn jsonb(a: &CJsonbOps, b: &CJsonbOps) -> CJsonbOps {
+    common!(CJsonbOps, a, b:
+        key_exists key_presence exact_values array_length unnest_keys int_casts doc_presence row_quals path_casts
+        raise_after_quals raise_after_filter raise_in_groups unnest_raise_rows tests_raise_in_groups streams
+        where_flags table_elems paths_plan_cheap paths_exact float8_paths_bounded unnest_run unnest_arms
+        unnest_two_level unnest_two_level_multi two_lookup_distinct_ok two_gran_set_new unnest_par)
+}
+fn scope(a: &CScopeOps, b: &CScopeOps) -> CScopeOps {
+    common!(CScopeOps, a, b:
+        readiness derived_layout excl_ok ring_col exec key_members upper_paths topk_paths route_key route_member
+        key_rows topk_window_in_reach members_covered key_summary_state build_router build_member_router
+        router_nparts router_counts router_equal router_intersect)
+}
+fn hybrid(a: &CHybridOps, b: &CHybridOps) -> CHybridOps {
+    common!(CHybridOps, a, b:
+        numeric_keys scan survey table_has_preds fold_begin fold_cols fold_batch_scored fold_end can_hybrid
+        open_hybrid batch_scores)
+}
+/// `a` when both are the same, null when one is null, and else what `both` makes of them, in `cx`.
+///
+/// # Safety
+/// `a` and `b` must be null or valid.
+unsafe fn in_context<T>(
+    a: *const T,
+    b: *const T,
+    cx: *mut HostMemCtx,
+    both: impl FnOnce(&T, &T) -> Result<T, SiftError>,
+) -> Result<*const T, SiftError> {
+    // SAFETY: as the caller promises.
+    let (Some(first), Some(second)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else { return Ok(ptr::null()) };
+    if a == b {
+        return Ok(a);
     }
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    o.readiness = both_ptr(ar.readiness, br.readiness);
-    o.derived_layout = both_ptr(ar.derived_layout, br.derived_layout);
-    o.excl_ok = both_ptr(ar.excl_ok, br.excl_ok);
-    o.ring_col = both_ptr(ar.ring_col, br.ring_col);
-    o.exec = both_ptr(ar.exec, br.exec);
-    o.key_members = both_ptr(ar.key_members, br.key_members);
-    o.upper_paths = both_ptr(ar.upper_paths, br.upper_paths);
-    o.topk_paths = both_ptr(ar.topk_paths, br.topk_paths);
-    o.route_key = both_ptr(ar.route_key, br.route_key);
-    o.route_member = both_ptr(ar.route_member, br.route_member);
-    o.key_rows = both_ptr(ar.key_rows, br.key_rows);
-    o.topk_window_in_reach = both_ptr(ar.topk_window_in_reach, br.topk_window_in_reach);
-    o.members_covered = both_ptr(ar.members_covered, br.members_covered);
-    o.key_summary_state = both_ptr(ar.key_summary_state, br.key_summary_state);
-    o.build_router = both_ptr(ar.build_router, br.build_router);
-    o.build_member_router = both_ptr(ar.build_member_router, br.build_member_router);
-    o.router_nparts = both_ptr(ar.router_nparts, br.router_nparts);
-    o.router_counts = both_ptr(ar.router_counts, br.router_counts);
-    o.router_equal = both_ptr(ar.router_equal, br.router_equal);
-    o.router_intersect = both_ptr(ar.router_intersect, br.router_intersect);
-    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CScopeOps)
+    let common = both(first, second)?;
+    let at = pg_alloc_in(cx, size_of::<T>(), false)?.cast::<T>();
+    // SAFETY: the memory is new and large enough, and PostgreSQL aligns it for every type.
+    unsafe { at.write(common) };
+    Ok(at)
 }
-unsafe fn hybrid_intersect(
-    a: *const CHybridOps,
-    b: *const CHybridOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*const CHybridOps, SiftError> {
-    if a == b || a.is_null() || b.is_null() {
-        return Ok(if a == b { a } else { ptr::null() });
-    }
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    o.numeric_keys = ar.numeric_keys && br.numeric_keys;
-    o.scan = br.scan.and(ar.scan);
-    o.survey = br.survey.and(ar.survey);
-    o.table_has_preds = br.table_has_preds.and(ar.table_has_preds);
-    o.fold_begin = br.fold_begin.and(ar.fold_begin);
-    o.fold_cols = br.fold_cols.and(ar.fold_cols);
-    o.fold_batch_scored = br.fold_batch_scored.and(ar.fold_batch_scored);
-    o.fold_end = br.fold_end.and(ar.fold_end);
-    o.can_hybrid = br.can_hybrid.and(ar.can_hybrid);
-    o.open_hybrid = br.open_hybrid.and(ar.open_hybrid);
-    o.batch_scores = br.batch_scores.and(ar.batch_scores);
-    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CHybridOps)
-}
+/// A store that can do what `a` and `b` can both do, allocated in `cx`.
+///
+/// # Safety
+/// `a` and `b` must be null or stores.
 pub unsafe fn sift_rs_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: *mut HostMemCtx,
 ) -> Result<*const CStoreOps, SiftError> {
+    // SAFETY: as the caller promises, and a store names null or its own operations.
     unsafe {
-        if a == b || a.is_null() || b.is_null() {
-            return Ok(if a == b { a } else { ptr::null() });
-        }
-        let (ar, br) = (&*a, &*b);
-        let mut o = *ar;
-        o.order = order_intersect(ar.order, br.order, cx)?;
-        o.zone = zone_intersect(ar.zone, br.zone, cx)?;
-        o.jsonb = jsonb_intersect(ar.jsonb, br.jsonb, cx)?;
-        o.preagg = both_ptr(ar.preagg, br.preagg);
-        o.scope = scope_intersect(ar.scope, br.scope, cx)?;
-        o.hybrid = hybrid_intersect(ar.hybrid, br.hybrid, cx)?;
-        o.gpu = both_ptr(ar.gpu, br.gpu);
-        o.dict = both_ptr(ar.dict, br.dict);
-        o.par = both_ptr(ar.par, br.par);
-        o.conn = both_ptr(ar.conn, br.conn);
-        Ok(alloc_copy(cx, o)? as *const CStoreOps)
+        in_context(a, b, cx, |a, b| {
+            Ok(CStoreOps {
+                order: in_context(a.order, b.order, cx, |a, b| Ok(order(a, b)))?,
+                zone: in_context(a.zone, b.zone, cx, |a, b| Ok(zone(a, b)))?,
+                jsonb: in_context(a.jsonb, b.jsonb, cx, |a, b| Ok(jsonb(a, b)))?,
+                scope: in_context(a.scope, b.scope, cx, |a, b| Ok(scope(a, b)))?,
+                hybrid: in_context(a.hybrid, b.hybrid, cx, |a, b| Ok(hybrid(a, b)))?,
+                ..common!(CStoreOps, a, b: preagg gpu dict par conn)
+            })
+        })
     }
 }

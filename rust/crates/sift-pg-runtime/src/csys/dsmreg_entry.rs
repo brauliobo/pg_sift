@@ -2,7 +2,7 @@
 
 use crate::crt::entry::ERRCODE_CONFIG_LIMIT_EXCEEDED;
 use crate::crt::vis_dsm::{self as host, code_id};
-use crate::csys::shm_dsmreg::{self as registry, Open, SiftDsmInitFn};
+use crate::csys::shm_dsmreg::{self as registry, DsmOpen, SiftDsmInitFn};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -36,7 +36,7 @@ pub(crate) unsafe fn raised<T>(none: T, work: impl FnOnce() -> Result<T, SiftErr
 /// `init` must make a valid table from `size` zeroed bytes.
 pub unsafe fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut c_void, SiftError> {
     // SAFETY: as the caller promises.
-    unsafe { registry::open(name, size, init, Open::default()) }
+    unsafe { registry::open(name, size, init, DsmOpen::default()) }
 }
 
 /// The table `name` of this build and its size, or `None` when no process has made it.
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
     area: bool,
 ) -> *mut c_void {
     // SAFETY: as the caller promises.
-    unsafe { raised(ptr::null_mut(), || registry::open(c_str(name), size, init, Open::warm(area))) }
+    unsafe { raised(ptr::null_mut(), || registry::open(c_str(name), size, init, DsmOpen::warm(area))) }
 }
 
 /// # Safety
@@ -168,8 +168,8 @@ pub unsafe extern "C" fn sift_dsm_entry(
     // SAFETY: as the caller promises.
     unsafe {
         let Some(entry) = raised(None, || registry::entry_at(i)) else { return false };
-        *name = entry.name.as_ptr().cast();
-        *build = entry.build.as_ptr().cast();
+        *name = ptr::from_ref(&entry.name).cast();
+        *build = ptr::from_ref(&entry.build).cast();
         *size = entry.size.load(Ordering::Relaxed);
         *handle = registry::handle_of(entry);
         *users = registry::users_of(entry, others_only);

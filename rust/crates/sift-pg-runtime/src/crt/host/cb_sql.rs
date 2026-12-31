@@ -70,7 +70,11 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
 ) -> SiftStatus {
     unsafe {
         *emit = false;
-        super::write_out_res(emit, err, crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast()))
+        super::write_out_res(
+            emit,
+            err,
+            crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), &mut *row.cast()),
+        )
     }
 }
 #[inline]

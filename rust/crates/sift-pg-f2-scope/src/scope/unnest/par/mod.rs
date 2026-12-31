@@ -7,6 +7,7 @@ use crate::host::{
 };
 use crate::shared::{
     CParCfg, CParOps, CSiftAggSpec, CSiftF2ElemStream, CSiftParGroupHooks, CSiftParWordShape, CSiftVec, CSiftVecParts,
+    ParEnd,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -625,27 +626,26 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 finish: Some(op_finish_cb),
                 overflow_drain: Some(op_ovf_cb),
             };
-            let (mut done, mut rethrow) = (false, false);
-            let mut werr: CShmErr = FromZeros::new_zeroed();
-            let run_res = crate::call_host_ptr(|err| {
-                sift_rs_par_run(&cfg, &ops, ctx_ptr, ar_ptr.cast(), &mut done, &mut rethrow, &mut werr, err)
-            });
-            if let Err(e) = run_res {
-                log_par_done(state.nbatch, nthreads, false);
-                return Err(e);
-            }
+            let end = match sift_rs_par_run(&cfg, &ops, ctx_ptr, ar_ptr.cast()) {
+                Ok(end) => end,
+                Err(e) => {
+                    log_par_done(state.nbatch, nthreads, false);
+                    return Err(e);
+                }
+            };
             if let Some(e) = state.cb_err.take() {
                 log_par_done(state.nbatch, nthreads, false);
                 return Err(e);
             }
-            if rethrow {
+            if let ParEnd::Refused(werr) = end {
                 let rst = u_pg_err_rethrow(u.host.cast(), (&raw const werr).cast());
                 log_par_done(state.nbatch, nthreads, false);
                 rst?;
                 return Ok(false);
             }
             let mut kept = false;
-            if let Err(e) = u_pg_gsink_finish(state.sink, done, par_fold_cb, ctx_ptr, &mut kept) {
+            if let Err(e) = u_pg_gsink_finish(state.sink, matches!(end, ParEnd::Whole), par_fold_cb, ctx_ptr, &mut kept)
+            {
                 log_par_done(state.nbatch, nthreads, false);
                 return Err(e);
             }

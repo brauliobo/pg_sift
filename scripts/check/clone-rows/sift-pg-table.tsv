@@ -100,6 +100,7 @@
 2	fn	orphan_clear
 23	fn	ovf_hash_insert
 2	fn	ovf_total_n_add
+6	fn	part_change_held
 3	fn	part_tid_excludes
 3	fn	pdel_idx_may_hit_granule
 3	fn	perm_bytes
@@ -179,7 +180,7 @@
 7	fn	vm_orphan_shm_init
 6	fn	vmc_lock_stripe_try
 8	fn	vmo_visit
-4	fn	vmr_lookup_copy
+5	fn	vmr_lookup_copy
 11	fn	width_log2
 11	fn	width_of
 6	fn	write

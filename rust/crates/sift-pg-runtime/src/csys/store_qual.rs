@@ -89,7 +89,9 @@ pub unsafe fn sift_rs_store_table_operand_exact(
         })
     }
 }
-fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift_abi::PgNode) -> i16 {
+/// # Safety
+/// As [`sift_rs_store_table_qual`]; the node must be valid.
+unsafe fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift_abi::PgNode) -> i16 {
     unsafe {
         let (mut is_var, mut levelsup, mut attno) = (false, 0u32, 0i16);
         sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno);
@@ -99,7 +101,9 @@ fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift
         attno
     }
 }
-fn table_compare(
+/// # Safety
+/// As [`sift_rs_store_table_qual`]; the node must be valid.
+unsafe fn table_compare(
     schema: *const sift_abi::handles::SiftColSchema,
     op: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -135,7 +139,9 @@ fn table_compare(
         Ok(q)
     }
 }
-fn table_in_list(
+/// # Safety
+/// As [`sift_rs_store_table_qual`]; the node must be valid.
+unsafe fn table_in_list(
     schema: *const sift_abi::handles::SiftColSchema,
     sa: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -172,7 +178,9 @@ fn table_in_list(
         sift_qual_host_copy_saop_strip_lhs(sa, l)
     }
 }
-fn table_null_test(
+/// # Safety
+/// As [`sift_rs_store_table_qual`]; the node must be valid.
+unsafe fn table_null_test(
     schema: *const sift_abi::handles::SiftColSchema,
     nt: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -185,6 +193,8 @@ fn table_null_test(
         sift_qual_host_copy_nulltest_strip(nt)
     }
 }
+/// # Safety
+/// `schema` must be null or a schema of a store, and `clause` null or an expression.
 pub(crate) unsafe fn sift_rs_store_table_qual(
     schema: *const sift_abi::handles::SiftColSchema,
     clause: *mut sift_abi::PgNode,

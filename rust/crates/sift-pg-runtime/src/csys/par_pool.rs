@@ -9,8 +9,9 @@ pub(crate) use crate::crt::host::par::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering, fence};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use std::sync::{Condvar, Mutex};
+use sift_host::SiftError;
+use sift_pg_base::guard::call_host;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 pub const POOL_STACK_BYTES: usize = 512 * 1024;
 pub const POOL_IDLE_SECONDS: i32 = 45;
@@ -31,6 +32,25 @@ pub struct CParLease {
     pub live_threads: AtomicU32,
     pub reap_epoch: AtomicU32,
 }
+/// What the helpers run, and how they are told to stop early.
+#[derive(Copy, Clone)]
+struct Job {
+    run: SiftParJobFn,
+    stop: SiftParStopFn,
+    ctx: *mut c_void,
+}
+// SAFETY: who starts a job passes an argument that its helpers may use.
+unsafe impl Send for Job {}
+impl Job {
+    fn run(self, worker: c_int) {
+        // SAFETY: the functions came with their argument, which stays valid until the job has ended.
+        unsafe { (self.run)(worker, self.ctx) };
+    }
+    fn stop(self) {
+        // SAFETY: as in `run`.
+        unsafe { (self.stop)(self.ctx) };
+    }
+}
 #[derive(Copy, Clone, Default)]
 struct WorkerSlot {
     spawned: bool,
@@ -45,12 +65,10 @@ struct PoolInner {
     exit_registered: bool,
     shutdown: bool,
     epoch: u64,
-    fn_ptr: Option<SiftParJobFn>,
-    stop_ptr: Option<SiftParStopFn>,
-    ctx: usize,
+    job: Option<Job>,
     active_n: i32,
     finished_n: i32,
-    panicked: Option<sift_host::SiftError>,
+    panicked: Option<SiftError>,
     idle_seconds: i32,
 }
 impl PoolInner {
@@ -63,9 +81,7 @@ impl PoolInner {
             exit_registered: false,
             shutdown: false,
             epoch: 0,
-            fn_ptr: None,
-            stop_ptr: None,
-            ctx: 0,
+            job: None,
             active_n: 0,
             finished_n: 0,
             panicked: None,
@@ -97,36 +113,32 @@ impl PoolState {
         }
     }
 }
-static POOL_PTR: AtomicPtr<PoolState> = AtomicPtr::new(ptr::null_mut());
-#[inline]
-fn pool() -> &'static PoolState {
-    unsafe {
-        let p = POOL_PTR.load(Ordering::Acquire);
-        if !p.is_null() {
-            return &*p;
-        }
-        let fresh = Box::into_raw(Box::new(PoolState::new()));
-        match POOL_PTR.compare_exchange(ptr::null_mut(), fresh, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => &*fresh,
-            Err(existing) => {
-                sift_pg_base::guard::drop_raw_box(fresh);
-                &*existing
-            }
-        }
+impl PoolState {
+    fn lock(&self) -> MutexGuard<'_, PoolInner> {
+        self.mu.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// The counters that all sessions share, once this process has attached them.
+    fn lease(&self) -> Option<&'static CParLease> {
+        // SAFETY: the shared table stays mapped until the process ends, and only its atomics change.
+        unsafe { self.lease_ptr.load(Ordering::Acquire).as_ref() }
+    }
+    fn attach_lease(&self) -> Option<&'static CParLease> {
+        self.lease().or_else(|| {
+            self.lease_ptr.store(sift_par_host_lease_get(), Ordering::Release);
+            self.lease()
+        })
     }
 }
-#[inline]
-fn lease_get() -> *mut CParLease {
-    let p = pool();
-    let cached = p.lease_ptr.load(Ordering::Acquire);
-    if !cached.is_null() {
-        return cached;
-    }
-    let raw = sift_par_host_lease_get();
-    if !raw.is_null() {
-        p.lease_ptr.store(raw, Ordering::Release);
-    }
-    raw
+/// The pool of this process. A forked child starts with a new one, for it has no threads.
+static POOL_PTR: AtomicPtr<PoolState> = AtomicPtr::new(ptr::null_mut());
+fn pool() -> &'static PoolState {
+    let known = POOL_PTR.load(Ordering::Acquire);
+    // SAFETY: the pointer is null or a pool that is never freed.
+    unsafe { known.as_ref() }.unwrap_or_else(|| {
+        let fresh = Box::leak(Box::new(PoolState::new()));
+        POOL_PTR.store(fresh, Ordering::Release);
+        fresh
+    })
 }
 #[inline]
 fn lease_total_busy(l: &CParLease) -> u32 {
@@ -143,149 +155,119 @@ fn cluster_live_cap() -> u32 {
     (mpw.saturating_mul(2)).max(16) as u32
 }
 fn lease_take(want: i32) -> (i32, i32) {
-    unsafe {
-        let l = lease_get();
-        let procno = sift_par_host_my_procno();
-        let mpw = sift_par_host_max_parallel_workers();
-        let want = want.min(sift_host_limit_get(c"pool_helpers".as_ptr(), SIFT_PAR_MAX_THREADS as i64 - 1) as i32);
-        let sh = ((procno as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
-        if l.is_null() || mpw <= 0 || want <= 0 {
-            return (0, sh as i32);
-        }
-        let busy = lease_total_busy(&*l);
-        let mut got = want.min((mpw - busy as i32).max(0));
-        if got <= 0 {
-            return (0, sh as i32);
-        }
-        let lease = &*l;
-        lease.shard[sh].busy.fetch_add(got as u32, Ordering::SeqCst);
-        fence(Ordering::SeqCst);
-        let busy_after = lease_total_busy(&*l);
-        if busy_after as i32 > mpw {
-            let excess = got.min(busy_after as i32 - mpw);
-            lease.shard[sh].busy.fetch_sub(excess as u32, Ordering::SeqCst);
-            got -= excess;
-        }
-        (got, sh as i32)
+    let sh = sift_par_host_my_procno() as usize & (PAR_LEASE_SHARDS - 1);
+    let mpw = sift_par_host_max_parallel_workers();
+    // SAFETY: the name is a C string.
+    let limit = unsafe { sift_host_limit_get(c"pool_helpers".as_ptr(), SIFT_PAR_MAX_THREADS as i64 - 1) } as i32;
+    let Some(lease) = pool().attach_lease() else { return (0, sh as i32) };
+    let mut got = want.min(limit).min(mpw - lease_total_busy(lease) as i32);
+    if got <= 0 {
+        return (0, sh as i32);
     }
+    lease.shard[sh].busy.fetch_add(got as u32, Ordering::SeqCst);
+    fence(Ordering::SeqCst);
+    let excess = got.min(lease_total_busy(lease) as i32 - mpw);
+    if excess > 0 {
+        lease.shard[sh].busy.fetch_sub(excess as u32, Ordering::SeqCst);
+        got -= excess;
+    }
+    (got, sh as i32)
 }
 fn lease_give(sh: i32, n: i32) {
-    let l = pool().lease_ptr.load(Ordering::Acquire);
-    if n > 0 && !l.is_null() {
-        let idx = ((sh as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
-        unsafe { &*l }.shard[idx].busy.fetch_sub(n as u32, Ordering::SeqCst);
+    if n > 0
+        && let Some(lease) = pool().lease()
+    {
+        lease.shard[sh as usize].busy.fetch_sub(n as u32, Ordering::SeqCst);
     }
 }
 fn live_thread_reserve() -> bool {
-    let l = lease_get();
-    if l.is_null() {
-        return true;
-    }
+    let Some(lease) = pool().attach_lease() else { return true };
     let cap = cluster_live_cap();
-    let lease = unsafe { &*l };
-    let mut cur = lease.live_threads.load(Ordering::Relaxed);
-    loop {
-        if cur >= cap {
-            lease.reap_epoch.fetch_add(1, Ordering::AcqRel);
-            return false;
-        }
-        match lease.live_threads.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed) {
-            Ok(_) => return true,
-            Err(actual) => cur = actual,
-        }
+    let more = |live| (live < cap).then_some(live + 1);
+    let reserved = lease.live_threads.try_update(Ordering::AcqRel, Ordering::Relaxed, more).is_ok();
+    if !reserved {
+        lease.reap_epoch.fetch_add(1, Ordering::AcqRel);
     }
+    reserved
 }
 fn live_thread_release() {
-    let l = pool().lease_ptr.load(Ordering::Acquire);
-    if !l.is_null() {
-        unsafe { &*l }.live_threads.fetch_sub(1, Ordering::AcqRel);
+    if let Some(lease) = pool().lease() {
+        lease.live_threads.fetch_sub(1, Ordering::AcqRel);
     }
 }
 fn effective_idle_seconds(idle_seconds: i32) -> i32 {
-    if idle_seconds == 0 {
-        return 0;
-    }
-    let l = pool().lease_ptr.load(Ordering::Acquire);
-    if !l.is_null() {
-        let live = unsafe { &*l }.live_threads.load(Ordering::Relaxed);
-        let mpw = sift_par_host_max_parallel_workers().max(1) as u32;
-        if live > mpw {
-            return idle_seconds.min(POOL_PRESSURE_IDLE_SEC);
-        }
+    let live = pool().lease().map_or(0, |lease| lease.live_threads.load(Ordering::Relaxed));
+    if live > sift_par_host_max_parallel_workers().max(1) as u32 {
+        return idle_seconds.min(POOL_PRESSURE_IDLE_SEC);
     }
     idle_seconds
 }
 fn worker_main(slot_idx: usize) {
     sift_pg_base::backend_cell::mark_pool_worker();
-    unsafe {
-        let id = (slot_idx + 1) as i32;
-        let p = pool();
-        let mut seen = 0u64;
-        sift_par_host_colz_init();
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            let l = p.lease_ptr.load(Ordering::Acquire);
-            let reap_seen = if !l.is_null() { (&*l).reap_epoch.load(Ordering::Relaxed) } else { 0 };
-            let wait_sec = effective_idle_seconds(guard.idle_seconds);
-            let deadline = Instant::now() + Duration::from_secs(wait_sec.max(0) as u64);
-            let mut timed_out = false;
-            while !guard.shutdown
-                && !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n)
-                && !timed_out
-            {
-                let cur_l = p.lease_ptr.load(Ordering::Acquire);
-                if !cur_l.is_null() {
-                    if (&*cur_l).reap_epoch.load(Ordering::Relaxed) != reap_seen {
-                        break;
-                    }
-                }
-                let now = Instant::now();
-                if now >= deadline {
-                    break;
-                }
-                let rem = deadline.saturating_duration_since(now);
-                let (g, wait_res) = p.cv_work[slot_idx].wait_timeout(guard, rem).unwrap_or_else(|e| e.into_inner());
-                guard = g;
-                if wait_res.timed_out() {
-                    timed_out = true;
-                }
-            }
-            if guard.shutdown || !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n) {
+    let id = (slot_idx + 1) as i32;
+    let p = pool();
+    let mut seen = 0u64;
+    sift_par_host_colz_init();
+    let mut guard = p.lock();
+    loop {
+        let reap_epoch = || p.lease().map_or(0, |lease| lease.reap_epoch.load(Ordering::Relaxed));
+        let reap_seen = reap_epoch();
+        let wait_sec = effective_idle_seconds(guard.idle_seconds);
+        let deadline = Instant::now() + Duration::from_secs(wait_sec.max(0) as u64);
+        let mut timed_out = false;
+        while !guard.shutdown
+            && !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n)
+            && !timed_out
+        {
+            if reap_epoch() != reap_seen {
                 break;
             }
-            seen = guard.epoch;
-            let (fn_ptr, stop_ptr, ctx) = (guard.fn_ptr, guard.stop_ptr, guard.ctx as *mut c_void);
-            drop(guard);
-            if let Some(f) = fn_ptr {
-                f(id, ctx);
+            let now = Instant::now();
+            if now >= deadline {
+                break;
             }
-            let panicked = sift_pg_base::kept::take();
-            if panicked.is_some()
-                && let Some(stop) = stop_ptr
-            {
-                stop(ctx);
-            }
-            guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-            guard.panicked = guard.panicked.take().or(panicked);
-            guard.finished_n += 1;
-            if guard.finished_n == guard.active_n - 1 {
-                p.cv_done.notify_one();
+            let rem = deadline.saturating_duration_since(now);
+            let (g, wait_res) = p.cv_work[slot_idx].wait_timeout(guard, rem).unwrap_or_else(|e| e.into_inner());
+            guard = g;
+            if wait_res.timed_out() {
+                timed_out = true;
             }
         }
-        guard.workers[slot_idx].retiring = true;
+        if guard.shutdown || !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n) {
+            break;
+        }
+        seen = guard.epoch;
+        let job = guard.job;
         drop(guard);
-        sift_par_host_colz_fini();
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.workers[slot_idx].counted_live {
-            live_thread_release();
-            guard.workers[slot_idx].counted_live = false;
+        if let Some(job) = job {
+            job.run(id);
         }
-        guard.workers[slot_idx].spawned = false;
-        guard.workers[slot_idx].retiring = false;
-        guard.live -= 1;
-        if guard.live == 0 {
-            p.cv_done.notify_all();
+        let panicked = sift_pg_base::kept::take();
+        if panicked.is_some()
+            && let Some(job) = job
+        {
+            job.stop();
         }
+        guard = p.lock();
+        guard.panicked = guard.panicked.take().or(panicked);
+        guard.finished_n += 1;
+        if guard.finished_n == guard.active_n - 1 {
+            p.cv_done.notify_one();
+        }
+    }
+    guard.workers[slot_idx].retiring = true;
+    drop(guard);
+    sift_par_host_colz_fini();
+    let mut guard = p.lock();
+    if guard.workers[slot_idx].counted_live {
+        live_thread_release();
+        guard.workers[slot_idx].counted_live = false;
+    }
+    guard.workers[slot_idx].spawned = false;
+    guard.workers[slot_idx].retiring = false;
+    guard.live -= 1;
+    if guard.live == 0 {
+        p.cv_done.notify_all();
     }
 }
 fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
@@ -334,47 +316,37 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
         n as i32
     }
 }
-fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let p = pool();
-        let mut stopped = false;
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-        while guard.finished_n < guard.active_n - 1 {
-            let (g, _) = p
-                .cv_done
-                .wait_timeout(guard, Duration::from_millis(POOL_WAIT_POLL_MS))
-                .unwrap_or_else(|e| e.into_inner());
-            guard = g;
-            let want_cancel = check_interrupts && sift_par_host_should_cancel();
-            if want_cancel && !stopped && guard.finished_n < guard.active_n - 1 {
-                let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut u8);
-                stopped = true;
-                if let Some(stop_fn) = stop_ptr {
-                    drop(guard);
-                    stop_fn(ctx.cast());
-                    guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-                }
+/// Waits until the helpers have ended the job. A cancel makes them stop early when `cancellable` is set.
+fn finish(cancellable: bool) {
+    let p = pool();
+    let mut stopped = false;
+    let mut guard = p.lock();
+    while guard.finished_n < guard.active_n - 1 {
+        let poll = Duration::from_millis(POOL_WAIT_POLL_MS);
+        guard = p.cv_done.wait_timeout(guard, poll).unwrap_or_else(PoisonError::into_inner).0;
+        if cancellable && !stopped && guard.finished_n < guard.active_n - 1 && sift_par_host_should_cancel() {
+            stopped = true;
+            let job = guard.job;
+            drop(guard);
+            if let Some(job) = job {
+                job.stop();
             }
+            guard = p.lock();
         }
-        p.busy_flag.store(false, Ordering::Release);
-        let (leased, lease_shard) = (guard.leased, guard.lease_shard);
-        guard.leased = 0;
-        let panicked = guard.panicked.take();
-        drop(guard);
-        if let Some(error) = panicked {
-            sift_pg_base::kept::keep(error);
-        }
-        lease_give(lease_shard, leased);
-        sift_par_host_aux_workers(-leased);
-        if check_interrupts {
-            return sift_pg_base::kept::settle(sift_par_host_check_interrupts(err), err.as_mut());
-        }
-        SiftStatus::Ok
     }
+    p.busy_flag.store(false, Ordering::Release);
+    let (leased, lease_shard) = (core::mem::take(&mut guard.leased), guard.lease_shard);
+    let panicked = guard.panicked.take();
+    drop(guard);
+    if let Some(error) = panicked {
+        sift_pg_base::kept::keep(error);
+    }
+    lease_give(lease_shard, leased);
+    sift_par_host_aux_workers(-leased);
 }
 pub(crate) fn sift_rs_par_pool_proc_exit() {
     let p = pool();
-    let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = p.lock();
     guard.shutdown = true;
     p.shutdown_flag.store(true, Ordering::Release);
     for i in 0..(SIFT_PAR_MAX_THREADS - 1) {
@@ -385,17 +357,6 @@ pub(crate) fn sift_rs_par_pool_proc_exit() {
     while guard.live > 0 {
         guard = p.cv_done.wait(guard).unwrap_or_else(|e| e.into_inner());
     }
-}
-pub(crate) unsafe fn sift_rs_par_lease_init(lease: *mut CParLease) {
-    if lease.is_null() {
-        return;
-    }
-    let l = unsafe { &*lease };
-    for sh in &l.shard {
-        sh.busy.store(0, Ordering::Relaxed);
-    }
-    l.live_threads.store(0, Ordering::Relaxed);
-    l.reap_epoch.store(0, Ordering::Relaxed);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_usable() -> bool {
@@ -420,17 +381,21 @@ pub extern "C" fn sift_par_pool_threads() -> c_int {
         mpg.min(mpw.min((SIFT_PAR_MAX_THREADS - 1) as i32)) + 1
     }
 }
+/// Lets up to `nthreads - 1` helpers run a job. The caller is worker 0.
+///
+/// # Safety
+/// The functions must accept `ctx`, also from other threads, until [`wait`] or [`sift_par_pool_drain`] returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_pool_start(
     nthreads: c_int,
-    fn_ptr: SiftParJobFn,
-    stop_ptr: SiftParStopFn,
+    run: SiftParJobFn,
+    stop: SiftParStopFn,
     ctx: *mut c_void,
 ) {
     let p = pool();
     let (helpers, sh) = lease_take(nthreads - 1);
     if helpers > 0 {
-        let mut reg = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+        let mut reg = p.lock();
         let need_reg = !reg.exit_registered;
         if need_reg {
             reg.exit_registered = true;
@@ -440,14 +405,12 @@ pub unsafe extern "C" fn sift_par_pool_start(
             sift_par_host_register_exit();
         }
     }
-    let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = p.lock();
     guard.lease_shard = sh;
     let leased = if helpers > 0 { pool_create_locked(&mut guard, helpers) } else { 0 };
     guard.leased = leased;
     lease_give(sh, helpers - leased);
-    guard.fn_ptr = Some(fn_ptr);
-    guard.stop_ptr = Some(stop_ptr);
-    guard.ctx = ctx as usize;
+    guard.job = Some(Job { run, stop, ctx });
     guard.active_n = leased + 1;
     guard.finished_n = 0;
     guard.epoch = guard.epoch.wrapping_add(1);
@@ -458,37 +421,37 @@ pub unsafe extern "C" fn sift_par_pool_start(
     drop(guard);
     sift_par_host_aux_workers(leased);
 }
-pub(crate) fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
-    pool_wait_impl(true, err)
+/// Waits for the helpers. Fails after a cancel, and when a helper panicked.
+pub(crate) fn wait() -> Result<(), SiftError> {
+    finish(true);
+    // SAFETY: a session calls this on its own thread, and the buffer is writable.
+    call_host(|err| unsafe { sift_par_host_check_interrupts(err) })
 }
 pub extern "C" fn sift_par_pool_drain() {
-    let _ = pool_wait_impl(false, ptr::null_mut());
+    finish(false);
 }
 pub extern "C" fn sift_par_pool_busy() -> bool {
     pool().busy_flag.load(Ordering::Acquire)
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_par_pool_live() -> c_int {
-    pool().mu.lock().unwrap_or_else(|e| e.into_inner()).live
+    pool().lock().live
 }
 pub(crate) fn sift_rs_par_pool_before_shmem_exit() {
     let p = pool();
     if p.busy_flag.load(Ordering::Acquire) {
-        let guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-        let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut u8);
-        drop(guard);
-        if let Some(stop_fn) = stop_ptr {
-            unsafe { stop_fn(ctx.cast()) };
+        let job = p.lock().job;
+        if let Some(job) = job {
+            job.stop();
         }
-        let _ = pool_wait_impl(false, ptr::null_mut());
+        finish(false);
     }
     sift_rs_par_pool_proc_exit();
     p.lease_ptr.store(ptr::null_mut(), Ordering::Release);
     sift_par_host_lease_clear();
 }
 pub(crate) fn sift_rs_par_pool_fork_child() {
-    let fresh = Box::into_raw(Box::new(PoolState::new()));
-    POOL_PTR.store(fresh, Ordering::Release);
+    POOL_PTR.store(Box::leak(Box::new(PoolState::new())), Ordering::Release);
 }
 pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
     unsafe extern "C" fn idle_job(_worker: c_int, arg: *mut c_void) {
@@ -500,7 +463,7 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
     let jobs = AtomicU32::new(0);
     let mut retired = true;
     {
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = p.lock();
         guard.idle_seconds = 0;
     }
     for _ in 0..3 {
@@ -510,9 +473,9 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
         unsafe {
             sift_par_pool_start(2, idle_job, idle_stop, ((&jobs as *const AtomicU32) as *mut u8).cast());
         }
-        let _ = pool_wait_impl(false, ptr::null_mut());
+        finish(false);
         let deadline = Instant::now() + Duration::from_secs(1);
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = p.lock();
         while guard.live > 0 {
             let now = Instant::now();
             if now >= deadline {
@@ -528,7 +491,7 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
         retired = guard.live == 0;
     }
     {
-        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = p.lock();
         guard.idle_seconds = POOL_IDLE_SECONDS;
     }
     retired && jobs.load(Ordering::Relaxed) == 3

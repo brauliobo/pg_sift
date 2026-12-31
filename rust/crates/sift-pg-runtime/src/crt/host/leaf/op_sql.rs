@@ -258,13 +258,11 @@ pub(crate) unsafe fn sql_status_guarded(
         pg::sift_crt_pg_status_row(cand.cast(), row.cast(), scratch, rollback, &mut sa_p3, &mut sa_u1)?;
         if !sa_p3.is_null() {
             let ed = &*sa_p3.cast::<CErrorDataHead>();
-            let msg = if ed.message.is_null() { c"".as_ptr() } else { ed.message.cast_const() };
-            let _ = crate::csys::sql_status::sift_rs_status_row_unreadable(
-                row.cast(),
-                &*cand.cast::<CStatusCandidate>(),
-                msg,
-            );
+            let message = crate::csys::sql_api::opt_cstr(ed.message).unwrap_or_default();
+            let noted =
+                crate::csys::sql_status::sift_rs_status_row_unreadable(&mut *row.cast(), &*cand.cast(), message);
             FreeErrorData(sa_p3.cast());
+            noted?;
             Ok(1)
         } else {
             Ok(sa_u1)

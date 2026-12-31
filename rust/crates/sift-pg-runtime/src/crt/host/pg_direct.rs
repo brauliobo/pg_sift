@@ -12,7 +12,6 @@ use sift_abi::{
     PgTupleDesc, SiftStatus,
 };
 use sift_host::SiftError;
-pub(crate) use sift_pg_base::pg::pg_try_eb as try_pg_err;
 use sift_pg_base::pg::{externs, mcxt_current, server};
 use sift_pg_base::sys;
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;

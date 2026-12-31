@@ -6,16 +6,12 @@ use crate::crt::host::{
 };
 use crate::crt::host::{pg, sql_inspect};
 use crate::crt::misc::sift_shrink_block_name;
-use crate::csys::sql_api::{
-    CApiRel, CApiSpace, CMaintainResult, sift_rs_api_check_desc, sift_rs_api_percent_str, sift_rs_api_ratio_str,
-    sift_rs_maintain_f2,
-};
+use crate::csys::sql_api::{CApiRel, CApiSpace, CMaintainResult, percent_text, ratio_text, sift_rs_maintain_f2};
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult, ST_NCOLS};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 const XIDOID: u32 = 28;
@@ -136,18 +132,10 @@ pub(crate) unsafe fn sift_sql_host_text_datum(s: *const c_char) -> Result<usize,
     unsafe { pg::sift_crt_pg_cstring_text(s) }
 }
 pub(crate) unsafe fn sift_sql_host_percent_datum(part: u64, whole: u64) -> Result<usize, SiftError> {
-    let mut buf: [c_char; 64] = [0; 64];
-    unsafe {
-        sift_rs_api_percent_str(part, whole, buf.as_mut_ptr(), buf.len());
-        numeric_in_datum(buf.as_ptr())
-    }
+    unsafe { numeric_in_datum(percent_text(part, whole).as_ptr()) }
 }
 pub(crate) unsafe fn sift_sql_host_ratio_datum(num: u64, den: u64) -> Result<usize, SiftError> {
-    let mut buf: [c_char; 64] = [0; 64];
-    unsafe {
-        sift_rs_api_ratio_str(num, den, buf.as_mut_ptr(), buf.len());
-        numeric_in_datum(buf.as_ptr())
-    }
+    unsafe { numeric_in_datum(ratio_text(num, den).as_ptr()) }
 }
 pub(crate) unsafe fn sift_sql_host_parts_run(r: *const CApiRel, row: *mut u8) -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_parts(crate::ffi_ptr(r), row.cast()) }
@@ -216,10 +204,6 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(relid: u32) -> Result<(*mut H
         actions::inspect_try_open(pg::sift_crt_pg_try_relation, (&raw mut busy).cast(), u64::from(relid), 1)?
     };
     Ok((rel, busy))
-}
-#[inline]
-pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut HostRel) {
-    unsafe { q_sql::sql_rel_close_share(rel.cast()) };
 }
 pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
     r: *mut CApiRel,
@@ -308,7 +292,8 @@ pub(super) unsafe fn check_desc_inner(
         let mut actual = [0u32; ST_NCOLS + 8];
         let natts = pg::sift_crt_pg_attr_types(desc.cast_const().cast(), actual.as_mut_ptr().cast()) as i32;
         if (natts as usize) <= actual.len()
-            && sift_rs_api_check_desc(natts, opt_slice(actual.as_ptr(), natts as usize), types.as_ptr(), nmin, ncols)
+            && (nmin..=ncols).contains(&natts)
+            && types.starts_with(&actual[..natts as usize])
         {
             return Ok(());
         }

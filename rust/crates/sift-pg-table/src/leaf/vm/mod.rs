@@ -14,8 +14,8 @@ use crate::common::{
 };
 use crate::f2::vm::{CVmIo, CVmMetaSnap, CVmPartMeta, CVmPartSnap};
 use crate::host::{
-    part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete, read_col_delta_inner, read_parts_vec,
-    sift_cache_delete_context, sift_cache_register, sift_col_delta_page_check, sift_f2_step_budget,
+    dsm_find, dsm_try, part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete, read_col_delta_inner,
+    read_parts_vec, sift_cache_delete_context, sift_cache_register, sift_col_delta_page_check, sift_f2_step_budget,
     sift_f2_store_cached, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor,
     sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
     sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc, sift_r3_pend_del_read_chain,
@@ -273,20 +273,24 @@ unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) 
     let raw;
     if which == 0 {
         let (name, size) = (c"sift_vblk_recycle_2", size_of::<F2VmRecycleShm>());
-        raw = unsafe { crate::leaf::dsm_attach_or_create(name, size, vm_recycle_shm_init, create) };
+        raw = if create {
+            unsafe { dsm_try(name, size, vm_recycle_shm_init) }.unwrap_or(ptr::null_mut())
+        } else {
+            dsm_find(name).ok().flatten().map_or(ptr::null_mut(), |(at, _)| at)
+        };
         if !raw.is_null() {
-            let s = unsafe { &mut *raw.cast::<F2VmRecycleShm>() };
             unsafe {
+                let s = &mut *raw.cast::<F2VmRecycleShm>();
                 let _ = sift_f2_pg_tranche(s.tranche, c"SiftVblkRecycle".as_ptr());
                 *ctrl_out = s.pools.as_mut_ptr().cast();
             }
         }
     } else {
         let (name, size) = (c"sift_vm_orphans", size_of::<F2VmOrphanShm>());
-        raw = unsafe { crate::leaf::dsm_attach_or_create(name, size, vm_orphan_shm_init, true) };
+        raw = unsafe { dsm_try(name, size, vm_orphan_shm_init) }.unwrap_or(ptr::null_mut());
         if !raw.is_null() {
-            let s = unsafe { &mut *raw.cast::<F2VmOrphanShm>() };
             unsafe {
+                let s = &mut *raw.cast::<F2VmOrphanShm>();
                 let _ = sift_f2_pg_tranche(s.tranche, c"SiftVmOrphans".as_ptr());
                 *ctrl_out = s.counts.as_mut_ptr().cast();
             }

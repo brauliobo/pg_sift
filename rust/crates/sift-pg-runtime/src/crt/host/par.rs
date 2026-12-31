@@ -1,18 +1,16 @@
 use crate::crt::host::leaf::q_sql;
 use crate::crt::host::pg_syms;
 use crate::crt::host::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, pg, pg_err, sift_r3_host_check_interrupts};
-use crate::crt::pg_rs_call;
-use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, sift_rs_par_run};
+use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, ParEnd, sift_rs_par_run};
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
-use crate::csys::par_pool::{CParLease, sift_rs_par_pool_wait};
+use crate::csys::par_pool::{self, CParLease};
 use crate::runtime::shm_morsel::morsel_queue_sized;
-use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::morsel::MorselHead;
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
@@ -54,12 +52,8 @@ pub(crate) use crate::crt::host::leaf::q_sql::par_colz_init as sift_par_host_col
 pub(crate) fn sift_par_host_should_cancel() -> bool {
     q_sql::par_should_cancel() != 0
 }
-pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_par_host_check_interrupts(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_host_check_interrupts(err) }
-}
-#[inline]
-pub(crate) fn sift_par_host_interrupt_pending() -> bool {
-    unsafe { pg_syms::InterruptPending != 0 }
 }
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: usize) -> bool {
@@ -68,10 +62,6 @@ pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: u
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
     unsafe { q_sql::par_sigmask_pop(saved_buf.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_par_host_try(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    unsafe { pg::try_pg_err(err, f) }
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
@@ -136,7 +126,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_pool_wait() {
-    unsafe { pg_global::call(|eb| sift_rs_par_pool_wait(eb)) };
+    unsafe { pg_global::result(par_pool::wait) };
 }
 pub unsafe extern "C" fn sift_par_run(
     cfg: *const CParCfg,
@@ -145,24 +135,15 @@ pub unsafe extern "C" fn sift_par_run(
     arenas: *mut CParArenas,
     rel: *mut HostRel,
 ) -> bool {
-    let (mut ok, mut rethrow_worker) = (true, false);
-    let mut werr = CShmErr { code: 0, arg0: 0, arg1: 0, msg: [0; 96], hint: ptr::null() };
+    // SAFETY: C passes a job, its argument and its arenas together, and `rel` is null or open.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_par_run(crate::csys::par_morsel::SiftRsParRunArgs {
-                cfg,
-                ops,
-                ctx,
-                arenas,
-                out_ok: &mut ok,
-                out_rethrow_worker: &mut rethrow_worker,
-                out_worker_err: &mut werr,
-                err: eb,
-            })
-        });
-        if rethrow_worker {
-            pg_result(rel, || pg::sift_crt_pg_par_rethrow(rel.cast(), crate::ffi_ptr(&raw const werr)));
-        }
+        pg_result_out(rel, true, |is_whole| {
+            match sift_rs_par_run(&*cfg, &*ops, ctx, arenas)? {
+                ParEnd::Whole => {}
+                ParEnd::Drained => *is_whole = false,
+                ParEnd::Refused(err) => pg::sift_crt_pg_par_rethrow(rel.cast(), crate::ffi_ptr(&raw const err))?,
+            }
+            Ok(())
+        })
     }
-    ok
 }

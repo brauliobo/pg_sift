@@ -272,18 +272,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_rs_map_preagg_cover: crate::f2::agg::map::cover::sift_rs_map_preagg_cover,
     sift_rs_map_preagg_end: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end,
     sift_rs_map_preagg_try_granule: crate::f2::agg::map::cover::sift_rs_mc_try_granule,
-    sift_rs_par_run: |cfg, ops, ctx, arenas, out_ok, out_rethrow_worker, out_worker_err, err| unsafe {
-        sift_pg_runtime::csys::par_morsel::sift_rs_par_run(sift_pg_runtime::csys::par_morsel::SiftRsParRunArgs {
-            cfg,
-            ops,
-            ctx,
-            arenas,
-            out_ok,
-            out_rethrow_worker,
-            out_worker_err,
-            err,
-        })
-    },
+    sift_rs_par_run: sift_pg_runtime::csys::par_morsel::sift_rs_par_run,
     sift_rs_r3_cache_adopt_in: sift_pg_runtime::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in,
     sift_rs_r3_cache_commit: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_commit,
     sift_rs_r3_cache_room: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_room,

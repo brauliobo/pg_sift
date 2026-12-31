@@ -49,10 +49,6 @@ impl<const WORDS: usize> SharedName<WORDS> {
             word.store(u64::from_ne_bytes(core::array::from_fn(|_| bytes.next().unwrap_or(0))), Ordering::Relaxed);
         }
     }
-
-    pub fn as_ptr(&self) -> *const u8 {
-        self.0.as_ptr().cast()
-    }
 }
 
 /// Directory entry of 72 bytes. The holder of the exclusive lock changes it; `users` changes at any time.

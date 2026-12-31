@@ -12,7 +12,7 @@ use crate::crt::host::{memory_transactions, pg};
 use crate::crt::memtrack::sift_mem_budget_bytes;
 use crate::crt::{manifest_combiner, small};
 use crate::csys::dsmreg_entry::c_str;
-use crate::csys::shm_dsmreg::{Open, open};
+use crate::csys::shm_dsmreg::{DsmOpen, open};
 use crate::shm::combiner;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -319,7 +319,7 @@ unsafe fn partition_memory(
 ) -> Result<*mut u8, SiftError> {
     let mut aligned = cache.with(Cell::get);
     if aligned.is_null() {
-        let how = Open { any_size: true, ..Default::default() };
+        let how = DsmOpen { any_size: true, ..Default::default() };
         let raw = unsafe { open(c_str(name), count * 128 + 128, init, how) }?;
         aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
         cache.with(|c| c.set(aligned));

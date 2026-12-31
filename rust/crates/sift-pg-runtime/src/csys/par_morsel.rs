@@ -1,640 +1,497 @@
-use crate::abi::consts::SIFT_ERR_ARENA_FULL;
-pub(crate) use crate::crt::host::par::{
-    sift_par_host_check_interrupts, sift_par_host_interrupt_pending, sift_par_host_try,
-};
-use crate::csys::par_pool::{
-    SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start, sift_rs_par_pool_wait,
-};
+//! A job that the threads of one process share: they take its items from a queue or a ring, and then its parts.
+
+use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
+use crate::csys::par_pool::{self, SIFT_PAR_MAX_THREADS, sift_par_pool_drain, sift_par_pool_start};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_shm::morsel::{LocalMorselQueue, MORSEL_LANES, MorselHead};
-use std::sync::{Condvar, Mutex, OnceLock};
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
+use sift_pg_base::pg::{check_interrupts, pg_try_call};
+pub use sift_pg_f2_scope::shared::{CParArenas, CParCfg, CParOps, CParRange, CParThreadArenas, ParEnd};
+use sift_shm::morsel::{LocalMorselQueue, MorselHead};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+
 pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
 pub const SIFT_PAR_MODE_RING: u32 = 1;
-use crate::abi::consts::SIFT_ERR_SERIAL;
-use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
-const RING_POLL_MS: u64 = 50;
-const RING_RUN: u8 = 0;
-const RING_DONE: u8 = 1;
-const RING_REPLAY: u8 = 2;
-const RING_FAILED: u8 = 3;
-pub use sift_pg_f2_scope::shared::{CParArenas, CParCfg, CParOps, CParRange, CParThreadArenas};
+const RING_POLL: Duration = Duration::from_millis(50);
+const RUNS: u8 = 0;
+const DONE: u8 = 1;
+const REPLAY: u8 = 2;
+const FAILED: u8 = 3;
+const NO_ERROR: CShmErr = CShmErr { code: 0, arg0: 0, arg1: 0, hint: ptr::null(), msg: [0; 96] };
+
 pub extern "C" fn sift_morsel_size(n_parts: u32) -> usize {
     MorselHead::size_for(n_parts)
 }
-struct MorselRing {
-    mu: Mutex<()>,
-    cv_work: Condvar,
-    cv_reclaim: Condvar,
+
+/// Items that the leader fills while the helpers work, and whose slots it uses again.
+struct Ring {
+    lock: Mutex<()>,
+    work: Condvar,
+    reclaim: Condvar,
     slots: u32,
     published: AtomicU32,
     claimed: AtomicU32,
     released: AtomicU32,
-    eof: AtomicBool,
+    ended: AtomicBool,
     helpers_waiting: AtomicU32,
     leader_waiting: AtomicBool,
-    state: [AtomicU8; SIFT_PAR_RING_MAX],
+    states: [AtomicU8; SIFT_PAR_RING_MAX],
 }
-impl MorselRing {
-    fn new(slots: u32) -> Self {
-        Self {
-            mu: Mutex::new(()),
-            cv_work: Condvar::new(),
-            cv_reclaim: Condvar::new(),
+
+impl Ring {
+    fn new(slots: u32) -> Box<Self> {
+        Box::new(Self {
+            lock: Mutex::new(()),
+            work: Condvar::new(),
+            reclaim: Condvar::new(),
             slots,
             published: AtomicU32::new(0),
             claimed: AtomicU32::new(0),
             released: AtomicU32::new(0),
-            eof: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
             helpers_waiting: AtomicU32::new(0),
             leader_waiting: AtomicBool::new(false),
-            state: core::array::from_fn(|_| AtomicU8::new(RING_RUN)),
+            states: core::array::from_fn(|_| AtomicU8::new(RUNS)),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        self.lock.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn state(&self, item: u32) -> &AtomicU8 {
+        &self.states[(item % self.slots) as usize]
+    }
+
+    fn try_claim(&self) -> Option<u32> {
+        let next = |item| (item < self.published.load(Ordering::Acquire)).then_some(item + 1);
+        self.claimed.try_update(Ordering::AcqRel, Ordering::Relaxed, next).ok()
+    }
+
+    fn publish(&self, item: u32) {
+        self.state(item).store(RUNS, Ordering::Relaxed);
+        self.published.store(item + 1, Ordering::SeqCst);
+        if self.helpers_waiting.load(Ordering::SeqCst) > 0 {
+            let _locked = self.lock();
+            self.work.notify_one();
         }
     }
-    #[inline]
-    fn try_claim(&self) -> Option<u32> {
-        let mut c = self.claimed.load(Ordering::Relaxed);
-        loop {
-            let pub_n = self.published.load(Ordering::Acquire);
-            if c >= pub_n {
-                return None;
-            }
-            match self.claimed.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Relaxed) {
-                Ok(_) => return Some(c),
-                Err(actual) => c = actual,
-            }
-        }
+
+    fn end(&self) {
+        self.ended.store(true, Ordering::Release);
+        let _locked = self.lock();
+        self.work.notify_all();
+    }
+
+    /// The items that are published and not released. Only the leader changes both ends.
+    fn unreleased(&self) -> core::ops::Range<u32> {
+        self.released.load(Ordering::Relaxed)..self.published.load(Ordering::Relaxed)
     }
 }
+
+enum Source {
+    Queue(LocalMorselQueue<2>),
+    Ring(Box<Ring>),
+}
+
 struct ParRun {
     ops: CParOps,
     ctx: *mut c_void,
-    ar: *mut CParArenas,
-    queue: Option<LocalMorselQueue<2>>,
-    ring: Option<Box<MorselRing>>,
-    mode: u32,
-    completed: bool,
-    nthreads: i32,
-    worker_error: OnceLock<CShmErr>,
+    arenas: *mut CParArenas,
+    source: Source,
+    nthreads: u32,
+    /// The first error with which a thread refused to go on.
+    refused: OnceLock<CShmErr>,
     halt: AtomicBool,
     next_part: AtomicU32,
     nparts: u32,
     left: [AtomicU64; SIFT_PAR_MAX_THREADS],
-    err_buf: *mut SiftErrBuf,
-    leader_status: AtomicU32,
 }
+
+/// What one thread does in a phase. The leader is worker 0, and only it gets errors of PostgreSQL.
+type Work = fn(&ParRun, worker: c_int) -> Result<(), SiftError>;
+
 impl ParRun {
-    #[inline]
-    fn leader_err(&self) -> SiftStatus {
-        SiftStatus::from_u32(self.leader_status.load(Ordering::Relaxed))
-    }
-    #[inline]
     fn halted(&self) -> bool {
         self.halt.load(Ordering::Relaxed)
     }
-    fn run_halt(&self) {
+
+    fn halt(&self) {
         self.halt.store(true, Ordering::Relaxed);
-        if self.mode == SIFT_PAR_MODE_RING
-            && self.nthreads > 1
-            && let Some(ref g) = self.ring
+        if let Source::Ring(ring) = &self.source {
+            let _locked = ring.lock();
+            ring.work.notify_all();
+            ring.reclaim.notify_one();
+        }
+    }
+
+    fn refuse(&self, err: CShmErr) {
+        self.refused.get_or_init(|| err);
+        self.halt();
+    }
+
+    /// Runs a function of the job that may raise an error of PostgreSQL. Only the leader does this.
+    fn lead<T>(call: impl FnOnce() -> T) -> Result<T, SiftError> {
+        // SAFETY: the callers pass only a call of one function with plain arguments.
+        unsafe { pg_try_call(call) }
+    }
+
+    /// Runs the first phase on the items from `first` to `end`. An error comes with the number of items done.
+    fn phase1(&self, worker: c_int, first: u32, end: u32) -> Result<(), (u32, CShmErr)> {
+        let Some(phase1) = self.ops.phase1 else { return Ok(()) };
+        let (mut done, mut err) = (0, NO_ERROR);
+        // SAFETY: the job came with its argument, and every worker has arenas of its own.
+        let is_done = unsafe {
+            let scratch: *mut CShmArena = &raw mut (*self.arenas).w[worker as usize].scratch;
+            (*scratch).used = 0;
+            phase1(self.ctx, worker, first, end, scratch, &mut done, &mut err)
+        };
+        if is_done { Ok(()) } else { Err((done, err)) }
+    }
+
+    fn work_queue(&self, queue: &LocalMorselQueue<2>, worker: c_int) -> Result<(), SiftError> {
+        let queue = queue.queue();
+        while !self.halted()
+            && let Some(items) = queue.claim(worker as u32)
         {
-            let _guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-            g.cv_work.notify_all();
-            g.cv_reclaim.notify_one();
-        }
-    }
-    fn fail(&self, err: &CShmErr) {
-        let _ = self.worker_error.set(*err);
-        self.run_halt();
-    }
-    #[inline]
-    fn record_leader_err(&self, st: SiftStatus) -> bool {
-        if st != SiftStatus::Ok {
-            self.leader_status.store(st as u32, Ordering::Relaxed);
-            self.run_halt();
-            return true;
-        }
-        false
-    }
-    #[inline]
-    fn check_leader_interrupts(&self) -> bool {
-        let st = unsafe { sift_par_host_check_interrupts(self.err_buf) };
-        self.record_leader_err(st)
-    }
-    #[inline]
-    fn scratch_arena(&self, t: i32) -> *mut CShmArena {
-        unsafe { &raw mut (*self.ar).w[t as usize].scratch }
-    }
-    #[inline]
-    fn work_arena(&self, t: i32) -> *mut CShmArena {
-        unsafe { &raw mut (*self.ar).w[t as usize].work }
-    }
-    fn phase1_loop(&self, t: i32) {
-        unsafe {
-            let scratch = self.scratch_arena(t);
-            let Some(phase1) = self.ops.phase1 else {
-                return;
-            };
-            let Some(queue) = self.queue.as_ref().map(LocalMorselQueue::queue) else {
-                return;
-            };
-            while !self.halted()
-                && let Some(m) = queue.claim(t as u32)
-            {
-                let mut done = 0u32;
-                let mut err = zero_shm_err();
-                (*scratch).used = 0;
-                let ok = phase1(self.ctx, t, m.first, m.first + m.n, scratch, &mut done, &mut err);
-                if !ok {
-                    let lo = (m.first + done) as u64;
-                    let hi = (m.first + m.n) as u64;
-                    self.left[t as usize].store(lo | (hi << 32), Ordering::Relaxed);
-                    self.fail(&err);
-                    return;
-                }
-                if t == 0 && self.check_leader_interrupts() {
-                    return;
-                }
+            let end = items.first + items.n;
+            if let Err((done, err)) = self.phase1(worker, items.first, end) {
+                let left = u64::from(items.first + done) | u64::from(end) << 32;
+                self.left[worker as usize].store(left, Ordering::Relaxed);
+                self.refuse(err);
+                break;
+            }
+            if worker == 0 {
+                check_interrupts()?;
             }
         }
+        Ok(())
     }
-    fn ring_item(&self, t: i32, item: u32) -> u8 {
-        let scratch = self.scratch_arena(t);
-        let Some(phase1) = self.ops.phase1 else {
-            return RING_DONE;
+
+    fn work_item(&self, ring: &Ring, worker: c_int, item: u32) -> u8 {
+        let state = match self.phase1(worker, item, item + 1) {
+            Ok(()) => DONE,
+            Err((_, err)) if matches!(err.code, SIFT_ERR_ARENA_FULL | SIFT_ERR_SERIAL) => REPLAY,
+            Err((_, err)) => {
+                self.refuse(err);
+                FAILED
+            }
         };
-        let mut err = zero_shm_err();
-        let mut done = 0u32;
-        unsafe { (*scratch).used = 0 };
-        if unsafe { phase1(self.ctx, t, item, item + 1, scratch, &mut done, &mut err) } {
-            return RING_DONE;
-        }
-        if err.code == SIFT_ERR_ARENA_FULL || err.code == SIFT_ERR_SERIAL {
-            return RING_REPLAY;
-        }
-        self.fail(&err);
-        RING_FAILED
+        ring.state(item).store(state, Ordering::SeqCst);
+        state
     }
-    fn ring_settle_item(&self, item: u32, replay: bool) -> bool {
-        if replay && let Some(fb) = self.ops.fallback_item {
-            let st = unsafe { sift_par_host_try(self.err_buf, || fb(self.ctx, item)) };
-            if self.record_leader_err(st) {
-                return false;
-            }
-        }
-        if let Some(rel) = self.ops.release_slot {
-            let st = unsafe { sift_par_host_try(self.err_buf, || rel(self.ctx, item)) };
-            if self.record_leader_err(st) {
-                return false;
-            }
-        }
-        true
-    }
-    fn ring_helper(&self, t: i32) {
-        let Some(ref g) = self.ring else {
-            return;
-        };
+
+    fn help_ring(&self, ring: &Ring, worker: c_int) {
         while !self.halted() {
-            let eof = g.eof.load(Ordering::Acquire);
-            if let Some(item) = g.try_claim() {
-                let st = self.ring_item(t, item);
-                g.state[(item % g.slots) as usize].store(st, Ordering::SeqCst);
-                if g.leader_waiting.load(Ordering::SeqCst) {
-                    let _guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-                    g.cv_reclaim.notify_one();
+            let ended = ring.ended.load(Ordering::Acquire);
+            if let Some(item) = ring.try_claim() {
+                self.work_item(ring, worker, item);
+                if ring.leader_waiting.load(Ordering::SeqCst) {
+                    let _locked = ring.lock();
+                    ring.reclaim.notify_one();
                 }
                 continue;
             }
-            if eof {
+            if ended {
                 break;
             }
-            let mut guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-            g.helpers_waiting.fetch_add(1, Ordering::SeqCst);
-            while !self.halted()
-                && !g.eof.load(Ordering::Acquire)
-                && g.claimed.load(Ordering::Acquire) >= g.published.load(Ordering::SeqCst)
-            {
-                guard = g.cv_work.wait(guard).unwrap_or_else(|e| e.into_inner());
-            }
-            g.helpers_waiting.fetch_sub(1, Ordering::SeqCst);
-            drop(guard);
-        }
-    }
-    fn ring_range(&self) -> Option<(u32, u32, u32)> {
-        let g = self.ring.as_ref()?;
-        Some((g.released.load(Ordering::Relaxed), g.published.load(Ordering::Relaxed), g.slots))
-    }
-    fn ring_reclaim(&self) -> bool {
-        let Some((rel, pub_n, slots)) = self.ring_range() else {
-            return true;
-        };
-        for r in rel..pub_n {
-            let Some(ref g) = self.ring else {
-                return true;
+            let locked = ring.lock();
+            ring.helpers_waiting.fetch_add(1, Ordering::SeqCst);
+            let is_idle = |_: &mut ()| {
+                !self.halted()
+                    && !ring.ended.load(Ordering::Acquire)
+                    && ring.claimed.load(Ordering::Acquire) >= ring.published.load(Ordering::SeqCst)
             };
-            let st = g.state[(r % slots) as usize].load(Ordering::Acquire);
-            if st == RING_RUN || st == RING_FAILED {
+            let _locked = ring.work.wait_while(locked, is_idle).unwrap_or_else(PoisonError::into_inner);
+            ring.helpers_waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The leader takes back the slot of an item, and first does the item itself when `replay` is set.
+    fn release(&self, ring: &Ring, item: u32, replay: bool) -> Result<(), SiftError> {
+        let ctx = self.ctx;
+        if let Some(fallback) = self.ops.fallback_item.filter(|_| replay) {
+            // SAFETY: the job came with its argument.
+            Self::lead(|| unsafe { fallback(ctx, item) })?;
+        }
+        if let Some(release) = self.ops.release_slot {
+            // SAFETY: as above.
+            Self::lead(|| unsafe { release(ctx, item) })?;
+        }
+        ring.released.store(item + 1, Ordering::Release);
+        Ok(())
+    }
+
+    fn release_done(&self, ring: &Ring) -> Result<(), SiftError> {
+        for item in ring.unreleased() {
+            match ring.state(item).load(Ordering::Acquire) {
+                RUNS | FAILED => break,
+                state => self.release(ring, item, state == REPLAY)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn feed(&self, item: u32) -> Result<bool, SiftError> {
+        let (feed, ctx) = (self.ops.feed_slot, self.ctx);
+        check_interrupts()?;
+        // SAFETY: the job came with its argument.
+        feed.map_or(Ok(false), |feed| Self::lead(|| unsafe { feed(ctx, item) }))
+    }
+
+    fn may_feed(&self) -> Result<bool, SiftError> {
+        let (may_feed, ctx) = (self.ops.may_feed, self.ctx);
+        // SAFETY: the job came with its argument.
+        may_feed.map_or(Ok(true), |may_feed| Self::lead(|| unsafe { may_feed(ctx) }))
+    }
+
+    fn wait_for_helpers(&self, ring: &Ring) -> Result<(), SiftError> {
+        let locked = ring.lock();
+        ring.leader_waiting.store(true, Ordering::SeqCst);
+        let mut unreleased = ring.unreleased();
+        let is_ready = unreleased.next().is_some_and(|item| ring.state(item).load(Ordering::SeqCst) != RUNS);
+        if !self.halted() && !is_ready {
+            drop(ring.reclaim.wait_timeout(locked, RING_POLL));
+        }
+        ring.leader_waiting.store(false, Ordering::Relaxed);
+        check_interrupts()
+    }
+
+    fn lead_ring(&self, ring: &Ring) -> Result<(), SiftError> {
+        while !self.halted() {
+            self.release_done(ring)?;
+            let (unreleased, ended) = (ring.unreleased(), ring.ended.load(Ordering::Relaxed));
+            if !ended && (unreleased.len() as u32) < ring.slots && self.may_feed()? {
+                if self.feed(unreleased.end)? {
+                    ring.publish(unreleased.end);
+                } else {
+                    ring.end();
+                }
+            } else if let Some(item) = ring.try_claim() {
+                self.work_item(ring, 0, item);
+            } else if ended && unreleased.is_empty() {
                 break;
-            }
-            if !self.ring_settle_item(r, st == RING_REPLAY) {
-                return false;
-            }
-            g.released.store(r + 1, Ordering::Release);
-        }
-        true
-    }
-    fn ring_may_feed(&self) -> Option<bool> {
-        let Some(mf) = self.ops.may_feed else {
-            return Some(true);
-        };
-        let mut out = false;
-        let st = unsafe { sift_par_host_try(self.err_buf, || out = mf(self.ctx)) };
-        if self.record_leader_err(st) {
-            return None;
-        }
-        Some(out)
-    }
-    fn ring_wait(&self) -> bool {
-        if let Some(ref g) = self.ring {
-            let guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-            g.leader_waiting.store(true, Ordering::SeqCst);
-            let rel = g.released.load(Ordering::Relaxed);
-            let pub_n = g.published.load(Ordering::Relaxed);
-            let ready = rel < pub_n && g.state[(rel % g.slots) as usize].load(Ordering::SeqCst) != RING_RUN;
-            if !self.halted() && !ready {
-                let _ = g.cv_reclaim.wait_timeout(guard, Duration::from_millis(RING_POLL_MS));
             } else {
-                drop(guard);
+                self.wait_for_helpers(ring)?;
             }
-            g.leader_waiting.store(false, Ordering::Relaxed);
         }
-        if sift_par_host_interrupt_pending() {
-            return !self.check_leader_interrupts();
-        }
-        true
+        Ok(())
     }
-    fn ring_leader(&self) {
-        let Some(feed_fn) = self.ops.feed_slot else {
-            return;
-        };
-        while !self.halted() {
-            if !self.ring_reclaim() {
-                return;
-            }
-            let (pub_n, rel, slots, is_eof) = {
-                let Some(ref g) = self.ring else {
-                    return;
-                };
-                (
-                    g.published.load(Ordering::Relaxed),
-                    g.released.load(Ordering::Relaxed),
-                    g.slots,
-                    g.eof.load(Ordering::Relaxed),
-                )
-            };
-            let can_feed = if !is_eof && pub_n.wrapping_sub(rel) < slots {
-                match self.ring_may_feed() {
-                    Some(v) => v,
-                    None => return,
-                }
-            } else {
-                false
-            };
-            if can_feed {
-                if self.check_leader_interrupts() {
-                    return;
-                }
-                let mut made = false;
-                let st = unsafe { sift_par_host_try(self.err_buf, || made = feed_fn(self.ctx, pub_n)) };
-                if self.record_leader_err(st) {
-                    return;
-                }
-                if let Some(ref g) = self.ring {
-                    if made {
-                        g.state[(pub_n % slots) as usize].store(RING_RUN, Ordering::Relaxed);
-                        g.published.store(pub_n + 1, Ordering::SeqCst);
-                        if g.helpers_waiting.load(Ordering::SeqCst) > 0 {
-                            let _guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-                            g.cv_work.notify_one();
-                        }
-                    } else {
-                        g.eof.store(true, Ordering::Release);
-                        let _guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
-                        g.cv_work.notify_all();
-                    }
-                }
-            } else if let Some(item) = self.ring.as_ref().and_then(|g| g.try_claim()) {
-                let st = self.ring_item(0, item);
-                if let Some(ref g) = self.ring {
-                    g.state[(item % g.slots) as usize].store(st, Ordering::Release);
-                }
-            } else if is_eof && rel == pub_n {
-                break;
-            } else if !self.ring_wait() {
-                return;
-            }
-        }
-    }
-    fn ring_inline(&self) {
-        let Some(feed_fn) = self.ops.feed_slot else {
-            return;
-        };
-        let mut item = 0u32;
-        while !self.halted() {
-            if self.check_leader_interrupts() {
-                return;
-            }
-            let mut made = false;
-            let st = unsafe { sift_par_host_try(self.err_buf, || made = feed_fn(self.ctx, item)) };
-            if self.record_leader_err(st) || !made {
-                return;
-            }
-            let rstate = self.ring_item(0, item);
-            if let Some(ref g) = self.ring {
-                g.published.store(item + 1, Ordering::Relaxed);
-                g.state[(item % g.slots) as usize].store(rstate, Ordering::Relaxed);
-            }
-            if rstate == RING_FAILED {
+
+    fn work_ring_alone(&self, ring: &Ring) -> Result<(), SiftError> {
+        for item in 0.. {
+            if self.halted() || !self.feed(item)? {
                 break;
             }
-            if !self.ring_settle_item(item, rstate == RING_REPLAY) {
-                return;
+            ring.publish(item);
+            match self.work_item(ring, 0, item) {
+                FAILED => break,
+                state => self.release(ring, item, state == REPLAY)?,
             }
-            if let Some(ref g) = self.ring {
-                g.released.store(item + 1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn first_phase(&self, worker: c_int) -> Result<(), SiftError> {
+        match &self.source {
+            Source::Queue(queue) => self.work_queue(queue, worker),
+            Source::Ring(ring) if self.nthreads <= 1 => self.work_ring_alone(ring),
+            Source::Ring(ring) if worker == 0 => self.lead_ring(ring),
+            Source::Ring(ring) => {
+                self.help_ring(ring, worker);
+                Ok(())
             }
-            item = item.wrapping_add(1);
         }
     }
-    fn ring_close(&self, replay: bool) {
-        if self.ops.release_emits && (!self.completed || self.worker_error.get().is_some()) {
-            return;
+
+    fn next_part(&self, end: u32) -> Option<u32> {
+        (!self.halted()).then(|| self.next_part.fetch_add(1, Ordering::Relaxed)).filter(|&part| part < end)
+    }
+
+    fn prepare(&self, _worker: c_int) -> Result<(), SiftError> {
+        let Some(prepare) = self.ops.prepare else { return Ok(()) };
+        while let Some(thread) = self.next_part(self.nthreads) {
+            let mut err = NO_ERROR;
+            // SAFETY: the job came with its argument.
+            if !unsafe { prepare(self.ctx, thread as c_int, &mut err) } {
+                self.refuse(err);
+            }
         }
-        let Some((mut rel, pub_n, slots)) = self.ring_range() else {
-            return;
-        };
-        for r in rel..pub_n {
-            let Some(ref g) = self.ring else {
-                return;
+        Ok(())
+    }
+
+    fn second_phase(&self, worker: c_int) -> Result<(), SiftError> {
+        let Some(phase2) = self.ops.phase2 else { return Ok(()) };
+        while let Some(part) = self.next_part(self.nparts) {
+            let mut err = NO_ERROR;
+            // SAFETY: the job came with its argument, and every worker has arenas of its own.
+            let is_done = unsafe {
+                let work: *mut CShmArena = &raw mut (*self.arenas).w[worker as usize].work;
+                let used = (*work).used;
+                let is_done = phase2(self.ctx, worker, part, work, &mut err);
+                (*work).used = used;
+                is_done
             };
-            let st = g.state[(r % slots) as usize].load(Ordering::Relaxed);
-            if !self.ring_settle_item(r, replay && st != RING_DONE) {
-                return;
+            if !is_done {
+                self.refuse(err);
+                break;
             }
-            rel = r + 1;
+            if worker == 0 {
+                check_interrupts()?;
+            }
         }
-        if let Some(ref g) = self.ring {
-            g.released.store(rel, Ordering::Relaxed);
-        }
+        Ok(())
     }
-    fn phase2_loop(&self, t: i32) {
-        unsafe {
-            let work = self.work_arena(t);
-            let Some(phase2) = self.ops.phase2 else {
-                return;
-            };
-            while !self.halted() {
-                let part = self.next_part.fetch_add(1, Ordering::Relaxed);
-                if part >= self.nparts {
-                    return;
-                }
-                let mark = (*work).used;
-                let mut err = zero_shm_err();
-                let ok = phase2(self.ctx, t, part, work, &mut err);
-                (*work).used = mark;
-                if !ok {
-                    self.fail(&err);
-                    return;
-                }
-                if t == 0 && self.check_leader_interrupts() {
-                    return;
-                }
-            }
+
+    fn seal(&mut self) -> Result<(), SiftError> {
+        let Some(seal) = self.ops.seal else { return Ok(()) };
+        let (ctx, nparts, mut err) = (self.ctx, &mut self.nparts, NO_ERROR);
+        // SAFETY: the job came with its argument.
+        if !Self::lead(|| unsafe { seal(ctx, nparts, &mut err) })? {
+            self.refuse(err);
         }
+        Ok(())
     }
-    fn job_prepare(&self) {
-        let Some(prepare) = self.ops.prepare else {
-            return;
-        };
-        while !self.halted() {
-            let t = self.next_part.fetch_add(1, Ordering::Relaxed);
-            if t >= self.nthreads as u32 {
-                return;
-            }
-            let mut err = zero_shm_err();
-            if !unsafe { prepare(self.ctx, t as i32, &mut err) } {
-                self.fail(&err);
-            }
+
+    fn run_phases(&mut self) -> Result<(), SiftError> {
+        Phase { run: self, work: Self::first_phase }.run()?;
+        if !self.halted() {
+            self.seal()?;
         }
+        if self.nparts > 0 && self.ops.prepare.is_some() && !self.halted() {
+            Phase { run: self, work: Self::prepare }.run()?;
+            self.next_part = AtomicU32::new(0);
+        }
+        if self.nparts > 0 && !self.halted() {
+            Phase { run: self, work: Self::second_phase }.run()?;
+        }
+        Ok(())
     }
-    fn leftover(&self, out: &mut [CParRange; SIFT_PAR_MAX_THREADS + MORSEL_LANES]) -> u32 {
-        if self.mode == SIFT_PAR_MODE_RING {
-            return 0;
+
+    /// Takes back all slots. A job whose slots emit rows when they are released only gets back those of a whole run.
+    fn close_ring(&self, is_whole: bool, replay: bool) -> Result<(), SiftError> {
+        let Source::Ring(ring) = &self.source else { return Ok(()) };
+        if self.ops.release_emits && (!is_whole || self.refused.get().is_some()) {
+            return Ok(());
         }
-        let mut n = 0usize;
-        for t in 0..(self.nthreads as usize) {
-            let packed = self.left[t].load(Ordering::Relaxed);
-            let lo = packed as u32;
-            let hi = (packed >> 32) as u32;
-            if lo < hi {
-                out[n] = CParRange { lo, hi };
-                n += 1;
-            }
-        }
-        if let Some(queue) = &self.queue {
-            for (lo, hi) in queue.queue().unclaimed() {
-                out[n] = CParRange { lo, hi };
-                n += 1;
-            }
-        }
-        n as u32
+        ring.unreleased().try_for_each(|item| {
+            let is_done = ring.state(item).load(Ordering::Relaxed) == DONE;
+            self.release(ring, item, replay && !is_done)
+        })
     }
-    fn overflowed(&self) -> bool {
-        self.worker_error.get().is_some_and(|err| err.code == SIFT_ERR_WORK_MEM) && self.ops.overflow_drain.is_some()
+
+    /// The items of the queue that no thread has done.
+    fn leftover(&self) -> Vec<CParRange> {
+        let Source::Queue(queue) = &self.source else { return Vec::new() };
+        let begun =
+            self.left.iter().map(|left| left.load(Ordering::Relaxed)).map(|left| (left as u32, (left >> 32) as u32));
+        let left = begun.filter(|(lo, hi)| lo < hi).chain(queue.queue().unclaimed());
+        left.map(|(lo, hi)| CParRange { lo, hi }).collect()
     }
 }
-#[inline]
-const fn zero_shm_err() -> CShmErr {
-    CShmErr { code: 0, arg0: 0, arg1: 0, hint: ptr::null(), msg: [0u8; 96] }
+
+struct Phase<'a> {
+    run: &'a ParRun,
+    work: Work,
 }
-unsafe extern "C" fn tramp_phase1(worker: c_int, arg: *mut c_void) {
-    let r = unsafe { &*(arg as *const ParRun) };
+
+/// The helpers of a phase. They have stopped when this is dropped.
+struct Helpers<'a>(&'a ParRun);
+
+impl Drop for Helpers<'_> {
+    fn drop(&mut self) {
+        self.0.halt();
+        sift_par_pool_drain();
+    }
+}
+
+impl Phase<'_> {
+    fn run(&self) -> Result<(), SiftError> {
+        if self.run.nthreads <= 1 {
+            return (self.work)(self.run, 0);
+        }
+        let phase = ptr::from_ref(self).cast_mut().cast();
+        // SAFETY: both functions take a phase, and this one stays until its helpers have stopped.
+        unsafe { sift_par_pool_start(self.run.nthreads as c_int, help, stop, phase) };
+        let helpers = Helpers(self.run);
+        (self.work)(self.run, 0)?;
+        core::mem::forget(helpers);
+        par_pool::wait()
+    }
+}
+
+unsafe extern "C" fn help(worker: c_int, phase: *mut c_void) {
+    // SAFETY: `Phase::run` passes itself.
+    let phase = unsafe { &*phase.cast::<Phase<'_>>() };
     sift_pg_base::ffi_catch_keep!(
         (),
-        if r.mode == SIFT_PAR_MODE_RING { r.ring_helper(worker) } else { r.phase1_loop(worker) }
+        if let Err(error) = (phase.work)(phase.run, worker) {
+            sift_pg_base::kept::keep(error);
+        }
     );
 }
-unsafe extern "C" fn tramp_prepare(_worker: c_int, arg: *mut c_void) {
-    let r = unsafe { &*(arg as *const ParRun) };
-    sift_pg_base::ffi_catch_keep!((), r.job_prepare());
+
+unsafe extern "C" fn stop(phase: *mut c_void) {
+    // SAFETY: as in `help`.
+    unsafe { &*phase.cast::<Phase<'_>>() }.run.halt();
 }
-unsafe extern "C" fn tramp_phase2(worker: c_int, arg: *mut c_void) {
-    let r = unsafe { &*(arg as *const ParRun) };
-    sift_pg_base::ffi_catch_keep!((), r.phase2_loop(worker));
-}
-unsafe extern "C" fn tramp_stop(arg: *mut c_void) {
-    let r = unsafe { &*(arg as *const ParRun) };
-    r.run_halt();
-}
-fn run_phase_with_pool(
-    r: &ParRun,
-    helper_job: unsafe extern "C" fn(c_int, *mut c_void),
-    leader_fn: fn(&ParRun),
-) -> bool {
-    unsafe {
-        let raw = (r as *const ParRun) as *mut u8;
-        if r.nthreads > 1 {
-            sift_par_pool_start(r.nthreads, helper_job, tramp_stop, raw.cast());
-        }
-        leader_fn(r);
-        if r.nthreads > 1 {
-            if r.leader_err() != SiftStatus::Ok {
-                r.run_halt();
-                sift_par_pool_drain();
-                return false;
-            }
-            let st = sift_rs_par_pool_wait(r.err_buf);
-            if r.record_leader_err(st) {
-                return false;
-            }
-        }
-        r.leader_err() == SiftStatus::Ok
-    }
-}
-fn leader_phase1(r: &ParRun) {
-    if r.mode == SIFT_PAR_MODE_RING {
-        if r.nthreads == 1 {
-            r.ring_inline();
-        } else {
-            r.ring_leader();
-        }
-    } else {
-        r.phase1_loop(0);
-    }
-}
-fn leader_prepare(r: &ParRun) {
-    r.job_prepare();
-}
-fn leader_phase2(r: &ParRun) {
-    r.phase2_loop(0);
-}
-#[derive(Debug)]
-pub struct SiftRsParRunArgs {
-    pub cfg: *const CParCfg,
-    pub ops: *const CParOps,
-    pub ctx: *mut c_void,
-    pub arenas: *mut CParArenas,
-    pub out_ok: *mut bool,
-    pub out_rethrow_worker: *mut bool,
-    pub out_worker_err: *mut CShmErr,
-    pub err: *mut SiftErrBuf,
-}
+
+/// Runs a job with the threads of this process.
+///
+/// # Safety
+/// The functions of the job must accept `ctx`, also from other threads, and `arenas` must have one for each thread.
 pub unsafe fn sift_rs_par_run(
-    SiftRsParRunArgs { cfg, ops, ctx, arenas, out_ok, out_rethrow_worker, out_worker_err, err }: SiftRsParRunArgs,
-) -> SiftStatus {
-    unsafe {
-        let (cfg_ref, ops_val) = (&*cfg, *ops);
-        *out_ok = true;
-        *out_rethrow_worker = false;
-        let mut run = ParRun {
-            ops: ops_val,
-            ctx,
-            ar: arenas,
-            queue: None,
-            ring: None,
-            mode: cfg_ref.mode,
-            completed: false,
-            nthreads: cfg_ref.nthreads as i32,
-            worker_error: OnceLock::new(),
-            halt: AtomicBool::new(false),
-            next_part: AtomicU32::new(0),
-            nparts: 0,
-            left: core::array::from_fn(|_| AtomicU64::new(0)),
-            err_buf: err,
-            leader_status: AtomicU32::new(0),
-        };
-        if cfg_ref.mode == SIFT_PAR_MODE_RING {
-            let slots = if cfg_ref.ring_slots > 0 {
-                cfg_ref.ring_slots
-            } else {
-                (2 * cfg_ref.nthreads).min(SIFT_PAR_RING_MAX as u32)
-            };
-            run.ring = Some(Box::new(MorselRing::new(slots)));
-        } else {
-            let queue = run.queue.insert(LocalMorselQueue::default());
-            queue.queue().init(&[cfg_ref.items], None, cfg_ref.nthreads);
-        }
-        let mut phases_ok = run_phase_with_pool(&run, tramp_phase1, leader_phase1);
-        if phases_ok
-            && !run.halted()
-            && let Some(seal_fn) = run.ops.seal
-        {
-            let mut serr = zero_shm_err();
-            let mut sealed = false;
-            let st = sift_par_host_try(run.err_buf, || {
-                sealed = seal_fn(run.ctx, &mut run.nparts, &mut serr);
-            });
-            if run.record_leader_err(st) {
-                phases_ok = false;
-            } else if !sealed {
-                run.fail(&serr);
-            }
-        }
-        if phases_ok && run.nparts > 0 && run.ops.prepare.is_some() && !run.halted() {
-            phases_ok = run_phase_with_pool(&run, tramp_prepare, leader_prepare);
-            run.next_part.store(0, Ordering::Relaxed);
-        }
-        if phases_ok && run.nparts > 0 && !run.halted() {
-            phases_ok = run_phase_with_pool(&run, tramp_phase2, leader_phase2);
-        }
-        if phases_ok {
-            run.completed = true;
-        }
-        if run.nthreads > 1 && sift_par_pool_busy() {
-            run.run_halt();
-            sift_par_pool_drain();
-        }
-        if run.mode == SIFT_PAR_MODE_RING && !(run.completed && run.overflowed()) {
-            run.ring_close(false);
-        }
-        if run.leader_err() != SiftStatus::Ok {
-            return run.leader_err();
-        }
-        if let Some(&werr) = run.worker_error.get() {
-            if werr.code != SIFT_ERR_WORK_MEM || run.ops.overflow_drain.is_none() {
-                *out_worker_err = werr;
-                *out_rethrow_worker = true;
-                return SiftStatus::Ok;
-            }
-            if run.mode == SIFT_PAR_MODE_RING {
-                run.ring_close(true);
-                if run.leader_err() != SiftStatus::Ok {
-                    return run.leader_err();
-                }
-            }
-            let mut left = [CParRange::default(); SIFT_PAR_MAX_THREADS + MORSEL_LANES];
-            let nleft = run.leftover(&mut left);
-            if let Some(drain_fn) = run.ops.overflow_drain {
-                let st = sift_par_host_try(run.err_buf, || drain_fn(run.ctx, left.as_ptr(), nleft));
-                if st != SiftStatus::Ok {
-                    return st;
-                }
-            }
-            *out_ok = false;
-            return SiftStatus::Ok;
-        }
-        if let Some(finish_fn) = run.ops.finish {
-            let st = sift_par_host_try(run.err_buf, || finish_fn(run.ctx));
-            if st != SiftStatus::Ok {
-                return st;
-            }
-        }
-        *out_ok = true;
-        SiftStatus::Ok
+    cfg: &CParCfg,
+    ops: &CParOps,
+    ctx: *mut c_void,
+    arenas: *mut CParArenas,
+) -> Result<ParEnd, SiftError> {
+    let source = if cfg.mode == SIFT_PAR_MODE_RING {
+        let default = (2 * cfg.nthreads).min(SIFT_PAR_RING_MAX as u32);
+        Source::Ring(Ring::new(if cfg.ring_slots > 0 { cfg.ring_slots } else { default }))
+    } else {
+        let queue = LocalMorselQueue::default();
+        queue.queue().init(&[cfg.items], None, cfg.nthreads);
+        Source::Queue(queue)
+    };
+    let mut run = ParRun {
+        ops: *ops,
+        ctx,
+        arenas,
+        source,
+        nthreads: cfg.nthreads,
+        refused: OnceLock::new(),
+        halt: AtomicBool::new(false),
+        next_part: AtomicU32::new(0),
+        nparts: 0,
+        left: core::array::from_fn(|_| AtomicU64::new(0)),
+    };
+    let phases = run.run_phases();
+    let is_whole = phases.is_ok();
+    let refused = run.refused.get().copied();
+    let drain = ops.overflow_drain.filter(|_| refused.is_some_and(|err| err.code == SIFT_ERR_WORK_MEM));
+    if !is_whole || drain.is_none() {
+        phases.and(run.close_ring(is_whole, false))?;
     }
+    if let Some(drain) = drain {
+        run.close_ring(is_whole, true)?;
+        let left = run.leftover();
+        let (left, n) = (left.as_ptr(), left.len() as u32);
+        // SAFETY: as the caller promises.
+        ParRun::lead(|| unsafe { drain(ctx, left, n) })?;
+        return Ok(ParEnd::Drained);
+    }
+    if let Some(err) = refused {
+        return Ok(ParEnd::Refused(err));
+    }
+    if let Some(finish) = ops.finish {
+        // SAFETY: as the caller promises.
+        ParRun::lead(|| unsafe { finish(ctx) })?;
+    }
+    Ok(ParEnd::Whole)
 }

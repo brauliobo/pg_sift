@@ -192,17 +192,17 @@ fn create_segment(name: &CStr, size: usize) -> Result<Room<NonNull<DsmSegment>>,
 }
 
 pub(crate) fn directory_segment() -> Result<Room<&'static DsmDir>, SiftError> {
-    const NAME: &CStr = c"pg_sift_dsm_dir";
+    const DIR_NAME: &CStr = c"pg_sift_dsm_dir";
     let made = directory_made()?;
     if made.is_none_or(|made| made.load(Ordering::Relaxed) == 0) {
-        match create_segment(NAME, size_of::<DsmDir>())? {
+        match create_segment(DIR_NAME, size_of::<DsmDir>())? {
             // SAFETY: the segment only proves that there is room, and nobody uses it.
             Ok(segment) => unsafe { dsm_detach(segment.as_ptr()) },
             Err(why) => return Ok(Err(why)),
         }
     }
     let mut r = EntryNamedSegment {
-        p0: crate::ffi_ptr(NAME.as_ptr()),
+        p0: crate::ffi_ptr(DIR_NAME.as_ptr()),
         u64s_0: size_of::<DsmDir>() as u64,
         ..Default::default()
     };
@@ -272,7 +272,7 @@ pub(crate) fn map_entry(entry: &DsmDirEnt) -> Result<*mut c_void, SiftError> {
         if !mapped.is_null() {
             return Ok(dsm_segment_address(mapped));
         }
-        let name = crate::ffi_ptr(entry.name.as_ptr().cast::<c_char>());
+        let name = crate::ffi_ptr(ptr::from_ref(&entry.name).cast::<c_char>());
         let mut open = EntrySegmentOpen { b0: true, u32s_0: handle, p0: name, ..Default::default() };
         let pinned = open.try_call().and_then(|()| pin_segment(entry, open.p4, false));
         if pinned.is_err() {

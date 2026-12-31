@@ -5,9 +5,8 @@ use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage,
-    pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version, sigdelset,
-    sigfillset,
+    GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage, pthread_atfork,
+    pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version, sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
 use crate::csys::{par_pool, sql_api, store_qual};
@@ -28,20 +27,13 @@ sift_pg_base::pg_backend_local! {
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
-unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { crate::csys::par_pool::sift_rs_par_lease_init(type_align(128, ptr.cast()).cast()) };
-}
+/// The new table is zeroed, and that is how the counters start.
+extern "C" fn par_lease_init(_table: *mut c_void, _arg: *mut c_void) {}
 pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
         u64::from(raw[3])
-    }
-}
-pub(crate) unsafe fn sql_rel_close_share(p0: *mut u8) -> u64 {
-    unsafe {
-        relation_close(p0.cast(), ACCESS_SHARE_LOCK);
-        0
     }
 }
 pub(crate) unsafe fn sql_now_and_wal(p0: *mut u8, p1: *mut u8) -> u64 {
