@@ -506,7 +506,7 @@ pub(super) fn agg_price_rs(
                 crate::hooks::sift_agg_preagg_granule_cells(
                     b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast(),
                     (ix.cast_mut()).cast(),
-                    (spec as *mut sift_abi::PgNode).cast(),
+                    spec.as_ptr().cast(),
                     g_rows,
                 )
             })
