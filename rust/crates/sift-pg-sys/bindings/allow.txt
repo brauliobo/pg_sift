@@ -403,6 +403,7 @@ GetTopTransactionIdIfAny
 GetTransactionSnapshot
 GetUserId
 GetXLogInsertRecPtr
+GlobalVisCheckRemovableFullXid
 GlobalVisCheckRemovableXid
 GlobalVisState
 Group
@@ -528,6 +529,7 @@ JsonbContainer
 JsonbValue
 LIMIT_OPTION_COUNT
 LIMIT_OPTION_WITH_TIES
+LOCKACQUIRE_NOT_AVAIL
 LOCKMODE
 LOCKTAG
 LOCKTAG_ADVISORY
@@ -541,6 +543,7 @@ LWLockConditionalAcquire
 LWLockInitialize
 LWLockPadded
 LWLockRelease
+LockAcquire
 LW_EXCLUSIVE
 LW_SHARED
 LaunchParallelWorkers

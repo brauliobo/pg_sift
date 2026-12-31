@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = CSiftTailShrinkResult::default();
-        if sift_fsm_scanned_here(rel) || crate::host::sift_horizon_vacuum_reading(rel) {
+        if sift_fsm_scanned_here(rel) || crate::host::sift_horizon_vacuum_reading(rel)? {
             out.lock_skipped = true;
             return Ok(());
         }
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
         }
         if !out.lock_skipped && !out.standby_skipped {
             out.standby_skipped = crate::host::sift_maint_standby_blocks_tail();
-            out.lock_skipped = crate::host::sift_horizon_vacuum_reading(rel);
+            out.lock_skipped = crate::host::sift_horizon_vacuum_reading(rel)?;
             if out.standby_skipped || out.lock_skipped {
                 UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK);
             }

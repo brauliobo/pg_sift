@@ -6043,6 +6043,12 @@ pub struct LockData {
     pub nelements: ::core::ffi::c_int,
     pub locks: *mut LockInstanceData,
 }
+impl LockAcquireResult {
+    pub const LOCKACQUIRE_NOT_AVAIL: LockAcquireResult = LockAcquireResult(0);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct LockAcquireResult(pub ::core::ffi::c_uint);
 impl GucContext {
     pub const PGC_SIGHUP: GucContext = GucContext(2);
     pub const PGC_SUSET: GucContext = GucContext(5);
@@ -6638,6 +6644,7 @@ unsafe extern "C-unwind" {
     pub fn RegisterSnapshot(snapshot: Snapshot) -> Snapshot;
     pub fn UnregisterSnapshot(snapshot: Snapshot);
     pub fn GlobalVisCheckRemovableXid(rel: Relation, xid: TransactionId) -> bool;
+    pub fn GlobalVisCheckRemovableFullXid(rel: Relation, fxid: FullTransactionId) -> bool;
     pub fn XidInMVCCSnapshot(xid: TransactionId, snapshot: Snapshot) -> bool;
     pub fn HistoricSnapshotActive() -> bool;
     pub fn EstimateSnapshotSpace(snapshot: Snapshot) -> Size;
@@ -7792,6 +7799,12 @@ unsafe extern "C-unwind" {
     pub fn UnlockTuple(relation: Relation, tid: *const ItemPointerData, lockmode: LOCKMODE);
     pub fn XactLockTableWait(xid: TransactionId, rel: Relation, ctid: *const ItemPointerData, oper: XLTW_Oper);
     pub fn SpeculativeInsertionWait(xid: TransactionId, token: uint32);
+    pub fn LockAcquire(
+        locktag: *const LOCKTAG,
+        lockmode: LOCKMODE,
+        sessionLock: bool,
+        dontWait: bool,
+    ) -> LockAcquireResult;
     pub fn LockRelease(locktag: *const LOCKTAG, lockmode: LOCKMODE, sessionLock: bool) -> bool;
     pub fn LockHeldByMe(locktag: *const LOCKTAG, lockmode: LOCKMODE, orstronger: bool) -> bool;
     pub fn PredicateLockRelation(relation: Relation, snapshot: Snapshot);

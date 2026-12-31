@@ -1,34 +1,25 @@
-use super::{pg, sift_shm_host_lwlock_rel};
-use crate::crt::horizon::{
-    sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable, sift_rs_r3_horizon_vac_acquire,
-};
-pub(crate) use crate::crt::host::leaf::q_rt::xact_touch as sift_r3_host_xact_touch;
+use super::pg;
+use crate::crt::CRelFileLocator;
 use crate::crt::manifest_combiner::{
     CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit, sift_rs_r3_mc_init,
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read, sift_rs_r3_part_lock_acquire,
-    sift_rs_r3_part_lock_conditional, sift_rs_r3_part_lock_pair, sift_rs_r3_part_unlock, sift_rs_r3_part_unlock_pair,
 };
 use crate::crt::reads::{
     CMetaReads, CReadsMetFn, CReadsPendingItem, sift_rs_r3_reads_apply_meta, sift_rs_r3_reads_flush,
 };
-use crate::crt::{CFullTransactionId, CLockRelId, CRelFileLocator, pg_rs_call};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 super::host_fns! { unsafe
     pub fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.cast()) != 0;
-    pub fn sift_r3_host_has_own_xid() -> bool => super::pg_syms::GetTopFullTransactionIdIfAny() != 0;
     pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 => crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), i64::from(xid) | (i64::from(has_own_xid) << 32)) as i32;
     pub(crate) fn sift_r3_host_part_stripes() -> Result<*mut u8, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_stripes();
     pub(crate) fn sift_r3_host_part_append_slots() -> Result<*mut CAppendSlot, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_appends().map(|v| v.cast());
-    pub(crate) fn sift_r3_host_lwlock_acquire(lock: *mut u8, mode: i32) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_lwlock_acquire(lock.cast(), i64::from(mode));
-    pub(crate) fn sift_r3_host_lwlock_cond_acquire(lock: *mut u8, mode: i32) -> bool => crate::crt::host::leaf::q_rt::lwlock_cond(lock, i64::from(mode)) != 0;
-    pub(crate) fn sift_r3_host_lwlock_release(lock: *mut u8) => { sift_shm_host_lwlock_rel(lock.cast()); };
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 => crate::crt::host::leaf::q_rt::xid_foreign_stat(i64::from(xid)) as i32;
@@ -96,23 +87,6 @@ pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
         })
         .cast()
     }
-}
-pub unsafe extern "C" fn sift_part_lock_conditional(loc: *const CRelFileLocator, part_id: u32, mode: c_int) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_rs_r3_part_lock_conditional(loc, part_id, mode)?;
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_part_unlock(loc: *const CRelFileLocator, part_id: u32) {
-    unsafe { pg_global::result(|| sift_rs_r3_part_unlock(loc, part_id)) };
-}
-pub unsafe extern "C" fn sift_part_lock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe { pg_global::result(|| sift_rs_r3_part_lock_pair(loc, a, b, 0)) };
-}
-pub unsafe extern "C" fn sift_part_unlock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe { pg_global::result(|| sift_rs_r3_part_unlock_pair(loc, a, b)) };
 }
 pub unsafe extern "C" fn sift_part_lock_acquire(
     rel: *mut HostRel,
@@ -189,71 +163,7 @@ pub unsafe extern "C" fn sift_reads_flush(
 ) {
     unsafe { pg_result(index, || sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans)) };
 }
-#[inline]
-pub unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> CLockRelId {
-    let mut lr = CLockRelId::default();
-    unsafe { pg::sift_crt_pg_lock_id(rel.cast(), (&raw mut lr).cast()) };
-    lr
-}
-#[inline]
-pub(crate) fn sift_r3_host_vac_lock_held(lr: CLockRelId) -> bool {
-    unsafe { crate::crt::host::leaf::q_rt::vac_lock_held((&raw const lr).cast()) != 0 }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_vac_unlock_share(index: *mut HostRel) {
-    unsafe { crate::crt::host::leaf::q_rt::vac_unlock_share(index.cast()) };
-}
-#[inline]
-pub(crate) fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
-    unsafe { crate::crt::host::leaf::q_rt::vac_unlock_lr((&raw const lr).cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(index: *mut HostRel) -> bool {
-    unsafe { crate::crt::host::leaf::q_rt::vac_cond_excl(index.cast()) != 0 }
-}
-pub(crate) use crate::crt::host::leaf::q_rt::reg_hor_cbs as sift_r3_host_register_horizon_cbs;
-#[inline]
-pub unsafe fn sift_r3_host_current_subxid() -> u32 {
-    u64::from(super::pg_syms::GetCurrentSubTransactionId()) as u32
-}
-#[inline]
-pub(crate) fn sift_r3_host_proc_needs_read_guard() -> bool {
-    unsafe { pg::sift_crt_pg_no_xmin() != 0 }
-}
-#[inline]
-pub unsafe fn sift_r3_host_in_parallel_mode() -> bool {
-    unsafe { super::pg_syms::IsInParallelMode() }
-}
-pub(crate) use crate::crt::host::leaf::q_rt::standby_floor as sift_r3_host_standby_replay_floor;
-#[inline]
-pub(crate) fn sift_r3_host_standby_feedback_horizon() -> u64 {
-    unsafe { pg::sift_crt_pg_standby_xmin() }
-}
-pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionId) -> bool {
-    unsafe { pg_rs_call_out(index, false, |out, eb| sift_rs_r3_horizon_removable(index, xid.value, out, eb)) }
-}
-pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId {
-    let v = unsafe {
-        pg_result_out(index, 0u64, |out| {
-            *out = sift_rs_r3_horizon(index)?;
-            Ok(())
-        })
-    };
-    CFullTransactionId { value: v }
-}
-pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_r3_horizon_vac_acquire(index, false, eb)) };
-}
-pub unsafe extern "C" fn sift_horizon_vacuum_read_pin(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_r3_horizon_vac_acquire(index, true, eb)) };
-}
-pub unsafe extern "C" fn sift_horizon_read_guard(index: *mut HostRel) -> bool {
-    unsafe { pg_rs_call_out(index, false, |out, eb| sift_rs_r3_horizon_read_guard(index, out, eb)) }
-}
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_part_lock_acquire(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32, nowait: bool, out_ok: *mut bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_ok, err, crate::crt::host::leaf::op_rt::part_lock_acq(rel.cast(), u64::from(part_id), u64::from(nowait), i64::from(kind), i64::from(mode)).map(|v| v != 0));
     pub(crate) fn sift_r3_host_reads_meta_update(index: *mut HostRel, items: &mut [CReadsPendingItem], scans: *mut CMetaReads) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_update_reads(index, items.as_mut_ptr().cast(), scans.cast(), items.len() as i64);
-    pub fn sift_r3_host_horizon_removable(index: *mut HostRel, xid: u64, out_rem: *mut bool, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_rem, err, pg::sift_crt_pg_check_removable(index.cast(), xid).map(|v| v != 0));
-    pub(crate) fn sift_r3_host_horizon_compute(index: *mut HostRel) -> Result<u64, sift_host::SiftError> => pg::sift_crt_pg_oldest_xid(index);
-    pub(crate) fn sift_r3_host_vac_lock_share(index: *mut HostRel) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_lock_vacuum(index);
 }

@@ -22,13 +22,6 @@ impl AlignedPage {
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CLockRelId {
-    pub rel_id: u32,
-    pub db_id: u32,
-}
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CFullTransactionId {
     pub value: u64,
 }

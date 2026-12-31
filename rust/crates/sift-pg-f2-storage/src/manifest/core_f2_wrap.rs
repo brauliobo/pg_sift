@@ -262,17 +262,16 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(rel: *mut HostRel) -> Result<(u64, b
     unsafe {
         let mut h = sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel).value)?;
         crate::host::sift_f2s_bridge_attach();
-        let mut self_fence = sift_pg_core::sys::common::CFullTransactionId { value: 0 };
-        let vac = crate::host::sift_horizon_vacuum_reading_other(rel, &mut self_fence);
-        if !vac && self_fence.value != 0 && self_fence.value < h {
-            h = self_fence.value;
+        let own = crate::host::sift_horizon_vacuum_reading_other(rel)?;
+        if let Some(fence @ 1..) = own {
+            h = h.min(fence);
         }
         let stby_lag = if sift_f2_pg_standby_streams() {
             sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel, false))?
         } else {
             0
         };
-        Ok((h, vac, stby_lag))
+        Ok((h, own.is_none(), stby_lag))
     }
 }
 #[inline]

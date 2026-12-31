@@ -62,7 +62,6 @@ CRT_READ(uint64 sift_crt_pg_combiner_layout(const void *p0))
 	memcpy((void *) p0, o, sizeof(o));
 	return 0;
 }
-CRT_QUERY(uint64 sift_crt_pg_lock_id(Relation p0, const void *p1), return (memcpy((void *) p1, &p0->rd_lockInfo.lockRelId, sizeof(LockRelId)), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_no_xmin(void), return (!TransactionIdIsValid(MyProc->xmin) || (MyProc->statusFlags & PROC_XMIN_FLAGS) != 0);)
 uint64 sift_crt_pg_standby_xmin(void)
 {

@@ -415,7 +415,7 @@ rs_unsafe fn sift_f2rs_unnest_gather_u32(src: *const u32, src_len: u32, pidx: *c
 c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
-rs_unsafe fn sift_horizon_vacuum_reading(index: *mut HostRel) -> bool;
+rs_unsafe fn sift_horizon_vacuum_reading(index: *mut HostRel) -> Result<bool, sift_host::SiftError>;
 c_safe fn sift_maint_aux_workers(change: c_int);
 c_safe fn sift_maint_clear_job_err(rel: u32, kind: u32);
 c_safe fn sift_maint_here_available() -> bool;

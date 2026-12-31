@@ -11,7 +11,7 @@ pub fn cd_env_io() -> Result<CSiftF2PgIo, SiftError> {
     unsafe {
         pg_call(231, &mut io)?;
         io.u0 = sift_r3_host_guc_work_mem() as u64;
-        io.b = sift_r3_host_current_subxid();
+        io.b = sift_pg_base::pg::xact::current_subxact();
         io.i1 = crate::c::sift_host_limit_get(c"col_delta_max_pages".as_ptr(), 16);
     }
     Ok(io)

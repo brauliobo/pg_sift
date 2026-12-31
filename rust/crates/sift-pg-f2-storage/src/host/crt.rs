@@ -29,11 +29,10 @@ c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid
 c_unsafe fn sift_extension_release(rel: *mut sift_abi::HostRel);
 c_unsafe fn sift_horizon_read_unguard(index: *mut sift_abi::HostRel, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut sift_abi::HostRel);
-rs_unsafe fn sift_horizon_vacuum_reading(index: *mut sift_abi::HostRel) -> bool;
+rs_unsafe fn sift_horizon_vacuum_reading(index: *mut sift_abi::HostRel) -> Result<bool, sift_host::SiftError>;
 rs_unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut sift_abi::HostRel,
-    self_fence: *mut sift_pg_core::sys::common::CFullTransactionId,
-) -> bool;
+) -> Result<Option<u64>, sift_host::SiftError>;
 rs_unsafe fn sift_rs_r3_horizon_vac_acquire(
     index: *mut sift_abi::HostRel,
     pin_existing: bool,

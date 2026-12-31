@@ -23,9 +23,7 @@ use crate::host::{
     xlog_done_inner,
 };
 use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
-use crate::host::{
-    sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc,
-};
+use crate::host::{sift_r3_host_guc_work_mem, sift_r3_host_snap_is_mvcc};
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;

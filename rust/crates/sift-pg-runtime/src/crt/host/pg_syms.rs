@@ -1,7 +1,7 @@
 use super::pg;
 pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 pub(crate) use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, BTREE_AM_OID, BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL, EXCLUSIVE_LOCK,
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, BTREE_AM_OID, BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL,
     GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL,
     GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP, OAT_POST_ALTER,
     OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, RELATION_RELATION_ID,
@@ -14,16 +14,15 @@ pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
 pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
 pub(crate) use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
-    ConditionVariableBroadcast, ConditionVariableInit, ConditionVariablePrepareToSleep, ConditionalLockPage,
-    CurrentMemoryContext, FreeErrorData, GetCurrentCommandId, GetCurrentSubTransactionId, GetSessionUserId,
-    GetTopFullTransactionIdIfAny, InterruptPending, IsInParallelMode, IsTransactionState, IsUnderPostmaster,
-    LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe, LockRelease, MaxConnections, MemoryContextAllocExtended,
-    MemoryContextDelete, MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSetParent, MessageContext, MyDatabaseId, MyProcPid, MyStartTimestamp, ParallelWorkerNumber,
-    RegisterSubXactCallback, RegisterXactCallback, RelationClose, SetConfigOption, TerminateBackgroundWorker,
-    TopMemoryContext, TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
-    TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, WaitForBackgroundWorkerShutdown,
-    XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, dsa_detach, dsa_get_total_size,
+    ConditionVariableBroadcast, ConditionVariableInit, ConditionVariablePrepareToSleep, CurrentMemoryContext,
+    FreeErrorData, GetCurrentCommandId, GetSessionUserId, GetTopFullTransactionIdIfAny, InterruptPending,
+    IsTransactionState, IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe, LockRelease,
+    MaxConnections, MemoryContextAllocExtended, MemoryContextDelete, MemoryContextMemAllocated,
+    MemoryContextRegisterResetCallback, MemoryContextReset, MemoryContextSetParent, MessageContext, MyDatabaseId,
+    MyProcPid, MyStartTimestamp, ParallelWorkerNumber, RegisterSubXactCallback, RegisterXactCallback, RelationClose,
+    SetConfigOption, TerminateBackgroundWorker, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
+    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot,
+    appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, dsa_detach, dsa_get_total_size,
     error_context_stack, get_database_name, get_element_type, get_op_opfamily_strategy, get_opclass_family,
     get_rel_name, get_rel_relkind, getrusage, hash_bytes, hash_destroy, index_close, initStringInfo, io_combine_limit,
     maintenance_work_mem, max_worker_processes, on_proc_exit, pfree, pg_global_prng_state, pg_prng_uint64_range,

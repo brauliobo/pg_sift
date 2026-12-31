@@ -46,9 +46,7 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::host::{
-    sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete,
-};
+use crate::host::{sift_r3_host_horizon_removable, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
 use sift_pg_base::abi::consts_shared::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
 #[repr(C)]
 #[derive(Debug)]

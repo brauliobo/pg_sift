@@ -94,7 +94,8 @@ pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -
             && !sift_fsm_scanned_here(index)
             && ConditionalLockRelation(index, ACCESS_EXCLUSIVE_LOCK)
         {
-            if !sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams() {
+            let reading = sift_pg_base::pg::entry::run(index, || Ok(sift_horizon_vacuum_reading(index)?));
+            if !reading && !sift_maint_standby_streams() {
                 let _ = sift_fsm_reclaim_exclusive(index, true);
             }
             UnlockRelation(index, ACCESS_EXCLUSIVE_LOCK);

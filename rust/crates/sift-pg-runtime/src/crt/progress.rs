@@ -1,12 +1,12 @@
-use super::{PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch};
+use super::{PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit};
 pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
+use crate::crt::dispatch::sift_xact_touch;
 pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_mutant1, sift_r3_host_prog_phase_count,
     sift_r3_host_prog_read_io, sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info,
     sift_r3_host_prog_resource_count, sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find,
     sift_r3_host_prog_table_try, sift_r3_host_prog_test_off, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
 };
-pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
 use core::ffi::c_char;
@@ -19,6 +19,7 @@ pub use sift_maint::progress_abi_types::{
 };
 pub use sift_maint::progress_consts::*;
 use sift_maint::progress_snapshot::snapshot_slot;
+use sift_pg_base::pg::xact::current_subxact;
 use sift_pg_base::zero::FromZeros;
 #[repr(C, align(8))]
 pub(crate) union CProgressSlot {
@@ -358,9 +359,9 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
     if need_hook {
         sift_r3_host_prog_register_hooks();
     }
-    sift_r3_host_xact_touch();
+    sift_xact_touch();
     super::progress_ops::sift_progress_checkpoint();
-    let sub = unsafe { sift_r3_host_current_subxid() };
+    let sub = current_subxact();
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.depth == PROGRESS_DEPTH {

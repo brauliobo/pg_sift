@@ -1,23 +1,16 @@
-use crate::abi::consts::{
-    LOCKTAG_ADVISORY, LOCKTAG_PAGE, LOCKTAG_RELATION_EXTEND, SIFT_F2_VACUUM_READ_LOCK_BLKNO, SIFT_NJOBS,
-};
+use crate::abi::consts::{LOCKTAG_ADVISORY, SIFT_NJOBS};
 use crate::abi::pg_types::{CCtxSum, CLockTag};
 use crate::abi::sift_types::CWorkerSlotsLocal;
-use crate::crt::CLockRelId;
-use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::crt::host::cb_sql::{
-    hor_subxact_cb, hor_xact_cb, index_retire_begin, par_members_exit_cb, syscache_cb, worker_exit_cb,
-};
+use crate::crt::host::cb_sql::{index_retire_begin, par_members_exit_cb, syscache_cb, worker_exit_cb};
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg_syms::{
     BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast, ConditionVariableInit,
-    ConditionVariablePrepareToSleep, ConditionalLockPage, EXCLUSIVE_LOCK, IsTransactionState, LWLockConditionalAcquire,
-    LockHeldByMe, LockRelease, MemoryContextMemAllocated, MessageContext, MyDatabaseId, MyProcPid,
-    SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
-    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension,
-    XidInMVCCSnapshot, autovacuum_work_mem, error_context_stack, get_database_name, get_rel_name, get_rel_relkind,
-    getrusage, pg_global_prng_state, pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin,
-    sift_f2_pace_reset, sift_maint_standby_info, smgrGetPendingDeletes,
+    ConditionVariablePrepareToSleep, IsTransactionState, LockHeldByMe, LockRelease, MemoryContextMemAllocated,
+    MessageContext, MyDatabaseId, MyProcPid, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext,
+    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, XidInMVCCSnapshot,
+    autovacuum_work_mem, error_context_stack, get_database_name, get_rel_name, get_rel_relkind, getrusage,
+    pg_global_prng_state, pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
+    smgrGetPendingDeletes,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{memory_transactions, pg};
@@ -27,6 +20,7 @@ use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
+use sift_pg_base::pg::RelFields;
 use sift_pg_sys::pg::{ConditionVariableCancelSleep, IndexGetRelation, ProcDiePending, QueryCancelPending};
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal =
     CWorkerSlotsLocal { claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS] };
@@ -34,7 +28,6 @@ static WORKER_REFUSED_FALLBACK: [AtomicU64; SIFT_NJOBS] = [const { AtomicU64::ne
 sift_pg_base::pg_backend_local! {
     static WORKER_SLOTS_PTR: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static WORKER_REFUSED_PTR: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn worker_slots_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe { sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), SIFT_MAINT_MAX_WORKERS * 8) };
@@ -181,10 +174,6 @@ pub(crate) unsafe fn limit_info(_p0: *mut u8) -> u64 {
     }
     0
 }
-pub(crate) fn xact_touch() -> u64 {
-    sift_xact_touch();
-    0
-}
 pub(crate) unsafe fn xid_mvcc_stat(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         let xid = (i0 & 0xFFFF_FFFF) as u32;
@@ -209,9 +198,6 @@ pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
             3 // SIFT_XSTAT_ABORTED
         }
     }
-}
-pub(crate) unsafe fn lwlock_cond(p0: *mut u8, i0: i64) -> u64 {
-    unsafe { u64::from(LWLockConditionalAcquire(p0.cast(), i0 as c_int)) }
 }
 pub(crate) unsafe fn part_lock_rel(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
@@ -240,67 +226,6 @@ pub(crate) unsafe fn meta_reads_get(p0: *const u8, p1: *mut u8, i0: i64) -> u64 
         let src = p0.cast::<u8>().add(624 + (i0 as usize) * 16);
         sift_pg_base::guard::copy_opt(src, p1, 16);
         0
-    }
-}
-pub(crate) unsafe fn vac_lock_held(p0: *const CLockRelId) -> u64 {
-    unsafe {
-        let lr = &*p0;
-        let tag = CLockTag {
-            f1: lr.db_id,
-            f2: lr.rel_id,
-            f3: SIFT_F2_VACUUM_READ_LOCK_BLKNO,
-            f4: 0,
-            locktag_type: LOCKTAG_PAGE,
-            lockmethodid: 1,
-        };
-        u64::from(LockHeldByMe((&raw const tag).cast(), crate::crt::host::pg_syms::SHARE_LOCK, false))
-    }
-}
-pub(crate) unsafe fn vac_unlock_share(p0: *mut u8) -> u64 {
-    unsafe {
-        UnlockPage(p0.cast(), SIFT_F2_VACUUM_READ_LOCK_BLKNO, crate::crt::host::pg_syms::SHARE_LOCK);
-        0
-    }
-}
-pub(crate) unsafe fn vac_unlock_lr(p0: *const CLockRelId) -> u64 {
-    unsafe {
-        let lr = &*p0;
-        let tag = CLockTag {
-            f1: lr.db_id,
-            f2: lr.rel_id,
-            f3: SIFT_F2_VACUUM_READ_LOCK_BLKNO,
-            f4: 0,
-            locktag_type: LOCKTAG_PAGE,
-            lockmethodid: 1,
-        };
-        if LockHeldByMe((&raw const tag).cast(), crate::crt::host::pg_syms::SHARE_LOCK, false) {
-            LockRelease((&raw const tag).cast(), crate::crt::host::pg_syms::SHARE_LOCK, false);
-        }
-        0
-    }
-}
-pub(crate) unsafe fn vac_cond_excl(p0: *mut u8) -> u64 {
-    unsafe {
-        let ok = ConditionalLockPage(p0.cast(), SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
-        if ok {
-            UnlockPage(p0.cast(), SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
-        }
-        u64::from(ok)
-    }
-}
-pub(crate) fn reg_hor_cbs() -> u64 {
-    if !HOR_CBS_DONE.with(Cell::get) {
-        HOR_CBS_DONE.with(|c| c.set(true));
-        sift_xact_callback(Some(hor_xact_cb), ptr::null_mut());
-        sift_subxact_callback(Some(hor_subxact_cb), ptr::null_mut());
-    }
-    0
-}
-pub(crate) fn standby_floor() -> u64 {
-    unsafe {
-        let mut floor = u64::MAX;
-        let _ = sift_maint_standby_info(ptr::null_mut(), &mut floor);
-        floor
     }
 }
 pub(crate) fn maint_autovac() -> u64 {
@@ -375,26 +300,6 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
         crate::crt::host::pg_syms::pfree(name.cast());
         crate::crt::host::pg_syms::pfree(schema.cast());
         true
-    }
-}
-pub(crate) unsafe fn unlock_rel_ext(p0: *mut u8) -> u64 {
-    unsafe {
-        UnlockRelationForExtension(p0.cast(), EXCLUSIVE_LOCK);
-        0
-    }
-}
-pub(crate) unsafe fn ext_held(p0: *const CLockRelId) -> u64 {
-    unsafe {
-        let lr = &*p0;
-        let tag = CLockTag {
-            f1: lr.db_id,
-            f2: lr.rel_id,
-            f3: 0,
-            f4: 0,
-            locktag_type: LOCKTAG_RELATION_EXTEND,
-            lockmethodid: 1,
-        };
-        u64::from(LockHeldByMe((&raw const tag).cast(), EXCLUSIVE_LOCK, false))
     }
 }
 pub(crate) fn check_is_prob(i0: i64) -> u64 {
@@ -637,11 +542,10 @@ pub(crate) fn heap_of_rel(relid: u32) -> u32 {
 }
 unsafe fn partition_lock_tag(p0: *const u8, p1: *const u8, i0: i64) -> CLockTag {
     unsafe {
-        let mut lr = CLockRelId::default();
-        pg::sift_crt_pg_lock_id(p0.cast(), (&raw mut lr).cast());
+        let lr = (&*p0.cast::<sift_abi::HostRel>()).lock_id();
         CLockTag {
-            f1: lr.db_id,
-            f2: lr.rel_id,
+            f1: lr.dbId,
+            f2: lr.relId,
             f3: p1 as usize as u32,
             f4: ((i0 >> 32) & 0xFFFF) as u16,
             locktag_type: LOCKTAG_ADVISORY,

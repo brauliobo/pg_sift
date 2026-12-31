@@ -1,23 +1,21 @@
-use super::{CLockRelId, INVALID_OID, copy_cstr, sift_r3_host_check_interrupts};
+use super::{copy_cstr, sift_r3_host_check_interrupts};
 pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_catalog_prime, sift_r3_host_check_dispatch_rel, sift_r3_host_check_is_problem,
     sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata, sift_r3_host_check_run_direct,
     sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked, sift_r3_host_errctx_can_lookup,
     sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report, sift_r3_host_errctx_stack_get,
-    sift_r3_host_errctx_stack_set, sift_r3_host_ext_held, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur,
-    sift_r3_host_test_disk_full, sift_r3_host_unlock_rel_ext,
+    sift_r3_host_errctx_stack_set, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
 };
-pub(crate) use crate::crt::host::runtime::sift_r3_host_rel_lock_id;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
-use sift_pg_base::pg::guard;
+use sift_pg_base::pg::{HeavyLock, LockMode, RelFields, guard};
 use sift_pg_sys::pg::{
-    BufferManagerRelation, EB_SKIP_EXTENSION_LOCK, ExclusiveLock, ExtendBufferedRelBy, ExtendBufferedRelTo, ForkNumber,
-    LockRelationForExtension, ReadBufferMode, ReleaseBuffer,
+    BufferManagerRelation, EB_SKIP_EXTENSION_LOCK, ExtendBufferedRelBy, ExtendBufferedRelTo, ForkNumber,
+    ReadBufferMode, ReleaseBuffer,
 };
 /* ---- errctx.c ---- */
 pub use sift_pg_base::abi::engine::{CErrCtx, CErrorContextCallback, SIFT_ERRCTX_NAME_LEN};
@@ -182,14 +180,18 @@ pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
 }
 /* ---- extlock.c ---- */
 sift_pg_base::pg_backend_local! {
-    static LAST_EXTENSION: Cell<CLockRelId> = const {
-        Cell::new(CLockRelId { rel_id: 0, db_id: 0 })
-    };
+    static LAST_EXTENSION: Cell<Option<HeavyLock>> = const { Cell::new(None) };
 }
 static EXTEND_OWNER_MARKER: u8 = 0;
 const EXTEND_BATCH: usize = 64;
 const fn grown(rel: *mut HostRel) -> BufferManagerRelation {
     BufferManagerRelation { rel: rel.cast(), smgr: ptr::null_mut(), relpersistence: 0 }
+}
+/// # Safety
+/// `rel` is an open relation.
+unsafe fn extension_of(rel: *mut HostRel) -> HeavyLock {
+    // SAFETY: the caller passes an open relation.
+    HeavyLock::extension(unsafe { &*rel }.lock_id())
 }
 pub(crate) unsafe fn sift_rs_r3_extension_prepare(rel: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -200,9 +202,9 @@ pub(crate) unsafe fn sift_rs_r3_extension_prepare(rel: *mut HostRel) -> Result<(
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     let res: Result<(), SiftError> = (|| unsafe {
         sift_rs_r3_extension_prepare(rel)?;
-        guard(|| LockRelationForExtension(rel.cast(), ExclusiveLock))?;
-        let lr = sift_r3_host_rel_lock_id(rel);
-        LAST_EXTENSION.with(|c| c.set(lr));
+        let lock = extension_of(rel);
+        lock.acquire(LockMode::EXCLUSIVE)?;
+        LAST_EXTENSION.with(|last| last.set(Some(lock)));
         Ok(())
     })();
     match res {
@@ -211,15 +213,14 @@ pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf)
     }
 }
 pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
-    unsafe { sift_r3_host_ext_held(sift_r3_host_rel_lock_id(rel)) }
+    unsafe { extension_of(rel) }.held(LockMode::EXCLUSIVE)
 }
 pub extern "C" fn sift_extension_any_held() -> bool {
-    let last = LAST_EXTENSION.with(Cell::get);
-    last.rel_id != INVALID_OID && sift_r3_host_ext_held(last)
+    LAST_EXTENSION.with(Cell::get).is_some_and(|last| last.held(LockMode::EXCLUSIVE))
 }
 pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
     unsafe {
-        sift_r3_host_unlock_rel_ext(rel);
+        extension_of(rel).release(LockMode::EXCLUSIVE);
         sift_errctx_thaw(rel.cast());
         sift_r3_host_dir_test_unlocked();
     }

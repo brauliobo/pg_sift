@@ -375,19 +375,7 @@ SIFT_PG_LEAF(sift_test_pg_root,
 		tbm_free(tbm);
 	} else if (arg_n0 == 3)
 		(*arg_i0) = (int64) sift_meta_peek_format((Relation) arg_p0).major * (sift_meta_peek_format((Relation) arg_p0).status == SIFT_FMT_EMPTY ? 0 : 1);
-	else if (arg_n0 == 4) {
-		RelFileLocator loc = {.spcOid = 1, .dbOid = 2, .relNumber = (RelFileNumber) arg_n2};
-		if ((*arg_n1) == 0)
-			(*arg_i0) = (int64) sift_part_lock_stripe(&loc, (int32) (*arg_i0));
-		else if ((*arg_n1) == 1)
-			(*arg_b0) = sift_part_lock_conditional(&loc, (int32) (*arg_i0), (*arg_b0) ? LW_EXCLUSIVE : LW_SHARED);
-		else if ((*arg_n1) == 2)
-			sift_part_unlock(&loc, (int32) (*arg_i0));
-		else if ((*arg_n1) == 3)
-			sift_part_lock_pair(&loc, (int32) (*arg_i0), (int32) arg_i1);
-		else if ((*arg_n1) == 4)
-			sift_part_unlock_pair(&loc, (int32) (*arg_i0), (int32) arg_i1);
-	} else if (arg_n0 == 5) {
+	else if (arg_n0 == 5) {
 		ReturnSetInfo *rsi = (ReturnSetInfo *) ((FunctionCallInfo) arg_p0)->resultinfo;
 		Jsonb	   *inputs = (Jsonb *) arg_p1;
 		SiftPhaseInputs in = sift_phase_inputs();
@@ -656,11 +644,6 @@ SIFT_CT_SQL(sift_test_cache_reservation, 81)
 SIFT_CT_SQL(sift_test_filter, 82)
 SIFT_CT_SQL(sift_test_index_format, 83)
 SIFT_CT_SQL(sift_test_phase, 84)
-SIFT_CT_SQL(sift_test_part_lock_stripe, 85)
-SIFT_CT_SQL(sift_test_part_lock_try, 86)
-SIFT_CT_SQL(sift_test_part_unlock, 87)
-SIFT_CT_SQL(sift_test_part_lock_pair, 88)
-SIFT_CT_SQL(sift_test_part_unlock_pair, 89)
 SIFT_CT_SQL(sift_test_phases, 90)
 SIFT_CT_SQL(sift_test_catalog_write, 91)
 SIFT_CT_SQL(sift_test_ring_start, 92)

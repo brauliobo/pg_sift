@@ -54,7 +54,6 @@ const SO_TYPE_SEQSCAN: u32 = 1 << 0;
 const SO_TYPE_ANALYZE: u32 = 1 << 5;
 const SO_TYPE_TIDRANGESCAN: u32 = 1 << 4;
 const SIFT_TBL_SCAN_UNIT_GRANULES: u32 = 16;
-use crate::host::sift_r3_host_current_subxid;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftScanWork {
@@ -232,7 +231,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
     let res = (|| -> Result<Box<ParImage>, SiftError> {
         let store = store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
-        let cur_sub = unsafe { sift_r3_host_current_subxid() };
+        let cur_sub = sift_pg_base::pg::xact::current_subxact();
         let mut base_io = CSiftF2PgIo { a: 3, ..Default::default() };
         d_op(15, &mut base_io)?;
         let mut bytes = base_io.u0 as usize;

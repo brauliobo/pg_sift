@@ -162,7 +162,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     },
     sift_f2rs_unnest_gather_1key: crate::f2::agg::scan::topn_unnest::sift_f2rs_unnest_gather_1key,
     sift_f2rs_unnest_gather_u32: crate::f2::agg::scan::topn_unnest::sift_f2rs_unnest_gather_u32,
-    sift_horizon_read_guard: sift_pg_runtime::crt::host::runtime::sift_horizon_read_guard,
+    sift_horizon_read_guard: sift_pg_runtime::crt::horizon::sift_horizon_read_guard,
     sift_horizon_read_unguard: sift_pg_runtime::crt::horizon::sift_horizon_read_unguard,
     sift_horizon_vacuum_read_end: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_end,
     sift_horizon_vacuum_reading: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_reading,

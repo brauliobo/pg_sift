@@ -247,7 +247,7 @@ fn return_at_exit() {
 fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
     let Some(ledger) = ledger_get() else { return false };
     return_at_exit();
-    crate::crt::host::runtime::sift_r3_host_xact_touch();
+    crate::crt::dispatch::sift_xact_touch();
     q::phase_visit(29); // take_bytes_visits
     sift_rs_admit_take(ledger, bytes as u64, limit as u64, count_denial)
 }

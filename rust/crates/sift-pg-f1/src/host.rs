@@ -198,7 +198,7 @@ c_unsafe fn sift_cache_room(need: usize) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_abort(wt: *mut sift_abi::HostWriteTarget);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_horizon_removable(index: *mut sift_abi::HostRel, xid: CFullTransactionId) -> bool;
+c_unsafe fn sift_horizon_removable(index: *mut sift_abi::HostRel, xid: CFullTransactionId) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_shm_register_before_exit(func: unsafe extern "C" fn(i32, usize), arg: usize);
 #[cfg(feature = "host-pg")]

@@ -322,11 +322,6 @@ CREATE FUNCTION sift._test_wbuf_format(index regclass) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_wbuf_format' LANGUAGE C STRICT;
 
 -- the partition locks (src/core/part_lock.c); an index is named by its relation number
-CREATE FUNCTION sift._test_part_lock_stripe(rel oid, part int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_part_lock_stripe' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_part_lock_try(rel oid, part int4, exclusive bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_part_lock_try' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_part_unlock(rel oid, part int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_unlock' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_part_lock_pair(rel oid, a int4, b int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_lock_pair' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_part_unlock_pair(rel oid, a int4, b int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_unlock_pair' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_partition_lock(rel regclass, part bigint, second bigint) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_partition_lock' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_partition_lock_tag(rel oid, part bigint) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_partition_lock_tag' LANGUAGE C STRICT;
 

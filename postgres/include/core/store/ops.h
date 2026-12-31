@@ -441,7 +441,7 @@ typedef struct SiftStoreOps
 	const SiftJsonbOps *jsonb;
 	const SiftConnOps *conn;
 } SiftStoreOps;
-#define sift_store_ops_register ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_crt_host[94])
+#define sift_store_ops_register ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_crt_host[90])
 #define sift_store_ops_unregister ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_csys[14])
 extern const SiftStoreOps *sift_store_ops_for_oid(Oid relid, bool is_table);
 extern const SiftStoreOps *sift_store_ops_require(Oid relid, bool is_table);

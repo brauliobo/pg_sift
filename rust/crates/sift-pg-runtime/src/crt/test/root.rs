@@ -259,23 +259,6 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 None,
             ))
         }
-        85..=89 => {
-            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc, 0)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc, 1)?));
-            if id == 86 {
-                a.b0 = fc_bool(fc, 2)?;
-            }
-            if id == 88 || id == 89 {
-                a.i1 = i64::from(fc_i32(fc, 2)?);
-            }
-            unsafe { a.try_call()? };
-            Ok(Some(if id == 85 {
-                a.i0 as u64
-            } else if id == 86 {
-                u64::from(a.b0)
-            } else {
-                0
-            }))
-        }
         90 => {
             let jb = fc_jsonb(fc, 0)?;
             unsafe { pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc).try_call()? };

@@ -1,9 +1,9 @@
 use super::{
     CRelFileLocator, copy_cstr, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_rel_name,
-    sift_r3_host_rel_oid, sift_r3_host_xact_touch,
+    sift_r3_host_rel_oid,
 };
 use crate::abi::consts::USECS_PER_MINUTE;
-pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
+use crate::crt::dispatch::sift_xact_touch;
 pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log, sift_r3_host_ops_file_in_pending_deletes,
     sift_r3_host_ops_log_min_duration,
@@ -14,6 +14,7 @@ use core::cell::RefCell;
 use core::ffi::c_char;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::xact::current_subxact;
 use sift_shm::RelFileLocator;
 const WARN_SLOTS: usize = 8;
 const SIFT_WARN_KINDS: usize = 2;
@@ -129,7 +130,7 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
             return;
         }
         let CRelFileLocator { spc_oid, db_oid, rel_number } = *loc;
-        let (target, subid) = (RelFileLocator { spc_oid, db_oid, rel_number }, sift_r3_host_current_subxid());
+        let (target, subid) = (RelFileLocator { spc_oid, db_oid, rel_number }, current_subxact());
         let added = OPS.with(|cell| {
             let mut s = cell.borrow_mut();
             for f in s.xact_files.iter().rev() {
@@ -141,7 +142,7 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
             true
         });
         if added {
-            sift_r3_host_xact_touch();
+            sift_xact_touch();
         }
     }
 }

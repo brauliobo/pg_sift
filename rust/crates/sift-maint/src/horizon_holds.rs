@@ -71,6 +71,39 @@ impl HorizonHoldTable {
         Some(idx)
     }
 
+    /// Drops what the table still says about a relation whose lock is gone.
+    pub fn forget(&mut self, lr: VacuumHoldKey) {
+        if let Some(slot) = self.find(lr, false) {
+            self.holds[slot] = VacuumReadHold::default();
+        }
+    }
+
+    /// The slot for one more read, and whether that read needs a fence. `None` when the table is full.
+    pub fn slot_for(&mut self, lr: VacuumHoldKey, pin: bool) -> Option<(usize, bool)> {
+        let slot = self.find(lr, true)?;
+        Some((slot, !pin && self.holds[slot].fence == 0))
+    }
+
+    /// Notes one more read. The first fence stays.
+    pub fn enter(&mut self, slot: usize, subxid: u32, is_pin: bool, fence: u64) {
+        let h = &mut self.holds[slot];
+        if h.fence == 0 {
+            h.fence = fence;
+        }
+        h.depth += 1;
+        h.pin_depth += u32::from(is_pin);
+        if h.nframes < MAX_VACUUM_HOLD_FRAMES {
+            h.frames[h.nframes] = VacuumHoldFrame { subxid, is_pin };
+            h.nframes += 1;
+        }
+    }
+
+    /// The fence when every read of the relation here has one.
+    pub fn own_fence(&mut self, lr: VacuumHoldKey) -> Option<u64> {
+        let h = &self.holds[self.find(lr, false)?];
+        (h.pin_depth == 0 && h.fence != 0).then_some(h.fence)
+    }
+
     pub fn clear_all(&mut self) {
         for h in &mut self.holds {
             *h = VacuumReadHold::default();

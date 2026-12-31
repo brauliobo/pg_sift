@@ -15,7 +15,7 @@ typedef enum SiftMemAdmitState
 } SiftMemAdmitState;
 extern Size sift_shm_server_memory_limit(void);
 extern Size sift_shm_server_memory_used(void);
-#define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[57])
+#define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[53])
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
@@ -285,12 +285,7 @@ typedef struct SiftPartLockShm
 } SiftPartLockShm;
 StaticAssertDecl(sizeof(SiftPartLockShm) == 512 * 1024, "the partition lock stripes are 512 kB");
 extern uint32 sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard);
-extern uint32 sift_part_lock_stripe(const RelFileLocator *locator, uint32 part_id);
 extern SiftPartStripe *sift_part_stripes(void);
-extern bool sift_part_lock_conditional(const RelFileLocator *locator, uint32 part_id, LWLockMode mode);
-extern void sift_part_unlock(const RelFileLocator *locator, uint32 part_id);
-extern void sift_part_lock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
-extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
 extern pg_atomic_uint64 *sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id);

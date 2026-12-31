@@ -16,6 +16,8 @@ pub trait RelFields {
     fn kind(&self) -> u8;
     fn name(&self) -> String;
     fn locator(&self) -> CRelFileLocator;
+    /// The name of the relation in PostgreSQL's table of heavy locks.
+    fn lock_id(&self) -> pg::LockRelId;
     /// The table of an index, or `None` for any other relation.
     fn indexed_table(&self) -> Option<u32>;
     /// The length of the main fork in pages.
@@ -45,6 +47,12 @@ impl RelFields for HostRel {
         // SAFETY: as above.
         let at = unsafe { (*self.as_ptr().cast::<pg::RelationData>()).rd_locator };
         CRelFileLocator { spc_oid: at.spcOid, db_oid: at.dbOid, rel_number: at.relNumber }
+    }
+
+    #[inline]
+    fn lock_id(&self) -> pg::LockRelId {
+        // SAFETY: as above.
+        unsafe { (*self.as_ptr().cast::<pg::RelationData>()).rd_lockInfo.lockRelId }
     }
 
     #[inline]
@@ -92,6 +100,15 @@ impl OpenRel {
     /// `None` when the relation does not exist any more.
     pub fn existing(oid: u32, lock: LockMode) -> Result<Option<Self>, PgError> {
         Self::opened(pg::try_relation_open, oid, lock)
+    }
+
+    /// Opens a relation that this transaction has locked already.
+    pub fn locked(oid: u32) -> Result<Self, PgError> {
+        // SAFETY: it takes any object id, and gives null for a relation that does not exist.
+        let rel = guard(|| unsafe { pg::RelationIdGetRelation(oid) })?;
+        let rel = NonNull::new(rel.cast())
+            .ok_or_else(|| PgError::new(SqlState::new(b"42P01"), format!("relation with OID {oid} does not exist")))?;
+        Ok(Self { rel, unlock: LockMode::NO_LOCK, backend: PhantomData })
     }
 
     /// Closes the relation and keeps its lock until the transaction ends.

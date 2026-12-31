@@ -3,10 +3,10 @@ use super::cachebudget::{
     cache_reconcile, cache_sync_fast,
 };
 use super::cachebudget_ops::compact_tracking;
+use super::dispatch::sift_xact_touch;
 use super::memtrack::{
     sift_mem_budget_bytes, sift_mem_idle_trim_due, sift_mem_release_os, sift_mem_trim_idle, sift_mem_trim_os,
 };
-use super::sift_r3_host_xact_touch;
 use crate::abi::consts::{SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES};
 use crate::col::compress::{sift_colz_cctx_release, sift_colz_thread_fini};
 pub(crate) use crate::crt::host::cache_prog::{
@@ -51,7 +51,7 @@ pub extern "C" fn sift_cache_scan_bytes() -> usize {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_tick() -> u64 {
-    sift_r3_host_xact_touch();
+    sift_xact_touch();
     CACHE.with(|c| {
         let mut s = c.borrow_mut();
         s.clock_now = s.clock_now.wrapping_add(1);

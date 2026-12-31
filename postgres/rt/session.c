@@ -653,10 +653,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_depend_end(void *p0, SiftErrBuf *err))
 	systable_endscan(s->scan);
 	table_close(s->catalog, AccessShareLock);
 CRT_END
-SiftStatus sift_crt_pg_lock_vacuum(Relation p0, SiftErrBuf *err)
-{
-	CRT_TRY LockPage(p0, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock); CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_arrive_wait(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), (void) BarrierArriveAndWait(&p0->barrier, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_sleep_joined(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), ConditionVariableSleep(&p0->joined_cv, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
@@ -666,18 +662,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_lock_partition(Relation p0, uint64 u0, uint64 u
 CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_update_reads(Relation p0, void *p1, void *p2, int64 i0, SiftErrBuf *err))
 	CrtReads st = {p1, (int) i0, p2};
 	sift_meta_update(p0, apply_reads, &st);
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_check_removable(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err))
-	Relation idx = p0, heap = idx->rd_rel->relkind == RELKIND_INDEX ? sift_relation_get(idx->rd_index->indrelid) : idx;
-	uint64 res = GlobalVisCheckRemovableFullXid(heap, FullTransactionIdFromU64(u0));
-	if (heap != idx)
-		RelationClose(heap);
-	*out_ret = res;
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_oldest_xid(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	Relation idx = p0, heap = idx->rd_rel->relkind == RELKIND_INDEX ? sift_relation_get(idx->rd_index->indrelid) : idx;
-	uint64 res = U64FromFullTransactionId(FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(heap)));
-	if (heap != idx)
-		RelationClose(heap);
-	*out_ret = res;
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_check_derived(SiftCheck *p0, uint64 u0, SiftErrBuf *err), sift_derived_check(p0, (Oid) u0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_register_worker(const char *p0, const char *p1, void *p2, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))

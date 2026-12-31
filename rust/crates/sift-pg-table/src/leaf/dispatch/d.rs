@@ -17,7 +17,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             3 => {
                 io.a = crate::leaf::lock_cur_xid()?;
-                io.b = sift_r3_host_current_subxid();
+                io.b = sift_pg_base::pg::xact::current_subxact();
                 if !io.p0.is_null() {
                     pg_call(103, io)?;
                 }
@@ -313,8 +313,8 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             5 => {
                 pg_call(205, io)?;
-                io.b = sift_r3_host_current_subxid();
-                io.b0 = sift_r3_host_has_own_xid();
+                io.b = sift_pg_base::pg::xact::current_subxact();
+                io.b0 = sift_pg_base::pg::xact::has_own_xid();
                 Ok(())
             }
             6 => {

@@ -1,7 +1,7 @@
 pub use crate::common::{
-    BLCKSZ, CFullTransactionId, CLockRelId, CRelFileLocator, FIRST_NORMAL_TXID, INVALID_BLOCK_NUMBER, INVALID_OID,
-    INVALID_TXID, MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8, cstr_or_empty, fxid_is_valid, set_err, sift_fmix64,
-    sift_fold64, txid_is_normal,
+    BLCKSZ, CFullTransactionId, CRelFileLocator, FIRST_NORMAL_TXID, INVALID_BLOCK_NUMBER, INVALID_OID, INVALID_TXID,
+    MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8, cstr_or_empty, fxid_is_valid, set_err, sift_fmix64, sift_fold64,
+    txid_is_normal,
 };
 pub(crate) use crate::pg::externs::{
     sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid,
@@ -82,9 +82,8 @@ pub enum PhaseVisit {
     OpsObjectAccess = 28,
 }
 pub(crate) use host::cache_prog::sift_r3_host_phase_visit;
-pub(crate) use host::runtime::sift_r3_host_xact_touch;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<63> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<62> = sift_pg_base::FnTable([
     catalog_callbacks::sift_cat_delete as *const (),
     catalog_callbacks::sift_cat_insert as *const (),
     catalog_callbacks::sift_cat_update as *const (),
@@ -125,7 +124,6 @@ pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<63> = sift_pg_base::FnTa
     parbuild::sift_par_divisor as *const (),
     part_lock::sift_part_lock_mode_held as *const (),
     part_lock::sift_part_lock_release as *const (),
-    part_lock::sift_part_lock_stripe as *const (),
     part_lock::sift_part_shard_stripe as *const (),
     progress_ops::sift_progress_begin as *const (),
     progress_ops::sift_progress_build as *const (),

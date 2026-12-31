@@ -2,6 +2,7 @@ use super::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
+use sift_pg_base::pg::RelFields;
 /* ---- Fast-intent host hooks ---- */
 fn fi_gucs() -> CSiftF2PgIo {
     crate::leaf::lock_rowlock_gucs()
@@ -490,11 +491,11 @@ pub unsafe fn esc_prepared_epoch_inc(s: *mut CSiftRowLockShmLayout) {
 }
 pub unsafe fn esc_rel_ids(rel: *mut sift_abi::HostRel, loc: *mut RelFileLocator, db: &mut u32, rid: &mut u32) {
     let cloc = crate::leaf::file_locator(rel);
-    let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
+    let lr = unsafe { &*rel }.lock_id();
     unsafe {
         *loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-        *db = lr.db_id;
-        *rid = lr.rel_id;
+        *db = lr.dbId;
+        *rid = lr.relId;
     }
 }
 pub fn esc_max_prepared() -> c_int {

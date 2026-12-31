@@ -86,7 +86,7 @@ impl Host for RehomeHost {
 
     fn vacuum_reading(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `self.rel` is a valid open `Relation`.
-        Ok(unsafe { sift_horizon_vacuum_reading(self.rel) })
+        unsafe { sift_horizon_vacuum_reading(self.rel) }
     }
 
     fn scanned_here(&mut self) -> Result<bool, SiftError> {

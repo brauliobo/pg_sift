@@ -1,0 +1,72 @@
+//! PostgreSQL's heavy locks: a transaction holds them, and other sessions see them in `pg_locks`.
+
+use super::{LockMode, PgError, guard};
+use sift_pg_sys::pg::{self, LOCKTAG, LockRelId};
+
+const DEFAULT_METHOD: u8 = 1;
+
+/// The name of what a heavy lock protects. It stays valid when the relation is closed.
+#[derive(Clone, Copy, Debug)]
+pub struct HeavyLock(LOCKTAG);
+
+impl HeavyLock {
+    /// One page number of a relation, which may lie past its end.
+    pub const fn page(rel: LockRelId, block: u32) -> Self {
+        Self::named(rel, block, pg::LOCKTAG_PAGE)
+    }
+
+    pub const fn extension(rel: LockRelId) -> Self {
+        Self::named(rel, 0, pg::LOCKTAG_RELATION_EXTEND)
+    }
+
+    const fn named(rel: LockRelId, key: u32, of: i32) -> Self {
+        Self(LOCKTAG {
+            locktag_field1: rel.dbId,
+            locktag_field2: rel.relId,
+            locktag_field3: key,
+            locktag_field4: 0,
+            locktag_type: of as u8,
+            locktag_lockmethodid: DEFAULT_METHOD,
+        })
+    }
+
+    pub fn acquire(&self, mode: LockMode) -> Result<(), PgError> {
+        self.request(mode, false).map(drop)
+    }
+
+    /// Holds the lock until the result is dropped, or `None` when another session is in the way.
+    pub fn try_hold(self, mode: LockMode) -> Result<Option<HeldLock>, PgError> {
+        Ok(self.request(mode, true)?.then(|| HeldLock { lock: self, mode }))
+    }
+
+    fn request(&self, mode: LockMode, no_wait: bool) -> Result<bool, PgError> {
+        // SAFETY: the tag and the mode are valid, and the guard catches a deadlock or a cancel.
+        let got = guard(|| unsafe { pg::LockAcquire(&self.0, mode.as_raw(), false, no_wait) })?;
+        Ok(got != pg::LockAcquireResult::LOCKACQUIRE_NOT_AVAIL)
+    }
+
+    /// Gives back one of the times that this transaction took the lock.
+    pub fn release(&self, mode: LockMode) {
+        // SAFETY: the tag and the mode are valid. PostgreSQL only warns when the lock is not held.
+        unsafe { pg::LockRelease(&self.0, mode.as_raw(), false) };
+    }
+
+    pub fn held(&self, mode: LockMode) -> bool {
+        // SAFETY: it only looks in the table of this process.
+        unsafe { pg::LockHeldByMe(&self.0, mode.as_raw(), false) }
+    }
+}
+
+/// A heavy lock that drop gives back.
+#[derive(Debug)]
+#[must_use]
+pub struct HeldLock {
+    lock: HeavyLock,
+    mode: LockMode,
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        self.lock.release(self.mode);
+    }
+}

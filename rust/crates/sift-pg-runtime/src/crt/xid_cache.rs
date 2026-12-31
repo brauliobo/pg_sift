@@ -1,6 +1,6 @@
 use super::{CFullTransactionId, INVALID_TXID, txid_is_normal};
 pub(crate) use crate::crt::host::runtime::{
-    sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status, sift_r3_host_xid_mvcc_status,
+    sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status, sift_r3_host_xid_mvcc_status,
 };
 use crate::pg::externs::sift_r3_host_read_next_fxid;
 use sift_abi::xid::xid_precedes_or_equals;
@@ -24,7 +24,7 @@ fn slot_of(slots: &mut [CXidSlot; SIFT_XID_CACHE_SIZE], xid: u32) -> usize {
     h
 }
 #[inline]
-fn fxid_from_allowable_at(next: u64, xid: u32) -> u64 {
+pub(crate) fn fxid_from_allowable_at(next: u64, xid: u32) -> u64 {
     let next_xid = next as u32;
     let mut epoch = (next >> 32) as u32;
     if xid > next_xid {
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
         let is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(snap);
-        let has_own_xid = sift_r3_host_has_own_xid();
+        let has_own_xid = sift_pg_base::pg::xact::has_own_xid();
         let cache = &mut *c;
         cache.snap = snap;
         cache.is_mvcc = is_mvcc;

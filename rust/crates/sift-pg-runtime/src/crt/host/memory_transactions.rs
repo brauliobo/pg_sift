@@ -10,9 +10,9 @@ use crate::crt::host::leaf::op_rt;
 use crate::crt::memtrack::{
     CMemGrant, CMemTracker, SiftRsR3MemInitArgs, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
 };
+use crate::crt::pg_rs_call;
 #[cfg(feature = "testing")]
 use crate::crt::test::mem_leak;
-use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
@@ -156,14 +156,6 @@ pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), Sif
 }
 pub(crate) unsafe fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_init_catalog() }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut HostRel) {
-    unsafe { crate::crt::host::leaf::q_rt::unlock_rel_ext(rel.cast()) };
-}
-#[inline]
-pub(crate) fn sift_r3_host_ext_held(id: CLockRelId) -> bool {
-    unsafe { crate::crt::host::leaf::q_rt::ext_held((&raw const id).cast()) != 0 }
 }
 #[inline]
 pub(crate) fn sift_r3_host_dir_test_unlocked() {

@@ -170,7 +170,6 @@ pg_actions! {
     sift_crt_pg_depend_begin(p0: *mut SiftDependScan, u0: u64, u1: u64, u2: u64);
     sift_crt_pg_depend_end(p0: *mut SiftDependScan);
     sift_crt_pg_owner_sql(p0: *mut SiftOwnerSql, u0: u64);
-    sift_crt_pg_lock_vacuum(p0: *mut sift_abi::HostRel);
     sift_crt_pg_arrive_wait(p0: *mut SiftParBarrier, u0: u64);
     sift_crt_pg_sleep_joined(p0: *mut SiftParBarrier, u0: u64);
     sift_crt_pg_rethrow(p0: *mut PgErrorData);
@@ -221,8 +220,6 @@ pg_ret_actions! {
     sift_crt_pg_depend_next(p0: *mut SiftDependScan, p1: *mut SiftDependEdge);
     sift_crt_pg_first_attr(u0: u64, out_u1: *mut u64);
     sift_crt_pg_lock_partition(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, i1: i64, i2: i64);
-    sift_crt_pg_check_removable(p0: *mut sift_abi::HostRel, u0: u64);
-    sift_crt_pg_oldest_xid(p0: *mut sift_abi::HostRel);
     sift_crt_pg_register_worker(p0: *mut core::ffi::c_char, p1: *mut core::ffi::c_char, p2: *mut u8, u0: u64, u1: u64);
     sift_crt_pg_check_maintain(u0: u64, u1: u64);
     sift_crt_pg_invalidations(out_p0: *mut *mut u32);
@@ -325,7 +322,6 @@ pg_queries! {
     sift_crt_pg_plan_index(p0: *const PlanState);
     sift_crt_pg_lock_held();
     sift_crt_pg_combiner_layout(p0: *const u8);
-    sift_crt_pg_lock_id(p0: *const sift_abi::HostRel, p1: *const u8);
     sift_crt_pg_no_xmin();
     #[cfg(not(feature = "testing"))]
     sift_crt_pg_planner();

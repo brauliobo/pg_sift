@@ -59,7 +59,7 @@ pg_services! {
         sift_cache_adopt, sift_cache_adopt_in, sift_cache_free, sift_cache_room,
     ],
     sift_pg_runtime::crt::host::io_stream => [sift_wt_abort],
-    sift_pg_runtime::crt::host::runtime => [sift_horizon_removable],
+    sift_pg_runtime::crt::horizon => [sift_horizon_removable],
     sift_pg_runtime::crt::host::shm_budget => [sift_shm_register_before_exit],
     sift_pg_runtime::crt::memtrack => [
         sift_mem_budget_bytes, sift_mem_init_sub, sift_mem_maint_kb, sift_mem_pressure,

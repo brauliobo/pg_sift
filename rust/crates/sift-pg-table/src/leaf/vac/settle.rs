@@ -12,7 +12,7 @@ use crate::common::SIFT_PART_COMPACT;
 use crate::host::{
     sift_compact_plan_rewrites_cut, sift_f2_vac_can_rewrite, sift_f2_vac_compact_group, sift_f2_vac_output_budget,
     sift_f2_vac_settle_or_seal_parts, sift_f2d_read_next_fxid, sift_part_lock_acquire, sift_part_lock_release,
-    sift_r3_host_in_parallel_mode, sift_r3_host_maint_is_autovacuum,
+    sift_r3_host_maint_is_autovacuum,
 };
 use crate::leaf::cd_fold::cd_phase_visit;
 use crate::leaf::ddl::ddl_flush_all_slabs_try;
@@ -112,8 +112,7 @@ impl F2VacSettleHost for Settle<'_, '_> {
 
     fn settle_delay(&mut self) -> Result<bool, PgError> {
         vacuum_delay()?;
-        // SAFETY: reads the state of this backend.
-        guard(|| unsafe { sift_r3_host_in_parallel_mode() })
+        Ok(sift_pg_base::pg::xact::in_parallel_mode())
     }
 
     fn settle_try_stage(&mut self, left: &mut u64, plan: &mut bool, deferred: &mut bool) -> Result<bool, PgError> {

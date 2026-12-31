@@ -3651,6 +3651,12 @@ pub struct LockData {
     pub nelements: ::core::ffi::c_int,
     pub locks: *mut LockInstanceData,
 }
+impl LockAcquireResult {
+    pub const LOCKACQUIRE_NOT_AVAIL: LockAcquireResult = LockAcquireResult(0);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct LockAcquireResult(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug)]
 pub struct shm_mq {
@@ -6467,6 +6473,7 @@ unsafe extern "C-unwind" {
     pub fn RegisterSnapshot(snapshot: Snapshot) -> Snapshot;
     pub fn UnregisterSnapshot(snapshot: Snapshot);
     pub fn GlobalVisCheckRemovableXid(rel: Relation, xid: TransactionId) -> bool;
+    pub fn GlobalVisCheckRemovableFullXid(rel: Relation, fxid: FullTransactionId) -> bool;
     pub fn XidInMVCCSnapshot(xid: TransactionId, snapshot: Snapshot) -> bool;
     pub fn HistoricSnapshotActive() -> bool;
     pub fn EstimateSnapshotSpace(snapshot: Snapshot) -> Size;
@@ -6676,6 +6683,12 @@ unsafe extern "C-unwind" {
         tzn: *mut *const ::core::ffi::c_char,
         attimezone: *mut pg_tz,
     ) -> ::core::ffi::c_int;
+    pub fn LockAcquire(
+        locktag: *const LOCKTAG,
+        lockmode: LOCKMODE,
+        sessionLock: bool,
+        dontWait: bool,
+    ) -> LockAcquireResult;
     pub fn LockRelease(locktag: *const LOCKTAG, lockmode: LOCKMODE, sessionLock: bool) -> bool;
     pub fn LockHeldByMe(locktag: *const LOCKTAG, lockmode: LOCKMODE, orstronger: bool) -> bool;
     pub static mut MyProc: *mut PGPROC;

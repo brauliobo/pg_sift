@@ -151,8 +151,8 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
-        raw = unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::host::runtime::sift_horizon(index).value) }?;
+        // SAFETY: `index` is a valid open `Relation`.
+        raw = crate::crt::horizon::oldest_needed(unsafe { &*index })?;
         let (ok, next_xid, frozen_xid, freeze_age) = unsafe { pg::relation_get_relid(index)? };
         if ok {
             urgent_wrap = sift_rs_horizon_wraparound_urgent(next_xid, frozen_xid, freeze_age);

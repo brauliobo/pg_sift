@@ -33,7 +33,7 @@ pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) use crate::pg::externs::{
     sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
     sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name, sift_r3_host_rel_oid,
-    sift_shm_host_lwlock_rel, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
+    sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -122,7 +122,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<110> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<106> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),
     cache_prog::sift_cache_free as *const (),
     cache_prog::sift_cache_resync_context as *const (),
@@ -165,18 +165,14 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<110> = sift_pg_base
     misc::sift_resource_identity as *const (),
     misc::sift_wait as *const (),
     misc::sift_wal_snapshot_conflict as *const (),
-    runtime::sift_horizon as *const (),
-    runtime::sift_horizon_read_guard as *const (),
-    runtime::sift_horizon_vacuum_read_begin as *const (),
-    runtime::sift_horizon_vacuum_read_pin as *const (),
+    crate::crt::horizon::sift_horizon as *const (),
+    crate::crt::horizon::sift_horizon_read_guard as *const (),
+    crate::crt::horizon::sift_horizon_vacuum_read_begin as *const (),
+    crate::crt::horizon::sift_horizon_vacuum_read_pin as *const (),
     runtime::sift_mc_commit as *const (),
     runtime::sift_part_appends as *const (),
     runtime::sift_part_lock_acquire as *const (),
-    runtime::sift_part_lock_conditional as *const (),
-    runtime::sift_part_lock_pair as *const (),
     runtime::sift_part_stripes as *const (),
-    runtime::sift_part_unlock as *const (),
-    runtime::sift_part_unlock_pair as *const (),
     shm_budget::sift_shm_exit_after_connect as *const (),
     shm_budget::sift_shm_is_exiting as *const (),
     shm_budget::sift_shm_mem_admit as *const (),
