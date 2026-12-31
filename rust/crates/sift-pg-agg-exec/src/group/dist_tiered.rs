@@ -16,7 +16,7 @@ pub const DIST_TIER_ACTIVE: u32 = 1;
 pub use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED};
 pub const DIST_PHASE_SPILLED: u32 = 1;
 pub const DIST_PHASE_FINISHED: u32 = 2;
-pub use crate::group::dist_ops::sift_rs_group_dist_note_group as sift_r3_dt_note_group;
+pub(crate) use crate::group::dist_ops::group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
     group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats, sift_r3_dt_fused_emit_mask_to_dist,
     sift_r3_dt_row_to_dist, sift_r3_dt_tiered_add_nan, sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot,

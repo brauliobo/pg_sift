@@ -102,21 +102,18 @@ pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {
 pub unsafe fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
     pwt_pg_entry(|| shareable(unsafe { &*sp }))
 }
-fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
-    unsafe {
-        let n = (w.mask as usize) + 1;
-        let mut b = offset_of!(ScopeWtsHdr, entries) + n * size_of::<CSiftScopeMemberWeight>();
-        if !w.byval {
-            for e in opt_slice(w.entries, n) {
-                if e.count != 0 {
-                    let tl = i32::from(w.typlen);
-                    let sz = c_try(|| datumGetSize(e.member, false, tl))?;
-                    b += maxalign(sz);
-                }
+fn wts_size(entries: &[CSiftScopeMemberWeight], byval: bool, typlen: i16) -> Result<usize, SiftError> {
+    let mut b = offset_of!(ScopeWtsHdr, entries) + size_of_val(entries);
+    if !byval {
+        for e in entries {
+            if e.count != 0 {
+                let tl = i32::from(typlen);
+                let sz = unsafe { c_try(|| datumGetSize(e.member, false, tl)) }?;
+                b += maxalign(sz);
             }
         }
-        Ok(b)
     }
+    Ok(b)
 }
 unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
     unsafe {
@@ -385,7 +382,8 @@ pub unsafe fn sift_agg_par_run(
                         c_try(|| sift_pwt_chunk(pcxt, msz))?;
                     }
                     if let Some(wt_r) = wt.as_ref() {
-                        let wsz = wts_size(wt_r)?;
+                        let entries = opt_slice(wt_r.entries, (wt_r.mask as usize) + 1);
+                        let wsz = wts_size(entries, wt_r.byval, wt_r.typlen)?;
                         c_try(|| sift_pwt_chunk(pcxt, wsz))?;
                     }
                     c_try(|| sift_pwt_chunk(pcxt, snap_sz))?;
@@ -429,7 +427,7 @@ pub unsafe fn sift_agg_par_run(
                         }
                         if let Some(wt_r) = wt.as_ref() {
                             let n = (wt_r.mask as usize) + 1;
-                            let wsz = wts_size(wt_r)?;
+                            let wsz = wts_size(opt_slice(wt_r.entries, n), wt_r.byval, wt_r.typlen)?;
                             let sh = c_try(|| shm_toc_allocate(toc.cast(), wsz))?.cast::<ScopeWtsHdr>();
                             let sh_r = &mut *sh;
                             sh_r.col = wt_r.col;

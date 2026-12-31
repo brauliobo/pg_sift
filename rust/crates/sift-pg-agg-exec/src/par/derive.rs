@@ -130,17 +130,8 @@ pub unsafe extern "C" fn par_src_ints(
     }
 }
 #[inline]
-fn case_holds(s: &CParSrc, d: &CSiftAggDerive, ld: &CParLoad, r: usize, check_null: bool) -> bool {
-    let ncond = d.ncond as usize;
-    unsafe {
-        for i in 0..ncond {
-            let ccv = &*ld.cv.add(s.cond[i] as usize);
-            if (check_null && *ccv.isnull.add(r) != 0) || *ccv.i.add(r) != d.cval[i] {
-                return false;
-            }
-        }
-    }
-    true
+fn case_holds(conds: &[(Option<&[u8]>, &[i64], i64)], r: usize, check_null: bool) -> bool {
+    conds.iter().all(|&(isnull, vals, want)| !(check_null && isnull.is_some_and(|s| s[r] != 0)) && vals[r] == want)
 }
 unsafe fn fill_strs_impl(
     s: &CParSrc,
@@ -178,8 +169,16 @@ unsafe fn fill_strs_impl(
             return;
         }
         let other = CSiftStrRef { p: d.else_bytes.as_ptr(), len: d.else_len as u32 };
+        let ncond = d.ncond as usize;
+        let mut conds: [(Option<&[u8]>, &[i64], i64); 16] = [(None, &[], 0); 16];
+        for (i, slot) in conds.iter_mut().enumerate().take(ncond) {
+            let ccv = &*ld.cv.add(s.cond[i] as usize);
+            let cnull = (!ccv.isnull.is_null()).then(|| crate::guard::opt_slice(ccv.isnull, n));
+            *slot = (cnull, crate::guard::opt_slice(ccv.i, n), d.cval[i]);
+        }
+        let conds = &conds[..ncond];
         for_each_active_bit(active, |i, r| {
-            let holds = case_holds(s, d, ld, r, null_aware);
+            let holds = case_holds(conds, r, null_aware);
             dest[i].write(if holds {
                 if null_aware && isnull_s[r] != 0 { nullref } else { par_str_at(ld, cv, r) }
             } else {

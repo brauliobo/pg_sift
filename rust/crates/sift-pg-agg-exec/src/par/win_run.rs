@@ -423,8 +423,8 @@ pub unsafe fn sift_agg_par_win_wanted(spec: *const CSiftAggWindowSpec, inp: *con
     }
 }
 #[inline]
-fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
-    if b.mask.is_null() { true } else { ((unsafe { *b.mask.add((r >> 6) as usize) } >> (r & 63)) & 1) != 0 }
+fn batch_act(mask: &[u64], r: u32) -> bool {
+    mask.is_empty() || ((mask[(r >> 6) as usize] >> (r & 63)) & 1) != 0
 }
 #[inline]
 unsafe fn read_part_key(w: &CSiftAggParWinRun, r: u32) {
@@ -503,9 +503,10 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                 if !(*w).cur_live && !next_batch(w)? {
                     break;
                 }
+                let mask = opt_slice((*w).cur.mask, usize::from((*w).cur.n).div_ceil(64));
                 while (*w).cpos < u32::from((*w).cur.n) {
                     let r = (*w).cpos;
-                    if !batch_act(&(*w).cur, r) {
+                    if !batch_act(mask, r) {
                         (*w).cpos += 1;
                         continue;
                     }
@@ -729,9 +730,10 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                 if !(*s).spill.is_null() {
                     if !(*w).spill_started {
                         'spill_feed: while (*w).cur_live || next_batch(w)? {
+                            let mask = opt_slice((*w).cur.mask, usize::from((*w).cur.n).div_ceil(64));
                             while (*w).cpos < u32::from((*w).cur.n) {
                                 let r = (*w).cpos;
-                                if !batch_act(&(*w).cur, r) {
+                                if !batch_act(mask, r) {
                                     (*w).cpos += 1;
                                     continue;
                                 }

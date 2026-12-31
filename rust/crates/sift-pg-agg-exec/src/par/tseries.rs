@@ -130,10 +130,6 @@ unsafe fn bin_column(
         bins_p
     }
 }
-#[inline]
-fn col_isnull_slice<'a>(c: &CSiftParCol, n: usize) -> &'a [bool] {
-    if n == 0 || c.isnull.is_null() { &[] } else { unsafe { crate::guard::opt_slice(c.isnull, n) } }
-}
 pub unsafe extern "C" fn sift_tseries_batch(
     sh: *const CSiftTsShape,
     col: *const CSiftParCol,
@@ -173,14 +169,18 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 return arena_full(arena, err);
             }
         }
-        let any_null = (0..nk).any(|j| col_isnull_slice(&*col.add(shape.key[j].at as usize), n_usize).contains(&true))
-            || (0..nsum).any(|m| col_isnull_slice(&*col.add(shape.sum_at[m] as usize), n_usize).contains(&true))
-            || (0..ncount).any(|c| col_isnull_slice(&*col.add(shape.count_at[c] as usize), n_usize).contains(&true));
+        let any_null = (0..nk)
+            .any(|j| crate::guard::opt_slice((*col.add(shape.key[j].at as usize)).isnull, n_usize).contains(&true))
+            || (0..nsum)
+                .any(|m| crate::guard::opt_slice((*col.add(shape.sum_at[m] as usize)).isnull, n_usize).contains(&true))
+            || (0..ncount).any(|c| {
+                crate::guard::opt_slice((*col.add(shape.count_at[c] as usize)).isnull, n_usize).contains(&true)
+            });
         if any_null {
             let res = {
                 let mut count_nulls = [&[][..]; 64];
                 for (c, dst) in count_nulls.iter_mut().enumerate().take(ncount) {
-                    *dst = col_isnull_slice(&*col.add(shape.count_at[c] as usize), n_usize);
+                    *dst = crate::guard::opt_slice((*col.add(shape.count_at[c] as usize)).isnull, n_usize);
                 }
                 let mut sum_vals = [&[][..]; 64];
                 let mut sum_nulls = [&[][..]; 64];
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 for m in 0..nsum {
                     let sc = &*col.add(shape.sum_at[m] as usize);
                     sum_vals[m] = crate::guard::opt_slice(sc.v, n_usize);
-                    sum_nulls[m] = col_isnull_slice(sc, n_usize);
+                    sum_nulls[m] = crate::guard::opt_slice(sc.isnull, n_usize);
                     sum_out[m] = crate::guard::opt_slice_mut(sum[m], nact_usize);
                 }
                 let mut key_vals = [&[][..]; 32];
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_tseries_batch(
                     let kc = &*col.add(shape.key[j].at as usize);
                     let src_p = if !bins[j].is_null() { bins[j] } else { kc.v };
                     key_vals[j] = crate::guard::opt_slice(src_p, n_usize);
-                    key_nulls[j] = col_isnull_slice(kc, n_usize);
+                    key_nulls[j] = crate::guard::opt_slice(kc.isnull, n_usize);
                     key_out[j] = crate::guard::opt_slice_mut(key[j], nact_usize);
                 }
                 tseries_pack_null_aware(

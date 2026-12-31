@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_par_group_create(
                 fail_mem(err, c"parallel aggregation: no room for the merge of the K best");
                 return ptr::null_mut();
             }
-            g.merge = CSiftArena { base: p, cap: bytes, used: 0, high_water: 0 };
+            g.merge = CSiftArena::from_raw(p, bytes);
         }
         let workers = g.folds.all_mut().iter_mut().zip(g.results.all_mut());
         for (t, (wt, rt)) in workers.enumerate() {

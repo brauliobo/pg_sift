@@ -76,13 +76,6 @@ pub unsafe fn group_dist_groups_in_pairs(g: *const CSiftAggGroup, set: *const CA
         g.dist_only && !g.dist_done && g.dist_put.is_none() && !(*set).is_compact()
     }
 }
-pub unsafe fn sift_rs_group_dist_note_group(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    s: *const CSiftAggSlot64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { group_dist_note_group(g, set, s) }
-}
 pub(crate) unsafe fn group_dist_note_group(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -147,7 +140,7 @@ pub unsafe fn sift_rs_group_dist_group_rows(
                     let sl_k = (*g).slots[k];
                     if !group_row_takes_c(&*g, a, r) || (nxcols == 0 && !vec_is_valid(v, usize::from(r))) {
                         if group_dist_groups_in_pairs(g, set) {
-                            sift_rs_group_dist_note_group(g, set, sl_k)?;
+                            group_dist_note_group(g, set, sl_k)?;
                         }
                         continue;
                     }
@@ -248,7 +241,7 @@ unsafe fn dist_state_release(set: *mut CAggSet) {
         group_dist_dict_pairs_free(owner.cast(), set.cast());
     }
 }
-pub unsafe fn alloc_i32_pair(n: usize) -> Result<(*mut i32, *mut i32), sift_host::SiftError> {
+pub fn alloc_i32_pair(n: usize) -> Result<(*mut i32, *mut i32), sift_host::SiftError> {
     unsafe {
         let a = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
         let b = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
@@ -271,15 +264,14 @@ pub unsafe fn ensure_dist_slot_pair<T>(
     }
     Ok(())
 }
-pub unsafe fn for_each_mask_bit(
-    mask: *const u64,
+pub fn for_each_mask_bit(
+    mask: &[u64],
     n_raw: usize,
     mut on_row: impl FnMut(usize) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     let nw = n_raw.div_ceil(64);
-    for w in 0..nw {
+    for (w, &raw_word) in mask.iter().enumerate().take(nw) {
         let rest = n_raw - (w << 6);
-        let raw_word = unsafe { *mask.add(w) };
         let mut bits = if rest >= 64 { raw_word } else { raw_word & ((1u64 << rest) - 1) };
         while bits != 0 {
             let r = (w << 6) + bits.trailing_zeros() as usize;

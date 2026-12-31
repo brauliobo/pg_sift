@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
         let fg = &(*g).fused_groups()[f as usize];
         let (vref, bs_ref) = (&*v, &*bs);
         let mut t = FusedTile::new();
-        crate::group::dist_ops::for_each_mask_bit(bs_ref.mask.as_ptr(), usize::from(bs_ref.n_raw), |ru| {
+        crate::group::dist_ops::for_each_mask_bit(&bs_ref.mask, usize::from(bs_ref.n_raw), |ru| {
             let r = ru as u16;
             let mask = if frows.is_null() { arms } else { row_arm_mask(fg, frows, r) & arms };
             if mask == 0 || !vec_is_valid(vref, ru) {
@@ -330,7 +330,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
                     let (aggs, narms) = fused_prepare_multi(g, set, fg)?;
                     let bs_ref = &*bs;
                     let mut t = FusedTile::new();
-                    crate::group::dist_ops::for_each_mask_bit(bs_ref.mask.as_ptr(), usize::from(bs_ref.n_raw), |ru| {
+                    crate::group::dist_ops::for_each_mask_bit(&bs_ref.mask, usize::from(bs_ref.n_raw), |ru| {
                         let r = ru as u16;
                         let (mask, val) = multi_vec_row_mask_val(g, fg, aggs, argvec, narms, r);
                         if mask == 0 {

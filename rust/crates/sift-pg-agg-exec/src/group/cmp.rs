@@ -36,12 +36,18 @@ impl TextMemory for ArenaText {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftArena {
-    pub base: *mut u8,
+    base: *mut u8,
     pub cap: usize,
     pub used: usize,
     pub high_water: usize,
 }
 impl CSiftArena {
+    /// # Safety
+    /// `base` points to `cap` writable bytes that live as long as the arena is used.
+    #[inline]
+    pub const unsafe fn from_raw(base: *mut u8, cap: usize) -> Self {
+        Self { base, cap, used: 0, high_water: 0 }
+    }
     #[inline]
     pub fn alloc(&mut self, n: usize, align: usize, zero: bool) -> *mut c_void {
         let cur_addr = (self.base as usize).wrapping_add(self.used);

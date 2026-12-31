@@ -77,7 +77,7 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
 }
 #[cold]
 #[inline(never)]
-fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+unsafe fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     let new_cap = grow_cap(wb.cap, need).ok_or_else(|| {
         SiftError::limit("the keys of a batch of groups exceed MaxAllocSize", "Group by a shorter value.")
     })?;
@@ -86,11 +86,11 @@ fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError
     Ok(())
 }
 #[inline(always)]
-fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+unsafe fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     if need <= wb.cap {
         return Ok(());
     }
-    batch_room_grow(wb, need)
+    unsafe { batch_room_grow(wb, need) }
 }
 pub unsafe fn sift_pack_plan(width: *const u8, sign: *const bool, nk: c_int, ps: *mut CSiftPackSpec) -> bool {
     unsafe {
@@ -236,14 +236,14 @@ unsafe fn upsert_strview_pass(
     }
 }
 #[inline(always)]
-fn ensure_cached_room(
+unsafe fn ensure_cached_room(
     b: &mut CSiftWideBatch,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
 ) -> Result<(), SiftError> {
     if need > *cap {
-        batch_room_grow(b, need)?;
+        unsafe { batch_room_grow(b, need)? };
         *buf = b.buf;
         *cap = b.cap;
     }
@@ -259,8 +259,8 @@ unsafe fn write_len_bytes(
     slen: u32,
 ) -> Result<(), SiftError> {
     let need = *at + 4 + slen as usize;
-    ensure_cached_room(b, buf, cap, need)?;
     unsafe {
+        ensure_cached_room(b, buf, cap, need)?;
         ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
         if slen > 0 {
             sift_pg_base::guard::copy_opt(src, (*buf).add(*at + 4), slen as usize);

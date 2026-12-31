@@ -14,27 +14,19 @@ use crate::shared::exec_abi_vec::CSiftVec;
 
 use sift_pg_base::guard::opt_slice;
 
-fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u64 {
-    // SAFETY: reads `dslot`, `dfused`, `dfused_arm` from `SiftAggGroup`.
-    unsafe {
-        let naggs = (&*g.spec).calls.len();
-        let dslot = opt_slice(g.dslot, naggs);
-        let ndist = g.ndist().max(0) as usize;
-        let dfused = opt_slice(g.dfused, ndist);
-        let dfused_arm = opt_slice(g.dfused_arm, ndist);
-        let mut arms = 0u64;
-        for (k, &agg) in aggs.iter().enumerate() {
-            let slot = dslot[agg as usize] as usize;
-            if dfused[slot] != f {
-                continue;
-            }
-            if k < i {
-                return 0;
-            }
-            arms |= 1u64 << (dfused_arm[slot] as u32);
+fn dist_cell_arms(dslot: &[i32], dfused: &[i32], dfused_arm: &[i32], f: i32, aggs: &[i32], i: usize) -> u64 {
+    let mut arms = 0u64;
+    for (k, &agg) in aggs.iter().enumerate() {
+        let slot = dslot[agg as usize] as usize;
+        if dfused[slot] != f {
+            continue;
         }
-        arms
+        if k < i {
+            return 0;
+        }
+        arms |= 1u64 << (dfused_arm[slot] as u32);
     }
+    arms
 }
 
 pub(super) unsafe fn cells_dist_grouped(
@@ -48,14 +40,16 @@ pub(super) unsafe fn cells_dist_grouped(
         let g_ref = &*g;
         let naggs = (&*g_ref.spec).calls.len();
         let dslot = opt_slice(g_ref.dslot, naggs);
-        let dfused = opt_slice(g_ref.dfused, g_ref.ndist().max(0) as usize);
+        let ndist = g_ref.ndist().max(0) as usize;
+        let dfused = opt_slice(g_ref.dfused, ndist);
+        let dfused_arm = opt_slice(g_ref.dfused_arm, ndist);
         let argvecs = opt_slice(argvec, naggs);
         let tiers = group_dist_tiers(g_ref);
         for (i, &agg) in aggs.iter().enumerate() {
             let agg_u = agg as usize;
             let f = if tiers { dfused[dslot[agg_u] as usize] } else { -1 };
             if f >= 0 {
-                let arms = dist_cell_arms(g_ref, f, aggs, i);
+                let arms = dist_cell_arms(dslot, dfused, dfused_arm, f, aggs, i);
                 if arms != 0 {
                     sift_r3_cells_dist_fused_group_arms(g, set, f, argvecs[agg_u], arms, chunk)?;
                 }
@@ -84,7 +78,9 @@ pub(super) unsafe fn cells_dist_plain(
         let argvecs = opt_slice(argvec, naggs);
         let tiers = group_dist_tiers(g_ref);
         let dslot = opt_slice(g_ref.dslot, naggs);
-        let dfused = opt_slice(g_ref.dfused, g_ref.ndist().max(0) as usize);
+        let ndist = g_ref.ndist().max(0) as usize;
+        let dfused = opt_slice(g_ref.dfused, ndist);
+        let dfused_arm = opt_slice(g_ref.dfused_arm, ndist);
         let fused_plan = g_ref.fused_groups();
         let fmasks = g_ref.fmasks;
         for (i, &agg) in aggs.iter().enumerate() {
@@ -97,7 +93,7 @@ pub(super) unsafe fn cells_dist_plain(
                 dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
             }
             if f >= 0 {
-                let arms = dist_cell_arms(g_ref, f, aggs, i);
+                let arms = dist_cell_arms(dslot, dfused, dfused_arm, f, aggs, i);
                 if arms != 0 {
                     let fclause_mask = fused_plan[f as usize].fclause_mask;
                     let frows = if g_ref.filters_active && fclause_mask != 0 {

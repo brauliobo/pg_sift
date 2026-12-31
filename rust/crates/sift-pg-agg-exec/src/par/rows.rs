@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_par_rows_create(
             hooks: *hooks,
             ar,
             bound: AtomicU64::new(0),
-            merge: CSiftArena { base: merge, cap: merge_bytes, used: 0, high_water: 0 },
+            merge: CSiftArena::from_raw(merge, merge_bytes),
             best,
         });
         r_ptr.cast()

@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
 pub unsafe extern "C" fn sift_agg_par_window(p: *mut CSiftAggParScan) -> *mut c_void {
     unsafe { (*p).win }
 }
-fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
+unsafe fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
     unsafe {
         let items = sift_pin_win_items(p.win.cast());
         for j in first..items {

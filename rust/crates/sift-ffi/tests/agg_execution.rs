@@ -177,13 +177,8 @@ fn ht_match16_and_distinct_helpers() {
 fn arena_compact_and_keytab() {
     let mut backing = vec![0u8; 64 * 1024 + 64];
     let align_off = backing.as_ptr().align_offset(64);
-    let mut arena = CSiftArena {
-        // SAFETY: `align_off < 64`, leaving 64 KiB aligned to 64.
-        base: unsafe { backing.as_mut_ptr().add(align_off) },
-        cap: 64 * 1024,
-        used: 0,
-        high_water: 0,
-    };
+    // SAFETY: `align_off < 64`, leaving 64 KiB aligned to 64.
+    let mut arena = unsafe { CSiftArena::from_raw(backing.as_mut_ptr().add(align_off), 64 * 1024) };
 
     // Test `SiftKeyTab` in arena mode.
     let sh = CSiftKeyShape { kw: 1, str_col: true, npay: 2 };
@@ -251,7 +246,8 @@ fn par_plan_prefetch_and_bridge() {
 /// An arena over `bytes` bytes that live as long as the test.
 fn arena(bytes: usize) -> sift_pg_agg_exec::group::cmp::CSiftArena {
     let base = vec![0u64; bytes / 8].leak().as_mut_ptr().cast();
-    sift_pg_agg_exec::group::cmp::CSiftArena { base, cap: bytes, used: 0, high_water: 0 }
+    // SAFETY: leaked backing buffer of `bytes` bytes lives for the test.
+    unsafe { sift_pg_agg_exec::group::cmp::CSiftArena::from_raw(base, bytes) }
 }
 
 /// A record: a number that chooses the partition, how many words follow, and those words, all equal to the number.

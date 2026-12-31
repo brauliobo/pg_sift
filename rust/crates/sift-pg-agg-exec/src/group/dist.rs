@@ -429,10 +429,11 @@ pub unsafe fn sift_rs_group_dist_plain(
         let has_put = g_r.dist_put.is_some();
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
+                let take_s = opt_slice(take, usize::from(n_raw).div_ceil(64));
                 if !has_put && (*set).nk == 0 && !row_key {
                     let mut vals = [0u64; VEC_LEN];
                     let mut n = 0usize;
-                    let _ = crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
+                    let _ = crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
                         if vec_is_valid(v, r) {
                             vals[n] = vec_int_at(v, r) as u64;
                             n += 1;
@@ -458,7 +459,7 @@ pub unsafe fn sift_rs_group_dist_plain(
                     }
                 }
                 (*dict_slot_of(g, set, slot)?).mixed = true;
-                crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
+                crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
                     if nxcols == 0 && !vec_is_valid(v, r) {
                         return Ok(());
                     }
