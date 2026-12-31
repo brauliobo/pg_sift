@@ -85,7 +85,6 @@ pub use crate::plan::pb::exports::{
 };
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::sift_agg_doc_present_var;
-pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
 pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};
 pub use crate::plan::rewrites::plan::{sift_agg_compile_on, sift_agg_index_owned};
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;

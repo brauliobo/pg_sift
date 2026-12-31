@@ -17,7 +17,7 @@ use crate::plan::pb::exports::join::{
     sift_agg_scope_union_key_col, sift_scope_read_indexes,
 };
 use crate::plan::pb::exports::{sift_agg_arm_priced, sift_agg_group_exprs_of};
-use crate::plan::rewrites::offset_sums::sift_agg_distinct_key_of_row;
+use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
 use crate::plan::rewrites::partition::sift_agg_leaf_attno_of;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use core::ffi::c_void;
@@ -218,7 +218,10 @@ pub fn scope_fact_oid(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| (sift_scope_fact_oid(target.cast())) as u64) }
 }
 pub fn distinct_key_of_row(target: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { sift_agg_distinct_key_of_row(PgRef::from_raw(target.cast()), PgRef::from_raw(row.cast())) }.map(u64::from)
+    match unsafe { (PgRef::from_raw(target.cast()), PgRef::from_raw(row.cast())) } {
+        (Some(a), Some(b)) => distinct_key_of_row_impl(a, b).map(u64::from),
+        _ => Ok(0),
+    }
 }
 pub fn deparse_planning(
     target: *mut sift_abi::PgNode,

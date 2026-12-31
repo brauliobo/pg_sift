@@ -9,7 +9,7 @@ use crate::plan::host::client;
 use crate::plan::host::scope::summary;
 use crate::plan::pb::refuse;
 use crate::plan::pb::scope::{scope_open_rs, scope_shape_why_rs, scope_table_usable_rs};
-use crate::plan::rewrites::partition::{sift_agg_live_leaves, sift_agg_partitioned_rel_ok};
+use crate::plan::rewrites::partition::{partitioned_rel_ok_impl, sift_agg_live_leaves};
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::keys::key_count_ok;
 use crate::plan::scope::keys_cube::try_list_cube;
@@ -323,7 +323,7 @@ fn pair_plan(tc: &TryAuxCtx, fact: c_int, pairs: c_int) -> Result<Option<(Box<CS
         return Ok(None);
     }
     let partitioned =
-        unsafe { sift_agg_partitioned_rel_ok(PgRef::from_raw(tc.root.cast()), PgRef::from_raw(plan.fact.cast())) };
+        unsafe { partitioned_rel_ok_impl(PgRef::from_raw(tc.root.cast()), PgRef::from_raw(plan.fact.cast())) }?;
     let ok = (partitioned || fact_ok(tc.root, plan.fact.cast())?) && joined_pairs(&mut plan)?;
     Ok(ok.then_some((plan, partitioned)))
 }

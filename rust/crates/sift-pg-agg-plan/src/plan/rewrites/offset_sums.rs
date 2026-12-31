@@ -345,15 +345,6 @@ pub fn date_trunc_bin_impl(
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
-pub fn sift_agg_distinct_key_of_row(
-    a: Option<PgRef<'_, sys::Node>>,
-    rel: Option<PgRef<'_, sys::Node>>,
-) -> Result<bool, sift_host::SiftError> {
-    match (a, rel) {
-        (Some(ar), Some(rr)) => distinct_key_of_row_impl(ar, rr),
-        _ => Ok(false),
-    }
-}
 pub fn sift_agg_derive_of(
     rs: &crate::plan::host::scope::run::SiftAggResolver,
     e: Option<PgRef<'_, sys::Node>>,

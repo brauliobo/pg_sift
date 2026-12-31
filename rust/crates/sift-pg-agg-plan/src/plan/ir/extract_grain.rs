@@ -385,18 +385,14 @@ pub(crate) fn distinct_paths_impl(
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.as_ptr().cast(), ir.as_mut_ptr().cast());
-    let call_paths = |sub: u8| -> Result<(), SiftError> {
-        let k = unsafe { PgListRef::from_raw(keys.cast()) };
-        planner::pg_try(|| unsafe {
-            match sub {
-                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(root, input_rel, output_rel, None, k),
-                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(root, input_rel, output_rel, k),
-                _ => crate::plan::rewrites::plan::sift_agg_scan_paths(root, input_rel, output_rel, k),
-            }
+    let keys = unsafe { PgListRef::from_raw(keys.cast()) };
+    let lookup = || {
+        planner::pg_try(|| {
+            crate::plan::join::plan::lookup::sift_agg_lookup_paths(root, input_rel, output_rel, None, keys)
         })
     };
     if u64_p(ir[9]) == RELOPT_JOINREL {
-        call_paths(0)?;
+        lookup()?;
     } else {
         if !planner::pg_try(|| unsafe {
             crate::plan::pb::exports::sift_agg_plan_shape(
@@ -408,10 +404,16 @@ pub(crate) fn distinct_paths_impl(
             return Ok(());
         }
         if !ir[5].is_null() && rte_inherits(root.as_ptr().cast(), ir[10].cast_const().cast()) != 0 {
-            call_paths(1)?;
+            crate::plan::rewrites::partition::partition_paths_impl(
+                Some(root),
+                Some(input_rel),
+                Some(output_rel),
+                None,
+                keys,
+            )?;
         } else {
-            call_paths(0)?;
-            call_paths(2)?;
+            lookup()?;
+            crate::plan::rewrites::plan_paths::scan_paths_impl(root, input_rel, output_rel, None, keys)?;
         }
     }
     Ok(())

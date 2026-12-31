@@ -682,14 +682,6 @@ pub unsafe fn sift_agg_table_attnos(
     })
     .cast()
 }
-pub unsafe fn sift_agg_partition_paths(
-    root: PgRef<'_, sys::PlannerInfo>,
-    input_rel: PgRef<'_, sys::RelOptInfo>,
-    output_rel: PgRef<'_, sys::RelOptInfo>,
-    groups: PgListRef<'_, sys::Node>,
-) {
-    unsafe { run_pg((), || partition_paths_impl(Some(root), Some(input_rel), Some(output_rel), None, groups)) }
-}
 pub(crate) fn fact_paths(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     fact: Option<PgRef<'_, sys::RelOptInfo>>,
@@ -745,10 +737,4 @@ pub unsafe fn sift_agg_live_leaves(
             run_part_rw(20, None, &[super::node_ptr(root) as u64, super::node_ptr(parent) as u64])
         }))
     }
-}
-pub unsafe fn sift_agg_partitioned_rel_ok(
-    root: Option<PgRef<'_, sys::PlannerInfo>>,
-    rel: Option<PgRef<'_, sys::RelOptInfo>>,
-) -> bool {
-    unsafe { run_pg(false, || partitioned_rel_ok_impl(root, rel)) }
 }
