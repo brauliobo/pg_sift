@@ -15,10 +15,10 @@ pub use crate::table::lock::row::CItemPointer;
 pub use sift_f1_store::dml_scan_reader_abi_types::{
     BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg,
 };
-pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
+pub(crate) fn sift_rs_f1_scan_resolve_ordinal(
     segs: &[CSiftTblScanSeg],
     nseg: i32,
-    cursor: *mut CSiftTblCursor,
+    c: &mut CSiftTblCursor,
     ordinal: u32,
     seg_idx_out: &mut i32,
     page_idx_out: &mut u32,
@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     if nseg <= 0 || segs.is_empty() {
         return false;
     }
-    let (seg_slice, c) = unsafe { (segs, &mut *cursor) };
+    let seg_slice = segs;
     c.comparisons += 2;
     loop {
         if ordinal >= c.first || c.index <= 0 {

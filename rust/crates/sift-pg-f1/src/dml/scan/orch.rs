@@ -1,22 +1,13 @@
-use crate::dml::c_prims::{rd_at, scan_off, wr_at};
-use crate::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::dml::leaf::key_tid;
-use crate::dml::open_table::{F1Table, in_context};
-use crate::dml::scan::{
-    sift_rs_f1_scan_analyze_tup, sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup,
-    sift_rs_f1_scan_set_tidrange,
-};
-use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
+use crate::dml::open_table::F1Table;
+use crate::dml::scan::SiftTblScan;
+use crate::table::common::{tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
-use crate::table::f2::leaf::tbl_q_ptr;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostSlot;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, HostSnap};
-#[inline]
-fn scan_rel_rs(scan: *mut sift_abi::HostIndexScan) -> (*mut c_void, *mut c_void) {
-    (tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7), tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4))
-}
+use sift_pg_sys::pg::TupleTableSlot;
 /* ---- F1 TableScanDesc entrypoints ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
@@ -24,27 +15,26 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
     mintid: *const CItemPointerData,
     maxtid: *const CItemPointerData,
 ) {
+    // SAFETY: PostgreSQL passes a live scan and both TID bounds.
     unsafe {
-        let (_rel, rs) = scan_rel_rs(scan.cast());
-        sift_rs_f1_scan_set_tidrange(rs.cast(), item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
+        if let Some(eng) = SiftTblScan::from_raw(scan).engine_mut() {
+            eng.set_tidrange(item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
+        }
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     scan: *mut sift_abi::handles::SiftAggScan,
     direction: c_int,
-    slot: *mut sift_abi::HostSlot,
+    slot: *mut HostSlot,
 ) -> bool {
+    // SAFETY: PostgreSQL passes a live scan and slot.
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan.cast());
-        tbl_pg_val(rel.cast(), || {
-            let desc: *mut c_void = rd_at(slot, scan_off::SLOT_DESC);
-            wr_at(scan, scan_off::scan(scan_off::SCAN_DESC), desc);
-            in_context(&*rel.cast(), || {
-                let mut found = false;
-                sift_rs_f1_scan_getnextslot(rs.cast(), scan.cast(), slot, direction > 0, &mut found)?;
-                Ok(found)
-            })
+        let s = SiftTblScan::from_raw(scan);
+        let rel = s.rel();
+        tbl_pg_val(rel, || {
+            s.desc = (*slot.cast::<TupleTableSlot>()).tts_tupleDescriptor.cast();
+            s.in_context(|s| s.run_engine(slot, ptr::null_mut(), |eng, host| eng.getnextslot(host, direction > 0)))
         })
     }
 }
@@ -53,15 +43,14 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
     scan: *mut sift_abi::handles::SiftAggScan,
     scanstate: *mut sift_pg_base::sys::pg::SampleScanState,
 ) -> bool {
+    // SAFETY: PostgreSQL passes a live scan and sample scan state.
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan.cast());
-        tbl_pg_val(rel.cast(), || {
-            in_context(&*rel.cast(), || {
-                let row_context: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_ROWCXT));
-                let _in_row_context = sift_pg_base::pg::PgMcxtGuard::switch(row_context.cast());
-                let mut found = false;
-                sift_rs_f1_scan_sample_blk(rs.cast(), scan.cast(), scanstate.cast(), &mut found)?;
-                Ok(found)
+        let s = SiftTblScan::from_raw(scan);
+        let rel = s.rel();
+        tbl_pg_val(rel, || {
+            s.in_context(|s| {
+                let _in_row_context = sift_pg_base::pg::PgMcxtGuard::switch(s.rowcxt);
+                s.run_engine(ptr::null_mut(), scanstate.cast(), |eng, host| eng.sample_next_block(host))
             })
         })
     }
@@ -70,30 +59,30 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     scan: *mut sift_abi::handles::SiftAggScan,
     scanstate: *mut sift_pg_base::sys::pg::SampleScanState,
-    slot: *mut sift_abi::HostSlot,
+    slot: *mut HostSlot,
 ) -> bool {
+    // SAFETY: PostgreSQL passes a live scan, sample scan state, and slot.
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan.cast());
-        rs_out(rel.cast(), false, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_f1_scan_sample_tup(rs.cast(), scan.cast(), scanstate.cast(), slot, out)
-            })
-        })
+        let s = SiftTblScan::from_raw(scan);
+        let rel = s.rel();
+        tbl_pg_val(rel, || s.run_engine(slot, scanstate.cast(), |eng, host| eng.sample_next_tuple(host)))
     }
 }
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     scan: *mut sift_abi::handles::SiftAggScan,
     liverows: *mut f64,
     deadrows: *mut f64,
-    slot: *mut sift_abi::HostSlot,
+    slot: *mut HostSlot,
 ) -> bool {
+    // SAFETY: PostgreSQL passes a live scan, row counters, and slot.
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan.cast());
-        tbl_pg_val(rel.cast(), || {
-            in_context(&*rel.cast(), || {
-                let mut found = false;
-                sift_rs_f1_scan_analyze_tup(rs.cast(), scan.cast(), slot, liverows, deadrows, &mut found)?;
-                Ok(found)
+        let s = SiftTblScan::from_raw(scan);
+        let rel = s.rel();
+        tbl_pg_val(rel, || {
+            s.in_context(|s| {
+                s.run_engine(slot, ptr::null_mut(), |eng, host| {
+                    eng.analyze_next_tuple(host, &mut *liverows, &mut *deadrows)
+                })
             })
         })
     }
@@ -105,8 +94,8 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
 ) {
     // SAFETY: PostgreSQL passes a scan with its table and snapshot, and a row that may exist.
     unsafe {
-        let (rel, snap): (*mut HostRel, *mut HostSnap) =
-            (rd_at(scan, scan_off::BASE_RS_RD), rd_at(scan, scan_off::BASE_RS_SNAPSHOT));
+        let s = SiftTblScan::from_raw(scan);
+        let (rel, snap) = (s.rel(), s.snapshot());
         tbl_pg_void(rel, || {
             let mut table = F1Table::open(rel)?;
             table.sync()?;

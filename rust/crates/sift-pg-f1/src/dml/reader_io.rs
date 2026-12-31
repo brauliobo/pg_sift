@@ -54,9 +54,10 @@ pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mu
     }
 }
 pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
+    // SAFETY: `arg` is a live `SiftF1TblRs` and `om` points to `SIFT_OFFMASK_WORDS` words.
     unsafe {
         let t = &*arg.cast::<SiftF1TblRs>();
-        tbl_pg_val(t.rel, || filter_page_vers_rs(t.rel, &t.ss, blk, om, false))
+        tbl_pg_val(t.rel, || filter_page_vers_rs(&*t.rel, &t.ss, blk, &mut *om.cast(), false))
     }
 }
 #[allow(clippy::too_many_arguments)]

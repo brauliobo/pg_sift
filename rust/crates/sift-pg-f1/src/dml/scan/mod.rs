@@ -8,17 +8,42 @@ pub mod io;
 pub mod orch;
 #[cfg(feature = "host-pg")]
 pub mod reader;
+#[cfg(feature = "host-pg")]
+use crate::abi::src::SiftDirSnapshotC;
+#[cfg(feature = "host-pg")]
+use crate::dml::c_prims::dir_off;
+#[cfg(feature = "host-pg")]
+use crate::dml::gscan_exec::GscanState;
+#[cfg(feature = "host-pg")]
+use crate::dml::leaf::{CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_TUP_FIELDS, SIFT_TBL_MAX_OFF};
 pub use crate::dml::mvcc::CSiftTblRowVer;
-use crate::guard::opt_slice;
+#[cfg(feature = "host-pg")]
+use crate::dml::open_table::{F1Table, in_context};
+#[cfg(feature = "host-pg")]
+use crate::dml::scan::reader::CSiftTblCursor;
+#[cfg(feature = "host-pg")]
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+#[cfg(feature = "host-pg")]
+use core::mem::{offset_of, size_of};
+#[cfg(feature = "host-pg")]
 use core::ptr;
+#[cfg(feature = "host-pg")]
+use core::sync::atomic::AtomicU64;
+#[cfg(feature = "host-pg")]
+use sift_abi::bytes::PageBytes;
 pub use sift_abi::ffi::CItemPointerData;
+#[cfg(feature = "host-pg")]
+use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, HostTableState};
+#[cfg(feature = "host-pg")]
 use sift_host::SiftError;
-use sift_table_f1::scan_engine::{
-    F1AnalyzeRow, F1BlockRowEntry, F1RowVerMeta, F1ScanEngine, F1ScanHost, INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS,
-    SIFT_TBL_MAX_OFF, key_from_tid,
-};
+#[cfg(feature = "host-pg")]
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::pages::PgPages;
+#[cfg(feature = "host-pg")]
+use sift_table_f1::scan_engine::{F1RowVerMeta, F1ScanEngine, key_from_tid};
+#[cfg(feature = "host-pg")]
+const AN_MASK_WORDS: usize = (SIFT_TBL_MAX_OFF as usize).div_ceil(64);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblBlockRow {
@@ -29,105 +54,247 @@ pub struct CSiftTblBlockRow {
     pub xmin: u32,
     pub cmin: u32,
 }
-const _: () = assert!(size_of::<CSiftTblBlockRow>() == 24);
-#[derive(Copy, Clone, Debug)]
-pub struct CF1ScanIo {
-    pub a: u64,
-    pub b: u64,
-    pub c: u64,
-    pub u0: u32,
-    pub u1: u32,
-    pub u2: u32,
-    pub i0: i32,
-    pub i1: i32,
-    pub b0: bool,
-    pub b1: bool,
-    pub _pad: [u8; 2],
-    pub f0: f64,
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub p2: *mut c_void,
-    pub rv: CSiftTblRowVer,
-    pub mask: [u64; SIFT_OFFMASK_WORDS],
+const _: () = assert!(core::mem::size_of::<CSiftTblBlockRow>() == 24);
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+pub(super) struct F1ScanRsBox {
+    pub(super) rs: *mut F1ScanEngine,
 }
-impl Default for CF1ScanIo {
-    fn default() -> Self {
-        Self {
-            a: 0,
-            b: 0,
-            c: 0,
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            i0: 0,
-            i1: 0,
-            b0: false,
-            b1: false,
-            _pad: [0; 2],
-            f0: 0.0,
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            rv: CSiftTblRowVer {
-                key: 0,
-                wbuf: false,
-                _pad0: [0; 3],
-                xmin: 0,
-                cmin: 0,
-                flags: 0,
-                _pad1: [0; 2],
-                token: 0,
-                _pad2: 0,
-                tuple: ptr::null_mut(),
-            },
-            mask: [0; SIFT_OFFMASK_WORDS],
-        }
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+pub(crate) struct SiftTblParallel {
+    pub(super) base: sift_pg_sys::pg::ParallelTableScanDescData,
+    pub(super) next: AtomicU64,
+    pub(super) nunits: u64,
+    pub(super) nwbuf: u64,
+    pub(super) nsegs: c_int,
+    pub(super) dir_len: usize,
+}
+#[cfg(feature = "host-pg")]
+const _: () = {
+    assert!(size_of::<SiftTblParallel>() - offset_of!(SiftTblParallel, next) == 40);
+    assert!(offset_of!(SiftTblParallel, nunits) - offset_of!(SiftTblParallel, next) == 8);
+    assert!(offset_of!(SiftTblParallel, nwbuf) - offset_of!(SiftTblParallel, next) == 16);
+    assert!(offset_of!(SiftTblParallel, nsegs) - offset_of!(SiftTblParallel, next) == 24);
+    assert!(offset_of!(SiftTblParallel, dir_len) - offset_of!(SiftTblParallel, next) == 32);
+};
+#[cfg(feature = "host-pg")]
+impl SiftTblParallel {
+    #[inline]
+    pub(super) fn segs_offset(dir_len: usize) -> usize {
+        crate::common::align8(size_of::<Self>() + dir_len)
+    }
+    #[inline]
+    pub(super) fn dir_ptr(&self) -> *const SiftDirSnapshotC {
+        // SAFETY: `SiftTblParallel` in DSM is immediately followed by `dir_len` bytes of `SiftDirSnapshot`.
+        unsafe { ptr::from_ref(self).add(1).cast() }
+    }
+    #[inline]
+    pub(super) fn segs_ptr(&self) -> *const CSiftTblScanSeg {
+        let off = Self::segs_offset(self.dir_len);
+        // SAFETY: `SiftTblParallel` in DSM holds `nsegs` scan segments at `segs_offset(dir_len)`.
+        unsafe { ptr::from_ref(self).cast::<u8>().add(off).cast() }
+    }
+    #[inline]
+    pub(super) fn dir_bytes_mut(&mut self, len: usize) -> &mut [u8] {
+        // SAFETY: caller allocated `segs_offset(len)` bytes for the parallel scan image.
+        let p: *mut u8 = unsafe { ptr::from_mut(self).add(1).cast() };
+        // SAFETY: `p` is valid for `len` writable bytes in DSM.
+        unsafe { opt_slice_mut(p, len) }
+    }
+    #[inline]
+    pub(super) fn segs_slice_mut(&mut self, dir_len: usize, nsegs: usize) -> &mut [CSiftTblScanSeg] {
+        let off = Self::segs_offset(dir_len);
+        // SAFETY: caller allocated room for `nsegs` entries at `off`.
+        let p: *mut CSiftTblScanSeg = unsafe { ptr::from_mut(self).cast::<u8>().add(off).cast() };
+        // SAFETY: `p` is 8-byte aligned and valid for `nsegs` writable `CSiftTblScanSeg` entries.
+        unsafe { opt_slice_mut(p, nsegs) }
     }
 }
-#[inline]
-fn sift_f1_scan_tup_key(tup: *const c_void) -> u64 {
-    crate::table::f2::leaf::tbl_q(crate::dml::leaf::Q_F1_TUP_FIELDS, tup, ptr::null(), 0)
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+pub(crate) struct SiftTblScan {
+    pub(super) base: sift_pg_sys::pg::TableScanDescData,
+    pub(super) ops: *const c_void,
+    pub(super) st: *mut HostTableState,
+    pub(super) rs: *mut F1ScanEngine,
+    pub(super) rs_box: *mut F1ScanRsBox,
+    pub(super) rowcxt: *mut HostMemCtx,
+    pub(super) desc: *mut c_void,
+    pub(super) snap_registered: bool,
+    pub(super) nseg: c_int,
+    pub(super) seg: *const CSiftTblScanSeg,
+    pub(super) cursor: CSiftTblCursor,
+    pub(super) map: CSiftTblSeg,
+    pub(super) ndpages: u32,
+    pub(super) cur: *const CSiftTblScanSeg,
+    pub(super) curv: u32,
+    pub(super) copy: *mut PageBytes,
+    pub(super) nrows: u32,
+    pub(super) rec: *const CSiftTblRec,
+    pub(super) dir: *const SiftDirSnapshotC,
+    pub(super) g: *mut GscanState,
+    pub(super) want: *mut c_void,
+    pub(super) par: *mut SiftTblParallel,
+    pub(super) an_p: u64,
+    pub(super) an_m: u64,
+    pub(super) an_v: u64,
+    pub(super) an_ranges: *mut u64,
+    pub(super) an_nranges: c_int,
+    pub(super) an_keep: u32,
+    pub(super) an_mask: [u64; AN_MASK_WORDS],
 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(i32)]
-pub(crate) enum F1ScanOp {
-    VisitNextUnit = 1,
-    ParClaim = 2,
-    LoadOrdinal = 3,
-    OpenGroups = 4,
-    GscanSeekEnd = 5,
-    GscanStep = 6,
-    GscanPlain = 7,
-    PageTryRec = 8,
-    RowVisible = 9,
-    StoreCurrent = 10,
-    ClearSlot = 11,
-    ResetCursor = 12,
-    LoadVblock = 13,
-    PageRecVisTup = 14,
-    NextVblockLim = 15,
-    HotOffsets = 16,
-    IsHotMember = 17,
-    HotNext = 18,
-    ChainSkip = 19,
-    FetchRowVis = 20,
-    GscanBlockLazy = 21,
-    GscanBlockEager = 22,
-    FreeTuple = 23,
-    StoreTuple = 24,
-    StoreLazyRow = 25,
-    FetchVisTid = 26,
-    SampleNextBlk = 27,
-    SampleResetCx = 28,
-    SampleNextOff = 29,
-    StoreSampleTup = 30,
-    AnalyzeStart = 31,
-    AnalyzeGrpBlk = 32,
-    AnalyzeLoadVb = 33,
-    PageRecAnalyze = 34,
+#[cfg(feature = "host-pg")]
+const _: () = {
+    let base = offset_of!(SiftTblScan, ops);
+    assert!(size_of::<SiftTblScan>() - base == 4400);
+    assert!(offset_of!(SiftTblScan, st) - base == 8);
+    assert!(offset_of!(SiftTblScan, rs) - base == 16);
+    assert!(offset_of!(SiftTblScan, rs_box) - base == 24);
+    assert!(offset_of!(SiftTblScan, rowcxt) - base == 32);
+    assert!(offset_of!(SiftTblScan, desc) - base == 40);
+    assert!(offset_of!(SiftTblScan, snap_registered) - base == 48);
+    assert!(offset_of!(SiftTblScan, nseg) - base == 52);
+    assert!(offset_of!(SiftTblScan, seg) - base == 56);
+    assert!(offset_of!(SiftTblScan, cursor) - base == 64);
+    assert!(offset_of!(SiftTblScan, map) - base == 112);
+    assert!(offset_of!(SiftTblScan, ndpages) - base == 4240);
+    assert!(offset_of!(SiftTblScan, cur) - base == 4248);
+    assert!(offset_of!(SiftTblScan, curv) - base == 4256);
+    assert!(offset_of!(SiftTblScan, copy) - base == 4264);
+    assert!(offset_of!(SiftTblScan, nrows) - base == 4272);
+    assert!(offset_of!(SiftTblScan, dir) - base == 4288);
+    assert!(offset_of!(SiftTblScan, g) - base == 4296);
+    assert!(offset_of!(SiftTblScan, want) - base == 4304);
+    assert!(offset_of!(SiftTblScan, par) - base == 4312);
+    assert!(offset_of!(SiftTblScan, an_p) - base == 4320);
+    assert!(offset_of!(SiftTblScan, an_ranges) - base == 4344);
+    assert!(offset_of!(SiftTblScan, an_nranges) - base == 4352);
+    assert!(offset_of!(SiftTblScan, an_keep) - base == 4356);
+    assert!(offset_of!(SiftTblScan, an_mask) - base == 4360);
+    assert!(size_of::<SiftDirSnapshotC>() == dir_off::SEGS);
+    assert!(dir_off::META_NDOCS == 32);
+    assert!(dir_off::META_NEXT_VB == 40);
+};
+#[cfg(feature = "host-pg")]
+impl SiftTblScan {
+    /// # Safety
+    /// `raw` must point to a live `SiftTblScan` allocated by `sift_tbl_scan_begin` with exclusive access for `'a`.
+    #[inline]
+    pub(super) unsafe fn from_raw<'a, T>(raw: *mut T) -> &'a mut Self {
+        // SAFETY: caller guarantees `raw` is a live `SiftTblScan` with exclusive access for `'a`.
+        unsafe { &mut *raw.cast::<Self>() }
+    }
+    #[inline]
+    pub(super) const fn rel(&self) -> *mut HostRel {
+        self.base.rs_rd.cast()
+    }
+    #[inline]
+    pub(super) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
+        let rel = self.rel();
+        // SAFETY: a live scan holds its relation open for its entire lifetime.
+        in_context(unsafe { &*rel }, || f(self))
+    }
+    #[inline]
+    pub(super) const fn snapshot(&self) -> *mut HostSnap {
+        self.base.rs_snapshot.cast()
+    }
+    #[inline]
+    pub(super) fn snap_ref(&self) -> &HostSnap {
+        // SAFETY: a live scan holds a valid PostgreSQL snapshot for its duration.
+        unsafe { &*self.snapshot() }
+    }
+    #[inline]
+    pub(super) fn pages(&self) -> PgPages<'_> {
+        // SAFETY: a live scan holds its relation open for its entire lifetime.
+        unsafe { crate::store::pages::f1_pages(self.rel()) }
+    }
+    pub(super) fn load_wbuf_page(&mut self, seg: &CSiftTblScanSeg, pi: u32) -> Result<Option<u32>, SiftError> {
+        // SAFETY: a live scan holds its relation open and owns its `copy` buffer exclusively.
+        let (pages, copy) = unsafe { (crate::store::pages::f1_pages(self.rel()), &mut *self.copy) };
+        let m = crate::dml::scan::exec::seg_map_rs(&mut self.map, seg);
+        let blk = crate::dml::core::wbuf_page_rs(&pages, m, pi)?;
+        if !crate::dml::core::read_wbuf_page_copy_rs(&pages, blk, seg.generation, copy)? {
+            return Ok(None);
+        }
+        Ok(Some(u32::from(sift_table_f1::wbuf::page_nrows(copy))))
+    }
+    #[inline]
+    pub(super) const fn flags(&self) -> u32 {
+        self.base.rs_flags
+    }
+    #[inline]
+    pub(super) fn table(&self) -> F1Table<'_> {
+        // SAFETY: a live scan holds its open relation and cached state.
+        unsafe { F1Table::with_state(self.rel(), self.st) }
+    }
+    #[inline]
+    pub(super) fn segs(&self) -> &[CSiftTblScanSeg] {
+        // SAFETY: `self.seg` points to `self.nseg.max(0)` initialized scan segments (or null when 0).
+        unsafe { opt_slice(self.seg, self.nseg.max(0) as usize) }
+    }
+    #[inline]
+    pub(super) fn copy(&self) -> &PageBytes {
+        // SAFETY: a live scan owns its `copy` buffer.
+        unsafe { &*self.copy }
+    }
+    #[inline]
+    pub(super) fn an_ranges(&self) -> &[u64] {
+        // SAFETY: `self.an_ranges` points to `self.an_nranges.max(0) * 2` initialized `u64` bounds.
+        unsafe { opt_slice(self.an_ranges, (self.an_nranges.max(0) as usize) * 2) }
+    }
+    #[inline]
+    pub(super) fn dir_ref(&self) -> Option<&SiftDirSnapshotC> {
+        // SAFETY: `self.dir` is either null or points to the scan's live directory snapshot.
+        unsafe { self.dir.as_ref() }
+    }
+    #[inline]
+    pub(super) fn dir_next_vb(&self) -> u64 {
+        self.dir_ref().map_or(0, |d| d.meta[5])
+    }
+    #[inline]
+    pub(super) fn dir_ndocs(&self) -> u64 {
+        self.dir_ref().map_or(0, |d| d.meta[4])
+    }
+    #[inline]
+    pub(super) fn cur_generation(&self) -> u64 {
+        // SAFETY: `self.cur` is set to a live entry of `self.seg` before reading records from `self.copy`.
+        unsafe { self.cur.as_ref() }.map_or(0, |c| c.generation)
+    }
+    #[inline]
+    pub(super) fn engine_mut(&mut self) -> Option<&mut F1ScanEngine> {
+        // SAFETY: `self.rs` is exclusively owned by this scan while live.
+        unsafe { self.rs.as_mut() }
+    }
+    #[inline]
+    pub(super) fn in_groups(&self) -> bool {
+        // SAFETY: `self.rs` is owned by this scan; no `&mut F1ScanEngine` is live here.
+        unsafe { self.rs.as_ref() }.is_some_and(|e| e.in_groups)
+    }
+    /// Runs `f` with disjoint borrows of the scan's `F1ScanEngine` and its `PgF1ScanHost`.
+    /// `PgF1ScanHost` never touches `self.rs`, preserving exclusive access to `F1ScanEngine`.
+    pub(super) fn run_engine<R>(
+        &mut self,
+        slot: *mut HostSlot,
+        extra: *mut c_void,
+        f: impl FnOnce(&mut F1ScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
+    ) -> Result<R, SiftError> {
+        let rs = self.rs;
+        // SAFETY: `rs` is a separate heap `Box<F1ScanEngine>`, disjoint from `SiftTblScan`, and `PgF1ScanHost` never reads `scan.rs`.
+        let engine = unsafe { rs.as_mut() }.ok_or_else(|| SiftError::invariant("scan has no engine"))?;
+        let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
+        let mut host = PgF1ScanHost { scan: self, slot, extra, range };
+        f(engine, &mut host)
+    }
 }
+#[cfg(feature = "host-pg")]
 #[inline]
-fn rv_from_c(c: &CSiftTblRowVer) -> F1RowVerMeta {
+pub(super) fn sift_f1_scan_tup_key(tup: *const c_void) -> u64 {
+    crate::table::f2::leaf::tbl_q(Q_F1_TUP_FIELDS, tup, ptr::null(), 0)
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(super) fn rv_from_c(c: &CSiftTblRowVer) -> F1RowVerMeta {
     F1RowVerMeta {
         key: c.key,
         wbuf: c.wbuf,
@@ -138,8 +305,9 @@ fn rv_from_c(c: &CSiftTblRowVer) -> F1RowVerMeta {
         tup_ptr: c.tuple as usize,
     }
 }
+#[cfg(feature = "host-pg")]
 #[inline]
-fn rv_to_c(r: &F1RowVerMeta) -> CSiftTblRowVer {
+pub(super) fn rv_to_c(r: &F1RowVerMeta) -> CSiftTblRowVer {
     CSiftTblRowVer {
         key: r.key,
         wbuf: r.wbuf,
@@ -153,440 +321,22 @@ fn rv_to_c(r: &F1RowVerMeta) -> CSiftTblRowVer {
         tuple: (r.tup_ptr as *mut u8).cast(),
     }
 }
+#[cfg(feature = "host-pg")]
 #[inline]
-fn ip_to_key(ip: CItemPointerData) -> u64 {
+pub(super) fn ip_to_key(ip: CItemPointerData) -> u64 {
     key_from_tid((u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo), ip.ip_posid)
 }
-pub(crate) use crate::dml::scan::io::scan_io_impl as call_io;
-pub(crate) struct PgF1ScanHost {
-    pub(crate) scan: *mut c_void,
-    pub(crate) slot: *mut sift_abi::HostSlot,
-    pub(crate) extra: *mut c_void,
+#[cfg(feature = "host-pg")]
+pub(crate) struct PgF1ScanHost<'a> {
+    pub(super) scan: &'a mut SiftTblScan,
+    pub(super) slot: *mut HostSlot,
+    pub(super) extra: *mut c_void,
+    pub(super) range: Option<(u32, u32)>,
 }
-impl PgF1ScanHost {
-    fn io(&self, op: c_int, mut io: CF1ScanIo) -> Result<CF1ScanIo, SiftError> {
-        call_io(self.scan, op, &mut io)?;
-        Ok(io)
-    }
-    fn io0(&self, op: c_int) -> Result<CF1ScanIo, SiftError> {
-        self.io(op, CF1ScanIo::default())
-    }
-    fn store_slot_tuple(&self, op: F1ScanOp, tup_ptr: usize) -> Result<(), SiftError> {
-        self.io(op as c_int, CF1ScanIo { p0: self.slot.cast(), p1: (tup_ptr as *mut u8).cast(), ..Default::default() })
-            .map(|_| ())
-    }
-}
-impl F1ScanHost for PgF1ScanHost {
-    type Err = SiftError;
-    fn visit_next_unit(&mut self) -> Result<(), Self::Err> {
-        self.io0(F1ScanOp::VisitNextUnit as c_int).map(|_| ())
-    }
-    fn par_claim_unit(&mut self) -> Result<u64, Self::Err> {
-        Ok(self.io0(F1ScanOp::ParClaim as c_int)?.a)
-    }
-    fn load_ordinal(&mut self, ordinal: u32) -> Result<Option<(u32, u32)>, Self::Err> {
-        let r = self.io(F1ScanOp::LoadOrdinal as c_int, CF1ScanIo { u0: ordinal, ..Default::default() })?;
-        Ok(r.b0.then_some((r.u1, r.u2)))
-    }
-    fn open_groups(&mut self, lo: u32, hi: u32) -> Result<bool, Self::Err> {
-        Ok(self.io(F1ScanOp::OpenGroups as c_int, CF1ScanIo { u0: lo, u1: hi, ..Default::default() })?.b0)
-    }
-    fn gscan_seek_end(&mut self) -> Result<(), Self::Err> {
-        self.io0(F1ScanOp::GscanSeekEnd as c_int).map(|_| ())
-    }
-    fn gscan_step(&mut self, forward: bool) -> Result<Option<F1RowVerMeta>, Self::Err> {
-        let r = self.io(F1ScanOp::GscanStep as c_int, CF1ScanIo { b1: forward, ..Default::default() })?;
-        Ok(r.b0.then(|| rv_from_c(&r.rv)))
-    }
-    fn gscan_plain(&mut self) -> Result<bool, Self::Err> {
-        Ok(self.io0(F1ScanOp::GscanPlain as c_int)?.b0)
-    }
-    fn page_try_rec(&mut self, curv: u32, off: u16) -> Result<Option<F1RowVerMeta>, Self::Err> {
-        let r =
-            self.io(F1ScanOp::PageTryRec as c_int, CF1ScanIo { u0: curv, u1: u32::from(off), ..Default::default() })?;
-        Ok(r.b0.then(|| rv_from_c(&r.rv)))
-    }
-    fn row_visible(&mut self, rv: &F1RowVerMeta) -> Result<bool, Self::Err> {
-        Ok(self.io(F1ScanOp::RowVisible as c_int, CF1ScanIo { rv: rv_to_c(rv), ..Default::default() })?.b0)
-    }
-    fn store_current(&mut self, in_groups: bool, rv: &F1RowVerMeta) -> Result<(), Self::Err> {
-        self.io(
-            F1ScanOp::StoreCurrent as c_int,
-            CF1ScanIo { b1: in_groups, rv: rv_to_c(rv), p0: self.slot.cast(), ..Default::default() },
-        )
-        .map(|_| ())
-    }
-    fn clear_slot(&mut self) -> Result<(), Self::Err> {
-        self.io(F1ScanOp::ClearSlot as c_int, CF1ScanIo { p0: self.slot.cast(), ..Default::default() }).map(|_| ())
-    }
-    fn reset_cursor_pos(&mut self, idx: usize, first: u32) {
-        let _ = self.io(F1ScanOp::ResetCursor as c_int, CF1ScanIo { i0: idx as i32, u0: first, ..Default::default() });
-    }
-    fn load_vblock(&mut self, vblock: u32) -> Result<Option<u64>, Self::Err> {
-        let r = self.io(F1ScanOp::LoadVblock as c_int, CF1ScanIo { u0: vblock, ..Default::default() })?;
-        Ok(r.b0.then_some(r.a))
-    }
-    fn page_rec_visible_tuple(
-        &mut self,
-        vblock: u32,
-        gen_id: u64,
-        off: u16,
-        chain: bool,
-    ) -> Result<Option<usize>, Self::Err> {
-        let r = self.io(
-            F1ScanOp::PageRecVisTup as c_int,
-            CF1ScanIo { a: gen_id, u0: vblock, u1: u32::from(off), b1: chain, ..Default::default() },
-        )?;
-        Ok((!r.p0.is_null()).then_some(r.p0 as usize))
-    }
-    fn next_vblock_limit(&mut self) -> Result<u64, Self::Err> {
-        Ok(self.io0(F1ScanOp::NextVblockLim as c_int)?.a)
-    }
-    fn hot_offsets(&mut self, vblock: u32) -> Result<[u64; SIFT_OFFMASK_WORDS], Self::Err> {
-        Ok(self.io(F1ScanOp::HotOffsets as c_int, CF1ScanIo { u0: vblock, ..Default::default() })?.mask)
-    }
-    fn is_hot_member(&mut self, key: u64) -> Result<bool, Self::Err> {
-        Ok(self.io(F1ScanOp::IsHotMember as c_int, CF1ScanIo { a: key, ..Default::default() })?.b0)
-    }
-    fn hot_next(&mut self, key: u64) -> Result<Option<u64>, Self::Err> {
-        let r = self.io(F1ScanOp::HotNext as c_int, CF1ScanIo { a: key, ..Default::default() })?;
-        Ok(r.b0.then_some(r.b))
-    }
-    fn chain_skip(&mut self, key: u64) -> Result<u64, Self::Err> {
-        Ok(self.io(F1ScanOp::ChainSkip as c_int, CF1ScanIo { a: key, ..Default::default() })?.b)
-    }
-    fn fetch_row_visible(&mut self, key: u64) -> Result<Option<usize>, Self::Err> {
-        let r = self.io(F1ScanOp::FetchRowVis as c_int, CF1ScanIo { a: key, ..Default::default() })?;
-        Ok((!r.p0.is_null()).then_some(r.p0 as usize))
-    }
-    fn gscan_block_lazy(
-        &mut self,
-        vblock: u32,
-        mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
-    ) -> Result<Vec<F1BlockRowEntry>, Self::Err> {
-        let mut buf = [CSiftTblBlockRow::default(); SIFT_TBL_MAX_OFF as usize];
-        let r = self.io(
-            F1ScanOp::GscanBlockLazy as c_int,
-            CF1ScanIo {
-                u0: vblock,
-                b1: mask.is_some(),
-                p0: buf.as_mut_ptr().cast(),
-                mask: mask.copied().unwrap_or([0; SIFT_OFFMASK_WORDS]),
-                ..Default::default()
-            },
-        )?;
-        let n = r.i0.max(0) as usize;
-        Ok(buf[..n]
-            .iter()
-            .map(|e| F1BlockRowEntry { key: ip_to_key(e.tid), token: e.token, pos: e.pos, xmin: e.xmin, cmin: e.cmin })
-            .collect())
-    }
-    fn gscan_block_eager(
-        &mut self,
-        vblock: u32,
-        mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
-    ) -> Result<Vec<(F1RowVerMeta, usize)>, Self::Err> {
-        let mut tups = [ptr::null_mut::<u8>(); SIFT_TBL_MAX_OFF as usize];
-        let mut xmins = [0u32; SIFT_TBL_MAX_OFF as usize];
-        let mut cmins = [0u32; SIFT_TBL_MAX_OFF as usize];
-        let r = self.io(
-            F1ScanOp::GscanBlockEager as c_int,
-            CF1ScanIo {
-                u0: vblock,
-                b1: mask.is_some(),
-                p0: tups.as_mut_ptr().cast(),
-                p1: xmins.as_mut_ptr().cast(),
-                p2: cmins.as_mut_ptr().cast(),
-                mask: mask.copied().unwrap_or([0; SIFT_OFFMASK_WORDS]),
-                ..Default::default()
-            },
-        )?;
-        let n = r.i0.max(0) as usize;
-        Ok((0..n)
-            .map(|i| {
-                let key = sift_f1_scan_tup_key(tups[i].cast());
-                (
-                    F1RowVerMeta {
-                        key,
-                        wbuf: false,
-                        xmin: xmins[i],
-                        cmin: cmins[i],
-                        flags: 0,
-                        token: 0,
-                        tup_ptr: tups[i] as usize,
-                    },
-                    tups[i] as usize,
-                )
-            })
-            .collect())
-    }
-    fn free_tuple(&mut self, tup_ptr: usize) {
-        let _ =
-            self.io(F1ScanOp::FreeTuple as c_int, CF1ScanIo { p0: (tup_ptr as *mut u8).cast(), ..Default::default() });
-    }
-    fn store_tuple(&mut self, tup_ptr: usize) -> Result<(), Self::Err> {
-        self.store_slot_tuple(F1ScanOp::StoreTuple, tup_ptr)
-    }
-    fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err> {
-        Ok(self
-            .io(
-                F1ScanOp::StoreLazyRow as c_int,
-                CF1ScanIo { a: row.key, u0: row.token, u1: row.pos, p0: self.slot.cast(), ..Default::default() },
-            )?
-            .b0)
-    }
-    fn fetch_visible_tid(&mut self, key: u64, no_visible: bool) -> Result<bool, Self::Err> {
-        Ok(self
-            .io(
-                F1ScanOp::FetchVisTid as c_int,
-                CF1ScanIo { a: key, b1: no_visible, p0: self.slot.cast(), ..Default::default() },
-            )?
-            .b0)
-    }
-    fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
-        let r =
-            self.io(F1ScanOp::SampleNextBlk as c_int, CF1ScanIo { u0: cur_blk, p0: self.extra, ..Default::default() })?;
-        Ok((r.u1 != INVALID_BLOCK_NUMBER).then_some(r.u1))
-    }
-    fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err> {
-        self.io0(F1ScanOp::SampleResetCx as c_int).map(|_| ())
-    }
-    fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
-        let r = self.io(
-            F1ScanOp::SampleNextOff as c_int,
-            CF1ScanIo { u0: blk, u1: u32::from(max_off), p0: self.extra, ..Default::default() },
-        )?;
-        Ok((r.u2 != 0).then_some(r.u2 as u16))
-    }
-    fn store_sample_tuple(&mut self, tup_ptr: usize) -> Result<(), Self::Err> {
-        self.store_slot_tuple(F1ScanOp::StoreSampleTup, tup_ptr)
-    }
-    fn check_interrupts(&mut self) -> Result<(), Self::Err> {
-        crate::pg::check_interrupts()
-    }
-    fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err> {
-        let r = self.io0(F1ScanOp::AnalyzeStart as c_int)?;
-        Ok((r.a, r.b, r.c, r.u0))
-    }
-    fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err> {
-        let r = self.io(F1ScanOp::AnalyzeGrpBlk as c_int, CF1ScanIo { a: c, ..Default::default() })?;
-        Ok((r.a, r.b, r.f0))
-    }
-    fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow>, Self::Err> {
-        let mut tups = [ptr::null_mut::<u8>(); SIFT_TBL_MAX_OFF as usize];
-        let mut xmins = [0u32; SIFT_TBL_MAX_OFF as usize];
-        let mut cmins = [0u32; SIFT_TBL_MAX_OFF as usize];
-        let r = self.io(
-            F1ScanOp::AnalyzeLoadVb as c_int,
-            CF1ScanIo {
-                a: cur,
-                p0: tups.as_mut_ptr().cast(),
-                p1: xmins.as_mut_ptr().cast(),
-                p2: cmins.as_mut_ptr().cast(),
-                ..Default::default()
-            },
-        )?;
-        let n = r.i0.max(0) as usize;
-        Ok((0..n)
-            .map(|i| {
-                let key = sift_f1_scan_tup_key(tups[i].cast());
-                F1AnalyzeRow { tup_ptr: tups[i] as usize, key, xmin: xmins[i], cmin: cmins[i] }
-            })
-            .collect())
-    }
-    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<usize>>, Self::Err> {
-        let r = self
-            .io(F1ScanOp::PageRecAnalyze as c_int, CF1ScanIo { u0: curv, u1: u32::from(off), ..Default::default() })?;
-        Ok(r.b0.then(|| (!r.p0.is_null()).then_some(r.p0 as usize)))
-    }
-    fn analyze_row_visible(&mut self, row: &F1AnalyzeRow) -> Result<bool, Self::Err> {
-        Ok(self
-            .io(
-                F1ScanOp::RowVisible as c_int,
-                CF1ScanIo {
-                    rv: rv_to_c(&F1RowVerMeta {
-                        key: row.key,
-                        wbuf: false,
-                        xmin: row.xmin,
-                        cmin: row.cmin,
-                        flags: 0,
-                        token: 0,
-                        tup_ptr: row.tup_ptr,
-                    }),
-                    b1: true,
-                    ..Default::default()
-                },
-            )?
-            .b0)
-    }
-}
-pub(crate) fn sift_rs_f1_scan_new() -> *mut c_void {
-    Box::into_raw(Box::new(F1ScanEngine::default())).cast()
-}
-pub(crate) unsafe fn sift_rs_f1_scan_free(rs: *mut F1ScanEngine) {
-    unsafe { sift_pg_base::guard::drop_raw_box(rs) };
-}
-pub(crate) unsafe fn sift_rs_f1_scan_open_state(
-    rs: *mut F1ScanEngine,
-    nseg: c_int,
-    ndpages: u32,
-    is_par: bool,
-    par_nunits: u64,
-    par_nwbuf: u64,
-) {
-    if !rs.is_null() {
-        unsafe { &mut *rs.cast::<F1ScanEngine>() }.open_state(
-            nseg.max(0) as usize,
-            ndpages,
-            is_par,
-            par_nunits,
-            par_nwbuf,
-        );
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_close_state(rs: *mut F1ScanEngine, rescan: bool, reversals_out: &mut u64) {
-    if rs.is_null() {
-        return;
-    }
-    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    *reversals_out = eng.reversals;
-    if rescan {
-        eng.rescan_reset();
-    } else {
-        eng.close_state();
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_set_tidrange(rs: *mut F1ScanEngine, min_key: u64, max_key: u64) {
-    if !rs.is_null() {
-        unsafe { &mut *rs.cast::<F1ScanEngine>() }.set_tidrange(min_key, max_key);
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_in_groups(rs: *const F1ScanEngine) -> bool {
-    if rs.is_null() {
-        return false;
-    }
-    unsafe { &*rs.cast::<F1ScanEngine>() }.in_groups
-}
-pub(crate) unsafe fn sift_rs_f1_scan_in_range(rs: *const F1ScanEngine, blk: u32) -> bool {
-    if rs.is_null() {
-        return true;
-    }
-    let eng = unsafe { &*rs.cast::<F1ScanEngine>() };
-    !eng.has_range || (blk >= (eng.min_key >> 16) as u32 && blk <= (eng.max_key >> 16) as u32)
-}
-pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    rv_out: *mut CSiftTblRowVer,
-    found_out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let eng = &mut *rs.cast::<F1ScanEngine>();
-        let mut host = PgF1ScanHost { scan: scan.cast(), slot: ptr::null_mut(), extra: ptr::null_mut() };
-        let res = eng.next_version(&mut host)?;
-        if let Some(rv) = res {
-            *rv_out = rv_to_c(&rv);
-            *found_out = true;
-        } else {
-            *found_out = false;
-        }
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    slot: *mut sift_abi::HostSlot,
-    fwd: bool,
-    found_out: &mut bool,
-) -> Result<(), SiftError> {
-    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: ptr::null_mut() };
-    let found = eng.getnextslot(&mut host, fwd)?;
-    *found_out = found;
-    Ok(())
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    vblock: u32,
-    offsets: *const u16,
-    n: c_int,
-    chain: bool,
-    bulk_rows: u32,
-    no_visible: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let eng = &mut *rs.cast::<F1ScanEngine>();
-        let offs = if n < 0 { None } else { Some(opt_slice(offsets, n.max(0) as usize)) };
-        let mut host = PgF1ScanHost { scan: scan.cast(), slot: ptr::null_mut(), extra: ptr::null_mut() };
-        eng.bitmap_page(&mut host, vblock, offs, chain, bulk_rows, no_visible)
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_bitmap_emit(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    slot: *mut sift_abi::HostSlot,
-    no_visible: bool,
-    found_out: &mut bool,
-) -> Result<(), SiftError> {
-    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: ptr::null_mut() };
-    let found = eng.bitmap_emit(&mut host, no_visible)?;
-    *found_out = found;
-    Ok(())
-}
-pub(crate) unsafe fn sift_rs_f1_scan_sample_blk(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    scanstate: *mut c_void,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let eng = &mut *rs.cast::<F1ScanEngine>();
-        let mut host = PgF1ScanHost { scan: scan.cast(), slot: ptr::null_mut(), extra: scanstate };
-        let found = eng.sample_next_block(&mut host)?;
-        *found_out = found;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_sample_tup(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    scanstate: *mut c_void,
-    slot: *mut sift_abi::HostSlot,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let eng = &mut *rs.cast::<F1ScanEngine>();
-        let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: scanstate };
-        let found = eng.sample_next_tuple(&mut host)?;
-        *found_out = found;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-) -> Result<(), SiftError> {
-    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    let mut host = PgF1ScanHost { scan: scan.cast(), slot: ptr::null_mut(), extra: ptr::null_mut() };
-    eng.analyze_next_block(&mut host)
-}
-pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
-    rs: *mut F1ScanEngine,
-    scan: *mut sift_abi::HostIndexScan,
-    slot: *mut sift_abi::HostSlot,
-    liverows: *mut f64,
-    deadrows: *mut f64,
-    found_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (eng, lv, dd) = (&mut *rs.cast::<F1ScanEngine>(), &mut *liverows, &mut *deadrows);
-        let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: ptr::null_mut() };
-        let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
-        *found_out = found;
-        Ok(())
+#[cfg(feature = "host-pg")]
+impl PgF1ScanHost<'_> {
+    #[inline]
+    pub(super) fn in_range(&self, blk: u32) -> bool {
+        self.range.is_none_or(|(lo, hi)| blk >= lo && blk <= hi)
     }
 }
