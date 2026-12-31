@@ -7,6 +7,7 @@ SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
 SET jit = off;
 SET max_parallel_workers_per_gather = 2;
+SET max_parallel_maintenance_workers = 0;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
