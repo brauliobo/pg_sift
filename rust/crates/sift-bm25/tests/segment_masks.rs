@@ -1,4 +1,4 @@
-use sift_bm25::segment::masks::{OffsetMask, PageMasks};
+use sift_bm25::segment::masks::{OffsetMask, PageMasks, PageUnion, pages_of};
 
 const fn row(word: usize, bits: u64) -> OffsetMask {
     let mut rows = [0; 8];
@@ -20,7 +20,7 @@ fn each_page_finds_its_own_rows() {
         assert_eq!(m.page(page).copied(), pages.contains(&page).then(|| row(1, u64::from(page) + 1)), "page {page}");
     }
     assert_eq!(m.iter().map(|(page, _)| page).collect::<Vec<_>>(), pages);
-    assert_eq!(m.count(), pages.iter().map(|&p| (u32::from(p) + 1).count_ones()).sum::<u32>());
+    assert_eq!(m.count(), pages.iter().map(|&p| u64::from((u32::from(p) + 1).count_ones())).sum::<u64>());
 }
 
 #[test]
@@ -33,24 +33,33 @@ fn pages_only_ascend() {
 }
 
 #[test]
-fn retain_drops_empty_pages_and_leaves_all_on_an_error() {
+fn edit_drops_empty_pages() {
     let mut m = masks(&[3, 64, 200]);
-    m.retain(|page, rows| {
-        if page == 64 {
-            *rows = [0; 8];
-        }
+    m.edit(|pages, rows| {
+        assert_eq!(pages_of(*pages).collect::<Vec<_>>(), [3, 64, 200]);
+        rows[1] = [0; 8];
         Ok::<_, ()>(())
     })
     .unwrap();
     assert_eq!(m, masks(&[3, 200]));
-    assert_eq!(
-        m.retain(|page, rows| if page == 200 {
-            Err(page)
-        } else {
-            *rows = [0; 8];
-            Ok(())
-        }),
-        Err(200)
-    );
-    assert_eq!(m, masks(&[3, 200]));
+    assert_eq!(m.edit(|_, _| Err(7)), Err(7));
+}
+
+#[test]
+fn sets_of_rows_combine() {
+    let (all, some) = (masks(&[1, 5, 70, 255]), masks(&[5, 9, 255]));
+    let mut both = all.clone();
+    both.intersect(&some);
+    assert_eq!(both, masks(&[5, 255]));
+    let mut rest = all.clone();
+    rest.subtract(&some);
+    assert_eq!(rest, masks(&[1, 70]));
+    let mut same = all.clone();
+    same.subtract(&all);
+    assert!(same.is_empty() && *same.pages() == [0; 4]);
+    let mut union = PageUnion::default();
+    [&some, &rest, &both].into_iter().for_each(|part| union.add(part));
+    let mut gathered = PageMasks::default();
+    union.copy_to(&mut gathered);
+    assert_eq!(gathered, masks(&[1, 5, 9, 70, 255]));
 }

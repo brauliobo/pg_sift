@@ -3,6 +3,24 @@
 use crate::analyze::{SIFT_TERM_HEAD, SIFT_TERM_TAIL};
 use crate::query::parse::char_len;
 
+/// The characters of `s`. A byte that starts none stands for itself.
+pub fn code_points(s: &[u8], utf8: bool) -> Vec<u32> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(&b) = rest.first() {
+        let decoded = if utf8 { crate::analyze::utf8_decode(rest) } else { None };
+        let (point, len) = decoded.unwrap_or((u32::from(b), 1));
+        out.push(point);
+        rest = &rest[len..];
+    }
+    out
+}
+
+pub fn first_char_len(s: &[u8], utf8: bool) -> usize {
+    let decoded = if utf8 { crate::analyze::utf8_decode(s) } else { None };
+    decoded.map_or(s.len().min(1), |(_, len)| len)
+}
+
 // ---- Term & Document Matching (match.c) ----
 
 /// Wildcard pattern matcher (`*`, `?`, `\c`) matching `wild_match` in `match.c`.

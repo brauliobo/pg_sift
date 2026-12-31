@@ -16,6 +16,7 @@ mod index;
 mod live;
 pub mod manifest;
 mod merge;
+mod places;
 mod query;
 mod registry;
 mod rewrite;

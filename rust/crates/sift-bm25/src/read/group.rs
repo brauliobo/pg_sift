@@ -4,7 +4,7 @@ use sift_host::SiftError;
 use crate::bitmap::{
     PACKED_TYPE, decode_array_entry, group_width_ok, ld_upto8, packed_bytes, packed_w_of, pages_count, stn,
 };
-use crate::segment::masks::{PageMask, bits_of, pages_of};
+use crate::segment::masks::{OffsetMask, PageMask, PageMasks, bits_of, pages_of};
 use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
 const ARRAY: u8 = 0x80;
@@ -64,6 +64,16 @@ impl<'a> GroupRows<'a> {
     /// The pages, each with the mask of its rows.
     pub fn pages(&self) -> impl Iterator<Item = (usize, &'a [u8])> + 'a {
         pages_of(self.pages).zip(self.rows.chunks_exact(self.width))
+    }
+
+    /// Copies the documents to `to`.
+    pub(super) fn copy_to(&self, to: &mut PageMasks) {
+        let mask = |row: &[u8]| {
+            let mut mask = OffsetMask::default();
+            mask.iter_mut().zip(row.chunks(8)).for_each(|(word, bytes)| *word = ld_upto8(bytes));
+            mask
+        };
+        to.load(self.pages, self.rows.chunks_exact(self.width).map(mask));
     }
 
     /// The keys of the documents, ascending.

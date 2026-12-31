@@ -1,152 +1,17 @@
-use core::cell::Cell;
-use std::collections::BTreeSet;
+mod pages;
 
+use pages::{Dead, Pages, Work};
 use sift_abi::engine::CSiftSegEntry;
 use sift_bm25::analyze::encode_pos_record;
 use sift_bm25::inv_buf::InvTermInput;
-use sift_bm25::read::{Liveness, SegmentMeta};
-use sift_bm25::segment::masks::{OffsetMask, PageMask, pages_of};
+use sift_bm25::read::SegmentMeta;
 use sift_bm25::varint::term_hash;
-use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, Workspace, merge_runs, shrink_runs};
-use sift_host::{BlockNo, SiftError};
-use sift_page::{Extent, Fork, PageAt, PageBytes, PageSink, PageSource, PinnedPage};
+use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs, shrink_runs};
+use sift_host::SiftError;
 
-const PAGE: usize = 8192;
 const AMPLE: usize = 64 << 20;
 /// Too little for the documents, for the largest term and for more than two runs at once.
 const SCARCE: usize = 128 << 10;
-
-/// The first page belongs to no segment.
-#[derive(Debug)]
-struct Pages(Vec<Box<PageBytes>>);
-
-impl Default for Pages {
-    fn default() -> Self {
-        Self(vec![Box::new([0; PAGE])])
-    }
-}
-
-impl PageSink for Pages {
-    type Page = Box<PageBytes>;
-
-    fn reserve(&mut self, want: u32, _min: u32) -> Result<Extent, SiftError> {
-        let start = self.0.len() as u32;
-        self.0.resize_with((start + want) as usize, || Box::new([0; PAGE]));
-        Ok(Extent { start, nblocks: want })
-    }
-
-    fn give_back(&mut self, unused: Extent) -> Result<(), SiftError> {
-        self.0.truncate(unused.start as usize);
-        Ok(())
-    }
-
-    fn new_page(&mut self) -> Result<Self::Page, SiftError> {
-        Ok(Box::new([0xEE; PAGE]))
-    }
-
-    fn write(&mut self, block: BlockNo, page: Self::Page) -> Result<(), SiftError> {
-        self.0[block.as_u32() as usize] = page;
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), SiftError> {
-        Ok(())
-    }
-}
-
-struct Page<'p>(&'p PageBytes);
-
-impl PinnedPage for Page<'_> {
-    type Bytes<'b>
-        = &'b PageBytes
-    where
-        Self: 'b;
-
-    fn read(&self) -> Result<&PageBytes, SiftError> {
-        Ok(self.0)
-    }
-}
-
-impl<'p> PageSource for &'p Pages {
-    type Page = Page<'p>;
-
-    fn blocks(&self, _fork: Fork) -> Result<u32, SiftError> {
-        Ok(self.0.len() as u32)
-    }
-
-    fn first_block(&self) -> u32 {
-        1
-    }
-
-    fn pin(&self, at: PageAt) -> Result<Page<'p>, SiftError> {
-        Ok(Page(&self.0[at.block.as_u32() as usize]))
-    }
-
-    fn prefetch(&self, _fork: Fork, _blocks: &[BlockNo]) -> Result<(), SiftError> {
-        Ok(())
-    }
-
-    fn misses(&self) -> u64 {
-        0
-    }
-}
-
-struct Dead(BTreeSet<u64>);
-
-impl Dead {
-    fn of(&self, sb: u32) -> impl Iterator<Item = &u64> {
-        self.0.range(u64::from(sb) << 24..u64::from(sb + 1) << 24)
-    }
-}
-
-impl Liveness for Dead {
-    fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError> {
-        Ok(self.of(sb).next().is_none())
-    }
-
-    fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
-        for (page, row) in pages_of(*pages).zip(rows) {
-            for key in self.of(sb).filter(|&&key| (key >> 16) as usize % 256 == page) {
-                let at = (key & 0xffff) as usize - 1;
-                row[at / 64] &= !(1 << (at % 64));
-            }
-        }
-        Ok(())
-    }
-
-    fn dead_docs(&mut self) -> Result<u64, SiftError> {
-        Ok(self.0.len() as u64)
-    }
-}
-
-struct Work {
-    budget: usize,
-    checks: Cell<u64>,
-    stop_after: u64,
-}
-
-impl Work {
-    fn new(budget: usize) -> Self {
-        Self { budget, checks: Cell::new(0), stop_after: u64::MAX }
-    }
-}
-
-impl Workspace for Work {
-    type Spool = Vec<u8>;
-
-    fn budget(&self) -> usize {
-        self.budget
-    }
-
-    fn spool(&self, _memory: usize) -> Result<Vec<u8>, SiftError> {
-        Ok(Vec::new())
-    }
-
-    fn check(&self) -> Result<(), SiftError> {
-        self.checks.set(self.checks.get() + 1);
-        if self.checks.get() > self.stop_after { Err(SiftError::invalid("stopped")) } else { Ok(()) }
-    }
-}
 
 #[derive(Clone)]
 struct Doc {

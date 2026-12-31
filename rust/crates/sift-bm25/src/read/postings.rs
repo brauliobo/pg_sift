@@ -230,6 +230,11 @@ impl<B: ByteSource> Postings<B> {
         Ok(if self.ended { None } else { Some(Group { postings: self }) })
     }
 
+    /// The group the last `seek` went to.
+    pub(super) const fn here(&mut self) -> Group<'_, B> {
+        Group { postings: self }
+    }
+
     fn find(&mut self, sb: u32) -> Result<Option<Current>, SiftError> {
         let mut reads = Reads { bytes: &mut self.bytes, frequencies: &mut [] };
         match &mut self.form {

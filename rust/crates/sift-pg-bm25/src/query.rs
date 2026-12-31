@@ -6,10 +6,10 @@ use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checke
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::analyze::{Analyzer, Token, utf8_decode};
+use sift_bm25::analyze::{Analyzer, Token};
 use sift_bm25::query::{
-    AnalyzeHooks, QKind, QNode, Query, analyze_query_with_hooks, deparse_query_with_fmt, parse_query_bytes_with_limits,
-    weigh_fields_checked,
+    AnalyzeHooks, QKind, QNode, Query, analyze_query_with_hooks, code_points, deparse_query_with_fmt, first_char_len,
+    parse_query_bytes_with_limits, weigh_fields_checked,
 };
 use sift_host::SiftError;
 #[inline]
@@ -31,34 +31,6 @@ pub(crate) fn u32_to_qkind(k: u32) -> QKind {
 #[inline]
 pub(crate) fn qkind_to_u32(k: QKind) -> u32 {
     k as u32
-}
-pub(crate) fn bytes_to_pg_wchars(s: &[u8], utf8: bool) -> Vec<u32> {
-    if !utf8 {
-        return s.iter().map(|&b| u32::from(b)).collect();
-    }
-    let mut out = Vec::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(&b) = rest.first() {
-        let (cp, step) = if b < 0x80 {
-            (u32::from(b), 1)
-        } else if let Some(decoded) = utf8_decode(rest) {
-            decoded
-        } else {
-            (u32::from(b), 1)
-        };
-        out.push(cp);
-        rest = &rest[step..];
-    }
-    out
-}
-pub(crate) fn first_char_len(s: &[u8], utf8: bool) -> usize {
-    if s.is_empty() {
-        return 0;
-    }
-    if !utf8 || s[0] < 0x80 {
-        return 1;
-    }
-    utf8_decode(s).map_or(1, |(_, clen)| clen)
 }
 pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> Result<QNode, SiftError> {
     unsafe {
@@ -168,7 +140,7 @@ unsafe fn rust_node_to_c(
         let mut ntail: c_int = 0;
         if analyzed && n.kind == QKind::Fuzzy && !n.text.is_empty() {
             let hl = first_char_len(&n.text, utf8);
-            let tw = bytes_to_pg_wchars(&n.text[hl..], utf8);
+            let tw = code_points(&n.text[hl..], utf8);
             headlen = hl as i32;
             ntail = tw.len() as i32;
             let alloc_n = tw.len() + 1;

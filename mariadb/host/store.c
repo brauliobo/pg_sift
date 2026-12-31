@@ -131,6 +131,12 @@ sift_map_fd(int fd, int local, uint32 *blocks)
 	return g;
 }
 
+const char *
+sift_map_pages(int g)
+{
+	return gmap[g].base;
+}
+
 int
 sift_map_path(const char *path, int local, uint32 *blocks)
 {

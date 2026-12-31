@@ -66,6 +66,7 @@ extern void sift_rel_view_free(Relation rel);
  */
 extern int	sift_map_path(const char *path, int local, uint32 *blocks);
 extern int	sift_map_fd(int fd, int local, uint32 *blocks);
+extern const char *sift_map_pages(int g);
 extern void sift_unmap(int g, uint32 blocks);
 extern void sift_slot_attach(SiftRel *sr, int slot, int g, uint32 blocks);
 extern void sift_slot_detach(SiftRel *sr, int slot);

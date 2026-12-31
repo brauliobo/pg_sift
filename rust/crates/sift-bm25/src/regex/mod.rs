@@ -504,7 +504,7 @@ impl<'a> Compiler<'a> {
 }
 
 /// Compiled POSIX ARE regular expression with reusable execution scratch buffers.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Regex {
     pub(crate) prog: Vec<Inst>,
     pub(crate) sets: Vec<CharSet>,

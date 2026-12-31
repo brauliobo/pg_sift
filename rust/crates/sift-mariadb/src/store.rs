@@ -11,7 +11,7 @@ use sift_page::{Extent, Fork, PageAt, PageBytes, PageSink, PageSource, PinnedPag
 
 use crate::files::failed;
 
-const PAGE: usize = size_of::<PageBytes>();
+pub const PAGE: usize = size_of::<PageBytes>();
 /// The blocks of a slot, 4 GB. The first block of a segment is its slot times this.
 const SLOT_BLOCKS: u32 = ((4 << 30) / PAGE as u64) as u32;
 /// The first page of a file is empty.
@@ -96,6 +96,50 @@ impl PageSink for SegmentPages {
 
     fn flush(&mut self) -> Result<(), SiftError> {
         Ok(())
+    }
+}
+
+/// The pages of a segment in memory.
+#[derive(Copy, Clone, Debug)]
+pub struct Pages<'m>(pub &'m [u8]);
+
+#[derive(Debug)]
+pub struct Page<'m>(&'m PageBytes);
+
+impl PinnedPage for Page<'_> {
+    type Bytes<'p>
+        = &'p PageBytes
+    where
+        Self: 'p;
+
+    fn read(&self) -> Result<&PageBytes, SiftError> {
+        Ok(self.0)
+    }
+}
+
+impl<'m> PageSource for Pages<'m> {
+    type Page = Page<'m>;
+
+    fn blocks(&self, _fork: Fork) -> Result<u32, SiftError> {
+        Ok((self.0.len() / PAGE) as u32)
+    }
+
+    fn first_block(&self) -> u32 {
+        EMPTY_PAGES
+    }
+
+    fn pin(&self, at: PageAt) -> Result<Page<'m>, SiftError> {
+        let block = at.block.as_u32() % SLOT_BLOCKS;
+        let page = self.0.get(block as usize * PAGE..).and_then(<[u8]>::first_chunk);
+        page.map(Page).ok_or_else(|| SiftError::corrupt_index(format!("The segment has no page {block}.")))
+    }
+
+    fn prefetch(&self, _fork: Fork, _blocks: &[BlockNo]) -> Result<(), SiftError> {
+        Ok(())
+    }
+
+    fn misses(&self) -> u64 {
+        0
     }
 }
 

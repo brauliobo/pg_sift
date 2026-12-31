@@ -1,4 +1,4 @@
-use crate::{SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS};
+use crate::{SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
 /// The pages of a superblock, a bit each.
 pub type PageMask = [u64; SIFT_PAGEMASK_WORDS];
@@ -27,6 +27,11 @@ pub fn bits_of(mut word: u64) -> impl Iterator<Item = usize> {
     })
 }
 
+/// The rows that are set, ascending.
+pub fn rows_of(rows: &OffsetMask) -> impl Iterator<Item = usize> {
+    rows.iter().enumerate().flat_map(|(at, &word)| bits_of(word).map(move |bit| at * 64 + bit))
+}
+
 /// The pages that are set, ascending.
 #[inline]
 pub fn pages_of(pages: PageMask) -> impl Iterator<Item = usize> {
@@ -41,6 +46,10 @@ pub struct PageMasks {
 }
 
 impl PageMasks {
+    pub const fn new() -> Self {
+        Self { pages: [0; SIFT_PAGEMASK_WORDS], rows: Vec::new() }
+    }
+
     pub fn clear(&mut self) {
         self.pages = PageMask::default();
         self.rows.clear();
@@ -61,6 +70,11 @@ impl PageMasks {
         &self.pages
     }
 
+    /// The masks of the pages, in page order.
+    pub fn rows(&self) -> &[OffsetMask] {
+        &self.rows
+    }
+
     pub fn page(&self, page: u8) -> Option<&OffsetMask> {
         let page = usize::from(page);
         has_page(&self.pages, page).then(|| &self.rows[pages_before(&self.pages, page)])
@@ -70,20 +84,96 @@ impl PageMasks {
         pages_of(self.pages).map(|page| page as u8).zip(&self.rows)
     }
 
-    /// Lets `keep` clear rows of each page. Pages without rows left go.
-    pub fn retain<E>(&mut self, mut keep: impl FnMut(u8, &mut OffsetMask) -> Result<(), E>) -> Result<(), E> {
-        let mut left = Self { pages: PageMask::default(), rows: Vec::with_capacity(self.rows.len()) };
-        for (page, rows) in self.iter() {
-            let mut rows = *rows;
-            keep(page, &mut rows)?;
-            left.push(page, rows);
-        }
-        *self = left;
+    /// Replaces everything with the rows of these pages, in page order.
+    pub fn load(&mut self, pages: PageMask, rows: impl Iterator<Item = OffsetMask>) {
+        self.pages = pages;
+        self.rows.clear();
+        self.rows.extend(rows);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Lets `edit` clear rows. It gets the pages and a mask for each, in page order. Pages without rows left go.
+    pub fn edit<E>(&mut self, edit: impl FnOnce(&PageMask, &mut [OffsetMask]) -> Result<(), E>) -> Result<(), E> {
+        edit(&self.pages, &mut self.rows)?;
+        self.drop_empty();
         Ok(())
     }
 
-    pub fn count(&self) -> u32 {
-        self.rows.iter().flatten().map(|word| word.count_ones()).sum()
+    fn drop_empty(&mut self) {
+        let (mut left, mut kept) = (PageMask::default(), 0);
+        for (at, page) in pages_of(self.pages).enumerate() {
+            if self.rows[at] != OffsetMask::default() {
+                self.rows[kept] = self.rows[at];
+                left[page / 64] |= 1 << (page % 64);
+                kept += 1;
+            }
+        }
+        self.rows.truncate(kept);
+        self.pages = left;
+    }
+
+    fn combine(&mut self, other: &Self, combine: impl Fn(u64, u64) -> u64) {
+        let same = self.pages == other.pages;
+        for (at, page) in pages_of(self.pages).enumerate() {
+            let rows = if same { Some(&other.rows[at]) } else { other.page(page as u8) };
+            let rows = rows.unwrap_or(&[0; SIFT_OFFMASK_WORDS]);
+            self.rows[at].iter_mut().zip(rows).for_each(|(word, &other)| *word = combine(*word, other));
+        }
+        self.drop_empty();
+    }
+
+    /// Keeps the rows that `other` has too.
+    pub fn intersect(&mut self, other: &Self) {
+        self.combine(other, |word, other| word & other);
+    }
+
+    /// Clears the rows that `other` has.
+    pub fn subtract(&mut self, other: &Self) {
+        self.combine(other, |word, other| word & !other);
+    }
+
+    pub fn count(&self) -> u64 {
+        sift_simd::bits::bits_count(self.rows.as_flattened())
+    }
+}
+
+/// Rows of one superblock that come from several places, with room for every page.
+#[derive(Clone, Debug)]
+pub struct PageUnion {
+    pages: PageMask,
+    rows: Box<[OffsetMask; SIFT_SB_PAGES]>,
+}
+
+impl Default for PageUnion {
+    fn default() -> Self {
+        Self { pages: PageMask::default(), rows: Box::new([OffsetMask::default(); SIFT_SB_PAGES]) }
+    }
+}
+
+impl PageUnion {
+    pub const MEMORY: usize = size_of::<[OffsetMask; SIFT_SB_PAGES]>();
+
+    pub fn add(&mut self, from: &PageMasks) {
+        for (page, rows) in from.iter() {
+            let into = &mut self.rows[usize::from(page)];
+            if has_page(&self.pages, page.into()) {
+                into.iter_mut().zip(rows).for_each(|(word, other)| *word |= other);
+            } else {
+                *into = *rows;
+            }
+        }
+        self.pages.iter_mut().zip(from.pages).for_each(|(word, other)| *word |= other);
+    }
+
+    pub fn copy_to(&self, to: &mut PageMasks) {
+        to.load(self.pages, pages_of(self.pages).map(|page| self.rows[page]));
+    }
+
+    pub fn clear(&mut self) {
+        self.pages = PageMask::default();
     }
 }
 

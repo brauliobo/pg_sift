@@ -1,12 +1,12 @@
 use crate::analyze::RsAnalyzer;
 use crate::dispatch::sift_bm25_host_regex_exec;
 use crate::guard::opt_slice;
-use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
+use crate::query::u32_to_qkind;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{SIFT_TERM_TAIL, term_encode_field_lim};
-use sift_bm25::query::{QKind, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
+use sift_bm25::query::{QKind, code_points, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
 use sift_bm25::{
     SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP,
 };
@@ -31,7 +31,7 @@ pub(crate) fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Res
                     return Ok(false);
                 }
                 let qw = opt_slice(leaf.tail, leaf.ntail.max(0) as usize);
-                let tw = bytes_to_pg_wchars(&term[hl..], utf8);
+                let tw = code_points(&term[hl..], utf8);
                 Ok(lev_within_u32(qw, &tw, k))
             }
             _ => Err(SiftError::invariant(format!("sift: query node kind {} has no term matcher", leaf.kind))),

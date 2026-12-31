@@ -1,5 +1,5 @@
 //! Texts into a segment.
-use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch, MAX_FOLDED, check_folded};
+use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch};
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, merge_runs};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
@@ -29,10 +29,10 @@ pub struct Recipe {
 }
 
 impl Recipe {
-    fn check(&self, text: &[u8]) -> Result<(), SiftError> {
-        let config = &self.analyzer;
-        let folds = config.keyword && (config.case_fold || config.accent_fold);
-        check_folded(if folds { text.len() } else { 0 }, MAX_FOLDED)
+    pub fn analyzer(&self) -> Analyzer {
+        let mut analyzer = Analyzer::new(self.analyzer.clone());
+        analyzer.set_positions(self.positions);
+        analyzer
     }
 
     pub const fn spec(&self, generation: u64) -> SegmentSpec {
@@ -42,8 +42,9 @@ impl Recipe {
 
     /// The words the index makes of a text, in order.
     pub fn words(&self, text: &[u8]) -> Result<Vec<Vec<u8>>, SiftError> {
-        self.check(text)?;
-        let words = Analyzer::new(self.analyzer.clone()).analyze_tokens(text);
+        let analyzer = self.analyzer();
+        analyzer.check_length(text)?;
+        let words = analyzer.analyze_tokens(text);
         Ok(words.into_iter().map(|word| word.term).collect())
     }
 }
@@ -62,10 +63,8 @@ pub struct Builder {
 impl Builder {
     pub fn new(recipe: &Recipe, budget: usize) -> Result<Self, SiftError> {
         let spec = recipe.spec(0);
-        let mut analyzer = Analyzer::new(recipe.analyzer.clone());
-        analyzer.set_positions(recipe.positions);
         Ok(Self {
-            analyzer,
+            analyzer: recipe.analyzer(),
             recipe: recipe.clone(),
             spec,
             words: DocBagScratch::default(),
@@ -75,7 +74,7 @@ impl Builder {
     }
 
     pub fn add(&mut self, doc: DocId, text: &[u8]) -> Result<(), SiftError> {
-        self.recipe.check(text)?;
+        self.analyzer.check_length(text)?;
         let length = self.analyzer.analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
             text,
             None,

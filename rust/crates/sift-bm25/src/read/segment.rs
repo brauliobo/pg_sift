@@ -56,7 +56,17 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Segment<S, M> {
 
     pub fn terms(&mut self) -> Result<Terms<'_, S>, SiftError> {
         let (dict, pages) = self.dictionary()?;
-        Terms::new(dict, pages)
+        Terms::new(dict, pages, None)
+    }
+
+    pub(super) fn terms_from(&mut self, first: &[u8]) -> Result<Terms<'_, S>, SiftError> {
+        let (dict, pages) = self.dictionary()?;
+        Terms::new(dict, pages, Some(first))
+    }
+
+    /// The bytes of the segment, read apart from it.
+    pub(super) fn bytes(&self) -> Result<StreamReader<S>, SiftError> {
+        stream_of(self.source.clone(), &self.meta.header)
     }
 
     fn dictionary(&mut self) -> Result<(&mut DictReaderState, DictPages<'_, S>), SiftError> {
@@ -75,7 +85,7 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Segment<S, M> {
 
     /// The documents of a term, read apart from the segment, so that several terms can be open at once.
     pub fn postings(&self, term: TermInfo) -> Result<Postings<StreamReader<S>>, SiftError> {
-        Postings::new(stream_of(self.source.clone(), &self.meta.header)?, term)
+        Postings::new(self.bytes()?, term)
     }
 
     /// Lets go of pinned pages. The segment stays usable.

@@ -353,6 +353,16 @@ impl Analyzer {
         &self.cfg
     }
 
+    pub(crate) const fn has_fields(&self) -> bool {
+        !self.cfg.fields.is_empty()
+    }
+
+    /// A keyword is folded as a whole, which bounds its length.
+    pub fn check_length(&self, text: &[u8]) -> Result<(), SiftError> {
+        let folds = self.cfg.keyword && (self.cfg.case_fold || self.cfg.accent_fold);
+        check_folded(if folds { text.len() } else { 0 }, MAX_FOLDED)
+    }
+
     #[inline]
     pub const fn utf8(&self) -> bool {
         self.utf8

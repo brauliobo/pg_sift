@@ -164,7 +164,7 @@ br_close(SiftRel *sr)
 int
 br_map(const char *path, BrSegment *s, char *err)
 {
-	return RUN(err, s->map = sift_map_path(path, s->slot, &s->blocks));
+	return RUN(err, (s->map = sift_map_path(path, s->slot, &s->blocks), s->pages = sift_map_pages(s->map)));
 }
 
 static void
@@ -179,6 +179,7 @@ map_memory(int fd, const void *pages, size_t len, BrSegment *s)
 		done += n;
 	}
 	s->map = sift_map_fd(fd, s->slot, &s->blocks);
+	s->pages = sift_map_pages(s->map);
 }
 
 int
@@ -218,7 +219,6 @@ typedef struct Search
 	SiftRel    *v;
 	SiftDirSnapshot *snap;
 	SiftPlan   *plan;
-	int			(*take) (void *ctx, const int64 *docs, size_t n);
 } Search;
 
 static bool
@@ -251,7 +251,7 @@ verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 }
 
 static void
-search_init(Search *s, int flags)
+search_init(Search *s)
 {
 	const BrQuery *q = s->q;
 	SiftIndexState *st;
@@ -272,42 +272,9 @@ search_init(Search *s, int flags)
 	}
 	st = sift_state_open_dir(&s->v->rel, CurrentMemoryContext, s->snap);
 	*query = sift_state_query(st, q->text, q->len);
-	s->plan = sift_plan_bind(st, query, 1, flags);
+	s->plan = sift_plan_bind(st, query, 1, SIFT_BIND_SCORE);
 	if (q->only)
 		sift_plan_set_filter(s->plan, sift_filter_from_docids(s->v, q->only, q->nonly, CurrentMemoryContext));
-}
-
-/* RUN with a search s over q */
-#define SEARCH(sr, q_, flags, err, body) \
-	({ Search	s = {.q = (q_),.v = view(sr, (q_)->segs, (q_)->nsegs),.snap = sift_dir_alloc((q_)->nsegs)}; \
-	   int		found_ = RUN(err, (search_init(&s, flags), body)); \
-	   sift_rel_view_free(&s.v->rel); \
-	   free(s.snap); \
-	   found_; })
-
-int
-br_count(const SiftRel *sr, const BrQuery *q, int64 *count, char *err)
-{
-	return SEARCH(sr, q, 0, err, *count = sift_eval_count(s.plan, &(SiftVis) {.heap = &s.v->rel}, verify, &s));
-}
-
-static void
-take_page(void *arg, BlockNumber blk, const uint64 *offmask)
-{
-	Search	   *s = arg;
-	int64		docs[SIFT_OFFMASK_WORDS * 64];
-	size_t		n = 0;
-
-	for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
-		for (uint64 m = offmask[w]; m; m &= m - 1)
-			docs[n++] = (int64) blk * s->v->dpp + w * 64 + __builtin_ctzll(m);
-	CALLBACK(s->take(s->q->ctx, docs, n));
-}
-
-int
-br_matches(const SiftRel *sr, const BrQuery *q, int (*take) (void *ctx, const int64 *docs, size_t n), char *err)
-{
-	return SEARCH(sr, q, 0, err, (s.take = take, sift_eval_pages(s.plan, &(SiftVis) {.heap = &s.v->rel}, verify, &s, take_page, &s)));
 }
 
 static void
@@ -336,5 +303,10 @@ rank(Search *s, size_t k, int64 (*take) (void *ctx, const int64 *docs, const flo
 int
 br_rank(const SiftRel *sr, const BrQuery *q, size_t k, int64 (*take) (void *ctx, const int64 *docs, const float *scores, size_t n), char *err)
 {
-	return SEARCH(sr, q, SIFT_BIND_SCORE, err, rank(&s, k, take));
+	Search		s = {.q = q,.v = view(sr, q->segs, q->nsegs),.snap = sift_dir_alloc(q->nsegs)};
+	int			ranked = RUN(err, (search_init(&s), rank(&s, k, take)));
+
+	sift_rel_view_free(&s.v->rel);
+	free(s.snap);
+	return ranked;
 }

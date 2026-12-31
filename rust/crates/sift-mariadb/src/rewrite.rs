@@ -1,6 +1,6 @@
 //! Stored segments read again: into one new segment without the dead documents, or to see which of these they hold.
 use sift_bm25::read::{Liveness, Segment, SegmentMeta};
-use sift_bm25::segment::masks::{OffsetMask, PageMask, has_page, pages_before};
+use sift_bm25::segment::masks::{OffsetMask, PageMask};
 use sift_bm25::write::{Run, merge_runs};
 use sift_host::SiftError;
 
@@ -8,22 +8,18 @@ use crate::bridge::SegmentEntry;
 use crate::build::{FIELDS, Recipe, WORK};
 use crate::documents::DocId;
 use crate::files;
+use crate::places::Places;
 use crate::store::{SegmentFile, SegmentPages};
-
-const PAGES_PER_SUPERBLOCK: u64 = 256;
 
 /// Takes the dead documents out of what is read, and notes those that were there.
 struct Without<'d> {
-    dead: &'d [DocId],
-    docs_per_page: u64,
+    dead: Places<'d>,
     dropped: Vec<DocId>,
 }
 
-impl Without<'_> {
-    fn of_superblock(&self, sb: u32) -> &[DocId] {
-        let docs = PAGES_PER_SUPERBLOCK * self.docs_per_page;
-        let before = |end: u64| self.dead.partition_point(|doc| doc.cast_unsigned() < end * docs);
-        &self.dead[before(sb.into())..before(u64::from(sb) + 1)]
+impl<'d> Without<'d> {
+    const fn new(dead: &'d [DocId], recipe: &Recipe) -> Self {
+        Self { dead: Places { docs: dead, docs_per_page: recipe.docs_per_page }, dropped: Vec::new() }
     }
 
     /// The dead documents that were there, ascending, each once however often the segment was read.
@@ -36,30 +32,21 @@ impl Without<'_> {
 
 impl Liveness for Without<'_> {
     fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError> {
-        Ok(self.of_superblock(sb).is_empty())
+        Ok(self.dead.within(sb, sb).is_empty())
     }
 
     fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
-        let mut found = Vec::new();
-        for &doc in self.of_superblock(sb) {
-            let (page, offset) = (doc.cast_unsigned() / self.docs_per_page, doc.cast_unsigned() % self.docs_per_page);
-            let page = (page % PAGES_PER_SUPERBLOCK) as usize;
-            if !has_page(pages, page) {
-                continue;
+        self.dead.each_in(sb, pages, |doc, page, word, bit| {
+            if rows[page][word] & bit != 0 {
+                rows[page][word] &= !bit;
+                self.dropped.push(doc);
             }
-            let (word, bit) = (offset as usize / 64, 1 << (offset % 64));
-            let word = &mut rows[pages_before(pages, page)][word];
-            if *word & bit != 0 {
-                *word &= !bit;
-                found.push(doc);
-            }
-        }
-        self.dropped.extend(found);
+        });
         Ok(())
     }
 
     fn dead_docs(&mut self) -> Result<u64, SiftError> {
-        Ok(self.dead.len() as u64)
+        Ok(self.dead.docs.len() as u64)
     }
 }
 
@@ -68,7 +55,7 @@ pub fn held(path: &str, entry: &SegmentEntry, recipe: &Recipe, docs: &[DocId]) -
     let file = SegmentFile::open(path)?;
     let meta = SegmentMeta::open(&file, entry)?;
     let mut segment = Segment::new(&file, &meta)?;
-    let mut without = Without { dead: docs, docs_per_page: recipe.docs_per_page.into(), dropped: Vec::new() };
+    let mut without = Without::new(docs, recipe);
     let mut from = 0;
     while let Some(stored) = segment.docs_from(from)? {
         let (sb, mut rows) = (stored.sb, stored.rows().to_vec());
@@ -95,7 +82,7 @@ pub fn merge(
     slot: u32,
     to: &str,
 ) -> Result<Merged, SiftError> {
-    let mut without = Without { dead, docs_per_page: recipe.docs_per_page.into(), dropped: Vec::new() };
+    let mut without = Without::new(dead, recipe);
     let mut runs = Vec::new();
     for (path, entry) in sources {
         let file = SegmentFile::open(path)?;

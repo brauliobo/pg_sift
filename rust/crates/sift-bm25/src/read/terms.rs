@@ -5,6 +5,7 @@ use sift_page::{ByteSource, PageSource, StreamReader};
 
 use super::postings::TermInfo;
 use crate::dict::driver::{DictEntryOut, DictIterState, DictReadHost, DictReaderState};
+use crate::query::Words;
 use crate::seg_abi_consts::SIFT_SEGFMT_F21;
 use crate::segment::header::SegmentHeader;
 use sift_host::pg_consts_shared::SIFT_SEGFMT_FMT11;
@@ -66,8 +67,13 @@ impl<S: PageSource> fmt::Debug for Terms<'_, S> {
 }
 
 impl<'s, S: PageSource> Terms<'s, S> {
-    pub(super) fn new(dict: &'s mut DictReaderState, mut pages: DictPages<'s, S>) -> Result<Self, SiftError> {
-        let at = DictIterState::open(dict, &mut pages, None)?;
+    /// From the first term that is not before `first`.
+    pub(super) fn new(
+        dict: &'s mut DictReaderState,
+        mut pages: DictPages<'s, S>,
+        first: Option<&[u8]>,
+    ) -> Result<Self, SiftError> {
+        let at = DictIterState::open(dict, &mut pages, first)?;
         Ok(Self { dict, pages, at })
     }
 
@@ -76,5 +82,19 @@ impl<'s, S: PageSource> Terms<'s, S> {
         let no_skip = None::<fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>;
         let entry = self.at.next_skipping(self.dict, &mut self.pages, None, no_skip)?;
         Ok(entry.map(|entry| (&self.at.term_buf[..self.at.term_len], term_info(&entry, &self.at.blk_buf))))
+    }
+
+    /// The next term that stands for one of these words.
+    pub(super) fn next_of(&mut self, words: &mut Words) -> Result<Option<TermInfo>, SiftError> {
+        loop {
+            let skip = |term: &[u8]| Ok(words.skip(term));
+            let (_, end) = words.range();
+            let Some(entry) = self.at.next_skipping(self.dict, &mut self.pages, end, Some(skip))? else {
+                return Ok(None);
+            };
+            if words.matches_term(&self.at.term_buf[..self.at.term_len])? {
+                return Ok(Some(term_info(&entry, &self.at.blk_buf)));
+            }
+        }
     }
 }

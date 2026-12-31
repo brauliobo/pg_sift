@@ -31,6 +31,7 @@ typedef struct BrSegment
 	uint32		slot;
 	uint32		blocks;
 	int			map;
+	const char *pages;			/* where they are mapped */
 } BrSegment;
 
 typedef struct BrQuery
@@ -58,9 +59,6 @@ extern int	br_map(const char *path, BrSegment *s, char *err);
 extern int	br_map_memory(const void *pages, size_t len, BrSegment *s, char *err);
 extern void br_unmap(const BrSegment *s);
 
-extern int	br_count(const SiftRel *sr, const BrQuery *q, int64 *count, char *err);
-/* Every match, ascending, some at a time */
-extern int	br_matches(const SiftRel *sr, const BrQuery *q, int (*take) (void *ctx, const int64 *docs, size_t n), char *err);
 /* The best k. take answers how many of the hits count: that many are missing from k are ranked next */
 extern int	br_rank(const SiftRel *sr, const BrQuery *q, size_t k, int64 (*take) (void *ctx, const int64 *docs, const float *scores, size_t n), char *err);
 

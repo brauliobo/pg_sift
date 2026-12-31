@@ -7,12 +7,14 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr::NonNull;
 use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub use sift_abi::engine::CSiftSegEntry as SegmentEntry;
+use sift_bm25::read::SegmentMeta;
 use sift_host::SiftError;
 
 use crate::documents::DocId;
+use crate::store::{PAGE, Pages};
 
 const ERROR_BYTES: usize = 1024;
 
@@ -30,12 +32,13 @@ struct COptions {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 struct CSegment {
     entry: SegmentEntry,
     slot: u32,
     blocks: u32,
     map: c_int,
+    pages: *const u8,
 }
 
 type Recheck = unsafe extern "C" fn(*mut CContext, i64, *mut *const c_char, *mut usize) -> c_int;
@@ -74,13 +77,6 @@ unsafe extern "C" {
     fn br_map(path: *const c_char, segment: *mut CSegment, err: *mut c_char) -> c_int;
     fn br_map_memory(pages: *const u8, len: usize, segment: *mut CSegment, err: *mut c_char) -> c_int;
     fn br_unmap(segment: *const CSegment);
-    fn br_count(index: *const CIndex, query: *const CQuery, count: *mut i64, err: *mut c_char) -> c_int;
-    fn br_matches(
-        index: *const CIndex,
-        query: *const CQuery,
-        take: unsafe extern "C" fn(*mut CContext, *const i64, usize) -> c_int,
-        err: *mut c_char,
-    ) -> c_int;
     fn br_rank(
         index: *const CIndex,
         query: *const CQuery,
@@ -175,47 +171,73 @@ impl Drop for Engine {
 
 /// A segment in memory: a mapped file, or the live segment.
 #[derive(Debug)]
-pub struct Mapped(CSegment);
+pub struct Mapped {
+    segment: CSegment,
+    meta: OnceLock<SegmentMeta>,
+}
+
+// SAFETY: the mapping belongs to this value, and nothing writes to it.
+unsafe impl Send for Mapped {}
+// SAFETY: as above.
+unsafe impl Sync for Mapped {}
 
 impl Mapped {
+    const fn of(segment: CSegment) -> Self {
+        Self { segment, meta: OnceLock::new() }
+    }
+
+    pub fn pages(&self) -> Pages<'_> {
+        // SAFETY: the bridge mapped this many pages here, until this value is dropped. Nothing writes to them.
+        Pages(unsafe { core::slice::from_raw_parts(self.segment.pages, self.segment.blocks as usize * PAGE) })
+    }
+
+    /// The header and the directory of the segment, read and checked at the first call.
+    pub fn meta(&self) -> Result<&SegmentMeta, SiftError> {
+        if let Some(meta) = self.meta.get() {
+            return Ok(meta);
+        }
+        let read = SegmentMeta::open(self.pages(), self.entry())?;
+        Ok(self.meta.get_or_init(|| read))
+    }
+
     pub fn open(path: &str, entry: SegmentEntry, slot: u32) -> Result<Self, SiftError> {
         let path = c_text(path)?;
-        let mut segment = CSegment { entry, slot, ..CSegment::default() };
+        let mut segment = CSegment { entry, slot, blocks: 0, map: 0, pages: core::ptr::null() };
         // SAFETY: the path ends with a zero byte; the bridge fills `segment`.
         run(|err| unsafe { br_map(path.as_ptr(), &raw mut segment, err) })?;
-        Ok(Self(segment))
+        Ok(Self::of(segment))
     }
 
     /// Maps a copy of the pages of a segment.
     pub fn of_memory(pages: &[u8], entry: SegmentEntry, slot: u32) -> Result<Self, SiftError> {
-        let mut segment = CSegment { entry, slot, ..CSegment::default() };
+        let mut segment = CSegment { entry, slot, blocks: 0, map: 0, pages: core::ptr::null() };
         // SAFETY: the bridge copies as many bytes as the slice has and fills `segment`.
         run(|err| unsafe { br_map_memory(pages.as_ptr(), pages.len(), &raw mut segment, err) })?;
-        Ok(Self(segment))
+        Ok(Self::of(segment))
     }
 
     pub const fn entry(&self) -> &SegmentEntry {
-        &self.0.entry
+        &self.segment.entry
     }
 
     pub const fn slot(&self) -> u32 {
-        self.0.slot
+        self.segment.slot
     }
 
     pub const fn bytes(&self) -> i64 {
-        self.0.blocks as i64 * 8192
+        self.segment.blocks as i64 * PAGE as i64
     }
 }
 
 impl Drop for Mapped {
     fn drop(&mut self) {
         // SAFETY: mapped by the bridge, unmapped once. Whoever reads it holds a reference to this value.
-        unsafe { br_unmap(&raw const self.0) };
+        unsafe { br_unmap(&raw const self.segment) };
     }
 }
 
 fn raw(segments: &[Arc<Mapped>]) -> Vec<CSegment> {
-    segments.iter().map(|segment| segment.0).collect()
+    segments.iter().map(|segment| segment.segment).collect()
 }
 
 /// What a search looks at. All lists ascend.
@@ -272,19 +294,9 @@ unsafe extern "C" fn take_hits(context: *mut CContext, docs: *const i64, scores:
     context.callback(|context| (context.take)(docs, scores)).map_or(-1, |kept| kept as i64)
 }
 
-unsafe extern "C" fn take_matches(context: *mut CContext, docs: *const i64, count: usize) -> c_int {
-    // SAFETY: as in `recheck`; the array has `count` entries.
-    let (context, docs) = unsafe { (&mut *context.cast::<Context<'_>>(), core::slice::from_raw_parts(docs, count)) };
-    context.callback(|context| (context.take)(docs, &[])).map_or(-1, |_| 0)
-}
-
 impl Engine {
-    fn search(
-        &self,
-        search: &mut Search<'_>,
-        take: Take<'_>,
-        call: impl FnOnce(*const CIndex, *const CQuery, *mut c_char) -> c_int,
-    ) -> Result<(), SiftError> {
+    /// Shows the best `k` matches. `take` says how many of them count; as many as are missing are ranked next.
+    pub fn best(&self, search: &mut Search<'_>, k: usize, take: Take<'_>) -> Result<(), SiftError> {
         let segments = raw(search.segments);
         let mut context = Context { text: &mut *search.text, shown: Vec::new(), take, failure: None };
         let query = CQuery {
@@ -299,34 +311,8 @@ impl Engine {
             context: (&raw mut context).cast(),
             recheck,
         };
-        let result = run(|err| call(self.0.as_ptr(), &raw const query, err));
+        // SAFETY: the handle is open, and the arrays of the query live until the call returns.
+        let result = run(|err| unsafe { br_rank(self.0.as_ptr(), &raw const query, k, take_hits, err) });
         context.failure.take().map_or(result, Err)
-    }
-
-    pub fn count(&self, search: &mut Search<'_>) -> Result<i64, SiftError> {
-        let mut count = 0;
-        // SAFETY: `search` gives an open handle and a query whose arrays live until the call returns.
-        self.search(search, &mut |_, _| Ok(0), |index, query, err| unsafe {
-            br_count(index, query, &raw mut count, err)
-        })?;
-        Ok(count)
-    }
-
-    /// Shows every match, ascending, some at a time.
-    pub fn matches(
-        &self,
-        search: &mut Search<'_>,
-        each: &mut dyn FnMut(&[DocId]) -> Result<(), SiftError>,
-    ) -> Result<(), SiftError> {
-        // SAFETY: as in `count`.
-        self.search(search, &mut |docs, _| each(docs).map(|()| 0), |index, query, err| unsafe {
-            br_matches(index, query, take_matches, err)
-        })
-    }
-
-    /// Shows the best `k` matches. `take` says how many of them count; as many as are missing are ranked next.
-    pub fn best(&self, search: &mut Search<'_>, k: usize, take: Take<'_>) -> Result<(), SiftError> {
-        // SAFETY: as in `count`.
-        self.search(search, take, |index, query, err| unsafe { br_rank(index, query, k, take_hits, err) })
     }
 }

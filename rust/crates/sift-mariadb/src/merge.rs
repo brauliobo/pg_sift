@@ -7,13 +7,13 @@ use std::sync::Arc;
 use sift_bm25::merge_policy::{MergePlanSeg, merge_reducible_counts, pick_merge_plan};
 use sift_host::SiftError;
 
-use crate::bridge::{Mapped, SegmentEntry};
+use crate::bridge::Mapped;
 use crate::index::{Index, NewSegment, State};
 use crate::manifest::{Segment, log_file, segment_file};
+use crate::places::Places;
 use crate::{files, rewrite};
 
 const SMALLEST_TIER: u64 = 1 << 20;
-const PAGES_PER_SUPERBLOCK: i64 = 256;
 const MIN_LOG: u64 = 65536;
 
 struct Plan {
@@ -66,16 +66,11 @@ const fn mostly_dead(dead: usize, documents: u64) -> bool {
     dead > 0 && (dead as u64 == documents || (dead > 64 && dead as u64 * 4 >= documents))
 }
 
-/// The dead documents in the range of pages of a segment. Other segments may hold some of them.
-fn dead_in_range<'d>(dead: &'d [i64], entry: &SegmentEntry, docs_per_page: u32) -> &'d [i64] {
-    let superblock = PAGES_PER_SUPERBLOCK * i64::from(docs_per_page);
-    let at = |first: i64| dead.partition_point(|&doc| doc < first * superblock);
-    dead.get(at(entry.sb_lo.into())..at(i64::from(entry.sb_hi) + 1)).unwrap_or_default()
-}
-
 fn first_mostly_dead(index: &Index, state: &State, order: &[&Arc<Mapped>]) -> Result<Option<Arc<Mapped>>, SiftError> {
+    // other segments may hold some of those in the range of a segment
+    let dead = Places { docs: state.documents.dead(), docs_per_page: state.manifest.docs_per_page };
     for segment in order {
-        let dead = dead_in_range(state.documents.dead(), segment.entry(), state.manifest.docs_per_page);
+        let dead = dead.within(segment.entry().sb_lo, segment.entry().sb_hi);
         let documents = segment.entry().ndocs;
         if mostly_dead(dead.len(), documents)
             && mostly_dead(
