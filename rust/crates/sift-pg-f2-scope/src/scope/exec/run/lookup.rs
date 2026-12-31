@@ -25,8 +25,10 @@ struct LookupGrpType {
 }
 
 /// The rows of the lookup relation that is read now.
-pub(crate) struct LookupSource {
-    plan: *mut sift_pg_sys::pg::PlanState,
+pub(crate) struct LookupSource<'a> {
+    plan: &'a mut sift_pg_sys::pg::PlanState,
+    join: &'a sift_pg_agg_plan::plan::abi::scope::CScopeLookupJoin,
+    map_each: bool,
     out_len: Vec<i16>,
     out_byval: Vec<bool>,
 }
@@ -53,46 +55,39 @@ pub(crate) enum LookupRead {
 #[derive(Debug)]
 pub(crate) struct LookupHost {
     memory: PgMemCtx<'static>,
-    css: *mut sift_abi::PgCustomScanState,
-    spec: *const CScopeSpec,
-    first_plan: i32,
     text: Option<super::pg::GroupOps>,
     groups: Vec<LookupGrpType>,
-    next_expr: i32,
     pub(crate) budget: usize,
+}
+
+pub(crate) struct LookupInputs<'a> {
+    meta: super::pg::CssMeta<'a>,
+    spec: &'a CScopeSpec,
+    first_plan: i32,
+    next_expr: i32,
 }
 
 impl LookupHost {
     /// # Safety
-    /// `css` is the running scan and `spec` its scope; both and the current memory context outlive the result.
-    pub(crate) unsafe fn new(css: &mut sift_abi::PgCustomScanState, spec: &CScopeSpec) -> Result<Self, SiftError> {
-        let css_p = ptr::from_mut(css);
-        // SAFETY: the caller's promise about both is passed on.
-        unsafe {
-            let cm = css_meta(css);
-            let layout = crate::scope::exec::run::abi::scope_input_layout(spec, cm.nps, cm.nexprs);
-            let (text, _, _) = type_ops(TEXTOID)?;
-            Ok(Self {
-                memory: PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
-                css: css_p,
-                spec,
-                first_plan: layout.ps_lookups.0,
-                text,
-                groups: Vec::new(),
-                next_expr: layout.expr_lookup_nulls.0,
-                budget: crate::c::sift_host_mem_budget_bytes(0, 1, 2),
-            })
-        }
-    }
-
-    fn spec(&self) -> &CScopeSpec {
-        // SAFETY: `new` was promised that the scope outlives this value.
-        unsafe { &*self.spec }
+    /// The scan and plan are live during preparation. The current memory context outlives the host.
+    pub(crate) unsafe fn new<'a>(
+        css: &'a mut sift_abi::PgCustomScanState,
+        spec: &'a CScopeSpec,
+    ) -> Result<(Self, LookupInputs<'a>), SiftError> {
+        let meta = unsafe { css_meta(css) };
+        let layout = unsafe { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
+        let (text, _, _) = unsafe { type_ops(TEXTOID)? };
+        let memory = unsafe { PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")? };
+        let budget = unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) };
+        Ok((
+            Self { memory, text, groups: Vec::new(), budget },
+            LookupInputs { meta, spec, first_plan: layout.ps_lookups.0, next_expr: layout.expr_lookup_nulls.0 },
+        ))
     }
 
     /// The names of the map keys that the scope reads, as texts.
-    pub(crate) fn map_keys(&self) -> Result<Vec<Datum>, SiftError> {
-        let spec = SpecView::new(self.spec());
+    pub(crate) fn map_keys(&self, inputs: &LookupInputs<'_>) -> Result<Vec<Datum>, SiftError> {
+        let spec = SpecView::new(inputs.spec);
         let n = spec.nmap_active.max(0) as usize;
         // SAFETY: the list holds the map measures of the scope, whose third item is their key.
         unsafe {
@@ -110,17 +105,27 @@ impl LookupHost {
     }
 
     /// Opens lookup relation `k`; `None` when its keys cannot be compared here.
-    pub(crate) fn open(&self, k: usize) -> Result<Option<LookupSource>, SiftError> {
+    pub(crate) fn open<'a>(
+        &self,
+        inputs: &'a mut LookupInputs<'_>,
+        k: usize,
+    ) -> Result<Option<LookupSource<'a>>, SiftError> {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
-            let lk = &SpecView::new(self.spec()).lookup_joins()[k];
-            let mut cm = css_meta(&*self.css);
-            let plan =
-                cm.child(self.first_plan + k as i32).ok_or_else(|| SiftError::invariant("missing lookup plan"))?;
+            let lk = &SpecView::new(inputs.spec).lookup_joins()[k];
+            let plan = inputs
+                .meta
+                .child(inputs.first_plan + k as i32)
+                .ok_or_else(|| SiftError::invariant("missing lookup plan"))?;
             let nout = lk.nout.max(0) as usize;
-            let mut source =
-                LookupSource { plan: core::ptr::from_mut(plan), out_len: vec![0; nout], out_byval: vec![false; nout] };
-            let natts = output_attrs(plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
+            let mut source = LookupSource {
+                plan,
+                join: lk,
+                map_each: inputs.spec.map_each,
+                out_len: vec![0; nout],
+                out_byval: vec![false; nout],
+            };
+            let natts = output_attrs(source.plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
             let is_text = |kind| kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER;
             let compares =
                 self.text.is_some() || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
@@ -142,17 +147,15 @@ impl LookupHost {
     /// The next row of lookup relation `k`; the memory of its values is added to `used`.
     pub(crate) fn next_row(
         &self,
-        source: &LookupSource,
-        k: usize,
+        source: &mut LookupSource<'_>,
         map_keys: &[Datum],
         used: &mut usize,
     ) -> Result<LookupRead, SiftError> {
         // SAFETY: `source` was opened for relation `k`, so that its rows have the columns of the description.
         unsafe {
-            let sp = self.spec();
-            let lk = &SpecView::new(sp).lookup_joins()[k];
+            let lk = source.join;
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let Some(slot) = child_next(&mut *source.plan)? else {
+            let Some(slot) = child_next(source.plan)? else {
                 return Ok(LookupRead::End);
             };
             let (mut row, mut attno) = (LookupRow::default(), 0);
@@ -171,7 +174,7 @@ impl LookupHost {
                     }
                     continue;
                 }
-                if key.kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
+                if key.kind == SCOPE_LKEY_MAP_KEY && source.map_each {
                     let mut named = false;
                     for &name in map_keys {
                         named = named || self.text_eq(key.coll, value, name)?;
@@ -195,10 +198,10 @@ impl LookupHost {
     }
 
     /// Looks up the types of the groups that lookups give; false when a key of them cannot be hashed.
-    pub(crate) fn load_groups(&mut self) -> Result<bool, SiftError> {
+    pub(crate) fn load_groups(&mut self, inputs: &LookupInputs<'_>) -> Result<bool, SiftError> {
         // SAFETY: the scope describes as many groups as it counts; their types are looked up in the catalog.
         unsafe {
-            let sp = &*self.spec;
+            let sp = inputs.spec;
             for lg in SpecView::new(sp).lookup_groups() {
                 let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
                 if lg.is_key && ops.is_none() {
@@ -211,14 +214,13 @@ impl LookupHost {
     }
 
     /// The value that group `s` has for a scope row without a lookup row: the next of the expressions for it.
-    pub(crate) fn next_null_value(&mut self, s: usize) -> Result<(Datum, bool), SiftError> {
-        let at = self.next_expr;
-        self.next_expr += 1;
+    pub(crate) fn next_null_value(&self, inputs: &mut LookupInputs<'_>, s: usize) -> Result<(Datum, bool), SiftError> {
+        let at = inputs.next_expr;
+        inputs.next_expr += 1;
         // SAFETY: the plan has one expression for each group and call, in this order.
         unsafe {
-            let mut cm = css_meta(&*self.css);
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let (value, isnull, _) = cm.eval(at)?;
+            let (value, isnull, _) = inputs.meta.eval(at)?;
             let g = &self.groups[s];
             Ok((if isnull { 0 } else { datum_copy(value, g.typbyval, g.typlen)?.0 }, isnull))
         }

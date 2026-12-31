@@ -1,6 +1,6 @@
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeAggDesc};
-use crate::scope::exec::run::lookup::{LookupHost, LookupRead, LookupRow};
+use crate::scope::exec::run::lookup::{LookupHost, LookupInputs, LookupRead, LookupRow};
 use crate::shared::SiftMeasMaskC;
 use core::mem::size_of;
 use sift_f2_agg::scope::merge_lookup::{
@@ -202,6 +202,7 @@ fn table_insert(
 /// Reads all rows of lookup relation `k`; `None` when they are too many or cannot be used.
 fn read_table(
     host: &LookupHost,
+    inputs: &mut LookupInputs<'_>,
     k: usize,
     spec: &LookupJoinSpec,
     map_keys: &[Datum],
@@ -212,7 +213,7 @@ fn read_table(
     if *used_bytes > host.budget {
         return Ok(None);
     }
-    let Some(source) = host.open(k)? else { return Ok(None) };
+    let Some(mut source) = host.open(inputs, k)? else { return Ok(None) };
     let mut tbl = LookupTable {
         nkeys,
         nout,
@@ -229,7 +230,7 @@ fn read_table(
     };
     loop {
         crate::f2::scope::common::check_interrupts_rs()?;
-        match host.next_row(&source, k, map_keys, used_bytes)? {
+        match host.next_row(&mut source, map_keys, used_bytes)? {
             LookupRead::End => return Ok(Some(tbl)),
             LookupRead::Skipped => {}
             LookupRead::Unusable => return Ok(None),
@@ -255,24 +256,24 @@ impl LookupState {
         let spec = super::views::SpecView::new(sp);
         let info = spec.spec_info(None);
         // SAFETY: the caller's promise about both is passed on.
-        let mut host = unsafe { LookupHost::new(css, sp)? };
+        let (mut host, mut inputs) = unsafe { LookupHost::new(css, sp)? };
         let join = |k: usize| spec.lookup_join_spec(k).unwrap_or_default();
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
-        let map_key_datums = if info.map_each { host.map_keys()? } else { Vec::new() };
+        let map_key_datums = if info.map_each { host.map_keys(&inputs)? } else { Vec::new() };
         let mut used_bytes = size_of::<Self>()
             + nlookups * size_of::<LookupTable>()
             + nlg * 32
             + map_key_datums.len() * size_of::<Datum>();
         let mut tables = Vec::with_capacity(nlookups);
         for k in 0..nlookups {
-            let Some(table) = read_table(&host, k, &join(k), &map_key_datums, &mut used_bytes)? else {
+            let Some(table) = read_table(&host, &mut inputs, k, &join(k), &map_key_datums, &mut used_bytes)? else {
                 return Ok(None);
             };
             tables.push(table);
         }
-        if !host.load_groups()? {
+        if !host.load_groups(&inputs)? {
             return Ok(None);
         }
         let group_specs: Vec<LookupGroupSpec> =
@@ -285,12 +286,12 @@ impl LookupState {
             }
             if gs.has_map_key {
                 for _ in 0..nmap {
-                    let (value, isnull) = host.next_null_value(s)?;
+                    let (value, isnull) = host.next_null_value(&mut inputs, s)?;
                     map_null_vals[s].push(value);
                     map_null_nulls[s].push(isnull);
                 }
             } else {
-                (group_null_val[s], group_null_isnull[s]) = host.next_null_value(s)?;
+                (group_null_val[s], group_null_isnull[s]) = host.next_null_value(&mut inputs, s)?;
             }
         }
         Ok(Some(Self {
