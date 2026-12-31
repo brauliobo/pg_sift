@@ -1,53 +1,50 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
-use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC, SiftSrcUnitC};
+use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
 use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
+use crate::engine::stored::{GroupTable, Scratch, UnitReader};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::root::rel_cache_api::col_pre_stats_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::marker::PhantomData;
+use core::ptr::{self, NonNull};
+use sift_abi::HostRel;
 use sift_abi::acc::Acc;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 
-pub(crate) unsafe fn sift_cpg_f1_agg_takes_cells(g: *mut c_void) -> bool {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 0, p0: g);
+/// Borrowed pointer to an HLL sketch blob inside an open [`UnitReader`].
+#[derive(Copy, Clone)]
+pub(crate) struct HllBlob<'a>(NonNull<u8>, PhantomData<&'a [u8]>);
+
+pub(crate) fn sift_cpg_f1_agg_takes_cells(g: GroupTable) -> bool {
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 0, p0: g.as_ptr());
     let _ = unsafe { r.try_call() };
     r.b0
 }
 
-pub(crate) unsafe fn sift_cpg_f1_agg_merge_cells(
-    g: *mut c_void,
-    keys: *const *mut SiftVecC,
-    acc: *const Acc,
+pub(crate) fn sift_cpg_f1_agg_merge_cells(
+    g: GroupTable,
+    keys: &[*mut SiftVecC],
+    acc: &[Acc],
     n: u16,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g, p1: keys.cast_mut(), p2: acc.cast_mut(), u32s_0: u32::from(n));
+    let keys_ptr = if keys.is_empty() { ptr::null_mut() } else { keys.as_ptr().cast_mut() };
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g.as_ptr(), p1: keys_ptr, p2: acc.as_ptr().cast_mut(), u32s_0: u32::from(n));
     unsafe { r.try_call() }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_agg_merge_dist(
-    g: *mut c_void,
-    agg: c_int,
-    v: *mut SiftVecC,
-    n: u16,
-) -> Result<(), SiftError> {
-    let mut r =
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g, p1: v, i32s_3: agg, u32s_0: u32::from(n));
+pub(crate) fn sift_cpg_f1_agg_merge_dist(g: GroupTable, agg: c_int, v: &mut SiftVecC, n: u16) -> Result<(), SiftError> {
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g.as_ptr(), p1: ptr::from_mut(v), i32s_3: agg, u32s_0: u32::from(n));
     unsafe { r.try_call() }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_agg_sketch_acc(
-    blob: *const u8,
-    ucx: *mut HostMemCtx,
-    out: *mut Acc,
-) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.cast_mut(), p1: ucx, p2: out);
+pub(crate) fn sift_cpg_f1_agg_sketch_acc(blob: HllBlob<'_>, scratch: &Scratch, out: &mut Acc) -> Result<(), SiftError> {
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.0.as_ptr(), p1: scratch.as_ptr(), p2: ptr::from_mut(out));
     unsafe { r.try_call() }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_stats_add(st: *mut c_void, pz: u64, pa: u64, ps: u64, pd: u64, pn: u64, er: u64) {
-    let s = unsafe { &mut *st.cast::<CSiftAggScanStats>() };
+pub(crate) fn sift_cpg_f1_stats_add(s: &mut CSiftAggScanStats, pz: u64, pa: u64, ps: u64, pd: u64, pn: u64, er: u64) {
     s.grans_pruned_zone += pz;
     s.grans_preagg += pa;
     s.grans_preagg_super += ps;
@@ -56,9 +53,9 @@ pub(crate) unsafe fn sift_cpg_f1_stats_add(st: *mut c_void, pz: u64, pa: u64, ps
     s.grans_except_read += er;
 }
 
-fn unit_req(op: c_int, rd: *const c_void, src: *mut u8, u: *const SiftSrcUnitC) -> ParallelPlanner {
-    let unit = u.cast_mut();
-    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: rd.cast_mut(), p1: src, p2: unit)
+fn unit_req(op: c_int, u: &UnitReader<'_>) -> ParallelPlanner {
+    let (rd, src, unit) = u.raw_parts();
+    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut())
 }
 
 unsafe fn run_rd<T>(mut r: ParallelPlanner, read: impl FnOnce(&ParallelPlanner) -> T) -> Result<T, SiftError> {
@@ -66,156 +63,105 @@ unsafe fn run_rd<T>(mut r: ParallelPlanner, read: impl FnOnce(&ParallelPlanner) 
     Ok(read(&r))
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_rows(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-) -> Result<c_int, SiftError> {
-    unsafe { run_rd(unit_req(0, rd, src, u), |r| r.i32s_3) }
+pub(crate) fn sift_cpg_f1rd_unit_rows(u: &UnitReader<'_>) -> Result<c_int, SiftError> {
+    unsafe { run_rd(unit_req(0, u), |r| r.i32s_3) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
+pub(crate) fn sift_cpg_f1rd_unit_agg(
+    u: &UnitReader<'_>,
     leaf: c_int,
-    z: *mut SiftSrcUnitAggC,
+    z: &mut SiftSrcUnitAggC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, p3: z.cast(), ..unit_req(1, rd, src, u) };
+    let r = ParallelPlanner { i32s_3: leaf, p3: ptr::from_mut(z).cast(), ..unit_req(1, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
+pub(crate) fn sift_cpg_f1rd_unit_hist(
+    u: &UnitReader<'_>,
     dim: c_int,
-    need: *const SiftSrcRollupNeedC,
-    h: *mut SiftSrcHistC,
+    need: &SiftSrcRollupNeedC,
+    h: &mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
     let r = ParallelPlanner {
         i32s_3: dim,
-        p3: need.cast::<core::ffi::c_void>().cast_mut(),
-        p4: h.cast(),
-        ..unit_req(2, rd, src, u)
+        p3: ptr::from_ref(need).cast::<core::ffi::c_void>().cast_mut(),
+        p4: ptr::from_mut(h).cast(),
+        ..unit_req(2, u)
     };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
+pub(crate) fn sift_cpg_f1rd_unit_rollup(
+    u: &UnitReader<'_>,
     list: c_int,
-    need: *const SiftSrcRollupNeedC,
-    ru: *mut SiftSrcRollupC,
+    need: Option<&SiftSrcRollupNeedC>,
+    ru: &mut SiftSrcRollupC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: list,
-        p3: need.cast::<core::ffi::c_void>().cast_mut(),
-        p4: ru.cast(),
-        ..unit_req(3, rd, src, u)
-    };
+    let need_p = need.map_or(ptr::null_mut(), |n| ptr::from_ref(n).cast::<core::ffi::c_void>().cast_mut());
+    let r = ParallelPlanner { i32s_3: list, p3: need_p, p4: ptr::from_mut(ru).cast(), ..unit_req(3, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
+pub(crate) fn sift_cpg_f1rd_unit_presence(
+    u: &UnitReader<'_>,
     leaf: c_int,
-    p: *mut SiftSrcPresenceC,
+    p: &mut SiftSrcPresenceC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, p3: p.cast(), ..unit_req(4, rd, src, u) };
+    let r = ParallelPlanner { i32s_3: leaf, p3: ptr::from_mut(p).cast(), ..unit_req(4, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> Result<Option<*const u8>, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(5, rd, src, u) };
-    unsafe { run_rd(r, |r| (r.b0 && !r.p3.is_null()).then_some(r.p3.cast_const().cast())) }
+pub(crate) fn sift_cpg_f1rd_unit_hll<'a>(u: &UnitReader<'a>, leaf: c_int) -> Result<Option<HllBlob<'a>>, SiftError> {
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(5, u) };
+    unsafe { run_rd(r, |r| r.b0.then(|| NonNull::new(r.p3.cast::<u8>()).map(|p| HllBlob(p, PhantomData))).flatten()) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(6, rd, src, u) };
+pub(crate) fn sift_cpg_f1rd_unit_except(u: &UnitReader<'_>, leaf: c_int) -> Result<bool, SiftError> {
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(6, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(7, rd, src, u) };
+pub(crate) fn sift_cpg_f1rd_unit_keeps_except(u: &UnitReader<'_>, leaf: c_int) -> Result<bool, SiftError> {
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(7, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-) -> *const sift_pg_col::host::types::SiftColSegmentC {
-    let mut r = unit_req(8, rd, src, u);
+pub(crate) fn sift_cpg_f1rd_unit_seg(u: &UnitReader<'_>) -> Option<usize> {
+    let mut r = unit_req(8, u);
     let _ = unsafe { r.try_call() };
-    r.p3.cast()
+    (!r.p3.is_null()).then(|| r.p3.addr())
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-    leaf: c_int,
-    h: *mut SiftSrcHistC,
-) -> Result<bool, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, p3: h.cast(), ..unit_req(9, rd, src, u) };
+pub(crate) fn sift_cpg_f1rd_seg_hist(u: &UnitReader<'_>, leaf: c_int, h: &mut SiftSrcHistC) -> Result<bool, SiftError> {
+    let r = ParallelPlanner { i32s_3: leaf, p3: ptr::from_mut(h).cast(), ..unit_req(9, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
+pub(crate) fn sift_cpg_f1rd_seg_count(
+    u: &UnitReader<'_>,
     leaf: c_int,
     op: c_int,
-    vp: *const u8,
-    vl: u32,
+    text: &[u8],
 ) -> Result<Option<u64>, SiftError> {
     let r = ParallelPlanner {
         i32s_3: leaf,
         i32s_4: op,
-        p3: vp.cast::<core::ffi::c_void>().cast_mut(),
-        u32s_0: vl,
-        ..unit_req(10, rd, src, u)
+        p3: text.as_ptr().cast::<core::ffi::c_void>().cast_mut(),
+        u32s_0: text.len() as u32,
+        ..unit_req(10, u)
     };
     unsafe { run_rd(r, |r| r.b0.then_some(r.u64s_0)) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_sink_offer(
-    s: *const SiftF1UnitSinkC,
-    rd: *const c_void,
-    src: *mut u8,
-    u: *const SiftSrcUnitC,
-) -> Result<bool, SiftError> {
-    let r =
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: s.cast_mut(), p1: rd.cast_mut(), p2: src, p3: u.cast_mut());
+pub(crate) fn sift_cpg_f1_sink_offer(s: &SiftF1UnitSinkC, u: &UnitReader<'_>) -> Result<bool, SiftError> {
+    let (rd, src, unit) = u.raw_parts();
+    let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: ptr::from_ref(s).cast_mut(), p1: rd.cast_mut(), p2: src, p3: unit.cast_mut());
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-/// # Safety
-/// `index` is an open Format 1 index.
-pub(crate) unsafe fn rows_per_unit_share(index: *mut HostRel) -> Result<f64, SiftError> {
+pub(crate) fn rows_per_unit_share(index: &HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let stats = col_pre_stats_impl(index, false)?.cast::<crate::root::relation_access::SiftColPreStatsC>();
+        let stats = col_pre_stats_impl(index.as_ptr(), false)?.cast::<crate::root::relation_access::SiftColPreStatsC>();
         Ok(((*stats).rows / (*stats).units.max(1.0)).min(1.0))
     }
 }

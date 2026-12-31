@@ -206,81 +206,71 @@ impl<'a> UnitReader<'a> {
         self.unit.nrow = nrow;
         self
     }
+    pub(crate) const fn raw_parts(&self) -> (*const c_void, *mut u8, *const SiftSrcUnitC) {
+        (self.reader, self.source, ptr::from_ref(&self.unit))
+    }
     /// The live rows, negative when the unit cannot tell.
     pub(crate) fn rows(&self) -> Result<c_int, SiftError> {
-        unsafe { cube_rd::sift_cpg_f1rd_unit_rows(self.reader, self.source, &self.unit) }
+        cube_rd::sift_cpg_f1rd_unit_rows(self)
     }
     pub(crate) fn aggregate(&self, leaf: c_int) -> Result<Option<SiftSrcUnitAggC>, SiftError> {
         let mut z = zero_unit_agg();
-        let ok = unsafe { cube_rd::sift_cpg_f1rd_unit_agg(self.reader, self.source, &self.unit, leaf, &mut z) }?;
+        let ok = cube_rd::sift_cpg_f1rd_unit_agg(self, leaf, &mut z)?;
         Ok(ok.then_some(z))
     }
     pub(crate) fn groups(&self, leaf: c_int, need: &SiftSrcRollupNeedC) -> Result<Option<Groups<'a>>, SiftError> {
         let mut h = zero_hist();
-        unsafe {
-            let ok = cube_rd::sift_cpg_f1rd_unit_hist(self.reader, self.source, &self.unit, leaf, need, &mut h)?;
-            Ok(ok.then(|| Groups::of(&h)))
-        }
+        let ok = cube_rd::sift_cpg_f1rd_unit_hist(self, leaf, need, &mut h)?;
+        Ok(ok.then(|| unsafe { Groups::of(&h) }))
     }
     pub(crate) fn rollup(
         &self,
         list: c_int,
         need: Option<&SiftSrcRollupNeedC>,
     ) -> Result<Option<Rollup<'a>>, SiftError> {
-        let (need, mut r) = (need.map_or(ptr::null(), ptr::from_ref), zero_rollup());
-        unsafe {
-            let ok = cube_rd::sift_cpg_f1rd_unit_rollup(self.reader, self.source, &self.unit, list, need, &mut r)?;
-            Ok(ok.then(|| Rollup::of(&r)))
-        }
+        let mut r = zero_rollup();
+        let ok = cube_rd::sift_cpg_f1rd_unit_rollup(self, list, need, &mut r)?;
+        Ok(ok.then(|| unsafe { Rollup::of(&r) }))
     }
     pub(crate) fn presence(&self, leaf: c_int) -> Result<Option<Presence<'a>>, SiftError> {
         let mut p = SiftSrcPresenceC::default();
-        unsafe {
-            let ok = cube_rd::sift_cpg_f1rd_unit_presence(self.reader, self.source, &self.unit, leaf, &mut p)?;
-            Ok(ok.then(|| Presence {
+        let ok = cube_rd::sift_cpg_f1rd_unit_presence(self, leaf, &mut p)?;
+        Ok(ok.then(|| unsafe {
+            Presence {
                 keys: opt_slice(p.keys, p.nkeys as usize),
                 first_word: p.wbase,
                 words: opt_slice(p.words, p.nwords as usize * 8),
-            }))
-        }
+            }
+        }))
     }
     /// The distinct count sketch of a column as the state of an aggregate, made in `scratch`.
     pub(crate) fn sketch(&self, leaf: c_int, scratch: &Scratch) -> Result<Option<Acc>, SiftError> {
-        unsafe {
-            let Some(blob) = cube_rd::sift_cpg_f1rd_unit_hll(self.reader, self.source, &self.unit, leaf)? else {
-                return Ok(None);
-            };
-            let mut acc = Acc::default();
-            cube_rd::sift_cpg_f1_agg_sketch_acc(blob, scratch.0, &mut acc)?;
-            Ok(Some(acc))
-        }
+        let Some(blob) = cube_rd::sift_cpg_f1rd_unit_hll(self, leaf)? else {
+            return Ok(None);
+        };
+        let mut acc = Acc::default();
+        cube_rd::sift_cpg_f1_agg_sketch_acc(blob, scratch, &mut acc)?;
+        Ok(Some(acc))
     }
     /// Leaves the rows with a value in `leaf` out of what the unit returns from now on; -1 takes them back.
     pub(crate) fn leave_out(&self, leaf: c_int) -> Result<bool, SiftError> {
-        unsafe { cube_rd::sift_cpg_f1rd_unit_except(self.reader, self.source, &self.unit, leaf) }
+        cube_rd::sift_cpg_f1rd_unit_except(self, leaf)
     }
     pub(crate) fn can_leave_out(&self, leaf: c_int) -> Result<bool, SiftError> {
-        unsafe { cube_rd::sift_cpg_f1rd_unit_keeps_except(self.reader, self.source, &self.unit, leaf) }
+        cube_rd::sift_cpg_f1rd_unit_keeps_except(self, leaf)
     }
     /// The segment of a unit of rows.
     pub(crate) fn segment(&self) -> Option<SegmentId> {
-        if self.unit.nsu != 0 {
-            return None;
-        }
-        let segment = unsafe { cube_rd::sift_cpg_f1rd_unit_seg(self.reader, self.source, &self.unit) };
-        (!segment.is_null()).then(|| SegmentId(segment.addr()))
+        (self.unit.nsu == 0).then(|| cube_rd::sift_cpg_f1rd_unit_seg(self)).flatten().map(SegmentId)
     }
     pub(crate) fn segment_groups(&self, leaf: c_int) -> Result<Option<Groups<'a>>, SiftError> {
         let mut h = zero_hist();
-        unsafe {
-            let ok = cube_rd::sift_cpg_f1rd_seg_hist(self.reader, self.source, &self.unit, leaf, &mut h)?;
-            Ok(ok.then(|| Groups::of(&h)))
-        }
+        let ok = cube_rd::sift_cpg_f1rd_seg_hist(self, leaf, &mut h)?;
+        Ok(ok.then(|| unsafe { Groups::of(&h) }))
     }
     /// The rows of the segment whose text in `leaf` compares with `text` as `op` asks.
     pub(crate) fn segment_count(&self, leaf: c_int, op: c_int, text: &[u8]) -> Result<Option<u64>, SiftError> {
-        let (data, len) = (text.as_ptr(), text.len() as u32);
-        unsafe { cube_rd::sift_cpg_f1rd_seg_count(self.reader, self.source, &self.unit, leaf, op, data, len) }
+        cube_rd::sift_cpg_f1rd_seg_count(self, leaf, op, text)
     }
     /// # Safety
     /// `test` is a test that the reader of this unit counts elements with.
@@ -293,10 +283,10 @@ impl<'a> UnitReader<'a> {
     /// # Safety
     /// `sink` is null or a live sink.
     pub(crate) unsafe fn offer_to(&self, sink: *const SiftF1UnitSinkC) -> Result<bool, SiftError> {
-        if sink.is_null() {
+        let Some(sink) = (unsafe { sink.as_ref() }) else {
             return Ok(false);
-        }
-        unsafe { cube_rd::sift_cpg_f1_sink_offer(sink, self.reader, self.source, &self.unit) }
+        };
+        cube_rd::sift_cpg_f1_sink_offer(sink, self)
     }
 }
 
@@ -340,14 +330,16 @@ impl GroupTable {
     pub(crate) const unsafe fn new(group: *mut c_void) -> Self {
         Self(group)
     }
+    pub(crate) const fn as_ptr(self) -> *mut c_void {
+        self.0
+    }
     pub(crate) fn takes_cells(self) -> bool {
-        unsafe { cube_rd::sift_cpg_f1_agg_takes_cells(self.0) }
+        cube_rd::sift_cpg_f1_agg_takes_cells(self)
     }
     /// Merges `n` groups: a key of each column, none for the only group of a query without keys, and the aggregates of one group after the other.
     pub(crate) fn merge(self, keys: &mut [VectorColumn<'_>], states: &[Acc], n: usize) -> Result<(), SiftError> {
-        let mut columns: Vec<*mut SiftVecC> = keys.iter_mut().map(|key| ptr::from_mut(&mut key.vector)).collect();
-        let columns = if columns.is_empty() { ptr::null() } else { columns.as_mut_ptr().cast_const() };
-        unsafe { cube_rd::sift_cpg_f1_agg_merge_cells(self.0, columns, states.as_ptr(), n as u16) }
+        let columns: Vec<*mut SiftVecC> = keys.iter_mut().map(|key| ptr::from_mut(&mut key.vector)).collect();
+        cube_rd::sift_cpg_f1_agg_merge_cells(self, &columns, states, n as u16)
     }
     /// Merges `n` values into the distinct aggregate `aggregate` of the only group.
     pub(crate) fn merge_distinct(
@@ -356,7 +348,7 @@ impl GroupTable {
         mut values: VectorColumn<'_>,
         n: usize,
     ) -> Result<(), SiftError> {
-        unsafe { cube_rd::sift_cpg_f1_agg_merge_dist(self.0, aggregate as c_int, &mut values.vector, n as u16) }
+        cube_rd::sift_cpg_f1_agg_merge_dist(self, aggregate as c_int, &mut values.vector, n as u16)
     }
 }
 

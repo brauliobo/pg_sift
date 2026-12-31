@@ -90,7 +90,11 @@ unsafe fn cube_sink(
             Some(Vec::new())
         } else {
             let layout = rd_layout_try(sift_f1_reader_of(spec.is_table), run.host)?;
-            preds_of(run.host.cast(), layout.cast(), ext.heap_where.cast())?
+            preds_of(
+                &*run.host.cast(),
+                &*layout.cast(),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(ext.heap_where.cast()),
+            )?
         };
         let Some(row_preds) = row_preds else { return Ok(ptr::null()) };
         let aggregates = spec.calls.iter().map(|call| ElementAggregate {

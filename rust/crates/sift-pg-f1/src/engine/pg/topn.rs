@@ -32,7 +32,9 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut sift_abi::PgNode) -> R
     if qi.0 != TAG_OPER_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
         return Ok(-1);
     }
-    let (i0, i1) = unsafe { crate::engine::pg::preagg_pred::binary_args(qi.3.cast()) };
+    let (i0, i1) = crate::engine::pg::preagg_pred::binary_args(unsafe {
+        sift_pg_base::pg::borrow::PgListRef::from_raw(qi.3.cast())
+    });
     if i0.0 != TAG_VAR || !(i1.0 == TAG_CONST || i1.0 == TAG_PARAM) {
         return Ok(-1);
     }

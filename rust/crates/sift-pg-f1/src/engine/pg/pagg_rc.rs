@@ -266,7 +266,7 @@ pub(crate) unsafe fn rc_offer_impl(
     if !sc.counted || rbm {
         return next_call(c);
     }
-    unsafe { crate::engine::pg::cube::sift_cpg_f1_stats_add(c.stats.cast(), 0, 1, 0, 0, 0, 0) };
+    crate::engine::pg::cube::sift_cpg_f1_stats_add(unsafe { &mut *c.stats.cast() }, 0, 1, 0, 0, 0, 0);
     Ok(true)
 }
 unsafe fn rc_str_side(
@@ -324,11 +324,9 @@ unsafe fn rc_bind(
         let var_attno = rvi.8;
         let var_type = rvi.1;
         c.range.is_str = var_type == TEXTOID;
-        let lp = heap_att_leaf_impl(host.cast(), lay, var_attno)?;
-        if lp.is_null() {
+        let Some(l) = heap_att_leaf_impl(&*host.cast(), &*lay, var_attno)? else {
             return Ok(false);
-        }
-        let l = &*lp;
+        };
         let type_ok = if c.range.is_str { l.vtype == SCV_CODE } else { l.vtype == SCV_I32 || l.vtype == SCV_I64 };
         if l.kind != SCL_SCALAR
             || l.parent >= 0
@@ -417,7 +415,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     let cx = vcx.cast::<HostMemCtx>();
 
     *out_sink = vnext;
-    let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
+    let rd = unsafe { count_only_reader_impl(a, vscan.cast::<crate::abi::ws::SiftF1ScanC>().as_ref()) };
     if rd.is_null() {
         return Ok(());
     }

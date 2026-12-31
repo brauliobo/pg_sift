@@ -326,5 +326,5 @@ pub(crate) unsafe fn rollup_coverage(
     if !unsafe { sift_rs_eng_rollup_covers(&rollups, cube.need.all, &leaves, &extremes, &columns) } {
         return Ok(0.0);
     }
-    unsafe { crate::engine::pg::cube_rd::rows_per_unit_share(index) }
+    crate::engine::pg::cube_rd::rows_per_unit_share(unsafe { &*index })
 }

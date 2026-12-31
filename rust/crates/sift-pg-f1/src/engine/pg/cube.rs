@@ -158,9 +158,19 @@ pub(crate) unsafe fn bind_cube(
             }
             aggs.push(aggregate);
         }
-        let Some(mut preds) = preds_of(a.host.cast(), lay, a.quals)? else { return Ok(None) };
+        let host_ref = &*a.host.cast();
+        let lay_ref = &*lay;
+        let Some(mut preds) =
+            preds_of(host_ref, lay_ref, sift_pg_base::pg::borrow::PgListRef::from_raw(a.quals.cast()))?
+        else {
+            return Ok(None);
+        };
         let nprune = preds.len() + spec.vqual_prune_n.max(0) as usize;
-        let Some(tests) = preds_of(a.host.cast(), lay, spec.vqual.cast())? else { return Ok(None) };
+        let Some(tests) =
+            preds_of(host_ref, lay_ref, sift_pg_base::pg::borrow::PgListRef::from_raw(spec.vqual.cast()))?
+        else {
+            return Ok(None);
+        };
         preds.extend(tests);
         if preds.iter().skip(nprune).any(|p| p.kind != F1P_NULL && p.kind != F1P_NOTNULL) {
             return Ok(None);
@@ -190,7 +200,7 @@ impl AggregateBinder<'_> {
             }
             let quals =
                 pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: host, p1: clause, b1: true).try_run()?.p2;
-            preds_of(host.cast(), self.lay, quals.cast())
+            preds_of(&*host.cast(), &*self.lay, sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()))
         }
     }
     /// The aggregate `call` on stored groups, or none when it needs the rows.
@@ -300,7 +310,7 @@ unsafe fn text_test_of(
         {
             return Ok(None);
         }
-        let leaf = heap_att_leaf_impl(host, lay, vi.8)?.as_ref();
+        let leaf = heap_att_leaf_impl(&*host, &*lay, vi.8)?;
         let Some(leaf) = leaf.filter(|l| !l.wide && !l.lossy && !l.astext && l.vtype == SCV_CODE) else {
             return Ok(None);
         };
@@ -335,7 +345,7 @@ pub(crate) unsafe fn bind_dict_count(
     cx: *mut HostMemCtx,
 ) -> Result<Option<DictCountBinding>, SiftError> {
     unsafe {
-        let rd = count_only_reader_impl(a, scan);
+        let rd = count_only_reader_impl(a, scan.as_ref());
         if rd.is_null() || !pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut()).try_run()?.b2
         {
             return Ok(None);
