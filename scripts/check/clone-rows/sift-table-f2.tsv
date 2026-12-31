@@ -86,6 +86,7 @@
 6	fn	conflicts
 11	fn	cov_can_widen_last
 4	fn	cx_gone
+3	fn	decode_cd_page_link
 3	fn	decode_le
 6	fn	encode_le
 8	fn	esc_coarse_modes

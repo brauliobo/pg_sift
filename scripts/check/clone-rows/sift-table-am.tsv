@@ -26,14 +26,11 @@
 5	fn	push_skipped
 6	struct	BlockCacheKey
 8	struct	CPartColId
-8	struct	CVacPartInput
 7	struct	ChainPageStamp
 9	struct	CurColSpec
 5	struct	FrameCacheKey
 7	struct	GranuleCacheKey
 8	struct	PartColId
-5	struct	StrayRangeNode
 5	struct	TblChangeHeader
-7	struct	VacSortKey
 5	struct	VmOrphanSeen
 1	text	Install the pg_sift release that wrote the table.

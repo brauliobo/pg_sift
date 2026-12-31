@@ -87,7 +87,6 @@
 17	struct	CF2ScanStats
 5	struct	CF2tSourcePage
 6	struct	CFcLoc
-5	struct	CPackExtVec
 9	struct	CPlanCacheStats
 19	struct	CPreaggCubeDescV2
 10	struct	CRouteStats

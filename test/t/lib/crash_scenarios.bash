@@ -127,6 +127,24 @@ gate_spec() { # GATE: the gate of the phase "gate:GATE"
 	esac
 }
 
+holder_pid() { sql cm "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted LIMIT 1"; }
+held_pid() { sql cm "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND NOT granted LIMIT 1"; }
+release_gate() {
+	sql cm "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted" >/dev/null
+	exec 9>&-
+}
+is_held() { [[ -n $(held_pid) ]]; }
+# the holder takes the lock and then idles on a pipe: a query that waits holds a snapshot, which CREATE INDEX CONCURRENTLY waits for before the updates of its last phases
+# and which makes a VACUUM leave its directory update for later
+hold_gate() {
+	rm -f "$D/gate.fifo"
+	mkfifo "$D/gate.fifo"
+	psql -X -At -q -v ON_ERROR_STOP=1 -h "$D/sock" -p "$(port cm)" -U postgres -d postgres <"$D/gate.fifo" >/dev/null 2>&1 &
+	exec 9>"$D/gate.fifo"
+	echo "SELECT $GATE_LOCK;" >&9
+	wait_for "test -n \"\$(holder_pid)\"" 30
+}
+
 # the statements of an operation (split at @@) in OPS: statements that cannot share a transaction block (a VACUUM after a SET) are separate commands of one session
 op_stmts() { IFS=$'\x1f' read -ra OPS <<<"${OP[$1]//@@/$'\x1f'}"; }
 

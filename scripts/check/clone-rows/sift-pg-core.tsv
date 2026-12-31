@@ -155,7 +155,6 @@
 8	fn	mode_from_u32
 10	fn	or2
 7	fn	or2_sc
-7	fn	ord_to_i32
 5	fn	osa_mode_finish_run
 2	fn	osa_mode_spill_run
 4	fn	rel_held_raw

@@ -27,7 +27,6 @@
 9	fn	slab_mark_free
 6	fn	take_meta_block_tx
 26	fn	trim_slab_suffixes
-12	fn	walk_list_via
 4	fn	window_forget
 7	struct	EmptyDropMutation
 12	struct	FsmStats

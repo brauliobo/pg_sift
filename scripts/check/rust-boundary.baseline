@@ -10,9 +10,9 @@ sift-pg-col	47	39
 sift-pg-core	15	352
 sift-pg-f1	386	222
 sift-pg-f2-agg	16	94
-sift-pg-f2-scope	43	29
-sift-pg-f2-scope-maint	153	238
-sift-pg-f2-storage	824	240
+sift-pg-f2-scope	41	29
+sift-pg-f2-scope-maint	138	232
+sift-pg-f2-storage	822	240
 sift-pg-f2-storage-maint	115	32
 sift-pg-runtime	120	119
-sift-pg-table	203	193
+sift-pg-table	195	192

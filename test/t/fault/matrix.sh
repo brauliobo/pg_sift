@@ -92,21 +92,6 @@ maintain_all() { # every sift_col index in one session, each statement on its ow
 sizes_ok() { # AFTER BASELINE: growth under a half of a clean run, and 256 kB
 	(( $1 <= $2 + $2 / 2 + 262144 ))
 }
-holder_pid() { sql cm "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted LIMIT 1"; }
-held_pid() { sql cm "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND NOT granted LIMIT 1"; }
-release_gate() {
-	sql cm "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted" >/dev/null
-	exec 9>&-
-}
-is_held() { [[ -n $(held_pid) ]]; }
-# the holder takes the lock and then idles on a pipe: a query that waits holds a snapshot, which CREATE INDEX CONCURRENTLY waits for before the updates of its last phases
-hold_gate() {
-	rm -f "$D/gate.fifo"
-	mkfifo "$D/gate.fifo"
-	psql -X -At -q -v ON_ERROR_STOP=1 -h "$D/sock" -p "$(port cm)" -U postgres -d postgres <"$D/gate.fifo" >/dev/null 2>&1 &
-	exec 9>"$D/gate.fifo"
-	echo "SELECT $GATE_LOCK;" >&9
-}
 
 # the number of directory updates of an operation in a clean state, and the size it leaves; the state its setup makes is healthy (every row starts from that same state)
 measure() { # NAME
@@ -139,8 +124,7 @@ run_fault() { # NAME PHASE FAULT: leaves the server running (restarted after an 
 		grep -q 'sift test: error' "$D/fault.out" || { diag "no injected error: $(head -3 "$D/fault.out")"; return 1; }
 		return 0
 	fi
-	hold_gate
-	wait_for "test -n \"\$(holder_pid)\"" 30 || { diag "the gate was not taken"; release_gate; wait 2>/dev/null; return 1; }
+	hold_gate || { diag "the gate was not taken"; release_gate; wait 2>/dev/null; return 1; }
 	op_stmts "$name"; sql cm "${pre[@]}" "${OPS[@]}" >"$D/fault.out" 2>&1 &
 	op=$!
 	wait_for "is_held || ! kill -0 $op 2>/dev/null" 60

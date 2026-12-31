@@ -395,7 +395,7 @@
 10	fn	sift_preagg_gran_read_projected_owned
 15	fn	sift_preagg_gran_wire_len
 11	fn	sift_preagg_same_cube
-92	fn	sift_preagg_try_fold_cd_delta
+96	fn	sift_preagg_try_fold_cd_delta
 26	fn	sift_preagg_v2_add_selected
 12	fn	sift_preagg_v2_remap_images
 6	fn	sift_preagg_want_predicate

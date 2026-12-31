@@ -54,7 +54,6 @@
 13	fn	epoch_of_part
 5	fn	l0_due
 13	fn	lookup_by_ref
-4	fn	pinned_ref
 3	fn	raw_granule_id
 13	struct	CGranuleState
 7	struct	CSiftCompactLineageDict

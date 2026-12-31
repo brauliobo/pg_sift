@@ -100,6 +100,7 @@
 1	const	VEC_LEN
 1	const	VEC_PAD
 1	const	VEC_WORDS
+1	const	ZERO
 24	fn	bin_filter_op_mask
 4	fn	clear
 5	fn	first

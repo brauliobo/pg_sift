@@ -51,7 +51,6 @@
 1	const	WIRE_SIZE
 6	enum	ColDeltaValue
 5	fn	anchor_sane
-27	fn	collect_range_rec
 11	fn	decode_dir_interior
 6	fn	decode_int_keys
 7	fn	decode_leaf_entries
@@ -67,6 +66,7 @@
 8	fn	summarize_interior_keys
 3	fn	unlink_for_refresh
 16	fn	validate_partdir_page_buf
+26	fn	visit_range_rec
 3	fn	vm_page_clear_block
 8	struct	CRsEmptyVictim
 5	struct	CRsHostMovePlan

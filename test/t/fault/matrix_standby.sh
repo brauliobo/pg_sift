@@ -100,20 +100,21 @@ for row in "${GATE_FAMILIES[@]}"; do
 		last_name=$name
 		REF=$(sql cm "${PLAIN[@]}" "$QA" "$QB" 2>&1)
 		gate_spec "$gname"
-		[[ $name != f2_compact ]] || GATE_SET+=("SET sift.standby_conflicts = off")
-		sql cm "SELECT $GATE_LOCK, pg_sleep(600)" >/dev/null 2>&1 &
-		hold=$!
-		wait_for "[[ -n \$(sql cm \"SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted\") ]]" 30 || bail "$name: the gate was not taken"
+		# both leave their directory update for later while a standby may still read what it replaces
+		[[ $name != @(f2_compact|f2_vacuum) ]] || GATE_SET+=("SET sift.standby_conflicts = off")
+		hold_gate || bail "$name: the gate was not taken"
 		op_stmts "$name"
 		sql cm "${GATE_SET[@]}" "${OPS[@]}" >/dev/null 2>&1 &
 		op=$!
-		wait_for "[[ -n \$(sql cm \"SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND NOT granted\") ]]" 60 || { not_ok "$name, gate $gname: not reached"; continue; }
+		wait_for "is_held || ! kill -0 $op 2>/dev/null" 60
+		is_held || { not_ok "$name, gate $gname: not reached"; release_gate; wait 2>/dev/null; continue; }
 		if [[ $fault == cancel ]]; then
-			sql cm "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND NOT granted" >/dev/null
+			sql cm "SELECT pg_cancel_backend($(held_pid))" >/dev/null
 			wait "$op" 2>/dev/null
-			sql cm "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted" >/dev/null
+			release_gate
 		else
 			pg_ctl -D "$D/data" -m immediate -w stop >/dev/null 2>&1
+			exec 9>&-
 			node_start cm || { not_ok "$name, gate $gname: the primary did not restart"; continue; }
 		fi
 		wait 2>/dev/null

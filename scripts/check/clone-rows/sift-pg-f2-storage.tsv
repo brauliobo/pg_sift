@@ -223,6 +223,7 @@
 1	const	SIFT_XFORM_CORR_PREAGG_ADD
 1	const	SIFT_XFORM_CORR_PREAGG_SUB
 1	const	SIFT_XFORM_F_EXACT_RUNS
+1	const	SIFT_XLOG_PD_APPEND
 1	const	SIFT_XLOG_VM_SET
 1	const	SIFT_XL_PART_TAIL_LEGACY_SIZE
 1	const	SIZEOF_L0_SLAB_HDR
@@ -292,7 +293,6 @@
 5	fn	f64_order_i64
 3	fn	f8_exact_int
 22	fn	filter_compressed
-11	fn	find_key_at_inner
 7	fn	fmix64
 8	fn	fmix64
 2	fn	fmt
@@ -322,6 +322,7 @@
 5	fn	km_hi
 5	fn	km_lo
 11	fn	l0
+5	fn	l0_describe
 8	fn	leaf_type
 3	fn	list_head
 6	fn	lock_split
@@ -1178,9 +1179,6 @@
 1	text	sampling schema and key orde
 1	text	sampling schema and key orde
 1	text	short record of % bytes
-1	text	short record of % bytes
-1	text	short record of % bytes\0
-1	text	short record of % bytes\0
 1	text	sift cache f2 part pin
 1	text	sift cache plan snapshots
 1	text	sift compressed sections
