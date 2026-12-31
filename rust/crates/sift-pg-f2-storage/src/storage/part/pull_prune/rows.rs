@@ -14,7 +14,7 @@ unsafe fn prune_rows_zone(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let index = pr.index;
-        let schema = &*sift_f2d_col_rel_schema(&*index);
+        let schema = schema_of(&*index)?;
         let sc_ncols = schema.ncols_raw();
         let sc_cols = schema.cols_ptr();
         let z_preds = z.preds;
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
                 return Ok(());
             }
             let p = prr.pred.add(k as usize);
-            let (pr_ref, cols) = (&*p, (*sift_f2d_col_rel_schema(&*prr.index)).cols_ptr());
+            let (pr_ref, cols) = (&*p, schema_of(&*prr.index)?.cols_ptr());
             let nrows = u32::from((*prr.dir.add(g as usize)).nrows);
             let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE)).cast();
             let exc = pr_has_exc(prr, g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));

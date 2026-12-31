@@ -76,8 +76,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         if nleaf + nzt > 0 {
             sift_f2d_pin_exc_try(index.as_ptr(), pin, &mut nexc, &mut exc)?;
         }
-        let schema_void = sift_f2d_col_rel_schema(index);
-        let sch = &*schema_void;
+        let sch = schema_of(index)?;
         let sc_ncols = sch.ncols_raw();
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
         let predicates = sift_pg_base::guard::opt_slice(pred, npred as usize);
@@ -209,7 +208,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             sift_f2d_part_cfilt_try(
                 index,
                 part,
-                schema_void.cast(),
+                ptr::from_ref(sch).cast(),
                 exc,
                 nexc,
                 pred,
@@ -271,7 +270,7 @@ pub(super) fn zones_rule_out(
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let cols = (*sift_f2d_col_rel_schema(&*pr.index)).cols_ptr();
+        let cols = schema_of(&*pr.index)?.cols_ptr();
         let npred = pr.npred;
         let pred = pr.pred;
         let elem = pr.elem;
@@ -366,7 +365,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 zskip = true;
             }
             if !zskip && nzt > 0 {
-                let schema = sift_f2d_col_rel_schema(&*index);
+                let schema = schema_of(&*index)?;
                 sift_f2d_prune_exclude_part_try(
                     &*index,
                     zt.cast(),

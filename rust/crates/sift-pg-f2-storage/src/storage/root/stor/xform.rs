@@ -123,11 +123,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
         if nkeys <= 0 || info_pg.keys > INDEX_MAX_KEYS {
             return Ok(false);
         }
-        let schema_ptr = crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(&*rel);
-        if schema_ptr.is_null() {
-            return Ok(false);
-        }
-        let schema = &*schema_ptr;
+        let schema = crate::f2::storage::root::stor::compact_prune::schema_of(&*rel)?;
         let pgc = stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())?.cast::<UniqFilterPgCtx>();
         let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
         (*pgc).fmgr_buf = fm;

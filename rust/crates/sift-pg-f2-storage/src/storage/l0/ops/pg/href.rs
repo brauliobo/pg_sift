@@ -136,20 +136,17 @@ impl HeapRowProjector {
 }
 
 /// The columns of the index that `cols`, columns of its parts, are read from, or `None` when that is all.
-unsafe fn wanted_columns(index: &HostRel, cols: &[bool]) -> Option<[bool; pg::INDEX_MAX_KEYS as usize]> {
+fn wanted_columns(index: &HostRel, cols: &[bool]) -> Result<Option<[bool; pg::INDEX_MAX_KEYS as usize]>, SiftError> {
     let mut want = [false; pg::INDEX_MAX_KEYS as usize];
     let natts = index.index().map_or(0, |index| index.columns as usize);
-    // SAFETY: the relation is open, and its schema has a column for each of `cols`.
-    unsafe {
-        let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
-        for (at, _) in cols.iter().enumerate().filter(|(_, wanted)| **wanted) {
-            let attno = (*(*schema).cols.add(at)).attno as usize;
-            if (1..=natts).contains(&attno) {
-                want[attno - 1] = true;
-            }
+    let schema = crate::f2::storage::root::stor::compact_prune::schema_of(index)?;
+    for (at, _) in cols.iter().enumerate().filter(|(_, wanted)| **wanted) {
+        let attno = schema.cols()[at].attno as usize;
+        if (1..=natts).contains(&attno) {
+            want[attno - 1] = true;
         }
     }
-    want[..natts].contains(&false).then_some(want)
+    Ok(want[..natts].contains(&false).then_some(want))
 }
 
 /// Opens a cursor for `blocks`, or without any for rows anywhere.
@@ -165,7 +162,7 @@ unsafe fn open_cursor(
         rc.open_result()?;
         let rowcxt = rc.result;
         let ncols = (*f).ncols as usize;
-        let want = cols.and_then(|cols| wanted_columns(&*index, &cols[..ncols.min(cols.len())]));
+        let want = cols.map(|cols| wanted_columns(&*index, &cols[..ncols.min(cols.len())])).transpose()?.flatten();
         let want = want.as_ref().map_or(ptr::null(), |want| want.as_ptr());
         let (snap, any) = match visible {
             Visible::Own => (ptr::null_mut(), true),

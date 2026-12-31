@@ -38,7 +38,7 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
 };
 use crate::f2::storage::root::stor::{
-    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try,
+    schema_of, sift_f2d_f2_rel, sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try,
     sift_f2d_prune_exclude_part_try,
 };
 fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
@@ -85,8 +85,8 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         }
         prr.cf = cf;
         prr.cf_ok = cf_ok;
-        let schema = sift_f2d_col_rel_schema(index);
-        let cols = (*schema).cols_ptr();
+        let schema = schema_of(index)?;
+        let cols = schema.cols_ptr();
         for k in 0..(npred as usize) {
             let pk = pred.add(k);
             let cdef = cols.add((&*pk).col as usize).cast();

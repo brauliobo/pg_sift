@@ -294,9 +294,6 @@ pub(crate) fn schema_of(index: &HostRel) -> Result<&CSiftColSchema, SiftError> {
         (*col).schema.cast::<CSiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("an index has no schema"))
     }
 }
-pub unsafe fn sift_f2d_col_rel_schema(index: &HostRel) -> *const CSiftColSchema {
-    schema_of(index).map_or(ptr::null(), ptr::from_ref)
-}
 pub unsafe fn sift_f2d_f2_rel(index: &HostRel) -> *const CSiftF2Rel {
     unsafe { sift_f2_rel(index.as_ptr()) }
 }

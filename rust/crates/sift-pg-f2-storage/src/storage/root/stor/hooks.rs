@@ -374,12 +374,12 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 let oe = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let ne = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let want = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
-                let schema = { crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(&*env.index) };
+                let sc = crate::f2::storage::root::stor::compact_prune::schema_of(&*env.index)?;
+                let schema = core::ptr::from_ref(sc);
                 {
                     diff_shred(env, rowcxt.cast(), oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
                     diff_shred(env, rowcxt.cast(), newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
                 }
-                let sc = &*schema;
                 let (cols, want) = {
                     (
                         sift_pg_base::guard::opt_slice(sc.cols_ptr(), nc_n),
