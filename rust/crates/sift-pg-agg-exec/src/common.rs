@@ -342,28 +342,11 @@ pub unsafe fn vec_takes_nan(spec: &CSiftAggSpec, v: i32) -> bool {
 }
 #[inline]
 pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: &mut u64, cur: u64) {
-    let prev = *tracked;
-    if budget.is_null() {
-        *tracked = cur;
-        return;
-    }
-    let b = unsafe { &mut *budget };
-    if cur >= prev {
-        let add = cur - prev;
-        b.comp_cur[comp] = b.comp_cur[comp].wrapping_add(add);
-        b.reserved = b.reserved.wrapping_add(add);
-        if b.comp_cur[comp] > b.comp_peak[comp] {
-            b.comp_peak[comp] = b.comp_cur[comp];
-        }
-        if b.reserved > b.peak_total {
-            b.peak_total = b.reserved;
-        }
+    if let Some(b) = unsafe { budget.as_mut() } {
+        b.update(comp, tracked, cur);
     } else {
-        let sub = prev - cur;
-        b.comp_cur[comp] = b.comp_cur[comp].saturating_sub(sub);
-        b.reserved = b.reserved.saturating_sub(sub);
+        *tracked = cur;
     }
-    *tracked = cur;
 }
 #[inline]
 pub unsafe fn alloc_pg_bytes(

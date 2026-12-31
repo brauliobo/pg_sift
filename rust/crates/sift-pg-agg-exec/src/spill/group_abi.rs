@@ -131,17 +131,7 @@ pub unsafe fn ht_wide_key(slot: *const CSiftAggSlot64, len_out: &mut u32) -> *co
 }
 #[inline]
 pub unsafe fn budget_room(b: *const CSiftAggBudget, self_bytes: u64) -> u64 {
-    if b.is_null() {
-        return u64::MAX;
-    }
-    unsafe {
-        let sb = &*b;
-        if sb.total == u64::MAX {
-            return u64::MAX;
-        }
-        let other = sb.reserved.saturating_sub(self_bytes);
-        sb.total.saturating_sub(other)
-    }
+    unsafe { b.as_ref() }.map_or(u64::MAX, |sb| sb.room(self_bytes))
 }
 #[inline]
 pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {

@@ -113,19 +113,7 @@ impl RsFusedSpill {
     fn reserve(&mut self, mem: u64) {
         let Some(mut budget) = self.exec_budget else { return };
         // SAFETY: `new` was promised that the budget is there and that nothing borrows it now.
-        let b = unsafe { budget.as_mut() };
-        if mem > self.reserved {
-            let add = mem - self.reserved;
-            b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].wrapping_add(add);
-            b.reserved = b.reserved.wrapping_add(add);
-            b.comp_peak[SIFT_AMEM_SPILL] = b.comp_peak[SIFT_AMEM_SPILL].max(b.comp_cur[SIFT_AMEM_SPILL]);
-            b.peak_total = b.peak_total.max(b.reserved);
-        } else {
-            let sub = self.reserved - mem;
-            b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].saturating_sub(sub);
-            b.reserved = b.reserved.saturating_sub(sub);
-        }
-        self.reserved = mem;
+        unsafe { budget.as_mut() }.update(SIFT_AMEM_SPILL, &mut self.reserved, mem);
     }
     #[inline]
     fn group_hash_of(&self, gkey: &[u8]) -> u64 {
