@@ -136,7 +136,7 @@ pub unsafe fn sift_sdim_sort(s: &SiftScopeShapeC, d: *mut SiftScopeDimC) {
         dr.unsorted = false;
     }
 }
-const DIM_DOUBLE_MAX: usize = 32 * 1024;
+const DIM_DOUBLE_MAX: usize = 128 * 1024;
 /// Doubles a small table; a large one grows by a quarter, so one step takes a bounded share of the memory left.
 const fn grown_cap(cap: u32, rec: usize) -> u32 {
     if cap as usize * rec < DIM_DOUBLE_MAX { if cap == 0 { 1 } else { cap * 2 } } else { cap + cap.div_ceil(4) }
