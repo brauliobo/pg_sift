@@ -1,6 +1,14 @@
 use sift_pg_base::pg::{McxtOps, exprs};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::Const;
+use sift_pg_sys::pg::{Const, IndexOptInfo};
+
+pub(super) fn unique_index(index: PgRef<'_, IndexOptInfo>) -> bool {
+    index.unique() && index.immediate() && !index.hypothetical() && index.indpred().is_empty()
+}
+
+fn index_pages(index: PgRef<'_, IndexOptInfo>) -> u32 {
+    index.pages() & 0x00ff_ffff
+}
 #[cfg(feature = "host-pg")]
 pub mod emit;
 #[cfg(feature = "host-pg")]
@@ -83,7 +91,7 @@ pub fn index_col(pl: &ScopePlan<'_>, v: *const sift_abi::PgNode) -> Result<i32, 
         return Ok(-1);
     }
     let att = v0[1] as i16;
-    if pl.index.is_none() {
+    let Some(index) = pl.index else {
         if att <= 0 {
             return Ok(-1);
         }
@@ -93,18 +101,13 @@ pub fn index_col(pl: &ScopePlan<'_>, v: *const sift_abi::PgNode) -> Result<i32, 
             crate::plan::host::scope::summary::leaf_attno_of(pl.root.as_ptr().cast(), raw(pl.leaf), fid, att as u64)?
                 as i64 as i32
         });
-    }
-    let ncols = ((nodes::indexoptinfo_indexoid_fields(raw(pl.index))?.2 >> 24) & 0xFFFF) as i32;
-    for i in 0..ncols {
-        if nodes::indexoptinfo_indexkeys_fields(raw(pl.index), i as u64)?.0 as i16 == att {
-            return Ok(i + 1);
-        }
-    }
-    Ok(-1)
+    };
+    Ok(index.key_columns().iter().position(|col| col == i32::from(att)).map_or(-1, |i| i as i32 + 1))
 }
 pub fn fact_attno(pl: &ScopePlan<'_>, col: i32) -> Result<i16, SiftError> {
-    if pl.index.is_some() {
-        return Ok(nodes::indexoptinfo_indexkeys_fields(raw(pl.index), (col - 1) as u64)?.0 as i16);
+    if let Some(index) = pl.index {
+        return index.key_columns().get((col - 1) as usize).map(|att| att as i16)
+            .ok_or_else(|| SiftError::invariant("scope column is in the index"));
     }
     if pl.leaf.is_none() {
         return Ok(col as i16);
@@ -114,11 +117,9 @@ pub fn fact_attno(pl: &ScopePlan<'_>, col: i32) -> Result<i16, SiftError> {
         as i16)
 }
 pub fn opfamily(pl: &ScopePlan<'_>, col: i32) -> Result<u32, SiftError> {
-    if pl.index.is_none() {
-        Ok(pl.table_opfamily_at(col as usize))
-    } else {
-        Ok(nodes::indexoptinfo_indexkeys_fields(raw(pl.index), (col - 1) as u64)?.1 as u32)
-    }
+    let Some(index) = pl.index else { return Ok(pl.table_opfamily_at(col as usize)) };
+    index.key_opfamilies().get((col - 1) as usize)
+        .ok_or_else(|| SiftError::invariant("scope key has an operator family"))
 }
 pub fn measure_col(
     pl: &mut ScopePlan<'_>,
@@ -262,9 +263,14 @@ pub fn plan_fact_rinfo_clause(pl: &ScopePlan<'_>, idx: i32) -> Result<(*mut sift
         return Ok((ptr::null_mut(), false));
     }
     let cl = ri.0;
-    let in_ix = pl.index.is_some() && list_member(nodes::indexoptinfo_indexoid_fields(raw(pl.index))?.3, cl)?;
-    let in_sum = pl.summary_index.is_some()
-        && nodes::implied(list_make1(cl)?, nodes::indexoptinfo_indexoid_fields(raw(pl.summary_index))?.3)? != 0;
+    let in_ix = match pl.index {
+        Some(index) => list_member(p2u(index.indpred().as_ptr()), cl)?,
+        None => false,
+    };
+    let in_sum = match pl.summary_index {
+        Some(index) => nodes::implied(list_make1(cl)?, p2u(index.indpred().as_ptr()))? != 0,
+        None => false,
+    };
     if in_ix || in_sum {
         return Ok((ptr::null_mut(), true));
     }
@@ -520,18 +526,12 @@ fn topk_fetch_key(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0 as u32;
     let relid = scope_pg::range_relation(rte_fetch(pl.root.as_ptr().cast(), fid)?)?.0;
     let fnn = scope_pg::relation_paths(pl.fact.as_ptr().cast())?.2;
-    let ixs = scope_pg::relation_size(pl.fact.as_ptr().cast())?[2];
     let irel_oid = tail::relation_info(pl.irel.cast())?[0];
-    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = crate::pg::node_ptr(item);
-        let info = nodes::indexoptinfo_indexoid_fields(ix)?;
-        let fl = info.2;
-        let nkey = ((fl >> 8) & 0xFFFF) as u16;
-        if info.1 as u32 != BTREE_AM_OID || (fl & 1) == 0 || (fl & 2) == 0 || (fl & 4) != 0 || info.3 != 0 || nkey != 1
-        {
+    for index in pl.fact.indexlist().of::<IndexOptInfo>() {
+        if index.relam() != BTREE_AM_OID || !unique_index(index) || index.nkeycolumns() != 1 {
             continue;
         }
-        let att = nodes::indexoptinfo_indexkeys_fields(ix, 0)?.0 as i16;
+        let Some(att) = index.key_columns().get(0).map(|att| att as i16) else { continue };
         if att <= 0 || !bms_is_member(i32::from(att), fnn)? {
             continue;
         }
@@ -551,7 +551,7 @@ fn topk_fetch_key(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
             )?[0]
                 != 0
         {
-            pl.spec.fetch_index = info.0 as u32;
+            pl.spec.fetch_index = index.indexoid();
             pl.spec.fetch_col = col;
             return Ok(true);
         }

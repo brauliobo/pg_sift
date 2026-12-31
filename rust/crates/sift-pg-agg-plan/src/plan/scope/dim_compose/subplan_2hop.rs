@@ -215,7 +215,7 @@ fn validate_member_2hop_rel(
         };
         tmp.nkeys += 1;
     }
-    if tmp.nkeys == 0 || !lookup_unique_covered(drel, &tmp)? {
+    if tmp.nkeys == 0 || !lookup_unique_covered(unsafe { sift_pg_base::pg::planner::live(drel)? }, &tmp)? {
         return Ok(None);
     }
     Ok(Some((d_id, ojrelid)))

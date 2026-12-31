@@ -31,7 +31,7 @@ use document::{has_placeholder, reads_column, reads_rel};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::Node;
-use sift_pg_sys::pg::{EquivalenceClass, EquivalenceMember, PlannerInfo, RelOptInfo, RestrictInfo};
+use sift_pg_sys::pg::{EquivalenceClass, EquivalenceMember, IndexOptInfo, PlannerInfo, RelOptInfo, RestrictInfo};
 use sift_scope_plan::join_graph::{
     RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, map_each_fact_joininfo_ok, rel_sjs_isolated,
 };
@@ -53,37 +53,29 @@ use crate::plan::consts::{F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_J
 fn reads_member_value(expr: Option<PgRef<'_, Node>>, members: u32) -> Result<bool, SiftError> {
     reads_column(expr, members, |attno| attno != 1)
 }
-pub(crate) fn lookup_unique_covered(lrel: *mut PgNode, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
-    let ixs = scope_pg::relation_size(lrel)?[2];
-    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = crate::pg::node_ptr(item);
-        let info = nodes::indexoptinfo_indexoid_fields(ix)?;
-        let fl = info.2;
-        let nkey = ((fl >> 8) & 0xFFFF) as u16 as i32;
-        if (fl & 1) == 0 || (fl & 2) == 0 || (fl & 4) != 0 || info.3 != 0 || nkey < 1 || nkey > lr.nkeys {
+pub(crate) fn lookup_unique_covered(lrel: PgRef<'_, RelOptInfo>, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
+    for index in lrel.indexlist().of::<IndexOptInfo>() {
+        if !super::plan_path::unique_index(index) || !(1..=lr.nkeys).contains(&index.nkeycolumns()) {
             continue;
         }
         let mut all_covered = true;
-        for c in 0..nkey {
-            let kc = nodes::indexoptinfo_indexkeys_fields(ix, c as u64)?;
-            let att = kc.0 as i16;
+        let keys = index.key_columns().iter().zip(index.key_opfamilies().iter()).zip(index.key_collations().iter());
+        for ((att, opf), ix_coll) in keys {
             if att <= 0 {
                 all_covered = false;
                 break;
             }
-            let opf = kc.1;
-            let ix_coll = kc.2 as u32;
             let mut found = false;
             for j in 0..lr.nkeys as usize {
                 let k = &lr.keys[j];
                 let op_ok = if lr.left {
-                    nodes::operator_strategy(u64::from(k.opno), opf)? == 3
+                    nodes::operator_strategy(u64::from(k.opno), opf.into())? == 3
                 } else {
                     !k.ec.is_null()
-                        && list_member_oid(scope_pg::equivalence((k.ec.cast_mut()) as usize as u64, 1)?[0], opf as u32)?
+                        && list_member_oid(scope_pg::equivalence(p2u(k.ec), 1)?[0], opf)?
                 };
                 let coll_ok = ix_coll == 0 || ix_coll == k.coll;
-                if k.pk_att == att && op_ok && coll_ok {
+                if i32::from(k.pk_att) == att && op_ok && coll_ok {
                     found = true;
                     break;
                 }
@@ -398,7 +390,7 @@ fn add_lookup_rel(
         }
     }
     if lr.nkeys == 0
-        || (!lookup_unique_covered(lrel, &lr)?
+        || (!lookup_unique_covered(unsafe { sift_pg_base::pg::planner::live(lrel)? }, &lr)?
             && (map_rel.is_null() || f64::from_bits(scope_pg::relation_size(lrel)?[0]) > 4096.0))
     {
         return Ok(false);

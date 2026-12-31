@@ -19,40 +19,6 @@ pub fn grouppathextradata_havingqual(a: *mut sift_abi::PgNode) -> Result<u64, Si
     let n = a as *const sift_abi::PgNode;
     Ok(fd_get(n, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
-pub fn indexoptinfo_indexoid_fields(a: *const sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a;
-    let oid = fd_get(n, FD_INDEXOPTINFO_INDEXOID);
-    let am = fd_get(n, FD_INDEXOPTINFO_RELAM);
-    let uq = fd_get(n, FD_INDEXOPTINFO_UNIQUE);
-    let im = fd_get(n, FD_INDEXOPTINFO_IMMEDIATE);
-    let hy = fd_get(n, FD_INDEXOPTINFO_HYPOTHETICAL);
-    let nkc = fd_get(n, FD_INDEXOPTINFO_NKEYCOLUMNS);
-    let nc = fd_get(n, FD_INDEXOPTINFO_NCOLUMNS);
-    let pg = fd_get(n, FD_INDEXOPTINFO_PAGES);
-    let pd = fd_get(n, FD_INDEXOPTINFO_INDPRED);
-    Ok((
-        oid,
-        am,
-        u64::from(uq != 0)
-            | (u64::from(im != 0) << 1)
-            | (u64::from(hy != 0) << 2)
-            | ((nkc & 0xFFFF) << 8)
-            | ((nc & 0xFFFF) << 24)
-            | (pg << 40),
-        pd,
-    ))
-}
-pub fn indexoptinfo_indexkeys_fields(a: *mut sift_abi::PgNode, b: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = a as *const sift_abi::PgNode;
-    let ik = fd_ptr(n, FD_INDEXOPTINFO_INDEXKEYS);
-    let opf = fd_ptr(n, FD_INDEXOPTINFO_OPFAMILY);
-    let col = fd_ptr(n, FD_INDEXOPTINFO_INDEXCOLLATIONS);
-    Ok((
-        ap_host::arr_rw(ik, 4, b, false, 1),
-        ap_host::arr_rw(opf, 4, b, false, 0),
-        ap_host::arr_rw(col, 4, b, false, 0),
-    ))
-}
 pub fn path_startup_cost_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let sc = fd_get(n.cast(), FD_PATH_STARTUP_COST);

@@ -23,7 +23,6 @@ use sift_pg_sys::pg::Const;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
 pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     let (_, price_tot) = read_price(pl)?;
-    let src: *mut sift_abi::PgNode = raw(pl.summary_index.or(pl.index));
     let (mut rows, mut has_rows) = (0u64, false);
     if pl.spec.has_member_rel
         && !pl.spec.has_member_subset
@@ -52,8 +51,8 @@ pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
             }
         }
     }
-    let pages = if !src.is_null() {
-        (nodes::indexoptinfo_indexoid_fields(src.cast())?.2 >> 40) as f64
+    let pages = if let Some(index) = pl.summary_index.or(pl.index) {
+        f64::from(index_pages(index))
     } else if pl.leaf.is_some() {
         scope_pg::relation_size(raw(pl.leaf))?[1] as f64
     } else {

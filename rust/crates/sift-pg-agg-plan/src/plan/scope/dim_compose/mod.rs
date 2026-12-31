@@ -439,16 +439,15 @@ fn find_unique_1col_index(
     pk_att: i16,
     mut opf_ok: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<u32, SiftError> {
-    let ixs = scope_pg::relation_size(drel)?[2];
-    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = crate::pg::node_ptr(item);
-        let info = nodes::indexoptinfo_indexoid_fields(ix)?;
-        let fl = info.2;
-        if (fl & 7) == 3 && info.3 == 0 && ((fl >> 8) & 0xFFFF) == 1 {
-            let k0 = nodes::indexoptinfo_indexkeys_fields(ix, 0)?;
-            if k0.0 as i16 == pk_att && opf_ok(k0.1 as u32)? {
-                return Ok(info.0 as u32);
-            }
+    let relation = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::RelOptInfo, _>(drel)? };
+    for index in relation.indexlist().of::<sift_pg_sys::pg::IndexOptInfo>() {
+        if super::plan_path::unique_index(index)
+            && index.nkeycolumns() == 1
+            && index.key_columns().get(0) == Some(i32::from(pk_att))
+            && let Some(family) = index.key_opfamilies().get(0)
+            && opf_ok(family)?
+        {
+            return Ok(index.indexoid());
         }
     }
     Ok(0)

@@ -60,14 +60,12 @@ pub fn rel_has_scope_pairs_index(
         if rti != cand_varno {
             let frel = rel_at(root.cast(), rti)?;
             if !frel.is_null() && fact_ok(root, frel.cast())? {
-                let ixs = scope_pg::relation_size(frel)?[2];
-                for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-                    let ixinfo = crate::pg::node_ptr(item);
-                    let info = nodes::indexoptinfo_indexoid_fields(ixinfo)?;
-                    if info.1 as u32 != scope_am {
+                let relation = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::RelOptInfo, _>(frel)? };
+                for index in relation.indexlist().of::<sift_pg_sys::pg::IndexOptInfo>() {
+                    if index.relam() != scope_am {
                         continue;
                     }
-                    let ix = cat::index_open(info.0)?;
+                    let ix = cat::index_open(index.indexoid().into())?;
                     let ix_meta = cat::tail::relation_shape(ix)?;
                     let mut found = false;
                     if (ix_meta.2 & 1) != 0 {

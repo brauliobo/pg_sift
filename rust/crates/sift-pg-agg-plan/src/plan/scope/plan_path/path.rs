@@ -16,30 +16,24 @@ pub fn scan_price(
     fallback: u64,
 ) -> Result<(f64, f64, u64), SiftError> {
     let rel = pl.table();
-    let ix: *mut sift_abi::PgNode = raw(pl.leaf_index);
+    let ix = pl.leaf_index;
     let in_ch = scope_pg::relation_shape(input_rel)?.3;
     let in_rows = f64::from_bits(scope_pg::relation_size(input_rel)?[0]);
     let SourcePrice { open: base_open, scan: base_scan, fold: fold_cost, parts } =
         pl.source_price(groups, in_rows, first)?;
-    let opened = if ix.is_null() { 0.0 } else { (if pl.spec.by_key { parts } else { parts * kept }).max(1.0) };
-    let ix_pages = if !ix.is_null() { nodes::indexoptinfo_indexoid_fields(ix.cast())?.2 >> 40 } else { 0 };
+    let opened = if ix.is_none() { 0.0 } else { (if pl.spec.by_key { parts } else { parts * kept }).max(1.0) };
     let parts_open_cost = pl.open_price(opened)?;
-    let cold_share = if ix.is_null() { 0.0 } else { cold_share(ix_pages as f64)? };
+    let cold_share = match ix { Some(index) => cold_share(index_pages(index) as f64)?, None => 0.0 };
     let (psafe, pw) = pl.parallel()?;
     let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
     let join_c = f64::from_bits(summary::scope_join_cost(crate::pg::node_ptr(in_ch), fid)?)
         + f64::from_bits(nodes::path_startup_cost_fields(fallback)?.1)
         - f64::from_bits(nodes::path_startup_cost_fields(in_ch)?.1);
-    let cached = pl.summary_index.is_some()
-        && !ix.is_null()
-        && pl.ops.is_some()
-        && exec::host_operation(
-            exec::HostOperation::Scope,
-            pl.store_node().cast(),
-            11,
-            [nodes::indexoptinfo_indexoid_fields(ix.cast())?.0],
-        )?[0]
-            != 0;
+    let cached = match ix {
+        Some(index) if pl.summary_index.is_some() && pl.ops.is_some() =>
+            exec::host_operation(exec::HostOperation::Scope, pl.store_node().cast(), 11, [index.indexoid().into()])?[0] != 0,
+        _ => false,
+    };
     let key_array_exec_param = pl.spec.key_array
         && pl
             .key_expr
@@ -49,7 +43,7 @@ pub fn scan_price(
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     let rel_rows = f64::from_bits(scope_pg::relation_size(rel.as_ptr().cast())?[0]);
     let r = scan_price_compute(ScanPriceIn {
-        has_index: !ix.is_null(),
+        has_index: ix.is_some(),
         has_leaf: pl.leaf.is_some(),
         cached,
         by_key: pl.spec.by_key,
@@ -323,14 +317,9 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
 }
 pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
     let index = p.summary_index.or(p.index);
-    let src: *mut sift_abi::PgNode = raw(index);
-    let (src_oid, src_hyp, src_pages) = if !src.is_null() {
-        let info = nodes::indexoptinfo_indexoid_fields(src.cast())?;
-        (info.0, (info.2 & 4) != 0, info.2 >> 40)
-    } else {
-        (0, false, 0)
-    };
-    let view_nscope = if !src.is_null() && src != raw(p.summary_index) && !src_hyp {
+    let src_pages = u64::from(index.map_or(0, index_pages));
+    let view_nscope = if let Some(src) = index.filter(|src| p.summary_index.is_none() && !src.hypothetical()) {
+        let src_oid = u64::from(src.indexoid());
         let vr = crate::plan::scope::pg::cat_ops::rel_card_view(src_oid, false, 0, false)?;
         if vr[0] != 0 { (vr[1] >> 32) as u32 } else { 0 }
     } else {
@@ -338,7 +327,7 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
     };
     let leaf_pages = if p.leaf.is_some() { scope_pg::relation_size(raw(p.leaf))?[1] } else { 0 };
     let fact_pages = scope_pg::relation_size(p.fact.as_ptr().cast())?[1];
-    let sum_pages = (if !src.is_null() {
+    let sum_pages = (if index.is_some() {
         src_pages as f64
     } else if p.leaf.is_some() {
         leaf_pages as f64
@@ -381,7 +370,7 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
             .round();
         }
     }
-    let cold_pgs = if !src.is_null() {
+    let cold_pgs = if index.is_some() {
         src_pages
     } else if p.leaf.is_some() {
         leaf_pages
