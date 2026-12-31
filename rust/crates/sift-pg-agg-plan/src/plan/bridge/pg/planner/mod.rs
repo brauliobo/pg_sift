@@ -1,5 +1,8 @@
 pub(crate) use crate::guard::call_host;
+use crate::plan::abi::rewrite::CAggPlan;
+use crate::plan::bridge::pg::planner_reads::SiftJoinParDsm;
 use core::ffi::{CStr, c_char};
+use core::ptr;
 use sift_abi::handles::SiftKeyStore;
 use sift_abi::{HostMemCtx, HostRel, PgExplainState, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -155,13 +158,19 @@ pub(crate) fn detoast_packed(d: u64) -> Result<(*mut PgNode, *mut PgNode, u32), 
     call_host(|e| unsafe { sift_pg_plan_pg_detoast_datum_packed(&raw mut p1, &raw mut p2, d, &raw mut len, e) })?;
     Ok((p1, p2, len as u32))
 }
-pub(crate) fn jpar_build_fn(f: *const PgNode, arg: *mut PgNode, shared: bool) -> Result<bool, SiftError> {
+pub(crate) fn jpar_build_fn(
+    f: PgRef<'_, sys::Node>,
+    arg: PgRef<'_, sys::Node>,
+    shared: bool,
+) -> Result<bool, SiftError> {
     let mut ok = 0u64;
-    call_host(|e| unsafe { sift_pg_plan_sift_jpar_build_fn(f.cast_mut(), arg, u64::from(shared), &raw mut ok, e) })?;
+    call_host(|e| unsafe {
+        sift_pg_plan_sift_jpar_build_fn(f.as_ptr().cast(), arg.as_ptr().cast(), u64::from(shared), &raw mut ok, e)
+    })?;
     Ok(ok != 0)
 }
-pub(crate) fn barrier_detach(dsm: *mut PgNode) -> Result<(), SiftError> {
-    call_host(|e| unsafe { sift_pg_plan_barrier_detach(dsm, e) })
+pub(crate) fn barrier_detach(dsm: PgRef<'_, SiftJoinParDsm>) -> Result<(), SiftError> {
+    call_host(|e| unsafe { sift_pg_plan_barrier_detach(dsm.as_ptr().cast(), e) })
 }
 pub(crate) fn keystore_find(
     rel: &HostRel,
@@ -212,21 +221,33 @@ pub(crate) fn datum_get_timestamp(
     call_host(|e| unsafe { sift_pg_plan_datum_get_timestamp(&raw mut n0, &raw mut n1, n2, n3, v0, v1, v2, v3, e) })?;
     Ok((n0, n1))
 }
-pub(crate) fn agg_rows_source_scan_price(p: *mut PgNode, mut v0: u64, v2: u64) -> Result<(f64, f64), SiftError> {
+pub(crate) fn agg_rows_source_scan_price(p: &CAggPlan, mut v0: u64, v2: u64) -> Result<(f64, f64), SiftError> {
     let mut v1 = 0;
-    call_host(|e| unsafe { sift_pg_plan_agg_rows_source_scan_price(p, &raw mut v0, &raw mut v1, v2, e) })?;
+    call_host(|e| unsafe {
+        sift_pg_plan_agg_rows_source_scan_price(ptr::from_ref(p).cast_mut().cast(), &raw mut v0, &raw mut v1, v2, e)
+    })?;
     Ok((f64::from_bits(v0), f64::from_bits(v1)))
 }
 pub(crate) fn json_build_object_swap(parse: PgRef<'_, sys::Query>) -> Result<(), SiftError> {
     call_host(|e| unsafe { sift_pg_plan_json_build_object_swap(parse.as_ptr().cast(), e) })
 }
-pub(crate) fn expr_tree_walker_23_1(n: *mut PgNode, ctx: *mut PgNode) -> Result<bool, SiftError> {
+pub(crate) fn expr_tree_walker_23_1<T>(n: PgRef<'_, sys::Node>, ctx: &mut T) -> Result<bool, SiftError> {
     let mut out = 0;
-    call_host(|e| unsafe { sift_pg_plan_expression_tree_walker_23_1(n, ctx, &raw mut out, e) })?;
+    call_host(|e| unsafe {
+        sift_pg_plan_expression_tree_walker_23_1(n.as_ptr().cast(), ptr::from_mut(ctx).cast(), &raw mut out, e)
+    })?;
     Ok(out != 0)
 }
-pub(crate) fn agg_scope_scalar_dim(p: *mut PgNode, n: *mut PgNode) -> Result<(i64, u64), SiftError> {
+pub(crate) fn agg_scope_scalar_dim(p: &CAggPlan, n: PgRef<'_, sys::Node>) -> Result<(i64, u64), SiftError> {
     let (mut d, mut kind) = (0, 0);
-    call_host(|e| unsafe { sift_pg_plan_agg_scope_scalar_dim(p, n, &raw mut d, &raw mut kind, e) })?;
+    call_host(|e| unsafe {
+        sift_pg_plan_agg_scope_scalar_dim(
+            ptr::from_ref(p).cast_mut().cast(),
+            n.as_ptr().cast(),
+            &raw mut d,
+            &raw mut kind,
+            e,
+        )
+    })?;
     Ok((d, kind))
 }

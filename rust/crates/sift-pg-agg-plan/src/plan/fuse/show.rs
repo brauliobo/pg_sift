@@ -1,10 +1,12 @@
 use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
 use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    bind_relation_leaves, const_int_value, err_internal, heap_vet_stats, scope_show_fields, strip_relabel_node,
+    SiftHeapVetStats, SiftScopeShow, bind_relation_leaves, const_int_value, err_internal, heap_vet_stats,
+    scope_show_fields, strip_relabel_node,
 };
 use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repair_reason};
 use crate::plan::fuse::scope::*;
@@ -47,7 +49,8 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *cons
         if strat_n != want || stable == 0 {
             return Ok(());
         }
-        let (d0, kind0) = planner::agg_scope_scalar_dim(p, l.as_ptr().cast())?;
+        let ap = unsafe { &*p.cast::<CAggPlan>() };
+        let (d0, kind0) = planner::agg_scope_scalar_dim(ap, l)?;
         let (mut d, mut kind) = (d0 as c_int, kind0 as u32);
         let (mut funcid, mut collid) = (0u32, 0u32);
         if d < 0 {
@@ -67,7 +70,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *cons
             let Some(farg0) = fargs.get(0) else {
                 return Ok(());
             };
-            let (d1, kind1) = planner::agg_scope_scalar_dim(p, strip_relabel_node(farg0).as_ptr().cast())?;
+            let (d1, kind1) = planner::agg_scope_scalar_dim(ap, strip_relabel_node(farg0))?;
             d = d1 as c_int;
             kind = kind1 as u32;
             if d < 0 || kind != SIFT_SLDIM_DICT {
@@ -174,9 +177,11 @@ pub unsafe extern "C" fn sift_agg_scope_show(
 ) {
     unsafe {
         pg_call(|| {
-            let mut si = [0u64; 9];
-            let _ = scope_show_fields(s.cast(), si.as_mut_ptr().cast());
-            let [summary_w, rel_w, ord_w, key_rel_w, key_w, nkeys_w, once_w, show_grp_w, fallback_w] = si;
+            let Some(s_ref) = PgRef::<SiftScopeShow>::from_raw(s.cast()) else {
+                return Ok(());
+            };
+            let [summary_w, rel_w, ord_w, key_rel_w, key_w, nkeys_w, once_w, show_grp_w, fallback_w] =
+                scope_show_fields(s_ref);
             let summary_oid = summary_w as u32;
             let rel = crate::pg::node_ptr(rel_w);
             let ord = ord_w as c_int;
@@ -267,8 +272,10 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
     es: *mut sift_abi::PgExplainState,
 ) {
     pg_call(|| {
-        let mut si = [0u64; 8];
-        let _ = heap_vet_stats(stats.cast(), si.as_mut_ptr().cast());
+        let Some(stats_ref) = (unsafe { PgRef::<SiftHeapVetStats>::from_raw(stats.cast()) }) else {
+            return Ok(());
+        };
+        let si = heap_vet_stats(stats_ref);
         let (vet_rows, vet_blocks, dead, vet_why, reread, grans, pz, ps) =
             (si[0], si[1], si[2], crate::pg::node_ptr(si[3]), si[4], si[5], si[6], si[7]);
         if workers > 0 {
@@ -338,7 +345,10 @@ pub(crate) fn json_length_qual(rel: *const c_void, clause: *const c_void) -> Res
         return Ok(ptr::null_mut());
     };
     let mut leaves = CSiftAggLeaves::default();
-    if bind_relation_leaves(rel.cast(), (&raw mut leaves).cast()) == 0 {
+    let Some(host_rel) = (unsafe { rel.cast::<HostRel>().as_ref() }) else {
+        return Ok(ptr::null_mut());
+    };
+    if !bind_relation_leaves(host_rel, &mut leaves) {
         return Ok(ptr::null_mut());
     }
     if fe.funcid() != F_JSONB_ARRAY_LENGTH {

@@ -1,10 +1,7 @@
-1	const	QUAR_SPILL
 8	fn	mode_from_u32
 15	fn	promote_locked
-13	fn	shm_view_zero
-11	fn	sift_quarantine_planned
 10	fn	sift_rs_maint_acct_can_write
-12	fn	sift_rs_quar_orch_should_skip_run
+4	fn	sift_rs_quar_orch_is_quarantined
 1	text	Local Top-N and merge
 1	text	Local Top-N and merge
 1	text	Partial aggregation and merge

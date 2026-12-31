@@ -20,11 +20,14 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 pub use sift_pg_agg_abi::fuse_scope::SIFT_SCAN_TIME_COLS;
 pub use sift_pg_agg_abi::fuse_scope::{
     CSiftAggFuseArm, CSiftAggFuseCohort, CSiftF2TimeWin, CSiftScanSpan, CSiftScanSpans,
 };
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as pg_sys;
 use std::collections::HashMap;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,7 +120,7 @@ pub fn fuse_union_time_rs(a: &CSiftF2TimeWin, b: &CSiftF2TimeWin) -> Option<CSif
         None
     }
 }
-pub fn sift_agg_fuse_parts_sig(spec: *const sift_abi::PgNode, nsources: c_int) -> u64 {
+pub fn sift_agg_fuse_parts_sig(spec: &CSiftAggSpec, nsources: c_int) -> u64 {
     let mut sig = 0u64;
     crate::plan::bridge::support::pg_call(|| {
         for k in 0..nsources {
@@ -130,7 +133,7 @@ pub fn sift_agg_fuse_parts_sig(spec: *const sift_abi::PgNode, nsources: c_int) -
     });
     sig
 }
-pub fn sift_agg_fuse_same_parts(a: *const sift_abi::PgNode, na: c_int, b: *const sift_abi::PgNode, nb: c_int) -> bool {
+pub fn sift_agg_fuse_same_parts(a: &CSiftAggSpec, na: c_int, b: &CSiftAggSpec, nb: c_int) -> bool {
     if na != nb {
         return false;
     }
@@ -261,8 +264,10 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(ps: *mut c_void, ctx:
                 child_nested = true;
             }
             walk.visited.insert(key, (saved_scope, child_nested));
-            let mut psi = [ptr::null_mut::<PgList>(); 4];
-            let _ = two_input_states(ps.cast_const().cast(), psi.as_mut_ptr().cast());
+            let Some(ps_ref) = PgRef::<pg_sys::PlanState>::from_raw(ps.cast()) else {
+                return Ok(());
+            };
+            let psi = two_input_states(ps_ref);
             if !psi[0].is_null() {
                 let inputs = psi[1].cast_const();
                 for input in crate::plan::node::pg_list_ptrs(inputs.cast()) {
@@ -340,7 +345,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 c.union_time = lead.time_win;
             }
             let (jsonqual, spec, scan_sig, unnest) = (lead.jsonqual, lead.spec, lead.scan_sig, lead.unnest);
-            let lead_has_marker = arm_has_marker(arm.cast()) != 0;
+            let lead_has_marker = arm_has_marker(lead);
             for b_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms_list.cast()) {
                 if b_ptr == arm {
                     continue;
@@ -351,7 +356,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     || b.detached
                     || !sift_rs_fuse_arms_may_fuse(&lead_rs, &b_rs, cursor_exec)
                     || lead_has_marker
-                    || arm_has_marker(b_ptr.cast()) != 0
+                    || arm_has_marker(b)
                 {
                     continue;
                 }

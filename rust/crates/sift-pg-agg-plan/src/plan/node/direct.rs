@@ -657,7 +657,7 @@ pub(crate) fn fuse_detach(state: Ptr) -> Result<(), SiftError> {
 pub(crate) fn fuse_parts_sig(state: Ptr) -> Result<u64, SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| scope::sift_agg_fuse_parts_sig(st.spec.cast(), st.nsources))
+        c_try(|| scope::sift_agg_fuse_parts_sig(&*st.spec.cast(), st.nsources))
     }
 }
 
@@ -666,7 +666,7 @@ pub(crate) fn fuse_same_parts(state: Ptr, other: Ptr) -> Result<bool, SiftError>
     unsafe {
         let st = agg_state_tail(state.cast());
         let st1 = agg_state_tail(other.cast());
-        c_try(|| scope::sift_agg_fuse_same_parts(st.spec.cast(), st.nsources, st1.spec.cast(), st1.nsources))
+        c_try(|| scope::sift_agg_fuse_same_parts(&*st.spec.cast(), st.nsources, &*st1.spec.cast(), st1.nsources))
     }
 }
 

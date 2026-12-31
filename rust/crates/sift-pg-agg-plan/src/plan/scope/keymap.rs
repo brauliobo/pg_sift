@@ -460,15 +460,12 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
     key: i16,
 ) -> *mut c_void {
     crate::plan::bridge::support::pg_call(|| {
+        let rel_ref = unsafe { &*rel.cast::<HostRel>() };
         for att in [member, key] {
-            if column_is_keymap_type(rel.cast_const().cast(), crate::pg::u64_const::<sift_abi::PgNode>(att as u64)) != 0
-            {
-                keys = planner::keystore_need(
-                    unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) },
-                    unsafe { &*rel.cast::<HostRel>() },
-                    att,
-                )?
-                .cast();
+            if column_is_keymap_type(rel_ref, att) {
+                keys =
+                    planner::keystore_need(unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) }, rel_ref, att)?
+                        .cast();
             }
         }
         Ok(())
@@ -496,11 +493,12 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
                 )
             })?;
             let (member, key) = (member as i16, key as i16);
+            let rel_ref = unsafe { &*rel.cast::<HostRel>() };
             for att in [member, key] {
-                if column_is_keymap_type(rel, crate::pg::u64_const::<sift_abi::PgNode>(att as u64)) != 0 {
+                if column_is_keymap_type(rel_ref, att) {
                     keys = planner::keystore_need(
                         unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) },
-                        unsafe { &*rel.cast::<HostRel>() },
+                        rel_ref,
                         att,
                     )?;
                 }

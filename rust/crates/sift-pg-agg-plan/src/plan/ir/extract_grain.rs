@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
             stop = true;
             return Ok(());
         }
-        stop = crate::plan::bridge::support::walk_ast_sub(0, n.cast(), ctx.cast())?;
+        stop = crate::plan::bridge::support::walk_ast_sub(0, node, c)?;
         Ok(())
     });
     stop
@@ -259,17 +259,13 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_
 pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mut c_void, rel: *mut c_void) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let groups = planner::pg_try(|| unsafe {
-            crate::plan::pb::exports::sift_agg_group_exprs_of(
-                (*(p as *const crate::plan::abi::rewrite::CAggPlan)).root.cast(),
-            )
-        })?;
-        let mut pi = [0u64; 16];
-        let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
+        let ap = unsafe { &*p.cast::<crate::plan::abi::rewrite::CAggPlan>() };
+        let groups = planner::pg_try(|| unsafe { crate::plan::pb::exports::sift_agg_group_exprs_of(ap.root.cast()) })?;
+        let pi = agg_plan_fields(ap);
         if pi[2] != 0 {
             planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_index(p.cast(), rel.cast()) })?;
         } else {
-            let relid = unsafe { (*(p as *const crate::plan::abi::rewrite::CAggPlan)).relid };
+            let relid = ap.relid;
             if !planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_table(p.cast(), relid) })? {
                 return Ok(());
             }
@@ -280,12 +276,11 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
             ok = true;
             return Ok(());
         }
-        let mut wi = [0u64; 11];
-        let _ = agg_plan_seed_fields(p.cast_const().cast(), wi.as_mut_ptr().cast());
+        let wi = agg_plan_seed_fields(ap);
         if wi[10] != AGG_REFUSE_WHERE {
             return Ok(());
         }
-        let _ = allow_batches(p.cast_const().cast());
+        allow_batches(ap);
         ok = planner::pg_try(|| unsafe {
             crate::plan::rewrites::plan::sift_agg_compile_on(p.cast(), extra.cast(), groups.cast())
         })?;
@@ -440,13 +435,13 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: 
                     pg_sys::SubLinkType::ANY_SUBLINK | pg_sys::SubLinkType::EXISTS_SUBLINK
                 ));
                 w.in_sublink += delta;
-                let r = planner::expr_tree_walker_23_1(n.cast(), ctx.cast());
+                let r = planner::expr_tree_walker_23_1(node, w);
                 w.in_sublink -= delta;
                 ret = r?;
                 return Ok(());
             }
             let Some(q) = node.cast::<pg_sys::Query>() else {
-                ret = planner::expr_tree_walker_23_1(n.cast(), ctx.cast())?;
+                ret = planner::expr_tree_walker_23_1(node, w)?;
                 return Ok(());
             };
             if w.in_sublink == 0 && distinct_scope_ok(q)? {
@@ -476,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: 
                     w.in_sublink = saved;
                 }
             }
-            ret = crate::plan::bridge::support::walk_ast_sub(2, n.cast(), ctx.cast())?;
+            ret = crate::plan::bridge::support::walk_ast_sub(2, node, w)?;
             Ok(())
         });
         ret

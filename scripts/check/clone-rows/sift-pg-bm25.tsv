@@ -59,7 +59,7 @@
 6	fn	keep_scored_tie
 1	fn	key_of
 12	fn	lbcur_settle
-5	fn	list_set_nth
+4	fn	list_set_nth
 6	fn	list_set_nth_int
 7	fn	match_text_impl
 7	fn	max_merge_avx2

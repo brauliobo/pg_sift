@@ -1,5 +1,6 @@
 use crate::hooks::xtime_pair;
 use crate::plan::abi::join::CSiftAggElemRte;
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggXElem;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
@@ -332,7 +333,7 @@ pub unsafe extern "C" fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, 
         let Some(k) = plan.keys.get(key_idx as usize) else {
             return false;
         };
-        let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(spec.cast(), key_idx) {
+        let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(plan, key_idx) {
             None => (false, false, 0, false),
             Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),
         };
@@ -368,8 +369,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 return Ok(());
             };
             let (varattno, vartype) = (var.varattno(), var.vartype());
-            let mut pi = [0u64; 11];
-            let _ = agg_plan_seed_fields(p.cast(), pi.as_mut_ptr().cast());
+            let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
             let natts = pi[7] as i64;
             if varattno <= 0 || i64::from(varattno) > natts {
                 return Ok(());

@@ -63,6 +63,7 @@ use crate::plan::abi::star::{
 use core::ffi::{CStr, c_int};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_base::pg::borrow::PgRef;
@@ -112,10 +113,7 @@ pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
 }
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
-    let _ = add_statistic(
-        crate::pg::u64_const::<sift_abi::PgNode>(stat as u64),
-        crate::pg::u64_const::<sift_abi::PgNode>(delta as u64),
-    );
+    add_statistic(stat, delta);
 }
 #[inline]
 pub fn sift_plan_disabled_rs(plan: *const sift_abi::PgNode) -> (i32, f64) {
@@ -124,17 +122,12 @@ pub fn sift_plan_disabled_rs(plan: *const sift_abi::PgNode) -> (i32, f64) {
     (out[0] as i64 as i32, f64::from_bits(out[1]))
 }
 #[inline]
-pub fn sift_agg_key_bin(spec: *const sift_abi::PgNode, key_idx: c_int) -> Option<(i32, i64, bool)> {
-    let mut out = [0u64; 4];
-    if bin_fields(spec, out.as_mut_ptr().cast(), 10 + i64::from(key_idx)) == 0 {
-        None
-    } else {
-        Some((out[0] as i32, out[1] as i64, out[2] != 0))
-    }
+pub fn sift_agg_key_bin(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {
+    bin_fields(spec, key_idx)
 }
 #[inline]
-pub fn sift_agg_spec_part_info(spec: *const sift_abi::PgNode, k: c_int) -> (u32, bool) {
-    let v = unsafe { planner_reads::sift_pg_plan_read_spec_part_info(spec.cast(), k) };
+pub fn sift_agg_spec_part_info(spec: &CSiftAggSpec, k: c_int) -> (u32, bool) {
+    let v = unsafe { planner_reads::sift_pg_plan_read_spec_part_info(ptr::from_ref(spec).cast(), k) };
     ((v >> 1) as u32, (v & 1) != 0)
 }
 #[inline]
@@ -144,13 +137,14 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     }
 }
 pub(crate) use planner_reads::{
-    add_statistic, agg_gucs, agg_plan_fields, agg_plan_seed_fields, allow_batches, arm_has_marker, bin_fields,
-    bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_int_value, cpu_operator_cost,
-    current_context, fuse_cohort_arms_offset, group_by_distinct, heap_vet_stats, in_parallel_worker, index_key_at,
-    join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error,
-    join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, max_align_f64,
-    plan_disabled_cost, prunes_partitions_at_start, scope_show_fields, seq_page_cost, set_left_plan, set_list_item,
-    set_plan_tree, set_right_plan, set_subquery_plan, spec_part_source, two_input_states,
+    SiftColSchemaRef, SiftHeapVetStats, SiftJoinParDsm, SiftScopeShow, add_statistic, agg_gucs, agg_plan_fields,
+    agg_plan_seed_fields, allow_batches, arm_has_marker, bin_fields, bind_relation_leaves, column_has_array_length,
+    column_is_keymap_type, const_int_value, cpu_operator_cost, current_context, fuse_cohort_arms_offset,
+    group_by_distinct, heap_vet_stats, in_parallel_worker, index_key_at, join_dsm_add_stats, join_dsm_add_worker,
+    join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error, join_dsm_init, join_dsm_is_shared,
+    join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, max_align_f64, plan_disabled_cost,
+    prunes_partitions_at_start, scope_show_fields, seq_page_cost, set_left_plan, set_list_item, set_plan_tree,
+    set_right_plan, set_subquery_plan, spec_part_source, two_input_states,
 };
 #[inline]
 pub fn strip_relabel_node(mut n: PgRef<'_, pg_sys::Node>) -> PgRef<'_, pg_sys::Node> {
@@ -189,12 +183,22 @@ pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
     Ok(v as u32)
 }
 #[inline]
-pub fn walk_ast_sub(sub: i64, node: *mut sift_abi::PgNode, ctx: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn walk_ast_sub<T>(sub: i64, node: PgRef<'_, pg_sys::Node>, ctx: &mut T) -> Result<bool, SiftError> {
     let mut v = 0;
     crate::plan::bridge::pg::planner::call_host(|e| unsafe {
         match sub {
-            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(node, ctx, &raw mut v, e),
-            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(node, ctx, &raw mut v, e),
+            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
+                node.as_ptr().cast(),
+                ptr::from_mut(ctx).cast(),
+                &raw mut v,
+                e,
+            ),
+            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
+                node.as_ptr().cast(),
+                ptr::from_mut(ctx).cast(),
+                &raw mut v,
+                e,
+            ),
             _ => sift_abi::SiftStatus::ErrInvalidParam,
         }
     })?;

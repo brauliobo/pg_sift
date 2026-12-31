@@ -680,7 +680,3 @@ uint64 sift_pg_plan_read_agg_spec_part_oid(const void *p0, const void *p1, int64
 		   (ix ? ((uint64) ix->ncolumns << 8) | ((uint64) ix->nkeycolumns << 16) : 0);
 }
 uint64 sift_pg_plan_read_spec_part_info(const void *spec, int k) { return ((uint64) sift_agg_spec_part_oid(spec, k) << 1) | (sift_agg_spec_part_is_table(spec, k) ? 1U : 0U); }
-uint64 sift_pg_plan_read_foreach_ptr(const void *p0, const void *p1, int64 i0) {
-	const IndexOptInfo *ix = plan_index(p0, (Oid) (uintptr_t) p1);
-	return ix ? (uint64) (int64) ix->indexkeys[i0] : 0;
-}

@@ -2,11 +2,13 @@ use crate::c::sift_host_free;
 use crate::hooks::{SiftRsUnResolveLengthLeafArgs, sift_rs_un_resolve_length_leaf, sift_rs_un_select_elems_type};
 use crate::hooks::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_agg_elems_leaf, sift_agg_leaf_holds, sift_agg_unnest_group_of};
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarRow;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
-    agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_bytes_free, sift_rs_owned_drop,
+    SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_bytes_free,
+    sift_rs_owned_drop,
 };
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
@@ -246,23 +248,20 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
                 if lane != 0
                     && let Some(var) = args.get(0).and_then(PgRef::cast::<pg_sys::Var>)
                 {
-                    let mut pi = [0u64; 11];
-                    let _ = agg_plan_seed_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
+                    let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
                     let relid = pi[4] as u32;
                     let (varno, varattno, levelsup) = (var.varno() as u32, var.varattno(), var.varlevelsup());
                     if varno == relid && levelsup == 0 && varattno > 0 {
                         let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
                         let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
                         let first_p = crate::pg::u64_const::<c_int>(pi[8]);
-                        let schema_p = crate::pg::u64_const::<sift_abi::PgNode>(pi[9]);
+                        let schema_ref = PgRef::<SiftColSchemaRef>::from_raw(crate::pg::u64_const(pi[9]));
                         let mut first = [0; INDEX_MAX_KEYS];
                         let mut arrlen = [false; INDEX_MAX_KEYS];
                         for a_i in 0..nc {
                             let f = sift_pg_base::guard::opt_slice(first_p, nc + 1)[a_i + 1];
                             first[a_i] = f;
-                            arrlen[a_i] =
-                                column_has_array_length(schema_p, crate::pg::u64_const::<sift_abi::PgNode>(f as u64))
-                                    != 0;
+                            arrlen[a_i] = schema_ref.is_some_and(|sc| column_has_array_length(sc, f as usize));
                         }
                         let leaf = sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
                             is_table: ikeys.is_null(),
@@ -300,8 +299,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_length_vars(p: *mut c_void, qual: *mut c_void) -> *mut c_void {
-    let mut pi = [0u64; 11];
-    let _ = agg_plan_seed_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
+    let pi = agg_plan_seed_fields(unsafe { &*p.cast::<CAggPlan>() });
     if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
         return qual;
     }

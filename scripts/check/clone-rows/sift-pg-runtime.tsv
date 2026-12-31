@@ -125,7 +125,6 @@
 8	fn	sift_relopt_removed_notice
 5	fn	sift_rs_api_ratio_str
 4	fn	sift_rs_names_before_clear
-20	fn	sift_rs_qset_add
 10	fn	sift_rs_r3_cache_discard_all
 8	fn	sift_rs_r3_cache_free
 7	fn	sift_rs_r3_meta_resolve_minor
