@@ -21,6 +21,16 @@ pub enum QuarSkip {
     Scan,
 }
 
+impl QuarSkip {
+    pub const fn from_code(code: u32) -> Self {
+        match code {
+            0 => Self::Write,
+            1 => Self::Vacuum,
+            _ => Self::Scan,
+        }
+    }
+}
+
 /// Unique physical file identifier of a quarantined index (`QuarKey`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct QuarKey {

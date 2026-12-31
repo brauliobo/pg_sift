@@ -1,39 +1,17 @@
-//! C-ABI quarantine entry and key mirrors implementing [`QuarSlot`]
-//! (`#![forbid(unsafe_code)]`).
+//! One damaged index as the shared table and the sessions hold it.
 
 use crate::shm::QuarSlot;
-use crate::types::{QuarEntry as RsQuarEntry, QuarKey as RsQuarKey};
+use crate::types::{QuarEntry as RsQuarEntry, QuarKey};
 
 pub const C_QUAR_REASON_LEN: usize = 192;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]
-pub struct CQuarKey {
-    pub db: u32,
-    pub spc: u32,
-    pub rel: u32,
-}
-
-impl CQuarKey {
-    #[inline]
-    pub const fn to_rs(self) -> RsQuarKey {
-        RsQuarKey::new(self.db, self.spc, self.rel)
-    }
-
-    #[inline]
-    pub const fn from_rs(k: RsQuarKey) -> Self {
-        Self { db: k.db, spc: k.spc, rel: k.rel }
-    }
-}
-
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CQuarEntry {
     pub used: bool,
     pub confirmed: bool,
     pub persisted: bool,
     pub unflaggable: bool,
-    pub file: CQuarKey,
+    pub file: QuarKey,
     pub indexoid: u32,
     pub detected_at: i64,
     pub asked_at: i64,
@@ -47,29 +25,31 @@ pub struct CQuarEntry {
 
 impl Default for CQuarEntry {
     fn default() -> Self {
-        Self {
-            used: false,
-            confirmed: false,
-            persisted: false,
-            unflaggable: false,
-            file: CQuarKey::default(),
-            indexoid: 0,
-            detected_at: 0,
-            asked_at: 0,
-            sqlerrcode: 0,
-            reason: [0u8; C_QUAR_REASON_LEN],
-            detections: 0,
-            skipped_writes: 0,
-            skipped_vacuums: 0,
-            refused_scans: 0,
-        }
+        Self::EMPTY
     }
 }
 
 impl CQuarEntry {
+    pub const EMPTY: Self = Self {
+        used: false,
+        confirmed: false,
+        persisted: false,
+        unflaggable: false,
+        file: QuarKey { db: 0, spc: 0, rel: 0 },
+        indexoid: 0,
+        detected_at: 0,
+        asked_at: 0,
+        sqlerrcode: 0,
+        reason: [0; C_QUAR_REASON_LEN],
+        detections: 0,
+        skipped_writes: 0,
+        skipped_vacuums: 0,
+        refused_scans: 0,
+    };
+
     /// An index that is out of service since `now_us`.
-    pub fn confirmed(file: CQuarKey, indexoid: u32, now_us: i64) -> Self {
-        Self { used: true, confirmed: true, file, indexoid, detected_at: now_us, ..Self::default() }
+    pub fn confirmed(file: QuarKey, indexoid: u32, now_us: i64) -> Self {
+        Self { used: true, confirmed: true, file, indexoid, detected_at: now_us, ..Self::EMPTY }
     }
 }
 
@@ -99,8 +79,8 @@ impl QuarSlot for CQuarEntry {
         self.unflaggable
     }
     #[inline]
-    fn key(&self) -> RsQuarKey {
-        self.file.to_rs()
+    fn key(&self) -> QuarKey {
+        self.file
     }
     #[inline]
     fn index_oid(&self) -> u32 {
@@ -164,7 +144,7 @@ impl QuarSlot for CQuarEntry {
             confirmed: self.confirmed,
             persisted: self.persisted,
             unflaggable: self.unflaggable,
-            file: self.file.to_rs(),
+            file: self.file,
             index_oid: self.indexoid,
             detected_at: self.detected_at,
             asked_at: self.asked_at,

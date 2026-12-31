@@ -9,6 +9,9 @@ crate::pg_backend_local! {
     static HELD: Cell<u32> = const { Cell::new(0) };
 }
 
+/// Makes a new shared table in zeroed memory. The second argument is the one of its registration.
+pub type SiftDsmInitFn = unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void);
+
 /// Locks that one process may hold through [`ShmGuard`]s. PostgreSQL raises an error at 200, so taking
 /// a lock below this limit cannot fail.
 const MAX_HELD: u32 = 160;

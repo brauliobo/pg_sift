@@ -340,7 +340,6 @@ pg_queries! {
     sift_crt_pg_queue_fields(p0: *const SiftCombQueue, p1: *const u8);
     sift_crt_pg_shm_layout(p1: *const u8);
     sift_crt_pg_rel_info(oid: u32, fields: *mut u64);
-    sift_crt_pg_quarantine(p1: *const u64);
     sift_crt_pg_shm_wait();
     sift_crt_pg_shm_wait_done();
     sift_crt_pg_opfamily(schema: *const SiftStoreSchema, att: i16);

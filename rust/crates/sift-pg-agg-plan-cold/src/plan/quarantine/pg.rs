@@ -1,21 +1,19 @@
 use crate::hooks::{
     core_ereport, core_ereport_err, host_alloc_in, sift_cache_lru_enter, sift_cache_lru_find, sift_cache_lru_touch,
     sift_errctx_scope, sift_may_inspect_rel, sift_rs_quar_consume_damage, sift_rs_quar_drain_asks,
-    sift_rs_quar_enqueue_ask, sift_rs_quar_find, sift_rs_quar_guard_decision, sift_rs_quar_is_damaged,
-    sift_rs_quar_note_damage, sift_rs_quar_persisting_get, sift_rs_quar_persisting_set, sift_rs_quar_record_local,
-    sift_rs_quar_unpublished_set, sift_worker_subject, sift_xact_touch,
+    sift_rs_quar_guard_decision, sift_rs_quar_is_damaged, sift_rs_quar_note_damage, sift_rs_quar_persisting_get,
+    sift_rs_quar_persisting_set, sift_rs_quar_record_local, sift_rs_quar_unpublished_set, sift_xact_touch,
 };
 use crate::plan::maint::entry::sift_index_quarantined;
 use crate::plan::quarantine::orch::{
-    sift_index_known_out, sift_quar_is_spilled, sift_quar_publish, sift_rs_quar_ask_due_locked,
-    sift_rs_quar_mark_unflaggable_locked, sift_rs_quar_orch_mark_persisted, sift_rs_quar_orch_skip,
+    ask_persist, rel_info, shared_entry, sift_index_known_out, sift_quar_is_spilled, sift_quar_publish,
+    sift_rs_quar_ask_due_locked, sift_rs_quar_mark_unflaggable_locked, sift_rs_quar_orch_mark_persisted,
+    sift_rs_quar_orch_skip,
 };
 use crate::plan::quarantine::pg_entry::{
-    CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, IsUnderPostmaster,
-    LocalExecuteInvalidationMessage, QUAR_XACT_HOOKED, RecoveryInProgress, RelationClose, RelationIdGetRelation,
-    SIFT_META_QUARANTINED, flags_lru_ptr, is_parallel_worker, my_database_id, pg_try, quar_host_lock,
-    quar_host_on_corruption, quar_host_unlock, rel_fields, sift_quar_is_sift_index, sift_quar_local, sift_quar_table,
-    unpack_sql_state,
+    CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, LocalExecuteInvalidationMessage, QUAR_XACT_HOOKED,
+    RecoveryInProgress, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr, my_database_id,
+    pg_try, quar_host_on_corruption, rel_fields, sift_quar_is_sift_index, unpack_sql_state,
 };
 use crate::plan::quarantine::sql::quar_collect_and_reap;
 use core::ffi::{CStr, c_char, c_int};
@@ -31,7 +29,7 @@ use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
+use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, QuarKey};
 use std::ffi::CString;
 pub unsafe fn quar_host_meta_flagged_try(index: *mut HostRel, live_now: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -84,28 +82,8 @@ pub unsafe fn quar_host_meta_info_try(
 }
 unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut code = 0i32;
-        let mut reason = [0u8; C_QUAR_REASON_LEN];
-        let q = sift_quar_table();
-        if !q.is_null() {
-            let rf = rel_fields(index);
-            let key = CQuarKey { db: rf.db, spc: rf.spc, rel: rf.rel };
-            let mut v = crate::plan::quarantine::orch::shm_view_zero();
-            quar_host_lock(q.cast(), false, &mut v);
-            let idx = sift_rs_quar_find(&v, &key);
-            let entries = sift_pg_base::guard::opt_slice(v.entry, v.max_entries.max(0) as usize);
-            if let Some(ent) = usize::try_from(idx).ok().and_then(|i| entries.get(i)) {
-                code = ent.sqlerrcode;
-                let n = ent.reason.len().min(reason.len() - 1);
-                for i in 0..n {
-                    reason[i] = ent.reason[i];
-                    if reason[i] == 0 {
-                        break;
-                    }
-                }
-            }
-            quar_host_unlock(q.cast());
-        }
+        let (code, mut reason) = shared_entry(rel_info(&*index).key)?
+            .map_or((0, [0; C_QUAR_REASON_LEN]), |entry| (entry.sqlerrcode, entry.reason));
         entry_pg_quarantine_mark(index, code, reason.as_mut_ptr().cast())?;
         sift_rs_quar_orch_mark_persisted(index)
     }
@@ -113,7 +91,7 @@ unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
 pub unsafe fn quar_host_flag_index_try(
     index: *mut HostRel,
     damage_mode: c_int,
-    key: *const CQuarKey,
+    key: *const QuarKey,
 ) -> Result<(), SiftError> {
     unsafe {
         let res = flag_index_core(index);
@@ -122,33 +100,26 @@ pub unsafe fn quar_host_flag_index_try(
             let is_dmg = (damage_mode == 1 && sift_rs_quar_is_damaged(sqlcode))
                 || (damage_mode == 2 && sift_rs_quar_consume_damage(sqlcode));
             if is_dmg {
-                sift_rs_quar_mark_unflaggable_locked(key);
+                sift_rs_quar_mark_unflaggable_locked(&*key)?;
             }
         }
         res
     }
 }
-unsafe extern "C" fn dispatch_ask_cb(index_oid: u32, file: *const CQuarKey, subject: *const c_char) {
-    unsafe {
-        if sift_rs_quar_ask_due_locked(file) {
-            let _ = pg_try(|| {
-                entry_pg_quarantine_worker(
-                    1,
-                    index_oid,
-                    subject.cast::<sift_abi::PgNode>().cast_mut(),
-                    ptr::null_mut(),
-                    0,
-                )
-            });
-        }
-    }
-}
 pub fn quarantine_xact_rs() {
-    // SAFETY: backend transaction end hook publishes local quarantine rows and drains asks.
-    unsafe {
-        sift_quar_publish(sift_quar_table().cast());
-        sift_rs_quar_drain_asks(Some(dispatch_ask_cb));
-    }
+    pg_try(|| {
+        sift_quar_publish()?;
+        for ask in sift_rs_quar_drain_asks() {
+            if sift_rs_quar_ask_due_locked(&ask.file)? {
+                let subject = sift_pg_base::cstr::cstring_lossy(ask.subject);
+                // SAFETY: the subject lives until the worker has its copy.
+                unsafe {
+                    entry_pg_quarantine_worker(1, ask.index_oid, subject.as_ptr().cast_mut().cast(), ptr::null_mut(), 0)
+                }?;
+            }
+        }
+        Ok(())
+    });
 }
 pub fn quar_host_hook_xact() {
     sift_xact_touch();
@@ -266,8 +237,12 @@ pub fn meta_quarantined_rs(indexoid: u32) -> bool {
 }
 #[cfg(feature = "testing")]
 pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
-    let (here, matches) = crate::plan::quarantine::pg_entry::CQuarShm::table().map_or((0, true), |shm| {
-        shm.with_lock_read(|read| crate::plan::quarantine::sql::quar_active_audit(read, my_database_id()))
+    use crate::plan::quarantine::pg_entry::{quar_table, sift_quar_entries};
+    let (here, matches) = pg_try(|| {
+        Ok(quar_table()?.map_or((0, true), |table| {
+            let count = table.read().audit(my_database_id(), sift_quar_entries(), &table.counters);
+            (count.here, count.matches_atomic)
+        }))
     });
     let mut vals = [here as u32 as u64, u64::from(matches)];
     let mut nulls = [false; 2];
@@ -285,10 +260,10 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
         let mut unflaggable = false;
         if !index.is_null() {
             if sift_quar_is_sift_index(index.cast())
-                && (sift_index_known_out(index.cast()) || sift_quar_is_spilled(index.cast()))
+                && (sift_index_known_out(index.cast()) || pg_try(|| sift_quar_is_spilled(&*index.cast())))
             {
                 let rf = rel_fields(index.cast());
-                let file = CQuarKey { db: rf.db, spc: rf.spc, rel: rf.rel };
+                let file = QuarKey { db: rf.db, spc: rf.spc, rel: rf.rel };
                 let name_bytes = sift_pg_base::cstr::cstr_bytes(rf.name.cast());
                 let mut name_buf = [0u8; 64];
                 let name_len = name_bytes.len().min(name_buf.len());
@@ -302,7 +277,7 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     e.write_text_to_buf(&mut eb);
                     drop(e);
                     let _ = pg_try(|| entry_pg_quarantine_worker(10, 0, ptr::null_mut(), ptr::null_mut(), 0));
-                    sift_rs_quar_mark_unflaggable_locked(&file);
+                    pg_try(|| sift_rs_quar_mark_unflaggable_locked(&file));
                     let log_unflaggable = || {
                         let name = String::from_utf8_lossy(&name_buf[..name_len]);
                         let why = if eb.detail_len > 0 {
@@ -369,7 +344,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
             let mut rec = CQuarEntry {
                 used: true,
                 indexoid: rf.oid,
-                file: CQuarKey { db: rf.db, spc: rf.spc, rel: rf.rel },
+                file: QuarKey { db: rf.db, spc: rf.spc, rel: rf.rel },
                 detected_at: GetCurrentTimestamp(),
                 detections: 1,
                 ..Default::default()
@@ -388,9 +363,9 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                 sift_rs_quar_note_damage(rec.sqlerrcode);
                 if !sift_rs_quar_persisting_get() {
                     let was_out = sift_index_known_out(rel.as_ptr());
-                    sift_rs_quar_record_local((&raw mut sift_quar_local).cast(), &mut rec, RecoveryInProgress());
+                    sift_rs_quar_record_local(rec, RecoveryInProgress());
                     sift_rs_quar_unpublished_set(true);
-                    sift_quar_publish(sift_quar_table().cast());
+                    pg_try(sift_quar_publish);
                     if !was_out && sift_index_known_out(rel.as_ptr()) {
                         let nm = rel.name();
                         let ss = sift_pg_base::cstr::cstr_lossy(unpack_sql_state(rec.sqlerrcode));
@@ -401,14 +376,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                         let det = CString::new(format!("First cause, SQLSTATE {ss}: {rsn}")).unwrap_or_default();
                         core_ereport(PG_LOG, 0, &msg, None, Some(&det));
                     }
-                    if !RecoveryInProgress()
-                        && IsUnderPostmaster
-                        && !is_parallel_worker()
-                        && !rf.is_temp
-                        && sift_rs_quar_enqueue_ask(rf.oid, &rec.file, sift_worker_subject(rel.as_ptr().cast()))
-                    {
-                        quar_host_hook_xact();
-                    }
+                    ask_persist(&*rel.as_ptr());
                 }
             }
         }

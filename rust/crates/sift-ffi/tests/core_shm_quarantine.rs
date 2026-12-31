@@ -4,19 +4,12 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_pg_base::abi::sift_types::CAdmitLedger;
-use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 
 use sift_maint::sched::stamps::CTailCursor;
 use sift_maint::sched_abi_types::CMaintCleanStamp;
 use sift_pg_runtime::runtime::maint::policy::CStandbyHorizon;
 use sift_pg_runtime::runtime::pacer::{CPaceDecision, CPaceLoad};
-use sift_pg_runtime::runtime::quarantine::{
-    CQuarEntry, CQuarKey, CQuarShmView, sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
-    sift_rs_quar_cache_refresh, sift_rs_quar_find, sift_rs_quar_guard_decision, sift_rs_quar_mark_persisted,
-    sift_rs_quar_mark_unflaggable, sift_rs_quar_needs_mark, sift_rs_quar_publish, sift_rs_quar_reap,
-    sift_rs_quar_record_local, sift_rs_quar_spill_has, sift_rs_quar_warn_due,
-};
 use sift_pg_runtime::runtime::shm_budget::{
     sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
@@ -25,15 +18,10 @@ use sift_pg_runtime::runtime::shm_par::{
     sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill, sift_errlatch_get, sift_errlatch_init,
     sift_errlatch_peek, sift_errlatch_post,
 };
-use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::morsel::{LocalMorselQueue, MorselHead, atomic_raise_u64};
 
 #[test]
 fn abi_struct_sizes_and_offsets_match_c_headers() {
-    assert_eq!(
-        (size_of::<CQuarEntry>(), offset_of!(CQuarEntry, reason), offset_of!(CQuarEntry, refused_scans)),
-        (264, 44, 256)
-    );
     assert_eq!(
         (size_of::<MorselHead>(), offset_of!(MorselHead, topn_theta), MorselHead::size_for(0)),
         (4360, 4352, 4364)
@@ -117,91 +105,4 @@ fn shm_par_errlatch_bound_morsel_and_budget() {
     assert_eq!(sift_rs_admit_lower(&ledger.committed, 50), 50);
     sift_rs_admit_give(&ledger, 9999);
     assert_eq!(counts(), [0, 1, 1]);
-}
-
-#[test]
-fn quarantine_registry_spill_and_fsm() {
-    let mut index = vec![0u16; QUAR_HASH_SLOTS];
-    let mut nused = 0u16;
-    let mut active_count = 0u32;
-    let mut overflowed = 0u32;
-    let mut generation = 1u64;
-    let mut nspill = 0u32;
-    let mut spill = [CQuarKey::default(); QUAR_SPILL];
-    let mut entries = vec![CQuarEntry::default(); QUAR_ENTRIES];
-    let mut local = [CQuarEntry::default(); QUAR_LOCAL];
-
-    let view = CQuarShmView {
-        index: index.as_mut_ptr(),
-        nused: &mut nused,
-        active_count: &mut active_count,
-        overflowed: &mut overflowed,
-        generation: &mut generation,
-        nspill: &mut nspill,
-        spill: spill.as_mut_ptr(),
-        entry: entries.as_mut_ptr(),
-        max_entries: 2,
-    };
-
-    let k1 = CQuarKey { db: 5, spc: 1663, rel: 1001 };
-    let k2 = CQuarKey { db: 5, spc: 1663, rel: 1002 };
-    let k3 = CQuarKey { db: 5, spc: 1663, rel: 1003 };
-
-    // SAFETY: all slices and pointers are owned by this test and live for its duration.
-    unsafe {
-        let mut r1 =
-            CQuarEntry { used: true, file: k1, indexoid: 101, detected_at: 10, detections: 1, ..CQuarEntry::default() };
-        let mut r2 =
-            CQuarEntry { used: true, file: k2, indexoid: 102, detected_at: 20, detections: 1, ..CQuarEntry::default() };
-        let mut r3 =
-            CQuarEntry { used: true, file: k3, indexoid: 103, detected_at: 30, detections: 1, ..CQuarEntry::default() };
-
-        // Standby transient read does not confirm!
-        let mut r_standby = r1;
-        sift_rs_quar_record_local(local.as_mut_ptr(), &mut r_standby, true);
-        assert!(!local[0].confirmed);
-
-        // Primary confirms and publishes both k1 & k2; k3 overflows to spill because neither k1 nor k2 is persisted!
-        sift_rs_quar_record_local(local.as_mut_ptr(), &mut r1, false);
-        sift_rs_quar_record_local(local.as_mut_ptr(), &mut r2, false);
-        sift_rs_quar_record_local(local.as_mut_ptr(), &mut r3, false);
-        assert!(sift_rs_quar_publish(&view, local.as_mut_ptr(), false));
-        assert_eq!(active_count, 2);
-        assert_eq!(overflowed, 1);
-        assert!(sift_rs_quar_spill_has(&view, &k3));
-        assert!(sift_rs_quar_find(&view, &k1) >= 0);
-
-        // Ask-due retry FSM (10s window) & needs_mark
-        assert!(sift_rs_quar_needs_mark(&view, &k1));
-        assert!(sift_rs_quar_ask_due(&view, &k1, 1_000_000));
-        assert!(!sift_rs_quar_ask_due(&view, &k1, 1_000_000 + QUAR_ASK_RETRY_US - 1));
-        assert!(sift_rs_quar_ask_due(&view, &k1, 1_000_000 + QUAR_ASK_RETRY_US));
-
-        // Confirmed backend cache refresh & lookup
-        sift_rs_quar_cache_refresh(&view);
-        assert_eq!(sift_rs_quar_cache_gen(), generation);
-        assert!(sift_rs_quar_cache_has(&k1));
-        assert!(sift_rs_quar_cache_has(&k3));
-
-        // Mark k1 persisted and k2 unflaggable -> k1 becomes evictable, so k3 promotes out of spill!
-        sift_rs_quar_mark_persisted(&view, &k1, 101, 50, false, 0, ptr::null());
-        sift_rs_quar_mark_unflaggable(&view, &k2);
-        assert!(!sift_rs_quar_needs_mark(&view, &k1));
-        assert!(!sift_rs_quar_needs_mark(&view, &k2));
-        assert!(!sift_rs_quar_publish(&view, local.as_mut_ptr(), false));
-        assert!(!sift_rs_quar_spill_has(&view, &k3));
-        assert!(sift_rs_quar_find(&view, &k3) >= 0);
-
-        // Reap k2
-        let gone = [CQuarEntry { file: k2, indexoid: 102, ..CQuarEntry::default() }];
-        sift_rs_quar_reap(&view, local.as_mut_ptr(), opt_slice(gone.as_ptr(), 1), 1);
-        assert_eq!(sift_rs_quar_find(&view, &k2), -1);
-    }
-
-    assert_eq!(sift_rs_quar_guard_decision(false, false, 0), 0);
-    assert_eq!(sift_rs_quar_guard_decision(true, false, 0), 1);
-    assert_eq!(sift_rs_quar_guard_decision(false, true, 2), 2);
-    assert!(sift_rs_quar_warn_due(777, 100_000_000));
-    assert!(!sift_rs_quar_warn_due(777, 100_000_000 + 30_000_000));
-    assert!(sift_rs_quar_warn_due(777, 100_000_000 + 61_000_000));
 }

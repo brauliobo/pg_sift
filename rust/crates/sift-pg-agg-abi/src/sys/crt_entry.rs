@@ -26,7 +26,6 @@ sift_pg_base::pg_leaf!(EntryOwner, sift_entry_pg_owner, call(err: *mut SiftErrBu
 sift_pg_base::pg_leaf!(EntryVacuumError, sift_entry_pg_vacuum_error, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut core::ffi::c_char);
 sift_pg_base::pg_leaf!(EntryVisibilityGate, sift_entry_pg_visibility_gate, call(err: *mut SiftErrBuf) -> SiftStatus,);
 sift_pg_base::pg_status! {
-    fn sift_entry_pg_quarantine_set(p0: *mut *mut sift_abi::PgNode);
     fn sift_entry_pg_locator(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, u32s_2: *mut u32, u32s_3: *mut u32, u32s_4: *mut u32, u32s_5: *mut u32, i32s_0: *mut i32, b0: *mut bool, b1: *mut bool, b2: *mut bool, p1: *mut *mut c_char, p2: *mut *mut sift_abi::HostMemCtx);
     fn sift_entry_pg_relation_info(u32s_0: u32, b0: *mut bool, u32s_1: *mut u32, u32s_2: *mut u32);
     fn sift_entry_pg_database(b0: *mut bool, u32s_0: u32);
@@ -60,12 +59,6 @@ pub struct QuarantineWorkerRes {
     pub p1: *mut sift_abi::PgNode,
     pub b0: bool,
     pub i32_val: i32,
-}
-
-pub unsafe fn entry_pg_quarantine_set() -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    let mut out = core::ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_quarantine_set(&mut out)) }?;
-    Ok(out)
 }
 
 pub unsafe fn entry_pg_locator(rel: *mut sift_abi::HostRel) -> RelLocatorInfo {

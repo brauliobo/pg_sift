@@ -1,3 +1,4 @@
+use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::abi::consts::SIFT_DHASH_SHARDS;
 pub(crate) use crate::crt::host::shm::{
     sift_shm_host_dhash_ctrl_view, sift_shm_host_dhash_shard_view, sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete,
@@ -6,7 +7,6 @@ use crate::pg::externs::{
     sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_acq,
     sift_shm_host_lwlock_rel,
 };
-use crate::abi::consts::INVALID_DSA_POINTER;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;

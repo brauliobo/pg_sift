@@ -3,6 +3,7 @@
 //! A relation has a home shard of leases. When that is full, a lease comes from a chunk that is allocated on
 //! demand, or from the shard of another relation, which the index then notes.
 
+use crate::abi::consts::INVALID_DSA_POINTER;
 pub(crate) use crate::abi::consts::SIFT_SHM_TID_LEASES;
 use crate::abi::consts::{
     SIFT_SHM_MANIFEST_SLOTS, SIFT_SHM_TID_UNLEASED, SIFT_TID_DYN_MAX_CHUNKS, SIFT_TID_DYN_SHARDS,
@@ -13,7 +14,6 @@ use crate::crt::host::shm::{
 };
 use crate::pg::externs::sift_shm_host_backoff_no_cfi;
 use crate::shm::lease::sift_lease_vblock_cursor;
-use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::shm::segments::{TidArea, lease_table, mapped_lease_table, mapped_tid_table, tid_table};
 use core::cell::Cell;
 use core::ffi::c_int;

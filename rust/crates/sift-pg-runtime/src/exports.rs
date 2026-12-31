@@ -4,6 +4,7 @@ pub mod core_runtime {
     pub use crate::runtime::cpu_api;
     pub use crate::runtime::maint::policy;
     pub use crate::runtime::pacer;
+    #[cfg(feature = "host-pg")]
     pub use crate::runtime::quarantine;
     pub use crate::runtime::shm_budget;
     pub use crate::runtime::shm_morsel;

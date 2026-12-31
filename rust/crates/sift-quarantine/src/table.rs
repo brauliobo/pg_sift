@@ -2,12 +2,12 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::c_entry::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
+use crate::c_entry::{C_QUAR_REASON_LEN, CQuarEntry};
 use crate::fsm::{QuarPersistAction, evaluate_persistence};
 use crate::inspection::QuarActiveCount;
 use crate::shm::{
-    QuarSlot, audit_active_slice, shm_alloc_slot, shm_find, shm_find_raw, shm_unindex, spill_try_add, spill_try_del,
-    take_entry_slot,
+    QuarSlot, audit_active_slice, shm_alloc_slot, shm_find, shm_find_raw, shm_unindex, spill_has, spill_try_add,
+    spill_try_del, take_entry_slot,
 };
 use crate::types::{QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_SPILL, QuarKey};
 
@@ -64,16 +64,16 @@ impl Default for QuarTable {
 }
 
 impl QuarTable {
-    pub fn find(&self, key: CQuarKey, limit: i32) -> Option<&CQuarEntry> {
+    pub fn find(&self, key: QuarKey, limit: i32) -> Option<&CQuarEntry> {
         self.place(key, limit).map(|at| &self.entries[at])
     }
 
-    fn place(&self, key: CQuarKey, limit: i32) -> Option<usize> {
-        shm_find(&self.index, &self.entries, usize::from(self.nused), limit, key.to_rs())
+    fn place(&self, key: QuarKey, limit: i32) -> Option<usize> {
+        shm_find(&self.index, &self.entries, usize::from(self.nused), limit, key)
     }
 
-    fn slot_for(&mut self, key: CQuarKey, limit: i32) -> Option<&mut CQuarEntry> {
-        let at = shm_alloc_slot(&mut self.index, &self.entries, &mut self.nused, limit, key.to_rs())?;
+    fn slot_for(&mut self, key: QuarKey, limit: i32) -> Option<&mut CQuarEntry> {
+        let at = shm_alloc_slot(&mut self.index, &self.entries, &mut self.nused, limit, key)?;
         Some(&mut self.entries[at])
     }
 
@@ -87,8 +87,8 @@ impl QuarTable {
         &self.spill[..usize::from(self.nspill)]
     }
 
-    pub fn is_spilled(&self, key: CQuarKey) -> bool {
-        self.spilled().contains(&key.to_rs())
+    pub fn is_spilled(&self, key: QuarKey) -> bool {
+        spill_has(self.spilled(), key)
     }
 
     fn spill_add(&mut self, key: QuarKey, counters: &QuarCounters) {
@@ -152,15 +152,15 @@ impl QuarTable {
     /// The index says itself that it is out of service. `info` is the code and the text that it holds.
     pub fn mark_persisted(
         &mut self,
-        (key, indexoid): (CQuarKey, u32),
+        (key, indexoid): (QuarKey, u32),
         now_us: i64,
         info: Option<(i32, &[u8; C_QUAR_REASON_LEN])>,
         limit: i32,
         counters: &QuarCounters,
     ) {
-        self.spill_remove(key.to_rs(), counters);
+        self.spill_remove(key, counters);
         let Some(entry) = self.slot_for(key, limit) else { return };
-        let is_new = !entry.same_file(key.to_rs());
+        let is_new = !entry.same_file(key);
         let active = i32::from(!entry.confirmed);
         if is_new {
             *entry = CQuarEntry::confirmed(key, indexoid, now_us);
@@ -178,14 +178,14 @@ impl QuarTable {
         }
     }
 
-    pub fn mark_unflaggable(&mut self, key: CQuarKey, limit: i32) {
+    pub fn mark_unflaggable(&mut self, key: QuarKey, limit: i32) {
         if let Some(at) = self.place(key, limit) {
             self.entries[at].unflaggable = true;
         }
     }
 
     /// Whether a worker must write the mark into the index.
-    pub fn needs_mark(&self, key: CQuarKey, now_us: i64, limit: i32) -> bool {
+    pub fn needs_mark(&self, key: QuarKey, now_us: i64, limit: i32) -> bool {
         let entry = self.find(key, limit).map(QuarSlot::as_fsm_entry);
         let is_spilled = entry.is_none() && self.is_spilled(key);
         let (_, action) = evaluate_persistence(entry.as_ref(), is_spilled, false, false, now_us);
@@ -193,7 +193,7 @@ impl QuarTable {
     }
 
     /// Like `needs_mark`, and notes that the worker is asked now.
-    pub fn ask_mark(&mut self, key: CQuarKey, now_us: i64, limit: i32) -> bool {
+    pub fn ask_mark(&mut self, key: QuarKey, now_us: i64, limit: i32) -> bool {
         let due = self.needs_mark(key, now_us, limit);
         if due && let Some(at) = self.place(key, limit) {
             self.entries[at].asked_at = now_us;
@@ -202,9 +202,9 @@ impl QuarTable {
     }
 
     /// The indexes that a scan must not use.
-    pub fn out_of_service(&self, limit: i32) -> impl Iterator<Item = CQuarKey> {
+    pub fn out_of_service(&self, limit: i32) -> impl Iterator<Item = QuarKey> {
         let confirmed = self.entries(limit).iter().filter(|entry| entry.used && entry.confirmed);
-        confirmed.map(|entry| entry.file).chain(self.spilled().iter().copied().map(CQuarKey::from_rs))
+        confirmed.map(|entry| entry.file).chain(self.spilled().iter().copied())
     }
 
     pub fn audit(&self, db: u32, limit: i32, counters: &QuarCounters) -> QuarActiveCount {

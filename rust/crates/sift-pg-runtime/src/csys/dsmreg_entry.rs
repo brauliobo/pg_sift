@@ -19,7 +19,7 @@ use std::ffi::CString;
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub(crate) unsafe fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut u8, SiftError> {
+pub unsafe fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut u8, SiftError> {
     Ok(dsm_try_impl(name.as_ptr(), size, init, false, 0)?.cast())
 }
 #[unsafe(no_mangle)]

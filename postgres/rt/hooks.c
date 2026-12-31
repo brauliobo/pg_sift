@@ -114,7 +114,6 @@ bool		sift_enable_scan = true, sift_parallel_scan = true, sift_rls_scores = fals
 double		sift_derived_refresh_scale_factor = 0.01;
 uint64		sift_xlog_pages_written;
 SiftCatalogState sift_catalog_state;
-QuarEntry	sift_quar_local[QUAR_LOCAL];
 #ifdef SIFT_TESTING
 int			sift_test_vis_pause = 0, sift_test_vis_jitter_us = 0, sift_test_bulkdelete_gate = 0, sift_test_mutant = 0;
 bool		sift_test_count_gate, sift_test_cleanup_gate, sift_test_stay_gate, sift_test_shrink_gate, sift_test_merge_gate, sift_test_worker_gate;
@@ -124,7 +123,6 @@ char	   *sift_test_dsm_fail = NULL, sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
 SiftDsmDeferred sift_dsm_deferred[SIFT_DSM_DEFERRED_MAX];
 static int	test_masks = 0;
 #endif
-StaticAssertDecl(sizeof(QuarEntry) == 264 && offsetof(QuarEntry, reason) == 44 && offsetof(QuarEntry, refused_scans) == 256, "QuarEntry ABI");
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
 #define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[73])
@@ -141,7 +139,6 @@ static const relopt_parse_elt sift_relopt_tab[] = {
 };
 static relopt_kind sift_relopt_kind;
 static void dir_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(2, ptr, 0); }
-static void quar_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(4, ptr, 0); }
 static void release_users(dsm_segment *s pg_attribute_unused(), Datum u) { pg_atomic_fetch_sub_u32((pg_atomic_uint32 *) DatumGetPointer(u), 1); }
 static void flag_forget_cb(void *arg) { sift_rs_core_cb(5, arg, 0); }
 static void quarantine_xact_cb(XactEvent ev, void *arg) {
@@ -403,7 +400,7 @@ SiftStatus sift_entry_pg_hash(int32 arg_i320, void **arg_p2, void *arg_p0, uint6
 	if (arg_i320 == 6) {
 		(*arg_i640) = sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
 		(*arg_i641) = sift_limit(prefix_index, SIFT_MAX_PREFIX_INDEX);
-		(*arg_i642) = sift_limit(quarantine_entries, QUAR_ENTRIES);
+		(*arg_i642) = sift_limit(quarantine_entries, 1024);
 		(*arg_i643) = sift_limit_or(shared_tables, 1024);
 		return SIFT_STATUS_OK;
 	}
@@ -430,9 +427,6 @@ SIFT_PG_LEAF(sift_entry_pg_visibility_gate, (SiftErrBuf *err)) {
 	if (sift_test_vis_jitter_us > 0)
 		pg_usleep(pg_prng_uint64_range(&pg_global_prng_state, 0, sift_test_vis_jitter_us));
 #endif
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_quarantine_set, (void **arg_p0, SiftErrBuf *err)) {
-	(*arg_p0) = sift_dsm_try("sift_quarantine_2", sizeof(QuarShm), quar_init_cb);
 } SIFT_PG_END
 SiftStatus sift_entry_pg_locator(void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
 			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2,

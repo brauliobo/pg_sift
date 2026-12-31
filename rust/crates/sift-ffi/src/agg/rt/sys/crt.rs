@@ -25,4 +25,5 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_mem_assert_within: crate::sys::crt::test::mem_leak::sift_mem_assert_within,
     core_tranche_new: crate::sys::crt::vis_dsm::core_tranche_new,
     core_tranche_register: crate::sys::crt::vis_dsm::core_tranche_register,
+    dsm_try: sift_pg_runtime::csys::dsmreg_entry::dsm_try,
 };

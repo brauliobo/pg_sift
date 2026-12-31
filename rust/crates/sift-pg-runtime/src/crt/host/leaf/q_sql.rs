@@ -16,7 +16,10 @@ use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
+use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_state;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_col::host::types;
+use sift_pg_core::sys::runtime::quarantine::QuarState;
 use sift_pg_sys::pg::{
     InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
 };
@@ -204,14 +207,16 @@ pub(crate) unsafe fn store_memo_env(p0: *mut u8) -> u64 {
             quar: bool,
         }
         let out = &mut *p0.cast::<CMemoEnv>();
-        let mut qgen = 0u64;
-        let quar = pg::sift_crt_pg_quarantine((&raw mut qgen).cast()) != 0;
+        let quarantine = pg_global::result_out(QuarState::default(), |state| {
+            *state = quarantine_state()?;
+            Ok(())
+        });
         out.inval = SharedInvalidMessageCounter;
-        out.qgen = qgen;
+        out.qgen = quarantine.generation;
         out.in_tx = IsTransactionState();
         out.cid = if out.in_tx { GetCurrentCommandId(false) } else { 0 };
         out.fmt = sift_format_version;
-        out.quar = quar;
+        out.quar = quarantine.local;
         0
     }
 }

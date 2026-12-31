@@ -15,12 +15,11 @@ pub(super) static TABLE: EngineHost = EngineHost {
     mcxt_delete: c_prims::mcxt_delete,
     pg_drop_owned_slot: crate::agg::plan::join::pg::pg_drop_owned_slot,
     ptr_at: c_prims::ptr_at,
-    quar_host_view: pg_entry::quar_host_view,
+    quarantine_state: pg_entry::quarantine_state,
     sift_col_wbuf_lookup_ok: |def, p| unsafe { point_scope::sift_col_wbuf_lookup_ok(def, p.cast()) },
     sift_conn_parse: |text, err| unsafe { decl::sift_conn_parse(text, err).cast() },
     sift_conn_specs_free: |all| unsafe { decl::sift_conn_specs_free(all.cast()) },
     sift_maint_standby_streams: space_ops::sift_maint_standby_streams,
-    sift_quar_table: pg_entry::sift_quar_table,
     slot_tid: c_prims::scan_off::slot_tid,
     tupdesc_attr: c_prims::tupdesc_attr,
 };

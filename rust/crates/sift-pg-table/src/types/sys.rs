@@ -29,7 +29,7 @@ pub struct CXidSlot {
     pub status: u8,
 }
 pub const SIFT_XID_CACHE_SIZE: usize = 64;
-pub type SiftDsmInitFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
+pub use sift_pg_base::pg::shmem::SiftDsmInitFn;
 pub const RELPERSISTENCE_TEMP: u8 = b't';
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

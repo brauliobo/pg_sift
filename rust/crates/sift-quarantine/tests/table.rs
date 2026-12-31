@@ -3,14 +3,14 @@
 use core::sync::atomic::Ordering::Relaxed;
 use std::collections::BTreeSet;
 
-use sift_quarantine::c_entry::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
+use sift_quarantine::c_entry::{C_QUAR_REASON_LEN, CQuarEntry};
 use sift_quarantine::table::{QuarCounters, QuarTable};
-use sift_quarantine::{QUAR_ASK_RETRY_US, QUAR_SPILL};
+use sift_quarantine::{QUAR_ASK_RETRY_US, QUAR_SPILL, QuarKey};
 
 const LIMIT: i32 = 1024;
 
-fn key(rel: u32) -> CQuarKey {
-    CQuarKey { db: 5, spc: 1663, rel }
+fn key(rel: u32) -> QuarKey {
+    QuarKey { db: 5, spc: 1663, rel }
 }
 
 fn damaged(rel: u32) -> CQuarEntry {
