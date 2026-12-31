@@ -12,16 +12,18 @@ use crate::abi::pg_leaves::{
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftAggTopNSource, CSiftTopNWinBatch, CSiftTopNWinRow};
 use crate::host::sift_mem_allocset_create;
-use crate::pg::externs::{MemoryContextReset, table_close};
+use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop, table_close};
 use crate::topn::rows::sift_agg_rows_key;
 use crate::topn::tourn::sift_tourn_next;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftRsOwned;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_exec::unnest::plan::WinOrdItem;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::pg::mcxt::pg_own_box;
 /* ---- 2. SiftTopNWinBatch ---- */
 pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut HostMemCtx) {
     unsafe {
@@ -159,6 +161,7 @@ impl Default for DimFetchState {
 }
 #[derive(Debug)]
 pub struct CSiftAggRowBatch {
+    own: *mut SiftRsOwned,
     mcx: *mut HostMemCtx,
     nout: usize,
     has_fact_heap: bool,
@@ -222,7 +225,8 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                         }
                     }
                 }
-                let b = Box::new(CSiftAggRowBatch {
+                let batch = CSiftAggRowBatch {
+                    own: ptr::null_mut(),
                     mcx: mcx.cast(),
                     nout,
                     has_fact_heap,
@@ -238,8 +242,10 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                     count: 0,
                     at: 0,
                     eof: false,
-                });
-                Ok(Box::into_raw(b))
+                };
+                let (batch, own) = pg_own_box(parent, batch)?;
+                (*batch).own = own;
+                Ok(batch)
             })();
             drop(_old_mcxt);
             res
@@ -252,22 +258,13 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
     }
     unsafe {
         pwt_pg_entry(|| {
-            let Some(bx) = sift_pg_base::guard::take_raw_box(b) else {
-                return Ok(());
-            };
-            for d in 0..bx.ndims {
-                if !bx.dims[d].slot.is_null() {
-                    let sl = bx.dims[d].slot;
-                    c_try(|| ExecDropSingleTupleTableSlot(sl))?;
-                }
-                if !bx.dims[d].heap.is_null() {
-                    let hp = bx.dims[d].heap;
-                    c_try(|| table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()))?;
-                }
+            let (own, mcx, dims) = ((*b).own, (*b).mcx, (*b).dims);
+            for dim in dims.iter().filter(|dim| !dim.heap.is_null()) {
+                c_try(|| ExecDropSingleTupleTableSlot(dim.slot))?;
+                c_try(|| table_close(dim.heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()))?;
             }
-            if !bx.mcx.is_null() {
-                c_try(|| MemoryContextDelete(bx.mcx))?;
-            }
+            c_try(|| MemoryContextDelete(mcx))?;
+            sift_rs_owned_drop(own);
             Ok(())
         });
     }
