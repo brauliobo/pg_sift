@@ -1,6 +1,6 @@
 use crate::f2::scope::unnest::dict_map::{UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner};
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two::stream_core::{gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep};
+use crate::f2::scope::unnest::two::stream_core::{gather_fixed, resolve_codes};
 use crate::host::{
     sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup, sift_f2rs_unnest_gather_1key,
     sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
@@ -11,7 +11,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-use sift_f2_agg::unnest::two_stream_exec::fill_dense_mask;
+use sift_f2_agg::unnest::two_stream_exec::{dict_scatter_keep, fill_dense_mask};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -97,15 +97,14 @@ pub(crate) unsafe fn dict_elem_keep(
                 pg_alloc_rs(dm.cx, ptr::null_mut(), 0, (words as usize) * size_of::<u64>(), 0, true)?.cast();
             dm.batch_keep_cap = words;
         }
-        sift_rs_unnest_dict_scatter_keep(
-            es.child_data[0].cast::<u32>(),
-            es.child_valid[0],
-            dref.n,
-            dm.dict_keep,
-            es.elem_lo,
-            es.elem_hi,
-            dm.batch_keep,
-        );
+        let (codes, valid) = (es.child_data[0].cast::<u32>(), es.child_valid[0]);
+        let (lo, hi) = (es.elem_lo as usize, es.elem_hi as usize);
+        if !codes.is_null() && lo < hi {
+            let valid = (!valid.is_null()).then(|| opt_slice(valid, hi.div_ceil(64)));
+            let dict_keep = opt_slice(dm.dict_keep, (dref.n as usize + 1).div_ceil(64));
+            let batch_keep = opt_slice_mut(dm.batch_keep, hi.div_ceil(64));
+            dict_scatter_keep(opt_slice(codes, hi), valid, dref.n, dict_keep, lo, hi, batch_keep);
+        }
         *keep_out = dm.batch_keep;
         Ok(())
     }

@@ -1,30 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use sift_f2_agg::unnest::two_stream_exec::{
-    DictResolveTodoArgs, dict_resolve_todo, dict_scatter_keep, gather_dict_fixed, par_arm_cap,
-};
+use sift_f2_agg::unnest::two_stream_exec::{DictResolveTodoArgs, dict_resolve_todo, gather_dict_fixed, par_arm_cap};
 use sift_vec::VEC_WORDS;
-pub unsafe fn sift_rs_unnest_dict_scatter_keep(
-    codes: *const u32,
-    valid0: *const u64,
-    dict_n: u32,
-    dict_keep: *const u64,
-    elem_lo: u32,
-    elem_hi: u32,
-    batch_keep: *mut u64,
-) {
-    unsafe {
-        if codes.is_null() || dict_keep.is_null() || batch_keep.is_null() || elem_lo >= elem_hi {
-            return;
-        }
-        let hi = elem_hi as usize;
-        let dwords = (dict_n as usize + 1).div_ceil(64);
-        let bwords = hi.div_ceil(64);
-        let cs = opt_slice(codes, hi);
-        let v0 = (!valid0.is_null()).then(|| opt_slice(valid0, bwords));
-        let (dk, bk) = (opt_slice(dict_keep, dwords), opt_slice_mut(batch_keep, bwords));
-        dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
-    }
-}
 pub(crate) unsafe fn resolve_codes(
     eidx: *const u32,
     codes: *const u32,

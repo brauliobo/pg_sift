@@ -12,7 +12,7 @@ pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
     t_pg_node_natts, t_pg_same_expr, t_pg_same_resid, t_pg_same_scan_exprs, t_pg_spine_rescan, t_pg_star_open_route,
     t_pg_tle_expr, t_pg_unique_id,
 };
-use crate::f2::scope::unnest::core::{sift_rs_two_stream_date_bounds, sift_rs_two_stream_trunc_unit_ok};
+use crate::f2::scope::unnest::core::sift_rs_two_stream_trunc_unit_ok;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::agg_col_same;
 use crate::shared::{
@@ -21,6 +21,7 @@ use crate::shared::{
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::unnest::exec::two_stream_date_bounds;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const MONTH_BIN_FIRST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
@@ -208,8 +209,7 @@ unsafe fn date_range_safe(
     if !finite {
         return false;
     }
-    let (mut lo, mut hi) = (0i64, 0i64);
-    sift_rs_two_stream_date_bounds(MONTH_BIN_FIRST_DAY, MONTH_BIN_LAST_DAY, iv_m, iv_d, iv_t, &mut lo, &mut hi);
+    let (lo, hi) = two_stream_date_bounds(MONTH_BIN_FIRST_DAY, MONTH_BIN_LAST_DAY, iv_m, iv_d, iv_t);
     if !base.is_null() {
         lo <= hi && unsafe { t_pg_date_in_range(base, lo, hi) }
     } else {

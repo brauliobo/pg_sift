@@ -1,7 +1,7 @@
 use crate::f2::scope::unnest::core::{
-    SiftRsXtestAddConjArgs, sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
-    sift_rs_xtest_eval_item, sift_rs_xtest_eval_pair, sift_rs_xtest_finalize, sift_rs_xtest_item_begin,
-    sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new, sift_rs_xtest_plan,
+    SiftRsXtestAddConjArgs, sift_rs_xtest_add_conj, sift_rs_xtest_drop, sift_rs_xtest_eval_item,
+    sift_rs_xtest_eval_pair, sift_rs_xtest_finalize, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
+    sift_rs_xtest_nactive, sift_rs_xtest_new, sift_rs_xtest_plan,
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
@@ -13,6 +13,8 @@ use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::exec::XTestExecPlan;
+use sift_f2_agg::unnest::exec::active_elem_range;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
     unsafe {
@@ -366,18 +368,14 @@ pub(crate) unsafe fn xtest_materialize_rem(
                 continue;
             }
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
-            let (mut lo, mut hi) = (0u32, 0u32);
-            let has = sift_rs_unnest_active_elem_range(
-                u.held.as_ptr(),
-                es.doc_valid,
-                es.layout.offsets,
-                u32::from(b.n),
-                &mut lo,
-                &mut hi,
-            );
-            if !has {
+            if es.layout.offsets.is_null() {
                 continue;
             }
+            let n = usize::from(b.n);
+            let doc_valid = (!es.doc_valid.is_null()).then(|| opt_slice(es.doc_valid, n.div_ceil(64)));
+            let Some((lo, hi)) = active_elem_range(&u.held, doc_valid, opt_slice(es.layout.offsets, n + 1), n) else {
+                continue;
+            };
             let nchild = u.st[s].nchild.max(0) as usize;
             for pc in 0..nchild {
                 let c = u.st[s].child_slot[pc] as usize;

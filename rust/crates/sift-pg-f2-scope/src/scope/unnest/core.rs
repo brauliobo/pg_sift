@@ -4,9 +4,9 @@ use core::ffi::c_void;
 use sift_abi::agg::SVEC_DICT32;
 use sift_f2_agg::two_scope::compute_bin_mask;
 use sift_f2_agg::unnest::exec::{
-    SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestExecPlan, XTestPart, active_elem_range, coalesce_active_spans_based,
-    complement_chunk_bits, find_map_dict_code, or_jnull_chunk, two_stream_date_bounds, two_stream_trunc_unit_supported,
-    unnest_any_parents_based, unnest_any_parents_pair_based,
+    SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestExecPlan, XTestPart, coalesce_active_spans_based,
+    complement_chunk_bits, or_jnull_chunk, two_stream_trunc_unit_supported, unnest_any_parents_based,
+    unnest_any_parents_pair_based,
 };
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred as SiftTwoBinPredC;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -31,71 +31,11 @@ pub unsafe fn sift_f2_unnest_bin_mask(
         true
     }
 }
-pub fn sift_rs_two_stream_date_bounds(
-    month_day_min: i64,
-    month_day_max: i64,
-    iv_month: i32,
-    iv_day: i32,
-    iv_time: i64,
-    lo_out: &mut i64,
-    hi_out: &mut i64,
-) {
-    let (lo, hi) = two_stream_date_bounds(month_day_min, month_day_max, iv_month, iv_day, iv_time);
-    *lo_out = lo;
-    *hi_out = hi;
-}
 pub fn sift_rs_two_stream_trunc_unit_ok(name: &[u8], len: usize) -> bool {
     if name.is_empty() || len == 0 {
         return false;
     }
     two_stream_trunc_unit_supported(name)
-}
-pub unsafe fn sift_rs_unnest_find_map_dict(
-    codes: *const u32,
-    valid: *const u64,
-    lo: u32,
-    hi: u32,
-    target: u32,
-    at_out: &mut u32,
-) -> bool {
-    if codes.is_null() || valid.is_null() || lo > hi {
-        return false;
-    }
-    if lo == hi {
-        *at_out = u32::MAX;
-        return true;
-    }
-    let hi_u = hi as usize;
-    let (ok, at) = unsafe {
-        find_map_dict_code(opt_slice(codes, hi_u), opt_slice(valid, hi_u.div_ceil(64)), lo as usize, hi_u, target)
-    };
-    *at_out = at;
-    ok
-}
-pub unsafe fn sift_rs_unnest_active_elem_range(
-    held: *const u64,
-    doc_valid: *const u64,
-    offsets: *const u32,
-    n_parents: u32,
-    lo_out: &mut u32,
-    hi_out: &mut u32,
-) -> bool {
-    unsafe {
-        if held.is_null() || offsets.is_null() || n_parents == 0 {
-            return false;
-        }
-        let np = n_parents as usize;
-        let pw = np.div_ceil(64);
-        let h = opt_slice(held, pw);
-        let dv = if doc_valid.is_null() { None } else { Some(opt_slice(doc_valid, pw)) };
-        let offs = opt_slice(offsets, np + 1);
-        let Some((lo, hi)) = active_elem_range(h, dv, offs, np) else {
-            return false;
-        };
-        *lo_out = lo;
-        *hi_out = hi;
-        true
-    }
 }
 pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
     Box::into_raw(Box::new(XTestEngine::new(ntests.max(0) as usize))).cast()

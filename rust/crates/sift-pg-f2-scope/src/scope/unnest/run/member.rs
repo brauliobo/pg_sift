@@ -1,4 +1,3 @@
-use crate::f2::scope::unnest::core::sift_rs_unnest_find_map_dict;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
 use crate::host::{sift_gather_width, sift_r3_rs_pull_payload, sift_r3_rs_pull_tag};
@@ -8,6 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
+use sift_f2_agg::unnest::exec::find_map_dict_code;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -498,14 +498,13 @@ pub(crate) unsafe fn member_column(
                             c_mut.key,
                             c_mut.keylen as u32,
                         );
-                        found_ok = sift_rs_unnest_find_map_dict(
-                            es.child_data[0].cast::<u32>(),
-                            es.child_valid[0],
-                            lo,
-                            hi,
-                            target,
-                            &mut at,
-                        );
+                        let (codes, valid) = (es.child_data[0].cast::<u32>(), es.child_valid[0]);
+                        found_ok = !codes.is_null() && !valid.is_null() && lo <= hi;
+                        if found_ok {
+                            let (lo, hi) = (lo as usize, hi as usize);
+                            let (codes, valid) = (opt_slice(codes, hi), opt_slice(valid, hi.div_ceil(64)));
+                            (found_ok, at) = find_map_dict_code(codes, valid, lo, hi, target);
+                        }
                     } else {
                         let keys_p: *const CSiftStrView = es.child_data[0].cast();
                         let keys = opt_slice(keys_p, hi as usize);

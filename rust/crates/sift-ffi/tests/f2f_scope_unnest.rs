@@ -12,11 +12,10 @@ use sift_f2_agg::unnest::two_stream_exec::{
 use sift_pg_f2_scope::scope::exec::dimensions::sift_f2_scope_window_span;
 use sift_pg_f2_scope::scope::unnest::core::{
     SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
-    sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
-    sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
+    sift_rs_xtest_add_conj, sift_rs_xtest_drop, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
+    sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap;
-use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
 
 #[test]
 fn scope_window_spans() {
@@ -48,17 +47,6 @@ fn ffi_unnest_core_and_two_stream() {
     assert_eq!((act, bs[0]), (1, 0b01));
     // SAFETY: valid string pointer.
     assert!(unsafe { sift_rs_two_stream_trunc_unit_ok(opt_slice(b"week".as_ptr(), 4), 4) });
-    let mut at = 0u32;
-    // SAFETY: valid slices.
-    assert!(unsafe { sift_rs_unnest_find_map_dict([3, 7].as_ptr(), [0b11u64].as_ptr(), 0, 2, 7, &mut at) });
-    assert_eq!(at, 1);
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    // SAFETY: valid slices.
-    assert!(unsafe {
-        sift_rs_unnest_active_elem_range([0b1u64].as_ptr(), ptr::null(), [0, 4].as_ptr(), 1, &mut lo, &mut hi)
-    });
-    assert_eq!((lo, hi), (0, 4));
 
     let xt = sift_rs_xtest_new(1).cast::<XTestEngine>();
     // SAFETY: valid handle.
@@ -91,10 +79,4 @@ fn ffi_unnest_core_and_two_stream() {
     assert_eq!(spine_ht_probe(&ht, 7, &jk, &jv, 1, &jk, 1), 0);
     let dag = build_rollup_dag(&[0b11, 0b01], &[0, 0]);
     assert_eq!((dag.nroots, dag.nchildren, &dag.rollup_parent[..2]), (1, 1, &[-1, 0][..]));
-    let mut bk = [0u64; 1];
-    // SAFETY: valid slices.
-    unsafe {
-        sift_rs_unnest_dict_scatter_keep([0, 1].as_ptr(), ptr::null(), 2, [0b10u64].as_ptr(), 0, 2, bk.as_mut_ptr());
-    }
-    assert_eq!(bk[0], 0b10);
 }
