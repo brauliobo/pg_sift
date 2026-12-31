@@ -344,9 +344,7 @@ pub fn agg_kind_rs(a: *const sift_abi::PgNode, kind_out: *mut u32) -> Result<boo
         let aggargtypes = ai.arg_types;
         let name_p = pg::function_info(aggfnoid)?.name.cast::<core::ffi::c_char>(); // get_func_name
         let ns = pg::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
-        let ad =
-            i64::from(sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_argext_aggref_dir(a.cast_mut().cast()))?);
-        let argdir = ad as i32;
+        let argdir = crate::hooks::argext_aggref_dir(a.cast())?;
         if argdir >= 0 {
             *kind_out = if argdir == 1 { SAGG_ARG_MAX } else { SAGG_ARG_MIN };
             return Ok(aggfilter.is_null());

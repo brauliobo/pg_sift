@@ -21,7 +21,7 @@ use sift_host::SiftError;
 
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
-use crate::hooks::sift_explain_index;
+use crate::hooks::explain_index;
 use crate::plan::abi::rewrite::{
     AGG_HASHED, AGG_PLAIN, AGG_SORTED, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, PVC_INCLUDE_AGGREGATES,
     PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS, REWRITE_TAG_AGG_PATH as TAG_AGG_PATH,
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_explain_index(es: *mut sift_abi::PgExplainStat
             let rnm = crate::pg::node_ptr(catalog::relation_name(u64::from(relid))?.0);
             let _ = catalog::explain_text(lbl.as_ptr() as *mut sift_abi::PgNode, rnm, es.cast())?;
             if !is_table {
-                pg_try_call(|| sift_explain_index(es.cast(), relid))?;
+                explain_index(es.cast(), relid)?;
             }
             Ok(())
         });

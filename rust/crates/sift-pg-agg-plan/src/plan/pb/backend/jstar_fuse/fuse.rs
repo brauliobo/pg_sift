@@ -35,7 +35,7 @@ pub(crate) fn arm_keys(
     tb: bool,
 ) -> Result<(i32, *mut sift_abi::PgNode, u32), sift_host::SiftError> {
     let rid = inspect::relation_info(rl).oid;
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, tb)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(rid as u32, tb)?.cast_mut().cast::<sift_abi::PgNode>();
     let np = fd_get(sp, FD_SIFTAGGSPEC_NPARTS);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
     let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);

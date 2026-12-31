@@ -566,8 +566,7 @@ pub fn dimension_cache_scope(
 }
 pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let ops =
-        { unsafe { pg_try_call(|| hooks::sift_store_ops_for_oid((a) as u32, (b) != 0) as *mut sift_abi::PgNode) }? };
+    let ops = { hooks::store_ops_for_oid(a as u32, b != 0)?.cast_mut().cast::<sift_abi::PgNode>() };
     if !ops.is_null() {
         let z = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
         let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);

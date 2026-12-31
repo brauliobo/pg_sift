@@ -156,12 +156,8 @@ impl HybPlanHost for S1HybPlanHost {
         clause: HybPtr,
     ) -> Result<HybPushRes, SiftError> {
         if is_table {
-            let q = unsafe {
-                sift_pg_base::pg::pg_try_call(|| {
-                    crate::hooks::sift_store_table_qual(self.scratch.cast(), crate::pg::node_ptr(clause.0))
-                })
-            }?
-            .cast::<PgNode>();
+            let q = unsafe { crate::hooks::store_table_qual(self.scratch.cast(), crate::pg::node_ptr(clause.0)) }?
+                .cast::<PgNode>();
             if q.is_null() {
                 return Ok(HybPushRes::default());
             }

@@ -5,7 +5,7 @@ pub mod range_win;
 pub mod scope_summary;
 use super::{bridge, u2p};
 use crate::guard;
-use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
+use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_may_own, store_ops_for_oid};
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
@@ -444,7 +444,7 @@ pub(crate) fn union_column(query: *mut sift_abi::PgNode, group: *mut sift_abi::P
     0
 }
 fn bind_ops(sp: *mut sift_abi::PgNode, oid: u64, table: u64) -> Result<bool, SiftError> {
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((oid) as u32, (table) != 0)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(oid as u32, table != 0)?.cast_mut().cast::<sift_abi::PgNode>();
     fd_set_ptr(sp, FD_SCOPEPLAN_OPS, ops);
     Ok(!ops.is_null() && fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE) == fd_ptr(sp, FD_SCOPEPLAN_SCOPE))
 }

@@ -121,7 +121,7 @@ pub(crate) fn range_ref(node: u64) -> Result<u64, SiftError> {
     pg::make_rtr(node as u32)
 }
 pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { pg_try_call(|| (sift_store_ops_for_oid((node) as u32, other != 0)) as *mut sift_abi::PgNode) }?)
+    Ok(store_ops_for_oid(node as u32, other != 0)?.cast_mut().cast::<sift_abi::PgNode>())
 }
 pub(crate) fn derives_raising(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::query_derives_raising_impl(node)?))

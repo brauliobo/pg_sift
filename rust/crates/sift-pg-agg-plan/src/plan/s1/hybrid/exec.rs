@@ -157,26 +157,16 @@ pub fn bind_store_host(a0: *mut sift_abi::PgNode, a2: u64, a3: u64, a4: u64) -> 
 pub fn hybrid_fields(a0: *mut sift_abi::PgNode, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     let snap = fd_ptr(field_pointer(a0, FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
     let fields = hybrid::hybrid_fields(a0);
-    unsafe {
-        pg_try_call(|| {
-            sift_vis_begin(
-                fields.vis.cast(),
-                crate::pg::node_ptr(a2).cast(),
-                snap.cast(),
-                crate::pg::node_ptr(a3).cast(),
-                a4 as u32,
-            )
-        })
-    }?;
-    Ok(())
+    let [heap, index] = [a2, a3].map(|rel| crate::pg::node_ptr(rel).cast());
+    unsafe { vis_begin(fields.vis.cast(), heap, snap.cast(), index, a4 as u32) }
 }
+/// # Safety
+/// `a1` is a run that was begun.
 pub unsafe fn hybrid_a_bridge(a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let br = unsafe { pg_try_call(|| sift_hybrid_a_bridge(a1.cast(), false, false)) }?
-            .cast_mut()
-            .cast::<sift_abi::PgNode>();
+        let br = unsafe { crate::hooks::hybrid_a_bridge(a1.cast(), false, false) }?;
         let st = invoke::hybrid_stats_flags(a1)?;
         out[1] = st;
         (br) as usize as u64
@@ -557,8 +547,7 @@ pub fn index_state_open(
 }
 pub fn end_visibility(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let fields = hybrid::hybrid_fields(a0);
-    unsafe { pg_try_call(|| sift_vis_end(fields.vis.cast())) }?;
-    Ok(())
+    unsafe { vis_end(fields.vis.cast()) }
 }
 pub fn release_visibility_buffer(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
@@ -657,10 +646,6 @@ pub fn table_close(a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_iter_end as *mut sift_abi::PgNode, a2)?;
-    Ok(())
-}
-pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_hybrid_end(crate::pg::node_ptr(a2).cast())) }?;
     Ok(())
 }
 pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 pub use crate::hooks::sift_agg_pgexpr_item;
+pub use crate::hooks::{default_btree_opclass, explain_index};
 pub use crate::hooks::{sift_agg_col_order_ok, sift_text_bytes_equal};
 pub use crate::hooks::{sift_agg_gen_compile, sift_agg_gen_fits};
 pub use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
@@ -12,10 +13,7 @@ pub use crate::hooks::{
     sift_scope_journal_managed, xtime_bound,
 };
 pub use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain};
-pub use crate::hooks::{sift_default_btree_opclass, sift_explain_index};
-pub use crate::hooks::{
-    sift_store_caps_intersect, sift_store_ops_for_oid, sift_store_order_ops, sift_store_table_operand_exact,
-};
+pub use crate::hooks::{store_caps_intersect, store_ops_for_oid, store_order_ops, store_table_operand_exact};
 pub use crate::ile::dim_keys::sift_agg_dim_keys_plan;
 pub use crate::ile::host_spec::{
     sift_agg_ext_resolve, sift_agg_spec_pack, sift_agg_spec_renames, sift_agg_spec_unpack,

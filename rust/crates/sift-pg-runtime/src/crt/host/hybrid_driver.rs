@@ -264,71 +264,76 @@ pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: 
 pub unsafe extern "C" fn sift_hybrid_set_batch_check(run: *mut CSiftHybridRun, check: Option<SiftHybridBatchCheck>) {
     unsafe { (*run).batch_check = check };
 }
+/// # Safety
+/// `run` was begun.
+pub unsafe fn hybrid_a_bridge(
+    run: *mut CSiftHybridRun,
+    want_rowloc: bool,
+    plan_recheck: bool,
+) -> Result<*const SiftTidBridge, SiftError> {
+    unsafe {
+        let r = &mut *run;
+        if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
+            return Err(SiftError::invariant("sift: direction A builds its bridge once"));
+        }
+        let st_ref = &*r.store;
+        let flags = (if st_ref.hot_chains { SIFT_TBR_HAS_HOT_CHAINS } else { 0 })
+            | (if want_rowloc { SIFT_TBR_HAS_ROWLOC } else { 0 });
+        r.br = pg_try_call(|| sift_tidbridge_create(r.mcxt, r.budget, flags))?;
+        r.exact_vis = true;
+        r.exact_quals = st_ref.exact_quals;
+        let mut ba = BuildArg { run, rowloc: want_rowloc };
+        if let Some(scan_fn) = st_ref.scan_quals {
+            pg_try_call(|| scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast()))?;
+        }
+        pg_try_call(|| sift_tidbridge_finalize(r.br))?;
+        let br = &mut *r.br;
+        br.flags |=
+            (if r.exact_quals { SIFT_TBR_EXACT_QUALS } else { 0 }) | (if r.exact_vis { SIFT_TBR_EXACT_VIS } else { 0 });
+        let both_exact = SIFT_TBR_EXACT_QUALS | SIFT_TBR_EXACT_VIS;
+        let bad_flags = SIFT_TBR_HAS_LOSSY | SIFT_TBR_HAS_HOT_CHAINS;
+        r.zero_heap = !plan_recheck && (br.flags & both_exact) == both_exact && (br.flags & bad_flags) == 0;
+        r.stats.point = (br.flags & SIFT_TBR_HAS_LOSSY) == 0 && br.ntids <= SIFT_TIDB_POINT_MAX;
+        r.stats.empty = br.nsbs == 0;
+        hybrid_account(r);
+        Ok(r.br)
+    }
+}
+/// # Safety
+/// `run` was begun.
+pub unsafe fn hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> Result<bool, SiftError> {
+    unsafe {
+        let r = &mut *run;
+        let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
+        if p == SiftTidProbe::No {
+            r.stats.bridge_rejects += 1;
+            return Ok(false);
+        }
+        if p == SiftTidProbe::Lossy {
+            r.stats.lossy_rechecks += 1;
+        } else if r.zero_heap {
+            r.stats.zero_heap_rows += 1;
+            return Ok(true);
+        }
+        r.stats.heap_verifies += 1;
+        let need_quals = p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
+        if let Some(hc) = r.heap_check {
+            return Ok(pg_try_call(|| hc(r.check_arg, key, need_quals))?);
+        }
+        Ok(false)
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_bridge(
     run: *mut CSiftHybridRun,
     want_rowloc: bool,
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| {
-            let r = &mut *run;
-            if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
-                return Err(SiftError::invariant("sift: direction A builds its bridge once"));
-            }
-            let st_ref = &*r.store;
-            let flags = (if st_ref.hot_chains { SIFT_TBR_HAS_HOT_CHAINS } else { 0 })
-                | (if want_rowloc { SIFT_TBR_HAS_ROWLOC } else { 0 });
-            r.br = sift_tidbridge_create(r.mcxt, r.budget, flags);
-            r.exact_vis = true;
-            r.exact_quals = st_ref.exact_quals;
-            let mut ba = BuildArg { run, rowloc: want_rowloc };
-            if let Some(scan_fn) = st_ref.scan_quals {
-                pg_try_call(|| scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast()))?;
-            }
-            sift_tidbridge_finalize(r.br);
-            let br = &mut *r.br;
-            br.flags |= (if r.exact_quals { SIFT_TBR_EXACT_QUALS } else { 0 })
-                | (if r.exact_vis { SIFT_TBR_EXACT_VIS } else { 0 });
-            let both_exact = SIFT_TBR_EXACT_QUALS | SIFT_TBR_EXACT_VIS;
-            let bad_flags = SIFT_TBR_HAS_LOSSY | SIFT_TBR_HAS_HOT_CHAINS;
-            r.zero_heap = !plan_recheck && (br.flags & both_exact) == both_exact && (br.flags & bad_flags) == 0;
-            r.stats.point = (br.flags & SIFT_TBR_HAS_LOSSY) == 0 && br.ntids <= SIFT_TIDB_POINT_MAX;
-            r.stats.empty = br.nsbs == 0;
-            hybrid_account(r);
-            *out = r.br;
-            Ok(())
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(run, want_rowloc, plan_recheck)?)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            let r = &mut *run;
-            let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
-            if p == SiftTidProbe::No {
-                r.stats.bridge_rejects += 1;
-                *out = false;
-                return Ok(());
-            }
-            if p == SiftTidProbe::Lossy {
-                r.stats.lossy_rechecks += 1;
-            } else if r.zero_heap {
-                r.stats.zero_heap_rows += 1;
-                *out = true;
-                return Ok(());
-            }
-            r.stats.heap_verifies += 1;
-            let need_quals = p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
-            if let Some(hc) = r.heap_check {
-                *out = pg_try_call(|| hc(r.check_arg, key, need_quals))?;
-                return Ok(());
-            }
-            *out = false;
-            Ok(())
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(run, key)?)) }
 }
 unsafe fn finish_tidbridge_chunk(
     r: &mut CSiftHybridRun,

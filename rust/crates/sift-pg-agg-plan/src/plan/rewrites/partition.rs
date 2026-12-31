@@ -1,7 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::hooks::{
-    sift_agg_part_prune_at_start, sift_agg_part_prune_plan, sift_store_caps_intersect, sift_store_ops_for_oid,
-};
+use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan, store_caps_intersect, store_ops_for_oid};
 use crate::ile::host_spec::sift_agg_spec_renames;
 use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR, agg_kind_distinct,
@@ -409,14 +407,8 @@ fn pt_ext_dispatch(
                     for &sp in in_u64 {
                         let sf = nodes::relation_source(crate::pg::node_ptr(sp));
                         parts.push(CSiftAggPart { relid: sf[0] as u32, is_table: sf[1] != 0 });
-                        let ops_k = pg_try_call(|| sift_store_ops_for_oid(sf[0] as u32, (sf[1]) != 0))?
-                            .cast_mut()
-                            .cast::<sift_abi::PgNode>();
-                        f.ops = pg_try_call(|| sift_store_caps_intersect(f.ops.cast(), ops_k.cast(), cur_cx.cast()))?
-                            .cast_mut()
-                            .cast::<sift_abi::PgNode>()
-                            .cast_const()
-                            .cast();
+                        let ops_k = store_ops_for_oid(sf[0] as u32, sf[1] != 0)?.cast_mut().cast::<sift_abi::PgNode>();
+                        f.ops = store_caps_intersect(f.ops.cast(), ops_k.cast(), cur_cx.cast())?.cast();
                     }
                     let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;

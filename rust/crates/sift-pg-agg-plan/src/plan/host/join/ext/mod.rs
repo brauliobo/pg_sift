@@ -22,7 +22,7 @@ use crate::plan::host::fields::*;
 
 pub use crate::hooks::{sift_agg_has_numeric_paths, sift_mem_alloc};
 #[cfg(feature = "testing")]
-pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_for_oid, sift_store_ops_require, sift_text_bytes_equal};
+pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_require, sift_text_bytes_equal, store_ops_for_oid};
 pub use crate::ile::bounds_exists::agg_interval_day_bounds;
 pub use crate::ile::dim_keys::{sift_agg_dim_join_paths, sift_agg_dim_keys_join, sift_agg_dim_path};
 pub use crate::ile::exists_split::{

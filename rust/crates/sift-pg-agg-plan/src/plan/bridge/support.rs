@@ -71,7 +71,7 @@ unsafe extern "C" {
     pub fn sift_pg_plan_caps() -> ir::SiftRsPgCaps;
     pub fn sift_pg_path_disabled_nodes(p: *const c_void) -> i32;
 }
-pub use crate::hooks::sift_store_ops_for_oid;
+pub use crate::hooks::store_ops_for_oid;
 pub use crate::hooks::{sift_explain_wanted, sift_json_build_object_calls};
 pub use crate::ile::safety::agg_query_reads_rls;
 pub use crate::pg::externs::sift_rs_owned_drop;

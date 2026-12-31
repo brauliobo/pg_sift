@@ -6,7 +6,7 @@ use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{
     agg_plan_fields, cpu_operator_cost, index_key_at, max_align_f64, prunes_partitions_at_start, seq_page_cost,
     set_left_plan, set_list_item, set_plan_tree, set_right_plan, set_subquery_plan, sift_agg_rel_card_view,
-    sift_star_chunks, sift_star_parts_split, sift_store_ops_for_oid, spec_part_source,
+    sift_star_chunks, sift_star_parts_split, spec_part_source, store_ops_for_oid,
 };
 use crate::plan::cost::scope::{
     SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan, sift_rs_star_pass_cost,
@@ -38,12 +38,12 @@ fn leaves_alike(p: &CAggPlan, part_leaves: PgListRef<'_, sys::Node>) -> Result<b
     let tbl0 = (m0 & 1) != 0;
     let nc0 = ((m0 >> 8) & 0xff) as i32;
     let nkc0 = ((m0 >> 16) & 0xff) as i32;
-    let ops0 = unsafe { sift_store_ops_for_oid(oid0, tbl0) };
+    let ops0 = store_ops_for_oid(oid0, tbl0)?;
     for (k, leaf) in part_leaves.of::<sys::RelOptInfo>().enumerate() {
         let mk = spec_part_source(p, leaf, k);
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
-        if unsafe { sift_store_ops_for_oid(oid, tbl) } != ops0 || tbl != tbl0 {
+        if store_ops_for_oid(oid, tbl)? != ops0 || tbl != tbl0 {
             return Ok(false);
         }
         if tbl {

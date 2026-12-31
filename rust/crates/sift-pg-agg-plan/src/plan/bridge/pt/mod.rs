@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
-use crate::hooks::sift_default_btree_opclass;
+use crate::hooks::default_btree_opclass;
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
     PVC_RECURSE_PLACEHOLDERS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
@@ -171,7 +171,7 @@ pub fn plan_bridge_dispatch(
                 out[1] = o.3;
             }
             10 => {
-                let opc = u64::from(unsafe { pg_try_call(|| sift_default_btree_opclass(a as u32)) }?);
+                let opc = u64::from(default_btree_opclass(a as u32)?);
                 out[0] = catalog::pg_try_cat_function_info_0_71(opc)?;
             }
             11 => {

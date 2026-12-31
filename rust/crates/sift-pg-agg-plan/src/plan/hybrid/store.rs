@@ -239,7 +239,7 @@ pub fn hybrid_finish(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
             let mut rs = hyb_run_stats(run)?;
             rs.granules_skipped = gsk;
             (*ptr).stats = rs;
-            let _ = exec::hybrid_end(run)?;
+            crate::hooks::hybrid_end(crate::pg::node_ptr(run).cast())?;
         }
         let _ = exec::release_visibility_buffer(sh)?;
         (*ptr).or_rows = ptr::null_mut();
@@ -589,7 +589,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             crate::pg::node_ptr((*ptr).run)
                         };
                         let k = tid_to_key(*tid.cast::<CItemPointerData>());
-                        if !sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_hybrid_a_accept(run.cast(), k))? {
+                        if !crate::hooks::hybrid_a_accept(run.cast(), k)? {
                             false
                         } else {
                             let (fetched, ftid) = ((*ptr).fetched, (*ptr).fetched_tid);

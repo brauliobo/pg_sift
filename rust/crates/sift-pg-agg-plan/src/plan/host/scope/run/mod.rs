@@ -112,12 +112,13 @@ pub struct SiftAggPgItemHdr {
     nin: c_int,
 }
 use crate::hooks::{
-    cache_prog_sift_cache_adopt_in as sift_cache_adopt_in, cache_prog_sift_cache_commit as sift_cache_commit,
-    cache_prog_sift_cache_room as sift_cache_room, cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cache_adopt, cache_prog_sift_cache_adopt_in as sift_cache_adopt_in,
+    cache_prog_sift_cache_commit as sift_cache_commit, cache_prog_sift_cache_room as sift_cache_room,
+    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
     cachebudget_evict_sift_cache_tick as sift_cache_tick,
-    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc, sift_cache_adopt,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc,
     sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
-    sift_store_table_col_exact,
+    store_table_col_exact,
 };
 use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
 use crate::pg::externs::get_opclass_family;
@@ -199,7 +200,7 @@ pub fn memo_publish(sl: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> Res
         fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<sift_abi::PgNode>());
         return Ok(false);
     }
-    unsafe { pg_try_call(|| sift_cache_adopt(cx.cast())) }?;
+    unsafe { cache_adopt(cx.cast()) }?;
     let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
     if !prev.is_null() {
         unsafe {

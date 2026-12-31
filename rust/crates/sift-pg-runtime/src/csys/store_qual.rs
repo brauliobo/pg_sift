@@ -43,7 +43,9 @@ const fn table_key_type(typid: u32) -> bool {
 const fn table_time_exact(coltype: u32, typid: u32) -> bool {
     typid == coltype || typid == DATEOID || (coltype == DATEOID && typid == TIMESTAMPOID)
 }
-pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> bool {
+/// # Safety
+/// `schema` is null or a schema of a store.
+pub unsafe fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> bool {
     if schema.is_null() {
         return false;
     }
@@ -64,7 +66,7 @@ fn table_value_exact(coltype: u32, scale: c_int, typid: u32, datum: usize, eq: b
         _ => Ok(true),
     }
 }
-pub(crate) unsafe fn sift_rs_store_table_operand_exact(
+pub unsafe fn sift_rs_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
     operand: *const sift_abi::PgNode,

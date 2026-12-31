@@ -6,7 +6,7 @@ pub mod fuse;
 pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
-use crate::hooks::{sift_store_ops_for_oid, zone_is_utc};
+use crate::hooks::{store_ops_for_oid, zone_is_utc};
 use crate::ile::safety::agg_planned_rinfos_may_raise;
 use crate::ile::safety::{btree_pair_user_proc_impl, type_user_compared_impl};
 use crate::ile::{host_spec, safety};
@@ -71,7 +71,7 @@ pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Resul
     }
     let relation_info = inspect::relation_info(rel);
     let rid = relation_info.oid;
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<sift_abi::PgNode>();
     if !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];

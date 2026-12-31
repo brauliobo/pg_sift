@@ -2,7 +2,7 @@
 pub use super::topn_cost::rows_add_impl;
 use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target, store_lead_att};
 use crate::hooks::projection_scan_offered;
-use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
+use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, store_order_ops};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
 use crate::ile::safety::agg_planned_expr_may_raise;
@@ -271,7 +271,7 @@ pub(crate) fn rows_index_price_impl(
     walks: &mut bool,
 ) -> Result<f64, SiftError> {
     let ix_oid = nodes::index(ix.node().cast_const().cast())[0] as u32;
-    let ord = unsafe { pg_try_call(|| sift_store_order_ops(ix_oid, false)) }?.cast_mut().cast::<sift_abi::PgNode>();
+    let ord = store_order_ops(ix_oid, false)?.cast_mut().cast::<sift_abi::PgNode>();
     let walk_fn: *mut sift_abi::PgNode =
         if !ord.is_null() { field_pointer(ord, FD_SIFTORDEROPS_WALK_ROWS) } else { ptr::null_mut() };
     let can_walk = !walk_fn.is_null();

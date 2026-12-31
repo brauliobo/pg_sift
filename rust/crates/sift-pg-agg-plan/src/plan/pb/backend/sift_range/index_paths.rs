@@ -36,11 +36,7 @@ pub fn can_use_index(
 ) -> Result<u64, SiftError> {
     let [rt, rl, ix, sp] = [root, rel.cast(), index.cast(), spec];
     let ops = if !ix.is_null() && fd_get(ix, FD_INDEXOPTINFO_HYPOTHETICAL) == 0 {
-        unsafe {
-            pg_try_call(|| {
-                (sift_store_ops_for_oid((fd_get(ix, FD_INDEXOPTINFO_INDEXOID)) as u32, false)) as *mut sift_abi::PgNode
-            })
-        }?
+        store_ops_for_oid(fd_get(ix, FD_INDEXOPTINFO_INDEXOID) as u32, false)?.cast_mut().cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
     };
@@ -65,11 +61,11 @@ pub fn index_selectivity(
     clauses: *mut PgList,
 ) -> Result<f64, SiftError> {
     let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((ioid) as u32, false)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<sift_abi::PgNode>();
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
 pub fn range_prune(quals: *mut sift_abi::PgNode, index_id: u64) -> Result<f64, SiftError> {
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((index_id) as u32, false)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(index_id as u32, false)?.cast_mut().cast::<sift_abi::PgNode>();
     bridge::tail::prune_fraction(ops, quals, index_id)
 }
 #[derive(Debug, Default)]
@@ -113,8 +109,7 @@ pub fn open_flags(root: *mut sift_abi::PgNode, spec: *mut sift_abi::PgNode) -> R
     })
 }
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
-    let ops =
-        unsafe { pg_try_call(|| (sift_store_ops_for_oid((relid) as u32, is_table != 0)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(relid as u32, is_table != 0)?.cast_mut().cast::<sift_abi::PgNode>();
     let features = inspect::features(ops);
     Ok(if (features.scope & 4) != 0 {
         let ins = [relid];
@@ -211,7 +206,7 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
     let nc = fd_get(index.cast(), FD_INDEXOPTINFO_NCOLUMNS);
     let ik = fd_ptr(index.cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((ioid) as u32, false)) as *mut sift_abi::PgNode) }?;
+    let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<sift_abi::PgNode>();
     let features = inspect::features(ops);
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {

@@ -354,16 +354,18 @@ pub(crate) unsafe fn sift_crt_argext_final(fcinfo: *mut HostCallInfo) -> Result<
         Ok(Some(actions::argext_datum_copy(s.cast())? as usize))
     }
 }
-pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> c_int {
+/// The direction in which an aggregate orders its input, found by its name.
+///
+/// # Safety
+/// `a` is an aggregate call.
+pub unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<c_int, SiftError> {
     unsafe {
-        pg_global::result_out(0, |out| {
-            let name = pg::sift_crt_pg_agg_name(a.cast())?;
-            *out = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
-            if !name.is_null() {
-                sift_par_host_pfree(name.cast());
-            }
-            Ok(())
-        })
+        let name = pg::sift_crt_pg_agg_name(a.cast())?;
+        let dir = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
+        if !name.is_null() {
+            sift_par_host_pfree(name.cast());
+        }
+        Ok(dir)
     }
 }
 pub fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {

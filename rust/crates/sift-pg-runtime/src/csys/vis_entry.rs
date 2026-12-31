@@ -1,7 +1,7 @@
 use crate::crt::pg_rs_call;
 use crate::csys::vis::{
-    CSiftVis, SiftTidTestFn, SiftVisNextFn, sift_rs_vis_begin, sift_rs_vis_blocks_allvisible, sift_rs_vis_count,
-    sift_rs_vis_fetch, sift_rs_vis_filter_mask, sift_rs_vis_filter_page, sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
+    CSiftVis, SiftTidTestFn, SiftVisNextFn, sift_rs_vis_begin, sift_rs_vis_count, sift_rs_vis_fetch,
+    sift_rs_vis_filter_mask, sift_rs_vis_filter_page, sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
 };
 use core::ffi::{c_int, c_void};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -31,12 +31,6 @@ pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *
     unsafe {
         let heap = (*v).heap;
         pg_rs_call(heap, |eb| sift_rs_vis_sb_mask(&mut *v, sb, pagemask, eb));
-    }
-}
-pub unsafe extern "C" fn sift_vis_blocks_allvisible(v: *mut CSiftVis, blocks: *const u32, n: u32, bits: *mut u64) {
-    unsafe {
-        let heap = (*v).heap;
-        pg_rs_call(heap, |eb| sift_rs_vis_blocks_allvisible(v, blocks, n, bits, eb));
     }
 }
 pub unsafe extern "C" fn sift_vis_filter_mask(

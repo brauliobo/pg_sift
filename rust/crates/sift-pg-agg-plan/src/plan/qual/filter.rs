@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::hooks::sift_store_table_operand_exact;
+use crate::hooks::store_table_operand_exact;
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR, TAG_OPER_EXPR,
@@ -141,9 +141,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
             return Ok(false);
         }
-        if ap.is_table
-            && !unsafe { pg_try_call(|| sift_store_table_operand_exact(col.typid, strat as i32, kc.cast(), true)) }?
-        {
+        if ap.is_table && !unsafe { store_table_operand_exact(col.typid, strat as i32, kc.cast(), true) }? {
             return Ok(false);
         }
         let q = copy_object(crate::pg::node_ptr(rf[0]))?;

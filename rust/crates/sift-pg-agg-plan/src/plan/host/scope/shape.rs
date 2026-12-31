@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::hooks::{sift_col_eq_pred, sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
+use crate::hooks::{sift_col_eq_pred, sift_dkey_datum_type, sift_text_bytes_equal, store_ops_for_oid};
 use crate::ile::exists_split::{
     exists_test_dim_of_impl, sift_agg_exists_filters_late, sift_agg_exists_split_values, test_dim_of_sp_impl,
 };

@@ -30,9 +30,7 @@ pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let ops = unsafe { pg_try_call(|| sift_store_ops_for_oid(a0 as u32, a1 != 0)) }?
-            .cast_mut()
-            .cast::<sift_abi::PgNode>();
+        let ops = crate::hooks::store_ops_for_oid(a0 as u32, a1 != 0)?.cast_mut().cast::<sift_abi::PgNode>();
         if ops.is_null() {
             return {
                 out[0] = 0;

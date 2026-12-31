@@ -148,7 +148,7 @@ fn fold_rows(
             hybrid_finish(sh)?;
             let ast = hyb_run_stats(a_run)?;
             (*ptr).a_stats = ast;
-            let _ = crate::plan::s1::hybrid::exec::hybrid_end(a_run)?;
+            crate::hooks::hybrid_end(crate::pg::node_ptr(a_run).cast())?;
             return Ok(());
         }
         hybrid_open_visibility(sh)?;

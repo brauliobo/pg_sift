@@ -3,10 +3,9 @@ use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
 use crate::csys::store::{
-    COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_caps_intersect, sift_rs_store_ops_for_oid,
-    sift_rs_store_ops_register, sift_rs_store_ops_require,
+    COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_ops_for_oid, sift_rs_store_ops_register, sift_rs_store_ops_require,
 };
-use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_operand_exact, sift_rs_store_table_qual};
+use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_qual};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -304,31 +303,6 @@ pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *co
     let ops = unsafe { sift_store_ops_for_oid(relid, is_table) };
     if ops.is_null() { ptr::null() } else { unsafe { (*ops).order } }
 }
-pub unsafe extern "C" fn sift_store_caps_intersect(
-    a: *const CStoreOps,
-    b: *const CStoreOps,
-    cx: *mut sift_abi::HostMemCtx,
-) -> *const CStoreOps {
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| {
-            *out = sift_rs_store_caps_intersect(a, b, cx)?;
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_store_table_operand_exact(
-    coltype: u32,
-    scale: c_int,
-    operand: *const PgNode,
-    eq: bool,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = sift_rs_store_table_operand_exact(coltype, scale, operand, eq)?;
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_store_commute_opexpr(q: *mut PgNode, lp: *mut *mut PgNode, rp: *mut *mut PgNode) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
@@ -355,13 +329,10 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
         });
     }
 }
-pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNode {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = pg::sift_crt_pg_qual_copy(clause)?;
-            Ok(())
-        })
-    }
+/// # Safety
+/// `clause` is an expression.
+pub unsafe fn store_bool_qual(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    unsafe { pg::sift_crt_pg_qual_copy(clause) }
 }
 pub unsafe extern "C" fn sift_store_table_qual(t: *const SiftStoreSchema, clause: *mut PgNode) -> *mut PgNode {
     unsafe {

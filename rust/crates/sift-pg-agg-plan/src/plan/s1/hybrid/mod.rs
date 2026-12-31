@@ -5,10 +5,10 @@ pub mod exec;
 use super::{op_d, op_e, u2p};
 use crate::hooks::{
     is_partition, scan_limit, score_exprs, sift_agg_par_distinct_why, sift_agg_par_fit_workers,
-    sift_agg_par_participants, sift_col_rel, sift_hybrid_a_bridge, sift_hybrid_end, sift_is_score_expr, sift_iter_end,
-    sift_iter_next, sift_par_estimate, sift_plan_bind, sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs,
-    sift_plan_est_postings, sift_query_estimate, sift_rank_end, sift_state_close, sift_state_query,
-    sift_store_ops_for_oid, sift_store_ops_may_own, sift_vis_begin, sift_vis_end, sorted_by_score,
+    sift_agg_par_participants, sift_col_rel, sift_is_score_expr, sift_iter_end, sift_iter_next, sift_par_estimate,
+    sift_plan_bind, sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings,
+    sift_query_estimate, sift_rank_end, sift_state_close, sift_state_query, sift_store_ops_may_own, sorted_by_score,
+    store_ops_for_oid, vis_begin, vis_end,
 };
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::bridge::pg::planner;
@@ -80,11 +80,7 @@ pub fn store_ops_may_own(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u6
     let opf = fd_get(a0, FD_INDEXOPTINFO_OPFAMILY);
     let cand = (pred == 0 || pok != 0) && hyp == 0 && {
         sift_store_ops_may_own(am as u32, false)
-            && hyb_serves(
-                unsafe { pg_try_call(|| sift_store_ops_for_oid(oid as u32, false)) }?
-                    .cast_mut()
-                    .cast::<sift_abi::PgNode>(),
-            )
+            && hyb_serves(store_ops_for_oid(oid as u32, false)?.cast_mut().cast::<sift_abi::PgNode>())
     };
     let ti = u64::from(crate::ile::periodic_text::text_index_ok(a0)?);
     Ok((
@@ -178,7 +174,7 @@ pub fn mutable(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
 pub fn rte_relid(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let rid = read::rte_relid(a0);
     let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
-        unsafe { pg_try_call(|| sift_store_ops_for_oid(rid as u32, true)) }?.cast_mut().cast::<sift_abi::PgNode>()
+        store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
     };

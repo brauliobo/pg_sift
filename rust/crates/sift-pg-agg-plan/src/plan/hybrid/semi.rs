@@ -218,9 +218,7 @@ impl HybridQualsHost for S1HybQualsHost {
         hybrid_type_usable(typid)
     }
     fn bool_qual_to_op(&self, clause: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(unsafe {
-            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_store_bool_qual(crate::pg::node_ptr(clause)))
-        }?))
+        Ok(u64_p(unsafe { crate::hooks::store_bool_qual(crate::pg::node_ptr(clause)) }?))
     }
     fn commuted_op(&self, op: u64) -> Result<u64, SiftError> {
         commuted_op(crate::pg::node_ptr(op))

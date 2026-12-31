@@ -421,7 +421,7 @@ unsafe fn hybrid_intersect(
     o.batch_scores = br.batch_scores.and(ar.batch_scores);
     unsafe { alloc_copy(cx, o) }.map(|p| p as *const CHybridOps)
 }
-pub(crate) unsafe fn sift_rs_store_caps_intersect(
+pub unsafe fn sift_rs_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
     cx: *mut sift_abi::HostMemCtx,

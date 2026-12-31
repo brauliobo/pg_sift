@@ -307,7 +307,7 @@ pub(crate) fn compile_head(
     if !schema.is_null() {
         let ra = pg::planner_rte(group.root.cast(), fd_get(group.input.cast(), FD_RELOPTINFO_RELID))?;
         let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-        let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode) }?;
+        let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<sift_abi::PgNode>();
         fd_set(p, FD_AGGPLAN_RELID, rid);
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);
         fd_set(p, FD_AGGPLAN_IS_TABLE, 1);

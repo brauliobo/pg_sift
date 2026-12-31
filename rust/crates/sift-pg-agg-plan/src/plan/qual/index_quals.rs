@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
-use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
+use crate::hooks::{store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, text_match_impl};
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
@@ -528,9 +528,8 @@ pub fn ql_ext_dispatch(
         }
         903 => {
             if in_u64.len() == 1 {
-                out[0] = u64::from(unsafe {
-                    pg_try_call(|| sift_store_table_operand_exact(b as u32, c as i32, a_p.cast(), (in_u64[0]) != 0))
-                }?);
+                out[0] =
+                    u64::from(unsafe { store_table_operand_exact(b as u32, c as i32, a_p.cast(), in_u64[0] != 0) }?);
             } else {
                 let (opno, fam, ct, sc, cn, on) = (
                     in_u64[0] as u32,

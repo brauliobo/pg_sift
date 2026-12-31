@@ -13,7 +13,6 @@ pub mod star_leaves;
 use super::{op_e, u2p};
 use crate::hooks::{
     agg_osa_takes, sift_approx_fold_vec_row, sift_approx_vec_ok, sift_mem_release_os, sift_mem_trim_os,
-    sift_store_ops_for_oid,
 };
 use crate::ile::keys_src::source_enter_impl;
 use crate::ile::util::rel_open_impl;
