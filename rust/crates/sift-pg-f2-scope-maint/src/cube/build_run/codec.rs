@@ -173,46 +173,46 @@ unsafe fn put_mmap(out: &mut StringInfoDataC, mr: &SiftMonthMapAccC) {
         }
     }
 }
-pub(super) unsafe fn put_key(
+/// Writes the record of a key to `pool`: its nodes go there from where they are, `buf` holds only its tables.
+pub(super) unsafe fn write_key(
     v: &SiftBuildViewC,
-    k: *const KeyAccC,
-    nodes: *const NodeRecC,
-    nnodes: u32,
-    extra: *const NodeRecC,
-    out: &mut StringInfoDataC,
+    pool: *mut SiftScopePoolC,
+    k: &KeyAccC,
+    nodes: &[NodeRecC],
+    extra: Option<&NodeRecC>,
+    buf: &mut StringInfoDataC,
 ) -> Result<(), sift_host::SiftError> {
-    let kr = unsafe { &*k };
-    let total_nodes = nnodes + u32::from(!extra.is_null());
+    let extra = extra.map_or(&[][..], core::slice::from_ref);
     let rk = RawKey {
-        member_total: kr.member_total,
-        spill_file: kr.spill_file,
+        member_total: k.member_total,
+        spill_file: k.spill_file,
         spill_pad: 0,
-        spill_off: kr.spill_off,
-        narrivals: kr.narrivals,
-        spill_arrival: kr.spill_arrival,
-        nnodes: total_nodes,
-        has_null_time: kr.has_null_time,
-        l2_from_l1: kr.l2_from_l1,
-        has_excl: !kr.excl.is_null(),
+        spill_off: k.spill_off,
+        narrivals: k.narrivals,
+        spill_arrival: k.spill_arrival,
+        nnodes: (nodes.len() + extra.len()) as u32,
+        has_null_time: k.has_null_time,
+        l2_from_l1: k.l2_from_l1,
+        has_excl: !k.excl.is_null(),
         pad0: 0,
     };
     unsafe {
-        strinfo_append(out, ptr::from_ref(&rk).cast(), size_of::<RawKey>());
-        if nnodes > 0 {
-            strinfo_append(out, nodes.cast(), size_of::<NodeRecC>() * (nnodes as usize));
+        buf.len = 0;
+        sift_rs_f2a_key_tables_put(buf, &k.l2_all, &k.l2_months, &k.l2_days)?;
+        if !k.excl.is_null() {
+            let er = &*k.excl;
+            sift_rs_f2a_key_tables_put(buf, &er.all, &er.months, &er.days)?;
         }
-        if !extra.is_null() {
-            strinfo_append(out, extra.cast(), size_of::<NodeRecC>());
-        }
-        sift_rs_f2a_key_tables_put(out, &kr.l2_all, &kr.l2_months, &kr.l2_days)?;
-        if !kr.excl.is_null() {
-            let er = &*kr.excl;
-            sift_rs_f2a_key_tables_put(out, &er.all, &er.months, &er.days)?;
-        }
-        put_rings(out, opt_slice(kr.ring, (*v.nrings) as usize));
-        put_mmap(out, &kr.mmap);
+        put_rings(buf, opt_slice(k.ring, (*v.nrings) as usize));
+        put_mmap(buf, &k.mmap);
+        let len = size_of::<RawKey>() + size_of_val(nodes) + size_of_val(extra) + buf.len as usize;
+        let head = RawHead { ord: k.ord, len: len as u32 };
+        sift_rs_f2a_scpool_append(pool, ptr::from_ref(&head).cast(), size_of::<RawHead>() as u64)?;
+        sift_rs_f2a_scpool_append(pool, ptr::from_ref(&rk).cast(), size_of::<RawKey>() as u64)?;
+        sift_rs_f2a_scpool_append(pool, nodes.as_ptr().cast(), size_of_val(nodes) as u64)?;
+        sift_rs_f2a_scpool_append(pool, extra.as_ptr().cast(), size_of_val(extra) as u64)?;
+        sift_rs_f2a_scpool_append(pool, buf.data.cast(), buf.len as u64)
     }
-    Ok(())
 }
 pub(super) unsafe fn rd_bytes(r: &mut RawRd, dst: *mut u8, n: usize) -> Result<(), sift_host::SiftError> {
     unsafe {

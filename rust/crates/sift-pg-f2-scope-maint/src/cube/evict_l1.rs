@@ -5,6 +5,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
+use crate::f2::cube::evict::bld_view;
 use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::{si_append, wire_zig};
@@ -14,6 +15,10 @@ use core::ptr;
 use sift_abi::SiftStatus;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 const L1_PUSH_STACK_BYTES: usize = 2048;
+/// The open rows one key may hold packed: they take several times their size when they become tables.
+const fn rowbuf_share(budget: usize) -> usize {
+    budget / 64
+}
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
 struct StackRowBuf<'a> {
     dst: &'a mut crate::f2::cube::abi::StringInfoDataC,
@@ -199,7 +204,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
         }
         sbuf.flush()?;
         let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN { SIFT_L1_ROWBUF_FOLD_SMALL } else { SIFT_L1_ROWBUF_FOLD };
-        if (kr.l1_rows.len as usize) >= fold_at {
+        if (kr.l1_rows.len as usize) >= fold_at.min(rowbuf_share(*bld_view(b).budget)) {
             return sift_f2a_sbld_l1_materialize(b, &mut *k);
         }
         Ok(())

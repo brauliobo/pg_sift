@@ -136,13 +136,18 @@ pub unsafe fn sift_sdim_sort(s: &SiftScopeShapeC, d: *mut SiftScopeDimC) {
         dr.unsorted = false;
     }
 }
+const DIM_DOUBLE_MAX: usize = 32 * 1024;
+/// Doubles a small table; a large one grows by a quarter, so one step takes a bounded share of the memory left.
+const fn grown_cap(cap: u32, rec: usize) -> u32 {
+    if cap as usize * rec < DIM_DOUBLE_MAX { if cap == 0 { 1 } else { cap * 2 } } else { cap + cap.div_ceil(4) }
+}
 fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
     if need <= d.cap {
         return;
     }
-    let doubled = if d.cap == 0 { 1 } else { d.cap * 2 };
-    d.cap = need.max(doubled);
-    let bytes = (d.cap as usize) * rec_size(s, u32::from(d.nk));
+    let rec = rec_size(s, u32::from(d.nk));
+    d.cap = need.max(grown_cap(d.cap, rec));
+    let bytes = d.cap as usize * rec;
     d.groups = unsafe { repalloc_or_alloc(d.groups.cast(), bytes) }.cast::<c_char>();
 }
 pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
@@ -243,8 +248,6 @@ pub unsafe fn sift_sdim_merge(
             ddr.ngroups = sdr.ngroups;
             return;
         }
-        // Count union size in one sorted key pass: enables zero-alloc in-place merge
-        // when sdr's keys are a subset of ddr's, and exact allocation otherwise.
         let (mut i, mut j, mut union_n) = (0u32, 0u32, 0u32);
         loop {
             if i >= ddr.ngroups || j >= sdr.ngroups {
@@ -284,39 +287,27 @@ pub unsafe fn sift_sdim_merge(
             }
             return;
         }
-        let out = palloc((union_n as usize) * gs, false).cast::<c_char>();
-        let (mut i, mut j, mut n) = (0u32, 0u32, 0u32);
-        loop {
-            if i >= ddr.ngroups && j >= sdr.ngroups {
-                break;
+        if ddr.cap < union_n {
+            ddr.groups = repalloc_or_alloc(ddr.groups.cast(), (union_n as usize) * gs).cast::<c_char>();
+            ddr.cap = union_n;
+        }
+        let (mut i, mut j, mut n) = (ddr.ngroups, sdr.ngroups, union_n);
+        ddr.ngroups = union_n;
+        while j > 0 {
+            n -= 1;
+            let (dst, y) = (dim_rec(s, ddr, n), dim_rec(s, sdr, j - 1));
+            let x = if i > 0 { dim_rec(s, ddr, i - 1) } else { ptr::null_mut() };
+            let c = if x.is_null() { Ordering::Less } else { cmp_rec_keys(x, y, nk) };
+            let pick = if c == Ordering::Less { y } else { x };
+            if pick != dst {
+                sift_pg_base::guard::copy_opt(pick.cast::<u8>(), dst.cast::<u8>(), gs);
             }
-            let x = if i < ddr.ngroups { dim_rec(s, ddr, i) } else { ptr::null_mut() };
-            let y = if j < sdr.ngroups { dim_rec(s, sdr, j) } else { ptr::null_mut() };
-            let c = if x.is_null() {
-                Ordering::Greater
-            } else if y.is_null() {
-                Ordering::Less
-            } else {
-                cmp_rec_keys(x, y, nk)
-            };
-            let dst = out.add((n as usize) * gs);
-            let pick = if c != Ordering::Greater { x } else { y };
-            sift_pg_base::guard::copy_opt(pick.cast::<u8>(), dst.cast::<u8>(), gs);
             if c == Ordering::Equal {
                 fn_cb(a, dst, y, nk);
             }
-            if c != Ordering::Greater {
-                i += 1;
-            }
-            if c != Ordering::Less {
-                j += 1;
-            }
-            n += 1;
+            i -= u32::from(c != Ordering::Less);
+            j -= u32::from(c != Ordering::Greater);
         }
-        pfree(ddr.groups);
-        ddr.groups = out;
-        ddr.cap = union_n;
-        ddr.ngroups = n;
     }
 }
 unsafe fn sdim_sub_with(

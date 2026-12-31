@@ -1,8 +1,8 @@
 use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE, SiftScopeL1NodeC,
-    SiftScopeMonthTableC, SiftScopeShapeC, StringInfoDataC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes, sift_f2a_sbld_ensure_excl, sift_f2a_sbld_l1_info,
-    sift_f2a_sbld_l1_materialize, sift_f2a_scpool_append, sift_f2a_scpool_len,
+    SiftScopeMonthTableC, SiftScopeShapeC, StringInfoDataC, sift_f2a_bld_mem_used, sift_f2a_l1_encode_full_ex,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes, sift_f2a_sbld_ensure_excl,
+    sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize, sift_f2a_scpool_append, sift_f2a_scpool_len,
 };
 use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::cube::{
@@ -13,9 +13,9 @@ use crate::f2::cube::dayblock::{
     sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_sday_clear, sift_sday_free,
 };
 use crate::f2::cube::dirty::meas_only_shape;
+use crate::f2::cube::evict::{bld_view, step_note};
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
-use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
@@ -175,6 +175,13 @@ pub unsafe fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
         kr.nrefs = 0;
     }
 }
+pub unsafe fn sift_sbld_release_written(k: *mut KeyAccC) {
+    unsafe {
+        let kr = &mut *k;
+        sift_scube_free(&mut kr.l2_all);
+        excl_acc_free(&mut kr.excl);
+    }
+}
 unsafe fn open_node_reset(
     kr: &mut KeyAccC,
     l1_shape: SiftScopeShapeC,
@@ -260,6 +267,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
             part_gen: 0,
         };
         let mut blk = StringInfoDataC::default();
+        let from = sift_f2a_bld_mem_used(b);
         let st = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk);
         if !st.is_ok() {
             pfree(blk.data);
@@ -270,6 +278,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
             pfree(blk.data);
             return st;
         }
+        step_note(b, bld_view(&mut *b).write_max, from);
         let allocd = sift_f2a_mcxt_mem_allocated(acc_cx, true);
         let st = open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2);
         if !st.is_ok() {
@@ -280,7 +289,6 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         let st = sift_f2a_scpool_append(l1pool, blk.data.cast(), blk.len as u64);
         pfree(blk.data);
         st?;
-        let _ = size_of::<NodeRecC>();
         sift_f2a_sbld_append_node(&mut *b, &n)
     }
 }

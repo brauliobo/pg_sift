@@ -12,6 +12,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::build_end::{sift_rs_f2a_sbld_emit, sift_rs_f2a_sbld_l2_from_nodes};
 use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
+    sift_sbld_release_written,
 };
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::common::em_min_rows;
@@ -26,7 +27,8 @@ use crate::f2::cube::evict::{
     BLCKSZ, ST_BETWEEN_GRANULES, ST_PEAK_LIVE, ST_RUNS, ST_SPLIT_GRANULES, bld_spec, bld_view, sbld_hard_cap,
     sbld_l1_meas_only, sbld_l1_shape, sbld_node_at, sbld_track_pcontrib, sift_rs_f2a_sbld_drop_l2_run,
     sift_rs_f2a_sbld_ensure_excl, sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure,
-    sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill, strinfo_append, strinfo_init,
+    sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill, step_note, strinfo_append,
+    strinfo_init,
 };
 use crate::f2::cube::heap::{sift_mheap_grow, sift_mheap_init, sift_topk_offer_excl};
 use crate::f2::cube::mpost::sift_rs_f2a_mpost_init;
@@ -397,5 +399,5 @@ pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuil
 /* ---- Key record serialization & folding ---- */
 pub(crate) mod codec;
 pub(crate) mod merge;
-use codec::{fold_key, fold_key_body, put_key, rd_bytes};
+use codec::{fold_key, fold_key_body, rd_bytes, write_key};
 pub use merge::*;

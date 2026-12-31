@@ -343,6 +343,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                             1,
                         );
                         if status.is_ok() {
+                            sift_scpool_attach_budget(&raw mut coal_pool, *v.pool_budget_ptr);
                             have_coal = true;
                         }
                     }

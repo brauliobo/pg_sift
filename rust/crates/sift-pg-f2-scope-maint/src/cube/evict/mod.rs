@@ -132,6 +132,18 @@ pub(crate) fn sbld_track_pcontrib(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -
     let multi = unsafe { *v.multi_part_ids };
     multi && (sp.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && shape_needs_pcontrib(&sp.shape)
 }
+/// Writing a run takes memory of its own: it starts while the largest granule and the largest key so far still fit.
+fn run_start_at(limit: usize, step: usize) -> usize {
+    limit - step.clamp(limit / 8, limit / 2)
+}
+/// Keeps in `max` the most that one step has added to the memory of the build.
+pub(crate) unsafe fn step_note(b: *mut crate::cube::abi::RustScopeBuild, max: *mut usize, from: usize) -> usize {
+    unsafe {
+        let used = sift_f2a_bld_mem_used(b);
+        *max = (*max).max(used.saturating_sub(from));
+        used
+    }
+}
 #[inline]
 pub(crate) unsafe fn sbld_hard_cap(
     b: *const crate::cube::abi::RustScopeBuild,
@@ -139,7 +151,8 @@ pub(crate) unsafe fn sbld_hard_cap(
     sp: &SiftBuildSpecSnapC,
 ) -> usize {
     unsafe {
-        let budget = *v.budget;
+        let step = *v.granule_max + *v.write_max;
+        let budget = run_start_at(*v.budget, step);
         if !sp.has_envelope {
             return budget;
         }
@@ -148,7 +161,7 @@ pub(crate) unsafe fn sbld_hard_cap(
             return budget;
         }
         let env_cap = *v.env_cap;
-        budget.min(env_cap + env_budget.saturating_sub(env_soft) / 2)
+        budget.min(run_start_at(env_cap + env_budget.saturating_sub(env_soft) / 2, step))
     }
 }
 #[inline]

@@ -1,16 +1,5 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-unsafe fn append_raw_rec(
-    pool: *mut SiftScopePoolC,
-    ord: u32,
-    rec: &StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = RawHead { ord, len: rec.len as u32 };
-        sift_rs_f2a_scpool_append(pool, ptr::from_ref(&h).cast(), size_of::<RawHead>() as u64)?;
-        sift_rs_f2a_scpool_append(pool, rec.data.cast(), rec.len as u64)
-    }
-}
 #[inline]
 fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
     if i == 0 {
@@ -46,6 +35,7 @@ unsafe fn run_write(
         let mut n = 0usize;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let track_pc = sbld_track_pcontrib(v, sp);
+        let mut from = sift_f2a_bld_mem_used(b);
         for i in 0..nactive {
             let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive)[i];
             let (k_ord, first) = ((&*k).ord, n);
@@ -63,9 +53,11 @@ unsafe fn run_write(
                     ex.block_off = (&*v.l1pool).len;
                     status = sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64);
                 }
+                pfree(blk.data);
                 if status.is_ok() {
                     status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k);
                 }
+                step_note(b, v.write_max, from);
                 if status.is_ok() {
                     sift_sbld_release_open_l1(k);
                     let k_ref = &mut *k;
@@ -88,20 +80,12 @@ unsafe fn run_write(
             if status.is_ok() {
                 let mut rec = StringInfoDataC::default();
                 strinfo_init(&mut rec);
-                let nodes_ptr = if n > first { (*v.nodes_ptr).add(first) } else { ptr::null() };
-                status = put_key(
-                    v,
-                    k,
-                    nodes_ptr,
-                    (n - first) as u32,
-                    if has_extra { (&raw const extra) } else { ptr::null() },
-                    &mut rec,
-                );
-                if status.is_ok() {
-                    status = append_raw_rec(pool, k_ord, &rec);
-                }
+                status = write_key(v, pool, &*k, &nodes_sl[first..n], has_extra.then_some(&extra), &mut rec);
             }
+            step_note(b, v.write_max, from);
+            sift_sbld_release_written(k);
             sift_f2a_mcxt_reset(flush_cx);
+            from = sift_f2a_bld_mem_used(b);
             if !status.is_ok() {
                 break;
             }
@@ -230,23 +214,6 @@ unsafe fn fold_raw_for_merge(
         Ok(())
     }
 }
-unsafe fn emit_merged_key(
-    v: &SiftBuildViewC,
-    next: *mut SiftScopePoolC,
-    k: *const KeyAccC,
-    nodes: &[NodeRecC],
-    rec: &mut StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        rec.len = 0;
-        let nodes_ptr = if nodes.is_empty() { ptr::null() } else { nodes.as_ptr() };
-        let mut status = put_key(v, k, nodes_ptr, nodes.len() as u32, ptr::null(), rec);
-        if status.is_ok() {
-            status = append_raw_rec(next, (&*k).ord, rec);
-        }
-        status
-    }
-}
 unsafe fn runs_merge_level(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -325,7 +292,7 @@ unsafe fn runs_merge_level(
                                 status = fold_raw_for_merge(b, v, sp, k, &mut r, &mut nodes, &mut folded);
                                 if status.is_ok() && !folded {
                                     if (&*k).narrivals > 0 || !nodes.is_empty() {
-                                        status = emit_merged_key(v, next, k, &nodes, &mut rec);
+                                        status = write_key(v, next, &*k, &nodes, None, &mut rec);
                                         sift_f2a_mcxt_reset(merge_cx);
                                         k = ptr::null_mut();
                                         nodes.clear();
@@ -348,7 +315,7 @@ unsafe fn runs_merge_level(
                         }
                     }
                     if status.is_ok() && !k.is_null() && ((&*k).narrivals > 0 || !nodes.is_empty()) {
-                        status = emit_merged_key(v, next, k, &nodes, &mut rec);
+                        status = write_key(v, next, &*k, &nodes, None, &mut rec);
                     }
                     drop(_mcxt);
                     sift_f2a_mcxt_reset(merge_cx);

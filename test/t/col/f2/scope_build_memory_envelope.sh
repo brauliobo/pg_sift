@@ -2,6 +2,7 @@
 # A scope summary build over 32,768 members, three text dimensions and wildcard JSON measures holds its whole envelope (pairs, scan, builder, output)
 # within maintenance_work_mem at 4MB and 128MB with zero and two requested helpers: the builder admits its keys into what the rest of the build leaves.
 # Every build visits each physical granule once, spills and reloads to the same answers as PostgreSQL, packs to a bounded size and verifies.
+# The base index is built by one process and its rows are scattered over the granules, so every run spills the same large level-2 summaries.
 # At 4MB the summaries written with the parts of a sift_col build stay within what the parts leave them.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -21,9 +22,10 @@ CREATE TABLE links(m int NOT NULL,k int NOT NULL,active bool NOT NULL);
 CREATE UNIQUE INDEX direct ON links(m,k) WHERE active;
 INSERT INTO links SELECT m,(m-1)/2048,true FROM generate_series(1,32768) m;
 CREATE TABLE events WITH (parallel_workers=2) AS
-SELECT i id,i m,date '2025-01-01'+i%31 AS day,i%5 kind,'v'||i%250 a,'v'||i%10 b,'v'||i%8 c,
- i%17 x,i%19 y,jsonb_build_object('p',i%7,'q',i%9) score FROM generate_series(1,32768) i;
+SELECT i id,i m,date '2025-01-01'+i%31 AS day,i%5 kind,'v'||i%253 a,'v'||i%10 b,'v'||i%8 c,
+ i%17 x,i%19 y,jsonb_build_object('p',i%7,'q',i%9) score FROM generate_series(1,32768) i ORDER BY i/256*5%129,i;
 VACUUM (FREEZE,ANALYZE) events,links;
+SET max_parallel_maintenance_workers=0;
 CREATE INDEX base ON events USING sift_col(id,m,day,kind,a,b,c,x,y,score)
  WITH(key_order='m,day',paths='score.* float8',preagg='off',track_changes='ctid');
 CREATE VIEW totals AS SELECT l.k,e.a,count(*) n,sum(e.y) s,sum((e.score->>'p')::float8) p
