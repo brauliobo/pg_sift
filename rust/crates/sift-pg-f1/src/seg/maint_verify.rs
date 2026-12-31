@@ -52,8 +52,8 @@ unsafe fn verify_unit(
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let sc = s.schema;
         let sc_r = &*sc;
-        let (ncols, mut len) = (sc_r.ncols as usize, 0u32);
-        let sc_cols = opt_slice(sc_r.cols, ncols);
+        let (ncols, mut len) = (sc_r.ncols(), 0u32);
+        let sc_cols = sc_r.cols();
         let rec = cseg_unit_impl(seg, u, &mut len)?;
         let (cubes, elem_cubes) = (unit_cube(s, u)?, unit_ecube(s, u)?);
         let ((cube, clen), (ecube, elen)) = (cubes.address(), elem_cubes.address());

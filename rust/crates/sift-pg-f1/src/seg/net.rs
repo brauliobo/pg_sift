@@ -82,7 +82,7 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     )));
                 }
                 seg_read_impl(seg, nr.at, size_of::<NetHeaderC>(), (&raw mut nr.h).cast())?;
-                let ncols = (&*s.schema).ncols as u32;
+                let ncols = (&*s.schema).ncols_raw() as u32;
                 if nr.h.magic != NET_MAGIC
                     || nr.h.nsb != s.nsb
                     || nr.h.ncols != ncols
@@ -177,7 +177,7 @@ pub(crate) unsafe fn net_agg_impl(
         let nr = &*seg_net(seg)?;
         let s = &*seg;
         let c = col as usize;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let nsb = s.nsb as usize;
         let agg_sl = opt_slice_mut(nr.agg, ncols);
         if agg_sl[c].is_null() {
@@ -222,7 +222,7 @@ pub(crate) unsafe fn net_unit(
     unsafe {
         let s = Segment::from_raw(seg);
         let (r, sc) = (opt_slice(s.sbdir, s.nsb as usize)[u as usize], &*s.schema);
-        let (ncols, nl) = (sc.ncols as usize, r.nrows - ndead);
+        let (ncols, nl) = (sc.ncols(), r.nrows - ndead);
         let (mut len, mut rec) = (0u32, ptr::null());
         host_result!(sift_r3_cseg_unit(seg, u, &mut len, &mut rec))?;
         let (cb, clen) = unit_cube(s, u)?.address();

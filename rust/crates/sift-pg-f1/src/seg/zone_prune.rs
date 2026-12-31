@@ -236,14 +236,14 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
+        let ncols = sc.ncols();
         let c = col as usize;
         if leaf_state(seg, col).zones.is_null() && head_cached() {
             let zones = sift_cseg_zones_find(seg.cast(), col).cast();
             change_leaf(seg, col, |leaf| leaf.zones = zones);
         }
         if leaf_state(seg, col).zones.is_null() {
-            let def = &opt_slice(sc.cols, ncols)[c];
+            let def = &sc.cols()[c];
             let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
             let sz = zone_block_size(def, s.nsb);
             let cx = super::sets::create_small_mcxt(s.mcxt, c"sift cache segment zones")?;
@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_cseg_zone(
         let s = &*seg;
         let sc = &*s.schema;
         let z = Zones::new(raw, s.nsb as usize);
-        let def = &opt_slice(sc.cols, sc.ncols as usize)[col as usize];
+        let def = &sc.cols()[col as usize];
         let idx = u as usize;
         let o = &mut *out;
         *o = SiftCZoneC::default();
@@ -349,7 +349,7 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
     unsafe {
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let tab = read_leaf_offset_table(seg, sec.off, ncols, DICTS_MAGIC, "DICTS")?;
         let off = tab[col as usize];
         if off == 0 || off + 8 > sec.len {
@@ -367,8 +367,7 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
             return Ok(true);
         }
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in sc.cols().iter().enumerate() {
             if !col_def_has_kinds(def) {
                 continue;
             }
@@ -390,7 +389,7 @@ unsafe fn sample_overflow(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let zflags = opt_slice(z.flags, s.nsb as usize);
         let flagged = zflags.iter().filter(|&&f| (f & SIFT_COLZ_OVERFLOW) != 0).count() as u32;
         let stride = (flagged / OVF_STATS_UNITS).max(1);
@@ -453,7 +452,7 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
                     )));
                 }
                 let h: LstHeaderC = Segment::from_raw(seg).read_one(at)?;
-                let ncols = (&*s.schema).ncols as u32;
+                let ncols = (&*s.schema).ncols_raw() as u32;
                 if h.magic != LST_MAGIC
                     || h.ncols != ncols
                     || h.nsb != s.nsb
@@ -499,9 +498,8 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
         }
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
         let ns = (&*blk.cast::<LstHeaderC>()).nsample as usize;
-        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in sc.cols().iter().enumerate() {
             let have = lst_leaf_ref(blk, c);
             let smp = lst_sample(blk, c);
             let sampled = sift_lst_sampled(def);
@@ -538,8 +536,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
     unsafe {
         let (s, c) = (Segment::from_raw(seg), col as usize);
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        let def = &opt_slice(sc.cols, ncols)[c];
+        let def = &sc.cols()[c];
         let blk = lst_block(seg)?;
         let l = if blk.is_null() { None } else { Some(lst_leaf_ref(blk, c)) };
         let inl = if let Some(l) = l.filter(|l| (l.flags & LST_ANY_OVF) == 0) {
@@ -601,7 +598,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         if !cseg_gorder_has_impl(seg, col)? {
             acc.gord_free_rows += s.entry.ndocs as f64;
         }
-        let ncols_i = sc.ncols;
+        let ncols_i = sc.ncols_raw();
         for k in 0..2 {
             if let Some(g) = seg_gord_leaf_impl(seg, col + k * ncols_i)? {
                 let gr = &*g;

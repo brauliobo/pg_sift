@@ -97,7 +97,7 @@ impl<'s> Segment<'s> {
     pub(crate) fn columns(self) -> &'s [SiftColDef] {
         let schema = self.schema();
         // SAFETY: a schema has `ncols` leaves.
-        unsafe { opt_slice(schema.cols, schema.ncols as usize) }
+        schema.cols()
     }
     #[inline]
     pub(crate) fn is_str(self, col: c_int) -> bool {
