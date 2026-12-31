@@ -12,7 +12,6 @@ postgres/am/scope/memo.c	postgres/am/col/jitter.c
 postgres/rt/sql.c	-
 postgres/am/col/jitter.c	postgres/am/col/jitter.c
 postgres/buf/store/agg.c	postgres/buf/page/write.c
-postgres/buf/wal/xlog.c	postgres/buf/page/write.c
 postgres/buf/derived/rel.c	postgres/buf/page/write.c
 postgres/buf/scope/options.c	-
 postgres/rt/err.c	postgres/buf/page/write.c
