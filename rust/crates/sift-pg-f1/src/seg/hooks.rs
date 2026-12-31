@@ -23,10 +23,6 @@ pub(crate) use crate::seg::gorder::core_exports::{
 pub(crate) use crate::seg::gorder::scan::{
     sift_rs_seg_gord_addrs as sift_r3_seg_gord_addrs, sift_rs_seg_gord_seek as sift_r3_seg_gord_seek,
 };
-pub(crate) use crate::seg::points::{
-    sift_rs_seg_point_list_count as sift_r3_seg_point_list_count,
-    sift_rs_seg_point_list_read as sift_r3_seg_point_list_read, sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
-};
 use crate::seg::segment::Segment;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -39,8 +35,7 @@ unsafe extern "C" {
     pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
 }
 pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_f1bm_colz_decompress, sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair,
-    sift_r3_make_stringinfo, sift_r3_sr_point,
+    sift_r3_f1bm_colz_decompress, sift_r3_live_corrupt_report, sift_r3_make_stringinfo, sift_r3_sr_point,
 };
 #[inline]
 pub(crate) unsafe fn seg_direct_status(

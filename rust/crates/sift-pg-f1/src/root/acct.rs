@@ -12,7 +12,7 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stored;
 use crate::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::seg::pagg::pagg_bytes;
-use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
+use crate::seg::points_read::{gorder_bytes, point_bytes};
 use crate::seg::segment::Segment;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -82,10 +82,11 @@ fn add_segment(
             dict_total += stored as i64;
         }
         let r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr).try_run()?;
-        let (stream_pages, mut point_u, mut gorder_u) = (r_sp.u64s_0, 0u64, 0u64);
-        let pagg = pagg_bytes(Segment::from_raw(seg))?;
-        sift_rs_cseg_point_bytes(seg, &mut point_u)?;
-        sift_rs_cseg_gorder_bytes(seg, &mut gorder_u)?;
+        let stream_pages = r_sp.u64s_0;
+        let handle = Segment::from_raw(seg);
+        let pagg = pagg_bytes(handle)?;
+        let point_u = point_bytes(handle)?;
+        let gorder_u = gorder_bytes(handle)?;
         let (preagg_b, point_b, gorder_b, sets_b, runs_b, hlls_b) = (
             pagg.rest as i64,
             point_u as i64,

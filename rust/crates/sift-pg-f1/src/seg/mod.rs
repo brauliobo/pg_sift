@@ -85,16 +85,6 @@ pub use sift_pg_col::host::types::{
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
-/// C-ABI mirror of `SegPts` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SegPtsC {
-    pub dict_end: u64,
-    pub point_bytes: u64,
-    pub gorder_bytes: u64,
-    pub pt: *mut PointLeafC,
-    pub go: *mut GOrdLeafC,
-}
 pub use crate::table::col::gorder::read::SiftCStrPosC;
 /// C-ABI mirror of `SiftColLeafStats` (264 bytes).
 #[repr(C)]
@@ -152,27 +142,6 @@ pub struct SiftCPresenceC {
     pub _pad: u32,
     pub keys: *mut i64,
 }
-/// C-ABI mirror of `SiftLiveUnit` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLiveUnitC {
-    pub sbidx: u32,
-    pub nrows: u32,
-    pub rank_base: u64,
-}
-/// C-ABI mirror of `SiftLiveAudit` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLiveAuditC {
-    pub pages_damaged: u32,
-    pub first_damaged: u32,
-    pub units_lost: u32,
-    pub _pad: u32,
-    pub cleared: u64,
-    pub ndead_header: u64,
-    pub pages_written: u32,
-    pub _pad2: u32,
-}
 /// C-ABI mirror of `SiftCGOrdBuf` (24936 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -197,32 +166,6 @@ pub struct SiftCGOrdBufC {
     pub exact: [u64; SIFT_CGORD_ROWS as usize / 64],
 }
 sift_pg_base::from_zeros!(SiftCGOrdBufC);
-/// C-ABI mirror of `TidAcc` (96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct TidAccC {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub _pad0: u32,
-    pub pl: *const PointLeafC,
-    pub t: *mut u64,
-    pub n: u32,
-    pub cap: u32,
-    pub limit: u32,
-    pub over: bool,
-    pub _pad1: [u8; 3],
-    pub words: u32,
-    pub slots: u32,
-    pub last_sb: u32,
-    pub last_u: u32,
-    pub seen: bool,
-    pub some: bool,
-    pub _pad2: [u8; 6],
-    pub keep: *const u64,
-    pub last_keep: u32,
-    pub _pad3: u32,
-    pub slot_seen: *mut u64,
-}
 pub use crate::abi::ws::SiftCHeadEntC;
 const _: () = assert!(size_of::<SiftCHeadEntC>() == 16);
 const _: () = assert!(size_of::<SiftStreamReaderC>() == 216);
@@ -231,7 +174,6 @@ const _: () = assert!(size_of::<GOrdLeafC>() == 200);
 const _: () = assert!(offset_of!(GOrdLeafC, head) == 184);
 const _: () = assert!(offset_of!(GOrdLeafC, pcache) == 192);
 const _: () = assert!(size_of::<SegGOrdHeadC>() == 80);
-const _: () = assert!(size_of::<SegPtsC>() == 40);
 const _: () = assert!(size_of::<DictLookHeadC>() == 104);
 const _: () = assert!(size_of::<SiftCBisectC>() == 120);
 const _: () = assert!(offset_of!(SiftCBisectC, head) == 16);
@@ -244,10 +186,7 @@ const _: () = assert!(offset_of!(DictLookC, blkraw) == 494);
 const _: () = assert!(offset_of!(DictLookC, blkz) == 16878);
 const _: () = assert!(size_of::<SiftColLeafStatsC>() == 264);
 const _: () = assert!(size_of::<SiftCPresenceC>() == 40);
-const _: () = assert!(size_of::<SiftLiveUnitC>() == 16);
-const _: () = assert!(size_of::<SiftLiveAuditC>() == 40);
 const _: () = assert!(size_of::<SiftCGOrdBufC>() == 24936);
-const _: () = assert!(size_of::<TidAccC>() == 96);
 #[inline]
 pub(crate) fn head_cached() -> bool {
     #[cfg(feature = "testing")]

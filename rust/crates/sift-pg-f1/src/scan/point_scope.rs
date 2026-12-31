@@ -158,14 +158,15 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             let seg = c.seg;
             let nsb = (*(seg as *const SiftColSegmentC)).nsb;
             let want = (max - n).min(buf.len() as u32);
-            let mut got = 0u32;
-            let st = crate::guard::run_ffi(&mut eb, || {
-                crate::seg::points_stream::sift_rs_cseg_point_stream_next(c.ps.cast(), buf.as_mut_ptr(), want, &mut got)
-            });
-            if !st.is_ok() {
-                (*sp).pstream = pstream;
-                return Err(err_from_buf(st, &eb));
-            }
+            let got = match (&mut *c.ps.cast::<crate::seg::points_stream::PointStream<'_>>())
+                .next(&mut buf[..want as usize])
+            {
+                Ok(got) => got,
+                Err(e) => {
+                    (*sp).pstream = pstream;
+                    return Err(e);
+                }
+            };
             let mut sb = u32::MAX;
             let mut mode = 0i32;
             for &key in buf.iter().take(got as usize) {

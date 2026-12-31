@@ -5,7 +5,8 @@ use crate::host::{
     sift_cseg_gordh_keep,
 };
 use crate::seg::core::seg_read_impl;
-use crate::seg::points_read::seg_points_read_impl;
+use crate::seg::points_read::point_leaves;
+use crate::seg::segment::Segment;
 use crate::seg::{
     DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, GOrdLeafC, GOrdPlainCacheC, SIFT_CGORD_CAP, SIFT_CGORD_COMPACT,
     SIFT_CGORD_DIR_EAGER, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_BLK, SIFT_CGORD_STR_MAX,
@@ -40,7 +41,7 @@ fn gord_decoded(n: u32) {
 /* ---------- gorder_head.c ---------- */
 pub(crate) unsafe fn seg_gord_present_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<bool, SiftError> {
     unsafe {
-        seg_points_read_impl(seg)?;
+        point_leaves(Segment::from_raw(seg))?;
         Ok((&*seg).state().go.get().get(col as usize).is_some_and(|order| order.get().bytes != 0))
     }
 }

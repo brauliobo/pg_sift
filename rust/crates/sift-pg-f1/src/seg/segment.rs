@@ -1,12 +1,14 @@
 //! An open column segment, as its readers see it.
 use crate::abi::bm::{
     LstHeaderC, SetsHeaderC, SetsLeafC, SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC, SuperHeaderC, VersHeaderC,
+    VersUnitC,
 };
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::SiftCHeadEntC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::{SegPriv, SiftColSegmentC};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::point::SiftCPackParC;
 use core::cell::Cell;
 use core::marker::PhantomData;
 use core::ops::Deref;
@@ -40,7 +42,9 @@ stored!(
     SiftCSuperLeafC,
     SiftCHeadEntC,
     LstHeaderC,
-    VersHeaderC
+    VersHeaderC,
+    VersUnitC,
+    SiftCPackParC,
 );
 // SAFETY: an array has no bytes but those of its elements.
 unsafe impl<T: Stored, const N: usize> Stored for [T; N] {}
@@ -99,6 +103,11 @@ impl<'s> Segment<'s> {
     pub(crate) fn units(self) -> &'s [SiftColSBRefC] {
         // SAFETY: an open segment has `nsb` units.
         unsafe { opt_slice(self.seg.sbdir, self.seg.nsb as usize) }
+    }
+    /// The number of rows in the segment.
+    #[inline]
+    pub(crate) fn rows(self) -> u64 {
+        self.units().last().map_or(0, |last| last.rank_base + u64::from(last.nrows))
     }
     /// Fills `into` with what the stream of the segment holds from `at` on.
     pub(crate) fn read<T: Stored>(self, at: u64, into: &mut [T]) -> Result<(), SiftError> {

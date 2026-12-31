@@ -4,14 +4,14 @@ use crate::abi::bm::{
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::host::sift_cseg_dict_peek;
+use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
 use crate::seg::segment::Segment;
 use crate::seg::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
-    LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC,
-    ckeyed_get, seg_corrupt, seg_sec_ref, sift_colz_decompress, sift_r3_keystore_close, sift_r3_keystore_open_epoch,
-    sift_r3_keystore_string, sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair,
-    sift_r3_seg_dict_look,
+    LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SiftColSegmentC, ckeyed_get, seg_corrupt,
+    sift_colz_decompress, sift_r3_keystore_close, sift_r3_keystore_open_epoch, sift_r3_keystore_string,
+    sift_r3_live_corrupt_report, sift_r3_seg_dict_look,
 };
 use crate::table::col::api::SIFT_COLS_STR;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid};
@@ -20,200 +20,164 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_f1_store::live_audit::{CSiftLiveAudit, CSiftLiveUnit};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtOps;
 use sift_table_f1::mvcc::VerSum;
 const BOFF_WIN: u32 = 256;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 /* ---------- vers.c ---------- */
 #[inline]
-fn vers_tag(seg: &SiftColSegmentC) -> bool {
+fn vers_tag(seg: Segment<'_>) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
-pub fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
-    vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.state().vers_len.get() > 0)
+pub(crate) fn has_versions(seg: Segment<'_>) -> bool {
+    vers_tag(seg) || ((seg.entry.flags & SIFT_SEG_VERS) != 0 && seg.state().vers_len.get() > 0)
 }
-pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<&'static [VersUnitC], SiftError> {
-    unsafe {
-        let s = &*seg;
-        let pv = s.state();
-        if let Some(units) = pv.vu.get() {
-            return Ok(units);
-        }
-        if pv.vers_len.get() == 0 {
-            return Err(seg_corrupt("The segment has no version section."));
-        }
-        let doc_off = seg_sec_ref(s, SIFT_SEC_DOCMAP).off;
-        let at = doc_off + (pv.vers_at.get() as u64);
-        let dirsz = (s.nsb as usize) * size_of::<VersUnitC>();
-        let h: VersHeaderC = Segment::from_raw(seg).read_one(at)?;
-        if h.magic != VERS_MAGIC
-            || h.version != 1
-            || h.nsb != s.nsb
-            || (size_of::<VersHeaderC>() as u64) + (dirsz as u64) + h.blob_bytes > (pv.vers_len.get() as u64)
+pub(crate) fn version_units<'s>(seg: Segment<'s>) -> Result<&'s [VersUnitC], SiftError> {
+    let state = seg.state();
+    if let Some(units) = state.vu.get() {
+        return Ok(units);
+    }
+    if state.vers_len.get() == 0 {
+        return Err(seg_corrupt("The segment has no version section."));
+    }
+    let at = seg.section(SIFT_SEC_DOCMAP).off + (state.vers_at.get() as u64);
+    let dirsz = (seg.nsb as usize) * size_of::<VersUnitC>();
+    let h: VersHeaderC = seg.read_one(at)?;
+    if h.magic != VERS_MAGIC
+        || h.version != 1
+        || h.nsb != seg.nsb
+        || (size_of::<VersHeaderC>() as u64) + (dirsz as u64) + h.blob_bytes > (state.vers_len.get() as u64)
+    {
+        return Err(seg_corrupt(format!(
+            "The version section starts with 0x{:08x}, version {}, {} units, {} bytes of vectors.",
+            h.magic, h.version, h.nsb, h.blob_bytes
+        )));
+    }
+    let mut vu = vec![VersUnitC::default(); seg.nsb as usize];
+    seg.read(at + (size_of::<VersHeaderC>() as u64), &mut vu)?;
+    for (u, v) in vu.iter().enumerate() {
+        if (v.flags & !(VU_VEC | VU_FROZEN)) != 0
+            || ((v.flags & VU_VEC) == 0 && (v.xlen != 0 || v.clen != 0))
+            || v.off > h.blob_bytes
+            || u64::from(v.xlen) + u64::from(v.clen) > h.blob_bytes - v.off
         {
             return Err(seg_corrupt(format!(
-                "The version section starts with 0x{:08x}, version {}, {} units, {} bytes of vectors.",
-                h.magic, h.version, h.nsb, h.blob_bytes
+                "The versions of unit {} (flags {}, {} + {} bytes at {}) lie outside the section.",
+                u, v.flags, v.xlen, v.clen, v.off
             )));
         }
-        let vu = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![VersUnitC::default(); s.nsb as usize])?;
-        seg_read_impl(seg, at + (size_of::<VersHeaderC>() as u64), dirsz, vu.as_mut_ptr().cast())?;
-        for (u, v) in vu.iter().enumerate() {
-            if (v.flags & !(VU_VEC | VU_FROZEN)) != 0
-                || ((v.flags & VU_VEC) == 0 && (v.xlen != 0 || v.clen != 0))
-                || v.off > h.blob_bytes
-                || u64::from(v.xlen) + u64::from(v.clen) > h.blob_bytes - v.off
-            {
+    }
+    let stored = seg.memory().alloc_slice(&vu)?;
+    state.vblob_at.set(at + (size_of::<VersHeaderC>() as u64) + (dirsz as u64));
+    state.vblob_len.set(h.blob_bytes);
+    state.vmin.set(h.min_xid);
+    state.vmax.set(h.max_xid);
+    state.vu.set(Some(stored));
+    Ok(stored)
+}
+pub(crate) fn version_range(seg: Segment<'_>) -> Result<(u32, u32), SiftError> {
+    if vers_tag(seg) {
+        return Ok((seg.entry.reserved, seg.entry.reserved));
+    }
+    let _ = version_units(seg)?;
+    let state = seg.state();
+    Ok((state.vmin.get(), state.vmax.get()))
+}
+pub(crate) fn version_summary(seg: Segment<'_>, u: u32) -> Result<VerSum, SiftError> {
+    if vers_tag(seg) {
+        let xid = seg.entry.reserved;
+        let cmin_hi = seg.header().sum_dl as u32;
+        return Ok(VerSum { any: true, frozen_rows: false, xmin_lo: xid, xmin_hi: xid, cmin_hi });
+    }
+    if !has_versions(seg) {
+        return Ok(VerSum::default());
+    }
+    let vu = &version_units(seg)?[u as usize];
+    let any = (vu.flags & VU_VEC) != 0;
+    let frozen_rows = !any || (vu.flags & VU_FROZEN) != 0;
+    Ok(VerSum { any, frozen_rows, xmin_lo: vu.xmin_lo, xmin_hi: vu.xmin_hi, cmin_hi: vu.cmin_hi })
+}
+pub(crate) fn version_unit(seg: Segment<'_>, u: u32, xmin: &mut [u32], cmin: &mut [u32]) -> Result<(), SiftError> {
+    let sbref = &seg.units()[u as usize];
+    let n = sbref.nrows as usize;
+    if vers_tag(seg) {
+        let cm = seg.header().sum_dl as u32;
+        xmin[..n].fill(seg.entry.reserved);
+        cmin[..n].fill(cm);
+        return Ok(());
+    }
+    if has_versions(seg) {
+        let vu = &version_units(seg)?[u as usize];
+        if (vu.flags & VU_VEC) != 0 {
+            let total = (vu.xlen as usize) + (vu.clen as usize);
+            let mut buf = vec![0u8; total];
+            seg.read(seg.state().vblob_at.get() + vu.off, &mut buf)?;
+            // SAFETY: `buf` holds `vu.xlen + vu.clen` bytes, and `xmin`/`cmin` have room for `n` rows.
+            let (ok_x, ok_c) = unsafe {
+                (
+                    sift_cver_decode(buf.as_ptr(), vu.xlen as usize, sbref.nrows, xmin.as_mut_ptr()),
+                    sift_cver_decode(
+                        buf.as_ptr().add(vu.xlen as usize),
+                        vu.clen as usize,
+                        sbref.nrows,
+                        cmin.as_mut_ptr(),
+                    ),
+                )
+            };
+            if !ok_x || !ok_c {
                 return Err(seg_corrupt(format!(
-                    "The versions of unit {} (flags {}, {} + {} bytes at {}) lie outside the section.",
-                    u, v.flags, v.xlen, v.clen, v.off
+                    "The versions of unit {} (SB {}) do not decode as {} rows.",
+                    u, sbref.id, sbref.nrows
                 )));
             }
-        }
-        let vu: &'static [VersUnitC] = vu;
-        let pv = s.state();
-        pv.vblob_at.set(at + (size_of::<VersHeaderC>() as u64) + (dirsz as u64));
-        pv.vblob_len.set(h.blob_bytes);
-        pv.vmin.set(h.min_xid);
-        pv.vmax.set(h.max_xid);
-        pv.vu.set(Some(vu));
-        Ok(vu)
-    }
-}
-pub unsafe fn sift_rs_cseg_ver_range(
-    seg: *mut SiftColSegmentC,
-    xmin_lo: *mut u32,
-    xmin_hi: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*seg;
-        if vers_tag(s) {
-            *xmin_lo = s.entry.reserved;
-            *xmin_hi = s.entry.reserved;
-        } else {
-            let _ = vers_units_impl(seg)?;
-            let pv = s.state();
-            *xmin_lo = pv.vmin.get();
-            *xmin_hi = pv.vmax.get();
-        }
-        Ok(())
-    }
-}
-/// # Safety
-/// `seg` is an open segment and `u` one of its units.
-pub unsafe fn sift_rs_cseg_ver_sum(seg: *mut SiftColSegmentC, u: u32) -> Result<VerSum, SiftError> {
-    // SAFETY: the caller passes an open segment.
-    unsafe {
-        let s = &*seg;
-        if vers_tag(s) {
-            let xid = s.entry.reserved;
-            let cmin_hi = (&*s.hdr).sum_dl as u32;
-            return Ok(VerSum { any: true, frozen_rows: false, xmin_lo: xid, xmin_hi: xid, cmin_hi });
-        }
-        if !sift_cseg_vers(s) {
-            return Ok(VerSum::default());
-        }
-        let vu = &vers_units_impl(seg)?[u as usize];
-        let any = (vu.flags & VU_VEC) != 0;
-        let frozen_rows = !any || (vu.flags & VU_FROZEN) != 0;
-        Ok(VerSum { any, frozen_rows, xmin_lo: vu.xmin_lo, xmin_hi: vu.xmin_hi, cmin_hi: vu.cmin_hi })
-    }
-}
-pub unsafe fn sift_rs_cseg_ver_unit(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    xmin: *mut u32,
-    cmin: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*seg;
-        let sbref = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        let n = sbref.nrows;
-        if vers_tag(s) {
-            let cm = (&*s.hdr).sum_dl as u32;
-            opt_slice_mut(xmin, n as usize).fill(s.entry.reserved);
-            opt_slice_mut(cmin, n as usize).fill(cm);
             return Ok(());
         }
-        if sift_cseg_vers(s) {
-            let vu = &vers_units_impl(seg)?[u as usize];
-            if (vu.flags & VU_VEC) != 0 {
-                let total = (vu.xlen as usize) + (vu.clen as usize);
-                let mut buf = vec![0u8; total];
-                let vblob_at = s.state().vblob_at.get();
-                seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr())?;
-                let ok_x = sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin);
-                let ok_c = sift_cver_decode(buf.as_ptr().add(vu.xlen as usize), vu.clen as usize, n, cmin);
-                if !ok_x || !ok_c {
-                    return Err(seg_corrupt(format!(
-                        "The versions of unit {} (SB {}) do not decode as {} rows.",
-                        u, sbref.id, n
-                    )));
-                }
-                return Ok(());
-            }
-        }
-        sift_pg_base::zero::zero_slice(xmin, n as usize);
-        sift_pg_base::zero::zero_slice(cmin, n as usize);
-        Ok(())
     }
+    xmin[..n].fill(0);
+    cmin[..n].fill(0);
+    Ok(())
 }
 /* ---------- live.c ---------- */
-fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
-    unsafe {
-        let sb_lo = (&*seg.hdr).sb_lo;
-        let mut out = Vec::with_capacity(seg.nsb as usize);
-        for r in opt_slice(seg.sbdir, seg.nsb as usize) {
-            out.push(SiftLiveUnitC { sbidx: r.id.wrapping_sub(sb_lo), nrows: r.nrows, rank_base: r.rank_base });
-        }
-        out
-    }
+fn live_units(seg: Segment<'_>) -> Vec<CSiftLiveUnit> {
+    let sb_lo = seg.header().sb_lo;
+    seg.units()
+        .iter()
+        .map(|r| CSiftLiveUnit { sbidx: r.id.wrapping_sub(sb_lo), nrows: r.nrows, rank_base: r.rank_base })
+        .collect()
 }
-pub(crate) unsafe fn sift_rs_cseg_live_audit(
-    seg: *mut SiftColSegmentC,
-    a: &mut SiftLiveAuditC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let units = seg_live_units(&*seg);
-        sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a)
-    }
+pub(crate) fn live_audit(seg: Segment<'_>) -> Result<CSiftLiveAudit, SiftError> {
+    let units = live_units(seg);
+    sift_rs_f1_live_audit(&seg.state().live.get(), &units)
 }
-pub(crate) unsafe fn sift_rs_cseg_live_repair(
-    seg: *mut SiftColSegmentC,
-    a: &mut SiftLiveAuditC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let units = seg_live_units(&*seg);
-        sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a)
-    }
+pub(crate) fn live_repair(seg: Segment<'_>) -> Result<CSiftLiveAudit, SiftError> {
+    let units = live_units(seg);
+    sift_rs_f1_live_repair(&seg.state().live.get(), &units)
 }
-pub unsafe fn sift_rs_cseg_live_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    unsafe {
-        let mut a = SiftLiveAuditC::default();
-        let units = seg_live_units(&*seg);
-        sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, &mut a)?;
-        let msg = if a.pages_damaged > 0 {
-            Some(format!(
-                "{} liveness pages, the first block {}, have a header or a special space (type, flags, reserved, generation) that is not that of a liveness page of the segment.\0",
-                a.pages_damaged, a.first_damaged
-            ))
-        } else if a.units_lost > 0 {
-            Some(format!(
-                "{} units have a cleared liveness bit and no dirty bit: a scan reads their rows as live.\0",
-                a.units_lost
-            ))
-        } else if a.ndead_header != a.cleared {
-            Some(format!("The liveness header counts {} dead rows, the liveness bits {}.\0", a.ndead_header, a.cleared))
-        } else {
-            None
-        };
-        if let Some(m) = msg {
-            sift_r3_live_corrupt_report(seg, m.as_ptr().cast())?;
-        }
-        Ok(())
+pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
+    let a = live_audit(seg)?;
+    let msg = if a.pages_damaged > 0 {
+        Some(format!(
+            "{} liveness pages, the first block {}, have a header or a special space (type, flags, reserved, generation) that is not that of a liveness page of the segment.\0",
+            a.pages_damaged, a.first_damaged
+        ))
+    } else if a.units_lost > 0 {
+        Some(format!(
+            "{} units have a cleared liveness bit and no dirty bit: a scan reads their rows as live.\0",
+            a.units_lost
+        ))
+    } else if a.ndead_header != a.cleared {
+        Some(format!("The liveness header counts {} dead rows, the liveness bits {}.\0", a.ndead_header, a.cleared))
+    } else {
+        None
+    };
+    if let Some(m) = msg {
+        // SAFETY: `seg` is an open segment, and `m` is NUL-terminated.
+        unsafe { sift_r3_live_corrupt_report(seg.as_ptr(), m.as_ptr().cast())? };
     }
+    Ok(())
 }
 /* ---------- dict_ref.c ---------- */
 pub unsafe fn sift_rs_seg_dict_ref_load(

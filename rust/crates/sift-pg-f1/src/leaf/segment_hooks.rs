@@ -7,12 +7,11 @@ use crate::host::{
     sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point, sift_sr_release, sift_sr_unlock,
 };
 use crate::lane::live::{live_byte_kept_rs, live_byte_rs, live_clear_rs, seg_read_header_used_rs};
-use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::lane::live2::{live_bits, live_ndead};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::*;
 use crate::seg::core::SiftSrRangeC;
-use crate::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
+use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::store::abi::dir_read_segs_rs;
 use crate::store::ops::{CSiftDirSnapshot, try_dir_read};
 use crate::table::col::dict::SiftCDictC;
@@ -20,7 +19,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f1_store::live_audit::{CSiftLiveAudit, live_start};
+use sift_f1_store::live_audit::live_start;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 pub(crate) unsafe fn sift_r3_sr_point(seg: *mut SiftColSegmentC) {
@@ -47,34 +46,6 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
         *ok_out = sift_colz_decompress(c_int::from(alg), src.cast(), slen, dst.cast(), dlen);
         SiftStatus::Ok
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_live_audit(
-    seg: *mut SiftColSegmentC,
-    units: *const SiftLiveUnitC,
-    nunits: u32,
-    a: *mut SiftLiveAuditC,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller passes an open segment, `nunits` units and a place for the result.
-    unsafe {
-        let units = opt_slice(units.cast(), nunits as usize);
-        a.cast::<CSiftLiveAudit>().write(sift_rs_f1_live_audit(&(&*seg).state().live.get(), units)?);
-    }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_live_repair(
-    seg: *mut SiftColSegmentC,
-    units: *const SiftLiveUnitC,
-    nunits: u32,
-    a: *mut SiftLiveAuditC,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller passes an open segment, `nunits` units and a place for the result.
-    unsafe {
-        let units = opt_slice(units.cast(), nunits as usize);
-        a.cast::<CSiftLiveAudit>().write(sift_rs_f1_live_repair(&(&*seg).state().live.get(), units)?);
-    }
-    Ok(())
 }
 pub(crate) unsafe fn sift_r3_live_corrupt_report(
     seg: *mut SiftColSegmentC,

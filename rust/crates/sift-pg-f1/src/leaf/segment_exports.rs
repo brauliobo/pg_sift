@@ -11,7 +11,10 @@ use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, xmin_hi: *mut u32) {
     unsafe {
         crate::leaf::segment_callbacks::seg_result(seg, || {
-            crate::seg::vers_live::sift_rs_cseg_ver_range(seg, xmin_lo, xmin_hi)
+            let (lo, hi) = crate::seg::vers_live::version_range(crate::seg::segment::Segment::from_raw(seg))?;
+            *xmin_lo = lo;
+            *xmin_hi = hi;
+            Ok(())
         });
     }
 }

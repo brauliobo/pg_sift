@@ -20,13 +20,13 @@ use crate::seg::dict_search::{
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::sift_rs_cseg_net_verify;
 use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube, unit_xecube};
-use crate::seg::points_stream::sift_rs_cseg_point_count;
+use crate::seg::points::point_count;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{LeafPart, RUNS, SETS, SKETCHES, unit_run};
 use crate::seg::sets_exports::{key_table, unit_sketch};
 use crate::seg::verify::{sift_rs_cseg_verify_mirror, sift_rs_cseg_verify_points};
 use crate::seg::verify_super::sift_rs_cseg_verify_super;
-use crate::seg::vers_live::sift_rs_cseg_live_verify;
+use crate::seg::vers_live::live_verify;
 use crate::seg::zone_prune::{sift_rs_cseg_verify_lst, sift_rs_cseg_zone};
 use crate::seg::{
     SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode,
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         }
         let cur = sift_r3_mcxt_current();
         let kt = sift_ktab_begin(s.schema, haskt.as_ptr(), cur);
-        sift_rs_cseg_live_verify(seg)?;
+        live_verify(s)?;
         sift_rs_cseg_verify_mirror(seg)?;
         verify_vers(seg)?;
         verify_dicts(seg)?;
@@ -407,8 +407,7 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
             crate::pg::error::check_interrupts()?;
         }
         for (c, &lc) in listed.iter().enumerate() {
-            let mut pcnt = 0u32;
-            host_result!(sift_rs_cseg_point_count(seg, c as i32, &mut pcnt))?;
+            let pcnt = point_count(s, c as i32)?;
             if lc + u64::from(dense[c]) != u64::from(pcnt) {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} lists {pcnt} rows, its units hold {lc} values."

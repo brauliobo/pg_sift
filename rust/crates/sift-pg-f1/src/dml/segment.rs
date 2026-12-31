@@ -1,7 +1,8 @@
 //! An open column segment.
 use crate::dml::stor_direct::{cseg_close, cseg_open};
 use crate::seg::core_exports::sift_rs_cseg_page_rows;
-use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
+use crate::seg::segment::Segment;
+use crate::seg::vers_live::{version_summary, version_unit};
 use crate::store::types::CSiftSegEntry;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -37,7 +38,7 @@ impl OpenSegment {
     }
     pub(crate) fn version_summary(&mut self, unit: u32) -> Result<VerSum, SiftError> {
         // SAFETY: the segment is open.
-        unsafe { sift_rs_cseg_ver_sum(self.0, unit) }
+        version_summary(unsafe { Segment::from_raw(self.0) }, unit)
     }
     /// Reads the insert versions of all rows of a unit.
     pub(crate) fn read_versions(
@@ -50,7 +51,7 @@ impl OpenSegment {
         xmin.resize(rows, 0);
         cmin.resize(rows, 0);
         // SAFETY: the segment is open, and both vectors have a place for each row of the unit.
-        unsafe { sift_rs_cseg_ver_unit(self.0, unit, xmin.as_mut_ptr(), cmin.as_mut_ptr()) }
+        version_unit(unsafe { Segment::from_raw(self.0) }, unit, xmin, cmin)
     }
     /// The first row of a block in its unit and the offsets that the unit stores.
     pub(crate) fn block_rows(

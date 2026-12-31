@@ -10,7 +10,7 @@ use crate::core::{
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
 use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
 use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
-use crate::seg::points_read::seg_points_read_impl;
+use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{RUNS, SETS, unit_run};
 use crate::seg::{
@@ -577,7 +577,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 acc.dict_n = dn;
             }
         }
-        let pl = seg_points_read_impl(seg)?;
+        let pl = point_leaves(s)?;
         if !pl.is_empty() {
             let p = &pl[c];
             if p.nslots != 0 {

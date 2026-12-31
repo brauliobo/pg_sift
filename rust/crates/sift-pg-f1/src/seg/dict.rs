@@ -3,7 +3,8 @@ pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
-use crate::seg::points_read::seg_points_read_impl;
+use crate::seg::points_read::point_leaves;
+use crate::seg::segment::Segment;
 use crate::seg::vers_live::{sift_rs_cseg_look_block, sift_rs_seg_dict_ref_load};
 use crate::seg::{
     DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SegLeaf, SiftCBisectC, SiftColSegmentC, ckeyed_get,
@@ -70,7 +71,7 @@ pub(crate) use crate::leaf::segment_callbacks::sift_r3_set_lazy_view;
 use crate::leaf::segment_callbacks::{sift_r3_dict_cached, sift_r3_set_dict_look};
 pub(crate) unsafe fn seg_dict_region(seg: *mut SiftColSegmentC, col: c_int) -> Result<(u64, u64), SiftError> {
     unsafe {
-        let _ = seg_points_read_impl(seg)?;
+        let _ = point_leaves(Segment::from_raw(seg))?;
         let s = &*seg;
         let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols as usize);
         let mut next = s.state().dict_end.get();

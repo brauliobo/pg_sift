@@ -106,11 +106,20 @@ seg_try! {
 
 seg_query! {
     cseg_point_is_tid(seg: *const sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| crate::seg::points::sift_rs_cseg_point_is_tid(s.cast_mut(), col, out);
+        |s: *const sift_pg_col::host::types::SiftColSegmentC, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::points::lists_addresses(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_point_count(seg: *const sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (u32, 0) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| sift_pg_base::guard::call_host(|eb| crate::seg::points_stream::sift_rs_cseg_point_count(s.cast_mut(), col, out, eb));
+        |s: *const sift_pg_col::host::types::SiftColSegmentC, out: &mut u32| -> Result<(), SiftError> {
+            *out = crate::seg::points::point_count(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_point_nkeys(seg: *const sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (u32, 0) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| sift_pg_base::guard::call_host(|eb| crate::seg::points_stream::sift_rs_cseg_point_nkeys(s.cast_mut(), col, out, eb));
+        |s: *const sift_pg_col::host::types::SiftColSegmentC, out: &mut u32| -> Result<(), SiftError> {
+            *out = crate::seg::points::point_keys(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_gorder_grouped_by(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, gcol: c_int) -> (bool, false) =>
         |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_grouped_by(s, col, gcol, out);
     cseg_dict_counted(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>

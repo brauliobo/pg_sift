@@ -5,7 +5,7 @@ use crate::abi::bm::{
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::pagg::pagg_start;
-use crate::seg::points_read::seg_points_read_impl;
+use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{LeafPart, RUNS, SETS, key_tables_span, super_span, unit_run};
 use crate::seg::unitbuf::unit_room;
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pl = seg_points_read_impl(seg)?;
+        let pl = point_leaves(Segment::from_raw(seg))?;
         if pl.is_empty() {
             *out = false;
             return Ok(());

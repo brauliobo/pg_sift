@@ -413,12 +413,11 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
         }
     }
 }
-pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
-    let nsb = s.nsb;
+fn unit_lower_bound(dir: &[crate::abi::bm::SiftColSBRefC], sb: u32) -> u32 {
+    let nsb = dir.len() as u32;
     if nsb == 0 {
         return 0;
     }
-    let dir = unsafe { crate::guard::opt_slice(s.sbdir, nsb as usize) };
     let id0 = dir[0].id;
     let id_last = dir[(nsb - 1) as usize].id;
     if sb <= id0 {
@@ -447,15 +446,21 @@ pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
     }
     lo + dir[lo as usize..hi as usize].partition_point(|e| e.id < sb) as u32
 }
-pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    unsafe {
-        let s = &*seg;
-        if seg_is_keyed(&s.entry) {
-            return SIFT_CUNIT_UNKNOWN;
-        }
-        let u = sift_cseg_unit_lower_bound(s, sb);
-        if u < s.nsb && opt_slice(s.sbdir, s.nsb as usize)[u as usize].id == sb { u } else { s.nsb }
+pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
+    // SAFETY: `s` has `s.nsb` units.
+    unit_lower_bound(unsafe { crate::guard::opt_slice(s.sbdir, s.nsb as usize) }, sb)
+}
+pub(crate) fn unit_of_sb(seg: crate::seg::segment::Segment<'_>, sb: u32) -> u32 {
+    if seg_is_keyed(&seg.entry) {
+        return SIFT_CUNIT_UNKNOWN;
     }
+    let dir = seg.units();
+    let u = unit_lower_bound(dir, sb);
+    if dir.get(u as usize).is_some_and(|e| e.id == sb) { u } else { seg.nsb }
+}
+pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
+    // SAFETY: the caller passes an open segment.
+    unit_of_sb(unsafe { crate::seg::segment::Segment::from_raw(seg) }, sb)
 }
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }

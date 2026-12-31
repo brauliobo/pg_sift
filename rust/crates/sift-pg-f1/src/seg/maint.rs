@@ -11,7 +11,8 @@ pub(super) use crate::leaf::segment_callbacks::{
 use crate::seg::core::{cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl};
 use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
-use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
+use crate::seg::segment::Segment;
+use crate::seg::vers_live::{version_summary, version_unit, version_units};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
 use core::ffi::c_void;
@@ -93,11 +94,12 @@ pub(crate) unsafe fn decode_unit_impl(
             cseg_dict_release_impl(seg)?;
         }
         if want.is_null() && seg_has_vers(s) {
-            let sum = sift_rs_cseg_ver_sum(seg, u)?;
+            let handle = Segment::from_raw(seg);
+            let sum = version_summary(handle, u)?;
             if sum.any {
                 let mut xm = vec![0u32; r.nrows as usize];
                 let mut cm = vec![0u32; r.nrows as usize];
-                sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+                version_unit(handle, u, &mut xm, &mut cm)?;
                 let mut k = 0u32;
                 for i in 0..r.nrows {
                     if dirty && ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
@@ -219,7 +221,8 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
         if pv.vers_len.get() == 0 || !seg_has_vers(s) {
             return Ok(());
         }
-        let units = vers_units_impl(seg)?;
+        let handle = Segment::from_raw(seg);
+        let units = version_units(handle)?;
         let sbdir = opt_slice(s.sbdir, s.nsb as usize);
         let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
@@ -233,7 +236,7 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
                 continue;
             }
             let n = sbdir[u_idx].nrows;
-            sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+            version_unit(handle, u, &mut xm, &mut cm)?;
             let (mut ulo, mut uhi, mut cmax, mut flags) = (0u32, 0u32, 0u32, 0u32);
             let mut first = true;
             for i in 0..(n as usize) {

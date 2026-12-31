@@ -1,9 +1,8 @@
-use crate::common::host_out;
 pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict_impl;
-use crate::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
-use crate::seg::points_stream::{sift_rs_cseg_point_check_tids, sift_rs_cseg_point_count};
+use crate::seg::points::{Listing, find_row, lists_addresses, point_count};
+use crate::seg::points_stream::check_point_tids;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, open_set, unit_run};
 use crate::seg::sets_exports::{run_blob, unit_sketch};
@@ -120,21 +119,19 @@ pub(super) unsafe fn verify_hll(
     }
 }
 fn verify_point_entry(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     c: c_int,
     key: i64,
     row: u32,
     u: u32,
     listed: &mut u64,
 ) -> Result<(), SiftError> {
-    let (mut dense, mut has) = (false, false);
-    unsafe { sift_rs_cseg_point_has(seg, c, key, row, &mut dense, &mut has) }?;
-    if !has {
+    let Some(listing) = find_row(seg, c, key, row)? else {
         return Err(seg_corrupt(format!(
             "The point directory of leaf {c} does not list row {row} of unit {u} under its key."
         )));
-    }
-    if !dense {
+    };
+    if listing == Listing::Row {
         *listed += 1;
     }
     Ok(())
@@ -149,7 +146,8 @@ pub(super) unsafe fn verify_point(
     listed: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pcnt = host_out(0u32, |output, err| sift_rs_cseg_point_count(seg, c, output, err))?;
+        let handle = Segment::from_raw(seg);
+        let pcnt = point_count(handle, c)?;
         if pcnt == 0 {
             return Ok(());
         }
@@ -159,10 +157,16 @@ pub(super) unsafe fn verify_point(
         if !col.ovf.is_null() && opt_slice(col.ovf, (col.n as usize).div_ceil(64)).iter().any(|&w| w != 0) {
             return Err(seg_corrupt(format!("Leaf {c} has a point directory and an overflow value in the unit {u}.")));
         }
-        let is_tid = sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_point_is_tid(seg, c, output))?;
-        if is_tid {
-            let mut ok = false;
-            sift_rs_cseg_point_check_tids(seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok)?;
+        if lists_addresses(handle, c)? {
+            let nu = col.n as usize;
+            let ok = check_point_tids(
+                handle,
+                c,
+                opt_slice(col.key, nu),
+                opt_slice(col.nulls, nu.div_ceil(64)),
+                opt_slice(keys, nu),
+                listed,
+            )?;
             if !ok {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
@@ -170,8 +174,7 @@ pub(super) unsafe fn verify_point(
             }
             return Ok(());
         }
-        let s = &*seg;
-        let sbref = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
+        let sbref = &handle.units()[u as usize];
         let base = sbref.rank_base as u32;
         let col_keys = opt_slice(col.key, col.n as usize);
         if let Some(g) = grp {
@@ -193,7 +196,7 @@ pub(super) unsafe fn verify_point(
                         if i > 0 && tmp[i - 1] == key {
                             continue;
                         }
-                        verify_point_entry(seg, c, key, base + r, u, listed)?;
+                        verify_point_entry(handle, c, key, base + r, u, listed)?;
                     }
                 } else {
                     for i in 0..gn {
@@ -211,7 +214,7 @@ pub(super) unsafe fn verify_point(
                         if dup {
                             continue;
                         }
-                        verify_point_entry(seg, c, key, base + r, u, listed)?;
+                        verify_point_entry(handle, c, key, base + r, u, listed)?;
                     }
                 }
                 j += gn;
@@ -222,9 +225,7 @@ pub(super) unsafe fn verify_point(
             if bit_test(col.nulls, i as u32) {
                 continue;
             }
-            let (mut dense, mut has) = (false, false);
-            sift_rs_cseg_point_has(seg, c, key, base + (i as u32), &mut dense, &mut has)?;
-            if !has {
+            if find_row(handle, c, key, base + (i as u32))?.is_none() {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list row {} of unit {u} under its key.",
                     base + (i as u32)

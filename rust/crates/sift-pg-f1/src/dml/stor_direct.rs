@@ -23,7 +23,7 @@ use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_uni
 use crate::seg::maint_verify::sift_rs_cseg_verify;
 use crate::seg::pagg::{pagg_bytes, unit_cube};
 use crate::seg::segment::Segment;
-use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
+use crate::seg::vers_live::{version_range as seg_version_range, version_summary, version_unit};
 use crate::seg::zone_prune::{cseg_kinds_exact_impl, sift_rs_cseg_leaf_stats};
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -72,8 +72,12 @@ stor_fns! {
         cseg_open_impl(relation.cast(), entry, cx)
     };
     pub cseg_close(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> () => cseg_close_impl(seg);
-    pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32) -> sift_table_f1::mvcc::VerSum => sift_rs_cseg_ver_sum(seg, u);
-    pub cseg_ver_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, xmin: *mut u32, cmin: *mut u32, u: u64) -> () => sift_rs_cseg_ver_unit(seg, u as u32, xmin, cmin);
+    pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32) -> sift_table_f1::mvcc::VerSum => version_summary(Segment::from_raw(seg), u);
+    pub cseg_ver_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, xmin: *mut u32, cmin: *mut u32, u: u64) -> () => {
+        let seg = Segment::from_raw(seg);
+        let n = seg.units()[u as usize].nrows as usize;
+        version_unit(seg, u as u32, sift_pg_base::guard::opt_slice_mut(xmin, n), sift_pg_base::guard::opt_slice_mut(cmin, n))
+    };
     pub cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg, out));
     pub col_open_table(rel: *mut sift_abi::HostRel, schema: *const sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *const c_void, vis: *const c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> u64 =>
         host_out(ptr::null_mut(), |output, err| sift_rs_col_open_table(rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32, mcxt, output, err)).map(|out| out as usize as u64);
@@ -149,9 +153,8 @@ pub struct VersionRange {
     pub high: u64,
 }
 pub fn version_range(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Result<VersionRange, SiftError> {
-    let (mut lo, mut hi) = (0u32, 0u32);
     // SAFETY: `seg` is a valid segment handle.
-    unsafe { sift_rs_cseg_ver_range(seg, &mut lo, &mut hi)? };
+    let (lo, hi) = seg_version_range(unsafe { Segment::from_raw(seg) })?;
     Ok(VersionRange { low: u64::from(lo), high: u64::from(hi) })
 }
 
