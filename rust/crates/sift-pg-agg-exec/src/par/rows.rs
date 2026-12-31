@@ -255,7 +255,7 @@ unsafe extern "C" fn row_store(
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
             let tk = &mut *tk_ptr;
@@ -322,7 +322,7 @@ unsafe extern "C" fn rows_phase1(
     done: *mut u32,
     err: *mut CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let r = &mut *vr.cast::<CSiftParRows>();
 

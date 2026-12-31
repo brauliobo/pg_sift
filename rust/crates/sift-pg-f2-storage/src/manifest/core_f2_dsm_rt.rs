@@ -447,7 +447,7 @@ static WIDE_SHM: AtomicPtr<WideIoShmSlot> = AtomicPtr::new(ptr::null_mut());
 static WIDE_SHM_TRIED: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
 unsafe extern "C" fn wide_shm_init_cb(raw: *mut c_void, _area: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let (mut max_slots, mut my_slot) = (0, 0);
             sift_cf2_rt_proc_info(&mut max_slots, &mut my_slot);

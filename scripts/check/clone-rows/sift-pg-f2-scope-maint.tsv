@@ -168,8 +168,10 @@
 3	fn	fuse_pm_view
 14	fn	get_var_bits
 7	fn	gf2_matrix_times
-5	fn	gone_bytes_cb
+3	fn	gone_bytes_cb
+3	fn	gone_evict_one_cb
 4	fn	gone_need_covers
+3	fn	gone_oldest_cb
 14	fn	gran_read_impl
 8	fn	group_has_buckets
 8	fn	group_has_rollup
@@ -194,9 +196,11 @@
 6	fn	mcxt_create_child
 11	fn	measure_fn_from_u32
 6	fn	member_head
-5	fn	memo_bytes_cb
+3	fn	memo_bytes_cb
 10	fn	memo_ensure_registered
-7	fn	memo_invalidate_cb
+3	fn	memo_evict_one_cb
+6	fn	memo_invalidate_cb
+3	fn	memo_oldest_cb
 10	fn	merge_day_time
 8	fn	merge_guard_cb
 9	fn	merge_leaf_bounds
@@ -425,7 +429,6 @@
 6	fn	sift_rs_f2b_bridge_subxact_cb
 7	fn	sift_rs_f2b_cow_dead_bytes
 21	fn	sift_rs_f2b_filter_live_replaced
-4	fn	sift_rs_f2b_probe_cache_inval
 21	fn	sift_rs_f2b_rowset_to_cache_entry
 27	fn	sift_rs_test_preagg_index_part
 14	fn	sift_scope_am_plan_impact

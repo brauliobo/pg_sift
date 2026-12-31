@@ -189,7 +189,7 @@ fn esc_table_bytes() -> usize {
         + 128
 }
 unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let aligned = ((raw as usize) + 127) & !127;
         let s_raw = aligned as *mut CSiftRowLockShmLayout;
         let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };

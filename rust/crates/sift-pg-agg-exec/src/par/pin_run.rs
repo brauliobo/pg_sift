@@ -78,7 +78,7 @@ unsafe extern "C" fn pin_fill_cb(
     o: *mut CParGroupBatch,
     e: *mut CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let r = a.cast::<CSiftAggPinRun>();
         let Some(fill_fn) = (*r).d.fill else {
             return false;
@@ -121,7 +121,7 @@ unsafe extern "C" fn pop_p1(
     d: *mut u32,
     e: *mut CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let Some(f) = sift_par_group_ops.phase1 else {
             return false;
         };
@@ -129,7 +129,7 @@ unsafe extern "C" fn pop_p1(
     })
 }
 unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let Some(f) = sift_par_group_ops.prepare else {
             return false;
         };
@@ -137,7 +137,7 @@ unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> boo
     })
 }
 unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let Some(f) = sift_par_group_ops.seal else {
             return false;
         };
@@ -145,7 +145,7 @@ unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
     })
 }
 unsafe extern "C" fn pop_p2(v: *mut c_void, t: c_int, p: u32, w: *mut CSiftArena, e: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let Some(f) = sift_par_group_ops.phase2 else {
             return false;
         };

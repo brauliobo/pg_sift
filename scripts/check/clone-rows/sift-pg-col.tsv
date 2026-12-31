@@ -23,7 +23,7 @@
 11	fn	blob_enc
 4	fn	btree_unique
 10	fn	check_dup_hop_err
-17	fn	check_same_type
+16	fn	check_same_type
 4	fn	copy_why
 3	fn	default
 12	fn	default
@@ -31,6 +31,7 @@
 3	fn	entry_len
 14	fn	from
 2	fn	hist_fences
+11	fn	journal_make_lock_check
 4	fn	leaf_overflow
 8	fn	list_set
 12	fn	minmax_f64_scalar

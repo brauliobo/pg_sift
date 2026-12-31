@@ -292,7 +292,7 @@ unsafe extern "C" fn dump_post_cb(
     _plen: *const u32,
     n: c_int,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let (d, ks, ts) = unsafe {
             (&mut *arg.cast::<HeapDumpCtx>(), opt_slice(keys, n.max(0) as usize), opt_slice(tfs, n.max(0) as usize))
         };

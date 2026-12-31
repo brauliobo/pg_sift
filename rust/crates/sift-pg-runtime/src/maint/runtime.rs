@@ -83,7 +83,7 @@ fn note_dynamic_async(m: *mut sift_abi::HostMaintTable, async_on: bool, src: u64
     }
 }
 pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostMaintTable) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let (async_on, maxw, nap) = RT.with(|r| {
             let s = r.borrow();
             (s.async_on, s.max_workers, s.naptime_ms)

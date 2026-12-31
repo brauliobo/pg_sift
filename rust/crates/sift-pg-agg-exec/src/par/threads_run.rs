@@ -157,7 +157,7 @@ unsafe extern "C" fn op_p1(
     d: *mut u32,
     e: *mut CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let Some(f) = (*scan_kind_ptr(p).ops).phase1 else {
             return false;
@@ -166,7 +166,7 @@ unsafe extern "C" fn op_p1(
     })
 }
 unsafe extern "C" fn op_prep(vp: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let Some(f) = (*scan_kind_ptr(p).ops).prepare else {
             return false;
@@ -188,7 +188,7 @@ unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
     }
 }
 unsafe extern "C" fn op_p2(vp: *mut c_void, t: c_int, pt: u32, w: *mut CSiftArena, e: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let Some(f) = (*scan_kind_ptr(p).ops).phase2 else {
             return false;

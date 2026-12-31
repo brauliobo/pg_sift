@@ -34,7 +34,7 @@ pub(crate) unsafe extern "C" fn sift_crt_start_worker(p0: *const c_void) -> crat
     f
 }
 pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1: *const c_char) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         misc::sift_bgw_check_build();
         shm_budget::sift_shm_exit_after_connect();
         if crate::crt::worker::sift_worker_paced() {

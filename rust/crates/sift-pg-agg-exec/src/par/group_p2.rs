@@ -81,7 +81,7 @@ unsafe extern "C" fn group_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let g = &mut *vg.cast::<CSiftParGroup>();
             let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();

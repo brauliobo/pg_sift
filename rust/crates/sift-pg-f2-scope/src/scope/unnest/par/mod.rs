@@ -353,7 +353,7 @@ unsafe extern "C" fn grp_fill_cb(
     out: *mut crate::shared::CSiftParGroupBatch,
     err: *mut crate::shared::CSiftErr,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let r = &mut *ctx.cast::<UnParState>();
             let sl = &r.slots[(lo as usize) % r.nslots];

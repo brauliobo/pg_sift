@@ -162,7 +162,7 @@
 4	fn	attribute_layout
 6	fn	begin_final_call
 3	fn	begin_hybrid
-9	fn	bind_case_cb
+8	fn	bind_case_cb
 4	fn	bind_store_host
 8	fn	bitmap_node_info
 4	fn	block_all_visible
@@ -243,8 +243,9 @@
 4	fn	dlen
 3	fn	doc_nulls_as_presence_rs
 5	fn	drop
-13	fn	elem_cols_mut_cb
+8	fn	elem_cols_mut_cb
 5	fn	elem_ord_slot
+8	fn	elem_reads_mut_cb
 8	fn	elem_var_cols_walk
 5	fn	emit_chunk
 10	fn	empty_par_state
@@ -371,7 +372,7 @@
 15	fn	locator
 3	fn	lock_relation_predicate
 7	fn	lookup_operator
-13	fn	lookup_probe_qual_cb
+8	fn	lookup_probe_qual_cb
 11	fn	lookup_probe_qual_node
 3	fn	lookup_subplan_ok
 3	fn	machine_eligible
@@ -411,7 +412,7 @@
 3	fn	or_rows_end
 7	fn	or_rows_next
 6	fn	or_rows_put
-11	fn	outer_terms_cb
+8	fn	outer_terms_cb
 6	fn	own_quals_from_sets
 13	fn	owned_drop
 6	fn	pair_buf_late_cb
@@ -487,11 +488,11 @@
 3	fn	relids_in_jointree
 21	fn	remap_columns_impl
 4	fn	remove
-13	fn	res_mutator_cb
+8	fn	res_mutator_cb
 16	fn	rescan_op
 5	fn	resid_filter
 21	fn	resolve_const
-11	fn	resolve_ios_vars_cb
+8	fn	resolve_ios_vars_cb
 6	fn	rest_outer_refs_and_quiet
 10	fn	result_vec_type_of
 17	fn	rewrite
@@ -539,7 +540,7 @@
 8	fn	sift_agg_clause_make
 13	fn	sift_agg_clause_make_exec
 10	fn	sift_agg_cte_lineage_rewrite
-6	fn	sift_agg_distinct_key_presence
+7	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_distinct_tests
 15	fn	sift_agg_fuse_const_params
 7	fn	sift_agg_fuse_plan_may_raise
@@ -550,7 +551,7 @@
 17	fn	sift_agg_group_order_may_raise
 10	fn	sift_agg_having_filter_push
 5	fn	sift_agg_index_addr_frac
-6	fn	sift_agg_invert_parents
+7	fn	sift_agg_invert_parents
 13	fn	sift_agg_join_paths
 9	fn	sift_agg_live_leaves
 5	fn	sift_agg_mark_join_unnest
@@ -626,7 +627,7 @@
 9	fn	star_probe
 13	fn	step
 9	fn	store_open
-13	fn	strip_nulling_cb
+8	fn	strip_nulling_cb
 4	fn	table_quals
 15	fn	take
 5	fn	target_entry
@@ -639,7 +640,7 @@
 4	fn	tle_expr_by_resno
 4	fn	tle_expr_by_resno
 3	fn	tle_info
-13	fn	to_exec_mut_cb
+8	fn	to_exec_mut_cb
 5	fn	trunc_unit_back_days
 5	fn	try_expr_children_fast
 3	fn	two_const_double

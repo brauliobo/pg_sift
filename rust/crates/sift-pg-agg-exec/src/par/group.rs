@@ -447,7 +447,7 @@ pub unsafe extern "C" fn ent_store(
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
             let tk = &mut *tk_ptr;
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
     }
 }
 pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut CSiftErr) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let g = &mut *vg.cast::<CSiftParGroup>();
 

@@ -347,7 +347,6 @@
 14	fn	sift_scope_members
 2	fn	sift_srun_active
 14	fn	sift_tbl_f1_tuple_delete_rs
-9	fn	sift_tbl_scan_sample_next_block
 2	fn	sift_tbl_seg_unfrozen
 10	fn	sift_tomb_each_end
 4	fn	sift_tomb_sync_all

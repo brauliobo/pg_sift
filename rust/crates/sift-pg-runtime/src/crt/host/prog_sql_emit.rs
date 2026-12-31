@@ -356,21 +356,19 @@ unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> 
     }
 }
 fn report_row(row: &CProgressRow, out: &mut ReportCtx) -> Result<(), SiftError> {
-    sift_pg_base::ffi_catch_or!(Ok(()), {
-        sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
-        let mut sum = sift_progress_sum(row);
-        if !unsafe { row_visible(row, out.local)? } {
-            return Ok(());
+    sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
+    let mut sum = sift_progress_sum(row);
+    if !unsafe { row_visible(row, out.local)? } {
+        return Ok(());
+    }
+    (out.attached, out.finished) = count_workers(row, out.local, &mut sum);
+    emit_sample_rows(out, row, &sum, -1)?;
+    for (i, sample) in row.participants.iter().enumerate() {
+        if sample.pid != 0 {
+            emit_sample_rows(out, row, sample, i as i32)?;
         }
-        (out.attached, out.finished) = count_workers(row, out.local, &mut sum);
-        emit_sample_rows(out, row, &sum, -1)?;
-        for (i, sample) in row.participants.iter().enumerate() {
-            if sample.pid != 0 {
-                emit_sample_rows(out, row, sample, i as i32)?;
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_crt_resource_usage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
