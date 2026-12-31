@@ -14,6 +14,7 @@ pub struct CSiftKeyShape {
     pub str_col: bool,
     pub npay: u8,
 }
+sift_pg_base::from_zeros!(CSiftKeyShape);
 /// C-ABI mirror of `SiftTabKey` (`src/agg/par/keytab.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,7 +28,7 @@ pub struct CSiftTabKey {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyTab {
-    pub a: *mut CSiftArena,
+    a: *mut CSiftArena,
     pub sh: CSiftKeyShape,
     pub borrow: bool,
     pub ew: u32,
@@ -35,10 +36,44 @@ pub struct CSiftKeyTab {
     pub count: u32,
     pub ecap: u32,
     pub scap: u32,
-    pub ent: *mut u64,
-    pub slot: *mut u64,
+    ent: *mut u64,
+    slot: *mut u64,
     pub direct_n: u32,
     pub direct_lo: u64,
+}
+sift_pg_base::from_zeros!(CSiftKeyTab);
+impl CSiftKeyTab {
+    #[inline]
+    pub(crate) const fn arena_ptr(&self) -> *mut CSiftArena {
+        self.a
+    }
+    #[inline]
+    pub(crate) fn entries_words(&self) -> &[u64] {
+        // SAFETY: `sift_keytab_init*` and `ents_alloc` keep `count * ew` initialized words at `ent`.
+        unsafe { crate::guard::opt_slice(self.ent, (self.count as usize) * (self.ew as usize)) }
+    }
+    #[inline]
+    pub(crate) fn entry(&self, id: u32) -> &[u64] {
+        let ew = self.ew as usize;
+        &self.entries_words()[(id as usize) * ew..][..ew]
+    }
+    #[inline]
+    pub(crate) fn payload(&self, id: u32) -> &[u64] {
+        &self.entry(id)[self.payoff as usize..]
+    }
+    #[inline]
+    pub(crate) fn payload_mut(&mut self, id: u32) -> &mut [u64] {
+        let (ew, payoff) = (self.ew as usize, self.payoff as usize);
+        // SAFETY: as in `entries_words`, and the table is borrowed for writing.
+        let all = unsafe { crate::guard::opt_slice_mut(self.ent, (self.count as usize) * ew) };
+        &mut all[(id as usize) * ew..][payoff..ew]
+    }
+    /// # Safety
+    /// `id < self.count`, and the caller must not alias another thread's mutable access to the same entry.
+    #[inline]
+    pub(crate) unsafe fn payload_ptr(&self, id: u32) -> *mut u64 {
+        unsafe { self.ent.add((id as usize) * (self.ew as usize) + (self.payoff as usize)) }
+    }
 }
 pub unsafe extern "C" fn sift_key_hash(sh: *const CSiftKeyShape, w: *const u64, p: *const u8, len: u32) -> u64 {
     let (str_col, words, str_bytes) = unsafe {

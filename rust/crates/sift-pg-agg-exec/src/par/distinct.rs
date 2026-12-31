@@ -6,6 +6,7 @@ use crate::group::cmp::CSiftArena;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct_p2::{CSiftDuPair, sift_dist_phase2};
 use crate::par::group::SIFT_ARENA_ALIGN;
+use crate::par::group::fail_mem;
 use crate::par::group_p2::alloc_per_worker;
 use crate::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_init_direct,
@@ -22,7 +23,6 @@ use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 type DistFillFn =
@@ -141,19 +141,6 @@ pub const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
 #[inline]
 pub const fn rec_bytes(d: &CSiftParDistinct) -> usize {
     if d.grouped { size_of::<CSiftDuPair>() } else { size_of::<u64>() }
-}
-#[inline]
-fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
-    unsafe { sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
-    false
-}
-#[inline]
-pub unsafe fn keytab_at(t: &CSiftKeyTab, id: u32) -> *mut u64 {
-    unsafe { t.ent.add((id as usize) * (t.ew as usize)) }
-}
-#[inline]
-pub unsafe fn keytab_pay(t: &CSiftKeyTab, e: *mut u64) -> *mut u64 {
-    unsafe { e.add(t.payoff as usize) }
 }
 #[inline]
 pub unsafe fn keytab_key(e: *const u64) -> CSiftTabKey {
@@ -291,7 +278,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
     }
 }
 #[inline]
-fn row_key(
+unsafe fn row_key(
     d: &CSiftParDistinct,
     b: &CSiftParDistinctBatch,
     i: usize,
@@ -325,7 +312,7 @@ unsafe fn rows_in(
     unsafe {
         let n = b.n as usize;
         if !d.grouped {
-            *keytab_pay(&w.keys, keytab_at(&w.keys, 0)) += u64::from(b.n);
+            w.keys.payload_mut(0)[0] += u64::from(b.n);
         } else if d.direct {
             for i in 0..n {
                 let word = *b.key[0].add(i);
@@ -335,7 +322,7 @@ unsafe fn rows_in(
                 }
                 let kid = at as u32;
                 *kids.add(i) = kid;
-                *keytab_pay(&w.keys, keytab_at(&w.keys, kid)) += 1;
+                w.keys.payload_mut(kid)[0] += 1;
             }
         } else {
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
@@ -347,7 +334,7 @@ unsafe fn rows_in(
                     return false;
                 }
                 *kids.add(i) = kid;
-                *keytab_pay(&w.keys, keytab_at(&w.keys, kid)) += 1;
+                w.keys.payload_mut(kid)[0] += 1;
             }
         }
         let kids = crate::guard::opt_slice(kids, n);
@@ -355,33 +342,27 @@ unsafe fn rows_in(
             let arg = crate::guard::opt_slice(b.sum[m], n);
             if !d.grouped {
                 let acc = arg.iter().copied().fold(0u64, u64::wrapping_add);
-                {
-                    let p = keytab_pay(&w.keys, keytab_at(&w.keys, 0)).add(1 + m);
-                    *p = (*p).wrapping_add(acc);
-                }
+                let p = &mut w.keys.payload_mut(0)[1 + m];
+                *p = (*p).wrapping_add(acc);
             } else {
                 for i in 0..n {
-                    {
-                        let kid = kids[i];
-                        let p = keytab_pay(&w.keys, keytab_at(&w.keys, kid)).add(1 + m);
-                        *p = (*p).wrapping_add(arg[i]);
-                    }
+                    let kid = kids[i];
+                    let p = &mut w.keys.payload_mut(kid)[1 + m];
+                    *p = (*p).wrapping_add(arg[i]);
                 }
             }
         }
         for m in 0..usize::from(d.sp.nmm) {
             let is_max = ((d.sp.mm_max >> m) & 1) != 0;
             let off_mm = dist_pay_mm(d, m);
+            let arena = w.keys.arena_ptr();
             for (i, sr) in crate::guard::opt_slice(b.mm[m], n).iter().enumerate() {
                 if sr.len == SIFT_STR_NULL {
                     continue;
                 }
                 let kid = if !d.grouped { 0 } else { kids[i] };
-                let ok = {
-                    let slot = keytab_pay(&w.keys, keytab_at(&w.keys, kid)).add(off_mm);
-                    dist_mm_offer(slot, is_max, sr.p, sr.len, w.keys.a)
-                };
-                if !ok {
+                let slot = w.keys.payload_mut(kid)[off_mm..].as_mut_ptr();
+                if !dist_mm_offer(slot, is_max, sr.p, sr.len, arena) {
                     return false;
                 }
             }
@@ -510,9 +491,9 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
                 false
             } else {
                 (0..w.keys.count).all(|id| {
-                    let e = keytab_at(&w.keys, id);
-                    let pay = crate::guard::opt_slice(keytab_pay(&w.keys, e), words - 1);
-                    w.agg.put(radix_part(*e), words, |rec| {
+                    let hash = w.keys.entry(id)[0];
+                    let pay = &w.keys.payload(id)[..words - 1];
+                    w.agg.put(radix_part(hash), words, |rec| {
                         rec.word(id.into());
                         rec.words(pay);
                     })
@@ -535,7 +516,7 @@ unsafe extern "C" fn distinct_phase2(
     err: *mut CSiftErr,
 ) -> bool {
     (unsafe { sift_dist_phase2(&*vd.cast(), t, part, work) })
-        || fail_mem(err, c"parallel distinct: the arena of a partition is full")
+        || unsafe { fail_mem(err, c"parallel distinct: the arena of a partition is full") }
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nleft: u32) {
     unsafe {

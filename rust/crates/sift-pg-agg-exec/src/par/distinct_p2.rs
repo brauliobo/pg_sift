@@ -2,12 +2,13 @@ use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEY_HEAD, SIFT_KEYTAB_NONE};
 use crate::group::cmp::CSiftArena;
 use crate::host::{sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash};
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistScan};
-use crate::par::keytab::{CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed};
+use crate::par::keytab::{CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed};
 use crate::par::radix_out::RadixOut;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_ht::hash::du64_pair_hash;
+use sift_pg_base::zero::FromZeros;
 const DIST_TILE: usize = 256;
 const DIST_FIRST_CAP: u64 = 1024;
 const DIST_PART_MAX: u64 = 16_384;
@@ -38,14 +39,6 @@ const fn dist_pay_mm(d: &CSiftParDistinct, m: u32) -> usize {
 #[inline]
 const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
     dist_pay_mm(d, d.sp.nmm as u32)
-}
-#[inline]
-fn keytab_at(t: &CSiftKeyTab, id: u32) -> *mut u64 {
-    unsafe { t.ent.add((id as usize) * (t.ew as usize)) }
-}
-#[inline]
-unsafe fn keytab_pay(t: &CSiftKeyTab, e: *mut u64) -> *mut u64 {
-    unsafe { e.add(t.payoff as usize) }
 }
 #[inline]
 unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
@@ -169,7 +162,7 @@ unsafe fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> b
 unsafe fn text_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
         for &code in chunk {
-            if keytab_intern_of(&mut p.v2, keytab_at(&src.vals, code as u32)) == SIFT_KEYTAB_NONE {
+            if keytab_intern_of(&mut p.v2, src.vals.entry(code as u32).as_ptr()) == SIFT_KEYTAB_NONE {
                 return false;
             }
         }
@@ -184,28 +177,28 @@ unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> boo
         let pay_last = dist_pay_last(d);
         let words = 1 + pay_last;
         for rec in chunk.chunks_exact(words) {
-            let e = keytab_at(src_keys, rec[0] as u32);
-            let id = keytab_intern_of(&mut p.k2, e);
+            let src_id = rec[0] as u32;
+            let id = keytab_intern_of(&mut p.k2, src_keys.entry(src_id).as_ptr());
             if id == SIFT_KEYTAB_NONE {
                 return false;
             }
-            let pay = keytab_pay(&p.k2, keytab_at(&p.k2, id));
+            let pay = p.k2.payload_mut(id);
             for m in 0..=nsum {
-                *pay.add(m) = (*pay.add(m)).wrapping_add(rec[1 + m]);
+                pay[m] = pay[m].wrapping_add(rec[1 + m]);
             }
             for m in 0..nmm {
                 let mm_off = dist_pay_mm(d, m);
                 let s = &rec[1 + mm_off..][..3];
                 if s[1] != 0 {
                     dist_mm_offer_borrow(
-                        pay.add(mm_off),
+                        pay[mm_off..].as_mut_ptr(),
                         ((mm_max >> m) & 1) != 0,
                         crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const(),
                         (s[1] - 1) as u32,
                     );
                 }
             }
-            *keytab_pay(src_keys, e).add(pay_last) = u64::from(id);
+            *src_keys.payload_ptr(src_id).add(pay_last) = u64::from(id);
         }
         true
     }
@@ -217,7 +210,7 @@ unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bo
         let as_written = direct && !vstr;
         let pay_last = dist_pay_last(d);
         let tab: &CSiftKeyTab = if direct { &p.scans[p.t].keys } else { &p.k2 };
-        let distinct = keytab_pay(tab, keytab_at(tab, 0)).add(pay_last);
+        let distinct = tab.payload_ptr(0).add(pay_last);
         let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
         let (pairs, _) = chunk.as_chunks::<2>();
         for pairs in pairs.chunks(DIST_TILE) {
@@ -233,11 +226,10 @@ unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bo
                 for dst_p in &mut tile[..m] {
                     let rp = *dst_p;
                     let kid = rp.gid1 - 1;
-                    let g =
-                        if direct { kid } else { *keytab_pay(src_keys, keytab_at(src_keys, kid)).add(pay_last) as u32 };
+                    let g = if direct { kid } else { *src_keys.payload_ptr(kid).add(pay_last) as u32 };
                     let mut v = rp.val;
                     if vstr {
-                        let vid = keytab_intern_of(&mut p.v2, keytab_at(src_vals, v as u32));
+                        let vid = keytab_intern_of(&mut p.v2, src_vals.entry(v as u32).as_ptr());
                         if vid == SIFT_KEYTAB_NONE {
                             return false;
                         }
@@ -256,12 +248,13 @@ unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bo
         true
     }
 }
-fn keys_out(p: &P2<'_>) -> bool {
+unsafe fn keys_out(p: &P2<'_>) -> bool {
     unsafe {
         if p.k2.count == 0 {
             return true;
         }
-        let bytes = (p.k2.count as usize) * (p.k2.ew as usize) * size_of::<u64>();
+        let words = p.k2.entries_words();
+        let bytes = size_of_val(words);
         let state_arena = {
             let ar = p.d.ar;
             &mut (*ar).w[p.t].state
@@ -275,7 +268,11 @@ fn keys_out(p: &P2<'_>) -> bool {
             let o = &mut *o;
             o.next = ptr::null_mut();
             o.n = p.k2.count;
-            sift_pg_base::guard::copy_opt(p.k2.ent.cast::<u8>(), o_raw.cast::<u8>().add(size_of::<DistOut>()), bytes);
+            sift_pg_base::guard::copy_opt(
+                words.as_ptr().cast::<u8>(),
+                o_raw.cast::<u8>().add(size_of::<DistOut>()),
+                bytes,
+            );
             let w = &mut *p.d.results.own(p.t);
             if w.out.is_null() {
                 w.out = o;
@@ -290,20 +287,7 @@ fn keys_out(p: &P2<'_>) -> bool {
 pub unsafe fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: *mut CSiftArena) -> bool {
     unsafe {
         let scans = d.scans.sealed();
-        let zero_tab = CSiftKeyTab {
-            a: ptr::null_mut(),
-            sh: CSiftKeyShape { kw: 0, str_col: false, npay: 0 },
-            borrow: false,
-            ew: 0,
-            payoff: 0,
-            count: 0,
-            ecap: 0,
-            scap: 0,
-            ent: ptr::null_mut(),
-            slot: ptr::null_mut(),
-            direct_n: 0,
-            direct_lo: 0,
-        };
+        let zero_tab = CSiftKeyTab::new_zeroed();
         let mut p = P2 {
             d,
             scans,
