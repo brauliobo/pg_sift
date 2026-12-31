@@ -1,7 +1,5 @@
 #![cfg(feature = "host-pg")]
 
-mod common;
-
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
@@ -186,14 +184,22 @@ fn preagg_cube_calendar_and_zone_bounds() {
     let score = unsafe { sift_agg_preagg_dist_score(opt_slice(modes.as_ptr(), 4), 4) };
     assert_eq!(score, 30);
 
-    // SAFETY: the schema and column contain only integers, booleans and nullable pointers.
-    let mut schema: SiftColSchema = unsafe { common::zeroed() };
     let mut col = SiftColDef::default();
     col.parent = -1;
     col.col_type = SIFT_COLT_DATE;
     col.store = SIFT_COLS_INT;
-    schema.cols = &mut col;
-    schema.ncols = 1;
+    // SAFETY: `col` stays live for the lifetime of `schema`.
+    let schema = unsafe {
+        SiftColSchema::from_parts(
+            1,
+            0,
+            sift_pg_base::abi::shared_types::ColSchemaFlags::default(),
+            &raw mut col,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+        )
+    };
     let vals = [8780, 8866].map(|i| SiftColValue {
         v: SiftColValUnion { i },
         len: 0,

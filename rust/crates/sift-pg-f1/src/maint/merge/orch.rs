@@ -54,8 +54,7 @@ pub unsafe fn sift_rs_maint_set_unordered(
 ) {
     unsafe {
         let mut cap = u64::MAX;
-        let ncols = sc.ncols.max(0) as usize;
-        for (c, col) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, col) in sc.cols().iter().enumerate() {
             if sp.gorder[c] {
                 let is_str = col.store != SIFT_COLS_INT;
                 cap = cap.min(crate::leaf::scan_visibility::cgord_free_cap(is_str));
@@ -600,7 +599,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
         let scope_leaf_sl = opt_slice(scope_leaf, ns);
         let scope_cols_sl = opt_slice(scope_cols, ns);
         let counts_sl = opt_slice_mut(counts_io, ns);
-        let ncols = (&*schema).ncols.max(0) as usize;
+        let ncols = (&*schema).ncols();
         let mut members = vec![ptr::null::<i64>(); ns.max(1)];
         for (i, ent) in ents_sl.iter().enumerate() {
             let take = if is_sample {

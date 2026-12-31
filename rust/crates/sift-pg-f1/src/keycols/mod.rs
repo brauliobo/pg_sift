@@ -198,10 +198,10 @@ pub(crate) unsafe fn scope_key_impl(
             sift_r3_kc_analyze_if_unknown(heap, index)?;
         }
         let rel = crate::leaf::pg::keycols_info(index)?;
-        let ncols = (*rel.schema).ncols as usize;
+        let ncols = (*rel.schema).ncols();
         let mut lead: Option<&SiftColDef> = None;
         for c in 0..ncols {
-            let d = &*(*rel.schema).cols.add(c);
+            let d = &(*rel.schema).cols()[c];
             if d.attno == 1 {
                 lead = Some(d);
                 break;
@@ -234,7 +234,7 @@ pub(crate) unsafe fn scope_key_impl(
         }
         let mut other = false;
         for c in 0..ncols {
-            let d = &*(*rel.schema).cols.add(c);
+            let d = &(*rel.schema).cols()[c];
             if core::ptr::eq(d, ld) || d.parent >= 0 {
                 continue;
             }
@@ -346,7 +346,7 @@ pub unsafe fn sift_rs_col_auto_keys(heap: *mut HostRel, index: *mut HostRel, out
             *out = false;
             return Ok(());
         }
-        let ncols = (*rel.schema).ncols as usize;
+        let ncols = (*rel.schema).ncols();
         for c in 0..ncols {
             if pagg.set[c] {
                 *out = true;
@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_col_auto_keys(heap: *mut HostRel, index: *mut HostRel, out
         }
         let mut list = String::new();
         for c in 0..ncols {
-            let d = &*(*rel.schema).cols.add(c);
+            let d = &(*rel.schema).cols()[c];
             if key_shaped_impl(heap, index, rel.schema, d)? || unique_needs_list(heap, index, &rel, d)? {
                 append_name(&mut list, cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)));
             }

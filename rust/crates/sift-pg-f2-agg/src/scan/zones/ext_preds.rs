@@ -96,10 +96,10 @@ unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_in
     }
     unsafe {
         let leaf = *first.add(att as usize);
-        if leaf < 0 || leaf >= schema.ncols {
+        if leaf < 0 || leaf >= schema.ncols_raw() {
             return -1;
         }
-        let d = &*schema.cols.add(leaf as usize);
+        let d = &*schema.cols_ptr().add(leaf as usize);
         if d.lane != 0 || d.parent >= 0 || (!d.path.is_null() && *d.path != 0) || col_def_is_wide(d) {
             -1
         } else {
@@ -179,7 +179,7 @@ unsafe fn extract_iin_pred(
     unsafe {
         let att = rel_att(in_p.as_ref(), natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
         let leaf = scalar_att_leaf(schema, first, att);
-        if leaf < 0 || (*schema.cols.add(leaf as usize)).store != SIFT_COLS_STR {
+        if leaf < 0 || (*schema.cols_ptr().add(leaf as usize)).store != SIFT_COLS_STR {
             return false;
         }
         let (r_node, r_ty) = if ci.lower_side == 1 {
@@ -415,7 +415,7 @@ unsafe fn extract_json_leaf_pred(
             && !vatt_is_member(c_int::from(ci.v_att[idx]))
     };
     unsafe {
-        let cols = sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        let cols = schema.cols();
         if (ci.kind == 4 || ci.kind == 5) && is_jvar(0) {
             let neg = ci.kind == 4;
             let leaf = vatt_leaf(c_int::from(ci.v_att[0]));

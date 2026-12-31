@@ -59,7 +59,7 @@ pub(crate) struct KeyGroups {
 fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
     unsafe {
         let s = &*w.schema;
-        let ncols = s.ncols as usize;
+        let ncols = s.ncols();
         let mut seen = [false; SIFT_COL_MAX_COLS];
         g.spec = w.pagg;
         g.spec.ndims = 0;
@@ -85,7 +85,7 @@ fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
         g.calspec.ndims = 0;
         g.calspec.nrollups = 0;
         g.calspec.cal_groups = SIFT_PAGG_KEYGROUP_CAL_GROUPS;
-        let scols = opt_slice(s.cols, ncols);
+        let scols = s.cols();
         for d in 0..(w.pagg.ndims as usize) {
             let mut dim = w.pagg.dim[d];
             let leaf_idx = dim.leaf as usize;
@@ -147,7 +147,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         if !w.keyed || w.keycol < 0 || w.pagg.super_fan == 0 || w.pagg.off || w.pagg.ndims == 0 {
             return Ok(false);
         }
-        let key_flags = opt_slice((*w.schema).cols, w.keycol as usize + 1)[w.keycol as usize].flags;
+        let key_flags = opt_slice((*w.schema).cols_ptr(), w.keycol as usize + 1)[w.keycol as usize].flags;
         if (key_flags & SIFT_COLD_SCOPE) == 0 {
             return Ok(false);
         }
@@ -262,7 +262,7 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
 }
 fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let empty_col = SiftCPaggColC {
             key: ptr::null(),
             nulls: ptr::null(),
@@ -522,7 +522,7 @@ pub(crate) fn segw_kg_add(w: &mut ColSegWriter, cols: &[SiftCPaggColC], nrows: u
         if w.kg.is_none() {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let keycol = w.keycol.max(0) as usize;
         let z_idx = (w.nsb as usize) * ncols + keycol;
         let z = opt_slice(w.zones, z_idx + 1)[z_idx];

@@ -281,10 +281,10 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
             }
             let def = {
                 let sc = &*or.schema.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftColSchema>();
-                if today >= sc.ncols || sc.cols.is_null() {
+                if today >= sc.ncols_raw() || sc.cols_ptr().is_null() {
                     return Ok(false);
                 }
-                &*sc.cols.cast::<SiftColDef>().add(today as usize)
+                &*sc.cols_ptr().cast::<SiftColDef>().add(today as usize)
             };
             let is_wide = def.lanes > 1;
             let has_path = !def.path.is_null() && *def.path != 0;

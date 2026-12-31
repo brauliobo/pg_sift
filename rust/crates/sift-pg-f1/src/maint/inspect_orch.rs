@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     db: *mut i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (&*sc).ncols.max(0) as usize;
+        let ncols = (&*sc).ncols();
         let dn_sl = opt_slice_mut(dn, ncols);
         let db_sl = opt_slice_mut(db, ncols);
         for e in segs {
@@ -349,8 +349,8 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
 ) -> Result<(), SiftError> {
     unsafe {
         let sc_r = &*sc;
-        let ncols = sc_r.ncols.max(0) as usize;
-        let defs = opt_slice(sc_r.cols, ncols);
+        let ncols = sc_r.ncols();
+        let defs = sc_r.cols();
         let paths_sl = opt_slice(paths, ncols);
         let types_sl = opt_slice(types, ncols);
         let ch_sl = opt_slice(ch, ncols * 5);

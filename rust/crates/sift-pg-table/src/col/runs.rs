@@ -64,13 +64,7 @@ pub unsafe fn cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> boo
         if dr.kind != SIFT_COLK_SCALAR {
             return false;
         }
-        let depth1 = if dr.parent < 0 {
-            true
-        } else if !sr.cols.is_null() && i32::from(dr.parent) < sr.ncols {
-            (*sr.cols.add(dr.parent as usize)).parent < 0
-        } else {
-            false
-        };
+        let depth1 = if dr.parent < 0 { true } else { sr.col(dr.parent as usize).is_some_and(|p| p.parent < 0) };
         if !depth1 || def_needs_wide(dr) {
             return false;
         }
@@ -145,7 +139,7 @@ where
             }
             if !s.is_null() {
                 let sr = &*s;
-                let ncols = sr.ncols.max(0) as usize;
+                let ncols = sr.ncols();
                 let mut found = None;
                 for i in 0..ncols {
                     let cname = cstr_bytes(*names.add(i));
@@ -158,7 +152,7 @@ where
                     let msg = format!("\"{name}\" is not a column of the index");
                     return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
                 };
-                if !ok(s, sr.cols.add(c)) {
+                if !ok(s, &sr.cols()[c]) {
                     return bad;
                 }
                 if !leaf.is_null() {

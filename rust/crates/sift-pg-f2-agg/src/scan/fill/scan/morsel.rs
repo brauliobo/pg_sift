@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             }
             sr.host = index.cast();
             let meta = sift_pg_scan_rel_meta(index, false)?;
-            scan_setup_impl(s, (&*meta.schema).cols, meta.first, star)?;
+            scan_setup_impl(s, (&*meta.schema).cols_ptr(), meta.first, star)?;
             sr.leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!(sr.nleaves));
             pg_try(|eb| {
                 leaf::custom_scan::agg_vet_begin(ptr::addr_of_mut!(sr.vet).cast(), heap, snap, stats.cast(), eb)

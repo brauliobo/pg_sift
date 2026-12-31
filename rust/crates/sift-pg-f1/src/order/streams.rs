@@ -69,7 +69,7 @@ unsafe fn probe_tid_order(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Res
     unsafe {
         let s = &*seg;
         let b = sift_cbatch_create(cx, s.schema);
-        let want = vec![false; (*s.schema).ncols as usize];
+        let want = vec![false; (*s.schema).ncols()];
         let (mut last, mut ordered) = (0u32, true);
         for u in 0..s.nsb {
             if !ordered {
@@ -94,7 +94,7 @@ unsafe fn probe_tid_order(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Res
 unsafe fn probe_key_order(seg: *mut SiftColSegmentC, leaf: &[c_int], cx: *mut HostMemCtx) -> Result<bool, SiftError> {
     unsafe {
         let s = &*seg;
-        let mut want = vec![false; (*s.schema).ncols as usize];
+        let mut want = vec![false; (*s.schema).ncols()];
         for &lf in leaf {
             want[lf as usize] = true;
         }

@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_col_leaf_windowed(
             (|| -> Result<bool, SiftError> {
                 let cu = (*unit).priv_ptr as *mut ColUnitC;
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let def = &*(*schema).cols.add(col as usize);
+                let def = &(*schema).cols()[col as usize];
                 if (*cu).seg.is_null() || def.parent >= 0 {
                     return Ok(false);
                 }
@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_col_read_rows(
                     *idx.add(k as usize) = lo + k;
                 }
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let store = (*(*schema).cols.add(col as usize)).store;
+                let store = ((*schema).cols()[col as usize]).store;
                 let res = if store == SIFT_COLS_STR && cseg_dict_inplace((*cu).seg, col) {
                     read_strs_inplace(cu, col, idx, m, cx, vec)
                 } else {
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_col_lane_n(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
+        let parent = i32::from(((*schema).cols()[col as usize]).parent);
         if parent < 0 {
             *out = (*cu).v.nrows;
             return SiftStatus::Ok;
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
             err,
             (|| -> Result<(), SiftError> {
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let def = &*(*schema).cols.add(col as usize);
+                let def = &(*schema).cols()[col as usize];
                 let n = if def.parent < 0 { (*cu).v.nrows } else { (*ensure_group(cu, i32::from(def.parent))?).nelems };
                 sift_pg_base::zero::zero_slice(info, 1);
                 (*info).n = n;
@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_col_group_offsets(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        if (*(*schema).cols.add(col as usize)).kind != SIFT_COLK_GROUP {
+        if ((*schema).cols()[col as usize]).kind != SIFT_COLK_GROUP {
             *out = ptr::null();
             return SiftStatus::Ok;
         }

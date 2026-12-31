@@ -264,7 +264,7 @@ impl InspectedIndex {
                 dict_bytes.as_mut_ptr(),
             )?;
             let schema = &*dir.schema;
-            let leaves = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+            let leaves = schema.cols();
             for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
                 let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
                 let names = pg::run(|eb| pg::raw::col_leaf_path(self.index.cast(), leaf, eb))?;
@@ -634,7 +634,7 @@ pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Resul
         if q.8 {
             sc_ptr = pg::run(|eb| pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb))?.2;
             if let Some(sc_r) = sc_ptr.as_ref() {
-                ncols = sc_r.ncols as u64;
+                ncols = sc_r.ncols_raw() as u64;
             }
         }
         let nblocks = host_out(0u32, |out, eb| sift_cpg_rel_nblocks(index, out, eb))?;

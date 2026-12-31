@@ -180,8 +180,8 @@ pub unsafe fn sift_colk_bound_cmp(
         let (cr, br, bkr) = (&*ctx, &*b, &*bk);
         let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
         let sc = &*cr.schema;
-        let ncols = sc.ncols.max(0) as usize;
-        let cols = opt_slice(sc.cols, ncols);
+        let ncols = sc.ncols();
+        let cols = sc.cols();
         let bcols = opt_slice(br.col, ncols);
         let nrows = br.nrows as usize;
         for (t, &leaf_i) in opt_slice(cr.leaf, nb).iter().enumerate() {
@@ -281,7 +281,7 @@ pub fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) ->
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
 pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
-    let ncols = unsafe { schema.as_ref().map_or(0, |s| s.ncols) }.max(0) as u64;
+    let ncols = unsafe { schema.as_ref().map_or(0, |s| s.ncols_raw()) }.max(0) as u64;
     32 + ncols * 16
 }
 pub fn sift_colk_unit_rows(aim: u32) -> u32 {

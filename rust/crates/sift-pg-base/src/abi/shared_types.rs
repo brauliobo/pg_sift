@@ -198,25 +198,161 @@ unsafe impl Sync for SyncCacheKind {}
 // SAFETY: the same static contents may move between threads.
 unsafe impl Send for SyncCacheKind {}
 
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchema<Col> {
-    pub ncols: c_int,
-    pub ngroups: c_int,
+/// Boolean summary flags stored on [`CSiftColSchema`].
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ColSchemaFlags {
     pub contain: bool,
     pub wide: bool,
     pub kinds: bool,
     pub connected: bool,
     pub coded: bool,
     pub scoped: bool,
-    pub _pad0: [u8; 2],
-    pub cols: *mut Col,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-    pub _pad1: u32,
 }
+
+/// C-ABI mirror of `SiftColSchema` (`include/col/col.h`, 48 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftColSchema<Col> {
+    ncols: c_int,
+    ngroups: c_int,
+    pub contain: bool,
+    pub wide: bool,
+    pub kinds: bool,
+    pub connected: bool,
+    pub coded: bool,
+    pub scoped: bool,
+    _pad0: [u8; 2],
+    cols: *mut Col,
+    child_off: *mut i16,
+    children: *mut i16,
+    pub hash: u32,
+    _pad1: u32,
+}
+
+impl<Col> CSiftColSchema<Col> {
+    /// Empty schema with zero columns and null backing pointers.
+    #[inline]
+    pub const fn empty() -> Self {
+        Self {
+            ncols: 0,
+            ngroups: 0,
+            contain: false,
+            wide: false,
+            kinds: false,
+            connected: false,
+            coded: false,
+            scoped: false,
+            _pad0: [0; 2],
+            cols: core::ptr::null_mut(),
+            child_off: core::ptr::null_mut(),
+            children: core::ptr::null_mut(),
+            hash: 0,
+            _pad1: 0,
+        }
+    }
+
+    /// Constructs a `CSiftColSchema` from its C-ABI parts.
+    ///
+    /// # Safety
+    /// - `cols` must be null (only if `ncols <= 0`) or point to `ncols.max(0)` initialized `Col`
+    ///   entries that stay valid for as long as any reference to this schema lives.
+    /// - `child_off` must be null or point to `ncols.max(0) + 1` initialized `i16` offsets in
+    ///   non-decreasing order, and `children` must be null (only if `child_off` is null or its
+    ///   final entry is `<= 0`) or point to at least `child_off[ncols]` initialized `i16` column
+    ///   indices for the same lifetime.
+    #[inline]
+    pub const unsafe fn from_parts(
+        ncols: c_int,
+        ngroups: c_int,
+        flags: ColSchemaFlags,
+        cols: *mut Col,
+        child_off: *mut i16,
+        children: *mut i16,
+        hash: u32,
+    ) -> Self {
+        Self {
+            ncols,
+            ngroups,
+            contain: flags.contain,
+            wide: flags.wide,
+            kinds: flags.kinds,
+            connected: flags.connected,
+            coded: flags.coded,
+            scoped: flags.scoped,
+            _pad0: [0; 2],
+            cols,
+            child_off,
+            children,
+            hash,
+            _pad1: 0,
+        }
+    }
+
+    #[inline]
+    pub const fn ncols(&self) -> usize {
+        if self.ncols > 0 { self.ncols as usize } else { 0 }
+    }
+
+    #[inline]
+    pub const fn ncols_raw(&self) -> c_int {
+        self.ncols
+    }
+
+    #[inline]
+    pub const fn ngroups(&self) -> usize {
+        if self.ngroups > 0 { self.ngroups as usize } else { 0 }
+    }
+
+    #[inline]
+    pub const fn ngroups_raw(&self) -> c_int {
+        self.ngroups
+    }
+
+    #[inline]
+    pub const fn cols_ptr(&self) -> *const Col {
+        self.cols
+    }
+
+    #[inline]
+    pub fn cols(&self) -> &[Col] {
+        // SAFETY: `from_parts` guarantees `cols` is null or valid for `ncols()` entries.
+        unsafe { crate::guard::opt_slice(self.cols, self.ncols()) }
+    }
+
+    #[inline]
+    pub fn col(&self, idx: usize) -> Option<&Col> {
+        self.cols().get(idx)
+    }
+
+    #[inline]
+    pub fn child_off(&self) -> &[i16] {
+        if self.child_off.is_null() {
+            &[]
+        } else {
+            // SAFETY: `from_parts` guarantees `child_off` has `ncols() + 1` entries when non-null.
+            unsafe { crate::guard::opt_slice(self.child_off, self.ncols().saturating_add(1)) }
+        }
+    }
+
+    #[inline]
+    pub fn children(&self) -> &[i16] {
+        let n = self.child_off().last().copied().unwrap_or(0).max(0) as usize;
+        // SAFETY: `from_parts` guarantees `children` has `child_off[ncols]` entries.
+        unsafe { crate::guard::opt_slice(self.children, n) }
+    }
+
+    #[inline]
+    pub fn group_children(&self, group: usize) -> &[i16] {
+        let off = self.child_off();
+        let (Some(&lo), Some(&hi)) = (off.get(group), off.get(group + 1)) else {
+            return &[];
+        };
+        let (s, e) = (lo.max(0) as usize, hi.max(0) as usize);
+        if e <= s { &[] } else { self.children().get(s..e).unwrap_or(&[]) }
+    }
+}
+
+const _: () = assert!(core::mem::size_of::<CSiftColSchema<crate::abi::sift_types::SiftColDef>>() == 48);
 
 /// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
 #[repr(C)]

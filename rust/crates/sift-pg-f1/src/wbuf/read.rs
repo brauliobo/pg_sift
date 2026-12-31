@@ -43,7 +43,7 @@ pub(crate) unsafe fn wbuf_open_lazy_impl(
         rref.page = pg_alloc(mcxt, BLCKSZ, 8, false)? as *mut u8;
         wbuf_cursor_init(&mut rref.cur, index, rref.hs);
         rref.cur.page = rref.page;
-        let ncols = ((*schema).ncols.max(1)) as usize;
+        let ncols = ((*schema).ncols_raw().max(1)) as usize;
         rref.val = pg_alloc(mcxt, ncols * size_of::<SiftColValueC>(), 8, true)?.cast();
         rref.elem = pg_alloc(mcxt, ncols * size_of::<*mut SiftColValueC>(), 8, true)?.cast();
         rref.it = LaneCursor::new([INVALID_BLOCK_NUMBER; SIFT_LANES]);
@@ -367,17 +367,17 @@ pub(crate) fn wbuf_decode_row_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*r.schema;
-        let (ncols, mut p) = (s.ncols as usize, rec.payload);
+        let (ncols, mut p) = (s.ncols(), rec.payload);
         let end = rec.payload.add(rec.len);
         for id in 0..ncols {
             *r.elem.add(id) = ptr::null_mut();
-            let def = &*s.cols.add(id);
+            let def = &s.cols()[id];
             if def.parent < 0 {
                 p = wbuf_get_value_impl(r, def, p, end, &mut *r.val.add(id))?;
             }
         }
         let (rem, mut total) = ((end as usize) - (p as usize), 0u64);
-        for def in sift_pg_base::guard::opt_slice(s.cols, ncols) {
+        for def in s.cols() {
             if def.parent >= 0 {
                 let pv = &*r.val.add(def.parent as usize);
                 let n = if pv.isnull { 0u64 } else { pv.v as u64 };
@@ -408,7 +408,7 @@ pub(crate) fn wbuf_decode_row_impl(
             };
         }
         let mut off = 0usize;
-        for (id, def) in sift_pg_base::guard::opt_slice(s.cols, ncols).iter().enumerate() {
+        for (id, def) in s.cols().iter().enumerate() {
             if def.parent >= 0 {
                 let pv = &*r.val.add(def.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
@@ -427,7 +427,7 @@ pub(crate) fn wbuf_decode_row_impl(
             )));
         }
         row.tid = rec.tid;
-        row.ncols = s.ncols;
+        row.ncols = s.ncols_raw();
         row.val = r.val;
         row.elem = r.elem;
         Ok(())

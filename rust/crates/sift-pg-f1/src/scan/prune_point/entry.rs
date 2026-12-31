@@ -183,7 +183,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
             let sg = &*(seg as *const SiftColSegmentC);
             (sg.schema, sg.nsb, sg.sbdir, (*(src as *const SiftColSourceC)).flags)
         };
-        let parent = (*(*schema).cols.add(col as usize)).parent;
+        let parent = ((*schema).cols()[col as usize]).parent;
         if (!c.prow.is_null() && parent < 0) || c.ptids {
             return Ok(false);
         }
@@ -226,7 +226,7 @@ pub(crate) unsafe fn scan_point_count_impl(
             return Ok(false);
         }
         let schema = (*(seg as *const SiftColSegmentC)).schema;
-        let def = (*schema).cols.add(p.col as usize);
+        let def = (*schema).cols_ptr().add(p.col as usize);
         let mut t = SiftCTestC::default();
         if (*def).store == SIFT_COLS_STR {
             seg_test_impl(src, seg, def, p, &mut t)?;

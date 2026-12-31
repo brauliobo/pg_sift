@@ -44,8 +44,7 @@ unsafe fn lengths_leaf(p: &CAggPlan) -> Result<c_int, SiftError> {
     unsafe {
         let e = &(*p.xseed).elem;
         if e.image != 0 {
-            let schema = &*p.leaves.schema;
-            let d = &crate::guard::opt_slice(schema.cols, schema.ncols as usize)[e.group_leaf as usize];
+            let d = &(&*p.leaves.schema).cols()[e.group_leaf as usize];
             let is_head =
                 d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
             return Ok(if is_head { e.group_leaf + 1 } else { -1 });

@@ -130,7 +130,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
         if !rdim.is_null() && range_leaf >= 0 && range_leaf != dleaf {
             return false;
         }
-        let def = &*(*or.schema).cols.add(dleaf as usize);
+        let def = &*(*or.schema).cols_ptr().add(dleaf as usize);
         if def.lanes > 1
             || def.parent >= 0
             || def.lane != 0

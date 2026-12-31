@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                 state.rows_snap = snap.cast();
                 let state_ptr = ptr::from_mut(state).cast();
                 call_eb(|eb| {
-                    sift_f2as_pg_agg_scan_setup(state_ptr, (*schema).cols, first, arm_i.star.cast(), &mut *eb);
+                    sift_f2as_pg_agg_scan_setup(state_ptr, (*schema).cols_ptr(), first, arm_i.star.cast(), &mut *eb);
                 })?;
                 total_cols += state.ncols.max(0) as usize;
             }
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let nleaves = leaves.len() as c_int;
             if is_table {
                 let mut sq = CSiftStoreQuals::default();
-                let sncols = (*schema).ncols.max(1) as usize;
+                let sncols = (*schema).ncols_raw().max(1) as usize;
                 let nan_leaves = vec![true; sncols];
                 let tids_unneeded = opt_slice(scans, narms)
                     .iter()

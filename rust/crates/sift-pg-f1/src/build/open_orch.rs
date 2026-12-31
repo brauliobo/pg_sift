@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_colb_key_leaf(sc: *const SiftColSchema, cut: *const c_int,
             return -1;
         }
         let l = *cut;
-        let def = &*(*sc).cols.add(l as usize);
+        let def = &(*sc).cols()[l as usize];
         if def.parent >= 0
             || (def.store != SIFT_COLS_INT && def.store != SIFT_COLS_F4 && def.store != SIFT_COLS_F8)
             || col_def_value_lanes(def) > 1
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         };
         let mut g = ColRangesC { n: 0, leaf: 0, def: ptr::null(), bound: ptr::null_mut(), single: ptr::null_mut() };
         let mut nsingle: c_int = 0;
-        let def_ptr = ((*sc).cols.add(leaf as usize)).cast();
+        let def_ptr = core::ptr::from_ref(&(*sc).cols()[leaf as usize]).cast();
         (sift_rs_colb_ranges_isolate(
             cxt,
             &mut g,
@@ -421,7 +421,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         let si_res = host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()));
         drop(_old_mcxt);
         si_res?;
-        let ncols = (*sc).ncols.max(0) as usize;
+        let ncols = (*sc).ncols();
         let mut relem = ptr::null_mut();
         let rval = host_out(ptr::null_mut(), |rval, eb| {
             sift_cpg_palloc(cxt, ncols * size_of::<SiftColValueC>(), false, rval, eb)

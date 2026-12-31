@@ -193,7 +193,7 @@ pub unsafe fn sift_agg_preagg_find_date_span(
         if preds.is_null() || npred < 2 || schema.is_null() {
             return false;
         }
-        let (ps, cols) = (sift_pg_base::guard::opt_slice(preds, npred as usize), (*schema).cols);
+        let (ps, cols) = (sift_pg_base::guard::opt_slice(preds, npred as usize), (*schema).cols_ptr());
         let mut lo_idx = -1i32;
         let mut hi_idx = -1i32;
         let mut date_leaf = -1i32;

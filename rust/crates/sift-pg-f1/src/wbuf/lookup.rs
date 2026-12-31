@@ -262,7 +262,7 @@ unsafe fn leaf_fill(
         let res = (|| -> Result<(), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
             let (sref, col) = (&*schema, lf.col as usize);
-            let is_str = (*sref.cols.add(col)).store == SIFT_COLS_STR;
+            let is_str = (sref.cols()[col]).store == SIFT_COLS_STR;
             for l in 0..SIFT_LANES {
                 let head = (*r).it.heads()[l];
                 if head == INVALID_BLOCK_NUMBER {
@@ -273,7 +273,7 @@ unsafe fn leaf_fill(
                     let mut p = rec.payload;
                     let end = rec.payload.add(rec.len);
                     for id in 0..=col {
-                        let def = &*sref.cols.add(id);
+                        let def = &sref.cols()[id];
                         if def.parent < 0 {
                             p = wbuf_get_value_impl(rr, def, p, end, &mut *rr.val.add(id))?;
                         }
@@ -328,7 +328,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
             leaf_fill(&mut *lf, index, eref, schema)?;
             let lfr = &*lf;
             *rows = u64::from(lfr.n) + u64::from(lfr.nover);
-            let is_str = (*sref.cols.add(pref.col as usize)).store == SIFT_COLS_STR;
+            let is_str = (sref.cols()[pref.col as usize]).store == SIFT_COLS_STR;
             let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
             for i in 0..(lfr.nover as usize) {
                 tids.push(*lfr.over.add(i));
@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_wbuf_verify_page(
             if check_key {
                 let ph = &*(page_data(page) as *const SiftColPageHeadC);
                 let leaf = c_int::from((ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT) - 1;
-                let ncols = (*schema).ncols;
+                let ncols = (*schema).ncols_raw();
                 if leaf < 0 || leaf >= ncols {
                     return Err(corrupt_index(format!(
                         "Write buffer block {blk} holds rows and names key leaf {leaf} of {ncols}."

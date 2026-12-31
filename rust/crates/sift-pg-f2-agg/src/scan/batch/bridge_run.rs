@@ -258,7 +258,7 @@ pub(super) unsafe fn fill_rows(
     unsafe {
         let c = &*s.c;
         let schema = &*c.schema;
-        let defs = schema.cols;
+        let defs = schema.cols_ptr();
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let v = g.views.add(s.leaf[i] as usize);
             let ic = &s.in_r.col[i];

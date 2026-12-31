@@ -14,23 +14,8 @@ pub struct CSiftKeyOrderItem {
     pub name: *mut c_char,
     pub flags: u8,
 }
-/// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub cols: *mut SiftColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-}
+/// C-ABI mirror of `SiftColSchema` in `include/col/col.h` (48 bytes).
+pub type SiftColSchema = sift_pg_base::abi::shared_types::CSiftColSchema<SiftColDef>;
 /// C-ABI mirror of `SiftCDict` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

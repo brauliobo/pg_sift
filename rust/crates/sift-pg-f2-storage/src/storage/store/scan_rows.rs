@@ -95,7 +95,7 @@ impl RowEval for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let ncols = unsafe { (*s.store).ncols.max(0) as usize };
         let mut want = vec![false; ncols.max(1)];
-        let cols_ptr = unsafe { (*(*s.store).schema).cols.cast() };
+        let cols_ptr = unsafe { (*(*s.store).schema).cols_ptr().cast() };
         for k in 0..o.npreds.max(0) as usize {
             if !unsafe { *r.decided.add(k) } {
                 let pr = unsafe { o.preds.add(k) };

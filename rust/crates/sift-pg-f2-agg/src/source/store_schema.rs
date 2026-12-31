@@ -60,7 +60,7 @@ pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void
 unsafe fn first_column(store: &CSiftF2Store, att: c_int) -> &CColDef {
     unsafe {
         let leaf = *store.att_first.add(att as usize);
-        &*(*store.schema).cols.add(leaf as usize)
+        &*(*store.schema).cols_ptr().add(leaf as usize)
     }
 }
 #[inline]

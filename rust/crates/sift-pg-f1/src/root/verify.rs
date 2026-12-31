@@ -106,9 +106,8 @@ pub(crate) unsafe fn vfy_row_hash_impl(
 ) {
     unsafe {
         let sc = &*sc_ptr;
-        let ncols = sc.ncols as usize;
         let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
-        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in sc.cols().iter().enumerate() {
             if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !*kept.add(c)) {
                 continue;
             }
@@ -135,11 +134,10 @@ pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, parti
 }
 pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: *const *const u64, r: u32) -> c_int {
     unsafe {
-        let ncols = sc.ncols as usize;
         let word = (r >> 6) as usize;
         let bit = 1u64 << (r & 63);
         let mut leaf: c_int = -1;
-        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in sc.cols().iter().enumerate() {
             if (def.flags & SIFT_COLD_SCOPE) == 0 {
                 continue;
             }

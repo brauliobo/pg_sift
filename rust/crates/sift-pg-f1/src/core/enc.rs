@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_cbatch_str_inline(
             return false;
         }
         let br = &*b;
-        let ncols = (&*br.schema).ncols.max(0) as usize;
+        let ncols = (&*br.schema).ncols();
         let cv = &opt_slice(br.col, ncols)[col as usize];
         if cv.n == 0 {
             return false;
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             }
             let br = &*b;
             let sr = &*br.schema;
-            let ncols = sr.ncols.max(0) as usize;
+            let ncols = sr.ncols();
             let bkeys = opt_slice(br.keys, br.nrows as usize);
             let (mut buf, mut body) = (Vec::new(), Vec::new());
             if br.keyed {
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             if br.keyed && tabfirst {
                 buf.extend_from_slice(&body);
             }
-            let cols = opt_slice(sr.cols, ncols);
+            let cols = sr.cols();
             let bcols = opt_slice(br.col, ncols);
             let bdicts = opt_slice(br.dict, ncols);
             let absent_sl = opt_slice(absent, ncols);

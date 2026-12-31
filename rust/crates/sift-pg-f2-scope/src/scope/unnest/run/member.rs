@@ -185,7 +185,7 @@ pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<
 pub(crate) unsafe fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Result<c_int, SiftError> {
     unsafe {
         let sch = &*r.schema;
-        let sch_cols = opt_slice(sch.cols, sch.ncols.max(0) as usize);
+        let sch_cols = sch.cols();
         let jl = (c.jleaf - 1) as usize;
         let cdef = &sch_cols[jl];
         let length = cdef.kind == UN_COLK_GROUP;

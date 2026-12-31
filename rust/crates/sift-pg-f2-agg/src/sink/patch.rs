@@ -442,7 +442,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
                 return Ok(0);
             }
             let schema_ref = &*schema;
-            let cols = schema_ref.cols;
+            let cols = schema_ref.cols_ptr();
             let ahead_n = pf::<c_int>(p, OFF_AHEAD_N).max(0) as usize;
             let ahead = p.byte_add(OFF_AHEAD).cast::<u32>();
             let ahead_sl = opt_slice(ahead, ahead_n);

@@ -66,7 +66,7 @@ fn entity_hash(sc: &SiftColSchema, scope_cols: &[*const bool], row: &SiftColRowC
     unsafe {
         let mut rh = RowHashC::default();
         vfy_row_hash_impl(sc, core::ptr::from_ref(row).cast(), key, ptr::null(), &mut rh);
-        let ncols = sc.ncols as usize;
+        let ncols = sc.ncols();
         for (s, &scols) in scope_cols.iter().enumerate().take(SIFT_SCOPE_MAX) {
             if scope_partial(scope_cols, s, ncols) {
                 let mut k = RowHashC::default();
@@ -83,8 +83,8 @@ fn entity_hash(sc: &SiftColSchema, scope_cols: &[*const bool], row: &SiftColRowC
 }
 fn check_wide(index: *mut HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &VfyHostCbs) -> Result<(), SiftError> {
     unsafe {
-        let ncols = sc.ncols as usize;
-        let defs = opt_slice(sc.cols, ncols);
+        let ncols = sc.ncols();
+        let defs = sc.cols();
         let vals = opt_slice(row.val, ncols);
         for c in 0..ncols {
             let (def, v) = (&defs[c], &vals[c]);
@@ -143,7 +143,7 @@ fn collect_batch(
     unsafe {
         let sc_ref = &*sc;
         let b_ref = &*b;
-        let (ncols, nrows) = (sc_ref.ncols as usize, b_ref.nrows);
+        let (ncols, nrows) = (sc_ref.ncols(), b_ref.nrows);
         let bcols = opt_slice(b_ref.col, ncols);
         let keys = opt_slice(b_ref.keys, nrows as usize);
         let scols_sl = opt_slice(scope_cols, nscope);
@@ -341,7 +341,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, ncols, ns) = (cbs, (&*sc).ncols as usize, nscope.max(0) as usize);
+        let (cb, ncols, ns) = (cbs, (&*sc).ncols(), nscope.max(0) as usize);
         let sleaf_sl = opt_slice(scope_leaf, ns);
         let scols_sl = opt_slice(scope_cols, ns);
         let (mut e, mut prev) = (RowHashC::default(), RowHashC::default());

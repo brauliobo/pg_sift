@@ -311,7 +311,7 @@ pub unsafe fn sift_agg_preagg_range_match_month(
         let or = &*o;
         let phys = or.offer_leaf(range_leaf);
         let schema = &*or.schema;
-        let def = &opt_slice(schema.cols, (range_leaf as usize) + 1)[range_leaf as usize];
+        let def = &opt_slice(schema.cols_ptr(), (range_leaf as usize) + 1)[range_leaf as usize];
         if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT {
             return false;
         }

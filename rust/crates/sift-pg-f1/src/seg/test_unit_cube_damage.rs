@@ -28,7 +28,7 @@ use crate::seg::test_set_damage::TEST_VALS;
 pub use sift_pg_col::host::types::SiftTestDamageC;
 fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
     unsafe {
-        let sc_cols = opt_slice(sc.cols, sc.ncols as usize);
+        let sc_cols = sc.cols();
         for d in 0..(h.ndims as usize) {
             let hd = &h.dim[d];
             if hd.leaf >= SIFT_PAGG_CAL {
@@ -275,7 +275,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     }
                     let vv = v;
                     d.needed = 0;
-                    let ncols = (&*d.sc).ncols as usize;
+                    let ncols = (&*d.sc).ncols();
                     let coff = opt_slice(vv.chunk_off, ncols);
                     let clen = opt_slice(vv.chunk_len, ncols);
                     for col in 0..ncols {
@@ -301,9 +301,9 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         return Ok(false);
                     };
                     d.needed = p.len() as u32;
-                    let (on, sn) = (orig.ncols, sr.ncols);
-                    let s_cols = opt_slice(sr.cols, sn as usize);
-                    let o_cols = opt_slice(orig.cols, on as usize);
+                    let (on, sn) = (orig.ncols_raw(), sr.ncols_raw());
+                    let s_cols = opt_slice(sr.cols_ptr(), sn as usize);
+                    let o_cols = opt_slice(orig.cols_ptr(), on as usize);
                     for (i, a) in s_cols.iter().enumerate() {
                         if (i as i32) >= on {
                             d.sound = false;
@@ -427,7 +427,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
                     let mut uv = SiftCUnitViewC::default();
                     if sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
                         let vv = uv;
-                        let ncols = (&*sc).ncols as usize;
+                        let ncols = (&*sc).ncols();
                         let coff = opt_slice(vv.chunk_off, ncols);
                         let clen = opt_slice(vv.chunk_len, ncols);
                         for col in 0..ncols {

@@ -99,7 +99,7 @@ unsafe fn host_load_options_impl(
             *att_first.add(a) = -1;
         }
         for i in (0..nc).rev() {
-            let attno = (*(*schema).cols.add(i)).attno;
+            let attno = ((*schema).cols()[i]).attno;
             let mut is_json = false;
             sift_cd_pg_col_info(
                 ptr::null_mut(),

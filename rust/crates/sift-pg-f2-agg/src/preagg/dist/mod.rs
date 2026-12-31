@@ -176,7 +176,7 @@ pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf
         if or.schema.is_null() {
             return false;
         }
-        let (ncols, cols) = ((*or.schema).ncols, (*or.schema).cols);
+        let (ncols, cols) = ((*or.schema).ncols_raw(), (*or.schema).cols_ptr());
         for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
             if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
                 if or.offer_leaf(c as i32) == c_int::from(part_leaf) {
@@ -196,7 +196,7 @@ pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: *const CSiftF2GranOffer, raw_
         if or.schema.is_null() {
             return false;
         }
-        let d = &*(*or.schema).cols.add(raw_leaf as usize);
+        let d = &*(*or.schema).cols_ptr().add(raw_leaf as usize);
         let has_path = if d.path.is_null() { false } else { *d.path != 0 };
         d.parent < 0
             && d.lane == 0

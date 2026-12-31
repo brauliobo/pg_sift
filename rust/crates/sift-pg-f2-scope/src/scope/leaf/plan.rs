@@ -59,7 +59,7 @@ pub(crate) unsafe fn relation_store_shape(
     let a = call_host_init(leaf::primitives::F2StoreOpen::new(rel.cast(), f0), |r, e| unsafe { r.call(e) })?;
     let sc = unsafe { &*a.arg1.cast::<crate::shared::SiftColSchema>() };
     unsafe {
-        *p0 = sc.cols.cast();
+        *p0 = sc.cols_ptr().cast_mut().cast();
         *p1 = a.arg2.cast();
     }
     if !p2.is_null() {

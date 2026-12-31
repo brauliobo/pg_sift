@@ -379,8 +379,8 @@ pub(crate) unsafe fn bind_cube(
         let (sr, or, cdr) = (&*par.spec, &*o, &*cd);
         let pbr = &mut *pb;
         let schema = &*or.schema;
-        let ncols = schema.ncols.max(0) as usize;
-        let cols = opt_slice(schema.cols, ncols);
+        let ncols = schema.ncols();
+        let cols = opt_slice(schema.cols_ptr(), ncols);
         let (ndims, nmeas) = (usize::from(cdr.ndims), usize::from(cdr.nmeasures));
         let nsk = usize::from(cdr.nsketches);
         pbr.map_dim = -1;

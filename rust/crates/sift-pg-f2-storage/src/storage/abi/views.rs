@@ -41,18 +41,17 @@ impl<'a> ColSchemaRef<'a> {
 
     #[inline]
     pub const fn ncols(&self) -> usize {
-        if self.raw.ncols > 0 { self.raw.ncols as usize } else { 0 }
+        self.raw.ncols()
     }
 
     #[inline]
     pub const fn ngroups(&self) -> usize {
-        if self.raw.ngroups > 0 { self.raw.ngroups as usize } else { 0 }
+        self.raw.ngroups()
     }
 
     #[inline]
     pub fn cols(&self) -> &'a [CColDef] {
-        // SAFETY: `raw.cols` points to `ncols` initialized `CColDef`s for `'a`.
-        unsafe { opt_slice(self.raw.cols, self.ncols()) }
+        self.raw.cols()
     }
 
     #[inline]
@@ -74,13 +73,7 @@ impl<'a> ColSchemaRef<'a> {
 
     #[inline]
     pub fn child_off(&self) -> &'a [i16] {
-        let n = self.ngroups();
-        if n == 0 {
-            &[]
-        } else {
-            // SAFETY: `child_off` has `ngroups + 1` entries when `ngroups > 0`.
-            unsafe { opt_slice(self.raw.child_off, n + 1) }
-        }
+        self.raw.child_off()
     }
 
     #[inline]

@@ -185,7 +185,7 @@ unsafe fn put_col(
         let ic = &s.in_r.col[i];
         let store = &*s.store;
         let schema = &*store.schema;
-        let defs: *const SiftColDef = schema.cols.cast();
+        let defs: *const SiftColDef = schema.cols_ptr().cast();
         if ic.r#type == SVEC_DATUM {
             let (mut d, mut ok) = (0usize, false);
             call_eb(|eb| {

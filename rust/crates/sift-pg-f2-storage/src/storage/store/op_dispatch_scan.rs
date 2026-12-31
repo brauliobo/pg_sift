@@ -334,7 +334,7 @@ pub(super) fn init_scan(scan: *mut CSiftStoreScan) -> Result<bool, SiftError> {
                     o.npreds,
                     &raw mut s.tw,
                 );
-            let cols = (*(*o.store).schema).cols;
+            let cols = (*(*o.store).schema).cols_ptr();
             crate::f2::storage::part::marks::sift_f2_key_plan(
                 (&raw const s.f).cast(),
                 cols.cast(),

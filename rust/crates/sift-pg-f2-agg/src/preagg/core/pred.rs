@@ -299,7 +299,7 @@ unsafe fn pred_dim(
     unsafe {
         let or = &*o;
         let leaf = offer_leaf_of(or, col);
-        let d = (*or.schema).cols.add(col as usize);
+        let d = (*or.schema).cols_ptr().add(col as usize);
         let cdr = &*cd;
         for i in 0..usize::from(cdr.ndims) {
             if c_int::from(cdr.dim_leaf[i]) == leaf && sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[i])) {
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (or, qr) = (&*o, &*q);
-        let ncols = (*or.schema).ncols;
+        let ncols = (*or.schema).ncols_raw();
         if qr.attno <= 0 {
             let col = qr.pred.col;
             return Ok(if col >= 0 && col < ncols { col } else { -1 });
@@ -343,7 +343,7 @@ unsafe fn bind_qual_node(
             if col < 0 {
                 return Ok(false);
             }
-            let d = (*(*o).schema).cols.add(col as usize);
+            let d = (*(*o).schema).cols_ptr().add(col as usize);
             if qr.attno <= 0 {
                 let arg = CSiftAggCol { typid: qr.r#type, jint: qr.is_jint, ..Default::default() };
                 if !sift_agg_preagg_path_count(&arg, d) {
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
         let offer = crate::views::OfferView::from_ref(&*o);
         let pbr = &*pb;
         let phys = offer_leaf_of(offer.raw(), leaf);
-        let d = &*(*offer.raw().schema).cols.add(leaf as usize);
+        let d = &*(*offer.raw().schema).cols_ptr().add(leaf as usize);
         if !col_has_kinds(d) || !sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, offer.raw().g, phys) {
             return Ok(true);
         }
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_agg_preagg_preds_answerable(pb: *const CPartBind, o: *
                     return false;
                 }
                 if !*or.decided.add(k) {
-                    let d = &*(*or.schema).cols.add(p.col as usize);
+                    let d = &*(*or.schema).cols_ptr().add(p.col as usize);
                     let z = *or.zones.add(k);
                     let exc = *or.exceptions.add(k);
                     if !zone_all(d, p, z, exc) {

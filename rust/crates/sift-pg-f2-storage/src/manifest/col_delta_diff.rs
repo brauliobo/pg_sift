@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
         out.leaves = sift_f2_leaf_diff(kinds, parent, want, oc, oe, nc, ne);
         if out.leaves.rejected {
             let mut gr = CSiftF2LeafDiff::default();
-            let cols = opt_slice((*schema).cols, kinds.len());
+            let cols = opt_slice((*schema).cols_ptr(), kinds.len());
             for (a, &jsonb) in att_is_jsonb.iter().enumerate() {
                 if gr.rejected {
                     break;

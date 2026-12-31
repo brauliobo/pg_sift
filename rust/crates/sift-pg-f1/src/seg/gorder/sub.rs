@@ -76,7 +76,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         sift_r3_sr_point(seg);
         seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw)?;
         let mut h = SiftCGOrdHdrC::default();
-        let ncols = (&*s.schema).ncols;
+        let ncols = (&*s.schema).ncols_raw();
         if !sift_cgord_head(raw, gr.bytes, &mut h)
             || h.entries != gr.hdr.entries
             || h.values != gr.hdr.values
@@ -308,7 +308,7 @@ pub(crate) unsafe fn cseg_gorder_has_impl(seg: *mut SiftColSegmentC, col: c_int)
         if seg_gord_present_impl(seg, col)? {
             return Ok(true);
         }
-        let ncols = (&*(&*seg).schema).ncols;
+        let ncols = (&*(&*seg).schema).ncols_raw();
         seg_gord_present_impl(seg, ncols + col)
     }
 }
@@ -371,7 +371,7 @@ pub(crate) unsafe fn seek_load(
 }
 pub(crate) unsafe fn plain_leaf(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut GOrdLeafC, SiftError> {
     unsafe {
-        let ncols = (&*(&*seg).schema).ncols;
+        let ncols = (&*(&*seg).schema).ncols_raw();
         let pg = if col >= ncols { seg_gord_leaf_impl(seg, col - ncols)? } else { None };
         let Some(pg) = pg else {
             return Err(seg_corrupt(format!(
@@ -499,7 +499,7 @@ pub(crate) unsafe fn pos_resolve(
 ) -> Result<(), SiftError> {
     unsafe {
         let pg = plain_leaf(seg, col)?;
-        let pcol = col - (&*(&*seg).schema).ncols;
+        let pcol = col - (&*(&*seg).schema).ncols_raw();
         let mut pos = [0i64; SIFT_CGORD_CAP];
         for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
             sift_cgord_pos_decode(s, b, pos.as_mut_ptr());
@@ -528,7 +528,7 @@ pub(crate) unsafe fn seek_fence(
             return Ok(sift_cgord_seek_fence(s, lo, hi, key, after));
         }
         let pg = plain_leaf(seg, col)?;
-        let pcol = col - (&*(&*seg).schema).ncols;
+        let pcol = col - (&*(&*seg).schema).ncols_raw();
         Ok(sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
             let (k, _) = plain_get(seg, pg, pcol, s.fence[mid] as u64)?;
             Ok(if after { k <= key } else { k < key })

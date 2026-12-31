@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let ncols = (&*(&*seg).schema).ncols;
+            let ncols = (&*(&*seg).schema).ncols_raw();
             let mut n = 0.0f64;
             for k in 0..2 {
                 let slot = col + k * ncols;
@@ -92,7 +92,7 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
 pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftColZonesC) -> Result<(), SiftError> {
     unsafe {
         let (s, zsr) = (&*seg, &mut *zs);
-        let ncols = ((&*s.schema).ncols as usize).min(zsr.ncols as usize);
+        let ncols = ((&*s.schema).ncols()).min(zsr.ncols as usize);
         let blk = lst_block(seg)?;
         let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
         let mut fast = !blk.is_null();
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
 unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
     unsafe {
         let sc = &*(&*seg).schema;
-        let def = &opt_slice(sc.cols, sc.ncols as usize)[leaf as usize];
+        let def = &sc.cols()[leaf as usize];
         let mut ls = SiftColLeafStatsC::default();
         sift_col_leaf_stats_init(&mut ls);
         cseg_leaf_stats_impl(seg, leaf, &mut ls)?;

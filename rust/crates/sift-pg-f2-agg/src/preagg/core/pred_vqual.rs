@@ -81,8 +81,8 @@ unsafe fn vq_find_leaf(
             }
             idx_att = found;
         }
-        let ncols = (*or.schema).ncols.max(0) as usize;
-        let cols = (*or.schema).cols;
+        let ncols = (*or.schema).ncols();
+        let cols = (*or.schema).cols_ptr();
         for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols).iter().enumerate() {
             if c_int::from(d.attno) == idx_att
                 && d.parent < 0
@@ -200,7 +200,7 @@ unsafe fn vqual_compile_res(
                 {
                     return Ok(ptr::null_mut());
                 }
-                let d = &*(*(*o).schema).cols.add(col as usize);
+                let d = &*(*(*o).schema).cols_ptr().add(col as usize);
                 if if agg_class_for_oid(pq.r#type) == SAGG_C_TEXT {
                     d.col_type != SIFT_COLT_TEXT
                 } else {
@@ -223,7 +223,7 @@ unsafe fn vqual_compile_res(
                 {
                     return Ok(ptr::null_mut());
                 }
-                let d = &*(*(*o).schema).cols.add(col as usize);
+                let d = &*(*(*o).schema).cols_ptr().add(col as usize);
                 if d.col_type != SIFT_COLT_TEXT {
                     return Ok(ptr::null_mut());
                 }

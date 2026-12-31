@@ -265,26 +265,26 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
         if cols.is_null() {
             return ptr::null_mut();
         }
-        let sr = &mut *s;
-        sr.ncols = n as i32;
-        sr.cols = cols;
+        let mut ngroups = 0i32;
+        let mut flags = sift_pg_base::abi::shared_types::ColSchemaFlags::default();
         for (i, d) in defs.iter().enumerate() {
             let mut copy = *d;
             copy.path = host_strdup_bytes(mcxt, cstr_bytes(d.path));
             copy.name = if d.name.is_null() { ptr::null() } else { host_strdup_bytes(mcxt, cstr_bytes(d.name)) };
             cols.add(i).write(copy);
             if d.kind == SIFT_COLK_GROUP {
-                sr.ngroups += 1;
+                ngroups += 1;
             }
-            sr.wide |= def_needs_wide(d);
-            sr.contain |= d.shape() != 0;
-            sr.kinds |= def_has_kinds(d);
-            sr.connected |= (d.flags & SIFT_COLD_FOUND) != 0;
-            sr.scoped |= (d.flags & SIFT_COLD_SCOPE) != 0;
-            sr.coded |= (d.flags & SIFT_COLD_CODED) != 0;
+            flags.wide |= def_needs_wide(d);
+            flags.contain |= d.shape() != 0;
+            flags.kinds |= def_has_kinds(d);
+            flags.connected |= (d.flags & SIFT_COLD_FOUND) != 0;
+            flags.scoped |= (d.flags & SIFT_COLD_SCOPE) != 0;
+            flags.coded |= (d.flags & SIFT_COLD_CODED) != 0;
         }
-        sr.hash = schema_hash_c(defs);
-        if sr.ngroups > 0 {
+        let hash = schema_hash_c(defs);
+        let (mut c_off_out, mut c_ch_out) = (ptr::null_mut(), ptr::null_mut());
+        if ngroups > 0 {
             let mut child_off = vec![0i16; n + 1];
             let mut nchild = 0usize;
             for d in defs {
@@ -311,10 +311,11 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             if !c_off.is_null() && !c_ch.is_null() {
                 sift_pg_base::guard::copy_opt(child_off.as_ptr(), c_off, n + 1);
                 sift_pg_base::guard::write_slice(c_ch, children.as_ref());
-                sr.child_off = c_off;
-                sr.children = c_ch;
+                c_off_out = c_off;
+                c_ch_out = c_ch;
             }
         }
+        *s = SiftColSchema::from_parts(n as i32, ngroups, flags, cols, c_off_out, c_ch_out, hash);
         s
     }
 }
@@ -335,17 +336,10 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
     }
 }
 unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
-    unsafe {
-        if s.is_null() {
-            return 0;
-        }
-        let sr = &*s;
-        if sr.ncols <= 0 || sr.cols.is_null() {
-            return 0;
-        }
-        let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
-        cols.iter().filter(|d| (d.flags & flag) != 0).count() as i32
-    }
+    let Some(sr) = (unsafe { s.as_ref() }) else {
+        return 0;
+    };
+    sr.cols().iter().filter(|d| (d.flags & flag) != 0).count() as i32
 }
 pub unsafe fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {
     unsafe { schema_count_flag(s, SIFT_COLD_FOUND) }
@@ -355,22 +349,19 @@ pub unsafe fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
 }
 pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
     unsafe {
-        if s.is_null() {
+        let Some(sr) = s.as_ref() else {
+            return Vec::new();
+        };
+        if sr.ncols_raw() < 0 || (sr.ncols_raw() > 0 && sr.cols_ptr().is_null()) {
             return Vec::new();
         }
-        let sr = &*s;
-        if sr.ncols < 0 || (sr.ncols > 0 && sr.cols.is_null()) {
-            return Vec::new();
-        }
-        let mut buf = Vec::with_capacity(12 + (sr.ncols as usize) * 24);
+        let cols = sr.cols();
+        let mut buf = Vec::with_capacity(12 + cols.len() * 24);
         buf.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
-        buf.extend_from_slice(&(sr.ncols as u32).to_le_bytes());
+        buf.extend_from_slice(&(cols.len() as u32).to_le_bytes());
         buf.extend_from_slice(&sr.hash.to_le_bytes());
-        if sr.ncols > 0 {
-            let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
-            for d in cols {
-                push_disk_def(&mut buf, d, true);
-            }
+        for d in cols {
+            push_disk_def(&mut buf, d, true);
         }
         buf
     }

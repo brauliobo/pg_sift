@@ -107,12 +107,12 @@ fn parse_pred_rs(
             None => (rest, None),
         };
         let col = leaf_s.parse::<c_int>().unwrap_or(-1);
-        let ncols = sc.ncols;
+        let ncols = sc.ncols_raw();
         if col < 0 || col >= ncols {
             return Err(SiftError::invalid(format!("sift test: no leaf {col}")));
         }
         let op = parse_op_str(op_s)?;
-        let def = &*sc.cols.add(col as usize);
+        let def = &sc.cols()[col as usize];
         let mut vals_vec = Vec::new();
         if let Some(vs) = vals_opt {
             for tok in vs.split('|') {
@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
-        let is_str = (*(*sc).cols.add(dim as usize)).store == SIFT_COLS_STR;
+        let is_str = ((*sc).cols()[dim as usize]).store == SIFT_COLS_STR;
         let mut grps: Vec<(u64, i64, i128)> = Vec::new();
         let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
         let mut total = 0i128;

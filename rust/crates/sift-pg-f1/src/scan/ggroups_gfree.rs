@@ -170,7 +170,7 @@ unsafe fn gord_load_unit(
     unsafe {
         let ref_u = &*(*seg).sbdir.add(u as usize);
         let view = open_unit_view(seg, u)?;
-        let ncols = (*seg_schema(seg)).ncols;
+        let ncols = (*seg_schema(seg)).ncols_raw();
         for col in 0..ncols {
             if col == f.leaf || col == f.gleaf {
                 fill_unit_chunk_if_present(seg, u, &view, col)?;
@@ -394,8 +394,8 @@ pub(crate) unsafe fn gord_mem_load_impl(
     unsafe {
         let cx = gorder_cx_impl(src)?;
         let schema: *const SiftColSchema = (*src).schema;
-        let direct = (*(*schema).cols.add(leaf as usize)).store == SIFT_COLS_INT
-            && (gleaf < 0 || (*(*schema).cols.add(gleaf as usize)).store == SIFT_COLS_INT);
+        let direct = ((*schema).cols()[leaf as usize]).store == SIFT_COLS_INT
+            && (gleaf < 0 || ((*schema).cols()[gleaf as usize]).store == SIFT_COLS_INT);
         if direct {
             if gfree_loaded(src, leaf, gleaf) {
                 return Ok(true);
@@ -413,7 +413,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
                 units += seg_nsb(&*(*c).seg);
             }
         }
-        let is_str = (*(*schema).cols.add(leaf as usize)).store != SIFT_COLS_INT;
+        let is_str = ((*schema).cols()[leaf as usize]).store != SIFT_COLS_INT;
         let non_c = collid != 0 && !collate_is_c(collid);
         if free_rows > cgord_free_cap(is_str) || free_rows + gord_mem_rows_impl(src) > cgord_mem_cap(non_c, rows) {
             return Ok(false);

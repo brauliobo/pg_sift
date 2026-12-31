@@ -74,8 +74,8 @@ unsafe fn blob_records(
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        let sc_cols = opt_slice(sc.cols, ncols);
+        let ncols = sc.ncols();
+        let sc_cols = sc.cols();
         let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
         let pagg_end = (&*s.priv_ptr).pagg_end as u64;
         let at = sec.off + pagg_end + off;
@@ -341,7 +341,7 @@ pub(crate) unsafe fn cseg_run_impl(
         let pv = &*s.priv_ptr;
         let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + rl.dir_off;
         let c = col as usize;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let rundir_sl = opt_slice_mut(pv.rundir, ncols);
         if rundir_sl[c].is_null() {
             let label = format!("sorted-run directory of leaf {col}");
@@ -418,7 +418,7 @@ unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Res
     unsafe {
         let s = &*seg;
         let (pv, c) = (&*s.priv_ptr, col as usize);
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let mut o: *mut SetsOpenC = opt_slice(pv.setopen, ncols)[c].cast();
         if !o.is_null() || sl.bytes > SET_OPEN_MAX {
             return Ok(o);

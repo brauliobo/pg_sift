@@ -199,7 +199,7 @@ pub unsafe fn sift_agg_elems_seed(
                 return Ok(());
             }
             let schema = &*leaves.schema;
-            let col_ptr = schema.cols.cast::<sift_pg_base::abi::SiftColDef>().add(cl as usize);
+            let col_ptr = core::ptr::from_ref(&schema.cols()[cl as usize]);
             let typ = sift_rs_un_select_elems_type(
                 elem.r#fn,
                 sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),

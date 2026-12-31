@@ -107,7 +107,7 @@ fn packed_ok() -> bool {
 }
 fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
     unsafe {
-        let def = &*(*w.schema).cols.add(c);
+        let def = &(*w.schema).cols()[c];
         if !w.pagg.gorderauto
             || w.setting < SIFT_COL_FORMAT_PRESENCE as u8
             || a.n <= 2 * sift_cgord_ends()
@@ -129,7 +129,7 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
             return true;
         }
         let nsb = w.nsb as usize;
-        let nc = (*w.schema).ncols as usize;
+        let nc = (*w.schema).ncols();
         let mut mn = vec![0i64; nsb];
         let mut mx = vec![0i64; nsb];
         let mut nv = vec![0u32; nsb];
@@ -202,7 +202,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
             a.ob[slot].nvals = nv;
             if a.ob[slot].nent > 0 {
                 let pl = SiftCGOrdPlainC { key: a.key, tid: a.tid, nvals: a.n, ntid: a.ntid, nnull: a.nn };
-                let col_type = (*(*w.schema).cols.add(c)).col_type;
+                let col_type = ((*w.schema).cols()[c]).col_type;
                 let layout = if col_type == SIFT_COLT_NUMERIC {
                     SIFT_CGORD_L_WHOLE
                 } else {
@@ -233,7 +233,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 w.anycompact |= is_compact;
             }
         } else {
-            let def = &*(*w.schema).cols.add(c);
+            let def = &(*w.schema).cols()[c];
             let text = sift_cgord_leaf_text(def);
             let mut tv: SiftEntSetC = FromZeros::new_zeroed();
             let mut tn: SiftEntSetC = FromZeros::new_zeroed();
@@ -373,7 +373,7 @@ pub(crate) fn segw_free_points(w: &mut ColSegWriter) {
         if w.pt.is_null() {
             return;
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         for c in 0..ncols {
             let a = &mut *w.pt.add(c);
             segw_drop_spool(a);
@@ -388,7 +388,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
             return Ok(());
         }
         let mut mt = super::add::init_writer_sub_tracker(w, c"col_writer_order")?;
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let fine = sift_cgord_rows() == SIFT_CGORD_ROWS_FINE;
         for a in opt_slice(w.pt, ncols) {
             w.wantord |= a.ord && !a.bad && (a.n + a.nn) > 0 && fine;
@@ -511,7 +511,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         if !w.anypoints && !w.anyord {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let block = sift_sw_tell(w.sw.cast()) - sec.off;
         let ver = if w.anyord {
             SIFT_CPOINT_VERSION_ORD

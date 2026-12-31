@@ -160,8 +160,8 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     kept: *const bool,
 ) {
     unsafe {
-        let nc = schema.ncols.max(0) as usize;
-        let cols = opt_slice(schema.cols, nc);
+        let nc = schema.ncols();
+        let cols = opt_slice(schema.cols_ptr(), nc);
         let vals = opt_slice_mut(row.val, nc);
         let kept_sl = opt_slice(kept, nc);
         for (id, (col, val)) in cols.iter().zip(vals.iter_mut()).enumerate() {

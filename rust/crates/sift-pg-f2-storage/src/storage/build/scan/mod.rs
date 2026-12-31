@@ -121,7 +121,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
         }
         let act = crate::guard::opt_slice(active, nw);
         apply_dead_to_live(act, has_dead.then_some(&dead[..nw]), nw, &mut live[..nw]);
-        let nc = ((*schema).ncols).max(0) as usize;
+        let nc = ((*schema).ncols_raw()).max(0) as usize;
         let views = pg_alloc_cur(nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
         let info = CScanPgInfo::load(s);
         let mut batch = CScanBatchView {
@@ -289,7 +289,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
             sift_scan_pg_misc_cb(5, &mut mop);
             pnleaves.push(mop.n);
         }
-        let nloaded = ({ (*schema).ncols }.max(0) as usize) + 1;
+        let nloaded = ({ (*schema).ncols_raw() }.max(0) as usize) + 1;
         let (dec, ld) = (crate::guard::opt_slice(decided, np), crate::guard::opt_slice((*lg).loaded, nloaded));
         let chunks = collect_pred_chunks(&pcols, &pnleaves, dec, ld);
         load_chunks_and_stat(rel, s, lg, &chunks)?;

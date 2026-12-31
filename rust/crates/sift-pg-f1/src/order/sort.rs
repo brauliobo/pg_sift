@@ -112,7 +112,7 @@ unsafe fn build_row(
             k.key[i] = if is_null {
                 0
             } else {
-                let def = &*(*s.schema).cols.add(lf as usize);
+                let def = &(*s.schema).cols()[lf as usize];
                 let raw = if lf == scope_leaf { key } else { *v.key.add(r as usize) };
                 crun_key(def, raw)
             };
@@ -147,7 +147,7 @@ pub(crate) unsafe fn colsort_begin_impl(
             let mut buf = zero_si();
             sift_r3_si_init(cx, &mut buf)?;
             let mut in_row: SiftColRowC = FromZeros::new_zeroed();
-            sift_r3_sort_row_init(cx, (*schema).ncols, &mut in_row)?;
+            sift_r3_sort_row_init(cx, (*schema).ncols_raw(), &mut in_row)?;
             let mut leaves = [0; SIFT_COL_CUT_MAX];
             for (i, slot) in leaves.iter_mut().enumerate().take(nleaf as usize) {
                 *slot = *leaf.add(i);

@@ -286,19 +286,17 @@ fn write_buffer_numbers_above_64_bits_are_refused() {
 #[test]
 fn stored_cubes_with_numbers_that_do_not_fit_are_refused() {
     let mut col = SiftColDef::default();
-    let schema = SiftColSchema {
-        ncols: 1,
-        ngroups: 0,
-        contain: false,
-        wide: false,
-        kinds: false,
-        connected: false,
-        coded: false,
-        scoped: false,
-        cols: &raw mut col,
-        child_off: ptr::null_mut(),
-        children: ptr::null_mut(),
-        hash: 0,
+    // SAFETY: `col` stays live for the lifetime of `schema`.
+    let schema = unsafe {
+        SiftColSchema::from_parts(
+            1,
+            0,
+            sift_pg_base::abi::shared_types::ColSchemaFlags::default(),
+            &raw mut col,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+        )
     };
     let accepts = |leaf: &[u8], key: &[u8], sum: &[u8]| {
         let body = [&[1, 1, 0, 0], key, &[1, 1], sum].concat();

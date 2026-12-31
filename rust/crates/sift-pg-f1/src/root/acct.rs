@@ -60,7 +60,7 @@ fn add_segment(
     unsafe {
         let sr = &*seg;
         let (sc, h) = (&*sr.schema, &*(sr.hdr));
-        let (ncols, mut chunk_total, mut dict_total) = (sc.ncols as usize, 0i64, 0i64);
+        let (ncols, mut chunk_total, mut dict_total) = (sc.ncols(), 0i64, 0i64);
         for u in 0..sr.nsb {
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
@@ -134,7 +134,7 @@ unsafe fn col_f1_sections_impl(
                 let seg = cseg_open_impl(rel, e as *const SiftSegEntry, cur_mcxt)?;
                 if schema_ptr.is_null() {
                     schema_ptr = (*seg).schema;
-                    let nc = (*schema_ptr).ncols as usize;
+                    let nc = (*schema_ptr).ncols();
                     chunks.resize(nc, 0);
                     dicts.resize(nc, 0);
                 }
@@ -146,9 +146,9 @@ unsafe fn col_f1_sections_impl(
             let mut total = 0i64;
             if !schema_ptr.is_null() {
                 let sc = &*schema_ptr;
-                let ncols = sc.ncols as usize;
+                let ncols = sc.ncols();
                 for c in 0..ncols {
-                    let def_ptr = sc.cols.add(c).cast::<u8>();
+                    let def_ptr = sc.cols_ptr().add(c).cast_mut().cast::<u8>();
                     let r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel, p2: def_ptr).try_run()?;
                     let lname: *const c_char = r_ln.p1.cast();
                     emit_row(rsi, &mut total, b"chunks\0", lname, chunks[c])?;

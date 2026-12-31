@@ -153,9 +153,8 @@ pub unsafe fn sift_cgord_layout_parse(
                 }
             };
             if !s.is_null() && !want.is_null() {
-                let sr = &*s;
-                for c in 0..(sr.ncols.max(0) as usize) {
-                    if sift_cgord_leaf_ok(s, sr.cols.add(c)) {
+                for (c, col) in (&*s).cols().iter().enumerate() {
+                    if sift_cgord_leaf_ok(s, col) {
                         want.add(c).write(layout);
                     }
                 }
@@ -197,7 +196,7 @@ pub unsafe fn sift_cgord_layout_parse(
             }
             if !s.is_null() && !want.is_null() {
                 let sr = &*s;
-                for (c, &is_on) in on.iter().enumerate().take((sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS)) {
+                for (c, &is_on) in on.iter().enumerate().take(sr.ncols().min(SIFT_COL_MAX_COLS)) {
                     if is_on {
                         if seen[c] {
                             let cname = String::from_utf8_lossy(cstr_bytes(*names.add(c)));

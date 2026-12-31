@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_cseg_ktab(
         if pv.ktdim.is_null() {
             let mut buf = vec![0u8; len as usize];
             seg_read_impl(seg, off, len as usize, buf.as_mut_ptr())?;
-            let ncols = (*s.schema).ncols as usize;
+            let ncols = (*s.schema).ncols();
             let dim: *mut *mut SiftCHistDimC =
                 host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut SiftCHistDimC>(), 8, true).cast();
             let mut at = 0usize;

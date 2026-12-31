@@ -87,8 +87,8 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                             }
                             let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
                             let mut ord = 0i32;
-                            for c in 0..(sc.ncols.max(0) as usize) {
-                                let def = &*sc.cols.add(c);
+                            for c in 0..(sc.ncols()) {
+                                let def = &sc.cols()[c];
                                 if (def.flags & SIFT_COLD_SCOPE) == 0 {
                                     continue;
                                 }

@@ -435,7 +435,7 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
         unsafe { *ok_out = false };
         return;
     }
-    let ncols = unsafe { (&*sc).ncols.max(0) as usize };
+    let ncols = unsafe { (&*sc).ncols() };
     let ch_sl = unsafe { opt_slice_mut(ch, ncols * 5) };
     let by_sl = unsafe { opt_slice_mut(by, ncols) };
     let clen_sl = unsafe { opt_slice(v.chunk_len, ncols) };

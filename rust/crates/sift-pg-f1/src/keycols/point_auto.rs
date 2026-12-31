@@ -23,10 +23,10 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
         }
         let rows = sift_r3_kc_heap_rows(heap)?;
         let mut base = sift_r3_kc_point_base_bytes(heap, index)?;
-        let (mut list, ncols) = (String::new(), (*rel.schema).ncols as usize);
+        let (mut list, ncols) = (String::new(), (*rel.schema).ncols());
         if rows > 0.0 {
             for c in 0..ncols {
-                let d = &*(*rel.schema).cols.add(c);
+                let d = &(*rel.schema).cols()[c];
                 let Some(corr) = point_key_impl(heap, index, rel.schema, d)? else {
                     continue;
                 };
@@ -91,10 +91,10 @@ pub unsafe fn sift_rs_col_group_reason(
     unsafe {
         let target = cstr_to_str(name);
         let rel = crate::leaf::pg::keycols_info(index)?;
-        let ncols = (*rel.schema).ncols as usize;
+        let ncols = (*rel.schema).ncols();
         let mut result = String::from("hint");
         for c in 0..ncols {
-            let d = &*(*rel.schema).cols.add(c);
+            let d = &(*rel.schema).cols()[c];
             let hatt = sift_r3_kc_heap_attno(index, d);
             if hatt == 0 || cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) != target {
                 continue;

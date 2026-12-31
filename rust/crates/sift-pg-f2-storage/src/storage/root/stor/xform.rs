@@ -236,9 +236,7 @@ pub(crate) struct UniqFilterPgInfo {
     pg_ctx: *mut c_void,
 }
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
-    for (c, d) in
-        unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) }.iter().enumerate()
-    {
+    for (c, d) in schema.cols().iter().enumerate() {
         let empty_path = d.path.is_null() || unsafe { *(d.path.cast::<u8>()) } == 0;
         if d.attno == attno
             && empty_path
@@ -288,9 +286,9 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 ok = false;
                 break;
             }
-            let d = &*schema.cols.add(c as usize);
+            let d = &schema.cols()[c as usize];
             let nlanes = if d.lanes > 1 { i32::from(d.lanes) } else { 1 };
-            if nlanes > 2 || c + nlanes > schema.ncols {
+            if nlanes > 2 || c + nlanes > schema.ncols_raw() {
                 ok = false;
                 break;
             }
@@ -304,7 +302,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             info.leaf[k] = c;
             info.lanes[k] = nlanes;
             info.is_numeric[k] = d.r#type == SIFT_COLT_NUMERIC;
-            (*pgc).def[k] = schema.cols.add(c as usize);
+            (*pgc).def[k] = schema.cols_ptr().add(c as usize);
             (*pgc).typid[k] = typid;
             (*pgc).typlen[k] = ai.result_code as i16;
             (*pgc).typbyval[k] = ai.count != 0;

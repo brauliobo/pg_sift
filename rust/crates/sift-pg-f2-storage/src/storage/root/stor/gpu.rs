@@ -265,7 +265,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             {
                 sift_f2_key_plan(
                     ptr::addr_of!((*kp).f).cast(),
-                    schema.cols.cast(),
+                    schema.cols_ptr().cast(),
                     preds.as_ptr(),
                     preds.len() as c_int,
                     ptr::addr_of_mut!((*kp).ks),

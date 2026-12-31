@@ -235,7 +235,7 @@ pub(crate) unsafe fn scan_slab_impl(
             }
         }
         let _sg = SlabCxGuard(slab_cx.cast());
-        let nc = { (*schema).ncols }.max(0) as usize;
+        let nc = { (*schema).ncols_raw() }.max(0) as usize;
         let views = pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
         let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
         let mut all_used = false;

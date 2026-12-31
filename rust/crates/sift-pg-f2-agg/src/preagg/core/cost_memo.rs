@@ -304,7 +304,7 @@ pub(super) unsafe fn bindable_quals(
                     let np = npreds as usize;
                     let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false).cast::<SiftColPred>();
                     let mut nkept = 0usize;
-                    let cols = (*schema).cols;
+                    let cols = (*schema).cols_ptr();
                     for (k, &p) in sift_pg_base::guard::opt_slice(preds, np).iter().enumerate() {
                         let att = c_int::from((*cols.add(p.col as usize)).attno);
                         if !sift_f2e_pg_bms_is_member(k as c_int, implied) || (att > 0 && param_atts.contains(&att)) {

@@ -539,7 +539,7 @@ unsafe fn unit_values(
     st_arr: *mut u8,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if (*(*seg_schema(seg)).cols.add(col as usize)).store != SIFT_COLS_INT {
+        if ((*seg_schema(seg)).cols()[col as usize]).store != SIFT_COLS_INT {
             return Ok(false);
         }
         let mut v = <SiftCUnitViewC as FromZeros>::new_zeroed();

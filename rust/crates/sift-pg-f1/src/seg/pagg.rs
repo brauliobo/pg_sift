@@ -31,9 +31,9 @@ pub fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
 fn zones_end(seg: &SiftColSegmentC) -> usize {
     unsafe {
         let sc = &*seg.schema;
-        let ncols = sc.ncols as usize;
+        let ncols = sc.ncols();
         let mut at = align8(2 * size_of::<u32>() + ncols * size_of::<u64>());
-        for col in opt_slice(sc.cols, ncols) {
+        for col in sc.cols() {
             at += zone_block_size(col, seg.nsb);
         }
         at
@@ -47,7 +47,7 @@ pub(crate) unsafe fn seg_pagg_header_impl(seg: *mut SiftColSegmentC) -> Result<*
             return Ok(pv.pagg);
         }
         let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let ver = sift_f1_store::f1_preagg::pagg_version_for_minor(s.entry.format);
         let end = zones_end(s);
         let hsz = sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols);
@@ -291,9 +291,9 @@ pub unsafe fn sift_rs_cseg_agg(
         let z = &*zone_arrays_impl(seg, col)?;
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
+        let ncols = sc.ncols();
         let c = col as usize;
-        let def = &opt_slice(sc.cols, ncols)[c];
+        let def = &sc.cols()[c];
         let nsb = s.nsb as usize;
         let idx = u as usize;
         let ar = &mut *a;
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_rs_cseg_dim_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sc = &*(&*seg).schema;
-        let list = opt_slice(sc.cols, sc.ncols as usize)[dim as usize].parent;
+        let list = sc.cols()[dim as usize].parent;
         let p = if list < 0 { cseg_cube_impl(seg, u, len)? } else { cseg_rollup_impl(seg, u, list.into(), len)? };
         *out = p;
         Ok(())

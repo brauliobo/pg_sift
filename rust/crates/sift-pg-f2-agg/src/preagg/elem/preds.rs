@@ -262,7 +262,7 @@ unsafe fn classify_pred(
         }
         let schema = &*or.schema;
         if pdim >= 0 {
-            let d = schema.cols.add(pr.col as usize);
+            let d = schema.cols_ptr().add(pr.col as usize);
             let cd_ref = cd.as_ref();
             let exc_ok = if !exc {
                 true
@@ -293,7 +293,7 @@ unsafe fn classify_pred(
                 let zexc = offer.exceptions().get(k).copied().unwrap_or(exc);
                 if !z.is_null() {
                     let nrows = u32::from(gd.nrows);
-                    let d = schema.cols.add(pr.col as usize);
+                    let d = schema.cols_ptr().add(pr.col as usize);
                     if sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) == ZoneVerdict::ZAll {
                         return Ok(SIFT_PPRED_ZONE);
                     }
@@ -311,7 +311,7 @@ unsafe fn classify_pred(
         let zs = pred_zones[k];
         if !zs.is_null() {
             let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
-            let (d, zg) = (schema.cols.add(pr.col as usize), zs.add(or.g as usize));
+            let (d, zg) = (schema.cols_ptr().add(pr.col as usize), zs.add(or.g as usize));
             if sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) == ZoneVerdict::ZAll {
                 return Ok(SIFT_PPRED_ZONE);
             }
@@ -373,7 +373,7 @@ unsafe fn find_partial_month_dim(
             }
         }
         let (cdr, schema) = (&*cd, &*o.schema);
-        let def = schema.cols.add(pr.col as usize);
+        let def = schema.cols_ptr().add(pr.col as usize);
         for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
             if c_int::from(cdr.dim_leaf[d]) == phys {
                 if sift_agg_preagg_pred_partial_month_dim(def, p, u32::from(cdr.dim_kind[d])) {
@@ -536,7 +536,7 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 break;
             }
             let (mut any_all, mut any_maybe) = (false, false);
-            let def = schema.cols.add(pcol as usize);
+            let def = schema.cols_ptr().add(pcol as usize);
             for g in 0..ng {
                 let nrows = sift_f2e_pg_part_gran_nrows(or.rel, or.part.cast(), &mut dir, g)?;
                 let exc = if phys >= 0 { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) } else { false };

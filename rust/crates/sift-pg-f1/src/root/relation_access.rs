@@ -132,7 +132,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
     unsafe {
         let names_c = names.cast::<*const c_char>();
         let (sc, pg) = (&*schema, &mut *pagg);
-        let n = sc.ncols as usize;
+        let n = sc.ncols();
         let oac_opt = opt_str(index, 11);
         let oac_list = sift_cpagg_auto_list(oac_opt, &mut pg.gorderauto);
         let e = sift_cpagg_leaf_list(
@@ -146,7 +146,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         if !e.is_null() {
             col_opt_err_rs(c"order_array_columns", oac_opt, e)?;
         }
-        let sc_cols = opt_slice(sc.cols, n);
+        let sc_cols = opt_slice(sc.cols_ptr(), n);
         let defs_sl = opt_slice(defs, n);
         let names_sl = opt_slice(names, n);
         for i in 0..n {
@@ -271,7 +271,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
     unsafe {
         let nc = ncols.max(0) as usize;
         let names_sl = opt_slice(names, nc);
-        let sc_cols = opt_slice((&*schema).cols, nc);
+        let sc_cols = opt_slice((&*schema).cols_ptr(), nc);
         let cut_sl = opt_slice_mut(cut, max_cut.max(0) as usize);
         let kc_opt = opt_str(index, 5);
         let mut p = kc_opt;
@@ -423,7 +423,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         let _r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index).try_run()?;
         let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
         let schema: *const SiftColSchema = r_rel.p3.cast();
-        let defs = (&*schema).cols;
+        let defs = (&*schema).cols_ptr();
         let cx = super::pg_callbacks::mcxt_create_cache(c"sift cache leaf statistics")?;
         let nc = ncols.max(0) as usize;
         let st0: *mut SiftColLeafStatsC = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
@@ -456,7 +456,7 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
 ) -> Result<(), SiftError> {
     let entries = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
     let sc = unsafe { &*schema };
-    let nc = sc.ncols.max(0) as usize;
+    let nc = sc.ncols();
     let mut total = 0.0f64;
     let mut rootless = 0.0f64;
     for e in entries {
@@ -467,7 +467,7 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
             }
         }
     }
-    let cols = unsafe { opt_slice(sc.cols, nc) };
+    let cols = unsafe { opt_slice(sc.cols_ptr(), nc) };
     let st_sl = unsafe { opt_slice_mut(st, nc) };
     let mut has_kinds = [false; SIFT_COL_MAX_COLS];
     for (c, (def, st_slot)) in cols.iter().zip(st_sl.iter_mut()).enumerate() {

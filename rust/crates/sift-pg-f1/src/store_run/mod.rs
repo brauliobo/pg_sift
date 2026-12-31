@@ -305,8 +305,15 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 alloc_typed::<u8>(nleaves.max(1), true)?,
             );
             sift_pg_base::zero::fill_bytes(first, 0xFF, natts + 1);
-            (*sc).ncols = lay.nleaves;
-            (*sc).cols = cols;
+            *sc = SiftColSchema::from_parts(
+                lay.nleaves,
+                0,
+                sift_pg_base::abi::shared_types::ColSchemaFlags::default(),
+                cols,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+            );
             let (first_sl, span_sl, family_sl, cols_sl, kinds_sl) = (
                 sift_pg_base::guard::opt_slice_mut(first, natts + 1),
                 sift_pg_base::guard::opt_slice_mut(span, natts + 1),

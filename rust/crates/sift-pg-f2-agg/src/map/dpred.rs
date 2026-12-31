@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             return ptr::null_mut();
         }
         let sch = &*schema;
-        let cols = opt_slice(sch.cols, sch.ncols.max(0) as usize);
+        let cols = sch.cols();
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
         for k in 0..npred.max(0) as usize {

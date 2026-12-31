@@ -396,8 +396,8 @@ unsafe fn f2as_excl_fill_preds(
         let st = &*store;
         let schema = &*st.schema;
         let mut ck = CColKeys {
-            defs: schema.cols.cast(),
-            ndefs: schema.ncols,
+            defs: schema.cols_ptr().cast(),
+            ndefs: schema.ncols_raw(),
             first: st.att_first,
             idesc: rr_fields.descriptor.cast(),
             bare_bytea: st.headerless,

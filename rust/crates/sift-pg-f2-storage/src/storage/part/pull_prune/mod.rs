@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         prr.cf = cf;
         prr.cf_ok = cf_ok;
         let schema = sift_f2d_col_rel_schema(index);
-        let cols = (*schema).cols;
+        let cols = (*schema).cols_ptr();
         for k in 0..(npred as usize) {
             let pk = pred.add(k);
             let cdef = cols.add((&*pk).col as usize).cast();

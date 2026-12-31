@@ -486,8 +486,8 @@ pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }
-pub(super) unsafe fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
-    unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) }
+pub(super) fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
+    schema.cols()
 }
 pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
     Ok(crate::pg::u64_const::<CSiftColSchema>(jsonb::features(rel)?.3))

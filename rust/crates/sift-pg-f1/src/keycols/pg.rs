@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
         let info = pg::keycols_info(index)?;
         let mut orders = Vec::<i16>::new();
         let sr = &*info.schema;
-        for d in sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize) {
+        for d in sr.cols() {
             let att = sift_r3_kc_heap_attno(index, d);
             if d.parent < 0 && att != 0 && sift_cgord_leaf_ok(info.schema, d) && sift_cgord_leaf_time(d) {
                 orders.push(att);
@@ -348,8 +348,8 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(heap: *mut HostRel, index: *mut
             let (typid, q) = index_attribute(index, i64::from(i));
             let (hatt, attlen, attbyval, mut paths) = (q.1 as i16, q.2 as i16, q.3, 0i32);
             if typid == JSONBOID {
-                for c_idx in 0..(sr.ncols.max(0) as usize) {
-                    let col = &*sr.cols.add(c_idx);
+                for c_idx in 0..(sr.ncols()) {
+                    let col = &sr.cols()[c_idx];
                     if col.attno == (i + 1) as i16 && col.kind == 2 {
                         paths += 1;
                     }

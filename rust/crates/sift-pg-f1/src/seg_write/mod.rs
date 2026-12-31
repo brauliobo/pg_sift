@@ -76,12 +76,12 @@ pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn segw_set_rows(w: &ColSegWriter) -> u32 {
-    let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
+    let ncols = unsafe { (*w.schema).ncols_raw() }.max(1) as usize;
     let denom = ncols * 2 * size_of::<SiftEntC>();
     (w.tracker.budget / 4 / denom).clamp(128, SIFT_ESET_ROWS as usize) as u32
 }
 pub(crate) fn segw_blob_mem(w: &ColSegWriter) -> usize {
-    let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
+    let ncols = unsafe { (*w.schema).ncols_raw() }.max(1) as usize;
     (w.tracker.budget / 4 / ncols).max(SIFT_BLOB_MIN)
 }
 pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool) -> u8 {
@@ -109,7 +109,7 @@ pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool)
 pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
     unsafe {
         let s = &*w.schema;
-        let scols = opt_slice(s.cols, s.ncols as usize);
+        let scols = s.cols();
         let d = &scols[c];
         if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
             || w.pagg.absent[c]
@@ -132,7 +132,7 @@ pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
 }
 pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
     unsafe {
-        let def = (*w.schema).cols.add(c);
+        let def = (*w.schema).cols_ptr().add(c);
         w.pagg.gorder_group > 0
             && !sift_cgord_leaf_text(def)
             && (!w.pagg.gorder_group_auto
@@ -142,11 +142,11 @@ pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
     }
 }
 pub(crate) fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
-    w.pagg.gorder_group == 0 || w.pagg.gorder_group_auto || unsafe { sift_cgord_leaf_text((*w.schema).cols.add(c)) }
+    w.pagg.gorder_group == 0 || w.pagg.gorder_group_auto || unsafe { sift_cgord_leaf_text(&(*w.schema).cols()[c]) }
 }
 fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let mut acc: *mut SetAcc = ptr::null_mut();
         for (c, &wanted) in want.iter().enumerate().take(ncols) {
             if !wanted {
@@ -164,7 +164,7 @@ fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
 }
 fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let inl = opt_slice(w.inl, ncols);
         let bdicts = opt_slice(b.dict, ncols);
         let dictmaps = opt_slice_mut(w.dictmap, ncols);
@@ -203,7 +203,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
         if w.cnt.is_null() {
             return;
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let bcols = opt_slice(b.col, ncols);
         let dicts = opt_slice(w.dict, ncols);
         let inl = opt_slice(w.inl, ncols);
@@ -243,7 +243,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
 fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let s = &*w.schema;
-        let ncols = s.ncols as usize;
+        let ncols = s.ncols();
         if !sift_cbatch_kinds_exact(b) {
             if (w.format >= SIFT_COL_FORMAT_MINMAX && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
                 || !w.set.is_null()
@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_colw_set_preagg(w: *mut ColSegWriter, spec: *const SiftCPa
     unsafe {
         let (w, spec) = (&mut *w, &*spec);
         let s = &*w.schema;
-        let ncols = s.ncols as usize;
+        let ncols = s.ncols();
         w.pagg = *spec;
         w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
         w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
@@ -451,11 +451,11 @@ pub unsafe fn sift_rs_colw_set_keyed(
         w.keycol = keycol;
         w.ncut = ncut_u;
         w.cut[..ncut_u].copy_from_slice(cut_sl);
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         for pa in opt_slice_mut(w.pt, ncols) {
             pa.tids = false;
         }
-        if keycol >= 0 && (opt_slice((*w.schema).cols, ncols)[keycol as usize].flags & SIFT_COLD_SCOPE) != 0 {
+        if keycol >= 0 && ((*w.schema).cols()[keycol as usize].flags & SIFT_COLD_SCOPE) != 0 {
             w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
             for pa in opt_slice_mut(w.pt, ncols) {
                 pa.want = false;

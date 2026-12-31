@@ -561,8 +561,8 @@ pub(super) unsafe fn date_classify_rs(
         if mr.range_dim >= 0
             && total_stored >= 2
             && mr.range_leaf >= 0
-            && mr.range_leaf < sch.ncols
-            && (*sch.cols.add(mr.range_leaf as usize)).col_type == SIFT_COLT_DATE
+            && mr.range_leaf < sch.ncols_raw()
+            && (*sch.cols_ptr().add(mr.range_leaf as usize)).col_type == SIFT_COLT_DATE
             && sift_agg_map_split_range_dim((*mr_u.pipe).dim[mr.range_dim as usize].cast(), &mut rsplit)
         {
             range_md = true;

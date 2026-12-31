@@ -203,7 +203,7 @@ pub(crate) unsafe fn scan_run(
             && sift_agg_spec_count_only(sr.spec);
         sr.host = index.cast();
         let meta = sift_pg_scan_rel_meta(index, false)?;
-        let defs = (&*meta.schema).cols;
+        let defs = (&*meta.schema).cols_ptr();
         scan_setup_impl(s, defs, meta.first, star)?;
         sr.minmax_only = sr.scope_member.is_null()
             && sr.rows.is_null()

@@ -89,7 +89,7 @@ pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_
         };
         let nm = cstr_str(name);
         let wildcard_prefix = nm.strip_suffix(".*");
-        let cols_c = opt_slice(sr.cols, sr.ncols.max(0) as usize);
+        let cols_c = sr.cols();
         let mut array = -1;
         for (i, leaf) in cols_c.iter().enumerate() {
             if leaf.kind != SIFT_COLK_GROUP || leaf.path.is_null() {

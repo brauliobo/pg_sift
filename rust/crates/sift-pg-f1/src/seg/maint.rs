@@ -39,7 +39,7 @@ pub(crate) unsafe fn decode_unit_impl(
     unsafe {
         let s = &*seg;
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let mut v = SiftCUnitViewC::default();
         let dirty = unit_dirty_impl(seg, u)?;
         if want.is_null() {

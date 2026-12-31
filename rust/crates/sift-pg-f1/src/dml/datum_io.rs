@@ -141,11 +141,11 @@ pub(crate) fn row_in_rs(
 ) -> Result<SiftColRowC, SiftError> {
     // SAFETY: `lr.schema` is the live `SiftColSchema` owned by the table layout.
     let schema = unsafe { &*lr.schema.cast::<SiftColSchema>() };
-    let nc = schema.ncols.max(0) as usize;
+    let nc = schema.ncols();
     let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
     let elem_arr =
         pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?.cast::<*mut SiftColValueC>();
-    let mut row = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
+    let mut row = SiftColRowC { tid, ncols: schema.ncols_raw(), val: val_arr, elem: elem_arr };
     let na = lr.natts.max(0) as usize;
     // SAFETY: `schema` is live, `val_arr` has `nc` entries, and `lr.leaf` has `na + 1` entries.
     let (sv, val_sl, leaf_sl) =

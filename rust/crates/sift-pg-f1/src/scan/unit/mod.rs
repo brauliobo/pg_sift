@@ -72,7 +72,7 @@ pub(crate) unsafe fn unit_chunk_raw_impl(
             let src = (*cu).src;
             let cu_ptr = &raw mut (*src).chunk_units;
             if (*cu_ptr).is_null() {
-                let ncols = (*seg_schema((*cu).seg)).ncols as usize;
+                let ncols = (*seg_schema((*cu).seg)).ncols();
                 *cu_ptr = alloc_zero_in_typed::<u32>((*src).mcxt, ncols)?;
             }
             *(*cu_ptr).add(ci) += 1;
@@ -98,7 +98,7 @@ pub(crate) unsafe fn unit_chunk_sel_impl(
             let arena = (*src).arena;
             let schema: *const SiftColSchema = (*src).schema;
             if (*cu).istr.is_null() {
-                (*cu).istr = alloc_zero_in_typed::<ColInlineC>(arena, (*schema).ncols as usize)?;
+                (*cu).istr = alloc_zero_in_typed::<ColInlineC>(arena, (*schema).ncols())?;
             }
             let inl = (*cu).istr.add(col as usize);
             if !(*inl).dict.is_null() && !(*inl).have.is_null() {
@@ -137,7 +137,7 @@ pub(crate) unsafe fn unit_inline_impl(cu: *mut ColUnitC, col: c_int) -> Result<b
             return Ok(false);
         }
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        if ((*schema).cols()[col as usize]).store != SIFT_COLS_STR {
             return Ok(false);
         }
         let mut z = SiftCZoneC::default();
@@ -148,7 +148,7 @@ pub(crate) unsafe fn unit_inline_impl(cu: *mut ColUnitC, col: c_int) -> Result<b
 pub(crate) unsafe fn unit_dict_impl(cu: *mut ColUnitC, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
     unsafe {
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        if ((*schema).cols()[col as usize]).store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
         if (*cu).seg.is_null() {

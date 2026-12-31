@@ -105,8 +105,8 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
         let mut mt = init_writer_sub_tracker(w, c"col_writer_spool")?;
         if !w.pt.is_null() {
             let schema = &*w.schema;
-            let ncols = schema.ncols as usize;
-            let scols = opt_slice(schema.cols, ncols);
+            let ncols = schema.ncols();
+            let scols = schema.cols();
             let inl = opt_slice(w.inl, ncols);
             let bcols = opt_slice(b.col, ncols);
             let rowkeys = b.keys;
@@ -250,7 +250,7 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) -> 
         if w.set.is_null() {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
         let mut left = (unit_bytes / 100) * pres_pct;
         let mut keys: Vec<i64> = Vec::new();
@@ -322,13 +322,13 @@ unsafe fn add_runs(
         if w.run.is_null() {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
         let mut left = (unit_bytes / 100) * pres_pct;
         let nsb = w.nsb as usize;
         let heads = !w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
         let runs = opt_slice_mut(w.run, ncols);
-        let scols = opt_slice((*w.schema).cols, ncols);
+        let scols = (*w.schema).cols();
         for ((col, a), sdef) in cols.iter().zip(runs.iter_mut()).zip(scols) {
             if a.blobs.data.is_null() {
                 continue;
@@ -359,8 +359,8 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError
         if w.hll.is_null() {
             return Ok(());
         }
-        let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
-        let scols = opt_slice((*w.schema).cols, ncols);
+        let (ncols, nsb) = ((*w.schema).ncols(), w.nsb as usize);
+        let scols = (*w.schema).cols();
         let dicts = opt_slice(w.dict, ncols);
         let hlls = opt_slice_mut(w.hll, ncols);
         let mut tmp = vec![0u8; SIFT_HLL_MAX_BYTES];
@@ -396,8 +396,8 @@ fn add_excepts(
     ecubeat: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
-        let scols = opt_slice((*w.schema).cols, ncols);
+        let (ncols, nsb) = ((*w.schema).ncols(), w.nsb as usize);
+        let scols = (*w.schema).cols();
         let bcols = opt_slice(b.col, ncols);
         let mut eoff = vec![ptr::null::<u32>(); ncols];
         let xcubeoff = opt_slice_mut(w.xcubeoff, nsb + 2);
@@ -436,8 +436,8 @@ fn add_excepts(
 pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_bytes: usize) -> Result<(), SiftError> {
     unsafe {
         let schema = &*w.schema;
-        let ncols = schema.ncols as usize;
-        let scols = opt_slice(schema.cols, ncols);
+        let ncols = schema.ncols();
+        let scols = schema.cols();
         let inl = opt_slice(w.inl, ncols);
         let sets = opt_slice(w.set, ncols);
         let hlls = opt_slice(w.hll, ncols);

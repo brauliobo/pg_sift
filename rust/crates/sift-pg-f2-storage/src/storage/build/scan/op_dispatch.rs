@@ -357,7 +357,7 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
                 }
             }
             5 => {
-                let cols = (*a.schema).cols;
+                let cols = (*a.schema).cols_ptr();
                 let d = &*cols.add(a.k as usize);
                 a.n = if !a.p0.is_null() { pred_nleaves(cols.cast(), a.p0.cast()) } else { 0 };
                 a.b0 = d.lanes > 1;
@@ -696,7 +696,7 @@ pub(super) fn scan_cdi_patch_granule(
             let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx);
             crate::f2::manifest::fm_entry::sift_cdi_patch_granule(
                 gm.cast(),
-                (*schema).ncols,
+                (*schema).ncols_raw(),
                 parent,
                 views.cast(),
                 tids,

@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_cseg_net_build(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, nsb) = ((*s.schema).ncols as usize, s.nsb as usize);
+        let (ncols, nsb) = ((*s.schema).ncols(), s.nsb as usize);
         let mut units = vec![NetUnitC::default(); nsb];
         let mut aggs = vec![NetAggC::default(); ncols * nsb];
         let mut ua = vec![SiftCAggC::default(); ncols];
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
             return Ok(());
         }
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
+        let ncols = (*s.schema).ncols();
         let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
         let mut ua = vec![SiftCAggC::default(); ncols];
         let mut cube = zero_si();

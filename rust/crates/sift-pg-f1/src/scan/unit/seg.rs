@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
             *out = false;
             return SiftStatus::Ok;
         }
-        let group = i32::from((*(*seg_schema(seg)).cols.add((*p).col as usize)).parent);
+        let group = i32::from((*(*seg_schema(seg)).cols_ptr().add((*p).col as usize)).parent);
         if group < 0 {
             *out = false;
             return SiftStatus::Ok;

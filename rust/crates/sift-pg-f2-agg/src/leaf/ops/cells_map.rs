@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
         let o_m = o.cast_mut();
         let oa = leaf::preaggregate::Rel1064::new(4, o_m.cast()).query();
         let sc = &*oa.arg5.cast::<SiftColSchema>();
-        let cols: *const SiftColDef = sc.cols;
+        let cols: *const SiftColDef = sc.cols_ptr();
         let aggs = &*sp.calls;
         let agg_leaves = opt_slice(agg_leaf, aggs.len());
         let mut parent = -1i32;

@@ -386,7 +386,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                     mode: mi.detail,
                     result_code: mi.ordinal,
                     oid: mi.oid,
-                    index: (schema.cols.add(col)).cast(),
+                    index: schema.cols_ptr().add(col).cast_mut().cast(),
                     heap: crate::host::input_ptr(&raw const cell),
                     ..Default::default()
                 };
@@ -523,7 +523,7 @@ pub unsafe fn sift_r3_uniq_order_matches_try(index: *mut HostRel, f_ptr: *const 
         sr.probe_result()?;
         let schema = &*sr.heap.cast::<CSiftColSchema>();
         for k in 0..n as usize {
-            let d = &*schema.cols.add(usize::from(f.key_cols[k]));
+            let d = &schema.cols()[usize::from(f.key_cols[k])];
             let mi = index_meta(index, k as i32);
             let mut br = UniqueIndex { kind: 3, oid: mi.oid, ..Default::default() };
             br.conflict_result()?;

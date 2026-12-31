@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let Some(col) = best_col else {
             return Ok(());
         };
-        let scols = sch.cols;
+        let scols = sch.cols_ptr();
         let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
         let p0 = &*best_preds[0];
         let pred_idx = best_preds[0].offset_from(preds) as c_int;

@@ -154,7 +154,7 @@ impl Drop for DictSpool {
 }
 pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
+        let ncols = (*w.schema).ncols();
         let hdr_bytes_len = 2 * size_of::<u32>() + ncols * size_of::<u64>();
         let mut offs = vec![0u8; hdr_bytes_len];
         offs[0..4].copy_from_slice(&DICTS_MAGIC.to_ne_bytes());

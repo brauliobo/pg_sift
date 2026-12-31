@@ -99,7 +99,7 @@ unsafe fn open_cur_state(
             let natts = stor_rel_info(index, ptr::null_mut()).count;
             for col in 0..ncols {
                 if want_cols.get(col).copied().unwrap_or(false) {
-                    let a = i32::from((*(*schema).cols.add(col)).attno);
+                    let a = i32::from(((*schema).cols()[col]).attno);
                     if a >= 1 && a <= natts {
                         want_att[(a - 1) as usize] = true;
                     }

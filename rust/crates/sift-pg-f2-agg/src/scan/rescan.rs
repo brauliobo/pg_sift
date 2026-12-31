@@ -300,8 +300,8 @@ pub(crate) unsafe fn rescan_begin_impl(
         }
         let state = &mut *s.cast::<ScanState>();
         let sch = &*schema;
-        let ncols = sch.ncols.max(1) as usize;
-        let cols = sch.cols;
+        let ncols = sch.ncols_raw().max(1) as usize;
+        let cols = sch.cols_ptr();
         let mut sc_ptr = bv.rescan;
         if sc_ptr.is_null() {
             let parent = sift_r3_pg_mcxt_parent(bv.scan_cx);
@@ -333,7 +333,7 @@ pub(crate) unsafe fn rescan_begin_impl(
         sc.desc = (bv.sort_flag0 & SIFT_KEY_DESC) != 0;
         sc.nulls_first = (bv.sort_flag0 & SIFT_KEY_NULLS_FIRST) != 0;
         let add_leaf = |sc: &mut SiftRescanScan, leaf: c_int| -> bool {
-            if leaf < 0 || leaf >= sch.ncols {
+            if leaf < 0 || leaf >= sch.ncols_raw() {
                 return false;
             }
             if !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) {
@@ -434,7 +434,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
             {
                 let mut want_bloom = 1u64 << ((crate::consts::SIFT_CD_ATT_TID_REMAP as u32) & 63);
                 let mut ok_leaves = true;
-                let cols = opt_slice(sch.cols, sch.ncols.max(0) as usize);
+                let cols = sch.cols();
                 for &leaf in opt_slice(scr.leaf, scr.nleaf.max(0) as usize) {
                     let mut root = leaf;
                     while root >= 0
@@ -732,7 +732,7 @@ pub(crate) unsafe fn rescan_granule_impl(
         }
         let vals_s = opt_slice_mut(sc.vals, nleaf);
         let leaves_s = opt_slice(sc.leaf, nleaf);
-        let views_s = opt_slice_mut(sc.views, (&*schema).ncols.max(0) as usize);
+        let views_s = opt_slice_mut(sc.views, (&*schema).ncols());
         for ((c, val_slot), &leaf) in gr_cols.iter().zip(vals_s).zip(leaves_s) {
             if val_slot.is_null() {
                 *val_slot = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false).cast::<i64>();

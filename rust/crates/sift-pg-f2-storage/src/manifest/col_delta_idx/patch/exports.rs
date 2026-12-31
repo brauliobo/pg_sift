@@ -83,10 +83,10 @@ pub unsafe fn sift_rs_cdi_schema_parent(
     out: &mut *mut i16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = sc.ncols.max(0) as usize;
+        let n = sc.ncols();
         let parent: *mut i16 = try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast();
         for c in 0..n {
-            *parent.add(c) = (*sc.cols.add(c)).parent;
+            *parent.add(c) = (sc.cols()[c]).parent;
         }
         *out = parent;
         Ok(())

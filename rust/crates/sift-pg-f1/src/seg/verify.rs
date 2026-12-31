@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
         let mut pl = ptr::null();
         sift_r3_seg_points_read(seg, &mut pl)?;
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
+        let ncols = (*s.schema).ncols();
         let total = if s.nsb > 0 {
             let last = &*s.sbdir.add((s.nsb - 1) as usize);
             (last.rank_base as u32) + last.nrows

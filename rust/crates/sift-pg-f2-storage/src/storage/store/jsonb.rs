@@ -48,8 +48,7 @@ fn resolve_jsonb_leaf(
         if nkeys > 0 {
             super::types::sift_store_strings(path.cast_mut().cast(), kptrs.as_mut_ptr().cast(), nkeys as c_int);
         }
-        let ncols = sch.ncols.max(0) as usize;
-        let cdefs = crate::guard::opt_slice(sch.cols, ncols);
+        let cdefs = sch.cols();
         let metas: Vec<JpathColMeta<'_>> = cdefs
             .iter()
             .map(|d| JpathColMeta {
@@ -180,7 +179,7 @@ fn part_float8_paths_bounded(
             let ng = (*(*pin).part).hdr.ngranules;
             for &leaf in leaves {
                 let col = if phys.is_null() { leaf } else { c_int::from(*phys.add(leaf as usize)) };
-                let scalar = (*(*(*store).schema).cols.add(leaf as usize)).parent < 0;
+                let scalar = ((*(*store).schema).cols()[leaf as usize]).parent < 0;
                 let zones = if col >= 0 { pg_pin_zones(rel, pin, col)? } else { ptr::null() };
                 if zones.is_null() || exc.iter().any(|e| i32::from(e.col) == col) {
                     return Ok(false);
@@ -307,7 +306,7 @@ impl PathCoverage for SealedHost<'_> {
                 sc_schema.cast::<CSiftColSchema>()
             };
             let mut atts = Vec::with_capacity(self.leaves.len() * 2);
-            let (ncols, cols) = ((*schema).ncols, (*schema).cols);
+            let (ncols, cols) = ((*schema).ncols_raw(), (*schema).cols_ptr());
             for &leaf in self.leaves {
                 if atts.len() + 2 > JPATH_MAX_LEAF * 2 {
                     break;

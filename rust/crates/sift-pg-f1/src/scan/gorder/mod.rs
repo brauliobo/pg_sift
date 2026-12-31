@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_col_gorder_open(
                 let flags: u32 = (*src).flags;
                 let schema: *const SiftColSchema = (*src).schema;
                 if (flags & (COLO_TABLE | SIFT_COLO_NOWBUF)) != 0
-                    || (*(*schema).cols.add(col as usize)).kind != SIFT_COLK_SCALAR
+                    || ((*schema).cols()[col as usize]).kind != SIFT_COLK_SCALAR
                 {
                     return Ok(-1);
                 }

@@ -61,7 +61,7 @@ pub(crate) unsafe fn cseg_gorder_slot_impl(
     grouped: bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let ncols = (&*(&*seg).schema).ncols;
+        let ncols = (&*(&*seg).schema).ncols_raw();
         if grouped {
             let g = gord_leaf(seg, ncols + col)?;
             if !g.is_null() {

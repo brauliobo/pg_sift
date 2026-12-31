@@ -91,15 +91,14 @@ pub unsafe fn sift_cschema_same_leaves(
             return false;
         }
         let (os, cs) = (&*old, &*cur);
-        if os.ncols != cs.ncols || os.ncols < 0 {
+        if os.ncols_raw() != cs.ncols_raw() || os.ncols_raw() < 0 {
             return false;
         }
-        let ncols = cs.ncols as usize;
+        let ncols = cs.ncols();
         if ncols == 0 {
             return true;
         }
-        let (ocols, ccols) =
-            (sift_pg_base::guard::opt_slice(os.cols, ncols), sift_pg_base::guard::opt_slice(cs.cols, ncols));
+        let (ocols, ccols) = (os.cols(), cs.cols());
         for i in 0..ncols {
             let a: &SiftColDef = &ocols[i];
             let b: &SiftColDef = &ccols[i];

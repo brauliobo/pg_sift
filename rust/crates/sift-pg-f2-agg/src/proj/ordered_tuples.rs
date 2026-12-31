@@ -51,7 +51,7 @@ unsafe fn f2_sort_put_slot_row(
             let (_, ar) = f2_attr_info(itupdesc.cast(), ra - 1, err);
             let mut dv = 0usize;
             let ok = f2_view_datum_err(
-                schema.cols.add(rl as usize),
+                schema.cols_ptr().add(rl as usize),
                 views.add(rl as usize),
                 r_idx,
                 &mut dv,
@@ -363,8 +363,8 @@ pub unsafe fn sift_r3_pg_scan_col_keys(index: *mut HostRel, out: *mut CColKeys, 
             *(&raw const cbs[10]).cast();
 
         *out = CColKeys {
-            defs: schema.cols.cast(),
-            ndefs: schema.ncols,
+            defs: schema.cols_ptr().cast(),
+            ndefs: schema.ncols_raw(),
             first: prefix.first,
             idesc: rr_fields.descriptor.cast(),
             bare_bytea: false,

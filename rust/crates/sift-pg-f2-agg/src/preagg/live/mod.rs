@@ -556,7 +556,7 @@ pub(crate) unsafe fn live_cell_from(
 }
 pub(crate) unsafe fn store_attr_leaves(store: *const CSiftF2StoreView, attno: i16) -> c_int {
     unsafe {
-        let ncols = (*(*store).schema).ncols.max(0) as usize;
+        let ncols = (*(*store).schema).ncols();
         let mut cnt = 0;
         for i in 0..ncols {
             if *(*store).leaf_attno.add(i) == attno {

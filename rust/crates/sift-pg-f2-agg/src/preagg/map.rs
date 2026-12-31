@@ -18,7 +18,7 @@ fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
         if o.schema.is_null() {
             return false;
         }
-        let (ncols, cols) = ((*o.schema).ncols, (*o.schema).cols);
+        let (ncols, cols) = ((*o.schema).ncols_raw(), (*o.schema).cols_ptr());
         for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
             if i32::from(d.parent) == parent {
                 if o.offer_leaf(c as i32) == leaf {

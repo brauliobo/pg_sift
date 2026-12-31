@@ -51,10 +51,10 @@ unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Optio
 }
 
 unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
-    let ncols = schema.ncols.max(0) as usize;
+    let ncols = schema.ncols();
     let cols = unsafe {
         {
-            let ptr: *const SiftColDef = schema.cols.cast();
+            let ptr: *const SiftColDef = schema.cols_ptr().cast();
             sift_pg_base::guard::opt_slice(ptr, ncols)
         }
     };
@@ -127,9 +127,9 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             return None;
         }
         let sch = &*schema;
-        let ncols = sch.ncols.max(0) as usize;
+        let ncols = sch.ncols();
         let cols = {
-            let ptr: *const SiftColDef = sch.cols.cast();
+            let ptr: *const SiftColDef = sch.cols_ptr().cast();
             sift_pg_base::guard::opt_slice(ptr, ncols)
         };
         let mut raw_refs: Vec<(i32, i32, i32, Vec<u8>)> = Vec::new();

@@ -393,7 +393,7 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         if res.is_ok() {
             sift_f2_key_plan(
                 c.f.cast(),
-                schema.cols.cast(),
+                schema.cols_ptr().cast(),
                 preds.as_ptr().cast(),
                 n as i32,
                 s.keys.as_mut_ptr().cast(),
@@ -443,7 +443,7 @@ pub(crate) unsafe fn eval_ruled_out(s: *const CF2Src, zones: *const *const SiftZ
 unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     unsafe {
         let schema = &*r.schema;
-        let defs = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        let defs = schema.cols();
         let first_at = |a: i16| opt_slice(r.first, (a as usize) + 1).last().copied().unwrap_or(0);
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let ic = &s.in_r.col[i];

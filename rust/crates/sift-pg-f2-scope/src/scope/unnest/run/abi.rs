@@ -520,8 +520,8 @@ pub fn make_col_keys(
     whole_jsonb: bool,
 ) -> crate::shared::CColKeys {
     crate::shared::CColKeys {
-        defs: sch.cols.cast(),
-        ndefs: sch.ncols,
+        defs: sch.cols_ptr().cast(),
+        ndefs: sch.ncols_raw(),
         first,
         idesc: idesc.cast(),
         bare_bytea,

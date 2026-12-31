@@ -189,7 +189,7 @@ unsafe fn f1_init_rel_impl(
             }
         }
         let sc = &*view.schema;
-        for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n).iter().enumerate() {
+        for (i, col) in sift_pg_base::guard::opt_slice(sc.cols_ptr(), n).iter().enumerate() {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
                 let nm = sift_pg_base::guard::cstr_or_empty(*names.add(i));
                 let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
@@ -212,7 +212,7 @@ unsafe fn f1_init_rel_impl(
             }
         }
         if !view.count_cols_off {
-            for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n).iter().enumerate() {
+            for (i, col) in sift_pg_base::guard::opt_slice(sc.cols_ptr(), n).iter().enumerate() {
                 if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
                     pagg.count[i] = true;
                 }

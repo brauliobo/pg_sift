@@ -214,7 +214,7 @@ pub unsafe fn pr_granule_try(
             pin,
             map,
             np,
-            sift_pg_base::guard::opt_slice(schema.cols, ncols),
+            schema.cols(),
             sift_pg_base::guard::opt_slice(st.kinds, ncols),
             sift_pg_base::guard::opt_slice(pm.preds.cast::<[u8; 32]>(), np),
             sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
@@ -340,7 +340,7 @@ pub(crate) unsafe fn pr_rows_try(
             map,
             nrows,
             schema,
-            sift_pg_base::guard::opt_slice(schema.cols, ncols),
+            schema.cols(),
             sift_pg_base::guard::opt_slice(st.leaf_attno, ncols),
             sift_pg_base::guard::opt_slice(st.kinds, ncols),
             sift_pg_base::guard::opt_slice(st.att_first, natts),
@@ -355,7 +355,7 @@ pub(crate) unsafe fn pr_rows_try(
         let at = leaf_attno[lf] as usize;
         let ph = cmap_direct(map, lf);
         let kd = st_kinds[lf] as u32;
-        let mut nlio = CSiftF2PgIo { cp0: schema.cols.cast(), cp1: pr_ptr.cast(), a: 4, ..Default::default() };
+        let mut nlio = CSiftF2PgIo { cp0: schema.cols_ptr().cast(), cp1: pr_ptr.cast(), a: 4, ..Default::default() };
         d_op(23, &mut nlio)?;
         let kind_mismatch =
             map.is_some_and(|m| u32::from(unsafe { sift_pg_base::guard::opt_slice(m.phys_kind, lf + 1)[lf] }) != kd);

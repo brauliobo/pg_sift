@@ -179,7 +179,7 @@ unsafe fn stored_cov_misses(
                 )
             })?;
         }
-        let cols = sc.cols;
+        let cols = sc.cols_ptr();
         for c in 0..(s.plan_layout.ncubes as usize) {
             let cd = &s.plan_layout.cube[c];
             let nd = usize::from(cd.ndims);
@@ -253,11 +253,11 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             let schema = if !base.is_null() { rel_schema(heap, base.cast())?.0 } else { ptr::null() };
             let mut col_types = Vec::new();
             if let Some(sc) = schema.as_ref()
-                && sc.ncols > 0
+                && sc.ncols_raw() > 0
             {
-                let ncols = sc.ncols as usize;
+                let ncols = sc.ncols();
                 col_types.reserve(ncols);
-                for col in sift_pg_base::guard::opt_slice(sc.cols, ncols) {
+                for col in sift_pg_base::guard::opt_slice(sc.cols_ptr(), ncols) {
                     col_types.push(col.col_type);
                 }
             }

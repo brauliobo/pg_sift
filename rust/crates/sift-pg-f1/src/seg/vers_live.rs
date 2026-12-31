@@ -430,8 +430,8 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        if opt_slice(sc.cols, ncols)[col as usize].store != SIFT_COLS_STR {
+        let ncols = sc.ncols();
+        if sc.cols()[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }

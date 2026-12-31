@@ -227,8 +227,9 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
         })?;
         let nrows = c_int::from(st.lg.gd.nrows);
         st.gran.n = nrows;
-        st.gran.views = host_alloc_in(ptr::null_mut(), (schema.ncols.max(1) as usize) * size_of::<CColView>(), 8, true)
-            .cast::<CColView>();
+        st.gran.views =
+            host_alloc_in(ptr::null_mut(), (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
+                .cast::<CColView>();
         st.gran.tid = ptr::null_mut();
         if pend_hit || !gm.is_null() {
             gran_tids(ctx, st)?;
@@ -293,12 +294,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
         let schema = &*ctx.schema.cast::<CSiftColSchema>();
         let mut leaves_vec: Vec<c_int> = leaves_in.to_vec();
         if !st.gm.is_null() {
-            collect_gran_group_leaves(
-                st.gm,
-                opt_slice(f.parent, schema.ncols.max(0) as usize),
-                schema.ncols,
-                &mut leaves_vec,
-            )?;
+            collect_gran_group_leaves(st.gm, opt_slice(f.parent, schema.ncols()), schema.ncols_raw(), &mut leaves_vec)?;
         }
         let mut chunks = Vec::with_capacity(leaves_vec.len() * 2);
         for &lf in &leaves_vec {
@@ -320,7 +316,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, chunks.as_ptr(), chunks.len() as i32, eb);
             })?;
         }
-        let cols = schema.cols.cast::<SiftColDef>();
+        let cols = schema.cols_ptr().cast::<SiftColDef>();
         for &lf in &leaves_vec {
             let lfu = lf as usize;
             let pc = if !f.parent.is_null() { c_int::from(*f.parent.add(lfu)) } else { -1 };
@@ -348,7 +344,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             call_eb(|eb| {
                 sift_f2as_pg_cdi_patch_granule(
                     st.gm,
-                    schema.ncols,
+                    schema.ncols_raw(),
                     f.parent,
                     st.gran.views,
                     st.gran.tid,

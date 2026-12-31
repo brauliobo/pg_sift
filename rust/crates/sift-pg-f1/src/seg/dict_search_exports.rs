@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_cseg_dict_places(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*(&*seg).schema;
-        if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store != SIFT_COLS_STR {
+        if sc.cols()[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_count(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*(&*seg).schema;
-        if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store != SIFT_COLS_STR {
+        if sc.cols()[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*(&*seg).schema;
-        let l = if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store == SIFT_COLS_STR {
+        let l = if sc.cols()[col as usize].store == SIFT_COLS_STR {
             seg_dict_look_impl(seg, col)?
         } else {
             ptr::null_mut()

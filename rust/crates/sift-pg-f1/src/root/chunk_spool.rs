@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_chunkplan_make(
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ncols, caller) = ((&*sc).ncols as usize, sift_cpg_mcxt_current());
+        let (ncols, caller) = ((&*sc).ncols(), sift_cpg_mcxt_current());
         let tcx = create_context(caller, c"sift_col spool plan", false)?;
         let shape = sift_cbatch_create(tcx, sc);
         let mut str_cols = vec![false; ncols];

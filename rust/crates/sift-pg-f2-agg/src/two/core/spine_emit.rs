@@ -151,7 +151,10 @@ pub(crate) unsafe fn two_preagg_bind_jexpr_part(
             let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
             if d < 0 && !is_str && ctx.sp.jattr[i].typid == TWO_PG_DATEOID && raw >= 0 {
                 let sc = &*offer.schema.cast::<CSiftColSchema>();
-                if opt_slice(sc.cols, (raw as usize) + 1).get(raw as usize).is_some_and(|c| c.r#type == TWO_COLT_DATE) {
+                if opt_slice(sc.cols_ptr(), (raw as usize) + 1)
+                    .get(raw as usize)
+                    .is_some_and(|c| c.r#type == TWO_COLT_DATE)
+                {
                     d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
                 }
             }

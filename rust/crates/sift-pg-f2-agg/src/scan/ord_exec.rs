@@ -145,7 +145,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch) -> 
                         let att = state.ret_att[j];
                         let ok = call_eb(|eb| {
                             sift_f2as_pg_view_datum_idx(
-                                schema.cols.add(lf).cast(),
+                                schema.cols_ptr().add(lf).cast(),
                                 b.views.add(lf),
                                 r as i32,
                                 ret_arr.add(slot as usize),

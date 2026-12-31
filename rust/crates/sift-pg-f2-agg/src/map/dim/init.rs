@@ -532,7 +532,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             );
             return_on_error!(err, false);
             if let Some(sc) = schema.as_ref()
-                && map_select_in_pred_rs(m, sc.cols.cast::<SiftColDef>(), sc.ncols) >= 0
+                && map_select_in_pred_rs(m, sc.cols_ptr().cast::<SiftColDef>(), sc.ncols_raw()) >= 0
             {
                 let p = &*u.ps.pred.add(mr.dim_ctx.mem_in_pred as usize);
                 sort_in_vals(&mut mr.dim_ctx, p);

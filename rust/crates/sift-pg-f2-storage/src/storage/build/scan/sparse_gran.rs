@@ -187,7 +187,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 return Ok(());
             }
         }
-        let views = pg_alloc_cur(((*schema).ncols.max(1) as usize) * size_of::<CColView>(), true)?.cast::<CColView>();
+        let views =
+            pg_alloc_cur(((*schema).ncols_raw().max(1) as usize) * size_of::<CColView>(), true)?.cast::<CColView>();
         let emit_def = |v_ptr: *mut CGranuleView, tids_p: *mut u64, live: *mut u64, maybe: *mut u64| {
             emit_deferred_batch(
                 rel, s, part, pp, schema, lg, v_ptr, g, views, tids_p, live, maybe, n, has_cdi, gcx, outer_cx,

@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
             return Err(corrupt_err("sift_col: a segment needs at least one unit"));
         }
         let s = &*w.schema;
-        let ncols = s.ncols as usize;
+        let ncols = s.ncols();
         for (flag, fmt) in [
             (w.anysets, if w.anypres { SIFT_COL_FORMAT_PRESENCE as u8 } else { SIFT_COL_FORMAT_SETS }),
             (w.anyrunl, SIFT_COL_FORMAT_RUNL),

@@ -70,7 +70,7 @@ pub(crate) fn key_cmp_from(x: &RowRefC, y: &RowRefC, c: &OrderCtxC, from: usize,
     unsafe {
         let n = (c.nleaf as usize).min(upto);
         let leaves = opt_slice(c.leaf, n);
-        let scols = opt_slice((*c.schema).cols, (*c.schema).ncols as usize);
+        let scols = (*c.schema).cols();
         for &leaf in &leaves[from..n] {
             let nx = ref_null(x, leaf);
             let ny = ref_null(y, leaf);
@@ -117,7 +117,7 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
         }
         let nleaf = ctx.nleaf as usize;
         let leaves = opt_slice(ctx.leaf, nleaf);
-        let scols = opt_slice((*ctx.schema).cols, (*ctx.schema).ncols as usize);
+        let scols = (*ctx.schema).cols();
         let l0 = leaves.first().copied().unwrap_or(0);
         let l1 = leaves.get(1).copied().unwrap_or(0);
         let d0 = (nleaf > 0).then(|| &scols[l0 as usize]);
@@ -193,7 +193,7 @@ fn scope_order(c: &OrderCtxC) -> bool {
     c.nleaf > 0
         && unsafe {
             let l0 = *c.leaf as usize;
-            (opt_slice((*c.schema).cols, l0 + 1)[l0].flags & SIFT_COLD_SCOPE) != 0
+            (opt_slice((*c.schema).cols_ptr(), l0 + 1)[l0].flags & SIFT_COLD_SCOPE) != 0
         }
 }
 fn scope_seen(seen: &mut [u64], tid: u64) -> bool {

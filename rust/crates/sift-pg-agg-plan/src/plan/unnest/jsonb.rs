@@ -321,8 +321,7 @@ pub unsafe fn seed_recordset(
         let first = crate::guard::opt_slice(r.first, len)[att as usize];
         let nleaves = crate::guard::opt_slice(r.nleaves, len)[att as usize];
         let schema = &*r.schema;
-        let cols = schema.cols;
-        for d in crate::guard::opt_slice(cols.add(first as usize), nleaves as usize) {
+        for d in &schema.cols()[first as usize..(first + nleaves) as usize] {
             if i32::from(d.attno) == att && i32::from(d.parent) == e.group_leaf && !d.path.is_null() {
                 if CStr::from_ptr(d.path).to_bytes().windows(4).any(|w| w == b"#key") {
                     return Ok(false);
@@ -336,7 +335,7 @@ pub unsafe fn seed_recordset(
             let s = node_inspect(nm)?.cstr;
             let leaf = sift_agg_unnest_member_leaf(&p.leaves, att, e.group_leaf, s);
             let kind = kinds.next().is_some_and(|v| v != 0);
-            if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, cols.add(leaf as usize))) {
+            if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, &schema.cols()[leaf as usize])) {
                 return Ok(false);
             }
             e.col_leaf[c] = leaf;

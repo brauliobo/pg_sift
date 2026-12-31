@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             return Ok(());
         }
         let s_ref = &*seg;
-        let ncols = (&*s_ref.schema).ncols as usize;
+        let ncols = (&*s_ref.schema).ncols();
         let pl = &opt_slice(pl_arr, ncols)[col as usize];
         if pl.nslots == 0 || !pl.tids {
             *out = ptr::null_mut();
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
             return Ok(());
         }
         let s_ref = &*seg;
-        let ncols = (&*s_ref.schema).ncols as usize;
+        let ncols = (&*s_ref.schema).ncols();
         let pl = &opt_slice(pl_arr, ncols)[col as usize];
         let last = &opt_slice(s_ref.sbdir, s_ref.nsb as usize)[(s_ref.nsb - 1) as usize];
         let seg_rows = last.rank_base + u64::from(last.nrows);
@@ -402,7 +402,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
-        let ncols = (&*(&*seg).schema).ncols as usize;
+        let ncols = (&*(&*seg).schema).ncols();
         let pl = &opt_slice(pl_arr, ncols)[col as usize];
         let nu = n as usize;
         let nulls_sl = opt_slice(nulls, nu.div_ceil(64));

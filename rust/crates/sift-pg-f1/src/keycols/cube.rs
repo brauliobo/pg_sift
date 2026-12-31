@@ -38,7 +38,7 @@ unsafe fn cube_cands(index: *mut sift_abi::HostRel, schema: *const SiftColSchema
             return None;
         }
         let mut out = Vec::new();
-        for (c, d) in (sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize)).iter().enumerate() {
+        for (c, d) in (sr.cols()).iter().enumerate() {
             if d.parent >= 0 || (d.flags & SIFT_COLD_DERIVED) != 0 || !sift_cpagg_dim_ok(schema, d) {
                 continue;
             }
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_col_auto_cube(
         });
         let mut list = String::new();
         for c in cands.iter().take(max_dims as usize) {
-            let d = &*(*rel.schema).cols.add(c.leaf as usize);
+            let d = &(*rel.schema).cols()[c.leaf as usize];
             append_name(&mut list, cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)));
         }
         let v = format!("auto: {list}");
@@ -218,17 +218,17 @@ pub unsafe fn sift_rs_col_auto_rows(
         let (first, second) =
             if top[bx].rank < top[by].rank { (top[bx].leaf, top[by].leaf) } else { (top[by].leaf, top[bx].leaf) };
         let n1 = {
-            let d = &*(*rel.schema).cols.add(first as usize);
+            let d = &(*rel.schema).cols()[first as usize];
             cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
         };
         let n2 = {
-            let d = &*(*rel.schema).cols.add(second as usize);
+            let d = &(*rel.schema).cols()[second as usize];
             cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
         };
         let mut v = format!("auto: {n1}, {n2}");
         if has_scope {
             let mut meas = String::new();
-            let (mut nm, ncols) = (0usize, (*rel.schema).ncols as usize);
+            let (mut nm, ncols) = (0usize, (*rel.schema).ncols());
             for c in 0..ncols {
                 if nm >= SIFT_PAGG_MAX_MEAS {
                     break;
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_col_auto_rows(
                 if c == (top[bx].leaf as usize) || c == (top[by].leaf as usize) {
                     continue;
                 }
-                let d: &SiftColDef = &*(*rel.schema).cols.add(c);
+                let d: &SiftColDef = &(*rel.schema).cols()[c];
                 let hatt = sift_r3_kc_heap_attno(index, d);
                 let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
                 if d.parent >= 0

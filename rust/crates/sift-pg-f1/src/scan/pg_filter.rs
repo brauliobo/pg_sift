@@ -166,7 +166,7 @@ pub(crate) unsafe fn filter_run_window_try(
             return Ok(());
         }
         let schema = (*cur.src).schema;
-        if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_INT {
+        if ((*schema).cols()[col as usize]).store != SIFT_COLS_INT {
             return Ok(());
         }
         let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
@@ -360,7 +360,7 @@ pub(crate) unsafe fn load_stored_pg_try(
             if sift_test_ahead_cold {
                 src.plan_cold = true;
             }
-            let ncols = (*seg_ref.schema).ncols.max(0) as usize;
+            let ncols = (*seg_ref.schema).ncols();
             if src.plan_cold && !src.chunk_units.is_null() && src.units_loaded > 0 {
                 if src.plan_want.is_null() {
                     let p = host_out(ptr::null_mut(), |output, err| {
@@ -402,7 +402,7 @@ pub(crate) unsafe fn load_memory_pg_try(cu: *mut ColUnitC, m: *const ColMemC, er
                     let im_raw = host_out(ptr::null_mut(), |output, err| {
                         sift_cpg_palloc(ptr::null_mut(), size_of::<SiftColImageC>(), false, output, err)
                     })?;
-                    let ncols = (*br.schema).ncols.max(0) as usize;
+                    let ncols = (*br.schema).ncols();
                     let zones_raw = host_out(ptr::null_mut(), |output, err| {
                         sift_cpg_palloc(ptr::null_mut(), ncols.max(1) * size_of::<SiftCZoneC>(), false, output, err)
                     })?;

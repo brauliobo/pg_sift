@@ -131,8 +131,7 @@ unsafe fn col_f1_clustering_impl(
             }
         }
         let sc = unsafe { &*sc_ptr };
-        let ncols = sc.ncols as usize;
-        for (c, def) in unsafe { opt_slice(sc.cols, ncols) }.iter().enumerate() {
+        for (c, def) in sc.cols().iter().enumerate() {
             let scored = def.store == SIFT_COLS_INT && def.kind == SIFT_COLK_SCALAR && def.lane == 0 && units > 0;
             let lc = if scored {
                 leaf_clustering_impl(&open_segs, c as c_int, units, width)?
@@ -208,12 +207,12 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
             return Ok(());
         }
         let sc = unsafe { &*sc_ptr };
-        let ncols = sc.ncols as usize;
+        let ncols = sc.ncols();
         let mut key: i32 = -1;
         let mut best_point: f64 = 0.0;
         for c in 0..ncols {
             let is_cand = pagg.point_tid[c] || pagg.pres[c] || pagg.set[c];
-            let def = unsafe { &*sc.cols.add(c) };
+            let def = &sc.cols()[c];
             if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 || !is_cand {
                 continue;
             }
@@ -232,7 +231,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                 if c as i32 == key {
                     continue;
                 }
-                let def = unsafe { &*sc.cols.add(c) };
+                let def = &sc.cols()[c];
                 if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 {
                     continue;
                 }
@@ -243,7 +242,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                 }
             }
             if !competing {
-                key_attno = unsafe { (*sc.cols.add(key as usize)).attno };
+                key_attno = sc.cols()[key as usize].attno;
             }
         }
         Ok(())

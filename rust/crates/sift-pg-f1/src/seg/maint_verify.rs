@@ -54,8 +54,8 @@ unsafe fn verify_unit(
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let sc = s.schema;
         let sc_r = &*sc;
-        let (ncols, mut len) = (sc_r.ncols as usize, 0u32);
-        let sc_cols = opt_slice(sc_r.cols, ncols);
+        let (ncols, mut len) = (sc_r.ncols(), 0u32);
+        let sc_cols = sc_r.cols();
         let rec = cseg_unit_impl(seg, u, &mut len)?;
         let (mut clen, mut elen) = (0u32, 0u32);
         let cube = cseg_cube_impl(seg, u, &mut clen)?;
@@ -293,8 +293,8 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
         let sc_r = &*s.schema;
-        let (ncols, fmt) = (sc_r.ncols as usize, s.entry.format);
-        let sc_cols = opt_slice(sc_r.cols, ncols);
+        let fmt = s.entry.format;
+        let sc_cols = sc_r.cols();
         for (c, def) in sc_cols.iter().enumerate() {
             if def.store != SIFT_COLS_STR {
                 continue;
@@ -360,7 +360,7 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
 pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let mut haskt = [false; SIFT_COL_MAX_COLS];
         for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
             let dim: *const crate::pagg::types::SiftCHistDimC =

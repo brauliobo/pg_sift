@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         if sift_f2_key_set(rel, ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut keys) {
             sift_f2_key_plan(
                 ptr::from_ref(&f).cast(),
-                (*st.schema).cols.cast(),
+                (*st.schema).cols_ptr().cast(),
                 preds.cast(),
                 npreds,
                 &mut keys,

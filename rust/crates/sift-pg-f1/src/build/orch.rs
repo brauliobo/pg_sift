@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_colb_copy_row(
         let sr_elems = opt_slice(sr.elem, nc);
         let dr_elems = opt_slice_mut(dr.elem, nc);
         dr_vals.copy_from_slice(sr_vals);
-        for (c, def) in opt_slice((*sc).cols, nc).iter().enumerate() {
+        for (c, def) in opt_slice((*sc).cols_ptr(), nc).iter().enumerate() {
             if def.parent < 0 {
                 let sv = &sr_vals[c];
                 if def.store == SIFT_COLS_STR && !sv.isnull {

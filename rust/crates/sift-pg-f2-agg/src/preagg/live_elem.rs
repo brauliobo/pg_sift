@@ -65,7 +65,7 @@ use crate::leaf::index_access::{
     sift_r3_pg_live_elem_walk_group, sift_r3_pg_live_elem_walk_row_patches,
 };
 unsafe fn columns(offer: &CSiftF2GranOffer) -> &[SiftColDef] {
-    unsafe { offer.schema.as_ref().map_or(&[], |sch| opt_slice(sch.cols, sch.ncols.max(0) as usize)) }
+    unsafe { offer.schema.as_ref().map_or(&[], |sch| sch.cols()) }
 }
 fn elem_cube_parent(cols: &[SiftColDef], cd: &CSiftPreaggCubeDesc) -> c_int {
     cd.dim_leaf[..usize::from(cd.ndims)]

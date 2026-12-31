@@ -51,11 +51,11 @@ pub unsafe fn sift_agg_preagg_scope_bind(
             return false;
         }
         let or = &*o;
-        let ncols = (*or.schema).ncols;
+        let ncols = (*or.schema).ncols_raw();
         if raw_leaf < 0 || raw_leaf >= ncols {
             return false;
         }
-        let sd = (*or.schema).cols.add(raw_leaf as usize);
+        let sd = (*or.schema).cols_ptr().add(raw_leaf as usize);
         if !sift_agg_preagg_row_dim(sd) {
             return false;
         }

@@ -112,8 +112,8 @@ pub(crate) unsafe fn preagg_matches_inner(
             let mut best_hybrid = false;
             let mut best_rfrac = 0.0;
             let schema = &*stv.schema;
-            let ncols = schema.ncols;
-            let cols = schema.cols;
+            let ncols = schema.ncols_raw();
+            let cols = schema.cols_ptr();
             let gran_rows = f64::from(pg_env().gran_rows.max(1));
             for k in 0..(dr.plan.ncubes.max(0) as usize) {
                 let cd = &dr.plan.cube[k];
@@ -415,7 +415,7 @@ unsafe fn correct_cells(
         if pb.map_dim >= 0
             && let Some(schema) = offer.schema()
         {
-            let cols = schema.cols;
+            let cols = schema.cols_ptr();
             for &al in par.agg_leaves() {
                 if al >= 0 && (*cols.add(al as usize)).parent >= 0 {
                     let ll = offer_leaf_of(offer.raw(), c_int::from((*cols.add(al as usize)).parent));

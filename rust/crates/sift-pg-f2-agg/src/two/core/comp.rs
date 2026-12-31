@@ -205,7 +205,7 @@ unsafe fn bind_attr_key(
         let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
         if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
             let sc = &*offer.schema.cast::<CSiftColSchema>();
-            if opt_slice(sc.cols, (raw_leaf as usize) + 1)
+            if opt_slice(sc.cols_ptr(), (raw_leaf as usize) + 1)
                 .get(raw_leaf as usize)
                 .is_some_and(|c| c.r#type == TWO_COLT_DATE)
             {
@@ -308,7 +308,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let raw = ext.mapped_raw_leaf;
             let phys = offer_leaf(offer, raw);
             let sc = &*offer.schema;
-            let Some(col) = opt_slice(sc.cols, (raw as usize) + 1).get(raw as usize) else {
+            let Some(col) = opt_slice(sc.cols_ptr(), (raw as usize) + 1).get(raw as usize) else {
                 return false;
             };
             let col_p = core::ptr::from_ref(col);

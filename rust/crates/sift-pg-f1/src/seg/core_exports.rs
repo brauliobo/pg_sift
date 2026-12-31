@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, vr) = ((&*s.schema).ncols as usize, v);
+        let (ncols, vr) = ((&*s.schema).ncols(), v);
         let base = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + opt_slice(s.sbdir, s.nsb as usize)[u as usize].off;
         let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
         let want_sl = opt_slice(want, ncols);

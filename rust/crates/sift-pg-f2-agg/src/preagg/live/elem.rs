@@ -662,7 +662,7 @@ pub(super) unsafe fn append_live_row(
                 add_single_i64(pm, x);
                 if mk == SIFT_PMEAS_NUM64 {
                     pm.flags |= SIFT_PM_IS_NUM64;
-                    let col_def = &*(*o.schema).cols.add(mleaf as usize);
+                    let col_def = &*(*o.schema).cols_ptr().add(mleaf as usize);
                     pm.scale_or_special = col_def.scale as u32;
                 }
                 if usize::from(cd.bin_meas) == m + 1 {

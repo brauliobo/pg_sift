@@ -112,9 +112,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             -1
         };
         if group_leaf < 0
-            || group_leaf >= sch.ncols
+            || group_leaf >= sch.ncols_raw()
             || meas_leaf < 0
-            || meas_leaf >= sch.ncols
+            || meas_leaf >= sch.ncols_raw()
             || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, group_leaf)
             || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, meas_leaf)
         {
@@ -146,10 +146,10 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 continue;
             }
             let leaf = c_int::from(dleaf);
-            if leaf < 0 || leaf >= sch.ncols {
+            if leaf < 0 || leaf >= sch.ncols_raw() {
                 return false;
             }
-            let col_def = &*sch.cols.add(leaf as usize);
+            let col_def = &*sch.cols_ptr().add(leaf as usize);
             let Some(plan) = build_col_plan(d, leaf, dk, col_def.store) else {
                 return false;
             };
@@ -179,11 +179,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let key1 = h.lk_key_attnum[1];
             let exc_has = |l: c_int| sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, l);
             if fk < 0
-                || fk >= sch.ncols
+                || fk >= sch.ncols_raw()
                 || raw[0] < 0
-                || raw[0] >= sch.ncols
-                || (raw[1] >= 0 && raw[1] >= sch.ncols)
-                || (byp >= 0 && byp >= sch.ncols)
+                || raw[0] >= sch.ncols_raw()
+                || (raw[1] >= 0 && raw[1] >= sch.ncols_raw())
+                || (byp >= 0 && byp >= sch.ncols_raw())
                 || nout == 0
                 || exc_has(fk)
                 || exc_has(raw[0])
@@ -192,7 +192,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             {
                 return false;
             }
-            let bstore = if byp >= 0 { (*sch.cols.add(byp as usize)).store } else { 0 };
+            let bstore = if byp >= 0 { (*sch.cols_ptr().add(byp as usize)).store } else { 0 };
             (fk, byp, bstore, raw, nout, lrel, key1)
         } else {
             (-1, -1, 0, [-1, -1], 0, 0, 0)
@@ -245,10 +245,10 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                         continue;
                     };
                     let leaf = p.col;
-                    if leaf < 0 || leaf >= sch.ncols {
+                    if leaf < 0 || leaf >= sch.ncols_raw() {
                         continue;
                     }
-                    let col_def = &*sch.cols.add(leaf as usize);
+                    let col_def = &*sch.cols_ptr().add(leaf as usize);
                     if i32::from(col_def.parent) >= 0
                         || !matches!(col_def.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8 | SIFT_COLS_STR)
                     {

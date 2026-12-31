@@ -106,9 +106,9 @@ const fn value_jnull(v: &SiftColValueC) -> bool {
 }
 pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &SiftColRowC) -> (u32, u32) {
     unsafe {
-        let (mut ovf, mut jnull, ncols) = (0u32, 0u32, schema.ncols as usize);
+        let (mut ovf, mut jnull, ncols) = (0u32, 0u32, schema.ncols());
         for id in 0..ncols {
-            let (def, val) = (&*schema.cols.add(id), &*row.val.add(id));
+            let (def, val) = (&schema.cols()[id], &*row.val.add(id));
             if def.parent < 0 {
                 put_value(out, def, val);
                 if val.overflow {
@@ -119,7 +119,7 @@ pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &Si
                 }
             }
         }
-        for (id, def) in opt_slice(schema.cols, ncols).iter().enumerate() {
+        for (id, def) in schema.cols().iter().enumerate() {
             if def.parent >= 0 {
                 let pv = &*row.val.add(def.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
@@ -343,7 +343,7 @@ pub unsafe fn wbuf_payload_key(
         }
         let end = payload.cast::<u8>().add(len);
         let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 { size_of::<u32>() } else { 0 });
-        let cols = (*schema).cols;
+        let cols = (*schema).cols_ptr();
         for def in opt_slice(cols, leaf.max(0) as usize) {
             if def.parent < 0 {
                 p = skip_value(def, p, end);

@@ -55,9 +55,9 @@ pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
             batch_resize_rows_inner(br, want);
         }
         let sr = &*br.schema;
-        let ncols = sr.ncols.max(0) as usize;
+        let ncols = sr.ncols();
         let mcxt = br.mcxt;
-        for (cdef, v) in opt_slice(sr.cols, ncols).iter().zip(opt_slice_mut(br.col, ncols)) {
+        for (cdef, v) in sr.cols().iter().zip(opt_slice_mut(br.col, ncols)) {
             if cdef.parent < 0 && cdef.kind != SIFT_COLK_GROUP && v.n + rows > v.cap {
                 vals_resize_inner(mcxt, v, v.n + rows);
             }
@@ -73,7 +73,7 @@ fn unit_emit(
 ) -> Result<(), SiftError> {
     unsafe {
         let mcxt = dst.mcxt;
-        let ncols = (&*dst.schema).ncols.max(0) as usize;
+        let ncols = (&*dst.schema).ncols();
         let mut isnull = !lf.present || bit_test(lf.c.nulls, slot);
         let mut ovf = lf.present && bit_test(lf.c.ovf, slot);
         let mut tag = if lf.present && !lf.tag.is_empty() { lf.tag[slot as usize] } else { SIFT_COLTAG_UNKNOWN };
@@ -103,7 +103,7 @@ fn unit_emit(
                     str_record_inner(dst, col, key as u32);
                 }
             } else {
-                let def_ptr = &opt_slice((&*dst.schema).cols, ncols)[col];
+                let def_ptr = &(&*dst.schema).cols()[col];
                 let cv = &mut opt_slice_mut(dst.col, ncols)[col];
                 vals_put_var_inner(mcxt, cv, def_ptr, sptr, key as u32, isnull, ovf, tag)?;
             }
@@ -192,9 +192,9 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             }
             let (vr, dr) = (&*v, &mut *dst);
             let sr = &*vr.schema;
-            let ncols = sr.ncols.max(0) as usize;
-            let d_ncols = (*dr.schema).ncols;
-            if d_ncols != sr.ncols || dr.sb != sb {
+            let ncols = sr.ncols();
+            let d_ncols = (*dr.schema).ncols_raw();
+            if d_ncols != sr.ncols_raw() || dr.sb != sb {
                 return Err(SiftError::invalid(
                     "sift_col: a unit is decoded into a batch of its own schema and superblock".to_owned(),
                 ));
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
             }
-            let cols = opt_slice(sr.cols, ncols);
+            let cols = sr.cols();
             let want_sl = opt_slice(want, ncols);
             let dicts_sl = opt_slice(dicts, ncols);
             let rslice = opt_slice(rows, m as usize);

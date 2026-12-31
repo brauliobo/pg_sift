@@ -57,7 +57,7 @@ pub unsafe fn sift_cpagg_spec_keep(spec: *mut SiftCPaggSpecC, s: *const SiftColS
             return;
         }
         let (sp, sr) = (&mut *spec, &*s);
-        let ncols = sr.ncols.max(0) as usize;
+        let ncols = sr.ncols();
         let ks = crate::guard::opt_slice(kept, ncols);
         for (c, &k) in ks.iter().enumerate() {
             if !k {

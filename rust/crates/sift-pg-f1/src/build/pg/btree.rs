@@ -386,7 +386,7 @@ pub(crate) unsafe fn colb_btree_candidates(
         if leaf < 0 || rii.1 {
             return Ok(Vec::new());
         }
-        let def = &*(*cr.schema).cols.add(leaf as usize);
+        let def = &(*cr.schema).cols()[leaf as usize];
         let im = rel_meta_info(index)?;
         let attno = *im.indkey.add((def.attno - 1) as usize);
         let plain = (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
@@ -489,7 +489,7 @@ pub(crate) unsafe fn colb_btree_scan(
         let max_per_page = btrun_sz.saturating_sub(2) / 2;
         let res = (|| -> Result<f64, SiftError> {
             let kleaf = sift_rs_colb_key_leaf(b.r.schema, b.r.cut, b.r.ncut);
-            let kdef = (*b.r.schema).cols.add(kleaf as usize);
+            let kdef = (*b.r.schema).cols_ptr().add(kleaf as usize);
             let rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run()?;
             let slot = rsl.p1;
             let res_st = pg::create_executor_state(slot.cast())?;

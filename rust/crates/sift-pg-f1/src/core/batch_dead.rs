@@ -68,8 +68,8 @@ pub unsafe fn sift_cfound_create(mcxt: *mut HostMemCtx, schema: *const SiftColSc
             return ptr::null_mut();
         }
         let sr = &*schema;
-        let ncols = sr.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
+        let ncols = sr.ncols();
+        let cols = sr.cols();
         let mut first = ncols as i32;
         let mut end: c_int = 0;
         for (i, cdef) in cols.iter().enumerate() {
@@ -100,7 +100,7 @@ pub unsafe fn sift_cfound_view(c: *mut SiftColFoundViewC, src: *const SiftColBat
             return ptr::null_mut();
         }
         let (cr, sr) = (&mut *c, &*src);
-        let ncols = (*sr.schema).ncols.max(0) as usize;
+        let ncols = (*sr.schema).ncols();
         cr.view = *sr;
         cr.view.mcxt = (*cr.own).mcxt;
         cr.view.image = ptr::null_mut();

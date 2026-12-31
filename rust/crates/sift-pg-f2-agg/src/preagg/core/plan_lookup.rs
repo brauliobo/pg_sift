@@ -253,18 +253,18 @@ unsafe fn find_lookup_raw(schema: *const SiftColSchema, group_leaf: c_int, name:
         let Some(sc) = schema.as_ref() else {
             return -1;
         };
-        if group_leaf < 0 || name.is_null() || group_leaf >= sc.ncols || *name == 0 {
+        if group_leaf < 0 || name.is_null() || group_leaf >= sc.ncols_raw() || *name == 0 {
             return -1;
         }
-        let gpath_p = (*sc.cols.add(group_leaf as usize)).path;
+        let gpath_p = (*sc.cols_ptr().add(group_leaf as usize)).path;
         if gpath_p.is_null() || *gpath_p == 0 {
             return -1;
         }
         let gpath = CStr::from_ptr(gpath_p).to_str().unwrap_or("");
         let name_s = sift_pg_base::guard::cstr_or_empty(name);
-        let nu = sc.ncols as usize;
+        let nu = sc.ncols();
         let mut col_tuples: Vec<(i32, bool, &str)> = Vec::with_capacity(nu);
-        for col in sift_pg_base::guard::opt_slice(sc.cols, nu) {
+        for col in sift_pg_base::guard::opt_slice(sc.cols_ptr(), nu) {
             let ok = c_int::from(col.parent) == group_leaf
                 && col.kind == SIFT_COLK_SCALAR
                 && col.lane == 0
@@ -332,7 +332,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         return -1;
     }
     unsafe {
-        for (i, d) in sift_pg_base::guard::opt_slice(sc.cols, sc.ncols.max(0) as usize).iter().enumerate() {
+        for (i, d) in sc.cols().iter().enumerate() {
             let has_path = !d.path.is_null() && *d.path != 0;
             if c_int::from(d.attno) == c.attno && !has_path {
                 return i as c_int;

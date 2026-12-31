@@ -76,7 +76,7 @@ unsafe fn f2as_range_col(
             let ka: i32 = if is_table { (a + 1) as i32 } else { i32::from(agg_input.keys[a]) };
             let fa = *first.add(a + 1);
             if ka == nr.attribute && fa >= 0 {
-                let d = schema.cols.add(fa as usize);
+                let d = schema.cols_ptr().add(fa as usize);
                 return if is_table || col_def_is_range_shape(&*d) { d } else { ptr::null() };
             }
         }
@@ -250,13 +250,13 @@ unsafe fn f2as_sample_admits(
     unsafe {
         for pred in opt_slice(test.preds, test.npreds.max(0) as usize) {
             let col = pred.col;
-            let d = schema.cols.add(col as usize);
+            let d = schema.cols_ptr().add(col as usize);
             let mut r = expr::F2AsZoneEmpty {
                 index: col,
                 column: col - i32::from((*d).lane),
                 sample: g,
                 view: view.cast(),
-                predicates: d.cast(),
+                predicates: d.cast_mut().cast(),
                 spec: crate::common::host_arg(core::ptr::from_ref(pred)),
                 ..Default::default()
             };
@@ -412,8 +412,8 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             let mut leaf = -1;
             if att > 0 {
                 let fa = *first.add(att as usize);
-                if fa >= 0 && fa < col_schema.ncols {
-                    let d = &*col_schema.cols.add(fa as usize);
+                if fa >= 0 && fa < col_schema.ncols_raw() {
+                    let d = &*col_schema.cols_ptr().add(fa as usize);
                     if d.parent < 0
                         && d.lane == 0
                         && d.store == SIFT_COLS_INT

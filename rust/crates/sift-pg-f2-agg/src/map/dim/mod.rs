@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
             let want = if dc.req[i].is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
             let mut d = sift_agg_preagg_find_dim_kind(cd, phys, want);
             let mut is_month = false;
-            let col_ty = if raw >= 0 { (*(*or.schema).cols.add(raw as usize)).col_type } else { 0 };
+            let col_ty = if raw >= 0 { (*(*or.schema).cols_ptr().add(raw as usize)).col_type } else { 0 };
             if d < 0 && !dc.req[i].is_str && raw >= 0 {
                 let day_kind = crate::map_helpers::preagg_day_dim_for_col(col_ty);
                 if day_kind != 0 {

@@ -73,10 +73,10 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         scan_res?;
         let (heap, _) = sift_r3_kc_open_heap(index, false)?;
         let mut list = String::new();
-        let (mut added, ncols) = (false, (*rel.schema).ncols as usize);
+        let (mut added, ncols) = (false, (*rel.schema).ncols());
         let pick_res = (|| -> Result<(), SiftError> {
             for (c, &cubed_c) in cubed.iter().enumerate().take(ncols) {
-                let d = &*(*rel.schema).cols.add(c);
+                let d = &(*rel.schema).cols()[c];
                 if pagg.set[c] {
                     append_name(&mut list, cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)));
                 } else if units > 0
@@ -118,12 +118,12 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
             (flags.ko_auto, flags.kc_auto, flags.dl_auto, flags.rk_on, flags.arrlen, flags.has_scope);
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col rewrite keys", false)?;
-        let (ncols, mut kept) = ((*rel.schema).ncols as usize, false);
+        let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for i in 0..(n as usize) {
                 let seg = cseg_open_impl(index, in_segs.add(i), cx)?;
                 for l in 0..ncols {
-                    let def = &*(*rel.schema).cols.add(l);
+                    let def = &(*rel.schema).cols()[l];
                     if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema, def) {
                         let kinds = sift_pg_base::guard::result_out(0u32, |output| {
                             sift_rs_cseg_set_kinds(seg, l as i32, output)
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                     continue;
                 }
                 let seg = cseg_open_impl(index, e, cx)?;
-                let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols as usize);
+                let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols());
                 units += nsb;
                 let mut census = SiftCPaggCensusC::default();
                 sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census)?;
@@ -203,13 +203,13 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
         pg_mcxt_delete(cx);
         crate::execution_kernels::sift_dir_free(snap.cast());
         scan_res?;
-        let (ncols, mut kept) = ((*rel.schema).ncols as usize, String::new());
+        let (ncols, mut kept) = ((*rel.schema).ncols(), String::new());
         let mut left = String::new();
         for l in 0..ncols {
             if !spec.pres[l] {
                 continue;
             }
-            let d = &*(*rel.schema).cols.add(l);
+            let d = &(*rel.schema).cols()[l];
             let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
             if units > 0
                 && (u64::from(cubed[l]) * 100 >= u64::from(units) * SIFT_COL_AUTO_KEEP_PCT

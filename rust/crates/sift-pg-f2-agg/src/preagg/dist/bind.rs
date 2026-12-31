@@ -179,7 +179,7 @@ pub unsafe fn sift_agg_preagg_find_cal_dim(
             }
             let ok = if kind == SIFT_PDIM_INT64 {
                 if raw_leaf >= 0 && !o.is_null() {
-                    let t = (*(*(*o).schema).cols.add(raw_leaf as usize)).col_type;
+                    let t = (*(*(*o).schema).cols_ptr().add(raw_leaf as usize)).col_type;
                     if date_source {
                         t == SIFT_COLT_DATE
                     } else {
@@ -255,7 +255,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
         let target_stride = if ebr.cal_stride != 0 { ebr.cal_stride } else { SIFT_DATEBIN_MONTH };
         let date_source = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let cols = (*or.schema).cols;
+        let cols = (*or.schema).cols_ptr();
         for k in 0..npred.max(0) as usize {
             *ebr.pred_dim.add(k) = -1;
             let nf_set = *pbr.pred_nf_dim.add(k) >= 0;

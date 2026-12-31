@@ -112,10 +112,10 @@ pub(crate) unsafe fn auto_gorder_impl(
         let est_idx = sift_r3_kc_est_index_bytes(heap, index)?;
         let index_bytes = est_idx + GORD_ROW_OVERHEAD;
         let rel = crate::leaf::pg::keycols_info(index)?;
-        let ncols = (*rel.schema).ncols as usize;
+        let ncols = (*rel.schema).ncols();
         let mut cand: Vec<GordCand> = Vec::new();
         for c in 0..ncols {
-            let d = &*(*rel.schema).cols.add(c);
+            let d = &(*rel.schema).cols()[c];
             let hatt = sift_r3_kc_heap_attno(index, d);
             let text = sift_cgord_leaf_text(d);
             let leaf_ok = sift_cgord_leaf_ok(rel.schema, d);
@@ -223,7 +223,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             && gopt != "off"
         {
             for c in 0..ncols {
-                let d = &*(*rel.schema).cols.add(c);
+                let d = &(*rel.schema).cols()[c];
                 let hatt = sift_r3_kc_heap_attno(index, d);
                 if d.parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel.schema, d) || sift_cgord_leaf_time(d) {
                     continue;
@@ -296,7 +296,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             let mut ctime: Option<usize> = None;
             let (mut cnd, mut best, mut ecut, mut eclus) = (0.0f64, 0.0f64, false, false);
             for c in 0..ncols {
-                let d = &*(*rel.schema).cols.add(c);
+                let d = &(*rel.schema).cols()[c];
                 let hatt = sift_r3_kc_heap_attno(index, d);
                 if d.parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel.schema, d) {
                     continue;
@@ -368,12 +368,12 @@ pub(crate) unsafe fn auto_gorder_impl(
         }
         if let Some(tk) = tkey {
             let tk_name = {
-                let d = &*(*rel.schema).cols.add(tk);
+                let d = &(*rel.schema).cols()[tk];
                 cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
             };
             let v = if let Some(g) = egrp {
                 let g_name = {
-                    let d = &*(*rel.schema).cols.add(g);
+                    let d = &(*rel.schema).cols()[g];
                     cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
                 };
                 format!("auto: {g_name}, {tk_name}")
@@ -406,14 +406,14 @@ pub(crate) unsafe fn auto_gorder_impl(
         }
         if let Some(g) = grp {
             let g_name = {
-                let d = &*(*rel.schema).cols.add(g);
+                let d = &(*rel.schema).cols()[g];
                 cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
             };
             let mut v = format!("auto: {g_name}");
             for (&lf, &go) in pick.iter().zip(gonly.iter()) {
                 if go {
                     let nm = {
-                        let d = &*(*rel.schema).cols.add(lf);
+                        let d = &(*rel.schema).cols()[lf];
                         cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
                     };
                     v.push_str(&format!(", {nm}"));
@@ -424,7 +424,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             for (i, c) in cand.iter().enumerate() {
                 if gsel[i] && fit[i] && c.leaf != g {
                     let nm = {
-                        let d = &*(*rel.schema).cols.add(c.leaf);
+                        let d = &(*rel.schema).cols()[c.leaf];
                         cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
                     };
                     if n > 0 {
@@ -448,7 +448,7 @@ pub(crate) unsafe fn auto_gorder_impl(
         let mut v = String::from("auto: ");
         for (i, &lf) in pick.iter().enumerate() {
             let nm = {
-                let d = &*(*rel.schema).cols.add(lf);
+                let d = &(*rel.schema).cols()[lf];
                 cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
             };
             if i > 0 {

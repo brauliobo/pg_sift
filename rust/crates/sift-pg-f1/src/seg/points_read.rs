@@ -61,7 +61,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
             return Ok(pv.pt);
         }
         pv.pt_checked = true;
-        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize);
+        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols());
         pv.dict_end = sec.len;
         if s.entry.format < SIFT_COL_FORMAT_DICTIDX || sec.len < 32 {
             return Ok(ptr::null());

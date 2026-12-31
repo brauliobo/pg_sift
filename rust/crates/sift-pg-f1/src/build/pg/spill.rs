@@ -339,7 +339,7 @@ pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBat
 }
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let s = b.spill.take().ok_or_else(|| SiftError::invariant("colb_spill_finish without spill"))?;
-    let ncols = unsafe { (*b.r.schema).ncols } as usize;
+    let ncols = unsafe { (*b.r.schema).ncols_raw() } as usize;
     let rcx = unsafe { mcxt_create(b.cxt, c"sift_col build range row", false)? };
     b.spill_final = true;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
@@ -442,7 +442,7 @@ pub(super) unsafe fn sample_cb_impl(
                 pg_make_row(b.r.cr, tid, values, isnull, &mut row, sm.cx)?;
                 let v = &*row.val.add(k.leaf as usize);
                 if !v.isnull && !v.overflow && k.n < k.cap {
-                    let def = (*b.r.schema).cols.add(k.leaf as usize);
+                    let def = (*b.r.schema).cols_ptr().add(k.leaf as usize);
                     let kv = sift_rs_colb_key_of(&*def, v);
                     *k.keys.add(k.n as usize) = kv;
                     k.n += 1;
@@ -496,7 +496,7 @@ unsafe fn sample_add(sm: &mut SampleState, b: *mut ColBuild, scope: c_int) -> Re
         let (att, typid, cap) = if scope >= 0 {
             let root_b = &*sm.b;
             let sl = *root_b.r.scope_leaf.add(scope as usize);
-            let attno = (*(*root_b.r.schema).cols.add(sl as usize)).attno;
+            let attno = ((*root_b.r.schema).cols()[sl as usize]).attno;
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index).try_run()?;
             (attno, rtd.u32s_0, (100_000 * SCOPE_ROWS_FACTOR) as u32)
         } else {
@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
         let cr =
             if r_p.is_null() { col_rel_info(index, ptr::null_mut())? } else { col_rel_info(index, ptr::null_mut())? };
         let sl = *cr.scope_leaf.add(s as usize);
-        let path_s = sift_pg_base::guard::cstr_or_empty((*(*cr.schema).cols.add(sl as usize)).path);
+        let path_s = sift_pg_base::guard::cstr_or_empty(((*cr.schema).cols()[sl as usize]).path);
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
         let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
         let rsp = pg::scope_multiplicity(index.cast(), s)?;

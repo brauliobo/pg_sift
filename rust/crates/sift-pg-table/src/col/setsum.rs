@@ -206,9 +206,8 @@ pub unsafe fn sift_cset_keys_parse(
         );
         if err.is_null() && !s.is_null() {
             let sr = &*s;
-            let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-            let cols = sift_pg_base::guard::opt_slice(sr.cols, ncols);
-            for (c, col) in cols.iter().enumerate() {
+            let cols = sr.cols();
+            for (c, col) in cols.iter().take(SIFT_COL_MAX_COLS).enumerate() {
                 sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, col);
             }
         }

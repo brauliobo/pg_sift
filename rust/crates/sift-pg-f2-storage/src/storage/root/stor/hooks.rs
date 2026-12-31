@@ -380,8 +380,12 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                     diff_shred(env, rowcxt.cast(), newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
                 }
                 let sc = &*schema;
-                let (cols, want) =
-                    { (sift_pg_base::guard::opt_slice(sc.cols, nc_n), sift_pg_base::guard::opt_slice_mut(want, nc_n)) };
+                let (cols, want) = {
+                    (
+                        sift_pg_base::guard::opt_slice(sc.cols_ptr(), nc_n),
+                        sift_pg_base::guard::opt_slice_mut(want, nc_n),
+                    )
+                };
                 for (slot, col) in want.iter_mut().zip(cols) {
                     *slot = ((changed >> (col.attno - 1)) & 1) != 0;
                 }

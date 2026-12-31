@@ -192,7 +192,7 @@ unsafe fn scan_state_impl(
             return Ok(info.cd.cast());
         }
         let cd = pg_alloc_in(info.cx, core::mem::size_of::<SiftCdiScan>(), true)?.cast::<SiftCdiScan>();
-        let nc = ((*schema).ncols).max(0) as usize;
+        let nc = ((*schema).ncols_raw()).max(0) as usize;
         let pruned = pg_alloc_in(info.cx, nc.max(1) * core::mem::size_of::<bool>(), true)?.cast::<bool>();
         (*cd).pruned_leaf = pruned;
         for k in 0..info.npreds.max(0) as usize {
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const sift_abi::
         if leaf < 0 || info.has_union_keys {
             return ptr::null();
         }
-        let col_def = &*sch.cols.add(leaf as usize);
+        let col_def = &sch.cols()[leaf as usize];
         if !is_integer_leaf(col_def) {
             return ptr::null();
         }
@@ -407,7 +407,7 @@ unsafe fn map_exceptions_impl(
             exc.cast(),
             *nexc,
             (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
-            (*schema).ncols,
+            (*schema).ncols_raw(),
             nexc,
             &mut out,
         )?;
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
             ptr::null(),
             0,
             (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
-            (*schema).ncols,
+            (*schema).ncols_raw(),
             npatch,
             &mut res,
         )?;
@@ -512,7 +512,7 @@ pub unsafe fn sift_cdi_map_patch(
         sift_rs_cdi_schema_parent(&*schema, cx, &mut parent)?;
         sift_rs_cdi_patch_granule_att(
             gm,
-            (*schema).ncols,
+            (*schema).ncols_raw(),
             parent,
             ptr::null(),
             views,

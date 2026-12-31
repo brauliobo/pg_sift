@@ -223,7 +223,7 @@ unsafe fn bind_table_rows(
         scan.rows_rel = rel.cast();
         scan.rows_snap = snap.cast();
         call_eb(|eb| {
-            sift_f2as_pg_agg_scan_setup(s, (*store.schema).cols, store.att_first, star, &mut *eb);
+            sift_f2as_pg_agg_scan_setup(s, (*store.schema).cols_ptr(), store.att_first, star, &mut *eb);
         })
     }
 }
@@ -523,13 +523,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                 }
                 let rel = &*cr.cast::<CSiftColRelPrefix>();
                 let sc = &*rel.schema.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftColSchema>();
-                (sc.cols, rel.first)
+                (sc.cols_ptr(), rel.first)
             } else {
                 let st = call_eb(|eb| sift_f2as_pg_store_open(heap, eb))?;
                 if st.is_null() {
                     return Ok(ptr::null_mut());
                 }
-                ((*(*st).schema).cols, (*st).att_first.cast_const())
+                ((*(*st).schema).cols_ptr(), (*st).att_first.cast_const())
             };
             call_eb(|eb| {
                 sift_f2as_pg_agg_scan_setup(s.cast(), cols, first, ptr::null_mut(), &mut *eb);

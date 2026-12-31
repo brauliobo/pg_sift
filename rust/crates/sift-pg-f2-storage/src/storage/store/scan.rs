@@ -138,7 +138,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
                 *(*s).want.add(l as usize) = true;
             }
             let preds = crate::guard::opt_slice(oref.preds, oref.npreds.max(0) as usize);
-            let cols_ptr = (*(*store).schema).cols.cast();
+            let cols_ptr = (*(*store).schema).cols_ptr().cast();
             for pr in preds {
                 let nl = sift_f2_pred_nleaves(cols_ptr, pr).max(0) as usize;
                 let base = pr.col as usize;
@@ -149,7 +149,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
         store_filter_compile(s)?;
         (*s).check_cols = pg_alloc(cx, size_of::<c_int>() * ncols.max(1))?.cast();
         if table {
-            let cdefs = crate::guard::opt_slice((*(*store).schema).cols, ncols);
+            let cdefs = (*(*store).schema).cols();
             for (leaf, cd) in cdefs.iter().enumerate() {
                 let is_nan = !oref.nan_leaves.is_null() && *oref.nan_leaves.add(leaf);
                 if *(*s).want.add(leaf) && !is_nan && cd.parent < 0 && cd.kind != SIFT_COLK_GROUP {

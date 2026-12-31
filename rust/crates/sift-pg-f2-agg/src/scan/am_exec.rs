@@ -436,7 +436,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
             }
             let schema = &*load.schema.cast::<SiftColSchema>();
             let index = leaf as usize;
-            let col = schema.cols.add(index);
+            let col = schema.cols_ptr().add(index);
             sift_f2_decode_elem_view(col.cast(), load.v, leaf, elems, nelems, load.views.add(index));
             Ok(())
         })();
@@ -545,7 +545,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     sift_pf_survivor_spans(opt_slice(skipped.as_ptr(), wn as usize), w_base, wn, spans.as_mut_ptr());
                 if ns > 0 {
                     let sch = &*schema;
-                    let ncols = sch.ncols.max(1) as usize;
+                    let ncols = sch.ncols_raw().max(1) as usize;
                     let mut used = vec![false; ncols];
                     let mut all_used = false;
                     let mut want_tids = false;
@@ -565,7 +565,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         want_tids = !state.tids_unneeded;
                         sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used)
                     } else {
-                        let cols = sch.cols;
+                        let cols = sch.cols_ptr();
                         let mut nu = 0i32;
                         for pr in opt_slice(state.preds, npreds as usize) {
                             let col0 = pr.col;
@@ -577,7 +577,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                                 }
                             }
                         }
-                        all_used = nu == sch.ncols;
+                        all_used = nu == sch.ncols_raw();
                         nu
                     };
                     if nused > 0 || want_tids {

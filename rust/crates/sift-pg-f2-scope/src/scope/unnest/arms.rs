@@ -163,12 +163,12 @@ unsafe fn same_pred(sch: *const CSiftColSchema, a: &SiftColPred, b: &SiftColPred
         || a.op == SIFT_COL_CMP_ARR_CONTAINS
         || sch.is_null()
         || a.col < 0
-        || a.col >= unsafe { (&*sch).ncols }
+        || a.col >= unsafe { (&*sch).ncols_raw() }
     {
         return a.vals == b.vals;
     }
     let sch_ref = unsafe { &*sch };
-    let t = unsafe { opt_slice(sch_ref.cols, sch_ref.ncols as usize)[a.col as usize].r#type };
+    let t = sch_ref.cols()[a.col as usize].r#type;
     let av = unsafe { opt_slice(a.vals, a.nvals as usize) };
     let bv = unsafe { opt_slice(b.vals, a.nvals as usize) };
     for (va, vb) in av.iter().zip(bv) {

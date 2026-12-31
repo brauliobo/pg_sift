@@ -10,7 +10,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     unsafe {
         let (cols, flags, sig_gen, sigzone, mut sigcx, mcxt) = {
             let sp = &*src;
-            ((*sp.schema).cols, sp.flags, sp.sig_gen, sp.sigzone, sp.sigcx, sp.mcxt)
+            ((*sp.schema).cols_ptr(), sp.flags, sp.sig_gen, sp.sigzone, sp.sigcx, sp.mcxt)
         };
         let n = npreds.max(0) as usize;
         let preds_sl = opt_slice(preds, n);
@@ -87,7 +87,7 @@ unsafe fn prune_points_once(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
         let res = (|| -> Result<(), SiftError> {
             let schema = &*(*seg).schema;
-            let scols = opt_slice(schema.cols, schema.ncols as usize);
+            let scols = schema.cols();
             let preds_sl = opt_slice(preds, npreds);
             for (i, pi) in preds_sl.iter().enumerate() {
                 let def = &scols[pi.col as usize];
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_col_zone_rows(
     unsafe {
         let sp = &*src;
         let schema = &*sp.schema;
-        let scols = opt_slice(schema.cols, schema.ncols as usize);
+        let scols = schema.cols();
         let segs = opt_slice(sp.seg as *const ColCursorC, sp.nseg as usize);
         let mems = opt_slice(sp.mem, sp.nmem as usize);
         let ranked = scols[col as usize].store == SIFT_COLS_INT;

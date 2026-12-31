@@ -24,30 +24,19 @@ pub struct F1SchemaView<'a> {
 
 impl<'a> F1SchemaView<'a> {
     /// Constructs a borrowed view from a valid `SiftColSchema` reference.
-    ///
-    /// # Safety
-    /// If `raw.cols` is non-null and `raw.ncols > 0`, `raw.cols` must point to
-    /// at least `raw.ncols` initialized `SiftColDef` entries valid for `'a`.
     #[inline]
-    pub unsafe fn from_ref(raw: &'a SiftColSchema) -> Self {
-        let ncols = raw.ncols.max(0) as usize;
-        // SAFETY: Caller guarantees `raw.cols` is valid for `ncols` elements for `'a`.
-        let cols = unsafe { opt_slice(raw.cols, ncols) };
-        Self { raw, cols }
+    pub fn from_ref(raw: &'a SiftColSchema) -> Self {
+        Self { raw, cols: raw.cols() }
     }
 
     /// Constructs a borrowed view from a nullable `SiftColSchema` pointer.
     ///
     /// # Safety
-    /// If `ptr` is non-null, it must be valid for `'a` and satisfy `from_ref`.
+    /// If `ptr` is non-null, it must point to a valid `SiftColSchema` for `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const SiftColSchema) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            // SAFETY: Non-null pointer guaranteed valid for `'a` by caller.
-            Some(unsafe { Self::from_ref(&*ptr) })
-        }
+        // SAFETY: Non-null pointer guaranteed valid for `'a` by caller.
+        unsafe { ptr.as_ref() }.map(Self::from_ref)
     }
 
     #[inline]

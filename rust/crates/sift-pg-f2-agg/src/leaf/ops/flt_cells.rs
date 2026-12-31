@@ -123,8 +123,8 @@ pub(crate) unsafe fn sift_f2e_pg_schema_defs(
     ndefs_out: &mut c_int,
 ) {
     let sc = unsafe { &*schema };
-    *defs_out = sc.cols;
-    *ndefs_out = sc.ncols;
+    *defs_out = sc.cols_ptr();
+    *ndefs_out = sc.ncols_raw();
 }
 
 pub(crate) unsafe fn sift_f2e_pg_col_def_flags(d: *const SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {

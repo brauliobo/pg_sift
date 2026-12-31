@@ -135,8 +135,7 @@ const fn meas_rank(d: &SiftColDef) -> c_int {
     }
 }
 fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) -> c_int {
-    let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { opt_slice(s.cols, ncols) };
+    let cols = s.cols();
     let mut n = 0usize;
     for rank in 0..=4 {
         for (m, col) in cols.iter().enumerate() {
@@ -318,8 +317,7 @@ pub unsafe fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHe
             return;
         }
         let (sr, sp) = (&*s, &mut *spec);
-        let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-        for (c, col) in sift_pg_base::guard::opt_slice(sr.cols, ncols).iter().enumerate() {
+        for (c, col) in sr.cols().iter().take(SIFT_COL_MAX_COLS).enumerate() {
             if sp.key_table && sp.set[c] && meas_leaf(col) {
                 sp.ktn[c] = ktab_measures(sr, c, &mut sp.ktm[c]) as u8;
             } else {
@@ -334,7 +332,7 @@ pub unsafe fn sift_ktab_begin(s: *const SiftColSchema, key: *const bool, mcxt: *
             return ptr::null_mut();
         }
         let sr = &*s;
-        let ncols = sr.ncols.max(0) as usize;
+        let ncols = sr.ncols();
         if ncols == 0 {
             return ptr::null_mut();
         }
@@ -353,7 +351,7 @@ pub unsafe fn sift_ktab_begin(s: *const SiftColSchema, key: *const bool, mcxt: *
         t.nleaf = 0;
         let lim = ncols.min(SIFT_COL_MAX_COLS);
         let key_slice = opt_slice(key, lim);
-        let col_defs = opt_slice(sr.cols, lim);
+        let col_defs = &sr.cols()[..lim];
         let leaves_slice = sift_pg_base::guard::opt_slice_mut(leaves, ncols);
         for c in 0..lim {
             t.meas_ok[c] = true;
@@ -377,8 +375,8 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
         }
         let tr = &mut *t;
         let sr = &*tr.s;
-        let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-        let col_defs = opt_slice(sr.cols, ncols);
+        let ncols = sr.ncols().min(SIFT_COL_MAX_COLS);
+        let col_defs = &sr.cols()[..ncols];
         let cols_in = opt_slice(cols, ncols);
         for (m, (col_def, col_in)) in col_defs.iter().zip(cols_in).enumerate() {
             if tr.meas_ok[m] && meas_leaf(col_def) && !usable(col_in, nrows) {
@@ -481,11 +479,11 @@ pub unsafe fn sift_ktab_decode(
             || h.ng > SIFT_KTAB_MAX_GROUPS
             || nm > SIFT_KTAB_MEAS
             || h.nullg > 1
-            || h.leaf >= (sr.ncols.max(0) as u32)
+            || h.leaf >= (sr.ncols() as u32)
         {
             return 0;
         }
-        let col_defs = opt_slice(sr.cols, sr.ncols.max(0) as usize);
+        let col_defs = sr.cols();
         if !meas_leaf(&col_defs[h.leaf as usize]) {
             return 0;
         }
@@ -496,7 +494,7 @@ pub unsafe fn sift_ktab_decode(
         for m in 0..SIFT_KTAB_MEAS {
             if m < nm {
                 let ml = h.meas[m];
-                if ml < 0 || i32::from(ml) >= sr.ncols {
+                if ml < 0 || i32::from(ml) >= sr.ncols_raw() {
                     return 0;
                 }
                 if !meas_leaf(&col_defs[ml as usize]) {

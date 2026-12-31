@@ -149,7 +149,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
                 attexprs = crate::table::f2::pg::append(attexprs, va.variable.cast())?;
                 attalias = crate::table::f2::pg::append(attalias, va.expression.cast())?;
             }
-            let nleaves = (schema.ncols - 1).max(0) as usize;
+            let nleaves = (schema.ncols_raw() - 1).max(0) as usize;
             let leaves =
                 pg_alloc_in(ptr::null_mut(), nleaves.max(1) * size_of::<SiftSrcLeafC>(), true)?.cast::<SiftSrcLeafC>();
             lay.write(SiftSrcLayoutC {
@@ -167,7 +167,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
                     crate::dml::stor_direct::src_def_leaf(
                         i as i64,
-                        schema.cols.cast(),
+                        schema.cols_ptr().cast(),
                         desc.cast(),
                         ptr::from_mut(lf).cast(),
                     )?;

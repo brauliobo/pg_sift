@@ -131,8 +131,8 @@ pub unsafe fn sift_f2_scan_used_cols(
         let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) =
             (base.preds, base.npred, base.sink, base.nret, base.sink_leaves, base.nsink_leaves);
         let sch = &*schema;
-        let ncols = sch.ncols.max(0) as usize;
-        let cols_sl = opt_slice(sch.cols, ncols);
+        let ncols = sch.ncols();
+        let cols_sl = opt_slice(sch.cols_ptr(), ncols);
         let used_sl = opt_slice_mut(used, ncols);
         let mut n = 0i32;
         let mut mark = |idx: usize| {
@@ -143,7 +143,7 @@ pub unsafe fn sift_f2_scan_used_cols(
         };
         for pred in opt_slice(preds, npreds.max(0) as usize) {
             let col = pred.col;
-            let nl = sift_f2_pred_nleaves(sch.cols, pred);
+            let nl = sift_f2_pred_nleaves(sch.cols_ptr(), pred);
             for c in col..(col + nl) {
                 mark(c as usize);
             }
@@ -168,7 +168,7 @@ pub unsafe fn sift_f2_scan_used_cols(
                 }
             }
         }
-        *all_used = n == sch.ncols;
+        *all_used = n == sch.ncols_raw();
         n
     }
 }

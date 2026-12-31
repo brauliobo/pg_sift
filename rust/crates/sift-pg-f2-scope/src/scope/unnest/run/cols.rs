@@ -92,8 +92,8 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         let first = *r.first.add(c.attno as usize);
         if c.typid == UN_OID_JSONB {
             let sch = &*r.schema;
-            for i in first..sch.ncols {
-                let d = &opt_slice(sch.cols, sch.ncols as usize)[i as usize];
+            for i in first..sch.ncols_raw() {
+                let d = &sch.cols()[i as usize];
                 if i32::from(d.attno) != c.attno {
                     break;
                 }
@@ -136,7 +136,7 @@ pub(crate) unsafe fn col_index(
             let idx = u.ncols;
             u.ncols += 1;
             u.nmasks += 1;
-            let st = opt_slice(sch.cols, sch.ncols as usize)[leaf as usize].store;
+            let st = sch.cols()[leaf as usize].store;
             let cls = if st == UN_COLS_STR {
                 UN_CLS_TEXT
             } else if st == UN_COLS_F8 {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn col_index(
         grow_cols(u)?;
         let idx = u.ncols;
         u.ncols += 1;
-        let d = &opt_slice(sch.cols, sch.ncols as usize)[leaf as usize];
+        let d = &sch.cols()[leaf as usize];
         if jtype {
             *u.cols.add(idx as usize) = CUnCol {
                 leaf,
@@ -192,7 +192,7 @@ pub(crate) unsafe fn col_index(
             ..Default::default()
         };
         let (mut key, mut klen) = (ptr::null(), 0i32);
-        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize]
+        if opt_slice(r.key_leaf, sch.ncols())[leaf as usize]
             && sift_f2_def_top_key(ptr::from_ref(d).cast(), &mut key, &mut klen)
         {
             uc.json = true;

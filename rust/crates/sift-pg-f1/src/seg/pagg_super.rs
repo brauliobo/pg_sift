@@ -66,7 +66,7 @@ pub(crate) unsafe fn super_header(seg: *mut SiftColSegmentC) -> Result<*const Su
             seg_read_impl(seg, base, size_of::<SuperHeaderC>(), h.cast())?;
             let hr = &*h;
             let keyed = hr.magic == SUPER_KMAGIC;
-            let nleaf = opt_slice((&*s.schema).cols, ncols).iter().filter(|d| super_leaf_ok(d)).count() as u32;
+            let nleaf = (&*s.schema).cols().iter().filter(|d| super_leaf_ok(d)).count() as u32;
             let bad_hdr = (hr.magic != SUPER_MAGIC && !keyed)
                 || hr.fan < SIFT_SUPER_MIN_FAN
                 || hr.fan > (SIFT_SUPER_MAX_FAN as u32)

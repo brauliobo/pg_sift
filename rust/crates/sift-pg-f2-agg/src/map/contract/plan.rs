@@ -96,8 +96,8 @@ pub(crate) unsafe fn map_cube_time_grain(cd: &CSiftPreaggCubeDesc, schema: *cons
                 3
             } else if kind == SIFT_PDIM_INT64 && !schema.is_null() {
                 let sr = &*schema;
-                if c_int::from(cd.dim_leaf[d]) < sr.ncols {
-                    let ct = (*sr.cols.cast::<SiftColDef>().add(cd.dim_leaf[d] as usize)).col_type;
+                if c_int::from(cd.dim_leaf[d]) < sr.ncols_raw() {
+                    let ct = (*sr.cols_ptr().cast::<SiftColDef>().add(cd.dim_leaf[d] as usize)).col_type;
                     if ct == SIFT_COLT_DATE {
                         5
                     } else if ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ {
@@ -170,7 +170,7 @@ unsafe fn spec_col_leaf(spec: &CSiftAggSpec, schema: &CSiftColSchema, first: *co
         }
         if c.attno > 0 && !first.is_null() {
             let leaf = *first.add(c.attno as usize);
-            if leaf >= 0 && leaf < schema.ncols {
+            if leaf >= 0 && leaf < schema.ncols_raw() {
                 return leaf;
             }
         }
@@ -183,7 +183,7 @@ unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int)
     }
     if attno > 0 && !first.is_null() {
         let leaf = unsafe { *first.add(attno as usize) };
-        if leaf >= 0 && leaf < schema.ncols {
+        if leaf >= 0 && leaf < schema.ncols_raw() {
             return leaf;
         }
     }
@@ -195,10 +195,10 @@ unsafe fn schema_zone_const_col_ok(schema: *const CSiftColSchema, leaf: c_int) -
     }
     unsafe {
         let sr = &*schema;
-        if leaf >= sr.ncols {
+        if leaf >= sr.ncols_raw() {
             return false;
         }
-        let d = &*sr.cols.cast::<SiftColDef>().add(leaf as usize);
+        let d = &*sr.cols_ptr().cast::<SiftColDef>().add(leaf as usize);
         d.parent < 0
             && d.lane == 0
             && d.lanes <= 1
@@ -214,7 +214,7 @@ fn cube_has_day_or_month_dim(
     day_ok: bool,
     month_ok: bool,
 ) -> bool {
-    let ct = unsafe { (*schema.cols.cast::<SiftColDef>().add(leaf as usize)).col_type };
+    let ct = unsafe { (*schema.cols_ptr().cast::<SiftColDef>().add(leaf as usize)).col_type };
     let day_kind = if day_ok { preagg_day_dim_for_col(ct) as u8 } else { 0 };
     for d in 0..(cd.ndims as usize) {
         if c_int::from(cd.dim_leaf[d]) != leaf {
@@ -241,7 +241,7 @@ unsafe fn cube_req_leaf_ok(
     }
     unsafe {
         let sr = &*schema;
-        if leaf >= sr.ncols {
+        if leaf >= sr.ncols_raw() {
             return false;
         }
         if sift_agg_preagg_find_dim_kind(cd, leaf, want) >= 0 {
@@ -466,11 +466,11 @@ unsafe fn leaf_cal_aligned(
     leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if leaf < 0 || leaf >= schema.ncols {
+    if leaf < 0 || leaf >= schema.ncols_raw() {
         return true;
     }
     unsafe {
-        let ct = (*schema.cols.cast::<SiftColDef>().add(leaf as usize)).col_type;
+        let ct = (*schema.cols_ptr().cast::<SiftColDef>().add(leaf as usize)).col_type;
         if ct != SIFT_COLT_DATE {
             return true;
         }

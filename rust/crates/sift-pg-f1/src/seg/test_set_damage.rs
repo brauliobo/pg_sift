@@ -27,7 +27,7 @@ pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
 unsafe fn parse_seg_unit_view(seg: *mut SiftColSegmentC, u: u32) -> Result<(usize, SiftCUnitViewC), SiftError> {
     unsafe {
-        let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols as usize);
+        let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols());
         let mut rlen = 0u32;
         let rec = cseg_unit_impl(seg, u, &mut rlen)?;
         let mut uv = SiftCUnitViewC::default();
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                     lo: 0,
                     hi: 0,
                 };
-                let def = (*sc).cols.add(c);
+                let def = (*sc).cols_ptr().add(c);
                 if r.kind == SIFT_CRUN_ORD {
                     d.kinds[0] += 1;
                 }

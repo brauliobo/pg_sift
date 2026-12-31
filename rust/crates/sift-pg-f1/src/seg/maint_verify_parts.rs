@@ -90,7 +90,7 @@ pub(super) unsafe fn verify_run(
         let mut blob = vec![0u8; total as usize];
         sift_rs_cseg_run_blob(seg, at, &r, blob.as_mut_ptr())?;
         let sc = &*(&*seg).schema;
-        let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
+        let def = &sc.cols()[c as usize];
         if !sift_crun_matches(def, col, keys, blob.as_ptr(), total) {
             return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
         }
@@ -111,7 +111,7 @@ pub(super) unsafe fn verify_hll(
             return Ok(());
         }
         let sc = &*(&*seg).schema;
-        let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
+        let def = &sc.cols()[c as usize];
         let dict = if def.store == SIFT_COLS_STR { cseg_dict_impl(seg, c)? } else { ptr::null_mut() };
         let mut want = vec![0u8; (len as usize).max(2048)];
         let wlen = sift_hll_build_buf(

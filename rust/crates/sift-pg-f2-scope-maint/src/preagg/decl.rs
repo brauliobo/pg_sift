@@ -1,7 +1,6 @@
 use crate::f2::preagg::pdl::preagg::{
     sift_f2c_limit_preagg_dims, sift_f2c_limit_preagg_meas, sift_f2c_limit_preagg_rleaves,
 };
-use crate::guard::opt_slice;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
@@ -113,9 +112,7 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
 pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSchema> {
     unsafe {
         let sr = s.as_ref()?;
-        let n = sr.ncols.max(0) as usize;
-        let cols_c = opt_slice(sr.cols, n);
-        let cols = cols_c.iter().map(|d| c_col_to_safe(d)).collect();
+        let cols = sr.cols().iter().map(|d| c_col_to_safe(d)).collect();
         Some(ColSchema { cols })
     }
 }

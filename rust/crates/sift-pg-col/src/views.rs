@@ -23,51 +23,19 @@ pub struct ColSchemaView<'a> {
 
 impl<'a> ColSchemaView<'a> {
     /// Constructs a borrowed view over `schema`.
-    ///
-    /// # Safety
-    /// `schema.cols` must be null or valid for `schema.ncols.max(0)` items; `schema.child_off`
-    /// must be null or valid for `schema.ngroups + 1` items; `schema.children` must be null or
-    /// valid for `child_off[ngroups]` items for `'a`.
     #[inline]
-    pub unsafe fn from_ref(schema: &'a SiftColSchema) -> Self {
-        let ncols = schema.ncols.max(0) as usize;
-        let ngroups = schema.ngroups.max(0) as usize;
-        let off_len = if schema.child_off.is_null() { 0 } else { ngroups.saturating_add(1) };
-        // SAFETY: caller guarantees `child_off` is valid for `ngroups + 1` entries when non-null.
-        let child_off = unsafe { opt_slice(schema.child_off, off_len) };
-        let nchildren = child_off.last().copied().unwrap_or(0).max(0) as usize;
-        Self {
-            raw: schema,
-            // SAFETY: caller guarantees `cols` is valid for `ncols`.
-            cols: unsafe { opt_slice(schema.cols, ncols) },
-            child_off,
-            // SAFETY: caller guarantees `children` is valid for `nchildren`.
-            children: unsafe { opt_slice(schema.children, nchildren) },
-        }
+    pub fn from_ref(schema: &'a SiftColSchema) -> Self {
+        Self { raw: schema, cols: schema.cols(), child_off: schema.child_off(), children: schema.children() }
     }
 
     /// Constructs a borrowed view from a nullable raw [`SiftColSchema`] pointer.
     ///
     /// # Safety
-    /// If non-null, `schema` must satisfy [`Self::from_ref`].
+    /// If non-null, `schema` must point to a valid [`SiftColSchema`] for `'a`.
     #[inline]
     pub unsafe fn from_raw(schema: *const SiftColSchema) -> Option<Self> {
-        if schema.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `schema` is valid for `'a`.
-            Some(unsafe { Self::from_ref(&*schema) })
-        }
-    }
-
-    /// Returns the child column indices for group `group`, or an empty slice if out of bounds.
-    #[inline]
-    pub fn group_children(&self, group: usize) -> &'a [i16] {
-        let (Some(&lo), Some(&hi)) = (self.child_off.get(group), self.child_off.get(group + 1)) else {
-            return &[];
-        };
-        let (s, e) = (lo.max(0) as usize, hi.max(0) as usize);
-        if e <= s { &[] } else { self.children.get(s..e).unwrap_or(&[]) }
+        // SAFETY: caller guarantees `schema` is null or valid for `'a`.
+        unsafe { schema.as_ref() }.map(Self::from_ref)
     }
 
     /// Returns the column descriptor at `idx`, if in bounds.
@@ -85,7 +53,7 @@ impl<'a> ColSchemaView<'a> {
     /// Returns the number of column groups declared in the schema.
     #[inline]
     pub fn ngroups(&self) -> usize {
-        self.raw.ngroups.max(0) as usize
+        self.raw.ngroups()
     }
 
     /// Returns the number of columns declared in the schema.
@@ -156,12 +124,6 @@ impl<'a> ColSpecView<'a> {
     #[inline]
     pub fn has_via(&self) -> bool {
         self.via.is_some()
-    }
-
-    /// Returns `true` if `key_name` is non-empty.
-    #[inline]
-    pub fn has_key_name(&self) -> bool {
-        !self.key_name.is_empty()
     }
 }
 

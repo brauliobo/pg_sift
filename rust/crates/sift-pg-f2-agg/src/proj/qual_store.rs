@@ -290,7 +290,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void, 
         }
         cp.cast::<*mut c_void>().write(pol);
         let names_sl = opt_slice_mut(names, ncu);
-        let sch_cols = opt_slice(schema.cols, ncu);
+        let sch_cols = opt_slice(schema.cols_ptr(), ncu);
         for (dst, col) in names_sl.iter_mut().zip(sch_cols.iter()) {
             *dst = col.name;
         }
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             };
             let schema_ptr = store.schema;
             let schema = &*schema_ptr;
-            let ncols = schema.ncols;
+            let ncols = schema.ncols_raw();
             let st_ncols = store.ncols;
             let natts = store.natts;
             let nleaves = f2_palloc_in(ptr::null_mut(), (natts as usize + 1) * 4, true, eb).cast::<c_int>();
@@ -517,7 +517,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             let kinds_sl = opt_slice_mut(kinds, ncu);
             let hints_sl = opt_slice_mut(hints, ncu);
             for c in 0..ncu {
-                let cd = schema.cols.add(c);
+                let cd = schema.cols_ptr().add(c);
                 kinds_sl[c] = if c < st_ncu { st_kinds[c] } else { sift_f2_def_kind(cd.cast()) };
                 hints_sl[c] = if c < st_ncu { st_hints[c] } else { sift_f2_def_hint(cd.cast()) };
             }

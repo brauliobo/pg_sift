@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     let c = &*s.c;
                     let rel = &*c.rel;
                     let schema = &*rel.schema;
-                    let defs = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+                    let defs = schema.cols();
                     let ev = &*s.ev;
                     let n = ev.nleaves.max(0) as usize;
                     s.n_eval_leaves = ev.nleaves;

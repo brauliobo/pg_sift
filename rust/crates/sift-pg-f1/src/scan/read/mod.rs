@@ -99,7 +99,7 @@ unsafe fn read_positions(
 ) -> Result<(), SiftError> {
     unsafe {
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        let def = &*(*schema).cols.add(col as usize);
+        let def = &(*schema).cols()[col as usize];
         let keys = alloc_zero_in_typed::<i64>(arena, m as usize + SIFT_COL_PAD / 8)?;
         let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
         let present = unit_chunk_sel_impl(cu, col, idx, m, &mut c)?;
@@ -253,7 +253,7 @@ unsafe fn read_idx_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
+        let parent = i32::from(((*schema).cols()[col as usize]).parent);
         sift_pg_base::zero::zero_slice(vec, 1);
         if parent < 0 {
             return read_positions(cu, col, idx, m, (*cu).v.nrows, arena, codes_only, vec);
@@ -282,7 +282,7 @@ unsafe fn read_sel_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let schema: *const SiftColSchema = (*(*cu).src).schema;
-        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
+        let parent = i32::from(((*schema).cols()[col as usize]).parent);
         let idx = if !sel.is_null() { sel_positions(cu, &*sel)? } else { ptr::null() };
         let m = if !sel.is_null() { (*sel).count } else { (*cu).v.nrows };
         if !idx.is_null() && parent >= 0 {

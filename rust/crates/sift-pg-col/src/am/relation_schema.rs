@@ -226,7 +226,7 @@ pub(super) unsafe fn build_rel_with_inner(
             partial: false,
             natts,
             ncols: n,
-            cols: (*schema).cols,
+            cols: (*schema).cols_ptr().cast_mut(),
             stats: CSiftColIndexStats::default(),
         };
         for i in 0..n as usize {

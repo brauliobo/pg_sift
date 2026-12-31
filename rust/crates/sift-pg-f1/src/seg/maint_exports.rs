@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(seg: *mut SiftColSegmentC, out: &mut
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col stale overflow", |cx| {
             let s = &*seg;
             let live = sift_cbatch_create(cx, s.schema);
-            let (ncols, mut stale) = ((&*s.schema).ncols as usize, false);
+            let (ncols, mut stale) = ((&*s.schema).ncols(), false);
             for u in 0..s.nsb {
                 if stale {
                     break;
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
             sift_pg_base::host_result!(sift_r3_mem_init_sub(&mut mt, c"col_orphan_sweep".as_ptr(), cx, budget))?;
             let s = &*seg;
             let b = sift_cbatch_create(cx, s.schema);
-            let ncols = (&*s.schema).ncols as usize;
+            let ncols = (&*s.schema).ncols();
             let sbdir = opt_slice(s.sbdir, s.nsb as usize);
             let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
             let mut gone = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];

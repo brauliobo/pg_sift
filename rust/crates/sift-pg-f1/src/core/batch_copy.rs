@@ -43,7 +43,7 @@ pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
             return true;
         }
         let br = &*b;
-        let ncols = (*br.schema).ncols.max(0) as usize;
+        let ncols = (*br.schema).ncols();
         for cv in opt_slice(br.col, ncols) {
             if !cv.otag.is_null() && cv.n > 0 {
                 let tags = crate::guard::opt_slice(cv.otag, cv.n as usize);
@@ -70,8 +70,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
             let (br, rr) = (&mut *b, &*row);
             batch_row_begin_inner(br, tid_to_key(rr.tid))?;
             let sr = &*br.schema;
-            let ncols = sr.ncols.max(0) as usize;
-            let cols = crate::guard::opt_slice(sr.cols, ncols);
+            let ncols = sr.ncols();
+            let cols = sr.cols();
             let values = opt_slice(rr.val, ncols);
             for (id, (col, v)) in cols.iter().zip(values).enumerate() {
                 if col.parent >= 0 {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_cbatch_value(b: *const SiftColBatchC, col: c_int, 
         if vr.isnull {
             return;
         }
-        let store = opt_slice((*br.schema).cols, ci + 1)[ci].store;
+        let store = opt_slice((*br.schema).cols_ptr(), ci + 1)[ci].store;
         match store {
             SIFT_COLS_INT => vr.v = key as usize,
             SIFT_COLS_STR => {
@@ -151,16 +151,16 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         }
         let br = &*b;
         let sr = &*br.schema;
-        let ncols = sr.ncols.max(0) as usize;
+        let ncols = sr.ncols();
         let rr = &mut *row;
         if rr.val.is_null() {
             rr.val = host_alloc(br.mcxt, ncols.max(1) * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
             rr.elem = host_alloc(br.mcxt, (ncols + 1) * size_of::<*mut SiftColValueC>(), 8, true)
                 .cast::<*mut SiftColValueC>();
         }
-        rr.ncols = sr.ncols;
+        rr.ncols = sr.ncols_raw();
         rr.tid = key_to_tid(opt_slice(br.keys, r as usize + 1)[r as usize]);
-        let (cols, columns) = (crate::guard::opt_slice(sr.cols, ncols), opt_slice(br.col, ncols));
+        let (cols, columns) = (sr.cols(), opt_slice(br.col, ncols));
         let span = |id: usize| {
             let offsets = opt_slice(columns[id].eoff, br.nrows as usize + 1);
             offsets[r as usize]..offsets[r as usize + 1]
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
 }
 fn copy_slot_inner(dst: &mut SiftColBatchC, src: &SiftColBatchC, id: usize, slot: u32) -> Result<(), SiftError> {
     unsafe {
-        let store = opt_slice((*dst.schema).cols, id + 1)[id].store;
+        let store = opt_slice((*dst.schema).cols_ptr(), id + 1)[id].store;
         if matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8) {
             let si = slot as usize;
             let sv = &opt_slice(src.col, id + 1)[id];
@@ -342,8 +342,8 @@ fn batch_copy_rows_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let sr = &*dst.schema;
-        let ncols = sr.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
+        let ncols = sr.ncols();
+        let cols = sr.cols();
         let n = rows.len() as u32;
         let (base, mcxt) = (dst.nrows, dst.mcxt);
         batch_reserve_rows_inner(dst, n);
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
             }
             let rows = (0..n as usize).map(|i| *rref.byte_add(i * stride));
             let dst = &mut *dst;
-            let kept = (!kept.is_null()).then(|| opt_slice(kept, (*dst.schema).ncols.max(0) as usize));
+            let kept = (!kept.is_null()).then(|| opt_slice(kept, (*dst.schema).ncols()));
             batch_copy_rows_inner(dst, rows, scope_leaf, scope_key, kept)
         };
         crate::guard::run_ffi(err, _f)
@@ -488,7 +488,7 @@ fn batch_copy_run(dst: &mut SiftColBatchC, src: &SiftColBatchC, r: u32, len: u32
             prev = Some(key);
         }
         sift_pg_base::guard::write_slice(dst.keys.add(dst.nrows as usize), keys);
-        let ncols = (*dst.schema).ncols.max(0) as usize;
+        let ncols = (*dst.schema).ncols();
         let (source, target) = (opt_slice(src.col, ncols), opt_slice_mut(dst.col, ncols));
         for (sv, dv) in source.iter().zip(target) {
             vals_reserve_inner(mcxt, dv, len);
@@ -543,8 +543,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
             let dr = &mut *dst;
             let ns = nsrc as usize;
             let (srcs, sr) = (crate::guard::opt_slice(src, ns), &*dr.schema);
-            let ncols = sr.ncols.max(0) as usize;
-            let cols = crate::guard::opt_slice(sr.cols, ncols);
+            let cols = sr.cols();
             let runs = cols.iter().all(|c| {
                 c.parent < 0
                     && c.kind != SIFT_COLK_GROUP

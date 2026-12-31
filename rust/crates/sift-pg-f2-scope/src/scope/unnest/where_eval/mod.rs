@@ -110,9 +110,9 @@ pub(crate) unsafe fn parse_quals_ctx(
                 let mut vi = CUNodeInfo::default();
                 u_pg_node_unpack(a0, false, &mut vi);
                 let lf = vi.i2 - UN_VATT_JTEXT;
-                if vi.kind == UN_NODE_VAR && lf >= 0 && lf < sch.ncols && vi.oid == UN_OID_TEXT {
+                if vi.kind == UN_NODE_VAR && lf >= 0 && lf < sch.ncols_raw() && vi.oid == UN_OID_TEXT {
                     let rhs = u_pg_eval_rhs(es, qi.p2)?;
-                    let d = &*sch.cols.add(lf as usize);
+                    let d = &*sch.cols_ptr().add(lf as usize);
                     let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
                     if let Some((UN_OID_TEXT, rv, false)) = rhs
                         && d.parent < 0
@@ -317,7 +317,7 @@ pub(crate) unsafe fn elem_preds_inner(
             if lf < 0 || x.elem.col_kind[ei] || push[i].empty {
                 continue;
             }
-            let def = &*sch.cols.add(lf as usize);
+            let def = &*sch.cols_ptr().add(lf as usize);
             let type_ok = if cls == SSC_INT {
                 def.r#type == UN_COLT_INT2 || def.r#type == UN_COLT_INT4 || def.r#type == UN_COLT_INT8
             } else {
@@ -408,7 +408,7 @@ unsafe fn agg_or_zone_test_impl(
         let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
         let OrKeys { count: n, empty, .. } = where_or_keys(host.cast(), store, estate, or_expr, true, &mut keys, None)?;
         if empty {
-            return or_empty_zone(crate::guard::opt_slice(sch.cols, sch.ncols as usize));
+            return or_empty_zone(sch.cols());
         }
         if n == 0 {
             return Ok(None);
@@ -421,7 +421,7 @@ unsafe fn agg_or_zone_test_impl(
             sift_rs_col_key_preds(keys.as_ptr().cast(), n as c_int, &mut ck, preds, &mut kp_ok, err)
         })?;
         if !kp_ok {
-            return or_empty_zone(crate::guard::opt_slice(sch.cols, sch.ncols as usize));
+            return or_empty_zone(sch.cols());
         }
         let kept = sift_col_preds_keep(preds, n as c_int);
         if kept == 0 {

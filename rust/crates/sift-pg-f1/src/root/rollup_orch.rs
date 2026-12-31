@@ -97,8 +97,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     unsafe {
         let sp = &*spec;
         let sc_r = &*sc;
-        let ncols = sc_r.ncols as usize;
-        let sc_cols = opt_slice(sc_r.cols, ncols);
+        let ncols = sc_r.ncols();
+        let sc_cols = sc_r.cols();
         let (mut left, mut nleft) = (String::new(), 0usize);
         if !sp.fixed && !sp.off {
             for (c, def) in sc_cols.iter().enumerate() {
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
                     sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c)?;
                     let seg_r = &*seg;
-                    let (cv, nsb, s_ncols) = (c, seg_r.nsb, (&*seg_r.schema).ncols as usize);
+                    let (cv, nsb, s_ncols) = (c, seg_r.nsb, (&*seg_r.schema).ncols());
                     units += nsb;
                     if sets_ok {
                         sets_units += nsb;

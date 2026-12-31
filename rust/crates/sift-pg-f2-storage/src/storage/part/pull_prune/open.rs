@@ -78,7 +78,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let schema_void = sift_f2d_col_rel_schema(index);
         let sch = &*schema_void;
-        let sc_ncols = sch.ncols;
+        let sc_ncols = sch.ncols_raw();
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
         let predicates = sift_pg_base::guard::opt_slice(pred, npred as usize);
         let elements = sift_pg_base::guard::opt_slice(elem, nelem as usize);
@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 let sq = pg_alloc(ptr::null_mut(), (npred as usize) * core::mem::size_of::<usize>(), true)
                     .cast::<*mut c_void>();
                 prr.sq = sq;
-                let cols = sch.cols;
+                let cols = sch.cols_ptr();
                 let psets = prr.psets.cast::<u8>();
                 for k in 0..(npred as usize) {
                     let pk = pred.add(k);
@@ -263,7 +263,7 @@ pub(super) fn zones_rule_out(
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let cols = (*sift_f2d_col_rel_schema(pr.index)).cols;
+        let cols = (*sift_f2d_col_rel_schema(pr.index)).cols_ptr();
         let npred = pr.npred;
         let pred = pr.pred;
         let elem = pr.elem;

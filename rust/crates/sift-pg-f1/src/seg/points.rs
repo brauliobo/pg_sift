@@ -382,7 +382,7 @@ pub(crate) unsafe fn point_tids_impl(
             return Ok(false);
         }
         let s = &*seg;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let pl = &opt_slice(pl_arr, ncols)[col as usize];
         if pl.nslots == 0 || !pl.tids {
             return Ok(false);
@@ -645,7 +645,7 @@ pub(super) unsafe fn point_leaf_field(
     unsafe {
         let _f = || {
             let pl = seg_points_read_impl(seg)?;
-            let ncols = (&*(&*seg).schema).ncols as usize;
+            let ncols = (&*(&*seg).schema).ncols();
             *out = if pl.is_null() { 0 } else { field(&opt_slice(pl, ncols)[col as usize]) };
             Ok(())
         };
@@ -658,7 +658,7 @@ unsafe fn row_point_leaf<'a>(seg: *mut SiftColSegmentC, col: c_int) -> Result<Op
         if pl_arr.is_null() {
             return Ok(None);
         }
-        let ncols = (&*(&*seg).schema).ncols as usize;
+        let ncols = (&*(&*seg).schema).ncols();
         let pl = &opt_slice(pl_arr, ncols)[col as usize];
         Ok((pl.nslots != 0 && !pl.tids).then_some(pl))
     }
@@ -731,7 +731,7 @@ pub unsafe fn sift_rs_cseg_point_is_tid(
 ) -> Result<(), SiftError> {
     unsafe {
         let pl = seg_points_read_impl(seg)?;
-        let ncols = (&*(&*seg).schema).ncols as usize;
+        let ncols = (&*(&*seg).schema).ncols();
         *out = !pl.is_null() && {
             let p = &opt_slice(pl, ncols)[col as usize];
             p.nslots != 0 && p.tids

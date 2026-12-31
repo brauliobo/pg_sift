@@ -108,10 +108,10 @@ pub unsafe fn sift_rs_col_rescan(
     }
 }
 pub unsafe fn sift_col_ncols(src: *const sift_abi::HostColSource) -> c_int {
-    unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).ncols }
+    unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).ncols_raw() }
 }
 pub unsafe extern "C" fn sift_col_def(src: *const sift_abi::HostColSource, col: c_int) -> *const SiftColDef {
-    unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).cols.add(col as usize) }
+    unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).cols_ptr().add(col as usize) }
 }
 pub unsafe fn sift_col_heap_sbs(src: *const crate::abi::src::SiftColSourceC) -> u32 {
     unsafe { (*src).heap_sbs }
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_col_begin_zones(
         sift_r3_mcxt_reset(scan_cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let body = (|| -> Result<(), SiftError> {
-            let ncols = (*(*src).schema).ncols;
+            let ncols = (*(*src).schema).ncols_raw();
             for i in 0..npreds as usize {
                 let col = (*preds.add(i)).col;
                 if col < 0 || col >= ncols {
@@ -328,8 +328,8 @@ pub unsafe extern "C" fn sift_rs_col_next(
             jitter();
             if (*cu).nsu == 0 {
                 let schema: *const SiftColSchema = (*src).schema;
-                if (*schema).ngroups > 0 {
-                    (*cu).grp = palloc0_typed::<ColGroupC>((*schema).ncols as usize)?;
+                if (*schema).ngroups_raw() > 0 {
+                    (*cu).grp = palloc0_typed::<ColGroupC>((*schema).ncols())?;
                 } else {
                     (*cu).grp = ptr::null_mut();
                 }

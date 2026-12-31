@@ -95,7 +95,7 @@ fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
 }
 fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
     unsafe {
-        let ncols = (&*r.schema).ncols;
+        let ncols = (&*r.schema).ncols_raw();
         if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as i32 {
             return;
         }
@@ -151,7 +151,7 @@ pub(crate) unsafe fn pre_vet_add(
         if ci < 0 {
             return Ok(());
         }
-        let d = &opt_slice(sch.cols, sch.ncols.max(0) as usize)[pred.col as usize];
+        let d = &sch.cols()[pred.col as usize];
         let uc_cls = opt_slice(u.cols, u.ncols.max(0) as usize)[ci as usize].cls;
         let kind = if d.store == UN_COLS_INT
             && d.r#type != UN_COLT_NUMERIC

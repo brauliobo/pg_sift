@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             let s = &*seg;
             let (defs, directory) = {
                 let schema = &*s.schema;
-                (opt_slice(schema.cols, schema.ncols.max(0) as usize), opt_slice(s.sbdir, s.nsb as usize))
+                (schema.cols(), opt_slice(s.sbdir, s.nsb as usize))
             };
             let scope_key = defs.iter().rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
             let mut pm = [0u64; SIFT_PAGEMASK_WORDS];

@@ -287,7 +287,7 @@ fn is_nullflag_pred(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc, nf_dim: usiz
         return false;
     }
     let schema = unsafe { &*o.schema };
-    let d = unsafe { &opt_slice(schema.cols, (p.col as usize) + 1)[p.col as usize] };
+    let d = unsafe { &opt_slice(schema.cols_ptr(), (p.col as usize) + 1)[p.col as usize] };
     let phys = unsafe { o.offer_leaf(p.col) };
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }

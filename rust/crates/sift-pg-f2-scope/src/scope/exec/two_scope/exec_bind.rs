@@ -116,7 +116,7 @@ pub(super) unsafe fn check_inner_joins_common(
             t.rdim_idx = -1;
         }
         let schema = &*store.schema;
-        let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        let cols = schema.cols();
         let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
@@ -243,7 +243,7 @@ pub(super) fn check_key_plan(
                 }
             }
             let schema = &*store.schema;
-            let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+            let cols = schema.cols();
             if ext.month_shifted
                 || ext.month_unit != SIFT_MUNIT_MONTH as u32
                 || tp.cfg.time_leaf < 0
@@ -468,7 +468,7 @@ pub(super) unsafe fn bind_quals_and_dims(
         let vq_ptr = p_arr[1].cast::<CSiftPreaggVqual>();
         let store = &*tp.store;
         let schema = &*store.schema;
-        let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        let cols = schema.cols();
         for (i, pr) in opt_slice(tp.preds, tp.npred).iter().enumerate() {
             if pr.op == SIFT_COL_CMP_ISNULL
                 && pr.col >= 0

@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
 }
 unsafe fn find_group_slot(seg: *mut SiftColSegmentC, gcol: c_int) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let ncols = (*(*seg).schema).ncols;
+        let ncols = (*(*seg).schema).ncols_raw();
         for col in 0..ncols {
             let slot = gorder_group_view(seg, col, gcol)?;
             if slot >= 0 {
@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
             let hi = end - base;
             let mut pos = [0i64; SIFT_CGORD_CAP];
             let pg = plain_leaf(seg, col)?;
-            let pcol = col - (*(*seg).schema).ncols;
+            let pcol = col - (*(*seg).schema).ncols_raw();
             sift_cgord_pos_decode(&s, b, pos.as_mut_ptr());
             let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
                 let (k, _) = plain_get(seg, pg, pcol, pos[mid] as u64)?;

@@ -313,10 +313,7 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: *const sift_abi::PgNode) -> 
             } else {
                 -1
             };
-            let column = (leaf >= 0).then(|| {
-                let schema = &*p.leaves.schema;
-                &crate::guard::opt_slice(schema.cols, schema.ncols as usize)[leaf as usize]
-            });
+            let column = (leaf >= 0).then(|| &(&*p.leaves.schema).cols()[leaf as usize]);
             let held = column.is_some_and(|col| sift_agg_leaf_holds(typ, -1, col));
             let is_table = p.is_table;
             let valid_type = if !held

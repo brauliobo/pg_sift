@@ -72,7 +72,7 @@ unsafe fn x_cube<'a>(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int,
         let Some((v, used)) = get_varint_upto(slice, u32::BITS) else {
             return Err(corrupt_cube(seg, u));
         };
-        if v >= (*sr.schema).ncols as u64 {
+        if v >= (*sr.schema).ncols_raw() as u64 {
             return Err(corrupt_cube(seg, u));
         }
         Ok(Some((v as i32, &slice[used..])))
@@ -118,7 +118,7 @@ unsafe fn hist_except(
     unsafe {
         let mut x: SiftCHistDimC = FromZeros::new_zeroed();
         let schema = &*(*seg).schema;
-        let cols = opt_slice(schema.cols, schema.ncols as usize);
+        let cols = schema.cols();
         let is_root = dim >= SIFT_PAGG_CAL || cols[dim as usize].parent < 0;
         if is_root {
             let Some((_xl, blob)) = x_cube(seg, u)? else {
@@ -150,11 +150,7 @@ unsafe fn seg_hist(
     // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
-        let list = if dim >= SIFT_PAGG_CAL {
-            -1
-        } else {
-            c_int::from(opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent)
-        };
+        let list = if dim >= SIFT_PAGG_CAL { -1 } else { c_int::from(schema.cols()[dim as usize].parent) };
         let (mut len, mut blob) = (0u32, ptr::null());
         if !net {
             if dim >= SIFT_PAGG_CAL {
@@ -211,7 +207,7 @@ unsafe fn super_hist(
     // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
-        if dim >= SIFT_PAGG_CAL || opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent >= 0 {
+        if dim >= SIFT_PAGG_CAL || schema.cols()[dim as usize].parent >= 0 {
             return Ok(false);
         }
         for extra in [false, true] {
@@ -404,7 +400,7 @@ unsafe fn attach_seg_dict_view(
     unsafe {
         let sr = &*seg;
         let schema = &*sr.schema;
-        let is_str = opt_slice(schema.cols, schema.ncols as usize)[dim as usize].store == SIFT_COLS_STR;
+        let is_str = schema.cols()[dim as usize].store == SIFT_COLS_STR;
         if is_str {
             let mut cdict = ptr::null_mut();
             seg_try(seg, |eb| sift_rs_cseg_dict(seg, dim, &mut cdict, eb))?;

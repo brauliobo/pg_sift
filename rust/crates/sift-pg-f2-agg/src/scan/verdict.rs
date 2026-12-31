@@ -36,7 +36,7 @@ pub unsafe fn sift_f2_row_verdict(
             return V_MAYBE;
         }
         let sv = load_verdict_view(s);
-        let cols = (*schema).cols;
+        let cols = (*schema).cols_ptr();
         let mut all = V_YES;
         for k in 0..sv.npreds.max(0) as usize {
             if *decided.add(k) {

@@ -178,7 +178,7 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
     }
     end -= (tail0 as usize) * 2;
     hd.ncut = tail0 as i32;
-    let ncols = unsafe { (&*hd.schema).ncols };
+    let ncols = unsafe { (&*hd.schema).ncols_raw() };
     for i in 0..(tail0 as usize) {
         let o = end + i * 2;
         let lf = i16::from_ne_bytes([schema[o], schema[o + 1]]);
@@ -206,7 +206,7 @@ unsafe fn head_read(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Result<*m
         let mut schema_buf = vec![0u8; slen];
         seg_read_impl(seg, docmap.off, slen, schema_buf.as_mut_ptr())?;
         let sc = sift_cschema_parse(cx, schema_buf.as_ptr().cast(), slen);
-        if sc.is_null() || (&*sc).ncols as u64 != h.nterms {
+        if sc.is_null() || (&*sc).ncols_raw() as u64 != h.nterms {
             return Err(seg_corrupt(format!("The schema section is not a schema of {} leaves.", h.nterms)));
         }
         hdr_ref.schema = sc;
@@ -497,7 +497,7 @@ pub(crate) unsafe fn cseg_unit_head_impl(
         let mut avail = n as u32;
         let buf = (&*pv).unitbuf;
         seg_read_impl(seg, off, avail as usize, buf)?;
-        let ncols = (&*s.schema).ncols;
+        let ncols = (&*s.schema).ncols_raw();
         loop {
             if avail >= r.len {
                 break;

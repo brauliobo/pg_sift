@@ -286,7 +286,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, s: 
                 let mut kpr = expr::F2AsKeyPlan {
                     count: np,
                     relation: f_rel.cast(),
-                    spec: schema.cols.cast(),
+                    spec: schema.cols_ptr().cast_mut().cast(),
                     predicates: preds.cast(),
                     keys: (&raw mut state.keys).cast(),
                     plan: (&raw mut state.keyplan).cast(),

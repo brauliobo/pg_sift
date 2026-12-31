@@ -286,7 +286,7 @@ unsafe fn zone_admits(
                 }
             }
         } else if !schema.is_null() {
-            let cols = (*schema).cols;
+            let cols = (*schema).cols_ptr();
             for k in 0..z.npreds.max(0) as usize {
                 let p = z.preds.add(k);
                 let pcol = (*p).col;
@@ -300,7 +300,7 @@ unsafe fn zone_admits(
                     src.rel,
                     src.pin.cast(),
                     src.part.cast(),
-                    def.cast_const().cast(),
+                    def.cast(),
                     p.cast(),
                     exc.cast(),
                     nexc,
@@ -319,7 +319,7 @@ unsafe fn zone_admits(
                         src.rel,
                         src.pin.cast(),
                         src.part.cast(),
-                        hdef.cast_const().cast(),
+                        hdef.cast(),
                         p.cast(),
                         exc.cast(),
                         nexc,

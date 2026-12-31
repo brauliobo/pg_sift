@@ -298,7 +298,7 @@ unsafe fn colw_prune_impl(
         cseg_meta(&*seg, &mut schema, &mut nsb);
         let prune = |pred: &SiftColPredC, bits: *mut u64| {
             let mut test = SiftCTestC::default();
-            let col = (*schema).cols.add(pred.col as usize);
+            let col = (*schema).cols_ptr().add(pred.col as usize);
             host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
             cseg_prune_try(seg, pred.col, &test, bits, 0, nsb)
         };

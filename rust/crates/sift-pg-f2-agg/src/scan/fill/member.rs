@@ -103,7 +103,7 @@ pub(crate) unsafe fn member_new_impl(s: &CAggScan, c: *const CSiftAggCol) -> Res
         }
         let mr = &mut *m;
         let sch = &*meta.schema;
-        let defs = sch.cols;
+        let defs = sch.cols_ptr();
         let jleaf_idx = ((*c).jleaf - 1) as usize;
         let def = &*defs.add(jleaf_idx);
         mr.key = -1;
@@ -116,7 +116,7 @@ pub(crate) unsafe fn member_new_impl(s: &CAggScan, c: *const CSiftAggCol) -> Res
         }
         sift_pg_mem_init_info(s, &*c, mr)?;
         if !mr.length && mr.group >= 0 {
-            for l in 0..(sch.ncols.max(0) as usize) {
+            for l in 0..(sch.ncols()) {
                 let dl = &*defs.add(l);
                 if c_int::from(dl.parent) == mr.group && !dl.path.is_null() {
                     let path_bytes = CStr::from_ptr(dl.path).to_bytes();

@@ -398,7 +398,7 @@ pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
 ) -> bool {
     unsafe {
         let sch = &*schema;
-        sift_agg_filter_pred_zone_leaf(spec.cast(), first, sch.cols.cast(), sch.ncols, pred, leaf_out)
+        sift_agg_filter_pred_zone_leaf(spec.cast(), first, sch.cols_ptr().cast(), sch.ncols_raw(), pred, leaf_out)
     }
 }
 pub unsafe fn sift_f2as_pg_agg_fold_batch_begin(

@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         if leaf < 0 {
             return Ok(false);
         }
-        let cols: *const SiftColDef = schema.cols;
+        let cols: *const SiftColDef = schema.cols_ptr();
         if opt_slice(cols, leaf as usize + 1)[leaf as usize].store != SIFT_COLS_INT {
             return Ok(false);
         }

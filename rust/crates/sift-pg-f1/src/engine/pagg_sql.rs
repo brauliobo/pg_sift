@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 ) -> Result<(), SiftError> {
     unsafe {
         let sc_r = &*sc;
-        let (cb, def) = (cbs, &opt_slice(sc_r.cols, sc_r.ncols as usize)[leaf as usize]);
+        let (cb, def) = (cbs, &sc_r.cols()[leaf as usize]);
         let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
 ) -> Result<(), SiftError> {
     unsafe {
         let sc_r = &*sc;
-        let cols = opt_slice(sc_r.cols, sc_r.ncols as usize);
+        let cols = sc_r.cols();
         let (cb, dd) = (cbs, &cols[dim as usize]);
         let md = if meas >= 0 { Some(&cols[meas as usize]) } else { None };
         let mut unit = SiftColUnitC::default();

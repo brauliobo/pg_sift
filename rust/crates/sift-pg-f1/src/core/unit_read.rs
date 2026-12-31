@@ -26,7 +26,7 @@ fn unit_parse_chunks(
 ) -> bool {
     unsafe {
         pos = (pos + 3) & !3u64;
-        let ncols = schema.ncols.max(0) as usize;
+        let ncols = schema.ncols();
         if pos + 8 * (ncols as u64) > u64::from(avail) {
             return false;
         }
@@ -40,11 +40,8 @@ fn unit_parse_chunks(
             v.kbody_here = dirend <= u64::from(avail);
         }
         dirend = (dirend + 7) & !7u64;
-        let (coff, clen, cols) = (
-            crate::guard::opt_slice(v.chunk_off, ncols),
-            crate::guard::opt_slice(v.chunk_len, ncols),
-            crate::guard::opt_slice(schema.cols, ncols),
-        );
+        let (coff, clen, cols) =
+            (crate::guard::opt_slice(v.chunk_off, ncols), crate::guard::opt_slice(v.chunk_len, ncols), schema.cols());
         for col in 0..ncols {
             if clen[col] == 0 {
                 continue;
@@ -235,7 +232,7 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
                 return Ok(());
             }
             let vr = &*v;
-            let ncols = (&*vr.schema).ncols.max(0) as usize;
+            let ncols = (&*vr.schema).ncols();
             let clen = opt_slice(vr.chunk_len, ncols)[col as usize];
             if clen == 0 {
                 *present_out = false;

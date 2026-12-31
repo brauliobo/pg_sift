@@ -132,8 +132,8 @@ pub unsafe fn sift_colrow_pack(
             return Ok(());
         }
         let (sr, rr) = (&*sc, &*row);
-        let ncols = sr.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
+        let ncols = sr.ncols();
+        let cols = sr.cols();
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut buf = Vec::with_capacity(6 + nb + ncols * 8);
         buf.extend_from_slice(&rr.tid.bi_hi.to_ne_bytes());
@@ -183,15 +183,15 @@ pub unsafe fn sift_colrow_unpack(p: *const c_char, sc: *const SiftColSchema, row
             return p;
         }
         let (sr, rr) = (&*sc, &mut *row);
-        let ncols = sr.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
+        let ncols = sr.ncols();
+        let cols = sr.cols();
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut cur = p.cast::<u8>();
         sift_pg_base::guard::copy_opt(cur, (&raw mut rr.tid).cast::<u8>(), size_of::<CItemPointerData>());
         cur = cur.add(size_of::<CItemPointerData>());
         let bm = crate::guard::opt_slice(cur, nb);
         cur = cur.add(nb);
-        rr.ncols = sr.ncols;
+        rr.ncols = sr.ncols_raw();
         sift_pg_base::zero::zero_slice(rr.val, ncols);
         sift_pg_base::zero::zero_slice(rr.elem, ncols);
         let mut top = 0usize;

@@ -352,7 +352,7 @@ unsafe fn stage_update_impl(
         let nchanged = res.leaves.nchanged.max(0) as usize;
         if is_unique {
             for i in 0..nchanged {
-                let attno = (*(*schema).cols.add(res.leaves.leaf[i] as usize)).attno;
+                let attno = ((*schema).cols()[res.leaves.leaf[i] as usize]).attno;
                 if i32::from(attno) <= nkey_atts {
                     return Ok(false);
                 }

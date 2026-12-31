@@ -115,7 +115,7 @@ unsafe fn net_ways(
             return Ok(false);
         }
         let leaf = *cr.first.add((col + 1) as usize) as usize;
-        let def = &*(*cr.schema).cols.add(leaf);
+        let def = &*(*cr.schema).cols_ptr().add(leaf);
         if def.shape() != SIFT_COL_SHAPE_INET {
             return Ok(false);
         }
@@ -200,10 +200,10 @@ pub(crate) unsafe fn star_zone_tests_impl(
         sift_pg_base::pg::error::pg_try(|eb| ap.call(eb))?;
         let np = ap.index1;
         let sch = &*schema;
-        let defs = sch.cols;
+        let defs = sch.cols_ptr();
         for i in 0..(np.max(0) as usize) {
             let leaf = if att[i] > 0 { *first.add(att[i] as usize) } else { -1 };
-            if leaf < 0 || leaf >= sch.ncols {
+            if leaf < 0 || leaf >= sch.ncols_raw() {
                 continue;
             }
             let d = &*defs.add(leaf as usize);

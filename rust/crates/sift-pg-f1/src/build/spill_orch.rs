@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     }
     let nr = nr_raw.min(512);
     let mut ok_cut = false;
-    let def_ptr = unsafe { (*sc).cols.add(leaf as usize) }.cast();
+    let def_ptr = unsafe { (*sc).cols_ptr().add(leaf as usize) }.cast();
     unsafe { sift_rs_colb_ranges_cut(cxt, g_out, leaf, def_ptr, nr, ksample, nksample, &mut ok_cut) }?;
     if !ok_cut {
         return Ok(());

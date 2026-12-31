@@ -131,7 +131,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 }
                 let attname = sift_pg_base::cstr::cstr_bytes(ai.name.cast());
                 let mut gcol = -1i32;
-                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols.max(0) as usize) }.iter().enumerate()
+                for (c, d) in
+                    { sift_pg_base::guard::opt_slice(schema.cols_ptr(), ncols.max(0) as usize) }.iter().enumerate()
                 {
                     if i32::from(d.attno) == a && d.kind == SIFT_COLK_GROUP && d.parent < 0 && !d.path.is_null() {
                         let pb = { CStr::from_ptr(d.path) }.to_bytes();
@@ -147,7 +148,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 let mut kcol = -1i32;
                 let mut vcol = -1i32;
                 let mut nvals = 0i32;
-                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols.max(0) as usize) }.iter().enumerate()
+                for (c, d) in
+                    { sift_pg_base::guard::opt_slice(schema.cols_ptr(), ncols.max(0) as usize) }.iter().enumerate()
                 {
                     if i32::from(d.parent) != gcol {
                         continue;
@@ -176,7 +178,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 o.key_col = kcol;
                 o.val_col = vcol;
                 o.val_kind = vk as i32;
-                o.val_is_bool = { (*schema.cols.add(vcol as usize)).r#type } == SIFT_COLT_BOOL;
+                o.val_is_bool = { (schema.cols()[vcol as usize]).r#type } == SIFT_COLT_BOOL;
                 break;
             }
         } else {

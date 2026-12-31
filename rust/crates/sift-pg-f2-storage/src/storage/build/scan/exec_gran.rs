@@ -153,7 +153,7 @@ unsafe fn granule_ruled_out(
                 continue;
             }
             let (p, z) = (&*info.preds.add(k), &*zones[k].add((g - g0) as usize));
-            let col_def = &*(*schema).cols.add(p.col as usize);
+            let col_def = &(*schema).cols()[p.col as usize];
             let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
             let zv = sift_f2_zone_verdict(
                 core::ptr::from_ref(col_def).cast(),

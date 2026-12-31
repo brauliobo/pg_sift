@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 return Ok(());
             }
             let _mg = McxtRestoreGuard::switch_to(d.gcx);
-            let nc_sch = (*d.schema).ncols.max(0) as usize;
+            let nc_sch = (*d.schema).ncols();
             let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves.max(0) as usize).to_vec();
             let mut full_decode = false;
             let gm = if d.has_cdi { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) } else { ptr::null() };
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *c
     unsafe {
         let g = &*ctx.cast::<F2GroupLoadCtx>();
         run_pg(g.rel, || {
-            let nc = (*g.schema).ncols;
+            let nc = (*g.schema).ncols_raw();
             let ls = opt_slice(leaves, nleaves.max(0) as usize);
             let mut chunks = Vec::new();
             for &leaf in ls {

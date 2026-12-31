@@ -140,7 +140,7 @@ fn att_leaf_range(lv: &CSiftAggLeaves, att: c_int) -> (*mut CSiftColDef, core::o
     unsafe {
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
-        ((*lv.schema).cols, first..(first + n))
+        ((*lv.schema).cols_ptr().cast_mut(), first..(first + n))
     }
 }
 #[inline]
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
         let lv = &*r;
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols;
+        let cols = (*lv.schema).cols_ptr();
         let cls = agg_class_of_oid(elem_oid);
         let el = &mut *e;
         el.group_leaf = -1;
@@ -337,7 +337,7 @@ pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c
         let lv = &*r;
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols;
+        let cols = (*lv.schema).cols_ptr();
         let mut leaf: c_int = -1;
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
@@ -378,7 +378,7 @@ pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c
     }
     unsafe {
         let lv = &*r;
-        let cols = (*lv.schema).cols;
+        let cols = (*lv.schema).cols_ptr();
         let gpath = opt_cstr_bytes((*cols.add(group as usize)).path);
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
@@ -412,7 +412,7 @@ pub unsafe fn sift_agg_image_elems_seed(
         let lv = &*r;
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols;
+        let cols = (*lv.schema).cols_ptr();
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
             if (d.attno as i32) != att {

@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         sift_pg_base::zero::fill_bytes(map.add(hat as usize), 2, 16);
         sift_pg_base::zero::fill_bytes(map.add(rec_off as usize), 2, (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize));
         sift_pg_base::zero::fill_bytes(map.add((sec_len as usize) - 16), 2, 16);
-        let ncols = (*s.schema).ncols as usize;
+        let ncols = (*s.schema).ncols();
         for p in sift_pg_base::guard::opt_slice(pl, ncols) {
             if p.nslots > 0 {
                 let bytes =

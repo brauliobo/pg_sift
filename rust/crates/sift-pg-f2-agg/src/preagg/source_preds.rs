@@ -69,7 +69,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
         if sc.is_null() {
             return false;
         }
-        let cols = (*sc).cols;
+        let cols = (*sc).cols_ptr();
         let ps = if npred <= 0 || preds.is_null() { &[][..] } else { opt_slice(preds, npred as usize) };
         let (mut uncovered, mut decided_ok) = (0i32, true);
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);

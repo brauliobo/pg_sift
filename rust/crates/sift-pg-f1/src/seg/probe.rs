@@ -43,14 +43,14 @@ pub(crate) unsafe fn probe_ok_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (*s.schema).ncols;
+        let ncols = (*s.schema).ncols_raw();
         if col >= 2 * ncols {
             return Ok(false);
         }
         if (s.entry.flags & SIFT_SEG_DIRTY) != 0 && !cseg_dead_fits_impl(seg)? {
             return Ok(false);
         }
-        let d = &*(*s.schema).cols.add((col % ncols) as usize);
+        let d = &(*s.schema).cols()[(col % ncols) as usize];
         if d.attno < 1 || !sift_cgord_leaf_ok(s.schema, d) {
             return Ok(false);
         }
@@ -110,8 +110,8 @@ pub(crate) unsafe fn probe_open_impl(
         } else {
             ptr::null_mut()
         };
-        let ncols = (*s.schema).ncols;
-        let d = &*(*s.schema).cols.add((col % ncols) as usize);
+        let ncols = (*s.schema).ncols_raw();
+        let d = &(*s.schema).cols()[(col % ncols) as usize];
         let two = d.col_type == SIFT_COLT_INT2;
         let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
         let pr = Box::new(SegmentHeapProbe { rel, seg, dead, nblocks, att: gr.hatt, wide, two });

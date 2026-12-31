@@ -182,7 +182,7 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
         let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = FromZeros::new_zeroed();
         let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] = core::array::from_fn(|_| Vec::new());
         let mut strings = Vec::new();
-        let cols = crate::guard::opt_slice(sc.cols, TEST_ROW_COLUMNS);
+        let cols = crate::guard::opt_slice(sc.cols_ptr(), TEST_ROW_COLUMNS);
         for c in 1..TEST_ROW_COLUMNS {
             if cols[c].parent < 0 && c != 5 {
                 gen_value(&mut st, &cols[c], &mut strings, &mut val[c]);
@@ -261,7 +261,7 @@ fn check_row(sc: *const SiftColSchema, seed: u64, got: &SiftColRowC, exact: bool
         if got.ncols != TEST_ROW_COLUMNS as i32 || !tid_eq {
             return Err(differs("tid", id, 0, 0));
         }
-        let cols = crate::guard::opt_slice((*sc).cols, TEST_ROW_COLUMNS);
+        let cols = crate::guard::opt_slice((*sc).cols_ptr(), TEST_ROW_COLUMNS);
         for c in 0..TEST_ROW_COLUMNS {
             let def = &cols[c];
             if def.parent < 0 {

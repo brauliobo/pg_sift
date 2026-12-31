@@ -142,7 +142,7 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             return Ok(());
         }
         let dv = load_decode_view(s);
-        let cols = (*schema).cols;
+        let cols = (*schema).cols_ptr();
         for k in 0..dv.npreds.max(0) as usize {
             if !decided.is_null() && *decided.add(k) {
                 continue;
@@ -219,7 +219,7 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
             return Ok(());
         }
         let dv = load_decode_view(s);
-        let cols = (*schema).cols;
+        let cols = (*schema).cols_ptr();
         if !dv.has_sink && !dv.ret_leaf.is_null() {
             for &leaf in sift_pg_base::guard::opt_slice(dv.ret_leaf, dv.nret.max(0) as usize) {
                 let lu = leaf as usize;

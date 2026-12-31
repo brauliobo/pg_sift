@@ -179,8 +179,8 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
         let h = super_header(seg)?;
         let (s, c) = (&*seg, col as usize);
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        let cols = opt_slice(sc.cols, ncols);
+        let ncols = sc.ncols();
+        let cols = sc.cols();
         let def = &cols[c];
         let Some(hr) = h.as_ref() else {
             *out = false;

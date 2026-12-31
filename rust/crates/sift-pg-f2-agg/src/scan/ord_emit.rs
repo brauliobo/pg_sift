@@ -98,12 +98,13 @@ pub(crate) unsafe fn ord_emit_row_impl(
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.rowcx);
             let schema = &*ordered.schema;
-            let views = host_alloc_in(ordered.rowcx, (schema.ncols.max(1) as usize) * size_of::<CColView>(), 8, true)
-                .cast::<CColView>();
+            let views =
+                host_alloc_in(ordered.rowcx, (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
+                    .cast::<CColView>();
             let r16 = o.row_idx as u16;
             let nrows = c_int::from((*mat_lg).gd.nrows);
             for &lf in sift_pg_base::guard::opt_slice(byref, nbyref) {
-                let col = schema.cols.add(lf as usize);
+                let col = schema.cols_ptr().add(lf as usize);
                 *views.add(lf as usize) = sift_f2_decode_view(col.cast(), mat_v.cast(), lf, nrows, false, &r16, 1);
                 let path = (*col).path;
                 if !path.is_null() && *path != 0 && (*views.add(lf as usize)).xpay.is_null() {
@@ -132,7 +133,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 let att = (state.ret_att[j] - 1) as usize;
                 let ok = call_eb(|eb| {
                     sift_f2as_pg_view_datum_idx(
-                        schema.cols.add(lf).cast(),
+                        schema.cols_ptr().add(lf).cast(),
                         views.add(lf),
                         o.row_idx as c_int,
                         &mut vals[att],

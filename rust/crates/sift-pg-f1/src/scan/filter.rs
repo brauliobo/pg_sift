@@ -64,7 +64,7 @@ unsafe fn chunk_filter_impl(
     unsafe {
         let src = (*cu).src;
         let schema: *const SiftColSchema = (*src).schema;
-        let def = (*schema).cols.add((*p).col as usize);
+        let def = (*schema).cols_ptr().add((*p).col as usize);
         let nulltest = ((*p).op as u32) == SIFT_COL_CMP_ISNULL || ((*p).op as u32) == SIFT_COL_CMP_NOTNULL;
         let inl = !nulltest && unit_inline_impl(cu, (*p).col)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*src).arena);
@@ -147,7 +147,7 @@ pub(crate) unsafe fn filter_impl(
                 continue;
             }
             let pi = &*preds.add(i as usize);
-            let def = (*schema).cols.add(pi.col as usize);
+            let def = (*schema).cols_ptr().add(pi.col as usize);
             if (*def).parent >= 0 {
                 return Err(host_fail(|eb| {
                     invariant_fail_try(c"sift_col: element column requires group filters".as_ptr(), eb)
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
             (|| -> Result<bool, SiftError> {
                 let cu = (*unit).priv_ptr as *mut ColUnitC;
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
-                if (*(*schema).cols.add(col as usize)).parent >= 0 {
+                if ((*schema).cols()[col as usize]).parent >= 0 {
                     return Err(host_fail(|eb| {
                         invariant_fail_try(c"sift_col: element column types not read per row".as_ptr(), eb)
                     }));
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
                 for i in 0..(*gp).npreds {
                     let pi = (*gp).preds.add(i as usize);
-                    if i32::from((*(*schema).cols.add((*pi).col as usize)).parent) != (*gp).group {
+                    if i32::from((*(*schema).cols_ptr().add((*pi).col as usize)).parent) != (*gp).group {
                         return Err(host_fail(|eb| {
                             invariant_fail_try(c"sift_col: leaf is not an element of group".as_ptr(), eb)
                         }));

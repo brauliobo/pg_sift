@@ -298,13 +298,7 @@ impl<'a> UnnestLeavesView<'a> {
 
     #[inline]
     pub fn cols(&self) -> &'a [CSiftColDef] {
-        match self.schema() {
-            Some(s) => {
-                // SAFETY: `CSiftColSchema::cols` holds `ncols` entries when non-null.
-                unsafe { opt_slice(s.cols, s.ncols.max(0) as usize) }
-            }
-            None => &[],
-        }
+        self.schema().map_or(&[], CSiftColSchema::cols)
     }
 
     #[inline]

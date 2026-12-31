@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_colw_begin(
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
             let s = &*schema;
-            let ncols = s.ncols as usize;
+            let ncols = s.ncols();
             let mut tracker = host_out(SiftMemTrackerC::default(), |tracker, eb| {
                 sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), mcxt, budget, eb)
             })?;
@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_colw_begin(
                 let dictmap: *mut *mut u32 = host_alloc(mcxt, ncols.max(1) * size_of::<*mut u32>(), 8, true).cast();
                 let inl: *mut bool = host_alloc(mcxt, ncols.max(1) * size_of::<bool>(), 1, true).cast();
                 for c in 0..ncols {
-                    if (*s.cols.add(c)).store == SIFT_COLS_STR {
+                    if (s.cols()[c]).store == SIFT_COLS_STR {
                         *dict.add(c) = sift_cdict_create(dcxt);
                     }
                 }

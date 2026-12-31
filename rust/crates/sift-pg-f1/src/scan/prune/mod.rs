@@ -73,7 +73,7 @@ unsafe fn range_hint(
     hi: &[i64],
 ) -> Result<u32, SiftError> {
     unsafe {
-        let ncols = (*(*(c.seg as *const SiftColSegmentC)).schema).ncols as usize;
+        let ncols = (*(*(c.seg as *const SiftColSegmentC)).schema).ncols();
         let rc = range_cols(ncols, preds, npreds, range, lo, hi);
         let mut best = u32::MAX;
         for (i, &is_range) in range.iter().enumerate().take(npreds) {
@@ -101,7 +101,7 @@ unsafe fn prune_groups(
     gdone: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*(*(seg as *const SiftColSegmentC)).schema).ncols as usize;
+        let ncols = (*(*(seg as *const SiftColSegmentC)).schema).ncols();
         let rc = range_cols(ncols, preds, npreds, range, lo, hi);
         for i in 0..npreds {
             if !(range[i] && rc.first[i] == i) {
@@ -191,7 +191,7 @@ unsafe fn prune_set_meets(
     sig: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols;
+        let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols_ptr();
         for i in 0..npreds {
             if scan_window_empty(keep, pr) {
                 break;
@@ -258,7 +258,7 @@ unsafe fn prune_preds(
         let mut set_ptrs = vec![ptr::null::<i64>(); npreds.max(1)];
         let mut nset = vec![0u32; npreds.max(1)];
         let (cols, flags) =
-            ((*(*(seg as *const SiftColSegmentC)).schema).cols, (*(src as *const SiftColSourceC)).flags);
+            ((*(*(seg as *const SiftColSegmentC)).schema).cols_ptr(), (*(src as *const SiftColSourceC)).flags);
         if !pr.top.is_null() {
             (*pr.top).others = npreds > 1;
             (*pr.top).rhint = u32::MAX;
@@ -437,7 +437,7 @@ unsafe fn prune_zone(
 unsafe fn pred_bytes(src: *const crate::abi::src::SiftColSourceC, col: c_int) -> bool {
     let store = unsafe {
         let sc = (*(src as *const SiftColSourceC)).schema;
-        (*(*sc).cols.add(col as usize)).store
+        ((*sc).cols()[col as usize]).store
     };
     store != SIFT_COLS_INT && store != SIFT_COLS_F4 && store != SIFT_COLS_F8
 }

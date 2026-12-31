@@ -211,7 +211,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
             return Ok(ptr::null_mut());
         }
         let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part.cast());
-        let cols = (&*schema).cols;
+        let cols = (&*schema).cols_ptr();
         let zbl = opt_slice(zone_by_leaf, part_ncols as usize);
         let gids_sl = opt_slice(gids, ng as usize);
         let excl_sl = opt_slice_mut(excluded, ng as usize);
@@ -260,7 +260,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
                                 rel,
                                 ptr::null_mut(),
                                 part.cast(),
-                                def.cast_const().cast(),
+                                def.cast(),
                                 (p as *const _ as *const SiftColPred).cast(),
                                 exc.cast(),
                                 nexc,
@@ -346,7 +346,7 @@ pub unsafe fn sift_f2_sparse_preload_zones(
         let np = npreds as usize;
         let ngu = ng as usize;
         let preds_sl = opt_slice(preds, np);
-        let cols_sl = opt_slice(sch.cols, sch.ncols.max(0) as usize);
+        let cols_sl = sch.cols();
         let gids_sl = opt_slice(gids, ngu);
         let pz_sl = opt_slice_mut(pred_z, ngu * np);
         let hpz_sl = opt_slice_mut(has_pred_z, ngu * np);

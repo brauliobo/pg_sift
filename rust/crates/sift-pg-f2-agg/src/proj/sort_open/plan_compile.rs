@@ -223,7 +223,7 @@ impl SortPlanCtx {
         unsafe {
             let (need, rid) = ps_collect_varattnos(self.root, self.rel)?;
             let (_, att_first, _, schema) = store_fields(self.store);
-            let cols = (*schema).cols;
+            let cols = (*schema).cols_ptr();
             let mut stored = Vec::new();
             let mut att = -1;
             let mut ok = true;

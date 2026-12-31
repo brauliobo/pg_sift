@@ -63,8 +63,9 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             return Ok(None);
         }
         let rn = (&*rb).n.max(0) as usize;
-        let views = host_alloc_in(ptr::null_mut(), (schema.ncols.max(1) as usize) * size_of::<CColView>(), 8, true)
-            .cast::<CColView>();
+        let views =
+            host_alloc_in(ptr::null_mut(), (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
+                .cast::<CColView>();
         for &lf in leaves {
             let lfu = lf as usize;
             let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(rb, lf, eb))?;

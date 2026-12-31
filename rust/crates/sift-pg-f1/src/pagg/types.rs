@@ -537,7 +537,7 @@ pub unsafe fn sift_cdsets_leaves(
         let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
         let mbytes = u64::from(nmonths) * 8;
-        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols as u32) {
+        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols_raw() as u32) {
             return -1;
         }
         *cal = cal_id as i32;
@@ -553,7 +553,7 @@ pub unsafe fn sift_cdsets_leaves(
             let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
             if nwords == 0
                 || bytes > u64::from(len) - at - 16
-                || lf >= (sr.ncols as u32)
+                || lf >= (sr.ncols_raw() as u32)
                 || !sift_cdsets_leaf_ok(s, lf as i32)
                 || (i > 0 && (lf as i32) <= prev)
             {

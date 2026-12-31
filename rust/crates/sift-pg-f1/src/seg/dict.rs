@@ -19,7 +19,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
     DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
@@ -72,7 +72,7 @@ pub(crate) unsafe fn seg_dict_region(seg: *mut SiftColSegmentC, col: c_int) -> R
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         let s = &*seg;
-        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols as usize);
+        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols());
         let mut next = (&*s.priv_ptr).dict_end;
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
@@ -143,8 +143,8 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols as usize;
-        if opt_slice(sc.cols, ncols)[col as usize].store != SIFT_COLS_STR {
+        let ncols = sc.ncols();
+        if sc.cols()[col as usize].store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
         let pv = &mut *s.priv_ptr;
@@ -160,7 +160,7 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, pv) = ((&*s.schema).ncols as usize, &mut *s.priv_ptr);
+        let (ncols, pv) = ((&*s.schema).ncols(), &mut *s.priv_ptr);
         for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols).iter_mut().zip(opt_slice_mut(pv.dict, ncols)) {
             if !scx.is_null() {
                 host_mcxt_delete(*scx)?;
@@ -458,7 +458,7 @@ fn validate_dict_hash_and_sig(
 pub(crate) unsafe fn seg_dict_look_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut DictLookC, SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (&*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols();
         let pv = &mut *s.priv_ptr;
         let checked_sl = opt_slice_mut(pv.look_checked, ncols);
         let look_sl = opt_slice_mut(pv.look, ncols);
