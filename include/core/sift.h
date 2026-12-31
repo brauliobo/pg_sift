@@ -300,19 +300,19 @@ typedef struct SiftSpoolRef
 } SiftSpoolRef;
 extern Size sift_spool_arena_size(Size budget);
 extern Size sift_spool_arena_used(SiftSpoolArena *arena);
-#define sift_spool_budget ((SiftSpool *(*)(Size budget)) sift_vtbl_core_host[106])
-#define sift_spool_pool ((SiftSpool *(*)(SiftSpoolPool *pool)) sift_vtbl_core_host[111])
+#define sift_spool_budget ((SiftSpool *(*)(Size budget)) sift_vtbl_core_host[105])
+#define sift_spool_pool ((SiftSpool *(*)(SiftSpoolPool *pool)) sift_vtbl_core_host[110])
 extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
 extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
 extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[105])
-#define sift_spool_write ((void (*)(SiftSpool *sp, const void *data, Size len)) sift_vtbl_core_host[115])
-#define sift_spool_len ((uint64 (*)(const SiftSpool *sp)) sift_vtbl_core_host[109])
+#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[104])
+#define sift_spool_write ((void (*)(SiftSpool *sp, const void *data, Size len)) sift_vtbl_core_host[114])
+#define sift_spool_len ((uint64 (*)(const SiftSpool *sp)) sift_vtbl_core_host[108])
 extern uint64 sift_spool_temp_bytes(const SiftSpool *sp);
 extern bool sift_spool_spilled(const SiftSpool *sp);
-#define sift_spool_rewind ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[113])
-#define sift_spool_read ((void (*)(SiftSpool *sp, void *dst, Size len)) sift_vtbl_core_host[112])
-#define sift_spool_close ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[107])
+#define sift_spool_rewind ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[112])
+#define sift_spool_read ((void (*)(SiftSpool *sp, void *dst, Size len)) sift_vtbl_core_host[111])
+#define sift_spool_close ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[106])
 static inline Size
 sift_alloc_bytes(Size n, Size width)
 {
@@ -360,8 +360,8 @@ sift_regrow_to(MemoryContext cx, void *p, Size bytes)
 #ifdef SIFT_TESTING
 extern bool sift_test_quiet_build_notice;
 #endif
-#define sift_ux_should_emit_build ((bool (*)(int64_t elapsed_us, uint64_t rows, bool chose_by_itself, bool changed_format)) sift_vtbl_core_host[133])
-#define sift_ux_should_emit_timing ((bool (*)(int64_t elapsed_us)) sift_vtbl_core_host[134])
+#define sift_ux_should_emit_build ((bool (*)(int64_t elapsed_us, uint64_t rows, bool chose_by_itself, bool changed_format)) sift_vtbl_core_host[132])
+#define sift_ux_should_emit_timing ((bool (*)(int64_t elapsed_us)) sift_vtbl_core_host[133])
 typedef struct SiftUxOp
 {
 	const char *am;				/* "sift_col", "sift_table" or "sift" */
@@ -384,11 +384,11 @@ typedef struct SiftUxOp
 	const char *shrink_deferred;	/* VACUUM: why the free end of the file stayed ("streaming standby"), or NULL */
 	uint64_t	free_blocks;	/* the free blocks that stay with shrink_deferred */
 } SiftUxOp;
-#define sift_ux_build_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[130])
-#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[136])
-#define sift_ux_maintain_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[132])
-#define sift_ux_upgrade_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[135])
-#define sift_ux_check_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[131])
+#define sift_ux_build_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[129])
+#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[135])
+#define sift_ux_maintain_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[131])
+#define sift_ux_upgrade_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[134])
+#define sift_ux_check_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[130])
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define sift_damage_prepare()		((void) 0)
 static inline int
@@ -453,8 +453,6 @@ typedef struct SiftKeyRange
 	SiftRange	keys;
 	bool		shared;
 } SiftKeyRange;
-typedef const SiftBound *(*SiftBoundAt) (const void *refs, uint32_t i);
-#define sift_range_span ((void (*)(const void *refs, SiftBoundAt at, uint32_t n, const SiftRange *keys, bool shared, uint32_t *first, uint32_t *last)) sift_vtbl_core_host[90])
 #define sift_prefix_range ((void (*)(const SiftBound *prefix, uint32_t ncomp, SiftRange *out)) sift_vtbl_core_host[81])
 #define SIFT_METAPAGE_BLKNO		0
 typedef enum SiftPageType

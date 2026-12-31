@@ -15,12 +15,13 @@ use sift_col_api::kll::{add_values, present_values};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_core::kll_wire::{sift_kll_sec_build, sift_kll_sec_check, sift_kll_sec_find};
+use sift_pg_core::kll_wire::{sift_kll_sec_build, sift_kll_sec_check};
 use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 use sift_pg_core::{
     kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
     kll::sift_kll_init_seeded, kll::sift_kll_merge_wire,
 };
+use sift_sketches::kll::sec_find;
 /// C-ABI mirror of `SiftF2KllBuild` in `src/col/f2/kll/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -323,10 +324,12 @@ pub unsafe fn sift_rs_f2_kll_load(
     }
 }
 pub unsafe fn sift_f2_kll_merge_col(sec: *const CSiftF2KllSec, col: u16, dst: *mut SiftKll) -> bool {
-    let (mut blob, mut len, mut n) = (ptr::null(), 0u32, 0u64);
     unsafe {
-        sift_kll_sec_find((*sec).data, (*sec).len, col, SIFT_KLL_WHOLE_PART, &mut blob, &mut len, &mut n)
-            && sift_kll_merge_wire(dst, blob, len)
+        let section = opt_slice((*sec).data, (*sec).len as usize);
+        sec_find(section, col, SIFT_KLL_WHOLE_PART)
+            .ok()
+            .flatten()
+            .is_some_and(|found| sift_kll_merge_wire(dst, found.blob.as_ptr(), found.blob.len() as u32))
     }
 }
 pub unsafe fn sift_rs_f2_kll_merge_part(
@@ -352,10 +355,8 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         let br = &*b;
         let n = br.n.max(0) as usize;
         let cols = opt_slice(br.col, n);
-        let ok = cols.iter().all(|&col| {
-            let (mut blob, mut len, mut cnt) = (ptr::null(), 0u32, 0u64);
-            sift_kll_sec_find(sec.data, sec.len, col, SIFT_KLL_WHOLE_PART, &mut blob, &mut len, &mut cnt)
-        });
+        let section = opt_slice(sec.data, sec.len as usize);
+        let ok = cols.iter().all(|&col| matches!(sec_find(section, col, SIFT_KLL_WHOLE_PART), Ok(Some(_))));
         let merged =
             !ok || cols.iter().zip(opt_slice_mut(br.sk, n)).all(|(&col, sk)| sift_f2_kll_merge_col(&sec, col, sk));
         if !sec.data.is_null() {

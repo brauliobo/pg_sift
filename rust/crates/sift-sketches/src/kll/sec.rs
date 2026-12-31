@@ -141,8 +141,7 @@ pub fn sec_check(sec: &[u8]) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Binary-searches a `SEC_KLL` section for `(col, granule)` (exact parity with `sift_kll_sec_find`,
-/// with safe bounds checks).
+/// Binary-searches a `SEC_KLL` section for `(col, granule)`.
 pub fn sec_find(sec: &[u8], col: u16, granule: u32) -> Result<Option<KllSecEntry<'_>>, SiftError> {
     if sec.len() < KLL_SEC_HDR_LEN {
         return Err(corrupt("SEC_KLL shorter than 16-byte header"));

@@ -25,7 +25,6 @@ use crate::host::{
     CSiftAuxPart, CSiftAuxSchema, sift_aux_check, sift_aux_check_absent, sift_aux_checked, sift_aux_schema,
     sift_mem_trim_os,
 };
-use crate::kll_wire::sift_kll_sec_find;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -37,6 +36,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::xid::{fxid_is_normal, fxid_older};
 use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
 use sift_host::SiftError;
+use sift_sketches::kll::sec_find;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
 use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
 use crate::f2::consts::{
@@ -243,10 +243,10 @@ unsafe fn check_sketches(
         }
         let kll = &*spec.kll.cast::<CKllCols>();
         let nk = usize::try_from(kll.n).unwrap_or(0).min(kll.col.len());
+        let section = sift_pg_base::guard::opt_slice(sec.data, sec.len as usize);
         for &col in &kll.col[..nk] {
-            let (mut blob, mut blen, mut n) = (ptr::null(), 0u32, 0u64);
-            let found = sift_kll_sec_find(sec.data, sec.len, col, SIFT_KLL_WHOLE_PART, &mut blob, &mut blen, &mut n);
-            if found && n > d.nrows {
+            let found = sec_find(section, col, SIFT_KLL_WHOLE_PART).ok().flatten();
+            if let Some(n) = found.map(|found| found.n).filter(|&n| n > d.nrows) {
                 return Err(corrupt_err(format!(
                     "Part {}: the quantile sketch of leaf {col} holds {n} values and the part has {} rows.",
                     d.part_gen, d.nrows

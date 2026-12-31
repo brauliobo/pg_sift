@@ -67,9 +67,6 @@ pub unsafe extern "C" fn sift_pacer_delay_ms(d: *const CPaceDecision, tier: u32,
     let rs_dec = PaceDecision { mode: mode_from_u32(dec.mode), share_pm: dec.share_pm };
     delay_ms(rs_dec, tier_from_u32(tier), base_delay_ms).unwrap_or(-1)
 }
-pub fn sift_rs_pacer_cpu_slots(total_cores: i32) -> u32 {
-    effective_cpu_slots(total_cores.max(1) as u32)
-}
 pub fn sift_rs_pacer_db_slot_start(db: u32) -> u32 {
     fmix32(db) % (PACER_DB_SLOTS as u32)
 }

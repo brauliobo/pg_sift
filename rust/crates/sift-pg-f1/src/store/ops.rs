@@ -50,7 +50,7 @@ pub(crate) mod prelude {
     };
     pub(crate) use sift_host::SiftError;
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-    pub(crate) use sift_pg_core::sys::root::range::{sift_bound_unpack, sift_range_span};
+    pub(crate) use sift_pg_core::sys::root::range::sift_bound_unpack;
 }
 pub(crate) use crate::store::abi::{
     f1c_dir_has_page_rs, f1c_err_format_newer_rs, f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_fl_walk_rs,

@@ -178,7 +178,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_shm_server_memory_limit ((Size (*)(void)) sift_vtbl_runtime_crt_host[59])
 #define sift_shm_server_memory_used ((Size (*)(void)) sift_vtbl_runtime_crt_host[60])
 #define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[38])
-#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[105])
+#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[104])
 #define sift_store_init_meta ((void (*)(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)) sift_vtbl_runtime_crt_host[11])
 #define sift_store_ops_for_oid ((const SiftStoreOps * (*)(Oid relid, bool is_table)) sift_vtbl_runtime_crt_host[93])
 #define sift_store_ops_register ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_crt_host[94])

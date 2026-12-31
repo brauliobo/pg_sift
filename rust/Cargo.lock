@@ -300,6 +300,7 @@ dependencies = [
  "sift-scope-plan",
  "sift-shm",
  "sift-simd",
+ "sift-sketches",
  "sift-table-am",
  "sift-table-f2",
  "sift-vec",

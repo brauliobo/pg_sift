@@ -25,9 +25,10 @@ use sift_pg_core::kll::{
     SiftKll, SiftKllSecIn, SiftKllSpecCol, sift_kll_add, sift_kll_dirty_ok, sift_kll_free, sift_kll_init,
     sift_kll_init_seeded, sift_kll_merge, sift_kll_merge_wire, sift_kll_size, sift_kll_weight,
 };
+use sift_sketches::kll::sec_find;
 use sift_pg_core::kll_wire::{
     sift_kll_check, sift_kll_decode, sift_kll_encode, sift_kll_quantiles, sift_kll_sec_build, sift_kll_sec_check,
-    sift_kll_sec_find, sift_kll_spec_col_is, sift_kll_spec_parse, sift_kll_wire_size,
+    sift_kll_spec_col_is, sift_kll_spec_parse, sift_kll_wire_size,
 };
 use sift_pg_core::shred::{
     SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_find_scalar,
@@ -225,10 +226,9 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         let sec_ptr = sift_kll_sec_build(opt_slice(sec_in.as_ptr(), 1), 1, ptr::null_mut(), &mut sec_len);
         assert!(!sec_ptr.is_null() && sec_len > 0);
         assert!(sift_kll_sec_check(sec_ptr, sec_len));
-        let (mut found_blob, mut found_len, mut found_n) = (ptr::null(), 0u32, 0u64);
-        assert!(sift_kll_sec_find(sec_ptr, sec_len, 3, u32::MAX, &mut found_blob, &mut found_len, &mut found_n));
-        assert_eq!(found_n, 1000);
-        assert!(sift_kll_check(found_blob, found_len));
+        let found = sec_find(opt_slice(sec_ptr, sec_len as usize), 3, u32::MAX).unwrap().unwrap();
+        assert_eq!(found.n, 1000);
+        assert!(sift_kll_check(found.blob.as_ptr(), found.blob.len() as u32));
         sift_host_free(sec_ptr.cast());
 
         let mut merged = MaybeUninit::<SiftKll>::uninit();

@@ -265,8 +265,8 @@ typedef struct SiftShredDec
 	int			nfrac;
 	long		ex;				/* exponent, clamped to +-100000 */
 } SiftShredDec;
-#define sift_shred_dec_parse ((bool (*)(const char *s, int len, SiftShredDec *d)) sift_vtbl_core_host[102])
-#define sift_shred_dec_float ((bool (*)(const SiftShredDec *d, const char *text, int len, bool is4, double *out)) sift_vtbl_core_host[101])
+#define sift_shred_dec_parse ((bool (*)(const char *s, int len, SiftShredDec *d)) sift_vtbl_core_host[101])
+#define sift_shred_dec_float ((bool (*)(const SiftShredDec *d, const char *text, int len, bool is4, double *out)) sift_vtbl_core_host[100])
 #define sift_shred_array_elem_ok ((bool (*)(Oid elem)) sift_vtbl_col_host_pg[75])
 typedef struct SiftShredRecheck SiftShredRecheck;
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);

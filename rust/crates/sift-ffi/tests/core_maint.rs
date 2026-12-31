@@ -16,8 +16,8 @@ use sift_pg_runtime::runtime::maint::policy::{
     sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap,
 };
 use sift_pg_runtime::runtime::pacer::{
-    CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn, sift_rs_pacer_cpu_slots,
-    sift_rs_pacer_feed_fg, sift_rs_pacer_rel_wal_boost_pct, sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps,
+    CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn, sift_rs_pacer_feed_fg,
+    sift_rs_pacer_rel_wal_boost_pct, sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps,
     sift_rs_pacer_worker_budget_bytes,
 };
 
@@ -34,7 +34,6 @@ fn maint_pacer_horizon_standby_vacuum_and_crash() {
     // SAFETY: valid stack `CPaceDecision`.
     let p1_delay = unsafe { sift_pacer_delay_ms(&dec, PacerTier::P1 as u32, 5) };
     assert!(p1_delay >= 20);
-    assert_eq!(sift_rs_pacer_cpu_slots(8), 7);
     assert_eq!(sift_rs_pacer_rel_wal_boost_pct(1_000_000, 100_000), 200);
     assert_eq!(sift_rs_pacer_wal_rate_kbps(0, 0, false, 100, true, 0), 4096);
     assert_eq!(sift_rs_pacer_worker_budget_bytes(64 << 20, 4, 2, 1, 1 << 20), 8 << 20);

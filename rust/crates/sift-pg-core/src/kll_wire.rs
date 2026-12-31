@@ -5,7 +5,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_simd::agg::crc32c_without_field;
 use sift_sketches::kll::{
     KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build, sec_check,
-    sec_find,
 };
 #[inline]
 const fn kll_align8(n: u32) -> u32 {
@@ -206,29 +205,6 @@ pub unsafe fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
     }
     let bytes = unsafe { sift_pg_base::guard::opt_slice(sec, len as usize) };
     sec_check(bytes).is_ok()
-}
-pub unsafe fn sift_kll_sec_find(
-    sec: *const u8,
-    len: u32,
-    col: u16,
-    granule: u32,
-    blob: *mut *const u8,
-    bloblen: &mut u32,
-    n: &mut u64,
-) -> bool {
-    unsafe {
-        if sec.is_null() || blob.is_null() {
-            return false;
-        }
-        let bytes = sift_pg_base::guard::opt_slice(sec, len as usize);
-        let Ok(Some(entry)) = sec_find(bytes, col, granule) else {
-            return false;
-        };
-        *blob = entry.blob.as_ptr();
-        *bloblen = entry.blob.len() as u32;
-        *n = entry.n;
-        true
-    }
 }
 pub unsafe extern "C" fn sift_kll_spec_col_is(c: *const SiftKllSpecCol, name: *const c_char) -> bool {
     unsafe {

@@ -9,6 +9,8 @@ use crate::store::ops::{
 };
 use crate::store::upd_run::try_store_update;
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
+use sift_abi::range::SiftRange;
+use sift_col_am::range::range_span;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) unsafe fn f1c_init_new_pages_rs(
@@ -152,12 +154,6 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     })?;
     Ok(true)
 }
-pub(crate) unsafe extern "C" fn f1c_bound_of(
-    bounds: *const c_void,
-    i: u32,
-) -> *const sift_pg_core::sys::root::range::SiftBound {
-    unsafe { bounds.cast::<sift_pg_core::sys::root::range::SiftBound>().add(i as usize) }
-}
 pub(crate) unsafe fn f1c_ref_span_rs(
     index: *mut sift_abi::HostRel,
     refs: &[ChainRef],
@@ -172,9 +168,8 @@ pub(crate) unsafe fn f1c_ref_span_rs(
         }
     }
     let shared = unsafe { *keys.cast::<u8>().add(80) != 0 };
-    let (mut from, mut to) = (0u32, 0u32);
-    unsafe { sift_range_span(bounds.as_ptr().cast(), f1c_bound_of, n, keys.cast(), shared, &mut from, &mut to) };
-    Ok((from, to))
+    let keys = unsafe { keys.cast::<SiftRange>().as_ref() };
+    Ok(keys.map_or((0, 0), |keys| range_span(n, keys, shared, |i| bounds[i as usize])))
 }
 pub(crate) unsafe fn f1c_write_new_pages_rs(
     index: *mut sift_abi::HostRel,
