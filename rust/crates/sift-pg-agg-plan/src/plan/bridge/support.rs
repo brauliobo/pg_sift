@@ -137,7 +137,7 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 }
 pub(crate) use planner_reads::{
     SiftColSchemaRef, SiftHeapVetStats, SiftJoinParDsm, SiftScopeShow, add_statistic, agg_gucs, agg_plan_fields,
-    agg_plan_seed_fields, allow_batches, arm_has_marker, bin_fields, bind_relation_leaves, column_has_array_length,
+    agg_plan_seed_fields, arm_has_marker, bin_fields, bind_relation_leaves, column_has_array_length,
     column_is_keymap_type, const_int_value, cpu_operator_cost, current_context, fuse_cohort_arms_offset,
     group_by_distinct, heap_vet_stats, in_parallel_worker, index_key_at, join_dsm_add_stats, join_dsm_add_worker,
     join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error, join_dsm_init, join_dsm_is_shared,

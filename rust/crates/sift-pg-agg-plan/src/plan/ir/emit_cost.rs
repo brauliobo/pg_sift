@@ -39,13 +39,14 @@ fn leaves_alike(p: &CAggPlan, part_leaves: PgListRef<'_, sys::Node>) -> Result<b
     let tbl0 = (m0 & 1) != 0;
     let nc0 = ((m0 >> 8) & 0xff) as i32;
     let nkc0 = ((m0 >> 16) & 0xff) as i32;
-    let ops0 = unsafe { sift_store_ops_for_oid(oid0, tbl0) };
+    let ops_for = |oid, tbl| unsafe { sift_store_ops_for_oid(oid, tbl) };
+    let ops0 = ops_for(oid0, tbl0);
     for (k, leaf_r) in part_leaves.iter().flatten().enumerate() {
         let leaf = leaf_r.as_ptr().cast::<sift_abi::PgNode>();
         let mk = spec_part_source(p_raw, leaf, k as i64);
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
-        if unsafe { sift_store_ops_for_oid(oid, tbl) } != ops0 || tbl != tbl0 {
+        if ops_for(oid, tbl) != ops0 || tbl != tbl0 {
             return Ok(false);
         }
         if tbl {
@@ -432,13 +433,14 @@ fn rank_walk(p: Option<PgRef<'_, sys::Node>>, bound: bool, parallel: bool) -> Re
     let tag = pi[5];
     let below = tag == 1 || (bound && matches!(tag, 2 | 3 | 4 | 5));
     let par = parallel || matches!(tag, 4 | 5);
-    let lt = rank_walk(unsafe { PgRef::from_raw(crate::pg::node_ptr(pi[0]).cast()) }, below, par)?;
+    let child = |slot: usize| unsafe { PgRef::from_raw(crate::pg::node_ptr(pi[slot]).cast()) };
+    let lt = rank_walk(child(0), below, par)?;
     let _ = set_left_plan(p_raw, lt);
-    let rt = rank_walk(unsafe { PgRef::from_raw(crate::pg::node_ptr(pi[1]).cast()) }, false, par)?;
+    let rt = rank_walk(child(1), false, par)?;
     let _ = set_right_plan(p_raw, rt);
     match tag {
         2 => {
-            let sub = rank_walk(unsafe { PgRef::from_raw(crate::pg::node_ptr(pi[6]).cast()) }, below, par)?;
+            let sub = rank_walk(child(6), below, par)?;
             let _ = set_subquery_plan(p_raw, sub);
         }
         6..=8 => rank_walk_list(unsafe { PgListRef::from_raw(crate::pg::u64_ptr::<sys::List>(pi[6])) }, par)?,
@@ -459,9 +461,10 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
     pg_call(|| {
         let mut si = [ptr::null_mut::<PgList>(); 3];
         let _ = planned_statement_fields(stmt.cast_const().cast(), si.as_mut_ptr().cast());
-        let top = rank_walk(unsafe { PgRef::from_raw(si[0].cast()) }, false, false)?;
+        let (tree, subs) = unsafe { (PgRef::from_raw(si[0].cast()), PgListRef::<sys::Node>::from_raw(si[1].cast())) };
+        let top = rank_walk(tree, false, false)?;
         let _ = set_plan_tree(stmt.cast_const().cast(), top);
-        let subs = unsafe { PgListRef::<sys::Node>::from_raw(si[1].cast()) };
+
         let par_needed = !si[2].is_null();
         for (i, sp) in subs.iter().enumerate() {
             let par = if par_needed && let Some(sp_r) = sp {

@@ -410,13 +410,6 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
 pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
     unsafe { run_pg(false, || index_owned_impl(PgRef::from_raw(ix.cast()))) }
 }
-pub unsafe fn sift_agg_compile_on(
-    p: Option<&mut CAggPlan>,
-    extra: Option<PgRef<'_, sys::Node>>,
-    group_exprs: PgListRef<'_, sys::Node>,
-) -> bool {
-    p.is_some_and(|ap| unsafe { run_pg(false, || compile_on_impl(ap, extra, group_exprs)) })
-}
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group
 }

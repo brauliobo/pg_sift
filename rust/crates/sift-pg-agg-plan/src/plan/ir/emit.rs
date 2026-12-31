@@ -145,8 +145,7 @@ fn cte_plan_dim_alt(
     });
     if let Some(saved) = saved {
         // The caller owns both outputs, including when a later planning step fails.
-        saved.stmt = unsafe { PgRef::from_raw(stmt) };
-        saved.context = unsafe { PgRef::from_raw(context) };
+        *saved = unsafe { PlainPlan { stmt: PgRef::from_raw(stmt), context: PgRef::from_raw(context) } };
     }
     result?;
     Ok(crate::pg::node_ptr(v))
@@ -172,16 +171,8 @@ fn plan_kept_dimensions(
     }
     let mut w = CCteWalk { memo: dw.memo, join_origins: dw.join_origins, ..FromZeros::new_zeroed() };
     let (kept_q, cx) = cte_prepare_variant(parse, caller, c"sift kept dimensions plan", true, false, &mut w)?;
-    let kept = cte_plan_dim_alt(
-        pctx,
-        unsafe { PgRef::from_raw(kept_q) },
-        parse,
-        &mut w,
-        false,
-        unsafe { PgRef::from_raw(cx) },
-        None,
-        Some(saved),
-    )?;
+    let (kept_query, context) = unsafe { (PgRef::from_raw(kept_q), PgRef::from_raw(cx)) };
+    let kept = cte_plan_dim_alt(pctx, kept_query, parse, &mut w, false, context, None, Some(saved))?;
     if kept.is_null() {
         *kept_done = !w.full_join_order_needed;
     }
@@ -571,7 +562,7 @@ pub unsafe extern "C" fn sift_rs_plan_statement(
     parse: *mut sift_abi::PgNode,
     pctx: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    let (Some(parse_r), Some(pctx_r)) = (unsafe { PgRef::from_raw(parse) }, unsafe { PgRef::from_raw(pctx) }) else {
+    let (Some(parse_r), Some(pctx_r)) = (unsafe { (PgRef::from_raw(parse), PgRef::from_raw(pctx)) }) else {
         return ptr::null_mut();
     };
     let mut out = ptr::null_mut();

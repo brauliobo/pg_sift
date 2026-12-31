@@ -86,7 +86,7 @@ pub use crate::plan::pb::exports::{
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};
-pub use crate::plan::rewrites::plan::{sift_agg_compile_on, sift_agg_index_owned};
+pub use crate::plan::rewrites::plan::sift_agg_index_owned;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
 pub use crate::plan::scope::route_plan::{sift_agg_scope_route_build, sift_agg_scope_route_explain};
 pub use crate::plan::scope::scan_shell::{
@@ -540,10 +540,9 @@ pub fn plan_fact_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::core::plan_fact_ok_rs(a.cast(), b.cast())?))
 }
 pub fn partitioned_rel_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::partition::partitioned_rel_ok_impl(
-        unsafe { PgRef::from_raw(a.cast()) },
-        unsafe { PgRef::from_raw(b.cast()) },
-    )?))
+    Ok(u64::from(unsafe {
+        crate::plan::rewrites::partition::partitioned_rel_ok_impl(PgRef::from_raw(a.cast()), PgRef::from_raw(b.cast()))
+    }?))
 }
 pub fn plan_query_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::core::plan_query_ok_rs(a.cast(), b.cast())?))

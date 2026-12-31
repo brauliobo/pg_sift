@@ -51,7 +51,6 @@ unsafe extern "C" {
     fn sift_pg_plan_read_plan_disabled(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_f64_u64_6_0(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_min(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_batch_ok(p0: *const PgNode) -> u64;
     fn sift_pg_plan_read_agg_two_input_states(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_table(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_scope_spec(p0: *const PgNode, p1: *const PgNode) -> u64;
@@ -239,11 +238,6 @@ pub(crate) fn agg_plan_seed_fields(p: &CAggPlan) -> [u64; 11] {
         let _ = sift_pg_plan_read_min(ptr::from_ref(p).cast(), out.as_mut_ptr().cast());
     }
     out
-}
-pub(crate) fn allow_batches(p: &CAggPlan) {
-    unsafe {
-        let _ = sift_pg_plan_read_batch_ok(ptr::from_ref(p).cast());
-    }
 }
 pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> [*mut sift_abi::PgList; 4] {
     let mut out: [*mut sift_abi::PgList; 4] = [ptr::null_mut(); 4];

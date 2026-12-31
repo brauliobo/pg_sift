@@ -2,10 +2,9 @@ use crate::c::sift_host_free;
 use crate::ile::keys_src::rel_scannable_impl;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields, func_expr_fields,
-    group_by_distinct, list_first, list_len, list_nth, node_kind, pg_str_eq_ci, planner_fields, query_fields,
-    range_table_fields, relation_fields, rte_inherits, starts_with_const, strip_relabel_node, sublink_is_any_or_exists,
-    var_fields,
+    const_fields, cte_fields, func_expr_fields, group_by_distinct, list_first, list_len, list_nth, node_kind,
+    pg_str_eq_ci, planner_fields, query_fields, range_table_fields, relation_fields, rte_inherits, starts_with_const,
+    strip_relabel_node, sublink_is_any_or_exists, var_fields,
 };
 use crate::plan::ir::extract::*;
 use crate::plan::join::pg::u64_p;
@@ -63,19 +62,20 @@ fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<
         let mut fi = [0u64; 5];
         let _ = func_expr_fields(n, fi.as_mut_ptr().cast());
         let fid = fi[0] as u32;
-        let args = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
-        let nargs = list_len(args.cast());
+        let args = unsafe { PgListRef::<sys::Node>::from_raw(crate::pg::u64_const(fi[4])) };
+        let nargs = args.len();
         if nargs == 0 {
             return Ok(None);
         }
-        let mut arg = list_nth(args.cast(), nargs - 1);
+        let mut arg = args.get(nargs - 1);
         let in_clock;
         let mut own = GrainChain { clock: PG_CK_PLAIN, keep: 0, stays: ALL_CELLS };
+        let utc = |i| args.get(i).is_some_and(|arg| unsafe { sift_agg_utc_zone(arg.as_ptr().cast()) });
         match fid {
             F_DATE_TRUNC_TEXT_TIMESTAMP | F_DATE_TRUNC_TEXT_TIMESTAMPTZ => {
                 in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP { PG_CK_PLAIN } else { PG_CK_LOCAL };
                 own.clock = in_clock;
-                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, false)? else {
+                let Some((kp, st)) = grain_unit_from_const(args, false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -85,13 +85,13 @@ fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<
                 if nargs < 3 {
                     return Ok(None);
                 }
-                arg = list_nth(args.cast(), 1);
+                arg = args.get(1);
                 in_clock = PG_CK_UTC;
                 own.clock = PG_CK_UTC;
-                if !unsafe { sift_agg_utc_zone(list_nth(args.cast(), 2).cast()) } {
+                if !utc(2) {
                     return Ok(None);
                 }
-                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, false)? else {
+                let Some((kp, st)) = grain_unit_from_const(args, false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -109,7 +109,7 @@ fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<
                     PG_CK_PLAIN
                 };
                 own.clock = PG_CK_NUMBER;
-                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, true)? else {
+                let Some((kp, st)) = grain_unit_from_const(args, true)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -118,7 +118,7 @@ fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<
             F_TIMEZONE_TEXT_TIMESTAMPTZ => {
                 in_clock = PG_CK_UTC;
                 own.clock = PG_CK_PLAIN;
-                if nargs != 2 || !unsafe { sift_agg_utc_zone(list_first(args.cast()).cast()) } {
+                if nargs != 2 || !utc(0) {
                     return Ok(None);
                 }
             }
@@ -133,7 +133,7 @@ fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<
             }
             _ => return Ok(None),
         }
-        let Some(inner) = grain_chain_of(unsafe { PgRef::from_raw(arg.cast()) }, relid)? else {
+        let Some(inner) = grain_chain_of(arg, relid)? else {
             return Ok(None);
         };
         let mut out = GrainChain { clock: 0, keep: 0, stays: 0 };
@@ -172,8 +172,8 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     }
     let mut stop = false;
     crate::plan::bridge::support::pg_call(|| {
-        let c = unsafe { &mut *ctx.cast::<GrainWalkCtx>() };
-        if let Some(ch) = grain_chain_of(unsafe { PgRef::from_raw(n.cast()) }, c.relid)? {
+        let (c, node) = unsafe { (&mut *ctx.cast::<GrainWalkCtx>(), PgRef::from_raw(n.cast())) };
+        if let Some(ch) = grain_chain_of(node, c.relid)? {
             c.keep &= ch.keep;
             c.any = true;
             stop = c.keep == 0;
@@ -285,44 +285,30 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_
 pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mut c_void, rel: *mut c_void) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let groups = planner::pg_try(|| unsafe {
-            crate::plan::pb::exports::sift_agg_group_exprs_of(
-                (*(p as *const crate::plan::abi::rewrite::CAggPlan)).root.cast(),
-            )
-        })?;
-        let mut pi = [0u64; 16];
-        let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
-        if pi[2] != 0 {
-            planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_index(p.cast(), rel.cast()) })?;
-        } else {
-            let relid = unsafe { (*(p as *const crate::plan::abi::rewrite::CAggPlan)).relid };
-            if !planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_table(p.cast(), relid) })? {
+        // The host passes the live plan, source relation and optional grouping data.
+        let (plan, extra, groups) = unsafe {
+            let Some(plan) = p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut() else { return Ok(()) };
+            let groups = planner::pg_try(|| crate::plan::pb::exports::sift_agg_group_exprs_of(plan.root.cast()))?;
+            if !plan.index.is_null() {
+                planner::pg_try(|| {
+                    crate::plan::cte::exports::sift_agg_plan_index(ptr::from_mut(plan).cast(), rel.cast())
+                })?;
+            } else if !planner::pg_try(|| {
+                crate::plan::cte::exports::sift_agg_plan_table(ptr::from_mut(plan).cast(), plan.relid)
+            })? {
                 return Ok(());
             }
-        }
-        if planner::pg_try(|| unsafe {
-            crate::plan::rewrites::plan::sift_agg_compile_on(
-                p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
-                PgRef::from_raw(extra.cast()),
-                PgListRef::from_raw(groups.cast()),
-            )
-        })? {
-            ok = true;
+            (plan, PgRef::from_raw(extra.cast()), PgListRef::from_raw(groups.cast()))
+        };
+        ok = crate::plan::rewrites::plan::compile_on_impl(plan, extra, groups)?;
+        if ok {
             return Ok(());
         }
-        let mut wi = [0u64; 11];
-        let _ = agg_plan_seed_fields(p.cast_const().cast(), wi.as_mut_ptr().cast());
-        if wi[10] != AGG_REFUSE_WHERE {
+        if u64::from(plan.why) != AGG_REFUSE_WHERE {
             return Ok(());
         }
-        let _ = allow_batches(p.cast_const().cast());
-        ok = planner::pg_try(|| unsafe {
-            crate::plan::rewrites::plan::sift_agg_compile_on(
-                p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
-                PgRef::from_raw(extra.cast()),
-                PgListRef::from_raw(groups.cast()),
-            )
-        })?;
+        plan.batch_ok = true;
+        ok = crate::plan::rewrites::plan::compile_on_impl(plan, extra, groups)?;
         Ok(())
     });
     ok
