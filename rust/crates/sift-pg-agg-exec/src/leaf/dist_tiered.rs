@@ -165,7 +165,7 @@ unsafe fn fused_spill_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { (*fs).put(opt_slice(gkey, gkey_len as usize), val, mask) }
 }
-unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, mask: u64) {
+unsafe fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, mask: u64) {
     unsafe {
         let c = &mut *arg.cast::<DrainCtx>();
         if !c.st.is_ok() {
@@ -183,7 +183,7 @@ unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, 
         }
     }
 }
-unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
+unsafe fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let c = &mut *arg.cast::<DrainCtx>();
