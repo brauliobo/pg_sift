@@ -152,6 +152,16 @@ SET sift.agg_force = on;
  quals of the bigint and the smallint | t    | t    | t
 (1 row)
 
+          label          | same | node | nonempty 
+-------------------------+------+------+----------
+ elements of one granule | t    | t    | t
+(1 row)
+
+         label          | same | node | nonempty 
+------------------------+------+------+----------
+ elements of no granule | t    | t    | f
+(1 row)
+
        label       | same | node | nonempty 
 -------------------+------+------+----------
  a scalar document | t    | t    | f

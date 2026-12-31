@@ -96,6 +96,22 @@ SELECT * FROM check_par('bigint key', $q$ SELECT e.i8, count(*) FROM jr_ty f CRO
 SELECT * FROM check_par('float8 key', $q$ SELECT e.f, count(*) FROM jr_ty f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(t text, i2 int2, i4 int4, i8 int8, f float8, b bool) GROUP BY 1 $q$);
 SELECT * FROM check_par('quals of the bigint and the smallint', $q$ SELECT e.t, count(*) FROM jr_ty f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(t text, i2 int2, i4 int4, i8 int8, f float8, b bool) WHERE e.i8 > 1000000 AND e.i2 < 50 GROUP BY 1 $q$);
 
+-- each participant reads several granules that no element passes, and then one that some do
+CREATE TABLE jr_z (id int, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO jr_z SELECT i, ('[{"kind":"k' || i % 3 || '","n":' || i / 8192 || '},{"kind":"z' || i / 8192 || '","n":' || i / 8192 || '}]')::jsonb FROM generate_series(0, 131071) i;
+CREATE INDEX jr_z_col ON jr_z USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int4}', rollup_columns = 'off');
+VACUUM (FREEZE, ANALYZE) jr_z;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SELECT * FROM check_par('elements of one granule', $q$ SELECT e.kind, count(*), sum(f.id) FROM jr_z f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(kind text, n int) WHERE e.n = 13 GROUP BY 1 $q$);
+SELECT * FROM check_par('elements of no granule', $q$ SELECT e.kind, count(*), sum(f.id) FROM jr_z f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(kind text, n int) WHERE e.n = 99 GROUP BY 1 $q$);
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET min_parallel_index_scan_size;
+
 -- a document that is not an array of objects: PostgreSQL raises, and so does the statement on the node (a scalar, an object)
 CREATE TABLE jr_bad (id int, a jsonb, b jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO jr_bad SELECT i, CASE WHEN i = 5000 THEN '5' ELSE '[{"kind": "a", "n": 1}]' END::jsonb, CASE WHEN i = 5000 THEN '{"kind": "a"}' ELSE '[{"kind": "b", "n": 2}]' END::jsonb FROM generate_series(1, 9000) i;
@@ -105,5 +121,5 @@ SELECT * FROM check_par('a scalar document', $q$ SELECT e.kind, count(*) FROM jr
 SELECT * FROM check_par('an object document', $q$ SELECT e.kind, count(*) FROM jr_bad f CROSS JOIN LATERAL jsonb_to_recordset(f.b) AS e(kind text, n int) GROUP BY 1 $q$);
 SELECT * FROM check_par('the same table with the bad row out of the way', $q$ SELECT e.kind, count(*) FROM jr_bad f CROSS JOIN LATERAL jsonb_to_recordset(f.b) AS e(kind text, n int) WHERE f.id < 5000 GROUP BY 1 $q$);
 DROP FUNCTION check_par(text, text), par_rows(text, bool);
-DROP TABLE jr_t, jr_ty, jr_bad;
+DROP TABLE jr_t, jr_ty, jr_z, jr_bad;
 DROP EXTENSION pg_sift;

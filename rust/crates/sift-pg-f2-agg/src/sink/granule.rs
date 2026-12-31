@@ -367,6 +367,7 @@ unsafe fn pull_index_advance_impl(p: *mut CSiftF2Pull) -> Result<bool, SiftError
                 if begin_granule(p)? {
                     return Ok(true);
                 }
+                *pf_mut::<u32>(p, OFF_N) = 0;
                 continue;
             }
             if !spec.gran_bail.is_null() && *spec.gran_bail {
