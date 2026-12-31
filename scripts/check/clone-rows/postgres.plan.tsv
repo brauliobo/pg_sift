@@ -11,9 +11,15 @@
 5	struct	KsNeed
 5	struct	PAutoCandInfo
 1	text	Sift Hybrid Aggregate
+1	text	Sift Hybrid Aggregate
 1	text	Sift Join Key Aggregate
+1	text	Sift Join Key Aggregate
+1	text	Sift Join Key Aggregate
+1	text	Sift Scope Union Semi-Probe
+1	text	Sift Scope Union Semi-Probe
 1	text	Sift Scope Union Semi-Probe
 1	text	Sift Two-Level Aggregate
 1	text	Sift aggregate candidate declined [%] — %
+1	text	ache lookup failed for aggregate %
 1	text	ache lookup failed for aggregate %
 1	text	sift: maintenance for (db=% rel=% kind=%) crashed the server

@@ -101,13 +101,22 @@
 6	struct	CTierRangeGet
 5	struct	CTierSrc
 1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
 1	text	AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or their _FILE
 1	text	Once no part is in object storage, sift.clear_tier_policy an
 1	text	a code past the dictionary
 1	text	ange % of object % has the wrong checksum
+1	text	ange % of object % has the wrong checksum
 1	text	annot sweep the object store
 1	text	derived preagg index has no SEC_PREAGG part
 1	text	initialization of the multipart upload
+1	text	interval out of range
 1	text	interval out of range
 1	text	locking the cache directory %: %
 1	text	match the captured part list
@@ -122,6 +131,7 @@
 1	text	sift: the TTL column \"%\" of \"%\" is not a time column of
 1	text	sift_col index \"%\" is not in format major 2
 1	text	the file named by % cannot be read
+1	text	the location is missing or too long
 1	text	the location is missing or too long
 1	text	the response is longer than expected
 1	text	the transfer failed: %

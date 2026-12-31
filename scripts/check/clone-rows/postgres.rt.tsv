@@ -1,5 +1,8 @@
 1	const	CRT_END
+1	const	CRT_END
 1	const	CRT_FINISH
+1	const	CRT_FINISH
+1	const	CRT_TRY
 1	const	CRT_TRY
 11	fn	bm25_raise
 9	fn	rs_drop_cb

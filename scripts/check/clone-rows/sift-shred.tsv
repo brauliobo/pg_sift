@@ -26,6 +26,7 @@
 1	const	SIFT_SHRED_INT8
 1	const	SIFT_SHRED_MAX_KEY_BYTES
 1	const	SIFT_SHRED_MAX_STEPS
+1	const	SIFT_SHRED_MAX_STEPS
 1	const	SIFT_SHRED_NULL
 1	const	SUGGEST_MAX_SPEC_BYTES
 7	enum	LikeShape
@@ -56,4 +57,6 @@
 1	text	path \"%\" is declared twice
 1	text	path \"%\" is used as % and as %
 1	text	sift shred paths: % at position %
+1	text	sift shred paths: % at position %
+1	text	sift: a kept jsonb value of % bytes is not one
 1	text	sift: a kept jsonb value of % bytes is not one

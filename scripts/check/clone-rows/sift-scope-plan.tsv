@@ -4,6 +4,7 @@
 1	const	BT_GREATER
 1	const	BT_GREATER_EQUAL
 1	const	BT_LESS
+1	const	BT_LESS
 1	const	BT_LESS_EQUAL
 1	const	COLS_F4
 1	const	COLS_F8
@@ -38,6 +39,7 @@
 1	const	FN_TIMESTAMPTZ_PL_INTERVAL
 1	const	FN_TIMESTAMP_MI_INTERVAL
 1	const	FN_TIMESTAMP_PL_INTERVAL
+1	const	GRAIN_DAY
 1	const	GRAIN_DAY
 1	const	GRAIN_MONTH
 1	const	GRAIN_QUARTER
@@ -109,6 +111,7 @@
 8	struct	SpecialJoinDesc
 1	text	a condition of the table of keys is volatile, reads a sub-se
 1	text	a join to a UNION ALL of the two paths of the scope counts a
+1	text	a name is expected here
 1	text	a name is expected here
 1	text	a quoted name is not closed or is empty
 1	text	a scan reads one scope relation: another join to a scope rel

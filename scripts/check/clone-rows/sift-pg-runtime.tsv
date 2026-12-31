@@ -181,6 +181,7 @@
 8	fn	slot_is_derived_incr
 10	fn	step_progress_current
 5	fn	store_loc_relaxed
+5	fn	store_loc_relaxed
 7	fn	strip_relabel
 3	fn	table_const_type
 10	fn	vac_lock_held
@@ -251,11 +252,13 @@
 1	text	Use the index of one of its partitions.
 1	text	\"%\" is a partitioned index, which holds no data
 1	text	\"%\" is not a sift index
+1	text	\"%\" is not a sift index
 1	text	eloption \"%\" is deprecated and ignored
 1	text	eloption \"%\" is the older name of \"%\
 1	text	invalid item \"%\" in sift.test_limits
 1	text	invalid value \"%\" for limit \"%\
 1	text	sift index \"%\" cannot grow past % blocks
+1	text	sift maintenance launche
 1	text	sift maintenance launche
 1	text	sift.async_maintenance is off
 1	text	sift: could not rewind a spool file

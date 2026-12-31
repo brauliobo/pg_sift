@@ -1,5 +1,6 @@
 1	const	SAGG_C_NONE
 1	const	SIFT_COLTAG_WIDE_BLOB
+1	const	SIFT_COLTAG_WIDE_BLOB
 1	const	SIFT_F1_MAX_TEXT_TESTS
 1	const	SIFT_MAINT_ERR_DETAIL_LEN
 1	const	SIFT_PREAGG_V2_VERSION
@@ -8,6 +9,9 @@
 1	sql	ALTER INDEX % SET (key_order = 'off'), then REINDEX INDEX %
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then REINDEX INDE
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
 23	struct	CteWalk
 9	struct	Hear
@@ -126,6 +130,7 @@
 14	struct	UnitCursor
 1	text	% index \"%\" is quarantined; maintenance stopped
 1	text	% index \"%\": maintenance failed: %
+1	text	Did not truncate: the free blocks stay.
 1	text	Did not truncate: the free blocks stay.
 1	text	Inspect SELECT * FROM sift.health(%); or retry with SELECT s
 1	text	It is retried later, after a growing delay.

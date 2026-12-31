@@ -30,6 +30,7 @@
 10	fn	into_caught
 3	fn	meta_u64
 8	fn	next
+8	fn	next
 11	fn	opt_slice_mut
 10	fn	pg_try_eb_or
 6	fn	pg_try_out
@@ -79,4 +80,5 @@
 7	struct	SiftGranuleDict
 6	struct	SiftPlanPartList
 6	struct	SiftTidBridgeMap
+1	text	Reduce requested element count.
 1	text	Reduce requested element count.

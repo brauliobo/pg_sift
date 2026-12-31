@@ -46,16 +46,21 @@
 5	struct	ScopeColumn
 6	struct	ScopeSrcC
 8	struct	SiftF2PgIo
+8	struct	SiftF2PgIo
 6	struct	SiftScopeFillHead
 6	struct	SpecView
 8	struct	TrackTriggerEventC
+1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	a byte of the special space changed
 1	text	eturn type must be a row type
 1	text	ould not identify an equality operator for type %
 1	text	scope journal validation
 1	text	sift index \"%\" segment % is corrupted
+1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\": a change of block % was refused
 1	text	sift test: the merge stops before the segments replace the o
+1	text	sift test: the merge stops before the segments replace the o
+1	text	sift: the update of a name failed
 1	text	sift: the update of a name failed
 1	text	sift_col index \"%\" has a scope, which sift.col_format_mino

@@ -141,6 +141,7 @@
 2	fn	def_arrlen_lane
 6	fn	def_is_image
 9	fn	def_shape
+12	fn	default
 15	fn	default
 11	fn	from
 28	fn	grp_andnot_inline
@@ -165,8 +166,10 @@
 6	fn	sift_cc_policy_validate_list
 23	fn	sift_cf_range_hpack_avx2
 18	fn	sift_cf_set_hpack_avx2
+10	fn	sift_cf_vblock_bitmap_avx512
 22	fn	sift_cf_vblock_bitmap_avx512
 10	fn	sift_cf_vblock_bitmap_neon
+10	fn	sift_cf_vblock_set_avx512
 16	fn	sift_cf_vblock_set_avx512
 10	fn	sift_cf_vblock_set_neon
 7	fn	sift_fmix64
@@ -231,17 +234,25 @@
 1	text	a sketch is hll(...) or kll(...)
 1	text	a sketch kind is followed by its columns in parentheses
 1	text	empty column name before '='
+1	text	empty column name before '='
 1	text	expected a column name
+1	text	expected hll(...) or kll(...)
+1	text	expected hll(...) or kll(...)
 1	text	expected hll(...) or kll(...)
 1	text	k must be a number, as name(k=200)
 1	text	k must be between 64 and 1024
 1	text	lz4 level must be a number between 1 and 12
+1	text	lz4 level must be a number between 1 and 12
 1	text	more rings than the % of core/ring_test.
 1	text	more than one default compression
+1	text	more than one default compression
 1	text	more than one general-purpose algorithm
+1	text	more than one general-purpose algorithm
+1	text	none cannot be combined with other compression settings
 1	text	none cannot be combined with other compression settings
 1	text	sketches are separated by a semicolon
 1	text	sketches names too many columns
 1	text	sketches names too many kll columns
 1	text	unknown compression: expected auto, none, lz4[:N], zstd[:N]
+1	text	zstd level must be a number between 1 and 22
 1	text	zstd level must be a number between 1 and 22

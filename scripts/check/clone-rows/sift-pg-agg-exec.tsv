@@ -142,6 +142,7 @@
 7	fn	fmix64
 2	fn	fmt
 3	fn	from
+3	fn	from
 17	fn	fused_flush_cb
 9	fn	gate_raise_exists
 11	fn	gate_raise_expression
@@ -181,10 +182,12 @@
 8	fn	pop_seal
 3	fn	preagg_ops
 3	fn	prevpower2_32
+3	fn	prevpower2_32
 6	fn	put_held_row
 2	fn	put_miss_row
 6	fn	pwt_guard_exit
 11	fn	pwt_type
+6	fn	query_slot
 8	fn	query_slot
 7	fn	radix_relief_cb
 11	fn	radix_reserve
@@ -432,23 +435,40 @@
 1	text	% needs % kB, more than one allocation holds (% kB)
 1	text	Check the free space of the temporary tablespace.
 1	text	Group by or count a shorter value.
+1	text	Group by or count a shorter value.
 1	text	Rows Reread From Heap
+1	text	Rows Reread From Heap
+1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Top-N SIMD Pruned Rows
 1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
 1	text	a bin that raises is the scan's
 1	text	a blob of a chunk has more rows than a chunk holds
+1	text	a blob of a chunk has more rows than a chunk holds
+1	text	a blob of a chunk is shorter than its heade
 1	text	a blob of a chunk is shorter than its heade
 1	text	a byte delta node of a chunk is shorter than its rows
+1	text	a byte delta node of a chunk is shorter than its rows
+1	text	a byte plane node of a chunk is shorter than its rows
 1	text	a byte plane node of a chunk is shorter than its rows
 1	text	a chunk has a byte node of fewer than two values
+1	text	a chunk has a byte node of fewer than two values
+1	text	a chunk has a node the device does not know
 1	text	a chunk has a node the device does not know
 1	text	a chunk has a wrapper that is neither LZ4 nor zstd
+1	text	a chunk has a wrapper that is neither LZ4 nor zstd
+1	text	a chunk is wrapped in zstd and this build has no zstd
 1	text	a chunk is wrapped in zstd and this build has no zstd
 1	text	a group table keeps its count(DISTINCT) sets in an inline st
 1	text	a key that is the word of the NULL key
 1	text	a node of a chunk has a child of more rows than a chunk hold
+1	text	a node of a chunk has a child of more rows than a chunk hold
 1	text	a node of a chunk is longer than its parent says
+1	text	a node of a chunk is longer than its parent says
+1	text	a node of a chunk is shorter than its head
 1	text	a node of a chunk is shorter than its head
 1	text	a numeric NaN cannot be computed by the vectorized expressio
 1	text	a row of a window that spills
@@ -456,17 +476,32 @@
 1	text	a value the leaf holds out of line in a qual
 1	text	a winner of the Top-N scan of index % has no row
 1	text	a wrapper of a chunk is longer than its parent says
+1	text	a wrapper of a chunk is longer than its parent says
 1	text	a wrapper of a chunk unwraps to a length out of range
+1	text	a wrapper of a chunk unwraps to a length out of range
+1	text	a zstd wrapper of a chunk does not unwrap
 1	text	a zstd wrapper of a chunk does not unwrap
 1	text	an aggregate has more groups than one group table holds
 1	text	an expression of its joins is not parallel safe
 1	text	arm % is not a sub-select the outer statement reads alone
+1	text	arm % is not a sub-select the outer statement reads alone
 1	text	date out of range for timestamp
+1	text	date out of range for timestamp
+1	text	date out of range for timestamp
+1	text	invalid gpu worker paramete
+1	text	invalid gpu worker paramete
 1	text	invalid gpu worker paramete
 1	text	it reads too few granules to share with workers
 1	text	negative substring length not allowed
 1	text	ohort arm used fallback
 1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel distinct: an arena is too small for the tables
+1	text	parallel distinct: an arena is too small for the tables
 1	text	parallel distinct: an arena is too small for the tables
 1	text	sift agg: % granules replayed by the scan (% refused, % rows
 1	text	sift.parallel_scan is off
@@ -474,14 +509,27 @@
 1	text	smallint out of range
 1	text	the GPU worker is gone
 1	text	the aggregate scan of relation % reads more columns than a b
+1	text	the aggregate scan of relation % reads more columns than a b
 1	text	the arena of the thread has no room for a granule
 1	text	the device result exceeds the host memory budget
 1	text	the job exceeds the wire transfer limit
 1	text	the nodes of a chunk are nested too deep
+1	text	the nodes of a chunk are nested too deep
 1	text	the rows of a window have no tag
 1	text	the top-N candidates exceed the host memory budget
 1	text	timestamp out of range
+1	text	timestamp out of range
+1	text	timestamp out of range
+1	text	timestamp out of range
 1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: underflow
+1	text	value out of range: underflow
 1	text	value out of range: underflow
 1	text	window: the average of integers does not fit
 1	text	yte buffer size overflow

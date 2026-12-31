@@ -51,6 +51,7 @@
 1	const	OID_DATE
 1	const	OID_INT2
 1	const	OID_INT4
+1	const	OID_INT4
 1	const	OID_INT8
 1	const	OID_INTERVAL
 1	const	OID_JSON

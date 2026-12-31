@@ -22,6 +22,7 @@
 17	fn	filter_forbit_ranges
 7	fn	filter_live
 8	fn	filter_scratch
+5	fn	from_u8
 8	fn	from_u8
 23	fn	index_table
 6	fn	load_le_bytes
@@ -45,9 +46,17 @@
 1	text	ange of rows out of bounds
 1	text	delta node with fewer than two values
 1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
+1	text	dictionary code out of range
 1	text	dictionary is not sorted
 1	text	forbit length overflow
 1	text	forbyte length overflow
+1	text	it vector length does not match
 1	text	it vector length does not match
 1	text	ow % is out of bounds for ALP-RD chunk of % values
 1	text	split-bits chunk holds code % of table size %

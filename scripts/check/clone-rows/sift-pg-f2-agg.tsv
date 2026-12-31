@@ -1,6 +1,7 @@
 10	block	card_open_part
 16	block	map_dim_init_rs
 13	block	sift_r3_rs_agg_scan_table_run
+10	block	sift_rs_map_fold_dist_cells
 11	block	sift_rs_map_fold_dist_cells
 11	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
@@ -77,12 +78,14 @@
 2	fn	col_def_array_image
 10	fn	col_def_info
 6	fn	col_def_shape
+3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
 2	fn	collation_eq_ok
 7	fn	collect_fused_arms
 6	fn	conn_stamp_apply_cert
 14	fn	cube_info
 4	fn	day_is_month_end
+11	fn	default
 11	fn	default
 11	fn	dict_lookup_code
 30	fn	dim_ok
@@ -113,6 +116,7 @@
 22	fn	mem_jb_payload_member
 9	fn	member_raise_expr_impl
 22	fn	merge_dist
+7	fn	mix64
 7	fn	mix64
 9	fn	pag_date_month
 10	fn	pag_month_first_day
@@ -261,6 +265,7 @@
 7	fn	spec_fvec
 5	fn	spec_int_keys_rs
 13	fn	spec_uses_no_lookup_elem_keys
+3	fn	star_pay_len
 5	fn	star_pay_len
 4	fn	star_pay_null
 9	fn	stored_is_day_for_leaf_rs
@@ -340,7 +345,9 @@
 1	text	FILTER clause of aggregate scan is not compiled
 1	text	Partitions Considered
 1	text	Run the statement with sift.enable_agg = off: the heap decid
+1	text	Run the statement with sift.enable_agg = off: the heap decid
 1	text	a numeric read as a scaled integer holds no number outside i
+1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	allocation size overflow
 1	text	ould not be inspected during planning
@@ -348,6 +355,7 @@
 1	text	sift agg scan column slot overflow
 1	text	sift agg two preagg granule
 1	text	sift two preagg spine batch
+1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a list of distinct values is longer than its bytes
 1	text	sift: a set of distinct values names more codes than its dic

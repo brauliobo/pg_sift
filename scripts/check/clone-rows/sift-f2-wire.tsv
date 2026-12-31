@@ -21,12 +21,14 @@
 1	const	INDOPTION_DESC
 1	const	INDOPTION_NULLS_FIRST
 1	const	INVALID_BLK
+1	const	INVALID_BLK
 1	const	IOS_OPEN_OPS
 1	const	KEY_DESC
 1	const	KEY_NULLS_FIRST
 1	const	KJ_HEADER_SIZE
 1	const	KJ_MAGIC
 1	const	MAX_GENERIC_XLOG_PAGES
+1	const	META_CRC_FROM
 1	const	META_CRC_FROM
 1	const	META_FORMAT2_MAJOR
 1	const	META_HIGH_WATER_OFF
@@ -68,6 +70,7 @@
 1	const	SIFT_DERIVED_GLOBAL_MEMBER
 1	const	SIFT_DERIVED_GRANULE_LINKS
 1	const	SIFT_DERIVED_GRANULE_PAYLOAD
+1	const	SIFT_DERIVED_HAS_WHERE_EXC
 1	const	SIFT_DERIVED_HAS_WHERE_EXC
 1	const	SIFT_DERIVED_LIST_BYPASS_ONLY
 1	const	SIFT_DERIVED_LIST_DEPS
@@ -153,8 +156,10 @@
 1	const	SIFT_META_FLAG_L0_COUNT
 1	const	SIFT_PACKED_MAGIC
 1	const	SIFT_PACKED_MAX_SLOTS
+1	const	SIFT_PACKED_MAX_SLOTS
 1	const	SIFT_PACKED_MIN_BATCH
 1	const	SIFT_PACKED_SLOT_MAX_BYTES
+1	const	SIFT_PACKED_VERSION
 1	const	SIFT_PACKED_VERSION
 1	const	SIFT_PAGE_CRC_OFF
 1	const	SIFT_PAGE_DATA_OFFSET
@@ -233,6 +238,7 @@
 1	const	SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS
 1	const	SIFT_SCOPE_TOPK_CAP
 1	const	SIFT_SCOPE_TOPK_RINGS_CAP
+1	const	SIFT_SCOPE_TOPK_RINGS_CAP
 1	const	SIFT_SEC_FLAG_INLINE
 1	const	SIFT_SKIP_DECL_TRIGRAM
 1	const	SIFT_SKIP_NKINDS
@@ -264,20 +270,36 @@
 1	const	VERSION_V2
 1	const	VER_MASK
 1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
 6	enum	SiftKeyVal
 13	fn	add_granule
 4	fn	array
 3	fn	attr_mask
 5	fn	check_synopsis_len
 7	fn	count_records
+6	fn	decode
+8	fn	decode
+12	fn	decode
 16	fn	decode
 4	fn	dv_extents_hi
+4	fn	encode
+4	fn	encode
+11	fn	encode
 11	fn	encode
 33	fn	encode_posting
 9	fn	f8_key
 29	fn	finish
 2	fn	for_each_key
 11	fn	from_u16
+8	fn	from_u8
 10	fn	from_u8
 8	fn	gcd64
 8	fn	max_trim
@@ -380,6 +402,7 @@
 5	struct	Summary
 6	struct	TierRefV2
 1	text	Block 0 is not a metapage.
+1	text	Install the pg_sift release that wrote the index.
 1	text	Install the pg_sift release that wrote the index.
 1	text	Install the pg_sift release that wrote the relation.
 1	text	Rebuild the relation in format major %.
