@@ -4,6 +4,7 @@ SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE notes (id int NOT NULL, body text) WITH (autovacuum_enabled = false);
+-- 60,000 rows exceed 1MB maintenance_work_mem so key_order = 'id' splits into multiple partitions and merges staged runs.
 INSERT INTO notes SELECT i, CASE WHEN i % 11 > 0 THEN 'Row_' || i || CASE WHEN i % 20000 = 7 THEN ' Needle' ELSE '' END END FROM generate_series(1, 60000) i ORDER BY hashint4(i);
 VACUUM (FREEZE, ANALYZE) notes;
 CREATE FUNCTION found(condition text) RETURNS bigint LANGUAGE plpgsql AS $$

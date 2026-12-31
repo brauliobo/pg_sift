@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 
 pub const SIFT_VEXPR_MAX_REGS: usize = 16;
-pub const MAX_DEPTH: i32 = 64;
+pub const VEXPR_MAX_DEPTH: i32 = 64;
 pub const LIM_NUM64: f64 = 9.2e18;
 pub const LIM_NUM128: f64 = 1.6e38;
 pub const LIM_TO_F64: f64 = 1e15;

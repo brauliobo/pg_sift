@@ -1,6 +1,6 @@
 use crate::abi::vec::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use crate::vexpr::types::{
-    CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, MAX_DEPTH, SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_OPS,
+    CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_OPS,
     SIFT_VEXPR_MAX_REGS, SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
     SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IN, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_JSONB_TEXT, SVX_MASK_IN,
     SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
@@ -9,8 +9,8 @@ use crate::vexpr::types::{
     VEXPR_EXTRACT, VEXPR_FLAG_CONST_B, VEXPR_FLAG_DISTINCT, VEXPR_FLAG_EXPLICIT_TZ, VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2,
     VEXPR_FLAG_NOT_IN, VEXPR_FLAG_STRICT, VEXPR_IN, VEXPR_INIT_NULL, VEXPR_IS_NULL, VEXPR_JSONB_TEXT, VEXPR_LOAD_COL,
     VEXPR_LOAD_CONST, VEXPR_LOAD_NULL, VEXPR_MASK_AND, VEXPR_MASK_BLEND, VEXPR_MASK_CMP, VEXPR_MASK_CONST,
-    VEXPR_MASK_IN, VEXPR_MASK_ISNULL, VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MOD, VEXPR_MUL,
-    VEXPR_NEG, VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR,
+    VEXPR_MASK_IN, VEXPR_MASK_ISNULL, VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MAX_DEPTH, VEXPR_MOD,
+    VEXPR_MUL, VEXPR_NEG, VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR,
     VEXPR_STR_UNARY, VEXPR_SUB, arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm, ti_finite, ti_of, unify,
 };
 use core::ffi::c_int;
@@ -396,7 +396,7 @@ impl Comp<'_> {
         }
     }
     unsafe fn comp_val(&mut self, n: *const CSiftVexprNode, act: i32) -> i32 {
-        if self.fail || self.depth >= MAX_DEPTH || n.is_null() {
+        if self.fail || self.depth >= VEXPR_MAX_DEPTH || n.is_null() {
             self.fail = true;
             return self.reg_alloc();
         }
@@ -613,7 +613,7 @@ impl Comp<'_> {
         }
     }
     unsafe fn comp_bool(&mut self, n: *const CSiftVexprNode, act: i32) -> i32 {
-        if self.fail || self.depth >= MAX_DEPTH || n.is_null() {
+        if self.fail || self.depth >= VEXPR_MAX_DEPTH || n.is_null() {
             self.fail = true;
             return self.mask_alloc();
         }

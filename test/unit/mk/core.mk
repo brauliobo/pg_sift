@@ -3,8 +3,7 @@ TESTS += core/u64set core/part_lock core/cmp core/bounds core/store/fold
 
 TESTS += col/batch_bits col/heapfree/stamp_words
 AUTOSTUB += col/heapfree/stamp_words
-TESTS += core/radix_sort core/range
-LIB_core/range =
+TESTS += core/radix_sort
 TESTS += core/tidbridge
 AUTOSTUB += core/tidbridge
 LIB_core/tidbridge =

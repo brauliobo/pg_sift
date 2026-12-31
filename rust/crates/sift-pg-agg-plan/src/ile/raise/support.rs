@@ -25,7 +25,7 @@ use sift_pg_sys::pg::{self as sys, NodeTag};
 const INT2ARRAYOID: u32 = 1005;
 const FLOAT8ARRAYOID: u32 = 1022;
 const COMPOSITE: u64 = b'c' as u64;
-const MAX_DEPTH: i32 = 8;
+const MAX_TYPE_DEPTH: i32 = 8;
 const F_INT4_NUMERIC: u32 = 1744;
 const F_INT2_NUMERIC: u32 = 1783;
 /// The operators that match a regular expression; the last four ignore case.
@@ -67,7 +67,7 @@ pub(in crate::ile) fn is_user_compared(kind: u32) -> Found {
     is_user_compared_in(kind, 0)
 }
 fn is_user_compared_in(kind: u32, depth: i32) -> Found {
-    if depth > MAX_DEPTH {
+    if depth > MAX_TYPE_DEPTH {
         return Ok(true);
     }
     if matches!(

@@ -3,3 +3,5 @@
 #   figure PHRASE<TAB>reason  a CHANGELOG line that states a figure and has no row in bench/claims.tsv yet
 #   PHRASE<TAB>reason         a CHANGELOG line that no case measures
 # A waiver that matches nothing is a warning: remove it when its release is tagged. Every waiver of a tagged release is gone from this file.
+figure Fixed: col: an equality or `IN` on a `text` column of a `sift_col` index	bug fix with no speed claim; version range 6.0.0rc19 to 6.0.0rc22 matches the figure regex
+figure Fixed: col: `LIKE` and `=` find their rows again through a `skip_index = 'column: trigram'` filter	bug fix with no speed claim; version range 6.0.0rc19 to 6.0.0rc22 matches the figure regex

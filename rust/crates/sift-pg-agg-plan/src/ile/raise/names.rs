@@ -27,7 +27,7 @@ const F_JSONB_BUILD_ARRAY: u32 = 3272;
 const F_JSONB_BUILD_OBJECT: u32 = 3274;
 /// The days of the years before Christ that a timestamp can have, whose truncation may leave its range.
 const MARGIN_US: i64 = 366_002 * USECS_PER_DAY;
-const MAX_DAYS: i64 = 200_000;
+const MAX_SHIFT_DAYS: i64 = 200_000;
 
 /// Units of a timestamp from the shortest; each is followed by its plural.
 const TIME_UNITS: [&str; 26] = [
@@ -285,7 +285,7 @@ impl<'a> Scope<'a> {
     }
     fn is_short(&self, interval: Expr<'a>) -> Found {
         let days = interval_day_bounds_impl(raw(interval), raw_list(self.entries), raw_list(self.queries))?;
-        Ok(days.is_some_and(|(low, high)| low >= -MAX_DAYS && high <= MAX_DAYS))
+        Ok(days.is_some_and(|(low, high)| low >= -MAX_SHIFT_DAYS && high <= MAX_SHIFT_DAYS))
     }
 
     /// Whether the column is that of a series whose ends are far from the ends of time.

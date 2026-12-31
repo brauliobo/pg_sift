@@ -200,13 +200,9 @@ pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Pt
 pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
 pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
-unsafe extern "C" {
-    #[link_name = "GetMemoryChunkContext"]
-    fn sift_ap_chunk_context(p: Ptr) -> Ptr;
-}
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
-    unsafe { sift_ap_chunk_context(p) }
+    unsafe { sys::pg::GetMemoryChunkContext(p.cast()).cast() }
 }
 pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
 pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);

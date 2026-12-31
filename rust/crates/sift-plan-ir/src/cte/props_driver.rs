@@ -47,10 +47,10 @@ pub fn is_trunc_unit_year_or_finer(unit: &str) -> bool {
 /// Computes conservative day-span upper bound for a PG `Interval` `(month, day, time_usec)`.
 pub fn interval_max_days(month: i32, day: i32, time_usec: i64) -> Option<i64> {
     const MAX_MONTHS: i32 = 12_000;
-    const MAX_DAYS: i32 = 400_000;
-    const MAX_TIME: i64 = (MAX_DAYS as i64) * CAL_USECS_PER_DAY;
+    const MAX_INTERVAL_DAYS: i32 = 400_000;
+    const MAX_TIME: i64 = (MAX_INTERVAL_DAYS as i64) * CAL_USECS_PER_DAY;
     if !(-MAX_MONTHS..=MAX_MONTHS).contains(&month)
-        || !(-MAX_DAYS..=MAX_DAYS).contains(&day)
+        || !(-MAX_INTERVAL_DAYS..=MAX_INTERVAL_DAYS).contains(&day)
         || !(-MAX_TIME..=MAX_TIME).contains(&time_usec)
     {
         return None;

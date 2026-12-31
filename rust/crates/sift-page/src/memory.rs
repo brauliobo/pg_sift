@@ -9,7 +9,6 @@ use crate::sink::{EditSlot, MAX_EDIT_PAGES, PageEdit, PageEditor, PageSink};
 use crate::source::{Fork, PageAt, PageBytes, PageSource, PinnedPage};
 
 const ZEROS: PageBytes = [0; sift_abi::SIFT_RS_BLCKSZ];
-const FIRST_BLOCK: u32 = sift_host::pg_consts::FIRST_DATA_BLKNO;
 
 #[derive(Debug)]
 struct Frame {
@@ -130,7 +129,7 @@ impl PageSink for MemPages {
             free.retain(|e| e.nblocks > 0);
             return Ok(run);
         }
-        let start = self.0.next.get().max(FIRST_BLOCK);
+        let start = self.0.next.get().max(sift_host::pg_consts::FIRST_DATA_BLKNO);
         let limit = self.0.longest_run.get();
         let nblocks = limit.map_or(want, |longest| want.min(longest));
         self.0.next.set(start + nblocks + u32::from(limit.is_some()));

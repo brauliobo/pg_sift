@@ -14,7 +14,7 @@ const PAGE: usize = size_of::<PageBytes>();
 /// The blocks of a slot, 4 GB. The first block of a segment is its slot times this.
 const SLOT_BLOCKS: u32 = ((4 << 30) / PAGE as u64) as u32;
 /// The first page of a file is empty.
-const FIRST_BLOCK: u32 = 1;
+const FIRST_SEG_BLOCK: u32 = 1;
 const PAGE_SIZE_AT: usize = 18;
 const WRITE_BUFFER: usize = 64 << 10;
 
@@ -37,11 +37,11 @@ enum Place {
 impl SegmentPages {
     pub fn in_file(path: String, slot: u32) -> Result<Self, SiftError> {
         let file = File::create(&path).map_err(failed("create", &path))?;
-        Ok(Self { slot, next: FIRST_BLOCK, place: Place::File { file, path } })
+        Ok(Self { slot, next: FIRST_SEG_BLOCK, place: Place::File { file, path } })
     }
 
     pub const fn in_memory(slot: u32) -> Self {
-        Self { slot, next: FIRST_BLOCK, place: Place::Memory(Vec::new()) }
+        Self { slot, next: FIRST_SEG_BLOCK, place: Place::Memory(Vec::new()) }
     }
 
     /// Brings a file to the disk. Returns the pages in memory, which are none for a file.

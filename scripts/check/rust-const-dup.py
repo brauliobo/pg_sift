@@ -92,7 +92,6 @@ ALLOW = {name: (values, reason) for reason, names in {
         "META_READS": (3, 624),
         "META_SIZE": (704, 432),
         "OPAQUE_GEN_OFF": (8, 8184),
-        "PAGE_OPAQUE_SIZE": (16, 32),
         "REC_HDR_SIZE": (8, 32),
     },
     "limits and costs of separate engines": {
@@ -102,7 +101,6 @@ ALLOW = {name: (values, reason) for reason, names in {
         "GPU_LOCAL_BATCH_BYTES": (16777216, 134217728),
         "HYB_TABLE_ROW": (0.2, 0.01),
         "MAX_COLS": (256, 1024),
-        "MAX_DEPTH": (64, 1024),
         "MAX_GROUPS": (256, 64),
         "MORSEL_MAX": (16, 8),
         "OPEN_OPS": (40000.0, 7000.0),
