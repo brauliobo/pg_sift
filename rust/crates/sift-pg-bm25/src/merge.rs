@@ -32,13 +32,9 @@ pub struct SiftMergePolicy {
     pub subtier_ratio: bool,
     pub queue: *mut SiftMergeQueue,
 }
-pub unsafe extern "C" fn sift_merge_same_tier(pol: *const SiftMergePolicy, e: *const SiftSegEntry, n: c_int) -> bool {
-    if n <= 1 || pol.is_null() || e.is_null() {
-        return true;
-    }
-    let (pol, entries) = unsafe { (&*pol, opt_slice(e, n.max(0) as usize)) };
+pub fn sift_merge_same_tier(pol: &SiftMergePolicy, entries: &[SiftSegEntry]) -> bool {
     let sizes: Vec<u64> = entries.iter().map(|s| s.bytes).collect();
-    merge_same_tier(&sizes, pol.tier_base, pol.fanin)
+    entries.len() <= 1 || merge_same_tier(&sizes, pol.tier_base, pol.fanin)
 }
 #[inline]
 unsafe fn candidate_cmp(a: *const SiftSegEntry, b: *const SiftSegEntry, comps: &mut i64) -> Ordering {

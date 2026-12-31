@@ -222,7 +222,10 @@ pub(crate) unsafe fn sift_cpg_mrg_spans_cb(seg: *mut SiftColSegmentC, out: *mut 
     let _ = unsafe { seg_spans_rs(seg, out) };
 }
 pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(pol: *const c_void, e: *const SiftSegEntry, k: c_int) -> bool {
-    unsafe { pg::merge_same_tier(pol.cast(), e.cast(), i64::from(k)) != 0 }
+    unsafe {
+        let entries = sift_pg_base::guard::opt_slice(e.cast(), k.max(0) as usize);
+        crate::bm25::merge::sift_merge_same_tier(&*pol.cast(), entries)
+    }
 }
 pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)

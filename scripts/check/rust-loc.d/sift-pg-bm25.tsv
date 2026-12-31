@@ -1,1 +1,2 @@
-64589
+64596
++7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build

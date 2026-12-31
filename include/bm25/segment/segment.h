@@ -318,6 +318,8 @@ typedef struct SiftSegSink
 							 const uint32 *poslen, int n);
 	bool		field_posting_dl;
 } SiftSegSink;
+/* every term of the segment, in order, to sink->term */
+#define sift_seg_terms ((void (*)(SiftSegment *seg, const SiftSegSink *sink, void *arg)) sift_vtbl_bm25_host[26])
 #define sift_seg_stream ((void (*)(SiftSegment *seg, Size budget, const SiftSegSink *sink, void *arg)) sift_vtbl_bm25_host[76])
 typedef struct SiftSegCursor SiftSegCursor;
 typedef struct SiftSegReaders SiftSegReaders;

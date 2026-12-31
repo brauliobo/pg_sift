@@ -42,7 +42,7 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTabl
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::caches_api::sift_merge_pick as *const (),
     crate::caches_api::sift_merge_pick_dead as *const (),
-    crate::merge::sift_merge_same_tier as *const (),
+    crate::seg_live_api::sift_seg_terms as *const (),
     crate::par_api::sift_par_attach as *const (),
     crate::par_api::sift_par_collect as *const (),
     crate::par_api::sift_par_estimate as *const (),

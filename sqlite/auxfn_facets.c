@@ -169,7 +169,7 @@ ent_term(const FacetCtx *fc, const Entry *e)
 }
 
 /* STOR[STOR-PORT-06]: facet vtab duplicates 4-5 shadow tables + _content (use content='' / external ref) */
-static bool
+static void
 dict_visit(void *arg, const char *term, int len, const SiftTermInfo *info)
 {
 	FacetCtx   *fc = arg;
@@ -190,7 +190,6 @@ dict_visit(void *arg, const char *term, int len, const SiftTermInfo *info)
 	fc->ent[fc->nent++] = (Entry) {.off = fc->nterms,.len = len,.info = *info};
 	fc->nterms += len;
 	CHECK_FOR_INTERRUPTS();
-	return true;
 }
 
 /* Is the document of key in the group (offsets of 4 bytes a page) */
@@ -551,7 +550,7 @@ facet_values(SqVtab *ft, const Matches *m, int64_t lim, bool nulls, int64_t *nre
 			fs->viewed = palloc0(Max(m->nsb, 1));
 		}
 		fs->from = fc.nent;
-		sift_dict_scan(fs->seg->dict, NULL, 0, NULL, 0, dict_visit, &fc);
+		sift_seg_terms(fs->seg, &(SiftSegSink) {.term = dict_visit}, &fc);
 		sift_sr_release(&fs->seg->sr);
 		fs->to = fc.nent;
 	}

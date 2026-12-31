@@ -519,6 +519,5 @@ typedef struct SiftMergePolicy
 	SiftMergeQueue *queue;		/* retained by a caller that applies the published replacements */
 } SiftMergePolicy;
 #define sift_merge_pick ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)) sift_vtbl_bm25_host[24])
-#define sift_merge_same_tier ((bool (*)(const SiftMergePolicy *policy, const SiftSegEntry *e, int n)) sift_vtbl_bm25_host[26])
 #define sift_merge_pick_dead ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel)) sift_vtbl_bm25_host[25])
 #endif /* SIFT_RUNS_H */

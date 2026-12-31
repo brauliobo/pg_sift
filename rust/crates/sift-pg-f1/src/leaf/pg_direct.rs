@@ -10,9 +10,9 @@ use sift_abi::handles::{
     BoolExpr, BoundKey, Const, Expr, FromExpr, IndexPath, OrderCtx, Path, ScanKeyData, SiftAggBatch, SiftAggGranCounts,
     SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch, SiftColFill, SiftColPred, SiftColRel, SiftColSample,
     SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps,
-    SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftMergePolicy, SiftScopeStale, SiftSegEntry, SiftSrcLayout,
-    SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge,
-    SiftTombEach, SiftTombWalk, TIDBitmap, Tuplestorestate,
+    SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf,
+    SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, SiftTombEach,
+    SiftTombWalk, TIDBitmap, Tuplestorestate,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot,
@@ -137,7 +137,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) get_current_statement_start_timestamp() -> u64 => sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64;
     pub(crate) isnull(ptr: *mut HostCallInfo) -> () => pg_sys::pg_set_fcinfo_isnull(ptr.cast(), true);
     pub(crate) col_unit_bridge_may(unit: *const SiftColUnit, bridge: *const SiftTidBridge) -> u64 => u64::from(crate::scan::filter::sift_col_unit_bridge_may(unit.cast(), bridge));
-    pub(crate) merge_same_tier(pol: *const SiftMergePolicy, ptr: *const SiftSegEntry, num: i64) -> u64 => u64::from(crate::bm25::merge::sift_merge_same_tier(pol.cast(), ptr.cast(), num as c_int));
     pub(crate) cseg_dir_units(plain: *mut SiftDirSnapshot) -> u64 => crate::seg::core_exports::sift_cseg_dir_units(plain);
     pub(crate) datum_get_int16(ty: u64, datum: u64) -> u64 => match ty as u32 { sift_abi::pg::INT2OID => i64::from(datum as i16) as u64, sift_abi::pg::INT4OID => i64::from(datum as i32) as u64, _ => datum };
 }
