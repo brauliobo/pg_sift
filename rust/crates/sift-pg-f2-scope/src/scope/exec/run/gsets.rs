@@ -170,6 +170,7 @@ pub(crate) unsafe fn emit_grand_total(
 
 pub(crate) unsafe fn read_bin_band_distinct(
     st_ref: &mut PgCustomScanState,
+    sp: &CScopeSpec,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
@@ -179,7 +180,6 @@ pub(crate) unsafe fn read_bin_band_distinct(
     }
     let st_ptr = ptr::from_mut(st_ref);
     let st = unsafe { state_tail(st_ptr) };
-    let sp = unsafe { &*st.spec };
     let nbb = (sp.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS_C);
     let total_bm = bin_band_total_mask(sp, -1);
     let meas_idx = sp.bin_band_meas as usize;

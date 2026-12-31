@@ -1,5 +1,4 @@
 use super::abi::{SIFT_SMETA_DUAL_EXCL, SpecView, to_f2b_span};
-use super::dim_fetch::read_cube;
 use super::list_cube_dim::{
     EmptyLcCtx, LcFoldEnv, build_lc_arm_set, emit_empty_lc_if_needed, fold_plain_key, list_cube_dim_run,
     next_lc_scope_key, prepare_lc_run,
@@ -9,7 +8,7 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::merge::ScopeMerge;
-use crate::scope::exec::read::{AllKeys, read_merged, read_months};
+use crate::scope::exec::read::{AllKeys, SummaryReader};
 use crate::scope::exec::run::core::{KrRow, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
@@ -366,29 +365,8 @@ fn scan_list_cube(
     }
 }
 
-unsafe fn read_key(
-    st_ref: &mut sift_abi::PgCustomScanState,
-    sc: &ScopeHandle,
-    root: Option<&SiftScopeL2RootC>,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-) -> Result<(), SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
-    unsafe {
-        let st = state_tail(st_ptr);
-        st.keys_read += 1;
-        if let Some(cube) = read_cube(sc, root, key, *q, w, &mut st.inexact)? {
-            add_row(st_ref, &cube, key, 0)
-        } else if st.spec.as_ref().map(SpecView::new).is_some_and(|v| v.is_scalar()) {
-            add_row(st_ref, &*scube_none(), 0, 0)
-        } else {
-            Ok(())
-        }
-    }
-}
-
 pub unsafe fn read_summary(
+    sp: &crate::shared::CScopeSpec,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
@@ -397,7 +375,6 @@ pub unsafe fn read_summary(
     let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
-        let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
         let meta = sc.meta();
         let meta_flags = sc.meta().hdr.flags;
@@ -412,6 +389,7 @@ pub unsafe fn read_summary(
             unfiltered_excl: sp.excl_col == 0 && (meta_flags & SIFT_SMETA_DUAL_EXCL) != 0,
             ..CSiftScopeQueryNeeds::default()
         };
+        let reader = SummaryReader { sp, sc, q: &q, w };
         let keys_bound = sp.key_given || sp.key_rel;
         let keys_listed = sp.key_array || sp.key_rel;
         if !w.empty && (!keys_bound || !keys.is_empty()) {
@@ -421,7 +399,7 @@ pub unsafe fn read_summary(
             }
         }
         if sp.nbin_bands > 0 && spec_v.has_agg_kind(true) {
-            return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ref, sc, w, keys);
+            return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ref, sp, sc, w, keys);
         }
         if sp.by_member || spec_v.has_member_lookup() {
             if sp.nlookups > 0 {
@@ -519,7 +497,7 @@ pub unsafe fn read_summary(
                             break;
                         }
                         let r = scope_l2_find(meta, k)?;
-                        *ok = read_months(st_ref, sc, r.as_ref(), k, &q, w)?;
+                        *ok = reader.read_months(st_ref, r.as_ref(), k)?;
                     }
                     Ok(())
                 };
@@ -535,7 +513,7 @@ pub unsafe fn read_summary(
                 st.cur_kr_nulls = gn;
                 st.dim_ext.cur_kr_nulls = gn;
                 if !sp.by_month {
-                    ok = read_merged(st_ref, sc, Some(&grp.keys), &q, w)?;
+                    ok = reader.read_merged(st_ref, Some(&grp.keys))?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
@@ -577,10 +555,10 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            return read_merged(st_ref, sc, None, &q, w);
+            return reader.read_merged(st_ref, None);
         }
         if keys_listed && !sp.by_key {
-            return read_merged(st_ref, sc, Some(keys), &q, w);
+            return reader.read_merged(st_ref, Some(keys));
         }
         if keys_bound {
             if keys.is_empty() {
@@ -600,9 +578,9 @@ pub unsafe fn read_summary(
                     st.dim_ext.cur_kr_nulls = kn;
                 }
                 if sp.by_month {
-                    ok = ok && read_months(st_ref, sc, root.as_ref(), k, &q, w)?;
+                    ok = ok && reader.read_months(st_ref, root.as_ref(), k)?;
                 } else {
-                    read_key(st_ref, sc, root.as_ref(), k, &q, w)?;
+                    reader.read_key(st_ref, root.as_ref(), k)?;
                 }
             }
             return Ok(ok && !st.inexact);
@@ -612,9 +590,9 @@ pub unsafe fn read_summary(
         while let Some((key, has_root)) = every.next(&mut root)? {
             let root_ref = has_root.then_some(&root);
             if sp.by_month {
-                ok &= read_months(st_ref, sc, root_ref, key, &q, w)?;
+                ok &= reader.read_months(st_ref, root_ref, key)?;
             } else {
-                read_key(st_ref, sc, root_ref, key, &q, w)?;
+                reader.read_key(st_ref, root_ref, key)?;
             }
         }
         Ok(ok && !st.inexact)

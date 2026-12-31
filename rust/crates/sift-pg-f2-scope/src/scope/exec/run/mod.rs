@@ -271,7 +271,7 @@ unsafe fn read_one_source(
             let mut ok = if overflow {
                 st.buf_cubes = true;
                 st.npending = 0;
-                let r1 = read_summary(st_ref, sc, w, &os.keys);
+                let r1 = read_summary(sp, st_ref, sc, w, &os.keys);
                 st.buf_cubes = false;
                 let mut ok_ovf = r1?;
                 let n = st.npending.max(0) as usize;
@@ -334,7 +334,7 @@ unsafe fn read_one_source(
                     false
                 }
             } else {
-                read_summary(st_ref, sc, w, &os.keys)?
+                read_summary(sp, st_ref, sc, w, &os.keys)?
             };
             if st.keys_read > os.keys_read {
                 os.keys_read = st.keys_read;
