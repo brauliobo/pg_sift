@@ -62,59 +62,54 @@ fn window_aggref(wf: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(a)
 }
 
-fn push_out(p: *mut CAggPlan, ro: CSiftAggRowOut, entry: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid and `spec.out` has capacity.
-    unsafe {
-        let ap = &mut *p;
-        *ap.spec.out.add(ap.spec.nout as usize) = ro;
-        ap.spec.nout += 1;
-        let mut tl = ap.scan_tlist;
-        tlist_add(&mut tl, entry, ptr::null_mut(), false)?;
-        ap.scan_tlist = tl;
-    }
+fn push_out(ap: &mut CAggPlan, ro: CSiftAggRowOut, entry: u64) -> Result<bool, SiftError> {
+    // SAFETY: `ap.spec.out` has capacity for `ap.spec.nout`.
+    unsafe { *ap.spec.out.add(ap.spec.nout as usize) = ro };
+    ap.spec.nout += 1;
+    let mut tl = ap.scan_tlist;
+    tlist_add(&mut tl, entry, ptr::null_mut(), false)?;
+    ap.scan_tlist = tl;
     Ok(true)
 }
 
-fn add_dim_key(p: *mut CAggPlan, col: CSiftAggCol, from: u32, entry: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let k = rows_upsert_dim_key_rs(unsafe { &mut (*p).spec }, &col)?;
-    if k >= 0 { push_out(p, CSiftAggRowOut { from, at: k }, entry) } else { Ok(false) }
+fn add_dim_key(ap: &mut CAggPlan, col: CSiftAggCol, from: u32, entry: u64) -> Result<bool, SiftError> {
+    let k = rows_upsert_dim_key_rs(&mut ap.spec, &col)?;
+    if k >= 0 { push_out(ap, CSiftAggRowOut { from, at: k }, entry) } else { Ok(false) }
 }
 
-fn push_col_key(p: *mut CAggPlan, col: &CSiftAggCol, allow_insert: bool, entry: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let k = rows_upsert_col_key_rs(unsafe { &mut (*p).spec }, col, allow_insert)?;
-    if k >= 0 { push_out(p, CSiftAggRowOut { from: SAGG_OUT_KEY, at: k }, entry) } else { Ok(false) }
+fn push_col_key(ap: &mut CAggPlan, col: &CSiftAggCol, allow_insert: bool, entry: u64) -> Result<bool, SiftError> {
+    let k = rows_upsert_col_key_rs(&mut ap.spec, col, allow_insert)?;
+    if k >= 0 { push_out(ap, CSiftAggRowOut { from: SAGG_OUT_KEY, at: k }, entry) } else { Ok(false) }
 }
 
-fn dim_wide_ref(p: *mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
+fn dim_wide_ref(ap: &mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Result<bool, SiftError> {
     if ap.spec.ext.is_null() {
         return Ok(false);
     }
     let v0 = nodes::var(v);
     let vatt = v0[1] as i64 as i16;
     let vno = v0[0] as u32;
-    // SAFETY: `ext` is non-null.
-    let x = unsafe { &mut *ap.spec.ext };
-    if x.ndims == 0 || vatt <= 0 {
-        return Ok(false);
-    }
-    let (mut d, mut drel) = (-1i32, ptr::null_mut());
-    for (i, cand) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ap.dim_rels.cast()) }
-        .take(x.ndims.max(0) as usize)
-        .enumerate()
-    {
-        if (read::relopt_relid(cand) & 0xFFFF) as u32 == vno {
-            d = i as i32;
-            drel = cand;
-            break;
+    // SAFETY: `ap.spec.ext` is non-null and live; `ap.dim_rels` is a live PG list.
+    let (d, drel, x_dim_slot) = unsafe {
+        let x = &mut *ap.spec.ext;
+        if x.ndims == 0 || vatt <= 0 {
+            return Ok(false);
         }
-    }
-    if d < 0 {
-        return Ok(false);
-    }
+        let (mut d, mut drel) = (-1i32, ptr::null_mut());
+        for (i, cand) in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ap.dim_rels.cast()).take(x.ndims.max(0) as usize).enumerate()
+        {
+            if (read::relopt_relid(cand) & 0xFFFF) as u32 == vno {
+                d = i as i32;
+                drel = cand;
+                break;
+            }
+        }
+        if d < 0 {
+            return Ok(false);
+        }
+        (d, drel, ptr::from_mut(&mut x.dim[d as usize]))
+    };
     let dr0 = nodes::relation(drel.cast())[0];
     let ctp = read::relopt_cheapest_total_path(drel);
     // T_IndexOnlyScan = 84 in pl_tag_code
@@ -132,7 +127,8 @@ fn dim_wide_ref(p: *mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Resul
     }
     let typlen = catalog::type_layout(v0[2] >> 32)?.0 as i64 as i16;
     let mut is_new = false;
-    let c = rows_dim_wide_ref_slot_rs(&mut x.dim[d as usize], vatt, typlen, &mut is_new);
+    // SAFETY: `x_dim_slot` points to `ap.spec.ext.dim[d]`, which stays live for this call.
+    let c = rows_dim_wide_ref_slot_rs(unsafe { &mut *x_dim_slot }, vatt, typlen, &mut is_new);
     if c < 0 {
         return Ok(false);
     }
@@ -145,7 +141,7 @@ fn dim_wide_ref(p: *mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Resul
     col.src = SAGG_SRC_DIM;
     col.dim = d;
     col.slot = c;
-    add_dim_key(p, col, SAGG_OUT_DIM_HEAP, entry)
+    add_dim_key(ap, col, SAGG_OUT_DIM_HEAP, entry)
 }
 
 /// Notes why the scan keeps no top-N; the statement keeps its window.
@@ -158,80 +154,100 @@ fn function_name(function: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::pg::node_ptr(catalog::function_info(function)?.0))
 }
 
-fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
-    unsafe {
-        let mut out = [0u64; 4];
-        let mut col = zero_col();
-        match d {
-            1 => out[0] = window_aggref(a)? as usize as u64,
-            2 => {
-                let ap = &mut *p;
-                let w0 = nodes::window_function(a);
-                if b == 0 {
-                    let msg = b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                    return topn_refused(msg.as_ptr().cast_mut().cast(), AGG_REFUSE_TOPN_SHAPE);
-                }
-                let fnoid = w0[0] & 0xFFFF_FFFF;
-                if ((w0[1] >> 32) & 1) == 0 {
-                    return topn_refused(catalog::format_string(function_name(fnoid)?)?, AGG_REFUSE_TOPN_SHAPE);
-                }
-                let ag = window_aggref(a)?;
-                if !compile_agg_native_impl(&mut *p, ag)? {
-                    return topn_refused(
-                        catalog::pg_try_cat_format_string(function_name(fnoid)?)?,
-                        AGG_REFUSE_AGGREGATE,
-                    );
-                }
-                let rel0 = nodes::relation(ap.rel.cast());
-                let relid = nodes::rte(catalog::planner_rte(rel0[0] & 0xFFFF, ap.root.cast())?)[1];
-                let named = crate::pg::node_ptr(copy_object(ag)?);
-                let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
-                let desc = if !bms_is_subset(vnos.cast(), crate::pg::u64_ptr::<sift_abi::PgBitmapset>(rel0[1]))? {
-                    crate::plan::node::ca::deparse(true, ap.root.cast(), ag.cast())?
-                } else {
-                    let _ = throwing::change_vars(named, rel0[0] & 0xFFFF)?;
-                    throwing::deparse(named, relid)?
-                };
-                let snode = throwing::make_string(desc)?;
-                ap.spec.agg_desc = lappend(ap.spec.agg_desc.cast(), snode)?.cast();
-                let at = ap.spec.calls.count() - 1;
-                out[0] = u64::from(push_out(p, CSiftAggRowOut { from: SAGG_OUT_TOTAL, at }, c)?);
+fn rows_out_ext(
+    mut ap_opt: Option<&mut CAggPlan>,
+    a: u64,
+    b: u64,
+    c: u64,
+    d: i32,
+    in_i32: &[i32],
+) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    let mut col = zero_col();
+    match d {
+        1 => out[0] = window_aggref(a)? as usize as u64,
+        2 => {
+            let Some(ap) = ap_opt.as_deref_mut() else {
+                return Ok(out);
+            };
+            let w0 = nodes::window_function(a);
+            if b == 0 {
+                let msg = b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
+                return topn_refused(msg.as_ptr().cast_mut().cast(), AGG_REFUSE_TOPN_SHAPE);
             }
-            3 => {
-                if sift_agg_score_col(p.cast(), crate::pg::node_ptr(a).cast(), (&raw mut col).cast()).map(u64::from)?
+            let fnoid = w0[0] & 0xFFFF_FFFF;
+            if ((w0[1] >> 32) & 1) == 0 {
+                return topn_refused(catalog::format_string(function_name(fnoid)?)?, AGG_REFUSE_TOPN_SHAPE);
+            }
+            let ag = window_aggref(a)?;
+            if !compile_agg_native_impl(ap, ag)? {
+                return topn_refused(catalog::pg_try_cat_format_string(function_name(fnoid)?)?, AGG_REFUSE_AGGREGATE);
+            }
+            let rel0 = nodes::relation(ap.rel.cast());
+            let relid = nodes::rte(catalog::planner_rte(rel0[0] & 0xFFFF, ap.root.cast())?)[1];
+            let named = crate::pg::node_ptr(copy_object(ag)?);
+            let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
+            let desc = if !bms_is_subset(vnos.cast(), crate::pg::u64_ptr::<sift_abi::PgBitmapset>(rel0[1]))? {
+                crate::plan::node::ca::deparse(true, ap.root.cast(), ag.cast())?
+            } else {
+                let _ = throwing::change_vars(named, rel0[0] & 0xFFFF)?;
+                throwing::deparse(named, relid)?
+            };
+            let snode = throwing::make_string(desc)?;
+            ap.spec.agg_desc = lappend(ap.spec.agg_desc.cast(), snode)?.cast();
+            let at = ap.spec.calls.count() - 1;
+            out[0] = u64::from(push_out(ap, CSiftAggRowOut { from: SAGG_OUT_TOTAL, at }, c)?);
+        }
+        3 => {
+            if let Some(ap) = ap_opt.as_deref_mut()
+                // SAFETY: `ap` and `a` are live planner pointers.
+                && unsafe {
+                    sift_agg_score_col(ptr::from_mut(ap).cast(), crate::pg::node_ptr(a).cast(), (&raw mut col).cast())
+                }
+                .map(u64::from)?
                     != 0
-                {
-                    out[0] = u64::from(push_col_key(p, &col, true, b)?);
-                }
+            {
+                out[0] = u64::from(push_col_key(ap, &col, true, b)?);
             }
-            4 => {
-                let ok = dim_wide_ref(p, crate::pg::node_ptr(a), b)?
-                    || match columns::column(&mut *p, crate::pg::node_ptr(a))? {
-                        Some(col) => add_dim_key(p, col, SAGG_OUT_KEY, b)?,
+        }
+        4 => {
+            if let Some(ap) = ap_opt.as_deref_mut() {
+                let ok = dim_wide_ref(ap, crate::pg::node_ptr(a), b)?
+                    || match columns::column(ap, crate::pg::node_ptr(a))? {
+                        Some(col) => add_dim_key(ap, col, SAGG_OUT_KEY, b)?,
                         None => false,
                     };
                 out[0] = u64::from(ok);
             }
-            5 => {
-                if compile_sort_key_impl(&mut *p, crate::pg::node_ptr(a), &mut col)? {
-                    out[0] = u64::from(push_col_key(p, &col, true, b)?);
-                }
+        }
+        5 => {
+            if let Some(ap) = ap_opt.as_deref_mut()
+                && compile_sort_key_impl(ap, crate::pg::node_ptr(a), &mut col)?
+            {
+                out[0] = u64::from(push_col_key(ap, &col, true, b)?);
             }
-            6 => {
-                let rel = plan_rel_impl(&*p)?;
+        }
+        6 => {
+            if let Some(ap) = ap_opt.as_deref_mut() {
+                let rel = plan_rel_impl(ap)?;
                 if crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?
-                    && compile_sort_key_impl(&mut *p, crate::pg::node_ptr(a), &mut col)?
+                    && compile_sort_key_impl(ap, crate::pg::node_ptr(a), &mut col)?
                 {
-                    out[0] = u64::from(push_col_key(p, &col, false, b)?);
+                    out[0] = u64::from(push_col_key(ap, &col, false, b)?);
                 }
             }
-            7 => {
-                out[0] =
-                    sift_agg_score_col(p.cast(), crate::pg::node_ptr(a).cast(), (&raw mut col).cast()).map(u64::from)?
+        }
+        7 => {
+            if let Some(ap) = ap_opt.as_deref_mut() {
+                // SAFETY: `ap` and `a` are live planner pointers.
+                out[0] = unsafe {
+                    sift_agg_score_col(ptr::from_mut(ap).cast(), crate::pg::node_ptr(a).cast(), (&raw mut col).cast())
+                }
+                .map(u64::from)?;
             }
-            8 => {
-                let ap = &*p;
+        }
+        8 => {
+            if let Some(ap) = ap_opt.as_deref() {
                 out = [
                     nodes::relation_target(ap.out.cast())[1],
                     nodes::relation(ap.rel.cast())[0] & 0xFFFF,
@@ -239,32 +255,34 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                     nodes::planner(ap.root.cast())[0],
                 ];
             }
-            9 => {
-                let ap = &mut *p;
+        }
+        9 => {
+            if let Some(ap) = ap_opt.as_deref_mut() {
                 if in_i32[0] == 0 {
                     ap.scan_tlist = ptr::null_mut();
                     ap.spec.out = palloc((a as i32).max(1) as usize * mem::size_of::<CSiftAggRowOut>())?.cast();
                 } else if in_i32[0] == 1 {
-                    out[0] = u64::from(push_out(p, CSiftAggRowOut { from: SAGG_OUT_HEAP, at: 0 }, a)?);
+                    out[0] = u64::from(push_out(ap, CSiftAggRowOut { from: SAGG_OUT_HEAP, at: 0 }, a)?);
                 } else {
                     out[0] = (ap.scan_tlist) as usize as u64;
                 }
             }
-            _ => {}
         }
-        Ok(out)
+        _ => {}
     }
+    Ok(out)
 }
 
 pub fn rows_window_aggs_impl(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let host = PtRestHost::new(&|_, a, b, c, d, _, i| rows_out_ext(ptr::null_mut(), a, b, c, d, i));
+    let host = PtRestHost::new(&|_, a, b, c, d, _, i| rows_out_ext(None, a, b, c, d, i));
     let mut out = [0u64; 2];
     run_plan_tail_entry(28, &host, &[(expr) as usize as u64], &mut out)?;
     Ok(crate::pg::node_ptr(out[0]))
 }
 
-pub fn rows_outputs_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let _ext = PtRestHost::bind(|_, a, b, c, d, _, i| rows_out_ext(p, a, b, c, d, i));
+pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
+    let cell = core::cell::RefCell::new(ap);
+    let _ext = PtRestHost::bind(|_, a, b, c, d, _, i| rows_out_ext(Some(*cell.borrow_mut()), a, b, c, d, i));
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(29, &host, &[], &mut out)?;
@@ -294,9 +312,7 @@ fn join_quals_for_oj(jt: *mut sift_abi::PgNode, oj: u32) -> Result<u64, SiftErro
     Ok(0)
 }
 
-fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &*p };
+fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
     let r0 = nodes::relation(ap.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let root = ap.root.cast::<c_void>();
@@ -315,6 +331,7 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
             let mut atts = bms_copy(r0[2])?;
             if (relid as i32) < list_len(strict) {
                 let srel = list_nth(strict, relid as i32)?.cast::<c_void>();
+                // SAFETY: `srel` is a live PG `Bitmapset` from `nonnullable`.
                 for b in unsafe { sift_pg_base::pg::ast::bms_iter(srel.cast()) } {
                     if b + FIRST_LOW_INVALID_HEAP_ATTNO > 0 {
                         atts = bms_add_member(atts, b + FIRST_LOW_INVALID_HEAP_ATTNO)?;
@@ -322,12 +339,18 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
                 }
             }
             let tbl_oid = nodes::rte(catalog::planner_rte(u64::from(relid), root.cast())?)[1];
+            // SAFETY: `atts` is a live PG `Bitmapset` allocated by `bms_copy`/`bms_add_member`.
             for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
                 set::var_nulling(v, bms_make_singleton(oj as i32)?);
                 let mut col = zero_col();
-                if cols_api::read_of_rs(p.cast(), crate::pg::node_ptr(v), true, (&raw mut col).cast())? {
+                if cols_api::read_of_rs(
+                    ptr::from_ref(ap).cast_mut().cast(),
+                    crate::pg::node_ptr(v),
+                    true,
+                    (&raw mut col).cast(),
+                )? {
                     return Ok(v);
                 }
             }
@@ -336,7 +359,7 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
     Ok(0)
 }
 
-fn ph_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
+fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b));
     match d {
@@ -349,10 +372,12 @@ fn ph_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> R
         }
         5 => out[0] = (catalog::placeholder_eval(a, b)?) as usize as u64,
         6 => {
-            // SAFETY: `p` is valid.
-            let ap = unsafe { &*p };
+            let Some(ap) = ap_opt else {
+                return Ok(out);
+            };
             let mut elem_oj = 0u32;
             let mut preserved = false;
+            // SAFETY: `ap.xseed` is null or a live `CSiftAggExt` with valid `elem_stream`.
             if !ap.elem_rel.is_null()
                 && !ap.xseed.is_null()
                 && unsafe { (*agg_ext_stream(ap.xseed, ap.elem_stream)).left }
@@ -369,8 +394,8 @@ fn ph_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> R
                     }
                 }
             }
-            if !ap.xseed.is_null() {
-                let x = unsafe { &*ap.xseed };
+            // SAFETY: `ap.xseed` is null or a live `CSiftAggExt`.
+            if let Some(x) = unsafe { ap.xseed.as_ref() } {
                 for i in 0..x.ndims as usize {
                     preserved |= agg_star_preserves_dim(x.dim[i].mode);
                 }
@@ -389,11 +414,16 @@ fn ph_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> R
             out[0] = (catalog::add_nulling(crate::pg::node_ptr(c), eval_at, crate::pg::node_ptr(in_u64[0]))?) as usize
                 as u64;
         }
-        8 => out[0] = fact_present_expr(p, a as u32)?,
+        8 => {
+            if let Some(ap) = ap_opt {
+                out[0] = fact_present_expr(ap, a as u32)?;
+            }
+        }
         9 => {
-            // SAFETY: `p` is valid.
-            let erelid = (nodes::relation(unsafe { (*p).elem_rel.cast() })[0] & 0xFFFF) as u32;
-            out[0] = make_var(erelid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, 0, 0)?;
+            if let Some(ap) = ap_opt {
+                let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as u32;
+                out[0] = make_var(erelid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, 0, 0)?;
+            }
         }
         10 => {
             let bj = copy_node(ap)?;
@@ -452,17 +482,15 @@ fn nonstrict_below_join_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError
     Ok(false)
 }
 
-pub fn placeholder_values_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64), SiftError> {
+pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u64), SiftError> {
     let np = crate::pg::node_ptr(n);
-    if np.is_null()
-        || p.is_null()
-        || unsafe { (*p).root.is_null() }
-        || nodes::planner_params(unsafe { (*p).root.cast() })[1] == 0
-        || !has_phv_walk(np)?
-    {
+    let Some(ap) = ap else {
+        return Ok((true, copy_object(np)?));
+    };
+    if np.is_null() || ap.root.is_null() || nodes::planner_params(ap.root.cast())[1] == 0 || !has_phv_walk(np)? {
         return Ok((true, copy_object(np)?));
     }
-    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(22, &host, &[n], &mut out)?;
@@ -470,18 +498,16 @@ pub fn placeholder_values_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64), 
 }
 
 pub fn placeholder_key_impl(
-    p: *mut CAggPlan,
+    ap: Option<&CAggPlan>,
     n: *mut sift_abi::PgNode,
 ) -> Result<(bool, *mut sift_abi::PgNode, bool), SiftError> {
-    if n.is_null()
-        || p.is_null()
-        || unsafe { (*p).root.is_null() }
-        || nodes::planner_params(unsafe { (*p).root.cast() })[1] == 0
-        || !has_phv_walk(n)?
-    {
+    let Some(ap) = ap else {
+        return Ok((true, crate::pg::node_ptr(copy_object(n)?), false));
+    };
+    if n.is_null() || ap.root.is_null() || nodes::planner_params(ap.root.cast())[1] == 0 || !has_phv_walk(n)? {
         return Ok((true, crate::pg::node_ptr(copy_object(n)?), false));
     }
-    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 3];
     run_plan_tail_entry(23, &host, &[n as usize as u64], &mut out)?;
@@ -497,7 +523,7 @@ pub fn sift_agg_nulled_placeholder(
     if n.is_null() || root.is_null() || nodes::planner_params(root.cast())[1] == 0 {
         return Ok(false);
     }
-    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(ptr::null_mut(), a, b, c, d, u));
+    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
     run_plan_tail_entry(20, &host, &[(n) as usize as u64, (root) as usize as u64], &mut out)?;
     Ok(out[0] != 0)
@@ -510,7 +536,7 @@ pub(crate) fn placeholder_unwrap_impl(
     if n.is_null() || root.is_null() || nodes::planner_params(root.cast())[1] == 0 || tag_of(n) != TAG_PHV {
         return Ok(n);
     }
-    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(ptr::null_mut(), a, b, c, d, u));
+    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
     run_plan_tail_entry(21, &host, &[(root) as usize as u64, (n) as usize as u64], &mut out)?;
     Ok(crate::pg::node_ptr(out[0]))

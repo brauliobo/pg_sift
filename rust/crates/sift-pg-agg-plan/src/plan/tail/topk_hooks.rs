@@ -23,7 +23,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{fields, rewrite as nodes};
-use crate::plan::tail::order_paths::free_spec_pub;
+use crate::plan::tail::order_paths::OwnedAggSpec;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID};
@@ -120,133 +120,128 @@ pub fn order_items_impl(
     q: *mut sift_abi::PgNode,
     clauses: *mut sift_abi::PgNode,
     scan_tlist: *mut sift_abi::PgNode,
-    s: *mut CSiftAggSpec,
+    sp: &mut CSiftAggSpec,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let max_items = snapshot::expression_limits().topk_items as i32;
-        if list_len(clauses) > max_items {
+    let max_items = snapshot::expression_limits().topk_items as i32;
+    if list_len(clauses) > max_items {
+        return Ok(false);
+    }
+    let tl = read::query_target_list(q).cast::<c_void>();
+    for sgc in list_ptrs(clauses.cast()) {
+        let sgc_u = crate::plan::join::pg::u64_p(sgc);
+        let e = throwing::sort_expression(sgc_u, tl.cast())?;
+        let et = tag_of(e);
+        let arg = if et == TAG_COLLATE_EXPR {
+            crate::pg::node_ptr(nodes::arguments(e)[0])
+        } else if et == TAG_RELABEL {
+            crate::pg::node_ptr(nodes::relabel(e)[0])
+        } else {
+            ptr::null_mut()
+        };
+        let ce = if !arg.is_null() && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 { arg } else { e };
+        let mut pos = -1i32;
+        for (i, te) in list_ptrs(scan_tlist.cast()).enumerate() {
+            if pg_equal((read::tle_expr(te)).cast(), ce)? {
+                pos = i as i32;
+                break;
+            }
+        }
+        let sg = nodes::sort_group(sgc_u);
+        let sortop = sg[2] as u32;
+        if pos < 0 || sortop == 0 {
             return Ok(false);
         }
-        let tl = read::query_target_list(q).cast::<c_void>();
-        let sp = &mut *s;
-        for sgc in list_ptrs(clauses.cast()) {
-            let sgc_u = crate::plan::join::pg::u64_p(sgc);
-            let e = throwing::sort_expression(sgc_u, tl.cast())?;
-            let et = tag_of(e);
-            let arg = if et == TAG_COLLATE_EXPR {
-                crate::pg::node_ptr(nodes::arguments(e)[0])
-            } else if et == TAG_RELABEL {
-                crate::pg::node_ptr(nodes::relabel(e)[0])
-            } else {
-                ptr::null_mut()
-            };
-            let ce = if !arg.is_null() && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 { arg } else { e };
-            let mut pos = -1i32;
-            for (i, te) in list_ptrs(scan_tlist.cast()).enumerate() {
-                if pg_equal((read::tle_expr(te)).cast(), ce)? {
-                    pos = i as i32;
-                    break;
-                }
-            }
-            let sg = nodes::sort_group(sgc_u);
-            let sortop = sg[2] as u32;
-            if pos < 0 || sortop == 0 {
-                return Ok(false);
-            }
-            if pos < sp.keys.count() {
-                if crate::plan::node::datum::key_is_generic(sp, &sp.keys[pos as usize])? {
-                    return Ok(false);
-                }
-            }
-            let idx = sp.ntopk as usize;
-            sp.topk_item[idx] =
-                CSiftAggTopKItem { pos, sortop, collid: expr_type_mod_coll(e)?.2, nulls_first: (sg[3] & 1) != 0 };
-            sp.ntopk += 1;
+        if pos < sp.keys.count() && crate::plan::node::datum::key_is_generic(sp, &sp.keys[pos as usize])? {
+            return Ok(false);
         }
-        Ok(true)
+        let idx = sp.ntopk as usize;
+        sp.topk_item[idx] =
+            CSiftAggTopKItem { pos, sortop, collid: expr_type_mod_coll(e)?.2, nulls_first: (sg[3] & 1) != 0 };
+        sp.ntopk += 1;
     }
+    Ok(true)
 }
 pub fn topk_paths_impl(
     root: *mut sift_abi::PgNode,
     input_rel: *mut sift_abi::PgNode,
     output_rel: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let parse = read::planner_parse(root).cast::<c_void>();
-        let k = topk_of_impl(parse.cast())?;
-        let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
-        let kind = ((nodes::relation(input_rel.cast())[0] >> 16) & 0xFF) as u32;
-        if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
-            return Ok(());
-        }
-        let force = snapshot::planner_settings().flags & 2 != 0;
-        let group_methods = snapshot::plan_methods().group;
-        let paths: Vec<_> = list_ptrs(read::relopt_pathlist(input_rel).cast()).collect();
-        let mut cheapest = f64::MAX;
-        if force {
-            for &p in &paths {
-                if tag_of(p) == TAG_CUSTOM_PATH {
-                    let tc = f64::from_bits(read::path_total(p));
-                    if tc < cheapest {
-                        cheapest = tc;
-                    }
+    let parse = read::planner_parse(root).cast::<c_void>();
+    let k = topk_of_impl(parse.cast())?;
+    let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
+    let kind = ((nodes::relation(input_rel.cast())[0] >> 16) & 0xFF) as u32;
+    if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
+        return Ok(());
+    }
+    let force = snapshot::planner_settings().flags & 2 != 0;
+    let group_methods = snapshot::plan_methods().group;
+    let paths: Vec<_> = list_ptrs(read::relopt_pathlist(input_rel).cast()).collect();
+    let mut cheapest = f64::MAX;
+    if force {
+        for &p in &paths {
+            if tag_of(p) == TAG_CUSTOM_PATH {
+                let tc = f64::from_bits(read::path_total(p));
+                if tc < cheapest {
+                    cheapest = tc;
                 }
             }
         }
-        let target_exprs = read::target_exprs(crate::pg::node_ptr(target)).cast::<c_void>();
-        let sort_clause = read::query_sort_clause(parse).cast::<c_void>();
-        let sort_pks = read::planner_sort_keys(root).cast::<c_void>();
-        for &path in &paths {
-            if tag_of(path) != TAG_CUSTOM_PATH {
-                continue;
-            }
-            let p1 = nodes::path_cost(path.cast());
-            let tc = f64::from_bits(p1[2]);
-            if topk_path_force_skip(force, tc, cheapest) {
-                continue;
-            }
-            let p0 = nodes::path(path.cast());
-            let p2 = nodes::path_children(path.cast());
-            let pt_exprs = read::target_exprs(crate::pg::node_ptr(p0[2])).cast::<c_void>();
-            if crate::pg::node_ptr(p2[1]) != group_methods.cast() || !pg_equal(pt_exprs.cast(), target_exprs.cast())? {
-                continue;
-            }
-            let cpriv = crate::pg::node_ptr(p2[2]);
-            let s: *mut CSiftAggSpec = host_spec::spec_unpack_impl(list_first(cpriv)?, ptr::null_mut())?.cast();
-            let sp = &mut *s;
-            let par_aware = ((p0[0] >> 16) & 1) != 0;
-            let (pavgs, hnum) = (sift_agg_spec_path_avgs(sp), sift_agg_has_numeric_paths(s));
-            let mut top = ptr::null_mut::<sift_abi::PgNode>();
-            if sp.sets.count() == 0
-                && sp.topk == 0
-                && sp.nord == 0
-                && sp.parts.is_empty()
-                && !par_aware
-                && pavgs == 0
-                && !hnum
-                && order_items_impl(parse.cast(), sort_clause.cast(), list_nth(cpriv, 1)?.cast(), s)?
-            {
-                sp.topk = k;
-                sp.topk_count = rows_count_of_impl(parse.cast())?.cast();
-                sp.having = !list_nth(cpriv, 2)?.is_null();
-                top = (catalog::copy_custom(path)?).cast();
-                set::path_parent(top.cast(), output_rel, target);
-                let rows_in = f64::from_bits(p1[0]);
-                let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
-                set::path_keys(top.cast(), sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
-                let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
-                set::path_cost(top.cast(), p1[1], new_tc.to_bits());
-                let pk = host_spec::spec_pack_impl(s)?;
-                let priv_l = list_make3(pk, list_nth(cpriv, 1)?.cast(), list_nth(cpriv, 2)?.cast())?;
-                set::custom_private(top.cast(), priv_l);
-            }
-            free_spec_pub(s)?;
-            if !top.is_null() {
-                let _ = catalog::add_path(output_rel, top.cast())?;
-            }
-        }
-        Ok(())
     }
+    let target_exprs = read::target_exprs(crate::pg::node_ptr(target)).cast::<c_void>();
+    let sort_clause = read::query_sort_clause(parse).cast::<c_void>();
+    let sort_pks = read::planner_sort_keys(root).cast::<c_void>();
+    for &path in &paths {
+        if tag_of(path) != TAG_CUSTOM_PATH {
+            continue;
+        }
+        let p1 = nodes::path_cost(path.cast());
+        let tc = f64::from_bits(p1[2]);
+        if topk_path_force_skip(force, tc, cheapest) {
+            continue;
+        }
+        let p0 = nodes::path(path.cast());
+        let p2 = nodes::path_children(path.cast());
+        let pt_exprs = read::target_exprs(crate::pg::node_ptr(p0[2])).cast::<c_void>();
+        if crate::pg::node_ptr(p2[1]) != group_methods.cast() || !pg_equal(pt_exprs.cast(), target_exprs.cast())? {
+            continue;
+        }
+        let cpriv = crate::pg::node_ptr(p2[2]);
+        let Some(mut sp) = OwnedAggSpec::unpack(list_first(cpriv)?)? else {
+            continue;
+        };
+        let par_aware = ((p0[0] >> 16) & 1) != 0;
+        // SAFETY: `sp` owns a live unpacked `CSiftAggSpec`.
+        let (pavgs, hnum) = (sift_agg_spec_path_avgs(&sp), unsafe { sift_agg_has_numeric_paths(sp.as_ptr()) });
+        let mut top = ptr::null_mut::<sift_abi::PgNode>();
+        if sp.sets.count() == 0
+            && sp.topk == 0
+            && sp.nord == 0
+            && sp.parts.is_empty()
+            && !par_aware
+            && pavgs == 0
+            && !hnum
+            && order_items_impl(parse.cast(), sort_clause.cast(), list_nth(cpriv, 1)?.cast(), &mut sp)?
+        {
+            sp.topk = k;
+            sp.topk_count = rows_count_of_impl(parse.cast())?.cast();
+            sp.having = !list_nth(cpriv, 2)?.is_null();
+            top = (catalog::copy_custom(path)?).cast();
+            set::path_parent(top.cast(), output_rel, target);
+            let rows_in = f64::from_bits(p1[0]);
+            let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
+            set::path_keys(top.cast(), sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
+            let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
+            set::path_cost(top.cast(), p1[1], new_tc.to_bits());
+            let pk = host_spec::spec_pack_impl(sp.as_ptr())?;
+            let priv_l = list_make3(pk, list_nth(cpriv, 1)?.cast(), list_nth(cpriv, 2)?.cast())?;
+            set::custom_private(top.cast(), priv_l);
+        }
+        sp.free()?;
+        if !top.is_null() {
+            let _ = catalog::add_path(output_rel, top.cast())?;
+        }
+    }
+    Ok(())
 }
 fn constant_for(rel: *mut sift_abi::PgNode, pk: *mut sift_abi::PgNode, rti: u32) -> Result<bool, SiftError> {
     let ec = crate::pg::node_ptr(nodes::pathkey(pk)[3]);
@@ -458,7 +453,7 @@ pub unsafe fn sift_agg_topk_items(
     unsafe {
         run_pg(false, || {
             let sc = read::query_sort_clause(q.cast_mut()).cast::<c_void>();
-            order_items_impl(q.cast_mut(), sc.cast(), scan_tlist as *mut sift_abi::PgNode, s)
+            order_items_impl(q.cast_mut(), sc.cast(), scan_tlist as *mut sift_abi::PgNode, &mut *s)
         })
     }
 }

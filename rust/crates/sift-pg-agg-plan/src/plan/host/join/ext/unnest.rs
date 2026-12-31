@@ -144,8 +144,8 @@ pub fn star_column(
     // SAFETY: `p` is the live plan being seeded.
     crate::plan::star::columns::column(unsafe { &mut *p.cast() }, e)
 }
-pub fn rows_compile(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::tail::topn_rows::rows_compile_impl(a.cast(), b as u32)?))
+pub fn rows_compile(a: &mut crate::plan::abi::rewrite::CAggPlan, b: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(crate::plan::tail::topn_rows::rows_compile_impl(a, b as u32)?))
 }
 pub fn compile_on(
     ap: &mut crate::plan::abi::rewrite::CAggPlan,

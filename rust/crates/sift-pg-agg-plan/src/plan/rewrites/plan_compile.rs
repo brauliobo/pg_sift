@@ -311,7 +311,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg: *mut sift_abi::PgNode) ->
     g.restype = (a0[0] >> 32) as u32;
     let unfiltered = crate::pg::node_ptr(copy_object(a)?);
     set::agg_filter(unfiltered, 0);
-    let (ph_ok, new_args) = placeholder_values_impl(ap, a0[2])?;
+    let (ph_ok, new_args) = placeholder_values_impl(Some(ap), a0[2])?;
     set::agg_args(unfiltered, crate::pg::node_ptr(new_args));
     let Some(unfiltered_r) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(unfiltered.cast()) }) else {
         return Ok(false);
@@ -449,13 +449,13 @@ fn compile_agg_gen(ap: &mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, 
         return Ok(false);
     }
     let a0 = nodes::aggregate(a);
-    let (ok1, na) = placeholder_values_impl(ap, a0[2])?;
+    let (ok1, na) = placeholder_values_impl(Some(ap), a0[2])?;
     if !ok1 {
         return Ok(false);
     }
     set::agg_args(unfiltered, crate::pg::node_ptr(na));
     let da = nodes::aggregate_position(a)[0];
-    let (ok2, nda) = placeholder_values_impl(ap, da)?;
+    let (ok2, nda) = placeholder_values_impl(Some(ap), da)?;
     if !ok2 {
         return Ok(false);
     }

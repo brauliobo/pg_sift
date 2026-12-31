@@ -37,7 +37,7 @@ pub use crate::plan::rewrites::plan_paths::*;
 use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::payload::group_key_resno;
-use crate::plan::tail::order_paths::free_spec_pub;
+use crate::plan::tail::order_paths::OwnedAggSpec;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::exists_adopt_inits_impl;
 use core::ffi::c_void;
@@ -46,7 +46,7 @@ use sift_abi::PgList;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
+use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, pg_try_call};
@@ -72,7 +72,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
                 continue;
             }
             ap.jexpr_order = group_key_resno(ap.root.cast(), idx)?;
-            let (ph_ok, e, unm) = placeholder_key_impl(ap, out_e)?;
+            let (ph_ok, e, unm) = placeholder_key_impl(Some(ap), out_e)?;
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
             let ok = ph_ok
@@ -249,7 +249,7 @@ pub fn compile_on_impl(
         }
         if !compile_quals_impl(ap)? {
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
-        } else if crate::plan::qual::jsonb::eval::json_type_clash(&raw const ap.spec)? {
+        } else if crate::plan::qual::jsonb::eval::json_type_clash(&ap.spec)? {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
         } else if !unsafe { crate::plan::order::jsonb::json_cast_order_ok_impl(ap) }? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())
@@ -289,8 +289,10 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             let b0 = nodes::path(bu.cast());
             let b2 = nodes::path_children(bu.cast());
             let spec_l = list_first(crate::pg::node_ptr(b2[2]))?;
-            let spec: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(spec_l, ptr::null_mut())?.cast();
-            let sp = &mut *spec;
+            let Some(mut sp) = OwnedAggSpec::unpack(spec_l)? else {
+                return Err(SiftError::invariant("null unpacked agg spec"));
+            };
+            let spec = sp.as_mut_ptr();
             let q_lvl = ((nodes::planner_global(ru.cast())[1] >> 8) & 0xFFFF_FFFF) as i32;
             let arm = if sp.rows { SIFT_AGG_ARM_TOPN } else { SIFT_AGG_ARM_SINGLE };
             crate::plan::pb::refuse::export_arm_used(arm.as_ptr().cast_mut().cast(), q_lvl as i32)?;
@@ -364,7 +366,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 rel_oids = lappend_oid(rel_oids, part.relid)?;
             }
             set::relation_oids(ru.cast(), rel_oids);
-            free_spec_pub(spec)?;
+            sp.free()?;
             if !out_plan.is_null() {
                 *out_plan = cs.cast();
             }

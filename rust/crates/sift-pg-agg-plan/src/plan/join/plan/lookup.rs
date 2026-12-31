@@ -289,7 +289,7 @@ impl JoinStmt<'_> {
             }
             let compiled = if js.topk > 0 {
                 join_rows_quiet(u64_p(p), u64_p(ptr::from_ref(sh)))?
-                    && join_host::ext::rows_compile(p, u64::from(js.topk))? != 0
+                    && join_host::ext::rows_compile(&mut *p.cast(), u64::from(js.topk))? != 0
             } else {
                 p.cast::<crate::plan::abi::rewrite::CAggPlan>()
                     .as_mut()
@@ -411,7 +411,7 @@ impl FactPaths for JoinStmt<'_> {
                 dead_tot.to_bits(),
             )?;
             join_add_result(JoinAddResultArgs {
-                p: u64_p(p),
+                p: &mut *ap,
                 topk: js.topk,
                 extra: u64_p(js.extra),
                 group_exprs: u64_p(js.group_exprs),

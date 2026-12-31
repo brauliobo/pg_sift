@@ -142,7 +142,7 @@ fn lu_rebuild_node(
 fn lu_ext_dispatch(
     short_fn: *mut sift_abi::PgNode,
     short_ctx: *mut sift_abi::PgNode,
-    in_short: *mut c_int,
+    in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
     a: *mut sift_abi::PgNode,
     b: u64,
@@ -407,16 +407,20 @@ fn lu_ext_dispatch(
             list_free(uc)?;
         }
         218 => {
-            if c != 0 && !in_short.is_null() {
-                unsafe { *in_short += 1 };
+            if c != 0
+                && let Some(cell) = in_short
+            {
+                cell.set(cell.get() + 1);
             }
             let r = if b != 0 {
                 invoke::mutate_expression(short_fn, a, short_ctx)
             } else {
                 invoke::ptr_ptr_ptr(short_fn, a, short_ctx).map(|value| (value) as usize as u64)
             };
-            if c != 0 && !in_short.is_null() {
-                unsafe { *in_short -= 1 };
+            if c != 0
+                && let Some(cell) = in_short
+            {
+                cell.set(cell.get() - 1);
             }
             out[0] = r?;
         }
@@ -427,7 +431,7 @@ fn lu_ext_dispatch(
 }
 fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
-        lu_ext_dispatch(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), op, crate::pg::node_ptr(a), b, c, u, i)
+        lu_ext_dispatch(ptr::null_mut(), ptr::null_mut(), None, op, crate::pg::node_ptr(a), b, c, u, i)
     });
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, &handles, &mut out)?;
@@ -457,9 +461,10 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
 ) -> *mut c_void {
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let init_s = if in_short.is_null() { 0 } else { *in_short as u32 as u64 };
+            let in_short_cell = in_short.as_mut().map(core::cell::Cell::from_mut);
+            let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
-                lu_ext_dispatch(fn_ptr.cast(), ctx.cast(), in_short, op, crate::pg::node_ptr(a), b, c, u, i)
+                lu_ext_dispatch(fn_ptr.cast(), ctx.cast(), in_short_cell, op, crate::pg::node_ptr(a), b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];

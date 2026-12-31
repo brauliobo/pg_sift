@@ -430,9 +430,9 @@ pub fn json_type_col(rel: *const PgNode, v: *const PgNode) -> Result<Option<CSif
     }
     Ok(None)
 }
-pub fn json_type_clash(s: *const CSiftAggSpec) -> Result<bool, SiftError> {
+pub fn json_type_clash(s: &CSiftAggSpec) -> Result<bool, SiftError> {
+    // SAFETY: `s.pgexpr` and `s.vqual` are NIL or live PG lists on the live `CSiftAggSpec`.
     unsafe {
-        let s = &*s;
         let (mut vatts, pgl) = (Vec::new(), (s.pgexpr).cast::<PgList>());
         for item in sift_pg_base::pg::ast::list_iter_ptr::<PgList>(pgl.cast()) {
             let ints = pg_fields::nth(item.cast_const(), 1).cast::<PgList>();

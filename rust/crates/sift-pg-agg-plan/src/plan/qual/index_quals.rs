@@ -356,7 +356,7 @@ fn ql_ext_tail(
                 let pc = (nodes::restriction(b)[1] & 1) != 0;
                 *out = [(ap.root) as usize as u64, (ap.rel) as usize as u64, u64::from(pc) | (u64::from(hz) << 1), 0];
             }
-            1 => out[0] = (tests_bool_qual_impl(p_ptr, b)?) as usize as u64,
+            1 => out[0] = (tests_bool_qual_impl(ap, b)?) as usize as u64,
             2 => {
                 let qt = tag_of(b_p);
                 let arg = if qt == TAG_NULL_TEST {

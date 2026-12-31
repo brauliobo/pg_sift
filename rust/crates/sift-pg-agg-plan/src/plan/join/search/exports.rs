@@ -105,8 +105,8 @@ pub fn join_key_prune_one(p: u64, fvar: u64, rels: &[u64], dvar: u64) -> Result<
     Ok(())
 }
 #[derive(Debug)]
-pub struct JoinAddResultArgs {
-    pub p: u64,
+pub struct JoinAddResultArgs<'a> {
+    pub p: &'a mut crate::plan::abi::rewrite::CAggPlan,
     pub topk: u32,
     pub extra: u64,
     pub group_exprs: u64,
@@ -116,38 +116,33 @@ pub struct JoinAddResultArgs {
     pub input_rows: f64,
 }
 pub fn join_add_result(
-    JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs,
+    JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs<'_>,
 ) -> Result<(), SiftError> {
     if topk > 0 {
-        if let Some(plan_r) = unsafe { p_u64::<crate::plan::abi::rewrite::CAggPlan>(p).as_ref() } {
-            join_host::ext::tail::plan_rows_scan_price(
-                plan_r,
-                u64::from(topk),
-                input_rows.to_bits(),
-                p_u64(children),
-                startup.to_bits(),
-                total.to_bits(),
-            )?;
-        }
+        join_host::ext::tail::plan_rows_scan_price(
+            p,
+            u64::from(topk),
+            input_rows.to_bits(),
+            p_u64(children),
+            startup.to_bits(),
+            total.to_bits(),
+        )?;
     } else {
-        let (ap, ge, ch) = unsafe {
+        let (ge, ch) = unsafe {
             (
-                p_u64::<crate::plan::abi::rewrite::CAggPlan>(p).as_mut(),
                 sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(group_exprs)),
                 sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(children)),
             )
         };
-        if let Some(ap) = ap {
-            join_host::ext::tail::add_join_path(
-                ap,
-                ge,
-                p_u64(extra),
-                ch,
-                startup.to_bits(),
-                total.to_bits(),
-                input_rows.to_bits(),
-            )?;
-        }
+        join_host::ext::tail::add_join_path(
+            p,
+            ge,
+            p_u64(extra),
+            ch,
+            startup.to_bits(),
+            total.to_bits(),
+            input_rows.to_bits(),
+        )?;
     }
     Ok(())
 }

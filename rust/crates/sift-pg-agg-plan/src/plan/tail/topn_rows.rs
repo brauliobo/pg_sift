@@ -49,44 +49,43 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
 use sift_pg_base::pg::{McxtOps, pg_try_call};
-fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    unsafe {
-        let ap = &mut *p;
-        let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-        let q0 = nodes::query(parse);
-        let sc = read::query_sort_clause(parse).cast::<c_void>();
-        let max_items = snapshot::expression_limits().topk_items as i32;
-        if list_len(sc.cast()) > max_items {
-            return Ok(false);
-        }
-        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
-        let has_win = ((q0[0] >> 3) & 1) != 0;
-        let q0_3 = crate::pg::node_ptr(q0[3]);
-        for sgc in list_ptrs(sc.cast()) {
-            let sgc_u = crate::plan::join::pg::u64_p(sgc);
-            let e = throwing::sort_expression(sgc_u, q0_3)?;
-            let mut key = CSiftAggCol::default();
-            if tag_of(e) == TAG_CONST
-                || !compile_sort_key_impl(ap, e, &mut key)?
-                || (ap.spec.ntopk == 0 && !has_win && key.attno == SIFT_AGG_SCORE_ATTNO)
-            {
-                ap.spec.topk_ties = ap.spec.ntopk > 0;
-                return Ok(ap.spec.topk_ties);
-            }
-            let sg = nodes::sort_group(sgc_u);
-            let idx = ap.spec.ntopk as usize;
-            ap.spec.topk_item[idx] = CSiftAggTopKItem {
-                pos: ap.spec.keys.count(),
-                sortop: sg[2] as u32,
-                collid: expr_type_mod_coll(e)?.2,
-                nulls_first: (sg[3] & 1) != 0,
-            };
-            ap.spec.keys.push(planner, key)?;
-            ap.spec.ntopk += 1;
-        }
-        ap.spec.topk_ties = ((q0[0] >> 19) & 1) != 0;
-        Ok(true)
+fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
+    let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
+    let q0 = nodes::query(parse);
+    let sc = read::query_sort_clause(parse).cast::<c_void>();
+    let max_items = snapshot::expression_limits().topk_items as i32;
+    if list_len(sc.cast()) > max_items {
+        return Ok(false);
     }
+    // SAFETY: `McxtRef::from_raw(NULL)` represents the current planner memory context.
+    let planner = unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) };
+    let has_win = ((q0[0] >> 3) & 1) != 0;
+    let q0_3 = crate::pg::node_ptr(q0[3]);
+    for sgc in list_ptrs(sc.cast()) {
+        let sgc_u = crate::plan::join::pg::u64_p(sgc);
+        let e = throwing::sort_expression(sgc_u, q0_3)?;
+        let mut key = CSiftAggCol::default();
+        if tag_of(e) == TAG_CONST
+            || !compile_sort_key_impl(ap, e, &mut key)?
+            || (ap.spec.ntopk == 0 && !has_win && key.attno == SIFT_AGG_SCORE_ATTNO)
+        {
+            ap.spec.topk_ties = ap.spec.ntopk > 0;
+            return Ok(ap.spec.topk_ties);
+        }
+        let sg = nodes::sort_group(sgc_u);
+        let idx = ap.spec.ntopk as usize;
+        ap.spec.topk_item[idx] = CSiftAggTopKItem {
+            pos: ap.spec.keys.count(),
+            sortop: sg[2] as u32,
+            collid: expr_type_mod_coll(e)?.2,
+            nulls_first: (sg[3] & 1) != 0,
+        };
+        // SAFETY: `ap.spec.keys` is owned by `ap` in the current planner context.
+        unsafe { ap.spec.keys.push(planner, key)? };
+        ap.spec.ntopk += 1;
+    }
+    ap.spec.topk_ties = ((q0[0] >> 19) & 1) != 0;
+    Ok(true)
 }
 pub fn sort_exprs_cost(root: *mut sift_abi::PgNode, rows: f64) -> Result<f64, SiftError> {
     let parse = read::planner_parse(root).cast::<c_void>();
@@ -110,51 +109,44 @@ fn rows_tests_ok(p: &CAggPlan) -> bool {
     let o1 = nodes::features(p.ops.cast());
     o0[1] != 0 && ((o1[1] as u8) & SIFT_ROWS_MORSELS) != 0 && o0[2] != 0 && ((o1[2] >> 3) & 1) != 0
 }
-fn rows_served(p: *const CAggPlan) -> Result<bool, SiftError> {
-    unsafe {
-        let ap = &*p;
-        let asks = rows_served_asks(
-            ap.spec.calls.count(),
-            ap.spec.nderive,
-            !ap.spec.ext.is_null(),
-            ap.spec.text_indexoid != 0,
-        );
-        if !ap.spec.ext.is_null() {
-            let x = &*ap.spec.ext;
-            if x.unnest && (!x.row_tests || !rows_tests_ok(ap) || ap.spec.text_indexoid != 0) {
-                return Ok(false);
-            }
-        }
-        if ap.ops.is_null() {
-            return Ok(false);
-        }
-        let o0 = nodes::store_ops(ap.ops.cast());
-        let o1 = nodes::features(ap.ops.cast());
-        let ok_ord = o0[1] != 0 && ((o1[1] >> 8) & 1) != 0 && ((o1[1] as u8) & asks) == asks;
-        if !ok_ord {
-            return Ok(false);
-        }
-        if ap.spec.nderive == 0 && !ap.rows_from_store {
-            return Ok(true);
-        }
-        let rel = plan_rel_impl(&*p)?;
-        Ok(crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?)
+fn rows_served(ap: &CAggPlan) -> Result<bool, SiftError> {
+    let asks =
+        rows_served_asks(ap.spec.calls.count(), ap.spec.nderive, !ap.spec.ext.is_null(), ap.spec.text_indexoid != 0);
+    // SAFETY: `ap.spec.ext` is null or a live `CSiftAggExt`.
+    if let Some(x) = unsafe { ap.spec.ext.as_ref() }
+        && x.unnest
+        && (!x.row_tests || !rows_tests_ok(ap) || ap.spec.text_indexoid != 0)
+    {
+        return Ok(false);
     }
+    if ap.ops.is_null() {
+        return Ok(false);
+    }
+    let o0 = nodes::store_ops(ap.ops.cast());
+    let o1 = nodes::features(ap.ops.cast());
+    let ok_ord = o0[1] != 0 && ((o1[1] >> 8) & 1) != 0 && ((o1[1] as u8) & asks) == asks;
+    if !ok_ord {
+        return Ok(false);
+    }
+    if ap.spec.nderive == 0 && !ap.rows_from_store {
+        return Ok(true);
+    }
+    let rel = plan_rel_impl(ap)?;
+    Ok(crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?)
 }
-fn rows_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let ap = unsafe { &mut *p };
+fn rows_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let seeded = ap.xseed.is_null()
         && rows_tests_ok(ap)
-        && unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(&mut *p.cast(), ptr::null_mut()) }?;
+        && unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(ap, ptr::null_mut()) }?;
     if seeded {
         ap.spec.ext = ap.xseed;
     }
-    let mut ok = compile_quals_impl(p)?;
+    let mut ok = compile_quals_impl(ap)?;
     if ok && seeded {
-        ok = unsafe { crate::plan::unnest::plan::unnest_ready_inner(&mut *p.cast()) }?;
+        ok = unsafe { crate::plan::unnest::plan::unnest_ready_inner(ap) }?;
     }
     if !ok {
-        cols_api::single_refused_rs(p.cast())?;
+        cols_api::single_refused_rs(ptr::from_mut(ap).cast())?;
     }
     Ok(ok)
 }
@@ -168,73 +160,77 @@ fn sorts_all(mut path: *mut sift_abi::PgNode) -> bool {
         }
     }
 }
-fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let _ext = PtRestHost::bind(|_, a, b, c, d, _, _| {
-        let mut out = [0u64; 4];
-        let ap = unsafe { &*p };
-        match d {
-            7 if c == 1 => {
-                let mut is_max = false;
-                let ok = unsafe {
-                    pg_try_call(|| {
-                        sift_is_score_expr(crate::pg::node_ptr(a).cast(), b as u32, (&raw mut is_max).cast())
-                    })
-                }?;
-                out[0] = u64::from(ok && !is_max);
-            }
-            10 => out[0] = strip_safe_json_casts(p.cast(), crate::pg::node_ptr(a))? as usize as u64,
-            11 => {
-                let f = if b == 1 {
-                    agg_planned_qual_may_raise as *mut sift_abi::PgNode
-                } else {
-                    agg_planned_expr_may_raise as *mut sift_abi::PgNode
-                };
-                out[0] = invoke::bool_ptr_ptr(f, ap.root.cast(), crate::pg::node_ptr(a))?;
-            }
-            12 => {
-                let qc = catalog::qual_cost(crate::pg::node_ptr(a), ap.root.cast())?;
-                let cpu_op = snapshot::planner_settings().operator_cost;
-                out[0] = u64::from(f64::from_bits(qc.1) > 10.0 * cpu_op);
-            }
-            13 => {
-                let mut in_order = false;
-                for path in list_ptrs(read::relopt_pathlist(ap.out).cast()) {
-                    if tag_of(path) != TAG_CUSTOM_PATH && catalog::disabled(path)? == 0 && !sorts_all(path) {
-                        in_order = true;
-                    }
-                }
-                out[0] = u64::from(in_order);
-            }
-            14 => {
-                let q = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-                let lead = ap.spec.keys[ap.spec.topk_item[0].pos as usize];
-                let sorted = list_copy_head(read::query_sort_clause(q).cast(), ap.spec.ntopk)?;
-                let r0 = nodes::relation(ap.rel.cast());
-                let jrow = !ap.spec.ext.is_null() && unsafe { (*ap.spec.ext).jexpr_row };
-                out[0] = (q) as usize as u64;
-                out[1] = r0[3];
-                out[2] = (r0[0] & 0xFFFF)
-                    | (u64::from(!ap.text.is_null() && list_len(ap.text_queries.cast()) == 1) << 32)
-                    | (u64::from(lead.derive == 0 && lead.src != SAGG_SRC_DIM) << 33)
-                    | (u64::from(jrow) << 34)
-                    | ((ap.spec.ntopk as u64) << 40);
-                out[3] = (throwing::sort_expressions(sorted, read::query_target_list(q).cast())?) as usize as u64;
-            }
-            _ => {}
-        }
-        Ok(out)
-    });
-    let host = PtRestHost::new(&_ext);
+fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let mut out = [0u64; 2];
-    run_plan_tail_entry(30, &host, &[], &mut out)?;
-    let ap = unsafe { &mut *p };
+    {
+        let ap_ro: &CAggPlan = ap;
+        let _ext = PtRestHost::bind(|_, a, b, c, d, _, _| {
+            let mut out = [0u64; 4];
+            match d {
+                7 if c == 1 => {
+                    let mut is_max = false;
+                    let ok = unsafe {
+                        pg_try_call(|| {
+                            sift_is_score_expr(crate::pg::node_ptr(a).cast(), b as u32, (&raw mut is_max).cast())
+                        })
+                    }?;
+                    out[0] = u64::from(ok && !is_max);
+                }
+                10 => {
+                    out[0] = strip_safe_json_casts(ptr::from_ref(ap_ro).cast_mut().cast(), crate::pg::node_ptr(a))?
+                        as usize as u64
+                }
+                11 => {
+                    let f = if b == 1 {
+                        agg_planned_qual_may_raise as *mut sift_abi::PgNode
+                    } else {
+                        agg_planned_expr_may_raise as *mut sift_abi::PgNode
+                    };
+                    out[0] = invoke::bool_ptr_ptr(f, ap_ro.root.cast(), crate::pg::node_ptr(a))?;
+                }
+                12 => {
+                    let qc = catalog::qual_cost(crate::pg::node_ptr(a), ap_ro.root.cast())?;
+                    let cpu_op = snapshot::planner_settings().operator_cost;
+                    out[0] = u64::from(f64::from_bits(qc.1) > 10.0 * cpu_op);
+                }
+                13 => {
+                    let mut in_order = false;
+                    for path in list_ptrs(read::relopt_pathlist(ap_ro.out).cast()) {
+                        if tag_of(path) != TAG_CUSTOM_PATH && catalog::disabled(path)? == 0 && !sorts_all(path) {
+                            in_order = true;
+                        }
+                    }
+                    out[0] = u64::from(in_order);
+                }
+                14 => {
+                    let q = crate::pg::node_ptr(nodes::planner(ap_ro.root.cast())[0]);
+                    let lead = ap_ro.spec.keys[ap_ro.spec.topk_item[0].pos as usize];
+                    let sorted = list_copy_head(read::query_sort_clause(q).cast(), ap_ro.spec.ntopk)?;
+                    let r0 = nodes::relation(ap_ro.rel.cast());
+                    // SAFETY: `ap_ro.spec.ext` is null or a live `CSiftAggExt`.
+                    let jrow = unsafe { ap_ro.spec.ext.as_ref() }.is_some_and(|x| x.jexpr_row);
+                    out[0] = (q) as usize as u64;
+                    out[1] = r0[3];
+                    out[2] = (r0[0] & 0xFFFF)
+                        | (u64::from(!ap_ro.text.is_null() && list_len(ap_ro.text_queries.cast()) == 1) << 32)
+                        | (u64::from(lead.derive == 0 && lead.src != SAGG_SRC_DIM) << 33)
+                        | (u64::from(jrow) << 34)
+                        | ((ap_ro.spec.ntopk as u64) << 40);
+                    out[3] = (throwing::sort_expressions(sorted, read::query_target_list(q).cast())?) as usize as u64;
+                }
+                _ => {}
+            }
+            Ok(out)
+        });
+        let host = PtRestHost::new(&_ext);
+        run_plan_tail_entry(30, &host, &[], &mut out)?;
+    }
     ap.spec.rows_unbounded = out[1] != 0;
     Ok(out[0] != 0 || agg_refused_at(ap, AGG_REFUSE_TOPN_SHAPE, ptr::null_mut()))
 }
-pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
-    let ap = unsafe { &mut *p };
+pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-    let ext = agg_spec_ext(p.cast())?;
+    let ext = agg_spec_ext(ptr::from_mut(ap).cast())?;
     let jmem = ap.spec.jmembers;
     ap.spec = zero_spec();
     ap.spec.relid = ap.relid;
@@ -248,13 +244,13 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     ap.why = AGG_REFUSE_NONE;
     ap.why_at = ptr::null_mut();
     Ok(!ap.ops.is_null()
-        && index_complete_impl(p)?
-        && rows_keys(p)?
-        && rows_outputs_impl(p)?
-        && rows_quals(p)?
-        && rows_quiet(p)?
-        && rows_served(p)?
-        && (!crate::plan::qual::jsonb::eval::json_type_clash((&raw const ap.spec))?
+        && index_complete_impl(ap)?
+        && rows_keys(ap)?
+        && rows_outputs_impl(ap)?
+        && rows_quals(ap)?
+        && rows_quiet(ap)?
+        && rows_served(ap)?
+        && (!crate::plan::qual::jsonb::eval::json_type_clash(&ap.spec)?
             || agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut()))
         && (unsafe { json_cast_order_ok_impl(ap) }? || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
 }
@@ -262,7 +258,7 @@ pub fn rows_index_price_impl(
     root: *mut sift_abi::PgNode,
     rel: *mut sift_abi::PgNode,
     ix: *mut sift_abi::HostIndexOptInfo,
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     open: &mut f64,
     scan: &mut f64,
     walks: &mut bool,
@@ -276,13 +272,13 @@ pub fn rows_index_price_impl(
     let (rows, tuples) = (f64::from_bits(r3[0]), f64::from_bits(r3[1]));
     let walked = if can_walk {
         let sel = (rows / tuples.max(1.0)).max(1e-9);
-        f64::from_bits(invoke::f64_ptr_f64(walk_fn, spec as *mut sift_abi::PgNode, sel.to_bits())?)
+        f64::from_bits(invoke::f64_ptr_f64(walk_fn, ptr::from_ref(spec).cast_mut().cast(), sel.to_bits())?)
     } else {
         -1.0
     };
     let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
     set::rel_target(scan_rel, rows_scan_target(rel, ix.cast(), spec)?);
-    let vqual = unsafe { (*spec).vqual };
+    let vqual = spec.vqual;
     (*open, *scan) =
         crate::plan::pb::price_bytes::scan_price_rs(root.cast(), scan_rel.cast(), ix.cast(), 0, vqual.cast())?;
     let hf = if walked >= 0.0 { heap_fetch_cost(rel, walked.min(tuples))? } else { 0.0 };
@@ -302,11 +298,10 @@ pub fn rows_index_price_impl(
     *walks = nwalks;
     Ok(fed)
 }
-fn rows_table_scan(p: *mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Result<bool, SiftError> {
-    if !cols_api::plan_table_rs(p.cast(), relid)? || !rows_compile_impl(p, k)? {
+fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Result<bool, SiftError> {
+    if !cols_api::plan_table_rs(ptr::from_mut(ap).cast(), relid)? || !rows_compile_impl(ap, k)? {
         return Ok(false);
     }
-    let ap = unsafe { &*p };
     let root = ap.root.cast::<c_void>();
     let rel = ap.rel;
     let r0 = nodes::relation(rel.cast());
@@ -327,6 +322,7 @@ fn rows_table_scan(p: *mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Resu
     let in_c = CSiftAggCostIn {
         open: SIFT_OPEN_OPS * cpu_op,
         qual_row: f64::from_bits(
+            // SAFETY: `root` and `ap.spec.vqual` are live planner pointers.
             unsafe {
                 sift_agg_table_qual_cost((root).cast(), (u64::from(relid)) as u32, (ap.spec.vqual).cast_const().cast())
             }
@@ -372,8 +368,8 @@ fn rows_rel_path(
         p.score_ok = true;
         p.batch_ok = true;
         p.rows_from_store = from_store;
-        return if rows_table_scan(&raw mut p, relid, k, &mut scan)? {
-            rows_path(&raw mut p, k, rows, scan, rows, ptr::null_mut(), 0.0, 0.0)
+        return if rows_table_scan(&mut p, relid, k, &mut scan)? {
+            rows_path(&mut p, k, rows, scan, rows, ptr::null_mut(), 0.0, 0.0)
         } else {
             Ok(ptr::null_mut())
         };
@@ -395,15 +391,14 @@ fn rows_rel_path(
         p.rows_from_store = from_store;
         let irel = catalog::index_open(u64::from(ix_oid))?;
         cols_api::plan_index_rs((&raw mut p).cast(), irel)?;
-        let ok = rows_compile_impl(&raw mut p, k)?;
+        let ok = rows_compile_impl(&mut p, k)?;
         let _ = catalog::index_close(irel)?;
         if !ok {
             continue;
         }
         let (mut open, mut walks) = (0.0f64, false);
-        let fed =
-            rows_index_price_impl(root.cast(), rel, ix.cast(), &raw const p.spec, &mut open, &mut scan, &mut walks)?;
-        let path = rows_path(&raw mut p, k, rows, scan, fed, ptr::null_mut(), 0.0, 0.0)?;
+        let fed = rows_index_price_impl(root.cast(), rel, ix.cast(), &p.spec, &mut open, &mut scan, &mut walks)?;
+        let path = rows_path(&mut p, k, rows, scan, fed, ptr::null_mut(), 0.0, 0.0)?;
         if best.is_null() || f64::from_bits(read::path_total(path)) < f64::from_bits(read::path_total(best)) {
             best = path.cast();
         }
@@ -520,7 +515,7 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
             let scan_rel = crate::plan::host::pg::make_or_copy(26, rel.cast())?;
             if (*spec).rows {
                 let ix = crate::pg::node_ptr(nodes::relation_source(s as *mut sift_abi::PgNode)[2]);
-                set::rel_target(scan_rel, rows_scan_target(rel.cast(), ix, spec)?);
+                set::rel_target(scan_rel, rows_scan_target(rel.cast(), ix, &*spec)?);
             }
             (*open, *total) = source_price(root, scan_rel, &*s.cast(), 0, false)?;
             Ok(())
@@ -539,7 +534,7 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
     unsafe {
         run_pg(0.0, || {
             let (mut o, mut sc, mut w) = (*open, *scan, false);
-            let fed = rows_index_price_impl(root.cast(), rel.cast(), ix.cast(), spec, &mut o, &mut sc, &mut w)?;
+            let fed = rows_index_price_impl(root.cast(), rel.cast(), ix.cast(), &*spec, &mut o, &mut sc, &mut w)?;
             *open = o;
             *scan = sc;
             guard::write_opt(walks, w);

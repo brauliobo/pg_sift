@@ -161,8 +161,8 @@ fn unnest_left_join_impl(
     set::var_nulling(mark, bms_make_singleton(jrti)?);
     Ok([make_null_test(mark, true, -1)?, 1, 0, 0])
 }
-fn presence_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = unsafe { &*p };
+fn presence_qual(ap: &CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let p = ptr::from_ref(ap).cast_mut();
     let is_bt = tag_of(c) == TAG_BOOL_TEST;
     let bt_type = if is_bt { read::boolean_test(c) as i32 } else { 0 };
     let uk = cols::plan_unnest_keys_rs(p.cast())?;
@@ -189,8 +189,8 @@ fn presence_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift
     )?;
     index_qual_impl(p, op)
 }
-fn filter_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = unsafe { &*p };
+fn filter_qual(ap: &CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let p = ptr::from_ref(ap).cast_mut();
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
         let vnos = throwing::varnos(ap.root.cast(), c, u64::MAX)?;
@@ -201,22 +201,22 @@ fn filter_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_a
     if on_elem {
         return Ok(unsafe { crate::plan::unnest::elements_quals::elem_qual_inner(&mut *p.cast(), c, false) }?);
     }
-    let pq = presence_qual(p, c)?;
+    let pq = presence_qual(ap, c)?;
     if !pq.is_null() {
         return Ok(pq);
     }
     let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), (c) as usize as u64, true, true)?;
     index_qual_impl(p, jt)
 }
-fn derived_qual(p: *mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn derived_qual(ap: &mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if expr_type_mod_coll(e)?.0 != BOOLOID {
         return Ok(ptr::null_mut());
     }
     let mut col = zero_col();
-    if !cols_api::pg_derived_col_rs(p.cast(), e, false, (&raw mut col).cast())? {
+    if !cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, false, (&raw mut col).cast())? {
         return Ok(ptr::null_mut());
     }
-    let slot = upsert_fcol_rs(unsafe { &mut (*p).spec }, &col);
+    let slot = upsert_fcol_rs(&mut ap.spec, &col);
     if slot == 0 {
         return Ok(ptr::null_mut());
     }
@@ -225,17 +225,22 @@ fn derived_qual(p: *mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<*mut sift_
     set::boolean_test(bt, 0);
     Ok(bt)
 }
-fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let ap_cell = core::cell::RefCell::new(ap);
     let snap_cell = core::cell::RefCell::new(<CSiftAggCompileSnap as sift_pg_base::zero::FromZeros>::new_zeroed());
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
         let mut out = [0u64; 4];
+        let mut ap_guard = ap_cell.borrow_mut();
+        let ap: &mut CAggPlan = *ap_guard;
+        let p = ptr::from_mut(ap);
         match d {
-            2 => out[0] = (filter_qual(p, crate::pg::node_ptr(a))?) as usize as u64,
+            2 => out[0] = (filter_qual(ap, crate::pg::node_ptr(a))?) as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
             4 => out[0] = (unsafe { unnest_test_qual_impl(&*p, crate::pg::node_ptr(a))? }) as usize as u64,
             5 => {
                 let rel = plan_rel_impl(unsafe { &*p })?;
                 let mut rest = ptr::null_mut::<sift_abi::PgNode>();
+                // SAFETY: `p` and `a` are live planner pointers.
                 let quals = unsafe {
                     sift_agg_tests_contains_quals(p.cast(), crate::pg::node_ptr(a).cast(), (&raw mut rest).cast())
                 }
@@ -247,9 +252,9 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
                 };
                 out = [(quals) as usize as u64, (rest) as usize as u64, (tests) as usize as u64, 0];
             }
-            6 => out[0] = derived_qual(p, crate::pg::node_ptr(a))? as usize as u64,
+            6 => out[0] = derived_qual(ap, crate::pg::node_ptr(a))? as usize as u64,
             7 => out[0] = (index_qual_impl(p, a)?) as usize as u64,
-            8 => unsafe { (*p).in_filter = a != 0 },
+            8 => ap.in_filter = a != 0,
             9 => {
                 let att = a as i64 as i32;
                 out = [
@@ -259,12 +264,12 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
                     0,
                 ];
             }
-            10 => out[0] = u64::from(unsafe { !(*p).tests.is_null() }),
+            10 => out[0] = u64::from(!ap.tests.is_null()),
             11 => {
-                *snap_cell.borrow_mut() = CSiftAggCompileSnap::take(unsafe { &mut *p });
+                *snap_cell.borrow_mut() = CSiftAggCompileSnap::take(ap);
             }
             12 => {
-                snap_cell.borrow().restore(unsafe { &mut *p })?;
+                snap_cell.borrow().restore(ap)?;
             }
             _ => {}
         }
@@ -275,43 +280,42 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
     Ok(crate::pg::node_ptr(out[0]))
 }
-pub fn tests_bool_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    run_filter_pt(18, p, clause)
+pub fn tests_bool_qual_impl(ap: &mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    run_filter_pt(18, ap, clause)
 }
-pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
-    unsafe {
-        let (ok, nf) = placeholder_values_impl(p, filter)?;
-        if !ok {
-            return Ok(None);
-        }
-        filter = nf;
-        let snap = CSiftAggCompileSnap::take(&mut *p);
-        let orig = filter;
-        filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
-        let mut quals = run_filter_pt(19, p, filter)?;
-        let mut reg_res = if !quals.is_null() { invoke::register_qual(p.cast(), quals)? } else { Default::default() };
-        if quals.is_null() || reg_res.ok == 0 {
-            snap.restore(&mut *p)?;
-            filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
-            let dq = derived_qual(p, crate::pg::node_ptr(filter))?;
-            quals = if !dq.is_null() { list_make1(dq)? } else { ptr::null_mut() };
-            reg_res = if !quals.is_null() { invoke::register_qual(p.cast(), quals)? } else { Default::default() };
-            if quals.is_null() || reg_res.ok == 0 {
-                snap.restore(&mut *p)?;
-                return Ok(None);
-            }
-        }
-        let ap = &mut *p;
-        let Some((append_new, fclause)) = freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters) else {
-            snap.restore(&mut *p)?;
-            return Ok(None);
-        };
-        if append_new {
-            ap.spec.filter = (lappend(ap.spec.filter.cast(), (quals) as usize as u64)?).cast();
-            ap.spec.nfilters += 1;
-        }
-        Ok(Some(fclause))
+pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
+    let (ok, nf) = placeholder_values_impl(Some(ap), filter)?;
+    if !ok {
+        return Ok(None);
     }
+    filter = nf;
+    let snap = CSiftAggCompileSnap::take(ap);
+    let orig = filter;
+    filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
+    let mut quals = run_filter_pt(19, ap, filter)?;
+    let mut reg_res =
+        if !quals.is_null() { invoke::register_qual(ptr::from_mut(ap).cast(), quals)? } else { Default::default() };
+    if quals.is_null() || reg_res.ok == 0 {
+        snap.restore(ap)?;
+        filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
+        let dq = derived_qual(ap, crate::pg::node_ptr(filter))?;
+        quals = if !dq.is_null() { list_make1(dq)? } else { ptr::null_mut() };
+        reg_res =
+            if !quals.is_null() { invoke::register_qual(ptr::from_mut(ap).cast(), quals)? } else { Default::default() };
+        if quals.is_null() || reg_res.ok == 0 {
+            snap.restore(ap)?;
+            return Ok(None);
+        }
+    }
+    let Some((append_new, fclause)) = freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters) else {
+        snap.restore(ap)?;
+        return Ok(None);
+    };
+    if append_new {
+        ap.spec.filter = (lappend(ap.spec.filter.cast(), (quals) as usize as u64)?).cast();
+        ap.spec.nfilters += 1;
+    }
+    Ok(Some(fclause))
 }
 fn build_or_saop_from_vals(
     key: u64,

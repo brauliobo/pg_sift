@@ -34,8 +34,7 @@ fn run_ql(entry: u32, args: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> 
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(crate::pg::node_ptr(out[0]))
 }
-pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
-    let ap = unsafe { &*p };
+pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     if ap.index.is_null() {
         return Ok(true);
     }
@@ -44,6 +43,7 @@ pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let mut cl = ptr::null_mut::<sift_abi::PgNode>();
+    // SAFETY: `ap.rel` is a live `RelOptInfo` whose restriction list holds live nodes.
     for ri in unsafe {
         sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
             crate::pg::u64_const::<PgList>(nodes::relation(ap.rel.cast())[3]).cast(),
@@ -175,12 +175,11 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     ap.key_quals = list_concat(ap.key_quals.cast(), kqs.cast())?.cast();
     Ok(true)
 }
-pub fn compile_quals_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is a live `CAggPlan` passed by planner compilation.
-    if fast_plain_btree_quals(unsafe { &mut *p })? {
+pub fn compile_quals_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
+    if fast_plain_btree_quals(ap)? {
         return Ok(true);
     }
-    Ok(!run_ql(41, &[p.cast::<c_void>() as usize as u64])?.is_null())
+    Ok(!run_ql(41, &[ptr::from_mut(ap).cast::<c_void>() as usize as u64])?.is_null())
 }
 pub unsafe extern "C" fn sift_agg_doc_present_var(
     p: *const CAggPlan,

@@ -267,7 +267,8 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }
                 33 => a.action = u64::from(sift_agg_is_lateral_arm_case(p0.cast(), p1.cast())?),
                 34 => {
-                    let (ok, values) = placeholder_values_impl(p0.cast(), u64_p(p1))?;
+                    // SAFETY: request carries null or a live `CAggPlan` pointer.
+                    let (ok, values) = placeholder_values_impl(unsafe { p0.cast::<CAggPlan>().as_ref() }, u64_p(p1))?;
                     a.action = u64::from(ok);
                     a.input = crate::pg::node_ptr(values).cast();
                 }
@@ -394,7 +395,10 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let relid_i = read::relopt_relid(rl);
                 let ra = pg::planner_rte(rt.cast(), relid_i)?;
                 let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-                let ex = crate::pg::node_ptr(placeholder_values_impl(p.cast(), u64_p(wa))?.1);
+                // SAFETY: `p` is null or a live `CAggPlan` pointer from the host request.
+                let ex = crate::pg::node_ptr(
+                    placeholder_values_impl(unsafe { p.cast::<CAggPlan>().as_ref() }, u64_p(wa))?.1,
+                );
                 pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
                 let dp = pg::deparse(ex.cast(), rid, 0, 0)?;
                 a.plan = dp.cast();
