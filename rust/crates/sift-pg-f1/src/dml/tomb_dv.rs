@@ -6,7 +6,7 @@ use sift_abi::HostMemCtx;
 pub use sift_abi::ffi::CSiftTomb;
 use sift_f1_store::tomb::{
     SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SiftDvDesc as RsDvDesc, SiftDvRec as RsDvRec,
-    SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of,
+    SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_header_slots, dv_rekey_slots,
 };
 use sift_host::SiftError;
 const _: () = assert!(size_of::<CSiftTomb>() == 32);
@@ -106,33 +106,8 @@ impl<'a> DeletionSlots<'a> {
     }
 }
 pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u32 {
-    unsafe {
-        if avail < 2 || e.is_null() {
-            return 0;
-        }
-        let inspect = (avail as usize).min(2);
-        let head = crate::guard::opt_slice(e, inspect);
-        let pair = [RsTomb::from(head[0]), RsTomb::from(head[1])];
-        if pair[0].kind != sift_f1_store::tomb::SiftTombKind::Dvec as u16
-            || pair[1].kind != sift_f1_store::tomb::SiftTombKind::DvecBody as u16
-        {
-            return 0;
-        }
-        let desc = RsDvDesc::from_bytes(&pair[1].body_payload());
-        let bitmap = (pair[0].flags & SIFT_DV_BITMAP) != 0;
-        let bytes = if bitmap { u64::from(desc.span).div_ceil(8) } else { u64::from(desc.count) * 2 };
-        if desc.count == 0 || desc.span == 0 || bytes > SIFT_DV_DATA_MAX as u64 {
-            return 0;
-        }
-        let total = 2 + (bytes as usize).div_ceil(SIFT_DV_SLOT_BYTES);
-        if total <= avail as usize {
-            let full = crate::guard::opt_slice(e, total);
-            let rs_full: Vec<RsTomb> = full.iter().copied().map(RsTomb::from).collect();
-            dv_slots_of(&rs_full).unwrap_or(0) as u32
-        } else {
-            0
-        }
-    }
+    let head = unsafe { crate::guard::opt_slice(e, (avail as usize).min(2)) };
+    dv_header_slots(head).filter(|&n| n <= avail as usize).unwrap_or(0) as u32
 }
 pub fn sift_dv_rekey_slots(slots: &mut [CSiftTomb], generation: u64, part: u32) {
     if slots.len() < 2 {

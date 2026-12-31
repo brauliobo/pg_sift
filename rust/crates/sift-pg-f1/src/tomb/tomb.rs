@@ -1,6 +1,5 @@
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
 pub use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TOMB_LOCK};
-use crate::guard::opt_slice;
 use crate::store::types::CSiftSegEntry;
 use core::mem::size_of;
 #[cfg(feature = "testing")]
@@ -82,29 +81,4 @@ pub fn sift_tomb_over(entries: u64) -> bool {
 }
 pub fn sift_tomb_pressure(entries: u64) -> bool {
     entries >= SIFT_TOMB_PRESSURE_ENTRIES
-}
-pub unsafe fn sift_rs_f1_tomb_fit_whole(
-    ents: *const CSiftTomb,
-    n: i32,
-    room: i32,
-    dv_slots_fn: unsafe extern "C" fn(*const CSiftTomb, u32) -> u32,
-) -> i32 {
-    unsafe {
-        if n <= 0 || room <= 0 || ents.is_null() {
-            return 0;
-        }
-        let s = opt_slice(ents, n.max(0) as usize);
-        let (mut k, room_u) = (0usize, room as usize);
-        loop {
-            if k >= s.len() {
-                break;
-            }
-            let len = if s[k].kind == 6 { dv_slots_fn(ents.add(k), (s.len() - k) as u32) as usize } else { 1 };
-            if k + len > room_u {
-                break;
-            }
-            k += len;
-        }
-        k as i32
-    }
 }

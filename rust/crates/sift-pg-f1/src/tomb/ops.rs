@@ -1,7 +1,6 @@
 pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
-    pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
     pub(crate) use crate::lane::lane::{CSiftLaneData, sift_lane_init_header, sift_lane_init_page};
     pub(crate) use crate::lane::ops::{
         lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs, try_lane_read_locked,
@@ -21,7 +20,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo};
     pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
     pub(crate) use crate::tomb::runtime::sift_tomb_find_seg;
-    pub(crate) use crate::tomb::tomb::{CSiftTomb, sift_rs_f1_tomb_fit_whole};
+    pub(crate) use crate::tomb::tomb::CSiftTomb;
     pub(crate) use crate::tomb::write::{
         CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
     };

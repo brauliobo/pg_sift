@@ -180,17 +180,41 @@ pub fn dv_encode(generation: u64, part: u32, xid: u32, cid: u32, mut rows: &[u32
 
 /// Returns total slot count of the `DVEC` record starting at `slots[0]`, or `None` if invalid.
 pub fn dv_slots_of(slots: &[SiftTomb]) -> Option<usize> {
-    if slots.len() < 2 || slots[0].kind != SiftTombKind::Dvec as u16 || slots[1].kind != SiftTombKind::DvecBody as u16 {
+    dv_header_slots(slots).filter(|&n| n <= slots.len())
+}
+
+pub fn dv_header_slots<T: Copy + Into<SiftTomb>>(slots: &[T]) -> Option<usize> {
+    let [head, body, ..] = slots else { return None };
+    let (head, body) = ((*head).into(), (*body).into());
+    if head.kind != SiftTombKind::Dvec as u16 || body.kind != SiftTombKind::DvecBody as u16 {
         return None;
     }
-    let desc = SiftDvDesc::from_bytes(&slots[1].body_payload());
-    let bitmap = (slots[0].flags & SIFT_DV_BITMAP) != 0;
+    let desc = SiftDvDesc::from_bytes(&body.body_payload());
+    let bitmap = (head.flags & SIFT_DV_BITMAP) != 0;
     let bytes = if bitmap { (desc.span as u64).div_ceil(8) } else { u64::from(desc.count) * 2 };
     if desc.count == 0 || desc.span == 0 || bytes > SIFT_DV_DATA_MAX as u64 {
         return None;
     }
-    let total = 2 + dv_data_slots(bytes as usize);
-    if total <= slots.len() { Some(total) } else { None }
+    Some(2 + dv_data_slots(bytes as usize))
+}
+
+pub fn tomb_page_prefix<T: Copy + Into<SiftTomb>>(mut entries: &[T], room: usize) -> Result<usize, SiftError> {
+    let mut count = 0;
+    while let Some(&first) = entries.first() {
+        let len = if first.into().kind == SiftTombKind::Dvec as u16 {
+            dv_header_slots(entries)
+                .filter(|&n| n <= entries.len())
+                .ok_or_else(|| corrupt_data("malformed DVEC slot sequence"))?
+        } else {
+            1
+        };
+        if count + len > room {
+            break;
+        }
+        count += len;
+        entries = &entries[len..];
+    }
+    Ok(count)
 }
 
 /// Decodes a `DVEC` record from `slots`.

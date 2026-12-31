@@ -52,3 +52,24 @@ impl DvGenExt for sift_f1_store::tomb::SiftDvRec {
         self.generation
     }
 }
+
+#[test]
+fn page_prefix_never_splits_a_vector_or_retries_a_damaged_header() {
+    use sift_f1_store::tomb::{SIFT_TOMB_CAP, SiftTomb, SiftTombKind, tomb_page_prefix};
+
+    for rows in [vec![1, 2048, 4096], (0..100).collect()] {
+        let vector = dv_encode(7, 1, 101, 0, &rows).unwrap();
+        for end in 1..vector.len() {
+            assert!(tomb_page_prefix(&vector[..end], SIFT_TOMB_CAP).is_err());
+        }
+        let delete = SiftTomb { kind: SiftTombKind::Delete as u16, ..Default::default() };
+        let batch = [&[delete][..], &vector, &[delete]].concat();
+        for room in 0..=batch.len() {
+            let expected = if room == 0 || room > vector.len() { room } else { 1 };
+            assert_eq!(tomb_page_prefix(&batch, room).unwrap(), expected);
+        }
+        let mut damaged = batch;
+        damaged[2] = delete;
+        assert!(tomb_page_prefix(&damaged, SIFT_TOMB_CAP).is_err());
+    }
+}

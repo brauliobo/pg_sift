@@ -200,6 +200,9 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                             let slots = unsafe {
                                 crate::host::f1::sift_dv_slots_of(all.as_ptr().add(at).cast(), (all.len() - at) as u32)
                             } as usize;
+                            if slots == 0 {
+                                return Err(SiftError::corrupt_index("malformed DVEC slot sequence"));
+                            }
                             if st.is_null() {
                                 let bc_res = unsafe {
                                     host_out(Default::default(), |bc_res, eb| {

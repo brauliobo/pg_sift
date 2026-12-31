@@ -2,7 +2,7 @@
 //! log replaces them.
 
 use crate::common::invariant_err;
-use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_slots_of};
+use crate::dml::tomb_dv::sift_dv_decode;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::runs::{MergedTombs, TombCursor};
 use crate::tomb::runtime::tomb_flatten_inner;
@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ops::Range;
 use sift_f1_col::fold_marks::EntrySlices;
 use sift_host::SiftError;
-use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_maint::tomb_alg::find_tomb_run;
 use std::collections::VecDeque;
 
@@ -21,13 +21,8 @@ fn cut_short() -> SiftError {
 
 /// The number of entries of the deletion record that starts with `head`.
 fn record_len(head: &[CSiftTomb]) -> Result<usize, SiftError> {
-    let mut record = [CSiftTomb::default(); SIFT_TOMB_CAP];
-    record[..2].copy_from_slice(head);
-    // SAFETY: the pointer covers as many entries as the call says.
-    match unsafe { sift_dv_slots_of(record.as_ptr(), SIFT_TOMB_CAP as u32) } as usize {
-        want @ 2..=SIFT_TOMB_CAP => Ok(want),
-        _ => Err(invariant_err("sift: a deletion record of the tombstone log is damaged")),
-    }
+    sift_f1_store::tomb::dv_header_slots(head)
+        .ok_or_else(|| invariant_err("sift: a deletion record of the tombstone log is damaged"))
 }
 
 /// Every entry of the log, ordered by key and then by age.

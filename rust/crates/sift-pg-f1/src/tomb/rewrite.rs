@@ -138,7 +138,8 @@ pub(crate) unsafe fn tomb_prep_rs(
             tomb_corrupt_rs(rel, &msg)?;
             return Err(SiftError::corrupt_index(msg));
         }
-        let mut count = sift_rs_f1_tomb_fit_whole(ents, n, (SIFT_TOMB_CAP as u32 - used) as i32, sift_dv_slots_of);
+        let entries = sift_pg_base::guard::opt_slice(ents, n as usize);
+        let mut count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP - used as usize)? as i32;
         if count == 0 {
             let first_kind = (*ents).kind;
             let sd = log.is_null() || (*log).keys.lineage != 0 || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
@@ -172,7 +173,7 @@ pub(crate) unsafe fn tomb_prep_rs(
                 sum.next = buf_page_info(tail_buf.buf).blk;
                 tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum)?;
             }
-            count = sift_rs_f1_tomb_fit_whole(ents, n, SIFT_TOMB_CAP as i32, sift_dv_slots_of);
+            count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP)? as i32;
         }
         let head_buf = read_tomb_head_guard(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
         Ok(CSiftTombAppend { head: head_buf.into_raw().0, tail: tail_buf.into_raw().0, count })
