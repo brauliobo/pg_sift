@@ -16,7 +16,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
-pub unsafe extern "C" fn sift_agg_star_budget(ndims: c_int) -> u64 {
+pub unsafe fn sift_agg_star_budget(ndims: c_int) -> u64 {
     unsafe { s1_pg_call(0u64, || star_budget_for(ndims)) }
 }
 pub unsafe extern "C" fn sift_agg_star_begin(

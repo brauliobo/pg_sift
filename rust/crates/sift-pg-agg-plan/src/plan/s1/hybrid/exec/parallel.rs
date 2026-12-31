@@ -226,18 +226,6 @@ pub fn rank_next(
     };
     Ok((out[0], out[1]))
 }
-pub fn group_new(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { crate::plan::group::driver::lifecycle::group_new_run(a2.cast(), a3.cast(), a4, 0, true) }?
-        .cast::<sift_abi::PgNode>())
-}
-pub fn group_finish(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { crate::plan::group::driver::lifecycle::group_finish_run(a2.cast()) }?;
-    Ok(())
-}
 pub fn group_free(a2: u64) -> Result<(), SiftError> {
     unsafe { crate::plan::group::driver::lifecycle::group_free_run(crate::pg::node_ptr(a2).cast()) }?;
     Ok(())

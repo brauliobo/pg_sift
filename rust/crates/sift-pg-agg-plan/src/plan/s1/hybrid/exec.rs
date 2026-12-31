@@ -83,11 +83,6 @@ pub fn scan_range_quals(
     };
     Ok((out[0], out[1]))
 }
-pub fn slot_info(a2: *mut sift_abi::PgNode, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = pg::slot_info(a3, 0)?;
-    unsafe { crate::plan::group::driver::lifecycle::group_next_run(a2.cast(), ap.values.cast(), ap.nulls.cast()) }
-        .map(u64::from)
-}
 pub fn add_scan_stats(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarExec::default();

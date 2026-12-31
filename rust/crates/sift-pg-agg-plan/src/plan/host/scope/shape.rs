@@ -264,7 +264,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 34 => {
                     let (ok, values) = placeholder_values_impl(p0.cast(), u64_p(p1))?;
                     a.action = u64::from(ok);
-                    a.input = u2p(values).cast();
+                    a.input = crate::pg::node_ptr(values).cast();
                 }
                 35 => a.root = u2p(crate::plan::tail::rows_out::below_join_strip_mut(p0.cast())?).cast(),
                 36 => a.root = crate::plan::tail::rows_out::placeholder_unwrap_impl(p0.cast(), p1.cast())?.cast(),
@@ -403,7 +403,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let relid_i = read::relopt_relid(rl);
                 let ra = pg::planner_rte(rt.cast(), relid_i)?;
                 let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-                let ex: *mut PgNode = u2p(placeholder_values_impl(p.cast(), u64_p(wa))?.1).cast();
+                let ex = crate::pg::node_ptr(placeholder_values_impl(p.cast(), u64_p(wa))?.1);
                 pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
                 let dp = pg::deparse(ex.cast(), rid, 0, 0)?;
                 a.plan = dp.cast();

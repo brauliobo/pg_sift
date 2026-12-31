@@ -109,7 +109,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let gcx = pg::create_context(es_query_cxt, c"sift hybrid agg groups".as_ptr().cast())?;
                     let batch_cx = pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
                     let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
-                    let group = exec::group_new(crate::pg::node_ptr(spec), gcx, crate::pg::node_ptr(group_desc))?;
+                    let group = crate::plan::group::driver::lifecycle::group_new_run(
+                        crate::pg::u64_const(spec),
+                        gcx.cast(),
+                        crate::pg::node_ptr(group_desc),
+                        0,
+                        true,
+                    )?
+                    .cast::<sift_abi::PgNode>();
                     let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                     let fold = fio_out[0];
                     let cols_p = crate::pg::node_ptr(fio_out[1]);
@@ -131,13 +138,18 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                     hybrid_finish(sh)?;
                     let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
-                    let _ = exec::group_finish(group)?;
+                    crate::plan::group::driver::lifecycle::group_finish_run(group.cast())?;
                 }
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tuple_cx.cast());
                 let group = (*ptr).group;
-                if exec::slot_info(group, slot)? != 0 {
+                let cells = pg::slot_info(slot, 0)?;
+                if crate::plan::group::driver::lifecycle::group_next_run(
+                    group.cast(),
+                    cells.values.cast(),
+                    cells.nulls.cast(),
+                )? {
                     for i in ngroup..natts {
                         let _ = executor::set_slot_value(slot, i as u64, 0, true)?;
                     }

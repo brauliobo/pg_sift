@@ -326,7 +326,14 @@ fn push_run(node: *mut sift_abi::PgNode, st: &mut PushState, estate: *mut sift_a
             let mt_used = sift_mem_used(&raw mut mt) as u64;
             let (use_array, chunk) = push_scan_chunk_plan(n, budget, mt_used.max(used_keys), work_budget, is_unnest);
             st.nvalues = n;
-            st.group = join_host::ext::group_new_within(st.spec, st.gcx, desc, budget)?;
+            st.group = crate::plan::group::driver::lifecycle::group_new_run(
+                st.spec.cast(),
+                st.gcx.cast(),
+                desc,
+                budget,
+                false,
+            )?
+            .cast();
             let chunk_cx = join_host::create_child_context(mt.root_cx.cast(), c"sift agg push chunk".as_ptr().cast())?;
             if !use_array {
                 let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());

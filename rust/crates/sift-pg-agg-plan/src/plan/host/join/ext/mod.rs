@@ -559,15 +559,6 @@ pub fn rel_open(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError
 pub fn group_new(a: *mut PgNode, b: *mut PgNode, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe { pg_try_call(|| (sift_agg_group_new(a.cast(), b.cast(), value1.cast())).cast::<sift_abi::PgNode>()) }?)
 }
-pub fn group_new_within(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value1: *mut PgNode,
-    value2: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { crate::plan::group::driver::lifecycle::group_new_run(a.cast(), b.cast(), value1, value2, false) }?
-        .cast::<sift_abi::PgNode>())
-}
 pub fn order_next(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(sift_agg_order_next(a.cast(), b.cast()))) }?)
 }

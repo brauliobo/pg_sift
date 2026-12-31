@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_item(s: *const c_void, d: *const CSiftA
         s1_pg_call((), || s1_expr::pgexpr_item_at_pub(s.cast(), (*d).aux as c_int, out.cast()));
     }
 }
-pub unsafe extern "C" fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
+pub unsafe fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     unsafe { s1_pg_call(0, || s1_expr::pgexpr_vec_type_pub(s.cast(), d.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
