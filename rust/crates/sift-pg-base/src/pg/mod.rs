@@ -7,6 +7,8 @@ pub mod budget;
 #[cfg(feature = "host-pg")]
 pub mod buf;
 #[cfg(feature = "host-pg")]
+pub mod build;
+#[cfg(feature = "host-pg")]
 pub mod catalog;
 #[cfg(feature = "host-pg")]
 mod caught;

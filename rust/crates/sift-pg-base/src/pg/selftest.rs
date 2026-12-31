@@ -7,18 +7,22 @@ use core::{
     ptr,
     sync::atomic::{AtomicI64, Ordering},
 };
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgTupleDesc, SiftErrBuf, SiftStatus};
 use sift_host::{HostReport, SiftError};
 use sift_pg_sys::pg::{
-    ErrorContextCallback, InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHoldoffCount, errcontext_msg,
+    self, ErrorContextCallback, InterruptHoldoffCount, Node, OidFunctionCall4Coll, QueryCancelHoldoffCount,
+    errcontext_msg,
 };
 use std::time::Instant;
 
 use super::{
     IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap,
     RelFields, SnapFields, SqlCall, SqlState, StartedScan,
+    borrow::PgRef,
     budget::backend_budget,
+    build::{OwnedTupleSlot, PgListBuf, PgSetBuf, SlotKind},
     entry::{CallScope, FromPg, IntoPg},
+    executor::Slot,
     externs,
     frame::pg_result_out,
     guard, guard_with, pg_entry, server,
@@ -408,6 +412,43 @@ fn open_relations() -> Result<bool, PgError> {
     Ok(fields && refused && frozen == [false, false])
 }
 
+/// Lists, sets and slots that Rust makes: what they hold, what a failed change leaves, and that they lie in their context.
+fn built_values(calls: Calls) -> Result<bool, PgError> {
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
+    let cx = owner.mcxt();
+    let mut ints = PgListBuf::<i32>::new_in(cx);
+    let nil = ints.list().is_empty() && PgListBuf::<u32>::list_in(cx, &[])?.is_empty();
+    ints.push(-1)?;
+    ints.extend(&[7; 40])?;
+    let ints = ints.into_list();
+    let oids = PgListBuf::<u32>::list_in(cx, &[PG_CLASS, u32::MAX])?;
+    let numbers = ints.len() == 41 && ints.get(0) == Some(-1) && ints.iter().sum::<i32>() == 279;
+    let numbers = numbers && oids.iter().eq([PG_CLASS, u32::MAX]);
+    // SAFETY: the new node lives in the context.
+    let node = unsafe { PgRef::<Node>::from_raw(cx.switch(|| guard(|| pg::makeBoolConst(true, false)))?) };
+    let nodes = PgListBuf::<PgRef<'_, Node>>::list_in(cx, &[node, None])?;
+    let typed = nodes.get(0).map(PgRef::expr_type).transpose()? == Some(pg::BOOLOID);
+    let typed =
+        typed && (nodes.len(), nodes.get(1)) == (2, None) && nodes.node().is_some_and(|l| l.expr_type().is_err());
+    let mut set = PgSetBuf::new_in(cx);
+    for member in [3, 200, 64] {
+        set.insert(member)?;
+    }
+    set.remove(64)?;
+    let refused = set.insert(u32::MAX).is_err();
+    let members = refused && set.set().contains(200) && set.into_set().iter().eq([3, 200]);
+    let table = OpenRel::table(PG_CLASS, LockMode::ACCESS_SHARE)?;
+    let slots = {
+        let slot = OwnedTupleSlot::for_table(cx, &table)?;
+        // SAFETY: the open table keeps its descriptor.
+        let columns = unsafe { &*(*table.as_ptr().cast::<pg::RelationData>()).rd_att.cast::<PgTupleDesc>() };
+        let kept = OwnedTupleSlot::new_in(cx, columns, SlotKind::Virtual)?;
+        let failed = calls.raise().is_err();
+        failed && slot.is_empty() && slot.column_count() > 30 && slot.same_columns(&kept) && !slot.same_kind(&kept)
+    };
+    Ok(nil && numbers && typed && members && slots)
+}
+
 fn allocated() -> i64 {
     // SAFETY: the top context lives as long as the backend.
     unsafe { externs::MemoryContextMemAllocated(TopMemoryContext, true) as i64 }
@@ -516,6 +557,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         }
         41 => i64::from(open_relations()?),
         45 => fields_kept(calls),
+        46 => i64::from(built_values(calls)?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         27 => i64::from(scan_state(calls.arg as u32)?),

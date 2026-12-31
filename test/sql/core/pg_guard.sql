@@ -85,6 +85,7 @@ END $$;
 SELECT sift._test_guard(25);
 SELECT sift._test_guard(2) AS usable;
 SELECT sift._test_guard(41) AS relations;
+SELECT sift._test_guard(46) AS built_values;
 SELECT sift._test_guard(26);
 SELECT sift._test_guard(2) AS usable;
 

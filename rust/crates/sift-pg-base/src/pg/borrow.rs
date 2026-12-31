@@ -1,7 +1,7 @@
 //! PostgreSQL nodes, lists and sets as small `Copy` handles. The entry makes one with `from_raw`; everything after that is safe.
 //! A handle never gives out a Rust reference to a node, because PostgreSQL changes nodes in place: it copies the field that is read.
 use core::{ffi::c_int, marker::PhantomData, ptr::NonNull};
-use sift_pg_sys::pg::{Bitmapset, List, Node, NodeTag, Oid};
+use sift_pg_sys::pg::{Bitmapset, List, ListCell, Node, NodeTag, Oid};
 
 /// A live PostgreSQL object.
 #[derive(Debug)]
@@ -60,8 +60,9 @@ impl<'a, T> PgRef<'a, T> {
 /// # Safety
 /// A cell of a list with the tag `list_tag` begins with an `Item`.
 pub unsafe trait PgCell: Copy {
-    type Item;
+    type Item: Copy;
     fn list_tag() -> NodeTag;
+    fn cell(item: Self::Item) -> ListCell;
 }
 
 // SAFETY: a pointer cell; NULL is `None`, as for every transparent type around `NonNull`.
@@ -71,6 +72,11 @@ unsafe impl<T> PgCell for PgRef<'_, T> {
     #[inline(always)]
     fn list_tag() -> NodeTag {
         NodeTag::T_List
+    }
+
+    #[inline(always)]
+    fn cell(item: Option<Self>) -> ListCell {
+        ListCell { ptr_value: item.map_or(core::ptr::null_mut(), Self::as_ptr).cast() }
     }
 }
 
@@ -82,6 +88,11 @@ unsafe impl PgCell for c_int {
     fn list_tag() -> NodeTag {
         NodeTag::T_IntList
     }
+
+    #[inline(always)]
+    fn cell(item: c_int) -> ListCell {
+        ListCell { int_value: item }
+    }
 }
 
 // SAFETY: an OID cell.
@@ -91,6 +102,11 @@ unsafe impl PgCell for Oid {
     #[inline(always)]
     fn list_tag() -> NodeTag {
         NodeTag::T_OidList
+    }
+
+    #[inline(always)]
+    fn cell(item: Oid) -> ListCell {
+        ListCell { oid_value: item }
     }
 }
 
