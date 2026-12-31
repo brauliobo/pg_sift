@@ -351,9 +351,9 @@ pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done
     unsafe {
         let mut store = ptr::null_mut();
         crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store));
-        let nscope = sift_f2s_nscopes(store);
+        let nscope = sift_f2s_nscopes(&*store.cast());
         for s in 0..nscope {
-            if (done & (1u32 << s)) == 0 && sift_f2s_supported(rel.cast(), store, s) {
+            if (done & (1u32 << s)) == 0 && sift_f2s_supported(&*store.cast(), s) {
                 return true;
             }
         }
@@ -374,11 +374,11 @@ unsafe fn build_all_inner(
         sift_pg_f2_store_open(rel, &mut store)?;
         sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)?;
         let snap = RegisteredSnap::latest()?;
-        let nscope = sift_f2s_nscopes(store);
+        let nscope = sift_f2s_nscopes(&*store.cast());
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);
         let mut committed = false;
         for s in 0..nscope {
-            if (done & (1u32 << s)) != 0 || !sift_f2s_supported(rel.cast(), store, s) {
+            if (done & (1u32 << s)) != 0 || !sift_f2s_supported(&*store.cast(), s) {
                 continue;
             }
             let mut sc = CScopeCfgFull::default();

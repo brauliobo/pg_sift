@@ -83,7 +83,7 @@ impl ScopeOpenHost for Opener<'_> {
         let present = hdr.flags & SIFT_SMETA_DSETS != 0;
         // SAFETY: `load` allocated `cfg`, which the first call fills.
         unsafe {
-            pg_try_copy(|| sift_f2s_storage_cfg(&read.storage, store, read.ord, cfg))?;
+            pg_try_copy(|| sift_f2s_storage_cfg(&read.storage(), store, read.ord, cfg))?;
             let shape = &mut (*cfg).shape;
             let declared = u32::from(shape.ndsets);
             if !present {
@@ -131,7 +131,7 @@ impl ScopeOpenHost for Opener<'_> {
         }
     }
     fn maps_match(&mut self) -> Result<bool, SiftError> {
-        let (cfg, maps) = (self.cfg, self.read.maps);
+        let (cfg, maps) = (self.cfg, self.read.maps.map_or(ptr::null(), |maps| ptr::from_ref(maps.0)));
         // SAFETY: `measures` bound the maps of `cfg`.
         unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg, maps.cast())) }
     }
@@ -189,7 +189,7 @@ impl ScopeOpenHost for Opener<'_> {
                 (*cfg).mem = sift_f2s_mem_open(heap, owner, store.cast(), cfg.cast(), false).cast();
                 let nparts = (*meta).hdr.nparts as i32;
                 let pairs = ptr::null_mut();
-                sift_f2s_parts_new(rel, store.cast(), heap, cfg, read.snap, pairs, nparts)
+                sift_f2s_parts_new(rel, store.cast(), heap, cfg, read.snap.as_ptr(), pairs, nparts)
             })?;
             (*self.sc).entity.arg = self.p;
             (*self.p).path_meas = need.path_meas;
@@ -211,11 +211,9 @@ impl ScopeOpenHost for Opener<'_> {
                 col if col > 0 => *(*store).att_first.add(col as usize),
                 _ => -1,
             };
-            (*self.p).km = read.key_map;
+            (*self.p).km = read.key_map();
             pg_try_copy(|| sift_f2s_parts_meta(self.p, meta.cast()))?;
-            (*self.p).fkeys = read.keys.as_ptr();
-            (*self.p).nfkeys = read.request.nkeys;
-            Ok(())
+            (*self.p).read_keys(read.keys)
         }
     }
     fn named_parts(&mut self) -> Result<NamedParts, SiftError> {
@@ -246,10 +244,10 @@ impl ScopeOpenHost for Opener<'_> {
                 rel: self.owner,
                 ord: self.read.ord,
                 m: &sc.meta,
-                snap: self.read.snap,
+                snap: self.read.snap.as_ptr(),
                 keys: self.read.keys.as_ptr(),
-                nkeys: self.read.request.nkeys,
-                km: self.read.key_map,
+                nkeys: self.read.keys.len() as u32,
+                km: self.read.key_map(),
                 out: &mut sc.changed,
                 nout: &mut sc.nchanged,
             };
@@ -295,11 +293,10 @@ impl ScopeOpenHost for Opener<'_> {
         let (heap, owner, cfg, read) = (self.heap, self.owner, self.cfg, self.read);
         // SAFETY: the heap and the storage relation are open.
         unsafe {
-            let (heap, owner, cfg) = (&*heap, &*owner, &*cfg);
-            let keys = &read.keys[..read.request.nkeys as usize];
-            let mut pairs = probe_pairs(heap, owner, cfg, read.snap, read.key_map, keys)?;
+            let (heap, owner, cfg, snap) = (&*heap, &*owner, &*cfg, read.snap.as_ptr());
+            let mut pairs = probe_pairs(heap, owner, cfg, snap, read.key_map(), read.keys)?;
             if pairs.is_null() {
-                pairs = load_pairs(heap, owner, cfg, read.snap, read.key_map, false)?;
+                pairs = load_pairs(heap, owner, cfg, snap, read.key_map(), false)?;
             }
             (*self.p).pm.set(pairs.cast());
         }
@@ -385,7 +382,7 @@ impl Opener<'_> {
             sc.heap = self.heap;
             sc.cx = self.cx;
             sc.ord = self.read.ord;
-            sc.snap = self.read.snap;
+            sc.snap = self.read.snap.as_ptr();
             sc.max_part_gen = sc.meta.hdr.max_part_gen;
             sc.entity = sift_f2s_entity(&*self.p);
             sc.source = sift_f2s_source(&*self.p);

@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(rel: *mut HostRel) -> Res
     unsafe {
         let mut store = ptr::null_mut();
         sift_pg_f2_store_open(rel, &mut store)?;
-        let nscope = sift_f2b_hook_cfg_nscopes(store);
+        let nscope = sift_f2b_hook_cfg_nscopes(&*store.cast());
         if nscope <= 0 {
             return Ok(true);
         }
@@ -212,7 +212,7 @@ unsafe fn scopes_tier(
             if due == Tier::Urgent {
                 break;
             }
-            if !sift_f2b_hook_cfg_supported(rel.cast(), store, s) {
+            if !sift_f2b_hook_cfg_supported(&*store.cast(), s) {
                 continue;
             }
             let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();

@@ -255,10 +255,10 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,
         crate::two::core::comp::two_preagg_gran_set_new as *const _,
     ],
-    two_scope_eligible: Some(sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible),
+    two_scope_eligible: Some(sift_pg_f2_scope::scope::exec::two_scope::level::sift_agg_two_scope_eligible),
     tail_fns_b: [
         sift_two_stream_specs as *const _,
-        sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const _,
+        sift_pg_f2_scope::scope::exec::two_scope::level::sift_agg_two_scope_level as *const _,
         (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT2_PARTICIPANTS).cast(),
     ],
 };

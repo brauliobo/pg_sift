@@ -9,4 +9,5 @@
 pub mod dict_pair;
 pub mod exec;
 pub mod parallel_streams;
+pub mod stream;
 pub mod two_stream_exec;

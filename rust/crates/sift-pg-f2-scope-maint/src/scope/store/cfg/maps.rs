@@ -3,8 +3,7 @@ use core::ffi::c_void;
 #[unsafe(no_mangle)]
 pub static sift_test_scope_no_dsets: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 use crate::scope::store::cfg::rt::{
-    sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_key_order_leaf, sift_f2b_hook_cfg_measure_leaf,
-    sift_f2b_hook_cfg_measure_option, sift_f2b_hook_cfg_plain_leaf, sift_f2b_hook_cfg_ring_kind,
+    sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_measure_leaf, sift_f2b_hook_cfg_plain_leaf, sift_f2b_hook_cfg_ring_kind,
 };
 use crate::scope::store::mm_rt::{sift_f2b_hook_mm_bind_from, sift_f2b_hook_mm_cuts_match, sift_f2b_hook_mm_of};
 /* ---- 1. cfg.c ---- */
@@ -17,17 +16,13 @@ pub(crate) unsafe fn sift_f2s_ring_kind(d: *const c_void) -> i32 {
 pub(crate) unsafe fn sift_f2s_measure_leaf(d: *const c_void) -> bool {
     unsafe { sift_f2b_hook_cfg_measure_leaf(d.cast()) }
 }
-pub(crate) unsafe fn sift_f2s_key_order_leaf(store: *const sift_abi::handles::SiftF2Store, leaf: i32) -> bool {
-    unsafe { sift_f2b_hook_cfg_key_order_leaf(store.cast(), leaf) }
-}
-pub use crate::scope::store::cfg::rt::{
-    sift_f2b_hook_cfg_nscopes as sift_f2s_nscopes, sift_f2b_hook_cfg_supported as sift_f2s_supported,
+pub(crate) use crate::scope::store::cfg::rt::{
+    sift_f2b_hook_cfg_key_order_leaf as sift_f2s_key_order_leaf,
+    sift_f2b_hook_cfg_measure_option as sift_f2s_measure_option, sift_f2b_hook_cfg_nscopes as sift_f2s_nscopes,
+    sift_f2b_hook_cfg_supported as sift_f2s_supported,
 };
 pub unsafe fn sift_f2s_kept(store: *const sift_pg_table::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool {
-    unsafe { sift_f2b_hook_cfg_kept(store, sp.cast(), leaf) }
-}
-pub(crate) unsafe fn sift_f2s_measure_option(cfg: *const c_void, leaf: i32) -> *const c_void {
-    unsafe { sift_f2b_hook_cfg_measure_option(cfg.cast(), leaf) }
+    unsafe { sift_f2b_hook_cfg_kept(&*store.cast(), sp.cast(), leaf) }
 }
 pub(crate) use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_attrs_run as sift_rs_f2b_cfg_attrs, sift_f2b_hook_cfg_build as sift_rs_f2b_cfg,

@@ -16,13 +16,13 @@ use crate::scope::store::hot_cache_mvcc::sift_scope_dv_delta_get;
 use crate::scope::store::over::core::{CSiftMeasMask, span_has};
 use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
 use crate::scope::store::over::rowset::{sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids};
+use crate::scope::store::pg::phase_stats::note_bypass;
 use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CCachedSlabRef, CScopeAdded, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask,
-    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass,
-    slot_part_open,
+    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             continue;
         }
         if s.unseen || s.d.dv_blk == INVALID_BLOCK_NUMBER {
-            unsafe { sift_pg_w5a_xs_bypass(if s.unseen { c"unsettled_xid".as_ptr() } else { c"no_dv".as_ptr() }) };
+            note_bypass(if s.unseen { c"unsettled_xid" } else { c"no_dv" });
             free_mask(&mask);
             return false;
         }
@@ -326,7 +326,7 @@ fn mix_sig_u64(h: u64, v: u64) -> u64 {
 pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
     unsafe {
         if p.nchanged != 0 || p.need_summary_excl {
-            sift_pg_w5a_xs_bypass(if p.nchanged != 0 { c"changed_pairs".as_ptr() } else { c"null_filter".as_ptr() });
+            note_bypass(if p.nchanged != 0 { c"changed_pairs" } else { c"null_filter" });
         }
         if !p.any_dirty || p.pair_gen == 0 || p.nchanged != 0 || p.need_summary_excl || !sift_f2s_snap_cacheable(p) {
             return false;
@@ -353,11 +353,7 @@ pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
                 && !s.px_lazy
                 && sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
             if (s.unseen && !only_repl_unseen) || (!has_dv && !has_repl) {
-                sift_pg_w5a_xs_bypass(if s.unseen && !only_repl_unseen {
-                    c"unsettled_xid".as_ptr()
-                } else {
-                    c"no_dv".as_ptr()
-                });
+                note_bypass(if s.unseen && !only_repl_unseen { c"unsettled_xid" } else { c"no_dv" });
                 *ready = true;
                 *dv_sig = 0;
                 return false;

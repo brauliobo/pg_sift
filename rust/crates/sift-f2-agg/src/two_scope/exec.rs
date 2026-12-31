@@ -11,6 +11,7 @@
 
 pub use crate::scope::merge_lookup::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN};
 use sift_abi::acc::Acc;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use sift_f2_cube::shape::{
@@ -216,7 +217,7 @@ pub enum DimFilterMatch {
 /// Sorted int64 membership set (`SiftScopeDimSet` semantics).
 #[derive(Clone, Debug, Default)]
 pub struct DimSetSpec<'a> {
-    pub vals: &'a [i64],
+    pub vals: Cow<'a, [i64]>,
     pub has_null: bool,
     pub missing: bool,
     pub empty: bool,
@@ -239,96 +240,50 @@ pub fn dim_set_match(set: &DimSetSpec<'_>, neg: bool, is_dict: bool, v: i64) -> 
     if found != neg { DimFilterMatch::Match } else { DimFilterMatch::NoMatch }
 }
 
-/// One dimension filter predicate in `TwoScopePlan`.
+/// What a filter asks of the value of a dimension.
 #[derive(Clone, Debug)]
-pub struct TwoScopeDimFilter<'a> {
+pub enum DimTest {
+    Null,
+    NotNull,
+    In(DimSetSpec<'static>),
+    /// Equal to a text of the dictionary; `None` when the dictionary does not have it.
+    Text(Option<i64>),
+    /// A `COL_CMP_*` comparison with an integer.
+    Int(u32, i64),
+}
+
+/// A filter on one dimension of the stored groups.
+#[derive(Clone, Debug)]
+pub struct TwoScopeDimFilter {
     pub dim: usize,
-    pub op: u32,
     pub is_str: bool,
-    pub ival: i64,
-    pub str_code: i64,
-    pub str_missing: bool,
-    pub set: DimSetSpec<'a>,
+    pub test: DimTest,
 }
 
-/// Evaluates all `filters` against `keys` indexed via `dim_slot` (`dim_filters_match`).
-pub(crate) fn eval_two_scope_dim_filters(
-    filters: &[TwoScopeDimFilter<'_>],
-    keys: &[i64],
-    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-) -> DimFilterMatch {
-    for df in filters {
-        if df.dim >= SIFT_SCOPE_DIMS_CAP {
-            return DimFilterMatch::NoMatch;
-        }
-        let slot = dim_slot[df.dim];
-        if slot < 0 || (slot as usize) >= keys.len() {
-            return DimFilterMatch::NoMatch;
-        }
-        let v = keys[slot as usize];
-        if df.op == COL_CMP_IN {
-            match dim_set_match(&df.set, false, df.is_str, v) {
-                DimFilterMatch::Match => continue,
-                other => return other,
-            }
-        }
-        if df.is_str {
-            if df.op == COL_CMP_ISNULL {
-                if v != SIFT_SCOPE_DIM_DICT_NULL {
-                    return DimFilterMatch::NoMatch;
-                }
-                continue;
-            }
-            if df.op == COL_CMP_NOTNULL {
-                if v == SIFT_SCOPE_DIM_DICT_NULL {
-                    return DimFilterMatch::NoMatch;
-                }
-                continue;
-            }
-            if v == SIFT_SCOPE_DIM_DICT_NULL {
-                return DimFilterMatch::NoMatch;
-            }
-            if df.op == COL_CMP_EQ {
-                if v == SIFT_SCOPE_DIM_DICT_UNSEEN && df.str_missing {
-                    return DimFilterMatch::Inexact;
-                }
-                if df.str_missing || v != df.str_code {
-                    return DimFilterMatch::NoMatch;
-                }
-            }
-        } else {
-            if df.op == COL_CMP_ISNULL {
-                if v != SIFT_SCOPE_DIM_NULL {
-                    return DimFilterMatch::NoMatch;
-                }
-                continue;
-            }
-            if df.op == COL_CMP_NOTNULL {
-                if v == SIFT_SCOPE_DIM_NULL {
-                    return DimFilterMatch::NoMatch;
-                }
-                continue;
-            }
-            if v == SIFT_SCOPE_DIM_NULL {
-                return DimFilterMatch::NoMatch;
-            }
-            let ok = match df.op {
-                COL_CMP_EQ => v == df.ival,
-                COL_CMP_LT => v < df.ival,
-                COL_CMP_LE => v <= df.ival,
-                COL_CMP_GT => v > df.ival,
-                COL_CMP_GE => v >= df.ival,
+impl TwoScopeDimFilter {
+    fn matches(&self, v: i64) -> DimFilterMatch {
+        let null = v == if self.is_str { SIFT_SCOPE_DIM_DICT_NULL } else { SIFT_SCOPE_DIM_NULL };
+        let matched = match &self.test {
+            DimTest::In(set) => return dim_set_match(set, false, self.is_str, v),
+            DimTest::Null => null,
+            DimTest::NotNull => !null,
+            _ if null => false,
+            DimTest::Text(None) if v == SIFT_SCOPE_DIM_DICT_UNSEEN => return DimFilterMatch::Inexact,
+            DimTest::Text(code) => *code == Some(v),
+            DimTest::Int(op, value) => match *op {
+                COL_CMP_EQ => v == *value,
+                COL_CMP_LT => v < *value,
+                COL_CMP_LE => v <= *value,
+                COL_CMP_GT => v > *value,
+                COL_CMP_GE => v >= *value,
                 _ => false,
-            };
-            if !ok {
-                return DimFilterMatch::NoMatch;
-            }
-        }
+            },
+        };
+        if matched { DimFilterMatch::Match } else { DimFilterMatch::NoMatch }
     }
-    DimFilterMatch::Match
 }
 
-/// Accumulated group output matching `TwoEmitGroup` scalar fields.
+/// One output group with the sums that every outer aggregate is made from.
 #[derive(Clone, Debug, Default)]
 pub struct TwoScopeCollectedGroup {
     pub period_row: u32,
@@ -338,23 +293,34 @@ pub struct TwoScopeCollectedGroup {
     pub avg_sum_f: f64,
     pub cnt_sum: i128,
     pub enum_sums: [i128; SIFT_SCOPE_LIST_ENUM_MAX],
-    pub has_bins: bool,
     pub bin_n: [u64; 5],
-    pub has_minmax: bool,
-    pub min_bits: i64,
-    pub max_bits: i64,
+    pub minmax: Option<(i64, i64)>,
 }
 
-/// Safe Rust hash-grouped accumulator for `collect_dim_groups` and entity-month distinct dedup.
-#[derive(Clone, Debug)]
-pub struct TwoScopeDimCollector {
-    pub out_dim_mask: u32,
+/// Which stored groups count, and which dimensions tell the output groups apart.
+#[derive(Copy, Clone, Debug)]
+pub struct TwoScopeGrouping<'p> {
+    pub out_dims: u32,
+    pub text_dims: u32,
+    pub filters: &'p [TwoScopeDimFilter],
+    pub period_row: u32,
+    pub month_bucket: i32,
+}
+
+/// The stored groups do not hold the exact answer.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct Inexact;
+
+/// Folds stored groups into output groups and finds each member once in each of them.
+#[derive(Debug)]
+pub struct TwoScopeDimCollector<'p> {
     pub groups: Vec<TwoScopeCollectedGroup>,
-    index: HashMap<Vec<i64>, usize>,
-    last_ei: Vec<u32>,
+    grouping: TwoScopeGrouping<'p>,
+    index: HashMap<[i64; SIFT_SCOPE_DIMS_CAP], usize>,
+    last_member: Vec<usize>,
 }
 
-/// One dim-group input record extracted from `SiftScopeDim`.
+/// The measures of one stored group.
 #[derive(Copy, Clone, Debug)]
 pub struct DimGroupRecord<'a> {
     pub keys: &'a [i64],
@@ -367,145 +333,95 @@ pub struct DimGroupRecord<'a> {
     pub minmax: Option<(i64, i64)>,
 }
 
-#[derive(Debug)]
-pub struct AddRecordArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub rec: &'a0 DimGroupRecord<'a1>,
-    pub dim_slot: &'a2 [i32; SIFT_SCOPE_DIMS_CAP],
-    pub str_out_dim_mask: u32,
-    pub filters: &'a3 [TwoScopeDimFilter<'a4>],
-    pub period_row: u32,
-    pub month_bucket: i32,
-    pub need_cnt: bool,
-    pub used_enum_mask: u32,
-}
-impl TwoScopeDimCollector {
-    pub fn new(out_dim_mask: u32, capacity: usize) -> Self {
+impl<'p> TwoScopeDimCollector<'p> {
+    /// The memory of one output group with its place in the index.
+    pub const GROUP_BYTES: usize =
+        size_of::<TwoScopeCollectedGroup>() + 2 * size_of::<([i64; SIFT_SCOPE_DIMS_CAP], usize)>();
+
+    pub fn new(grouping: TwoScopeGrouping<'p>, capacity: usize) -> Self {
         Self {
-            out_dim_mask,
             groups: Vec::with_capacity(capacity),
+            grouping,
             index: HashMap::with_capacity(capacity),
-            last_ei: Vec::new(),
+            last_member: Vec::new(),
         }
     }
 
-    fn extract_out_key(&self, keys: &[i64], dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP]) -> Vec<i64> {
-        let key: Vec<_> = (dim_slot.iter().enumerate())
-            .into_iter()
-            .filter_map(|(d, &slot)| (((self.out_dim_mask >> d) & 1) != 0 && slot >= 0).then(|| keys[slot as usize]))
-            .collect();
-        key
+    /// The output key of a stored group; `None` when a filter leaves the group out.
+    fn output_key(
+        &self,
+        keys: &[i64],
+        dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
+    ) -> Result<Option<[i64; SIFT_SCOPE_DIMS_CAP]>, Inexact> {
+        let value = |d: usize| keys.get(usize::try_from(*dim_slot.get(d)?).ok()?).copied();
+        let mut out = [0; SIFT_SCOPE_DIMS_CAP];
+        for (d, out) in out.iter_mut().enumerate().filter(|(d, _)| self.grouping.out_dims >> d & 1 != 0) {
+            *out = value(d).ok_or(Inexact)?;
+            if self.grouping.text_dims >> d & 1 != 0 && *out == SIFT_SCOPE_DIM_DICT_UNSEEN {
+                return Err(Inexact);
+            }
+        }
+        for filter in self.grouping.filters {
+            match filter.matches(value(filter.dim).ok_or(Inexact)?) {
+                DimFilterMatch::Match => {}
+                DimFilterMatch::NoMatch => return Ok(None),
+                DimFilterMatch::Inexact => return Err(Inexact),
+            }
+        }
+        Ok(Some(out))
     }
 
-    /// Folds one dim-group record into the collector; returns `false` on unseen dict key,
-    /// inexact filter, or order-dependent NaN sum.
+    /// Folds one stored group. A text the dictionary has not seen and a sum whose NaN depends on the order are inexact.
     pub fn add_record(
         &mut self,
-        AddRecordArgs {
-            rec,
-            dim_slot,
-            str_out_dim_mask,
-            filters,
-            period_row,
-            month_bucket,
-            need_cnt,
-            used_enum_mask,
-        }: AddRecordArgs<'_, '_, '_, '_, '_>,
-    ) -> Result<(), bool> {
+        rec: &DimGroupRecord<'_>,
+        dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
+    ) -> Result<(), Inexact> {
         if rec.cnt == 0 || rec.avg_nn == 0 {
             return Ok(());
         }
-        for (d, &slot) in dim_slot.iter().enumerate() {
-            if ((str_out_dim_mask >> d) & 1) != 0 && slot >= 0 && rec.keys[slot as usize] == SIFT_SCOPE_DIM_DICT_UNSEEN
-            {
-                return Err(false);
-            }
-        }
-        match eval_two_scope_dim_filters(filters, rec.keys, dim_slot) {
-            DimFilterMatch::Match => {}
-            DimFilterMatch::NoMatch => return Ok(()),
-            DimFilterMatch::Inexact => return Err(false),
-        }
-        let out_key = self.extract_out_key(rec.keys, dim_slot);
-        let g_idx = if let Some(&idx) = self.index.get(&out_key) {
-            idx
-        } else {
-            let idx = self.groups.len();
-            let mut g = TwoScopeCollectedGroup { period_row, month_bucket, ..TwoScopeCollectedGroup::default() };
-            for (d, &slot) in dim_slot.iter().enumerate() {
-                if slot >= 0 {
-                    g.dim_keys[d] = rec.keys[slot as usize];
-                }
-            }
-            self.groups.push(g);
-            self.index.insert(out_key, idx);
-            idx
+        let Some(dim_keys) = self.output_key(rec.keys, dim_slot)? else {
+            return Ok(());
         };
-        let g = &mut self.groups[g_idx];
+        let TwoScopeGrouping { period_row, month_bucket, .. } = self.grouping;
+        let at = *self.index.entry(dim_keys).or_insert_with(|| {
+            self.groups.push(TwoScopeCollectedGroup { period_row, month_bucket, dim_keys, ..Default::default() });
+            self.groups.len() - 1
+        });
+        let g = &mut self.groups[at];
         g.cnt = g.cnt.wrapping_add(rec.avg_nn);
         if !f8_add(&mut g.avg_sum_f, rec.avg_sum_f) {
-            return Err(false);
+            return Err(Inexact);
         }
-        if need_cnt {
-            g.cnt_sum = g.cnt_sum.wrapping_add(rec.cnt_sum);
-        }
-        for (e, dst) in g.enum_sums.iter_mut().enumerate() {
-            if ((used_enum_mask >> e) & 1) != 0 {
-                *dst = dst.wrapping_add(rec.enum_sums[e]);
+        g.cnt_sum = g.cnt_sum.wrapping_add(rec.cnt_sum);
+        g.enum_sums.iter_mut().zip(rec.enum_sums).for_each(|(sum, part)| *sum = sum.wrapping_add(part));
+        g.bin_n.iter_mut().zip(rec.bins.unwrap_or_default()).for_each(|(n, part)| *n = n.wrapping_add(part));
+        g.minmax = match (g.minmax, rec.minmax) {
+            (Some((min, max)), Some((lo, hi))) => {
+                let f8 = |bits: i64| f64::from_bits(bits as u64);
+                let min = if f8_cmp(f8(lo), f8(min)).is_lt() { lo } else { min };
+                let max = if f8_cmp(f8(hi), f8(max)).is_gt() { hi } else { max };
+                Some((min, max))
             }
-        }
-        if let Some(bins) = rec.bins {
-            g.has_bins = true;
-            for (dst, &src) in g.bin_n.iter_mut().zip(bins.iter()) {
-                *dst = dst.wrapping_add(src);
-            }
-        }
-        if let Some((mn_bits, mx_bits)) = rec.minmax {
-            if !g.has_minmax {
-                g.min_bits = mn_bits;
-                g.max_bits = mx_bits;
-                g.has_minmax = true;
-            } else {
-                let mn = f64::from_bits(mn_bits as u64);
-                let mx = f64::from_bits(mx_bits as u64);
-                let cmn = f64::from_bits(g.min_bits as u64);
-                let cmx = f64::from_bits(g.max_bits as u64);
-                if f8_cmp(mn, cmn).is_lt() {
-                    g.min_bits = mn_bits;
-                }
-                if f8_cmp(mx, cmx).is_gt() {
-                    g.max_bits = mx_bits;
-                }
-            }
-        }
+            (kept, new) => kept.or(new),
+        };
         Ok(())
     }
 
-    /// Probes one entity-month dim group record and returns `Some(group_idx)` if this
-    /// entity ordinal `ei_plus_1` has not yet been staged for that group.
-    /// Returns `Err(false)` on an inexact filter match.
+    /// The output group of a stored group of member `member`, counted from one, unless it has that member already.
     pub fn probe_entity_group(
         &mut self,
         keys: &[i64],
         dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-        filters: &[TwoScopeDimFilter<'_>],
-        ei_plus_1: u32,
-    ) -> Result<Option<usize>, bool> {
-        match eval_two_scope_dim_filters(filters, keys, dim_slot) {
-            DimFilterMatch::Match => {}
-            DimFilterMatch::NoMatch => return Ok(None),
-            DimFilterMatch::Inexact => return Err(false),
-        }
-        if self.last_ei.len() < self.groups.len() {
-            self.last_ei.resize(self.groups.len(), 0);
-        }
-        let out_key = self.extract_out_key(keys, dim_slot);
-        if let Some(&bi) = self.index.get(&out_key)
-            && self.last_ei[bi] != ei_plus_1
-        {
-            self.last_ei[bi] = ei_plus_1;
-            return Ok(Some(bi));
-        }
-        Ok(None)
+        member: usize,
+    ) -> Result<Option<usize>, Inexact> {
+        let key = self.output_key(keys, dim_slot)?;
+        let Some(&at) = key.and_then(|key| self.index.get(&key)) else {
+            return Ok(None);
+        };
+        self.last_member.resize(self.groups.len(), 0);
+        let last = core::mem::replace(&mut self.last_member[at], member);
+        Ok((last != member).then_some(at))
     }
 }
 
@@ -521,7 +437,6 @@ pub const STWO_AGG_DIST_ATTR: u32 = 11;
 pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
 /// Descriptor for one outer aggregate slot in `build_group_acc`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoScopeAccPlanC {
     pub agg_src: u32,
@@ -530,80 +445,39 @@ pub struct TwoScopeAccPlanC {
     pub enum_idx: i8,
 }
 
-#[derive(Debug)]
-pub struct BuildOneGroupAccArgs {
-    pub min_bits: i64,
-    pub max_bits: i64,
-}
-impl BuildOneGroupAccArgs {
-    #[inline(always)]
-    pub fn new(min_bits: i64, max_bits: i64) -> Self {
-        Self { min_bits, max_bits }
-    }
-}
-
-/// Computes `Acc` for one outer aggregate slot from a collected group (`build_group_acc`).
-pub fn build_one_group_acc(
-    plan: TwoScopeAccPlanC,
-    cnt: u64,
-    avg_sum_f: f64,
-    cnt_sum: i128,
-    enum_sums: &[i128; SIFT_SCOPE_LIST_ENUM_MAX],
-    bin_n: &[u64; 5],
-    BuildOneGroupAccArgs { min_bits, max_bits }: BuildOneGroupAccArgs,
-) -> Acc {
-    let mut acc = Acc::default();
+/// The state of one outer aggregate for a collected group.
+pub fn build_one_group_acc(plan: TwoScopeAccPlanC, g: &TwoScopeCollectedGroup) -> Acc {
+    let n = g.cnt as i64;
+    let (min, max) = g.minmax.unwrap_or_default();
     match plan.agg_src {
-        STWO_AGG_FACT_COUNT | STWO_AGG_FACT_NONNULL => {
-            acc.n = cnt as i64;
-        }
-        STWO_AGG_FACT_AVG => {
-            if plan.agg_kind == SAGG_AVG || plan.agg_kind == SAGG_SUM {
-                acc = Acc::of_f64_sum(avg_sum_f, cnt as i64);
-            } else {
-                acc.n = cnt as i64;
-                acc.v0 = if plan.agg_kind == SAGG_MIN { min_bits as u64 } else { max_bits as u64 };
-            }
-        }
+        STWO_AGG_FACT_COUNT | STWO_AGG_FACT_NONNULL => Acc { n, ..Acc::default() },
+        STWO_AGG_FACT_AVG => match plan.agg_kind {
+            SAGG_AVG | SAGG_SUM => Acc::of_f64_sum(g.avg_sum_f, n),
+            SAGG_MIN => Acc { n, v0: min as u64, ..Acc::default() },
+            _ => Acc { n, v0: max as u64, ..Acc::default() },
+        },
         STWO_AGG_ELEM_CNT_STAR => {
-            let s = if plan.enum_idx >= 0 && (plan.enum_idx as usize) < SIFT_SCOPE_LIST_ENUM_MAX {
-                enum_sums[plan.enum_idx as usize]
-            } else {
-                cnt_sum
-            };
-            acc.n = cnt as i64;
-            acc.v0 = s as u64;
-            acc.v1 = (s >> 64) as i64;
+            let of_enum = usize::try_from(plan.enum_idx).ok().and_then(|e| g.enum_sums.get(e));
+            let sum = *of_enum.unwrap_or(&g.cnt_sum);
+            Acc { n, v0: sum as u64, v1: (sum >> 64) as i64, ..Acc::default() }
         }
         STWO_AGG_BIN_COUNT => {
-            let mut sum = 0u64;
-            for (b, &bn) in bin_n.iter().enumerate() {
-                if ((plan.bin_mask >> b) & 1) != 0 {
-                    sum = sum.wrapping_add(bn);
-                }
-            }
+            let in_mask = g.bin_n.iter().enumerate().filter(|(bin, _)| plan.bin_mask >> bin & 1 != 0);
+            let sum = in_mask.fold(0u64, |sum, (_, n)| sum.wrapping_add(*n));
             if plan.agg_kind == SAGG_SUM {
-                acc.n = cnt as i64;
-                acc.v0 = sum;
+                Acc { n, v0: sum, ..Acc::default() }
             } else {
-                acc.n = sum as i64;
-                acc.v0 = 0;
+                Acc { n: sum as i64, ..Acc::default() }
             }
         }
-        _ => {}
+        _ => Acc::default(),
     }
-    acc
 }
 
-/// `SiftTwoBinOp` constants matching `src/agg/expr/pg.h`.
-pub use sift_abi::agg::STWO_PRED_IS_NULL;
-pub use sift_abi::agg::STWO_PRED_NOT_NULL;
-pub const STWO_PRED_LT: u8 = 2;
-pub(crate) const STWO_PRED_LE: u8 = 3;
-pub(crate) const STWO_PRED_EQ: u8 = 4;
-pub const STWO_PRED_GE: u8 = 5;
-pub(crate) const STWO_PRED_GT: u8 = 6;
-pub(crate) const STWO_PRED_NE: u8 = 7;
+pub use sift_abi::agg::{
+    STWO_PRED_EQ, STWO_PRED_GE, STWO_PRED_GT, STWO_PRED_IS_NULL, STWO_PRED_LE, STWO_PRED_LT, STWO_PRED_NE,
+    STWO_PRED_NOT_NULL,
+};
 
 /// Computes the 6-bit mask of bins around `cut[0..2]` matching `ops`/`vals`
 /// (`sift_f2_unnest_bin_mask` in `unnest/where.c`).

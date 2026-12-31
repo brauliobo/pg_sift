@@ -17,7 +17,7 @@ use crate::scope::store::over::exec::{
     sift_rs_f2b_span_meets_scaled,
 };
 use crate::scope::store::over::rowset::{sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows};
-use crate::scope::store::pg::sift_pg_w4_xs_fallback;
+use crate::scope::store::pg::phase_stats::note_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CPlanSnapshot, CScopeRowsFull, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
@@ -81,7 +81,6 @@ pub(crate) unsafe fn added_part_granule(
     let (members, n) = unsafe {
         crate::pg_result_val(p_ptr.rel, || {
             let members = crate::scope::store::pg::pg_alloc_raw::<i64>(r.n as usize, false)?;
-            let (keys, nkeys) = (p_ptr.fkeys, p_ptr.nfkeys);
             let n = sift_rs_f2b_filter_added_granule(
                 opt_slice(r.member, r.n as usize),
                 opt_slice(r.member_null, r.n as usize),
@@ -89,7 +88,7 @@ pub(crate) unsafe fn added_part_granule(
                 if ngone > 0 { live.as_ptr() } else { ptr::null() },
                 r.n,
                 only_keys,
-                |member| Ok(sift_f2s_owns_any(p_ptr, member, keys, nkeys)),
+                |member| Ok(sift_f2s_owns_any(p_ptr, member)),
                 members,
                 rows.as_mut_ptr(),
             )?;
@@ -235,7 +234,7 @@ unsafe fn overlay_open_inner(
             ks.as_mut_ptr().cast(),
             &mut ks_empty,
         );
-        let have_mask = p.nfkeys > 0
+        let have_mask = !p.keys.is_empty()
             && p.nchanged == 0
             && !m_ptr.is_null()
             && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(&*p_ptr, (&raw const mr).cast()));
@@ -413,7 +412,7 @@ unsafe fn overlay_open_inner(
         }
         drop(wanted);
         if !ok {
-            sift_pg_w4_xs_fallback(c"overlay row limit exceeded".as_ptr());
+            note_fallback(c"overlay row limit exceeded");
             return Ok(false);
         }
         if !sift_f2s_replacements(&*p_ptr, cap, eligible) {
@@ -426,7 +425,7 @@ unsafe fn overlay_open_inner(
             || (p.excl_leaf >= 0 && sift_pg_store_is_table(p.store))
         {
             let all_sp = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
-            let pm_mask = if p.nfkeys != 0 { p.keys_mask(&all_sp)? } else { SiftScopeReadMaskC::default() };
+            let pm_mask = if p.keys.is_empty() { SiftScopeReadMaskC::default() } else { p.keys_mask(&all_sp)? };
             for i in 0..p.n.get().max(0) as usize {
                 if i % SIFT_TIER_FETCH_BATCH == 0 {
                     sift_f2s_prime_slots(

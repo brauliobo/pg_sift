@@ -203,7 +203,7 @@ fn eval_one_dim_filter(
         else {
             return false;
         };
-        let set = DimSetSpec { vals, has_null: set.has_null, missing: set.missing, empty: set.empty };
+        let set = DimSetSpec { vals: vals.into(), has_null: set.has_null, missing: set.missing, empty: set.empty };
         let found = dim_set_match(&set, flt.neg, flt.kind == SIFT_SDIM_DICT, v);
         *inex |= found == DimFilterMatch::Inexact;
         found == DimFilterMatch::Match

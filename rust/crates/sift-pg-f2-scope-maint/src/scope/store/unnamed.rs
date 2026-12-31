@@ -188,6 +188,14 @@ pub static sift_scope_xs: crate::scope::store::PgBackendRaw<CSiftScopeExecStats>
 pub(crate) fn xs_on() -> bool {
     sift_scope_xs_on.load(core::sync::atomic::Ordering::Relaxed)
 }
+/// Runs `count` on the counters of the statement when EXPLAIN shows them.
+#[inline]
+pub(crate) fn with_xs(count: impl FnOnce(&mut CSiftScopeExecStats)) {
+    if xs_on() {
+        // SAFETY: the counters belong to this backend, and `count` reaches them through its argument only.
+        count(unsafe { &mut *sift_scope_xs.as_ptr() });
+    }
+}
 use crate::scope::store::dj_rt::{
     sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge,
     sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info, sift_pg_xs_group as sift_f2b_hook_xs_group,

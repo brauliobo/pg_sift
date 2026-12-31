@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_f2s_reads_leaf(
         };
         leaf == sc.member_leaf
             || leaf == sc.time_leaf
-            || sift_f2s_key_order_leaf(store_ptr.cast(), leaf)
+            || sift_f2s_key_order_leaf(&*store_ptr, leaf)
             || u32::from((*col).flags) & internal != 0
             || sift_f2s_map_reads(store_ptr.cast(), sc, leaf)
             || sift_f2s_list_reads(store_ptr, sc, leaf)
@@ -143,13 +143,13 @@ pub(crate) unsafe fn sift_f2s_reads_leaf(
 pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: i32) -> bool {
     unsafe {
         let store = open_store(rel);
-        let (nscopes, mut plan) = (sift_f2s_nscopes(store.cast()), ptr::null());
+        let (nscopes, mut plan) = (sift_f2s_nscopes(&*store), ptr::null());
         if nscopes > 0 {
             crate::pg_result(rel, || sift_pg_plan_cache_get(rel, &mut plan));
         }
         let leaves = opt_slice(leaves, n.max(0) as usize);
         (0..nscopes).any(|ord| {
-            if !sift_f2s_supported(rel.cast(), store.cast(), ord) {
+            if !sift_f2s_supported(&*store, ord) {
                 return true;
             }
             let mut sc = CScopeCfgFull::default();
@@ -172,7 +172,7 @@ pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKey
 }
 pub(crate) unsafe fn sift_f2s_ready(rel: *mut HostRel, store: *const CF2Store, ord: i32) -> bool {
     unsafe {
-        sift_f2s_supported(rel.cast(), store.cast(), ord)
+        sift_f2s_supported(&*store, ord)
             && (!sift_pg_store_is_table(store.cast())
                 || crate::pg_result_val(rel, || sift_pg_w4_scope_ready_check(rel, ord)))
     }
@@ -240,7 +240,7 @@ pub(crate) unsafe fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, sum
     }
 }
 pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
-    unsafe { sift_f2s_nscopes(open_store(rel).cast()) }
+    unsafe { sift_f2s_nscopes(&*open_store(rel)) }
 }
 pub unsafe extern "C" fn sift_f2_scoped(rel: *mut HostRel) -> bool {
     unsafe { sift_f2_nscopes(rel) > 0 }
@@ -562,7 +562,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
         let storage = &*storage;
         let (rel, owner) = (storage.base.cast(), storage.summaries.cast());
         let store = open_store(rel);
-        if owner == rel && !sift_f2s_supported(rel.cast(), store.cast(), ord) {
+        if owner == rel && !sift_f2s_supported(&*store, ord) {
             return false;
         }
         let mut reader = LayoutReader {

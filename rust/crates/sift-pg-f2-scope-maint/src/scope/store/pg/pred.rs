@@ -160,7 +160,7 @@ impl ScopePredicate {
                     continue;
                 }
                 let mut leaf = -1;
-                sift_f2b_hook_cfg_predicate_col(p.rel, p.store, att, &mut leaf)?;
+                sift_f2b_hook_cfg_predicate_col(p.rel, &*p.store.cast(), att, &mut leaf)?;
                 columns.push(ClauseColumn { att: att.into(), leaf, lanes: sift_pg_col_value_lanes(p.leaf_def(leaf)) });
             }
             let test = match null_test(p, clause, &columns)? {

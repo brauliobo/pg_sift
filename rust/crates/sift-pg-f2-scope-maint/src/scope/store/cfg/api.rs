@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_f2s_cfg(
     ord: i32,
     sc: *mut c_void,
 ) {
-    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_cfg(rel, store, ord, sc.cast())) };
+    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_cfg(rel, &*store.cast(), ord, &mut *sc.cast())) };
 }
 pub unsafe extern "C" fn sift_scope_validate_dims(value: *const c_char) {
     unsafe {
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_f2s_predicate_col(
 ) -> i32 {
     let mut ret_val = 0i32;
     unsafe {
-        crate::pg_try_fn(rel, || sift_rs_f2b_predicate_col(rel, store, att, &mut ret_val));
+        crate::pg_try_fn(rel, || sift_rs_f2b_predicate_col(rel, &*store.cast(), att, &mut ret_val));
     }
     ret_val
 }

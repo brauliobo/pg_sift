@@ -7,12 +7,13 @@ use crate::plan::abi::star::{
 use crate::plan::bridge::support::output_slots;
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::star_dense_slots;
+use crate::plan::views::StarDimView;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::{McxtOps, McxtRef, frame::global::result_out};
-use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges, star_period_ranges};
+use sift_planner::agg2::{star_coalesce_ranges, star_period_ranges};
 pub unsafe fn sift_star_coalesce_ranges(ranges: *mut CSiftStarRange, nr: c_int, max_ranges: c_int) -> c_int {
     if nr <= max_ranges || max_ranges < 1 {
         return nr;
@@ -160,16 +161,7 @@ where
     Ok(push)
 }
 pub unsafe fn sift_star_dim_range(dim_ptr: *const CSiftStarDim, r: u32, lo_out: &mut i64, hi_out: &mut i64) -> bool {
-    unsafe {
-        let dim = &*dim_ptr;
-        let (lo, hi) = (*dim.rng_lo.add(r as usize), *dim.rng_hi.add(r as usize));
-        let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc) else {
-            return false;
-        };
-        *lo_out = clo;
-        *hi_out = chi;
-        true
-    }
+    unsafe { StarDimView::new(&*dim_ptr).period(r as usize).map(|days| (*lo_out, *hi_out) = days).is_some() }
 }
 fn period_push(ranges: &[(i64, i64)]) -> Result<CSiftStarPush, SiftError> {
     let Some(&(lo, _)) = ranges.first() else {

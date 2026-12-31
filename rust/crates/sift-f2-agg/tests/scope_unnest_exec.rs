@@ -13,10 +13,12 @@ use sift_f2_agg::scope::window_membership::{
     map_dim_dist_months, merge_minmax, select_dim_level, union_window_spans, whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    BuildOneGroupAccArgs, COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, DimFilterMatch, DimSetSpec,
-    SAGG_AVG, STWO_AGG_FACT_AVG, ScopeMonthWindowC, TwoScopeAccPlanC, USECS_PER_DAY, build_one_group_acc,
-    dim_set_match, intersect_day_spans, merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans,
-    window_from_days,
+    COL_CMP_EQ, COL_CMP_GE, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, DimFilterMatch, DimGroupRecord, DimSetSpec,
+    DimTest, Inexact, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_SUM, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN,
+    SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG, ScopeMonthWindowC,
+    TwoScopeAccPlanC, TwoScopeCollectedGroup, TwoScopeDimCollector, TwoScopeDimFilter, TwoScopeGrouping, USECS_PER_DAY,
+    build_one_group_acc, dim_set_match, intersect_day_spans, merge_day_spans, month_bounds_for_ent_month,
+    parse_date_pred_spans, window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine, XTestExecPlan, XTestPart,
@@ -34,7 +36,7 @@ use sift_vec::VEC_WORDS;
 
 #[test]
 fn a_dimension_filter_matches_the_values_of_its_set() {
-    let set = DimSetSpec { vals: &[2, 5, 10], has_null: false, missing: false, empty: false };
+    let set = DimSetSpec { vals: vec![2, 5, 10].into(), has_null: false, missing: false, empty: false };
     assert_eq!(dim_set_match(&set, false, false, 5), DimFilterMatch::Match);
     assert_eq!(dim_set_match(&set, false, false, 6), DimFilterMatch::NoMatch);
     assert_eq!(dim_set_match(&set, true, false, 6), DimFilterMatch::Match);
@@ -43,7 +45,8 @@ fn a_dimension_filter_matches_the_values_of_its_set() {
 #[test]
 fn the_average_of_a_group_counts_its_rows() {
     let plan = TwoScopeAccPlanC { agg_src: STWO_AGG_FACT_AVG, agg_kind: SAGG_AVG, bin_mask: 0, enum_idx: -1 };
-    let acc = build_one_group_acc(plan, 4, 12.0, 0, &[0; 12], &[0; 5], BuildOneGroupAccArgs::new(0, 0));
+    let group = TwoScopeCollectedGroup { cnt: 4, avg_sum_f: 12.0, ..Default::default() };
+    let acc = build_one_group_acc(plan, &group);
     assert_eq!(acc.n & ((1i64 << 48) - 1), 4);
 }
 
@@ -71,6 +74,99 @@ fn two_scope_day_spans_and_windows() {
         month_bounds_for_ent_month(&[DaySpan { lo: i64::MIN, hi: i64::MAX }]),
         Some((SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH))
     );
+}
+
+fn record(keys: &[i64], value: f64) -> DimGroupRecord<'_> {
+    let bits = value.to_bits() as i64;
+    let mut enum_sums = [0; 12];
+    enum_sums[1] = 7;
+    DimGroupRecord {
+        keys,
+        cnt: 3,
+        avg_nn: 2,
+        avg_sum_f: value,
+        cnt_sum: 5,
+        enum_sums,
+        bins: Some([1, 0, 2, 0, 0]),
+        minmax: Some((bits, bits)),
+    }
+}
+
+fn filter(dim: usize, is_str: bool, test: DimTest) -> TwoScopeDimFilter {
+    TwoScopeDimFilter { dim, is_str, test }
+}
+
+#[test]
+fn two_scope_groups_and_members() {
+    let filters = [filter(2, false, DimTest::Int(COL_CMP_GE, 10))];
+    let grouping =
+        TwoScopeGrouping { out_dims: 0b01, text_dims: 0b01, filters: &filters, period_row: 4, month_bucket: -2 };
+    let slots = [0, -1, 1, -1, -1, -1, -1, -1];
+    let mut found = TwoScopeDimCollector::new(grouping, 4);
+    for (keys, value) in [([1, 10], 1.5), ([1, 11], -2.0), ([1, 9], 100.0), ([2, 10], 4.0)] {
+        assert_eq!(found.add_record(&record(&keys, value), &slots), Ok(()));
+    }
+    assert_eq!(found.groups.len(), 2);
+    let g = &found.groups[0];
+    assert_eq!((g.period_row, g.month_bucket, g.dim_keys[0], g.dim_keys[2], g.cnt), (4, -2, 1, 0, 4));
+    assert_eq!((g.avg_sum_f, g.cnt_sum, g.enum_sums[1], g.bin_n), (-0.5, 10, 14, [2, 0, 4, 0, 0]));
+    assert_eq!(g.minmax, Some(((-2.0f64).to_bits() as i64, 1.5f64.to_bits() as i64)));
+
+    let acc = |agg_src, agg_kind, bin_mask, enum_idx| {
+        let acc = build_one_group_acc(TwoScopeAccPlanC { agg_src, agg_kind, bin_mask, enum_idx }, g);
+        (acc.n, acc.v0)
+    };
+    assert_eq!(acc(STWO_AGG_FACT_AVG, SAGG_AVG, 0, -1).0 & ((1 << 48) - 1), 4);
+    assert_eq!(acc(STWO_AGG_FACT_AVG, SAGG_MAX, 0, -1), (4, 1.5f64.to_bits()));
+    assert_eq!(acc(STWO_AGG_ELEM_CNT_STAR, SAGG_SUM, 0, 1), (4, 14));
+    assert_eq!(acc(STWO_AGG_ELEM_CNT_STAR, SAGG_SUM, 0, -1), (4, 10));
+    assert_eq!(acc(STWO_AGG_BIN_COUNT, SAGG_SUM, 0b101, -1), (4, 6));
+    assert_eq!(acc(STWO_AGG_BIN_COUNT, SAGG_COUNT, 0b100, -1), (4, 0));
+
+    assert_eq!(found.probe_entity_group(&[1, 10], &slots, 1), Ok(Some(0)));
+    assert_eq!(found.probe_entity_group(&[1, 11], &slots, 1), Ok(None));
+    assert_eq!(found.probe_entity_group(&[2, 10], &slots, 1), Ok(Some(1)));
+    assert_eq!(found.probe_entity_group(&[1, 11], &slots, 2), Ok(Some(0)));
+    assert_eq!(found.probe_entity_group(&[3, 11], &slots, 2), Ok(None));
+    assert_eq!(found.probe_entity_group(&[1, 9], &slots, 3), Ok(None));
+
+    assert_eq!(found.add_record(&record(&[SIFT_SCOPE_DIM_DICT_UNSEEN, 10], 1.0), &slots), Err(Inexact));
+    assert_eq!(found.add_record(&record(&[1], 1.0), &slots), Err(Inexact));
+    assert_eq!(found.add_record(&record(&[1, 10], f64::INFINITY), &slots), Ok(()));
+}
+
+#[test]
+fn two_scope_filters() {
+    let slots = [0, -1, -1, -1, -1, -1, -1, -1];
+    let kept = |is_str: bool, test: DimTest, v: i64| {
+        let filters = [filter(0, is_str, test)];
+        let grouping =
+            TwoScopeGrouping { out_dims: 0, text_dims: 0, filters: &filters, period_row: 0, month_bucket: 0 };
+        let mut found = TwoScopeDimCollector::new(grouping, 1);
+        found.add_record(&record(&[v], 1.0), &slots).map(|()| !found.groups.is_empty())
+    };
+    let set = |vals: &[i64], missing: bool| {
+        DimTest::In(DimSetSpec { vals: vals.to_vec().into(), has_null: false, missing, empty: vals.is_empty() })
+    };
+    for (is_str, test, v, want) in [
+        (false, DimTest::Null, SIFT_SCOPE_DIM_NULL, Ok(true)),
+        (false, DimTest::NotNull, SIFT_SCOPE_DIM_NULL, Ok(false)),
+        (false, DimTest::Int(COL_CMP_LT, 5), SIFT_SCOPE_DIM_NULL, Ok(false)),
+        (false, DimTest::Int(COL_CMP_LT, 5), 4, Ok(true)),
+        (false, DimTest::Int(COL_CMP_EQ, 5), 4, Ok(false)),
+        (true, DimTest::Null, SIFT_SCOPE_DIM_DICT_NULL, Ok(true)),
+        (true, DimTest::Text(Some(3)), 3, Ok(true)),
+        (true, DimTest::Text(Some(3)), SIFT_SCOPE_DIM_DICT_UNSEEN, Ok(false)),
+        (true, DimTest::Text(None), SIFT_SCOPE_DIM_DICT_UNSEEN, Err(Inexact)),
+        (true, DimTest::Text(None), SIFT_SCOPE_DIM_DICT_NULL, Ok(false)),
+        (true, set(&[1, 3], false), 3, Ok(true)),
+        (true, set(&[1, 3], false), 2, Ok(false)),
+        (true, set(&[1, 3], true), SIFT_SCOPE_DIM_DICT_UNSEEN, Err(Inexact)),
+        (true, set(&[1, 3], true), SIFT_SCOPE_DIM_DICT_NULL, Ok(false)),
+        (false, set(&[], false), 3, Ok(false)),
+    ] {
+        assert_eq!(kept(is_str, test.clone(), v), want, "{is_str} {test:?} {v}");
+    }
 }
 
 #[test]

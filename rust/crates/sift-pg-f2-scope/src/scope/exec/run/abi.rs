@@ -1,16 +1,13 @@
-use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMonthTableC};
+use crate::f2::cube::abi::SiftScopeMonthTableC;
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
-use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid, ScopeSpecInfo};
-use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
 pub use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_int, c_void};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 pub use sift_f2_scope_store::exec_run_abi_types::{
     CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry, SCOPE_COL_HEAP, SCOPE_FCLAUSE_DIM_TAG_MASK,
     SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET, SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
@@ -184,44 +181,6 @@ pub struct CScopeStateTail {
 }
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
-/// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/tier/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2ScopeCfg {
-    pub ord: c_int,
-    pub summary: sift_abi::ffi::CRelFileLocator,
-    pub owner: *mut sift_abi::HostRel,
-    pub spec: *const c_void,
-    pub mem: *mut c_void,
-    pub member_leaf: c_int,
-    pub time_leaf: c_int,
-    pub time_unit: i64,
-    pub topk: c_int,
-    pub dims: *mut sift_abi::PgList,
-    pub measure_options: *mut sift_abi::PgList,
-    pub buckets: *const c_void,
-    pub predicate: *mut sift_abi::PgList,
-    pub explicit_dims: bool,
-    pub explicit_measures: bool,
-    pub explicit_rings: bool,
-    pub store_l0: bool,
-    pub shape: SiftScopeShapeC,
-    pub nrings: c_int,
-    pub ring_leaf: [c_int; SIFT_SCOPE_TOPK_RINGS_CAP - 1],
-    pub ring_unit: [i64; SIFT_SCOPE_TOPK_RINGS_CAP - 1],
-    pub meas_leaf: [c_int; SIFT_SCOPE_MEAS_CAP],
-    pub path_meas: SiftMeasMaskC,
-    pub map_meas: *const c_void,
-    pub list_meas: *const CSiftScopeListMeasures,
-    pub list_slot_mask: SiftMeasMaskC,
-    pub dset_filter_meas: c_int,
-    pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
-    pub dim_leaf: [c_int; SIFT_SCOPE_DIMS_CAP],
-    pub dim_desc: [SiftScopeDimDescC; SIFT_SCOPE_DIMS_CAP],
-    pub report_progress: bool,
-    pub run: *const c_void,
-}
-sift_pg_base::from_zeros!(CSiftF2ScopeCfg);
 pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc: Option<&ScopeHandle>, out: &mut ScopeSpecInfo) {
     // SAFETY: the caller guarantees that `sp_p` is valid when non-null.
     *out = unsafe { SpecView::from_ptr(sp_p) }.map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));

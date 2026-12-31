@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
         *tu = sc.time_unit;
         *ml = sc.member_leaf;
         *sp = p.added_span;
-        *cmp = nkey > 0 && col0 == sc.member_leaf && p.nfkeys > 0 && p.nchanged == 0 && sc.mem.is_null();
+        *cmp = nkey > 0 && col0 == sc.member_leaf && !p.keys.is_empty() && p.nchanged == 0 && sc.mem.is_null();
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(

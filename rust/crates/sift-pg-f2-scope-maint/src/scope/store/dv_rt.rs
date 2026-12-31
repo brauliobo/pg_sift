@@ -195,7 +195,7 @@ pub(crate) fn gone_begin(p: &CScopeParts) -> Result<SiftScopeReadMaskC, sift_hos
     p.gone_many.set(false);
     p.gone_cx.reset(p, c"sift scope gone rows")?;
     let span = p.gone_span.get();
-    if !p.meta.is_null() && (p.nfkeys > 0 || !span.all) {
+    if !p.meta.is_null() && (!p.keys.is_empty() || !span.all) {
         p.keys_mask(&span)
     } else {
         Ok(SiftScopeReadMaskC::default())
@@ -442,15 +442,15 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
         *nk = 0;
         *ks = ptr::null_mut();
         *ok = false;
-        if p.nfkeys > 0 {
-            let bytes = (p.nfkeys as usize) * size_of::<i64>();
+        if !p.keys.is_empty() {
+            let bytes = size_of_val(&*p.keys);
             let buf = crate::f2::scope::store::common::host_palloc(bytes, false)?.cast::<i64>();
             if buf.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
-            sift_pg_base::guard::copy_opt(p.fkeys, buf, p.nfkeys as usize);
+            sift_pg_base::guard::copy_opt(p.keys.as_ptr(), buf, p.keys.len());
             *ks = buf;
-            *nk = p.nfkeys;
+            *nk = p.keys.count();
             *ok = true;
             return Ok(());
         }

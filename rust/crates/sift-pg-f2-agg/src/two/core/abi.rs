@@ -310,7 +310,7 @@ pub struct CTwoLookupValidation {
 pub use crate::preagg::core::abi::{CSiftAggPgItem, CSiftPreaggCubeStats, CSiftPreaggStored};
 pub use sift_pg_agg_exec::two::cohorts::CSiftTwoSharedArm;
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred;
-pub use sift_pg_f2_scope::scope::exec::two_scope::exec_collect::{CSiftTwoAggMap, CSiftTwoCellsPlan};
+pub use sift_pg_agg_plan::plan::abi::unnest::{CSiftTwoAggMap, CSiftTwoCellsPlan};
 pub use sift_pg_f2_scope::shared::{
     CSiftTwoCoverage, CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan,
 };

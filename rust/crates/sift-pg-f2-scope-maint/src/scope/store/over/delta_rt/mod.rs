@@ -20,13 +20,13 @@ use crate::scope::store::over::rowset::{
     sift_rs_f2b_slab_entry_alloc, sift_rs_f2b_slab_entry_free,
 };
 use crate::scope::store::over::rt::{sift_f2s_added_slab_rows, sift_f2s_rowset_new};
-use crate::scope::store::pg::sift_pg_w4_xs_fallback;
+use crate::scope::store::pg::phase_stats::{note_bypass, note_fallback};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CCachedSlabRef, CChainStamp, scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash,
     sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pend_del_stamp,
     sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
+    sift_pg_w5a_vis_inserted_cached,
 };
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
@@ -65,7 +65,9 @@ pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
         } else {
             None
         };
-        sift_pg_w5a_xs_bypass(why.map_or(ptr::null(), |c| c.as_ptr()));
+        if let Some(why) = why {
+            note_bypass(why);
+        }
         why.is_none()
     }
 }
@@ -107,7 +109,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             && !has_tail_cd
             && s.nreplaced == 0
             && p.nchanged == 0
-            && p.nfkeys <= 1
+            && p.keys.len() <= 1
             && p.added_span.all
             && !list_meas.any()
             && !p.map_meas.any()
@@ -132,8 +134,8 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             dv_count: dv.count,
             dv_pages: dv.pages,
             pad1: 0,
-            scope_key: if p.nfkeys > 0 { *p.fkeys } else { 0 },
-            keyed: p.nfkeys > 0,
+            scope_key: p.keys.first().copied().unwrap_or(0),
+            keyed: !p.keys.is_empty(),
             pad2: [0; 7],
             need: *(&raw const p.need).cast(),
             slab_blk: 0,
@@ -558,10 +560,10 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         }
         *rows += matched;
         if *rows > max_rows || !sift_f2s_rows_exact(p, rb) {
-            sift_pg_w4_xs_fallback(if *rows > max_rows {
-                c"overlay row limit exceeded".as_ptr()
+            note_fallback(if *rows > max_rows {
+                c"overlay row limit exceeded"
             } else {
-                c"slab columns cannot be decoded exactly".as_ptr()
+                c"slab columns cannot be decoded exactly"
             });
             sift_pg_w5a_rowbuf_free(rb);
             return false;

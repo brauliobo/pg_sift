@@ -4,7 +4,6 @@ crate::agg_exec_hooks! {
     f2: F2Hooks;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const crate::abi::spec::CSiftAggSpec, d: *const crate::vexpr::expr_str::CSiftAggDerive, out: *mut crate::shared::f2::preagg::CSiftAggPgItem);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pg_map_single_key_bridge_spec(spec: *const crate::abi::spec::CSiftAggSpec, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> *const crate::abi::spec::CSiftAggSpec;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState);
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_pin_slot_view_a(sl: *const core::ffi::c_void, a: *mut core::ffi::c_void, err: *mut core::ffi::c_void, memo: *const core::ffi::c_void, leaf: core::ffi::c_int, codes: bool, rows: *const u16, nrows: core::ffi::c_int, out: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_slot_filter_a(sl: *const SiftPinSlot, a: *mut SiftArena, err: *mut SiftErr, memo: *mut SiftStrMemo, active: *mut u64, nactive: *mut u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_end(w: *mut SiftPinWin);

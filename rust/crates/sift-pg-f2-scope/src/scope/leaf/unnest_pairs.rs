@@ -319,23 +319,3 @@ pub(crate) unsafe fn t_pg_star_open_route(
     let req = leaf::custom_scan::AggStarOpen::new(ast.cast(), prefer_lazy);
     Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.flag0)
 }
-pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
-    unsafe {
-        if arms > 0 {
-            let _a = leaf::custom_scan::ExplainPropertyInteger::new(
-                i64::from(arms),
-                es.cast(),
-                (c"Streamed Arms".as_ptr().cast_mut()).cast(),
-            )
-            .query();
-        }
-        if batches > 0 {
-            let _a = leaf::custom_scan::ExplainPropertyUinteger::new(
-                batches,
-                es.cast(),
-                (c"Parallel Stream Batches".as_ptr().cast_mut()).cast(),
-            )
-            .query();
-        }
-    }
-}

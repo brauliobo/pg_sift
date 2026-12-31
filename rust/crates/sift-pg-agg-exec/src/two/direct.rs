@@ -24,6 +24,10 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::agg::{
+    STWO_PRED_EQ, STWO_PRED_GE, STWO_PRED_GT, STWO_PRED_IS_NULL, STWO_PRED_LE, STWO_PRED_LT, STWO_PRED_NE,
+    STWO_PRED_NOT_NULL,
+};
 use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
@@ -41,14 +45,6 @@ const F_PERCENTILE_CONT_FLOAT8_FLOAT8: u32 = 3974;
 const PG_FLOAT8_LESS_OP: u32 = 672;
 const PG_INNER_VAR: i32 = -1;
 const PG_OUTER_VAR: i32 = -2;
-const BIN_PRED_IS_NULL: i32 = 0;
-const BIN_PRED_NOT_NULL: i32 = 1;
-const BIN_PRED_LT: i32 = 2;
-const BIN_PRED_LE: i32 = 3;
-const BIN_PRED_EQ: i32 = 4;
-const BIN_PRED_GE: i32 = 5;
-const BIN_PRED_GT: i32 = 6;
-const BIN_PRED_NE: i32 = 7;
 const HTAG_SUBQUERY_SCAN: u64 = 81;
 #[inline]
 pub(super) fn granule_rows() -> Result<f64, SiftError> {
@@ -111,7 +107,7 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
             return Ok(false);
         }
         val = native_ast::null_arg(n as *const _);
-        op = if (meta & 0xff) == 0 { BIN_PRED_IS_NULL } else { BIN_PRED_NOT_NULL };
+        op = if (meta & 0xff) == 0 { STWO_PRED_IS_NULL } else { STWO_PRED_NOT_NULL };
         cutoff = 0.0;
     } else if tag == TAG_OPEXPR {
         let args = native_ast::op_args(n as *const _);
@@ -139,12 +135,12 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
             opfuncid
         };
         op = match foid {
-            F_FLOAT8LT => BIN_PRED_LT,
-            F_FLOAT8LE => BIN_PRED_LE,
-            F_FLOAT8GT => BIN_PRED_GT,
-            F_FLOAT8GE => BIN_PRED_GE,
-            x if x == F_FLOAT8EQ as u32 => BIN_PRED_EQ,
-            F_FLOAT8NE => BIN_PRED_NE,
+            F_FLOAT8LT => STWO_PRED_LT,
+            F_FLOAT8LE => STWO_PRED_LE,
+            F_FLOAT8GT => STWO_PRED_GT,
+            F_FLOAT8GE => STWO_PRED_GE,
+            x if x == F_FLOAT8EQ as u32 => STWO_PRED_EQ,
+            F_FLOAT8NE => STWO_PRED_NE,
             _ => return Ok(false),
         };
         val = if l_is_const { r } else { l };

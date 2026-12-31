@@ -369,9 +369,10 @@ pub unsafe fn sift_f2_scope_probe_members(
                 };
                 (*p).pair_changed.set(changed);
                 (*p).npair_changed.set(nchanged);
-                (*p).fkeys = keys;
-                (*p).nfkeys = nkeys;
-                edits = crate::pg_result_val(rel.cast(), || probe_edited(&*p));
+                edits = crate::pg_result_val(rel.cast(), || {
+                    (*p).read_keys(opt_slice(keys, nkeys as usize))?;
+                    probe_edited(&*p)
+                });
                 if edits.is_null() {
                     return;
                 }
@@ -552,7 +553,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
     }
     let mut store_raw = ptr::null_mut();
     unsafe { crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store_raw)) };
-    let nscopes = unsafe { sift_f2s_nscopes(store_raw) };
+    let nscopes = unsafe { sift_f2s_nscopes(&*store_raw.cast()) };
     let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     for i in 0..npreds.max(0) as usize {
         let pred = unsafe { &*preds.add(i) };
@@ -560,7 +561,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
             continue;
         }
         for ord in 0..nscopes {
-            if !unsafe { sift_f2s_supported(rel.cast(), store_raw, ord) } {
+            if !unsafe { sift_f2s_supported(&*store_raw.cast(), ord) } {
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();

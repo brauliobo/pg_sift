@@ -47,8 +47,8 @@ pub(super) use crate::scope::store::build_cur::{
 };
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_maps_infer};
 pub(super) use crate::scope::store::cfg::maps::{
-    sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_nscopes, sift_f2s_plain_leaf, sift_f2s_ring_kind,
-    sift_f2s_supported,
+    sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_maps_possible, sift_f2s_nscopes, sift_f2s_plain_leaf,
+    sift_f2s_ring_kind, sift_f2s_supported,
 };
 pub(super) use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table,
@@ -193,14 +193,6 @@ pub(crate) unsafe fn sift_f2s_spec_init(
         }
     }
 }
-pub(super) fn is_key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
-    for k in 0..store.nkey.clamp(0, 8) as usize {
-        if i32::from(store.key_cols[k]) == leaf {
-            return true;
-        }
-    }
-    false
-}
 pub(super) fn detect_dual_excl_leaf(shapes: &CF2sShapes, store: &CF2Store, cfg: &CScopeCfgFull) -> i16 {
     unsafe {
         let mut cands = Vec::<CDualExclCand>::with_capacity(store.ncols.max(1) as usize);
@@ -214,7 +206,7 @@ pub(super) fn detect_dual_excl_leaf(shapes: &CF2sShapes, store: &CF2Store, cfg: 
                 d.r#type == SIFT_COLT_TIMESTAMPTZ || d.r#type == SIFT_COLT_TIMESTAMP || d.r#type == SIFT_COLT_DATE;
             if i == cfg.member_leaf
                 || i == cfg.time_leaf
-                || is_key_order_leaf(store, i)
+                || sift_f2s_key_order_leaf(store, i)
                 || !sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), i)
                 || !sift_f2s_plain_leaf(core::ptr::from_ref(d).cast())
                 || d.store != SIFT_COLS_INT

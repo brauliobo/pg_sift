@@ -19,6 +19,12 @@ pub const SPO_NOT_IN: u32 = 9;
 pub const FACT_COUNT: u32 = 1;
 pub const STWO_PRED_IS_NULL: u8 = 0;
 pub const STWO_PRED_NOT_NULL: u8 = 1;
+pub const STWO_PRED_LT: u8 = 2;
+pub const STWO_PRED_LE: u8 = 3;
+pub const STWO_PRED_EQ: u8 = 4;
+pub const STWO_PRED_GE: u8 = 5;
+pub const STWO_PRED_GT: u8 = 6;
+pub const STWO_PRED_NE: u8 = 7;
 pub const DERIVE_ARITH: u32 = 5;
 pub const DERIVE_EXTRACT: u32 = 3;
 

@@ -128,7 +128,16 @@ impl<'a> Resolver<'a> {
                 let mut mask = SiftScopeReadMaskC::default();
                 let span = (&raw const p.added_span).cast();
                 let none = ptr::null();
-                sift_scope_rmask_build(self.meta, p.fkeys, p.nfkeys, none, 0, ptr::null(), span, &mut mask);
+                sift_scope_rmask_build(
+                    self.meta,
+                    p.keys.as_ptr(),
+                    p.keys.count(),
+                    none,
+                    0,
+                    ptr::null(),
+                    span,
+                    &mut mask,
+                );
                 Some(mask)
             })
         }

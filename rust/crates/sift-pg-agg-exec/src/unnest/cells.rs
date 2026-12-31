@@ -129,11 +129,7 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
         true
     }
 }
-pub unsafe fn sift_agg_two_fact_probe(xd: *const CSiftAggXDim, repeated: bool) -> bool {
-    if xd.is_null() {
-        return false;
-    }
-    let d = unsafe { &*xd };
+pub fn sift_agg_two_fact_probe(d: &CSiftAggXDim, repeated: bool) -> bool {
     let nk = (d.nkeys.max(0) as usize).min(SIFT_STAR_MAX_KEYS);
     two_fact_probe_ok(nk, &d.fsrc, &d.kx, &d.fatt, &d.ftype, repeated)
 }

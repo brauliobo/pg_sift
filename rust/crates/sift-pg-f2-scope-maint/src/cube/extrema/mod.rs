@@ -152,7 +152,7 @@ pub(crate) fn shape_nbins(s: &SiftScopeShapeC) -> u32 {
     if s.dim_bins && mm_any(s.bin_meas) { mm_popcount(s.bin_meas) } else { 0 }
 }
 #[inline]
-pub(crate) fn shape_bin_ord(s: &SiftScopeShapeC, m: u32) -> u32 {
+pub fn shape_bin_ord(s: &SiftScopeShapeC, m: u32) -> u32 {
     mm_popcount_below(s.bin_meas, m)
 }
 #[inline]

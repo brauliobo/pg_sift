@@ -474,7 +474,7 @@ pub(super) unsafe fn with_scope_meta(
     unsafe { crate::pg_result(rel.cast(), || sift_pg_f2_store_open(rel.cast(), &mut store_raw)) };
     let store = store_raw.cast::<CF2Store>();
     if unsafe { sift_f2s_readiness(rel.cast(), snap) } != 0
-        || (summary == rel.cast() && !unsafe { sift_f2s_supported(rel.cast(), store.cast(), ord) })
+        || (summary == rel.cast() && !unsafe { sift_f2s_supported(&*store, ord) })
     {
         return;
     }

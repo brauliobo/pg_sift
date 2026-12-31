@@ -150,10 +150,7 @@ unsafe fn replace_rows_inner(
         Phase::ReplaceRows.visit();
         let rb = sift_pg_replace_patch_rb(p_ptr, s_ptr, changed.as_ptr(), want, rows, n, rec, &gd)?;
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
-            record_replace_fallback(
-                c"delta_unsupported_patch".as_ptr(),
-                c"patched columns cannot be decoded exactly".as_ptr(),
-            );
+            record_replace_fallback(c"delta_unsupported_patch", c"patched columns cannot be decoded exactly");
             return Ok(false);
         }
         let live = {
@@ -251,7 +248,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                     (tc0 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME0) != 0)
                         || (tc1 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME1) != 0)
                 };
-            let mask = if !td && !p.meta.is_null() && (p.nfkeys > 0 || !p.added_span.all) {
+            let mask = if !td && !p.meta.is_null() && (!p.keys.is_empty() || !p.added_span.all) {
                 p.keys_mask(&p.added_span)?
             } else {
                 crate::f2::cube::abi::SiftScopeReadMaskC::default()
@@ -276,10 +273,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             } else if let Some(deltas) = PartDeltas::from_ptr(deltas) {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p, s_ptr, sc.member_leaf);
                 if !s.map.is_null() {
-                    record_replace_fallback(
-                        c"delta_schema_conversion".as_ptr(),
-                        c"column delta requires schema conversion".as_ptr(),
-                    );
+                    record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");
                     ok = false;
                 } else {
                     let part_ncols = (*part).hdr().ncols as usize;
@@ -355,10 +349,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                             n = 0;
                         }
                         if u64::from(n) > rem {
-                            record_replace_fallback(
-                                c"delta_row_limit".as_ptr(),
-                                c"column delta row limit exceeded".as_ptr(),
-                            );
+                            record_replace_fallback(c"delta_row_limit", c"column delta row limit exceeded");
                             ok = false;
                         } else if n > 0 {
                             rem -= u64::from(n);
@@ -384,10 +375,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             p.cd_cx.reset(p, c"sift scope column delta")?;
         }
         if !ok {
-            record_replace_fallback(
-                c"delta_overlay_memory_limit".as_ptr(),
-                c"column delta memory limit exceeded".as_ptr(),
-            );
+            record_replace_fallback(c"delta_overlay_memory_limit", c"column delta memory limit exceeded");
         } else {
             count_replace_updates(limit - rem);
         }

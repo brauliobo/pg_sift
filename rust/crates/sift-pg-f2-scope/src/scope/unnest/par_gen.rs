@@ -191,7 +191,7 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     u_pg_globals(&mut wm, &mut hm, &mut exact_f);
     let max_sums = unsafe { crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64) } as i32;
     let arg_slots = unsafe { opt_slice(p.arg_slot, sp.calls.len()) };
-    for (j, a) in (&*sp.calls).iter().enumerate() {
+    for (j, a) in sp.calls.iter().enumerate() {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
         if a.fclause != 0 || a.nxcols != 0 {

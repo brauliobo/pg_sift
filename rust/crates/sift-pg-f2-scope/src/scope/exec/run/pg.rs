@@ -4,12 +4,9 @@ pub(crate) use crate::f2::scope::leaf::custom_scan::{
     start_memory_tracking, store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
-    base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open,
-    btree_cursor_probe, clause_text_equality, constant_fields, dimension_predicates_match, drop_tuple_slot,
-    element_leaf_supported, excluded_column_supported, fold_distinct_batch, fold_group_batch, free_expression_context,
-    index_store_pointer, load_scope_config, make_expression_context, make_tuple_slot, pair_layout_supported,
-    reset_expression_context, scope_readiness, slot_step, spine_key_value, spine_next_group, star_dimension_pointer,
-    storage_read_step,
+    base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open, btree_cursor_probe,
+    constant_fields, drop_tuple_slot, eval_outer, free_expression_context, make_expression_context, make_tuple_slot,
+    reset_expression_context, slot_step,
 };
 pub(crate) use crate::f2::scope::leaf::plan::{
     close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init, f2s_pg_live_key_members, open_relation,
@@ -19,11 +16,12 @@ use crate::scope::exec::run::abi::CScopeStateTail;
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;
 use crate::scope::leaf::call_host_init;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgCustomScanState, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::{McxtRef, PgMemCtx};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 
@@ -56,6 +54,12 @@ pub unsafe fn pg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Re
             SiftStatus::Ok
         }
     })
+}
+
+pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
+    // SAFETY: the parent is borrowed for the owner's lifetime and nothing else manages the child.
+    unsafe { PgMemCtx::from_owned(pg_mcxt_create(parent.as_ptr(), name.as_ptr())?) }
+        .ok_or_else(|| SiftError::invariant("no memory context"))
 }
 
 #[inline]

@@ -1,10 +1,10 @@
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two::outer::SIFT_AGG_MAX_KEYS;
+use crate::f2::scope::unnest::stream::{covered::StreamCoverage, outer_shape::SpineTable, scan::StreamScan};
 use crate::f2::scope::unnest::two_plan::bind::two_stream_bind_inner;
 use crate::f2::scope::unnest::two_plan::{
-    STREAM_MAX_AGGS, StreamArm, StreamPlan, new_probe, sift_agg_fuse_detach, sift_agg_group_free,
-    sift_agg_scope_routers_equal, sift_agg_star_close, stream_rank, t_pg_fold_direct_inputs, t_pg_fold_new,
-    t_pg_node_natts, t_pg_spine_rescan, t_pg_star_open_route, two_stream_arm_inner, two_stream_match_inner,
+    StreamArm, StreamPlan, new_probe, sift_agg_fuse_detach, sift_agg_group_free, sift_agg_scope_routers_equal,
+    sift_agg_star_close, stream_rank, t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_node_natts, t_pg_spine_rescan,
+    t_pg_star_open_route, two_stream_arm_inner, two_stream_match_inner,
 };
 use crate::host::{
     sift_rs_two_fold_arm, sift_rs_two_fold_values, sift_rs_two_hash_new, sift_two_fold_group as sift_rs_two_fold_group,
@@ -13,6 +13,8 @@ use crate::host::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExprContext, PgList};
+use sift_f2_agg::unnest::stream::{MAX_AGGS, MAX_KEYS};
+use sift_pg_base::guard::opt_slice;
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
     unsafe {
         let (keys, ops) = (sift_r3_pg_list_nth(dim.cast(), 1), sift_r3_pg_list_nth(dim.cast(), 3));
@@ -53,9 +55,7 @@ pub(crate) unsafe fn ts_can_add_inner(
         }
         let a0 = sift_r3_pg_list_nth(arms, 0);
         let natts = t_pg_node_natts(a0.cast(), ptr::null_mut());
-        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
-            || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts
-        {
+        if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts {
             return Ok(());
         }
         let pcx = u_pg_mcxt_create_rs(cx, c"sift two stream probe")?;
@@ -111,17 +111,6 @@ pub(crate) unsafe fn ts_cov_inner(
     existing_fold: *mut c_void,
     cov: *const c_void,
     streamed: *mut i32,
-    scan_fn: unsafe fn(
-        *const c_void,
-        *mut sift_abi::handles::TwoFold,
-        *const c_void,
-        *mut sift_abi::handles::TwoHash,
-        *mut c_void,
-        *const PgList,
-        *const sift_abi::handles::SiftTwoCoverage,
-        bool,
-        *mut HostMemCtx,
-    ) -> Result<bool, sift_host::SiftError>,
     fold_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -137,9 +126,7 @@ pub(crate) unsafe fn ts_cov_inner(
         let mut ad = ptr::null_mut();
         let natts = t_pg_node_natts(a0.cast(), &mut ad);
         let mut spine_keys = ptr::null_mut();
-        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
-            || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys))
-        {
+        if natts > (MAX_KEYS + MAX_AGGS) as i32 || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys)) {
             return Ok(());
         }
         let pcx = u_pg_mcxt_create_rs(cx, c"sift two streaming")?;
@@ -230,18 +217,16 @@ pub(crate) unsafe fn ts_cov_inner(
             if fold.is_null() {
                 fold = t_pg_fold_new(spec.cast(), inputs.cast(), fold_cx, pcx, desc.cast())?;
             }
-            let complete = existing_fold.is_null() && plan.arms.len() == n as usize;
-            let scan_ok = scan_fn(
-                (&raw const plan).cast(),
-                fold.cast(),
-                d_inputs.cast(),
-                hash.cast(),
-                probe,
-                spine_keys.cast(),
-                cov.cast(),
-                complete,
-                pcx,
-            )?;
+            let table = (!hash.is_null()).then(|| (SpineTable::new(hash.cast(), spine_keys.cast()), probe.cast()));
+            let scan = StreamScan {
+                plan: &plan,
+                fold: fold.cast(),
+                inputs: opt_slice(d_inputs.cast(), sift_r3_pg_list_len(inputs.cast()) as usize),
+                spine: table,
+                covered: cov_ref.map(|cov| StreamCoverage::new(cov)),
+                complete: existing_fold.is_null() && plan.arms.len() == n as usize,
+            };
+            let scan_ok = scan.run(pcx)?;
             if !scan_ok {
                 return Ok(false);
             }

@@ -92,28 +92,20 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_measure_leaf(d: *const CColDef) -> bool {
     sift_rs_f2b_cfg_is_measure_leaf(&m)
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_key_order_leaf(st_ptr: *const CF2Store, lf: i32) -> bool {
-    let st = unsafe { &*st_ptr };
-    for k in 0..(st.nkey.max(0) as usize).min(8) {
-        if i32::from(st.key_cols[k]) == lf {
-            return true;
-        }
-    }
-    false
+pub(crate) fn sift_f2b_hook_cfg_key_order_leaf(st: &CF2Store, lf: i32) -> bool {
+    st.key_cols.iter().take(st.nkey.max(0) as usize).any(|col| i32::from(*col) == lf)
 }
 
-pub unsafe fn sift_f2b_hook_cfg_nscopes(st_ptr: *const sift_pg_table::types::CSiftF2Store) -> i32 {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    if unsafe { sift_pg_store_is_table(st_ptr) } {
+pub(crate) unsafe fn sift_f2b_hook_cfg_nscopes(st: &CF2Store) -> i32 {
+    if unsafe { sift_pg_store_is_table(ptr::from_ref(st).cast()) } {
         st.nscopes
     } else {
         unsafe { (*st.host_data.cast::<CColRelScope>()).nscope }
     }
 }
 
-unsafe fn member_leaf_of(st_ptr: *const sift_pg_table::types::CSiftF2Store, ord: i32) -> i32 {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    if unsafe { sift_pg_store_is_table(st_ptr) } {
+unsafe fn member_leaf_of(st: &CF2Store, ord: i32) -> i32 {
+    if unsafe { sift_pg_store_is_table(ptr::from_ref(st).cast()) } {
         unsafe { (*st.scopes.add(ord as usize)).member_leaf }
     } else {
         let sl = unsafe { (*st.host_data.cast::<CColRelScope>()).scope_leaf[ord as usize] };
@@ -122,44 +114,33 @@ unsafe fn member_leaf_of(st_ptr: *const sift_pg_table::types::CSiftF2Store, ord:
     }
 }
 
-unsafe fn member_ok(st_ptr: *const sift_pg_table::types::CSiftF2Store, m: &CColDef) -> bool {
+unsafe fn member_ok(st: &CF2Store, m: &CColDef) -> bool {
     let cm = unsafe { col_meta(m, false, true) };
-    unsafe { sift_rs_f2b_cfg_is_member_ok(sift_pg_store_is_table(st_ptr), &cm) }
+    unsafe { sift_rs_f2b_cfg_is_member_ok(sift_pg_store_is_table(ptr::from_ref(st).cast()), &cm) }
 }
 
-pub unsafe fn sift_f2b_hook_cfg_supported(
-    _rel: *mut c_void,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    ord: i32,
-) -> bool {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let ml = unsafe { member_leaf_of(st_ptr, ord) };
+pub(crate) unsafe fn sift_f2b_hook_cfg_supported(st: &CF2Store, ord: i32) -> bool {
+    let ml = unsafe { member_leaf_of(st, ord) };
     let col = unsafe { &*(*st.schema).cols.add(ml as usize) };
-    unsafe { member_ok(st_ptr, col) }
+    unsafe { member_ok(st, col) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_kept(
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    sp_ptr: *const CScopeKeyDecl,
-    lf: i32,
-) -> bool {
-    if !unsafe { sift_pg_store_is_table(st_ptr) } || sp_ptr.is_null() {
+pub(crate) unsafe fn sift_f2b_hook_cfg_kept(st: &CF2Store, sp_ptr: *const CScopeKeyDecl, lf: i32) -> bool {
+    if !unsafe { sift_pg_store_is_table(ptr::from_ref(st).cast()) } || sp_ptr.is_null() {
         return true;
     }
     let sp = unsafe { &*sp_ptr };
     if sp.cols.is_null() {
         return true;
     }
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let name = unsafe { (*(*st.schema).cols.add(lf as usize)).name };
     unsafe { sift_pg_list_has_str(sp.cols.cast(), name) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(base: *mut c_void, st_ptr: *const CF2Store, att: i16) -> i32 {
+pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(base: *mut c_void, st: &CF2Store, att: i16) -> i32 {
     if att <= 0 {
         return -1;
     }
-    let st = unsafe { &*st_ptr };
     if !unsafe { sift_pg_rel_is_index(base.cast()) } {
         if i32::from(att) <= st.natts {
             return unsafe { *st.att_first.add(att as usize) };
@@ -170,35 +151,28 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(base: *mut c_void, st_ptr: *con
     column.map_or(-1, |at| unsafe { *st.att_first.add(at + 1) })
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_measure_option(c_ptr: *const CScopeCfgFull, lf: i32) -> *const c_void {
-    let c = unsafe { &*c_ptr };
+pub(crate) unsafe fn sift_f2b_hook_cfg_measure_option(c: &CScopeCfgFull, lf: i32) -> *const CScopeMeasureOption {
     for o in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeMeasureOption>(c.measure_options.cast()) } {
         if unsafe { (*o).leaf } == lf {
-            return o.cast();
+            return o;
         }
     }
     ptr::null()
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_map_selected(
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    c_ptr: *const c_void,
-    lf: i32,
-) -> bool {
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
+pub(crate) unsafe fn sift_f2b_hook_cfg_map_selected(st: &CF2Store, c: &CScopeCfgFull, lf: i32) -> bool {
     if c.explicit_measures {
-        !unsafe { sift_f2b_hook_cfg_measure_option(c_ptr.cast(), lf) }.is_null()
+        !unsafe { sift_f2b_hook_cfg_measure_option(c, lf) }.is_null()
     } else {
-        unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec, lf) }
+        unsafe { sift_f2b_hook_cfg_kept(st, c.spec, lf) }
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_measure_cuts(c_ptr: *const c_void, lf: i32) -> *const f64 {
-    let o = unsafe { sift_f2b_hook_cfg_measure_option(c_ptr.cast(), lf) }.cast::<CScopeMeasureOption>();
+pub(crate) unsafe fn sift_f2b_hook_cfg_measure_cuts(c: &CScopeCfgFull, lf: i32) -> *const f64 {
+    let o = unsafe { sift_f2b_hook_cfg_measure_option(c, lf) };
     if !o.is_null() {
         return if unsafe { (*o).has_bins } { unsafe { (*o).cut.as_ptr() } } else { ptr::null() };
     }
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
     if !c.buckets.is_null() {
         let b = unsafe { &*c.buckets };
         for i in 0..(b.nbuckets.max(0) as usize).min(16) {
@@ -250,19 +224,18 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
 
 unsafe fn cfg_init(
     rel: *mut HostRel,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    st: &CF2Store,
     ord: i32,
     sp: *const CScopeKeyDecl,
     ml: i32,
     tl: i32,
     sc: &mut CScopeCfgFull,
 ) -> Result<(), sift_host::SiftError> {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let m = unsafe { &*(*st.schema).cols.add(ml as usize) };
-    if !unsafe { member_ok(st_ptr, m) } {
+    if !unsafe { member_ok(st, m) } {
         let kn =
             if sp.is_null() || unsafe { (*sp).key_name.is_null() } { c"".as_ptr() } else { unsafe { (*sp).key_name } };
-        return unsafe { sift_pg_unsupported_member_err(kn, sift_pg_store_is_table(st_ptr), rel) };
+        return unsafe { sift_pg_unsupported_member_err(kn, sift_pg_store_is_table(ptr::from_ref(st).cast()), rel) };
     }
     unsafe { *(sc as *mut CScopeCfgFull) = sift_pg_base::zero::FromZeros::new_zeroed() };
     sc.ord = ord;
@@ -293,14 +266,13 @@ unsafe fn cfg_init(
     Ok(())
 }
 
-unsafe fn cfg_auto(st_ptr: *const sift_pg_table::types::CSiftF2Store, sc: &mut CScopeCfgFull, ad: bool, am: bool) {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
+unsafe fn cfg_auto(st: &CF2Store, sc: &mut CScopeCfgFull, ad: bool, am: bool) {
     let ncols = st.ncols.max(0) as usize;
     let mut cols = Vec::with_capacity(ncols.max(1));
     for i in 0..ncols {
         let d = unsafe { &*(*st.schema).cols.add(i) };
-        let is_ko = unsafe { sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32) };
-        let kept = unsafe { sift_f2b_hook_cfg_kept(st_ptr, sc.spec, i as i32) };
+        let is_ko = sift_f2b_hook_cfg_key_order_leaf(st, i as i32);
+        let kept = unsafe { sift_f2b_hook_cfg_kept(st, sc.spec, i as i32) };
         cols.push(unsafe { col_meta(d, is_ko, kept) });
     }
     let mut meas_out = [0i32; SIFT_SCOPE_MEAS_CAP];
@@ -324,7 +296,7 @@ unsafe fn cfg_auto(st_ptr: *const sift_pg_table::types::CSiftF2Store, sc: &mut C
         );
     }
     for &lf in &meas_out[..nmeas as usize] {
-        let cut = unsafe { sift_f2b_hook_cfg_measure_cuts(core::ptr::from_ref(sc).cast(), lf) };
+        let cut = unsafe { sift_f2b_hook_cfg_measure_cuts(sc, lf) };
         unsafe { add_cfg_meas(st, sc, lf, cut) };
     }
     for &lf in &dims_out[..ndims as usize] {
@@ -375,21 +347,20 @@ unsafe fn parse_leaf_list(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_build(
     rel: *mut HostRel,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    st: &CF2Store,
     ord: i32,
-    sc_ptr: *mut CScopeCfgFull,
+    sc: &mut CScopeCfgFull,
 ) -> Result<(), sift_host::SiftError> {
-    let (st, sc) = unsafe { (&*st_ptr.cast::<CF2Store>(), &mut *sc_ptr) };
     let sp = unsafe { sift_pg_scope_spec_at(rel, ord) };
-    let ml = unsafe { member_leaf_of(st_ptr, ord) };
-    let tl = if unsafe { sift_pg_store_is_table(st_ptr) } {
+    let ml = unsafe { member_leaf_of(st, ord) };
+    let tl = if unsafe { sift_pg_store_is_table(ptr::from_ref(st).cast()) } {
         unsafe { (*st.scopes.add(ord as usize)).time_leaf }
     } else {
         unsafe { sift_pg_scope_time_leaf((*st.schema).cols, st.ncols) }
     };
-    unsafe { cfg_init(rel, st_ptr, ord, sp, ml, tl, sc) }?;
+    unsafe { cfg_init(rel, st, ord, sp, ml, tl, sc) }?;
     sc.buckets = st.spec.preagg_decl.cast();
-    unsafe { cfg_auto(st_ptr, sc, true, true) };
+    unsafe { cfg_auto(st, sc, true, true) };
     Ok(())
 }
 
@@ -416,8 +387,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (st, opt, sc) = (&*st_ptr.cast::<CF2Store>(), &*opt_ptr, &mut *sc_ptr);
-        let mem = sift_f2b_hook_cfg_fact_leaf(base, st_ptr.cast(), opt.member);
-        let tm = sift_f2b_hook_cfg_fact_leaf(base, st_ptr.cast(), opt.time);
+        let mem = sift_f2b_hook_cfg_fact_leaf(base, st, opt.member);
+        let tm = sift_f2b_hook_cfg_fact_leaf(base, st, opt.time);
         *ok_out = true;
         if mok && (mem < 0 || (opt.time != 0 && tm < 0)) {
             *ok_out = false;
@@ -427,7 +398,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
             let s = sift_pg_base::cstr::cstring_lossy(n.to_string());
             sift_pg_bad_opt_err(what.as_ptr(), s.as_ptr())
         };
-        if mem < 0 || !member_ok(st_ptr, &*(*st.schema).cols.add(mem as usize)) {
+        if mem < 0 || !member_ok(st, &*(*st.schema).cols.add(mem as usize)) {
             return bad_num(c"member column", i32::from(opt.member));
         }
         if opt.time != 0 {
@@ -439,14 +410,14 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP as i32 {
             return bad_num(c"topk", opt.topk);
         }
-        cfg_init(base.cast(), st_ptr, ord, opt.spec.cast(), mem, tm, sc)?;
+        cfg_init(base.cast(), st, ord, opt.spec.cast(), mem, tm, sc)?;
         sc.topk = if opt.topk > 0 { opt.topk } else { SIFT_SCOPE_TOPK_CAP as i32 };
         sc.predicate = opt.predicate.cast();
         sc.store_l0 = true;
         sc.explicit_dims = explicit_opt(opt.dims).is_some();
         sc.explicit_measures = explicit_opt(opt.measures).is_some();
         sc.explicit_rings = explicit_opt(opt.ring_cols).is_some();
-        cfg_auto(st_ptr, sc, !sc.explicit_dims, !sc.explicit_measures);
+        cfg_auto(st, sc, !sc.explicit_dims, !sc.explicit_measures);
         if sc.explicit_dims
             && !parse_leaf_list(st, c"dims".as_ptr(), opt.dims, SIFT_SCOPE_DIMS_CAP as i32, mok, &mut sc.dims)?
         {
@@ -567,7 +538,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
     if !c.predicate.is_null() {
         for att in unsafe { clause_columns(c.predicate) }? {
             let mut l = -1i32;
-            unsafe { sift_f2b_hook_cfg_predicate_col(base.cast(), st_ptr, att, &mut l) }?;
+            unsafe { sift_f2b_hook_cfg_predicate_col(base.cast(), st, att, &mut l) }?;
             for k in 0..unsafe { sift_pg_col_value_lanes((*st.schema).cols.add(l as usize)) } {
                 add_leaf_att(&mut bms, l + k)?;
             }
@@ -622,12 +593,11 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     rel: *mut HostRel,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    st: &CF2Store,
     att: i16,
     out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel.cast(), st_ptr.cast(), att) };
+    let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel.cast(), st, att) };
     let bad = if l < 0 {
         true
     } else {

@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
         let mut ok = false;
         crate::pg_try_fn(rel, || {
             sift_pg_w4_horizon_begin(rel)?;
-            if sift_f2s_supported(rel.cast(), store_raw, ord) {
+            if sift_f2s_supported(&*store_raw.cast(), ord) {
                 let mut plan_raw = ptr::null();
                 let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw);
                 if s2.is_err() {

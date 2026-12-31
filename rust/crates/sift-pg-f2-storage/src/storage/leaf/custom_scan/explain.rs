@@ -1,9 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    F2sVarFind, ScopeShow, SiftAggBound, SiftAggGroup, SiftAggInput, SiftAggRangeSet, SiftAggSpec, SiftBatchSel,
-    SiftColMetaPageData, SiftColSchema, SiftDerivedListCache, SiftDerivedListPart, SiftF2MemberRead, SiftKeyMap,
-    SiftPart, SiftPreaggCostSynopsis, SiftPreaggGran, SiftPreaggGranNulls, SiftPreaggPart, SiftPreaggReadSpec,
-    SiftScopeExecStats, SiftScopeMeta, SiftScopeSpec, SiftSpool, SiftVec, TwoPreaggCtx,
+    F2sVarFind, ScopeShow, SiftAggBound, SiftAggInput, SiftAggRangeSet, SiftAggSpec, SiftColMetaPageData,
+    SiftColSchema, SiftDerivedListCache, SiftDerivedListPart, SiftF2MemberRead, SiftKeyMap, SiftPart,
+    SiftPreaggCostSynopsis, SiftPreaggGran, SiftPreaggGranNulls, SiftPreaggPart, SiftPreaggReadSpec,
+    SiftScopeExecStats, SiftScopeSpec, SiftSpool, SiftVec, TwoPreaggCtx,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{ExprState, PlanState};
@@ -19,15 +19,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_custom_ps(p_0: *mut sift_abi::PgCustomScanState, p_1: *mut sift_abi::PgList);
     pub fn sift_pg_f2exec_scope_legs(p_1: *mut sift_abi::HostRel, p_2: *mut c_void, p_3: *mut c_void, i_0: i64, b_0: *mut bool);
     pub fn sift_pg_f2exec_agg_route_keys(p_1: *mut i64, p_2: *mut c_void, p_3: *mut *mut i64, i_0: i64, w_0: *mut u32, w_1: u32);
-    pub fn sift_pg_f2exec_f2s_readiness(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, i_0: *mut i64);
-    pub fn sift_pg_f2exec_f2s_storage_cfg(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut c_void, p_3: *mut c_void, s_1: i32);
-    pub fn sift_pg_f2exec_f2s_lists_possible(p_0: *mut c_void, p_1: *mut c_void, b_0: *mut bool);
-    pub fn sift_pg_f2exec_f2s_list_value_leaf(p_0: *mut c_void, s_1: i32, b_0: *mut bool);
-    pub fn sift_pg_f2exec_f2_scope_excl_ok(p_0: *mut sift_abi::HostRel, s_1: i32, s_2: i32, b_0: *mut bool);
-    pub fn sift_pg_f2exec_two_payload_equal(p_0: *mut c_void, i_0: i64, s_1: i32, s_2: i32, b_0: *mut bool);
-    pub(super) fn sift_pg_f2exec_horizon_vacuum_read_begin(p_0: *mut sift_abi::HostRel, p_1: *mut c_void, p_2: *mut SiftScopeMeta, s_1: i32, s_2: i32, b_0: *mut bool);
-    pub(super) fn sift_pg_f2exec_two_hash_probe(p_0: *mut *mut c_void, p_1: *mut sift_abi::HostSlot, s_1: i32);
-    pub(super) fn sift_pg_f2exec_agg_group_update_dist_cells(p_0: *mut SiftAggGroup, p_1: *mut SiftBatchSel, p_2: *mut *mut sift_abi::handles::SiftVec, p_3: *mut *mut sift_abi::handles::SiftVec, s_1: i32, b_0: bool);
     pub(super) fn sift_pg_f2exec_agg_vec_put_datum(p_0: *mut sift_abi::PgExprContext, p_1: *mut sift_abi::HostSlot, p_2: *mut ExprState, p_3: *mut SiftVec, u_0: *mut u64, w_1: u32, s_1: i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_make_attrmap(p_0: *mut *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::PgNode);
     pub(super) fn sift_pg_f2exec_f2s_fresh_snapshot(p_0: *mut *mut sift_abi::HostSnap, b_0: bool);

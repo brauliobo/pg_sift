@@ -5,17 +5,9 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 const SIFT_HT_MAX_LOAD_NUM: u64 = 7;
 const SIFT_HT_MAX_LOAD_DEN: u64 = 8;
 const SIFT_HT_MIN_SLOTS: u64 = 64;
-use sift_abi::agg::SIFT_VEC_LEN;
+use sift_abi::agg::{SIFT_VEC_LEN, STWO_PRED_EQ, STWO_PRED_GE, STWO_PRED_GT, STWO_PRED_LE, STWO_PRED_LT, STWO_PRED_NE};
 const SIFT_AGG_SLOT64_SIZE: f64 = 64.0;
 const AGG_ACC_SIZE: f64 = 24.0;
-
-// SiftTwoBinOp codes (`src/agg/expr/pg.h`)
-const STWO_PRED_LT: u8 = 2;
-const STWO_PRED_LE: u8 = 3;
-const STWO_PRED_EQ: u8 = 4;
-const STWO_PRED_GE: u8 = 5;
-const STWO_PRED_GT: u8 = 6;
-const STWO_PRED_NE: u8 = 7;
 
 /// Per-key descriptor passed to [`two_gen_fits_bytes`].
 #[derive(Clone, Copy, Debug)]

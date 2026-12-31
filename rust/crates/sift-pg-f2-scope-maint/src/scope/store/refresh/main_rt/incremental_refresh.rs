@@ -192,7 +192,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
     unsafe {
         let mut store = ptr::null_mut();
         crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store));
-        let nscope = sift_f2s_nscopes(store).min(crate::abi::consts::SIFT_SCOPE_MAX as i32);
+        let nscope = sift_f2s_nscopes(&*store.cast()).min(crate::abi::consts::SIFT_SCOPE_MAX as i32);
         if nscope <= 0 {
             return 0;
         }

@@ -12,7 +12,7 @@ rs_unsafe fn sift_f2_scope_meta_topk_in_reach(
     hi: i64,
     want: c_int,
 ) -> bool;
-rs_unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool;
+c_unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool;
 rs_unsafe fn sift_scope_am_stored_share(base: *mut sift_abi::HostRel, summary: *mut sift_abi::HostRel) -> f64;
 rs_unsafe fn sift_f2s_bridge_attach();
 rs_unsafe fn sift_f2s_bridge_begin(

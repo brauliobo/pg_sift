@@ -141,13 +141,13 @@ unsafe fn fuse_begin_inner(
         }
         let snap = RegisteredSnap::latest()?.into_raw();
         let max_p = max_participants.max(1);
-        let nscope = sift_f2s_nscopes(store);
+        let nscope = sift_f2s_nscopes(&*store.cast());
         let mut specs: Vec<CScopeBuildSpec> = vec![FromZeros::new_zeroed(); nscope.max(1) as usize];
         let mut pms: Vec<*mut SiftScopePairMapC> = vec![ptr::null_mut(); nscope.max(1) as usize];
         let mut ords = vec![0i32; nscope.max(1) as usize];
         let mut n = 0usize;
         for s in 0..nscope {
-            if !sift_f2s_supported(index.cast(), store, s) {
+            if !sift_f2s_supported(&*store.cast(), s) {
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();

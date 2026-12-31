@@ -581,8 +581,8 @@ pub(crate) unsafe fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bo
         owns
     }
 }
-pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64, keys: *const i64, nkeys: u32) -> bool {
-    unsafe { ent_owns_count(ptr::from_ref(p).cast_mut().cast(), member, keys, nkeys, true) > 0 }
+pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
+    unsafe { ent_owns_count(ptr::from_ref(p).cast_mut().cast(), member, p.keys.as_ptr(), p.keys.count(), true) > 0 }
 }
 unsafe fn mark_all_excluded(rel: *mut HostRel, n: usize, r: &mut CScopeRowsFull) {
     unsafe {

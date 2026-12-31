@@ -16,7 +16,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_read_mask,
     sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
     sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
-    sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
+    sift_pg_w5a_xs_add,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{count_nonmember_decode, count_sparse_cube_read};

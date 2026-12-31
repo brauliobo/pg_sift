@@ -272,10 +272,6 @@ pub use sift_pg_agg_exec::scan::vet::{
     SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask,
 };
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_arm;
-pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_attno as sift_two_fold_direct_attno;
-pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_const as sift_two_fold_direct_const;
-pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_spine as sift_two_fold_direct_spine;
-pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_value as sift_two_fold_direct_value;
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_empty as sift_two_fold_empty;
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_eval_spine;
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_group as sift_two_fold_group;
@@ -284,10 +280,10 @@ pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_set_stream_parallel_batche
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_values;
 pub use sift_pg_agg_exec::two::fold::{SiftRsTwoFoldMergeVecsArgs, sift_rs_two_fold_merge_vecs};
 pub use sift_pg_agg_exec::two::hash::{
-    sift_rs_two_hash_new, sift_rs_two_hash_next, sift_rs_two_hash_probe, sift_two_hash_close, sift_two_hash_collid,
-    sift_two_hash_has_match, sift_two_hash_left, sift_two_hash_mark_matched, sift_two_hash_nkeys, sift_two_hash_nrows,
-    sift_two_hash_null_safe, sift_two_hash_row_at, sift_two_hash_spilled, sift_two_hash_spine_typid,
-    sift_two_hash_unique_keys, sift_two_hash_unmatched,
+    sift_rs_two_hash_new, sift_two_hash_close, sift_two_hash_collid, sift_two_hash_has_match, sift_two_hash_left,
+    sift_two_hash_mark_matched, sift_two_hash_nkeys, sift_two_hash_nrows, sift_two_hash_null_safe,
+    sift_two_hash_row_at, sift_two_hash_spilled, sift_two_hash_spine_typid, sift_two_hash_unique_keys,
+    sift_two_hash_unmatched,
 };
 pub use sift_pg_agg_exec::unnest::cells::sift_agg_two_fact_probe;
 pub use sift_pg_agg_exec::unnest::leaf::sift_agg_unnest_cardinality;

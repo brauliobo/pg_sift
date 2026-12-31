@@ -19,7 +19,6 @@ leaf_request!(AggElemLeafPred(arg0, arg1, arg2, arg3), sift_pg_f2exec_agg_elem_l
 leaf_request!(AggExecContext(arg0), sift_pg_f2exec_agg_exec_context, out arg0: *mut c_void);
 leaf_request!(AggGenkeysIntern(index1, value0, arg0), sift_pg_f2exec_agg_genkeys_intern, in arg0: *mut sift_abi::handles::SiftAggGenKeys, out number0: i64, in value0: u64, in index1: i32);
 leaf_request!(AggGenkeysNew(arg0, arg1), sift_pg_f2exec_agg_genkeys_new, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut sift_abi::handles::SiftAggSpec);
-leaf_request!(AggGroupUpdateDistCells(index1, flag0, arg0, arg1, arg2, arg3), sift_pg_f2exec_agg_group_update_dist_cells, in arg0: *mut sift_abi::handles::SiftAggGroup, in arg1: *mut sift_abi::handles::SiftBatchSel, in arg2: *mut *mut sift_abi::handles::SiftVec, in arg3: *mut *mut sift_abi::handles::SiftVec, in index1: i32, in flag0: bool);
 leaf_request!(AggGsinkFull(flag0, arg0, arg1, arg2), sift_pg_f2exec_agg_gsink_full, in arg0: *mut sift_abi::handles::SiftAggGSink, in arg1: *mut c_void, in arg2: *mut c_void, out flag0: bool);
 leaf_request!(AggInputAttno(index1, arg0), sift_pg_f2exec_agg_input_attno, in arg0: *mut sift_abi::handles::SiftAggInput, out index1: i32);
 leaf_request!(AggInputInitRel(flag0, arg0, arg1), sift_pg_f2exec_agg_input_init_rel, in arg0: *mut sift_abi::handles::SiftAggInput, in arg1: *mut sift_abi::HostRel, in flag0: bool);
@@ -80,7 +79,6 @@ leaf_request!(F2SFindVarWalk(arg0, arg1), sift_pg_f2exec_f2s_find_var_walk, in a
 leaf_request!(F2SFreshSnapshot(flag0), sift_pg_f2exec_f2s_fresh_snapshot, out arg0: *mut sift_abi::HostSnap, in flag0: bool);
 leaf_request!(F2SReadMembers(arg0, arg1, arg2, arg3, arg4, arg5), sift_pg_f2exec_f2s_read_members, in arg0: *mut sift_abi::handles::SiftF2MemberRead, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::HostRel, in arg3: *mut sift_abi::handles::SiftScopeSpec, in arg4: *mut sift_abi::HostSnap, in arg5: *mut sift_abi::handles::SiftKeyMap);
 leaf_request!(FreeExprContext(arg0), sift_pg_f2exec_free_expr_context, in arg0: *mut sift_abi::PgExprContext);
-leaf_request!(HorizonVacuumReadBegin(index1, index2, arg0, arg1, arg2), sift_pg_f2exec_horizon_vacuum_read_begin, in arg0: *mut sift_abi::HostRel, in arg1: *mut c_void, in arg2: *mut sift_abi::handles::SiftScopeMeta, in index1: i32, in index2: i32, out flag0: bool);
 leaf_request!(IndexBeginscan(index1, arg0, arg1, arg2), sift_pg_f2exec_index_beginscan, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::HostSnap, in index1: i32);
 leaf_request!(IndexEndscan(arg0), sift_pg_f2exec_index_endscan, in arg0: *mut c_void);
 leaf_request!(IntKey(oid0, index1, arg0), sift_pg_f2exec_int_key, out arg0: *mut sift_pg_sys::pg::ParamListInfoData, out number0: i64, out value0: u64, out oid0: u32, out index1: i32, out flag0: bool);
@@ -128,7 +126,6 @@ leaf_request!(TuplestoreBeginHeap, sift_pg_f2exec_tuplestore_begin_heap, out arg
 leaf_request!(TuplestorePutvalues(arg0, arg1, arg2, arg3), sift_pg_f2exec_tuplestore_putvalues, in arg0: *mut sift_pg_sys::pg::Tuplestorestate, in arg1: *mut sift_abi::PgTupleDesc, in arg2: *mut u64, in arg3: *mut bool);
 leaf_request!(TwoFoldDirectInputs(index1, arg0), sift_pg_f2exec_two_fold_direct_inputs, out arg0: *mut sift_abi::PgList, in index1: i32);
 leaf_request!(TwoFoldNew(arg0, arg1, arg2, arg3, arg4), sift_pg_f2exec_two_fold_new, out arg0: *mut c_void, in arg1: *mut sift_abi::PgList, in arg2: *mut sift_pg_sys::pg::ExprContext, in arg3: *mut sift_abi::HostMemCtx, in arg4: *mut sift_abi::PgTupleDesc);
-leaf_request!(TwoHashProbe(index1, arg0, arg1), sift_pg_f2exec_two_hash_probe, out arg0: *mut c_void, in arg1: *mut sift_abi::HostSlot, in index1: i32);
 leaf_request!(TwoPreaggSortStored(arg0), sift_pg_f2exec_two_preagg_sort_stored, in arg0: *mut TwoPreaggCtx);
 leaf_request!(UnEmitLateRow, sift_pg_f2exec_un_emit_late_row, in arg0: *mut UnRun, in arg1: *mut sift_abi::handles::SiftVec, in arg2: *mut sift_abi::handles::SiftVec, in arg3: *mut *mut sift_abi::PgErrorData, in arg4: *mut sift_abi::PgErrorData, in oid1: u32, in index1: i32, in index2: i32);
 leaf_request!(UnMonthColumn(index1, oid1, arg0, arg1, arg2, arg3, arg4), sift_pg_f2exec_un_month_column, in arg0: *mut sift_abi::handles::SiftUnEmit, in arg1: *mut sift_abi::handles::SiftVec, in arg2: *mut u64, in arg3: *mut sift_abi::HostMemCtx, out arg4: *mut sift_abi::handles::SiftVec, in oid1: u32, in index1: i32);
@@ -191,16 +188,10 @@ pub use explain::sift_pg_f2exec_derived_list_load_deps as derived_list_load_deps
 pub use explain::sift_pg_f2exec_derived_list_mvcc_bypass as derived_list_mvcc_bypass;
 pub use explain::sift_pg_f2exec_derived_list_release as derived_list_release;
 pub use explain::sift_pg_f2exec_derived_list_unlock as derived_list_unlock;
-pub use explain::sift_pg_f2exec_f2_scope_excl_ok as scope_exclusion;
-pub use explain::sift_pg_f2exec_f2s_list_value_leaf as scope_list_value;
-pub use explain::sift_pg_f2exec_f2s_lists_possible as scope_lists_possible;
-pub use explain::sift_pg_f2exec_f2s_readiness as scope_readiness;
-pub use explain::sift_pg_f2exec_f2s_storage_cfg as scope_storage_config;
 pub use explain::sift_pg_f2exec_index_endscan as index_endscan;
 pub use explain::sift_pg_f2exec_preagg_stored_close as preagg_stored_close;
 pub use explain::sift_pg_f2exec_preagg_stored_close_list as preagg_stored_close_list;
 pub use explain::sift_pg_f2exec_scope_legs as scope_legs;
-pub use explain::sift_pg_f2exec_two_payload_equal as scope_payload_equal;
 pub use paths::sift_pg_f2exec_explain_property_text as explain_property_text;
 pub use star::sift_pg_f2exec_agg_json_exception_read as agg_json_exception_read;
 pub use star::sift_pg_f2exec_agg_json_float_int as agg_json_float_int;

@@ -260,8 +260,8 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
                 is_map_key: sift_pg_def_map_key(d),
                 has_path,
                 is_jkey,
-                is_key_order: sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32),
-                kept: sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, i as i32),
+                is_key_order: sift_f2b_hook_cfg_key_order_leaf(st, i as i32),
+                kept: sift_f2b_hook_cfg_kept(st, cfg.spec, i as i32),
                 plain_leaf: sift_f2b_hook_cfg_plain_leaf(d as *const crate::scope::store::cfg::structs::CColDef),
                 ..DimColMetaFfi::default()
             });

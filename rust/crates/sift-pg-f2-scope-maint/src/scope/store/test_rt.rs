@@ -390,8 +390,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 );
                 (*p_raw).pair_gen = meta.hdr.meta_epoch;
                 sift_f2s_parts_meta(p_raw, (&raw const meta).cast());
-                (*p_raw).fkeys = &(*root).scope_key;
-                (*p_raw).nfkeys = 1;
+                crate::pg_result(storage.base.cast(), || (*p_raw).read_keys(&[(*root).scope_key]));
                 let low = if cfg.shape.nmeas >= 64 { u64::MAX } else { (1u64 << cfg.shape.nmeas) - 1 };
                 let high = if cfg.shape.nmeas > 64 { (1u64 << (cfg.shape.nmeas - 64)) - 1 } else { 0 };
                 let mut need: SiftScopeNeedMaskC = sift_pg_base::zero::FromZeros::new_zeroed();

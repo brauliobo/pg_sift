@@ -1,13 +1,7 @@
 pub mod bind;
 pub mod cov;
-pub mod driver;
-pub mod helpers;
-pub mod spine;
-pub use crate::f2::scope::common::{
-    STREAM_MAX_AGGS, STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
-};
 pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
-    new_probe, probe_values, t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str, t_pg_explain,
+    new_probe, probe_values, t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str,
     t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
     t_pg_node_natts, t_pg_same_expr, t_pg_same_resid, t_pg_same_scan_exprs, t_pg_spine_rescan, t_pg_star_open_route,
     t_pg_tle_expr, t_pg_unique_id,
@@ -15,13 +9,12 @@ pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
 use crate::f2::scope::unnest::core::sift_rs_two_stream_trunc_unit_ok;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::agg_col_same;
-use crate::shared::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggScopeRoute, CSiftAggSpec, CSiftClause, CSiftStarDim, CSiftStrView,
-};
+use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggScopeRoute, CSiftAggSpec, CSiftClause, CSiftStarDim};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::exec::two_stream_date_bounds;
+use sift_f2_agg::unnest::stream::MAX_AGGS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const MONTH_BIN_FIRST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
@@ -82,7 +75,7 @@ pub struct StreamPlan {
     pub roots: [u8; 32],
     pub children: [u8; 32],
     pub resid: *mut sift_abi::PgList,
-    pub filter: [CSiftClause; STREAM_MAX_AGGS],
+    pub filter: [CSiftClause; MAX_AGGS],
 }
 impl StreamPlan {
     pub fn new(outer: *const CSiftAggSpec, nout: usize, residual: bool) -> Self {
@@ -98,7 +91,7 @@ impl StreamPlan {
             roots: [0; 32],
             children: [0; 32],
             resid: ptr::null_mut(),
-            filter: [FromZeros::new_zeroed(); STREAM_MAX_AGGS],
+            filter: [FromZeros::new_zeroed(); MAX_AGGS],
         }
     }
     #[inline]
@@ -113,46 +106,6 @@ impl StreamPlan {
         }
     }
 }
-#[derive(Clone, Debug)]
-pub struct StreamSpineMap {
-    pub nskeys: usize,
-    pub nproj: usize,
-    pub proj_slot: [i8; 32],
-    pub src: [[i8; 32]; 32],
-    pub src_const: [[i64; 32]; 32],
-    pub null_safe: u32,
-    pub coded_keys: u32,
-    pub nrows: u32,
-    pub ht_mask: u32,
-    pub ht: Vec<u32>,
-    pub join_keys: Vec<i64>,
-    pub join_valid: Vec<u32>,
-    pub proj_keys: Vec<i64>,
-    pub proj_valid: Vec<u32>,
-}
-#[derive(Clone, Debug)]
-pub struct StreamOuterPlan {
-    pub plan: *const StreamPlan,
-    pub inputs: *const c_void,
-    pub spine_hash: *mut c_void,
-    pub spine: Option<StreamSpineMap>,
-    pub key: [[i8; 32]; 32],
-    pub key_source: [i8; 32],
-    pub const_word: [[i64; 32]; 32],
-    pub lit_sv: Vec<CSiftStrView>,
-    pub lit_datum: Vec<usize>,
-    pub strings: u32,
-    pub jsonb: u32,
-    pub spine_keys: u32,
-    pub disjoint: u32,
-    pub distinct: u32,
-    pub f64_mask: u32,
-    pub sums: u32,
-    pub counts: u32,
-    pub averages: u32,
-}
-unsafe impl Send for StreamOuterPlan {}
-unsafe impl Sync for StreamOuterPlan {}
 /* ---- Guarded leaves in `src/host_pg/f2_agg_pg_unnest_two.c` & non-throwing C ---- */
 pub use crate::host::{
     sift_agg_fuse_detach, sift_agg_genkeys_datum, sift_agg_genkeys_is, sift_agg_group_free, sift_agg_native_datum,
@@ -409,7 +362,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
         || spec.tid_range
         || spec.text_indexoid != 0
         || spec.calls.count() < 1
-        || spec.calls.count() > STREAM_MAX_AGGS as c_int
+        || spec.calls.count() > MAX_AGGS as c_int
         || !x.test_inits.is_null()
         || unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 3) }
         || !unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 1) }

@@ -118,14 +118,14 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
         let mut st_ptr = ptr::null_mut();
         super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr)?;
         let st = &*st_ptr.cast::<CF2Store>();
-        let ns = sift_f2b_hook_cfg_nscopes(st_ptr);
+        let ns = sift_f2b_hook_cfg_nscopes(st);
         *ok_out = false;
         for s in 0..ns {
-            if !sift_f2b_hook_cfg_supported(rel.cast(), st_ptr, s) {
+            if !sift_f2b_hook_cfg_supported(st, s) {
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            sift_f2b_hook_cfg_build(rel, st_ptr, s, &raw mut cfg)?;
+            sift_f2b_hook_cfg_build(rel, st, s, &mut cfg)?;
             let col = (*st.schema).cols.add(cfg.member_leaf as usize);
             if !sift_f2b_hook_mem_leaf(col) && !sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast()) {
                 *ok_out = true;

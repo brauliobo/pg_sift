@@ -412,7 +412,7 @@ pub(crate) unsafe fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairM
         let owner = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let members = sift_f2s_mem_map(sc.mem.cast());
         let reader = PairReader::new(&*p.heap, &*owner, &*sc.spec, &*p.snap, members, p.km);
-        let wanted = (p.nfkeys > 0).then(|| opt_slice(p.fkeys, p.nfkeys as usize));
+        let wanted = (!p.keys.is_empty()).then(|| &*p.keys);
         (reader, opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize), wanted)
     };
     let memory = PairMemory::new(c"scope pair edits", 1)?;

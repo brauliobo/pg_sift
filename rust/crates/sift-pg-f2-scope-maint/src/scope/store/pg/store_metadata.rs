@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_pg_w5a_col_map_info(
 }
 /* ---- Pure-Query Small Helpers (op 24 & 25 & 26-33) ---- */
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_store_is_table(st: *const sift_pg_table::types::CSiftF2Store) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_store_is_table(st) != 0;
+    pub(crate) sift_pg_store_is_table(st: *const sift_pg_table::types::CSiftF2Store) -> bool => (*(*st).host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
     pub(crate) sift_pg_list_meas_slots(lm: *const c_void) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_scope_list_meas_slots(lm.cast()) as u32;
     pub(crate) sift_pg_f2_delta_attnum(st: *const sift_pg_table::types::CSiftF2Store, leaf: i32) -> i16 => crate::scope::store::pg::reads::sift_f2s_pg_f2_delta_attnum(i64::from(leaf), st) as i16;
     pub(crate) sift_pg_col_value_lanes(d: *const CColDef) -> i32 => crate::scope::store::pg::reads::sift_f2s_pg_col_def_value_lanes(d.cast()) as i32;
@@ -126,12 +126,14 @@ pub(crate) unsafe fn sift_pg_w4_table_close_nolock(heap: *mut HostRel) {
     }
 }
 #[inline]
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_pg_w4_rel_close_nolock(rel: *mut HostRel) {
     unsafe {
         sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_pg_w4_index_close_nolock(rel: *mut HostRel) {
     unsafe {
         sift_pg_base::pg::externs::index_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());

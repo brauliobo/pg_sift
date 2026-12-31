@@ -33,7 +33,7 @@ use crate::scope::exec::run::pg::{
     rel_close, rel_info, rel_open, release_relation, repeatable_read_state, scope_open_summary, scube_free, scube_none,
     start_memory_tracking, state_tail, tz_is_utc,
 };
-use crate::scope::store::open::OpenScope;
+use crate::scope::store::open::{KeyCodes, OpenScope};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
@@ -56,11 +56,11 @@ struct SavedSource {
     km: *mut c_void,
 }
 
-struct OpenSource {
+struct OpenSource<'a> {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
     km: *mut c_void,
-    sc: Option<OpenScope>,
+    sc: Option<OpenScope<'a>>,
     keys: Vec<i64>,
     kr_vals: Vec<*mut Datum>,
     kr_nulls: Vec<*mut bool>,
@@ -70,7 +70,7 @@ struct OpenSource {
     dim_ext: abi::CSiftScopeDimExt,
 }
 
-impl Default for OpenSource {
+impl Default for OpenSource<'_> {
     fn default() -> Self {
         Self {
             spec: ptr::null_mut(),
@@ -105,7 +105,7 @@ unsafe fn open_nth_source(
     saved: SavedSource,
     idx: i32,
     span: ScopeSpanC,
-    os: &mut OpenSource,
+    os: &mut OpenSource<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -153,7 +153,8 @@ unsafe fn open_nth_source(
             os.keys = kl.keys;
             os.kr_vals = kl.kr_vals;
             os.kr_nulls = kl.kr_nulls;
-            let Some(sc) = scope_open_summary(st.rel, spec, st.km.cast(), cm.snap, span, &os.keys)? else {
+            let codes = KeyCodes::from_raw(st.km.cast());
+            let Some(sc) = scope_open_summary(&*st.rel, spec, codes, &*cm.snap, span, &os.keys)? else {
                 return Ok(false);
             };
             let covered = !(spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
@@ -184,7 +185,7 @@ unsafe fn open_nth_source(
 unsafe fn read_one_source(
     st_ptr: *mut PgCustomScanState,
     w: &ScopeMonthWindowC,
-    os: &mut OpenSource,
+    os: &mut OpenSource<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -328,7 +329,7 @@ unsafe fn read_one_source(
 unsafe fn read_open_sources(
     st_ptr: *mut PgCustomScanState,
     spec: *const sift_abi::handles::SiftAggSpec,
-    opened: &mut [OpenSource],
+    opened: &mut [OpenSource<'_>],
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -373,7 +374,7 @@ unsafe fn read_open_sources(
 unsafe fn close_sources(
     st_ptr: *mut PgCustomScanState,
     saved: SavedSource,
-    opened: &mut [OpenSource],
+    opened: &mut [OpenSource<'_>],
 ) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -494,7 +495,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
             if from_summary && nscopes > 0 {
                 let span = union_window_spans(&wins);
                 let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
-                let mut opened: Vec<OpenSource> = (0..(nscopes as usize)).map(|_| OpenSource::default()).collect();
+                let mut opened: Vec<OpenSource<'_>> = (0..(nscopes as usize)).map(|_| OpenSource::default()).collect();
                 let mut nopened = 0usize;
                 let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx);
                 let (mut run_res, mut lookup): (Result<(), SiftError>, Option<LookupState>) = (Ok(()), None);

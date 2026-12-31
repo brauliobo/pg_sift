@@ -25,7 +25,8 @@ use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
 use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-pub(super) use sift_pg_agg_plan::plan::consts::{SSC_STR, SSP_EXACT};
+pub(super) use sift_pg_agg_plan::plan::consts::SSP_EXACT;
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 #[repr(C)]
@@ -98,40 +99,7 @@ pub unsafe extern "C" fn sift_two_payload_equal(
     right: u32,
     pay_mask: u32,
 ) -> bool {
-    unsafe {
-        if dim.is_null() {
-            return false;
-        }
-        let (d, mut m) = (&*dim, pay_mask);
-        while m != 0 {
-            let c = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let (lnull, rnull) = (d.rows().pay_null(c, left as usize), d.rows().pay_null(c, right as usize));
-            if lnull != rnull {
-                return false;
-            }
-            if !lnull {
-                let (lbits, rbits) = (d.rows().pay_bits(c, left as usize), d.rows().pay_bits(c, right as usize));
-                if d.shape.pcls[c] == SSC_STR {
-                    let (len, rlen) = (d.rows().pay_len(c, left as usize), d.rows().pay_len(c, right as usize));
-                    if len != rlen {
-                        return false;
-                    }
-                    let same = {
-                        let ls = opt_slice(d.arena.add(lbits as usize), len as usize);
-                        let rs = opt_slice(d.arena.add(rbits as usize), len as usize);
-                        ls == rs
-                    };
-                    if !same {
-                        return false;
-                    }
-                } else if lbits != rbits {
-                    return false;
-                }
-            }
-        }
-        true
-    }
+    unsafe { dim.as_ref() }.is_some_and(|dim| StarDimView::new(dim).same_payload(pay_mask, left, right))
 }
 fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
     unsafe {

@@ -22,7 +22,7 @@ pub(crate) unsafe fn reread_changed(
         let sc = &*p.sc;
         let owner = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let changed = opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize);
-        (&*p.heap, &*owner, sc, &*p.snap, changed, opt_slice(p.fkeys, p.nfkeys as usize))
+        (&*p.heap, &*owner, sc, &*p.snap, changed, &*p.keys)
     };
     // SAFETY: as above, for the key maps and the declaration.
     let (pairs, members, keys) = unsafe {
@@ -38,7 +38,7 @@ pub(crate) unsafe fn reread_changed(
             let mut rows = scan.seek([member])?;
             while let Some(row) = rows.next()? {
                 let key = row.b()?;
-                if p.fkeys.is_null() || wanted.binary_search(&key).is_ok() {
+                if wanted.binary_search(&key).is_ok() {
                     now.push(SiftScopeMemberKeyC { member, key });
                 }
             }

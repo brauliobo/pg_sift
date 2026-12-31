@@ -1,5 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use sift_f2_agg::unnest::two_stream_exec::{DictResolveTodoArgs, dict_resolve_todo, gather_dict_fixed, par_arm_cap};
+use sift_f2_agg::unnest::two_stream_exec::{DictResolveTodoArgs, dict_resolve_todo, gather_dict_fixed};
 use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn resolve_codes(
     eidx: *const u32,
@@ -55,7 +55,4 @@ pub(crate) unsafe fn gather_fixed(
         let (data, valid) = (opt_slice_mut(out_data, mu * width), &mut *out_valid.cast::<[u64; VEC_WORDS]>());
         gather_dict_fixed(dd, dv, codes_out, width, data, valid)
     }
-}
-pub fn sift_rs_two_stream_par_arm_cap(budget: u64, narms: i32, cell_sz: usize, max_cap: u32) -> u32 {
-    par_arm_cap(budget, narms, cell_sz, max_cap)
 }

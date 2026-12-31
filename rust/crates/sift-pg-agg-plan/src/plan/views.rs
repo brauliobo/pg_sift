@@ -21,6 +21,8 @@ use crate::plan::abi::scope::{
     CScopePlan, CScopeSpec,
 };
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
+use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_planner::agg2::star_closed_period_range;
 
 /// Borrowed view over a `CScopeSpec` with safe slice accessors.
 #[derive(Copy, Clone, Debug)]
@@ -512,6 +514,44 @@ impl<'a> StarDimView<'a> {
             let col = self.nkeys() + pay;
             self.lens(col).get(i as usize).copied().unwrap_or(0)
         }
+    }
+
+    /// The class of the values of payload column `pay`.
+    #[inline]
+    pub fn pay_class(&self, pay: usize) -> Option<u32> {
+        self.dim.shape.pcls.get(pay).copied()
+    }
+
+    /// Whether payload column `pay` holds text.
+    #[inline]
+    pub fn pay_is_text(&self, pay: usize) -> bool {
+        self.pay_class(pay) == Some(SSC_STR)
+    }
+
+    #[inline]
+    pub fn pay_text(&self, pay: usize, i: u32) -> &'a [u8] {
+        let (start, len) = (self.pay_bits(pay, i) as usize, self.pay_len(pay, i) as usize);
+        self.arena().get(start..start.saturating_add(len)).unwrap_or(&[])
+    }
+
+    /// Whether rows `a` and `b` have equal values in every payload column of the mask `pays`.
+    pub fn same_payload(&self, pays: u32, a: u32, b: u32) -> bool {
+        (0..SIFT_STAR_MAX_PAY).filter(|pay| pays >> pay & 1 != 0).all(|pay| {
+            let null = self.pay_null(pay, a);
+            null == self.pay_null(pay, b)
+                && (null
+                    || if self.pay_is_text(pay) {
+                        self.pay_text(pay, a) == self.pay_text(pay, b)
+                    } else {
+                        self.pay_bits(pay, a) == self.pay_bits(pay, b)
+                    })
+        })
+    }
+
+    /// The first and last day of period `r`; `None` when it holds no day.
+    pub fn period(&self, r: usize) -> Option<(i64, i64)> {
+        let (lo, hi) = (*self.rng_lo().get(r)?, *self.rng_hi().get(r)?);
+        star_closed_period_range(lo, hi, self.dim.shape.lo_inc, self.dim.shape.hi_inc)
     }
 
     #[inline]

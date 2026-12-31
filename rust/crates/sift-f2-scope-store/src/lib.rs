@@ -87,7 +87,6 @@ pub mod store_unnamed_wire_types;
 pub mod telemetry;
 pub mod unnest_par_gen_wire_types;
 pub mod unnest_run_abi_types;
-pub mod unnest_two_par_fold_records;
 
 pub use chunk_planes::{ScopePlaneSpan, chunk_planes, spans_valid};
 pub use chunk_wire::{

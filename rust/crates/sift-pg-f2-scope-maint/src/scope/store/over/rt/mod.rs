@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *
                 if a.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             });
             let ar = &mut *a;
-            ar.only_keys = if owned_only && p.nfkeys > 0 { p } else { ptr::null() };
+            ar.only_keys = if owned_only && !p.keys.is_empty() { p } else { ptr::null() };
             ar.want_rings = owned_only;
             ar.sc = p.sc.cast();
             ar.shape = sc.shape;
@@ -225,9 +225,8 @@ pub(crate) unsafe fn sift_f2s_rowset_append(a_ptr: *mut CScopeRowSet, r_ptr: *co
             return;
         }
         if !a.only_keys.is_null() {
-            let selected = &*a.only_keys;
             let member = opt_slice(r.member, r.n as usize)[i as usize];
-            if !sift_f2s_owns_any(&*a.only_keys, member, selected.fkeys, selected.nfkeys) {
+            if !sift_f2s_owns_any(&*a.only_keys, member) {
                 return;
             }
         }
@@ -305,7 +304,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
             if !sift_f2s_mem_slab(a.sc.cast(), rb_ptr.cast(), r as i32, &mut member) {
                 continue;
             }
-            if !a.only_keys.is_null() && !sift_f2s_owns_any(p_ptr, member, p.fkeys, p.nfkeys) {
+            if !a.only_keys.is_null() && !sift_f2s_owns_any(p_ptr, member) {
                 continue;
             }
             let keeps =

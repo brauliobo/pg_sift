@@ -1,3 +1,4 @@
+pub(crate) mod cube;
 pub mod dimension_filter;
 pub mod dimensions;
 pub mod lookup_dist;

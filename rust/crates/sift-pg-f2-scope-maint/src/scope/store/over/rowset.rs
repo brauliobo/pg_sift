@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
                 }
             }
             let mem = *ce.columns.member.add(i);
-            if check_keys && !crate::scope::store::ent_rt::sift_f2s_owns_any(p, mem, p.fkeys, p.nfkeys) {
+            if check_keys && !crate::scope::store::ent_rt::sift_f2s_owns_any(p, mem) {
                 continue;
             }
             let k = rs.n as usize;

@@ -193,35 +193,6 @@ pub unsafe fn dim_sets_prepare(
     Ok(())
 }
 
-pub unsafe fn dim_set_init_preds(
-    pr: &crate::shared::SiftColPred,
-    sc: &ScopeHandle,
-    is_str: bool,
-) -> Result<SiftScopeDimSetC, SiftError> {
-    unsafe {
-        let mut out =
-            SiftScopeDimSetC { vals: ptr::null_mut(), n: 0, has_null: false, missing: false, empty: pr.nvals == 0 };
-        if pr.nvals <= 0 {
-            return Ok(out);
-        }
-        let mut vals = Vec::with_capacity(pr.nvals as usize);
-        for pv in sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) {
-            let code = if is_str { scope_dict_find(sc.meta(), pv.v.s, pv.len)? } else { pv.v.i };
-            if is_str && code < 0 {
-                out.missing = true;
-            } else {
-                vals.push(code);
-            }
-        }
-        let u = sort_dedup(&mut vals);
-        let buf = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
-        sift_pg_base::guard::write_slice(buf, &vals[..u]);
-        out.vals = buf;
-        out.n = u as i32;
-        Ok(out)
-    }
-}
-
 pub unsafe fn meta_topk_in_reach_impl(
     meta: *const SiftScopeMetaC,
     keys: *const i64,

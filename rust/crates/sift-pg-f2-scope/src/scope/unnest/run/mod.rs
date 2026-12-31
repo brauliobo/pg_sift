@@ -23,7 +23,7 @@ use crate::f2::scope::unnest::run::rows::{
     decide_tests, drop_failed, restrict_pre_vet, restrict_quals, restrict_where, scope_filter, star_filter,
     star_parent_left, vet_rows, xtest_open_inner,
 };
-use crate::f2::scope::unnest::two::outer::sift_f2_unnest_apply_two_cov_mask;
+use crate::f2::scope::unnest::stream::covered::leave_out_covered;
 use crate::host::sift_rs_map_preagg_cover as sift_rs_mc_cover;
 use crate::host::{
     sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views, sift_unnest_done,
@@ -338,11 +338,7 @@ pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> 
         if (n & 63) != 0 {
             u.bs.mask[words - 1] &= (1u64 << (n & 63)) - 1;
         }
-        if !sift_f2_unnest_apply_two_cov_mask(
-            core::ptr::from_mut(u).cast(),
-            core::ptr::from_ref(b).cast(),
-            words as i32,
-        ) {
+        if !leave_out_covered(u, b, words) {
             return Ok(());
         }
         if u.scope_col >= 0 && !scope_filter(u, b)? {

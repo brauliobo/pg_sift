@@ -84,9 +84,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_possible(
         return false;
     }
     for v in 0..st.ncols {
-        if unsafe {
-            sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v) >= 0 && sift_f2b_hook_cfg_map_selected(st_ptr, c_ptr.cast(), v)
-        } {
+        if unsafe { sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v) >= 0 && sift_f2b_hook_cfg_map_selected(st, c, v) } {
             return true;
         }
     }
@@ -106,7 +104,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_reads(
         let k = unsafe { sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v) };
         if k >= 0
             && (lf == v || lf == k || lf == i32::from(unsafe { (*cols.add(v as usize)).parent }))
-            && unsafe { sift_f2b_hook_cfg_map_selected(st_ptr, c_ptr.cast(), v) }
+            && unsafe { sift_f2b_hook_cfg_map_selected(st, c, v) }
         {
             return true;
         }
@@ -164,7 +162,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(
         let vl = i32::from(m.val_leaf);
         if vl >= st.ncols
             || unsafe { sift_f2b_hook_mm_key_leaf(st_ptr.cast(), vl) } != i32::from(m.key_leaf)
-            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec, vl) }
+            || !unsafe { sift_f2b_hook_cfg_kept(st, c.spec, vl) }
         {
             return false;
         }
@@ -176,7 +174,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_cuts_match(c_ptr: *const c_void, ms_ptr: *
     let ms = unsafe { &*ms_ptr };
     for i in 0..usize::from(ms.n) {
         let m = &ms.entry[i];
-        let ct = unsafe { sift_f2b_hook_cfg_measure_cuts(c_ptr.cast(), i32::from(m.val_leaf)) };
+        let ct = unsafe { sift_f2b_hook_cfg_measure_cuts(&*c_ptr.cast(), i32::from(m.val_leaf)) };
         if (m.has_bins != 0) != !ct.is_null() {
             return false;
         }
@@ -226,7 +224,7 @@ pub(crate) unsafe fn finalize_pick(
         let mut cuts = vec![[0.0f64; 2]; nl];
         Phase::FinishMapsPick.visit();
         for v in 0..st.ncols.max(0) as usize {
-            let ct = sift_f2b_hook_cfg_measure_cuts(c_ptr.cast(), v as i32);
+            let ct = sift_f2b_hook_cfg_measure_cuts(c, v as i32);
             if !ct.is_null() {
                 hcut[v] = true;
                 cuts[v] = [*ct, *ct.add(1)];

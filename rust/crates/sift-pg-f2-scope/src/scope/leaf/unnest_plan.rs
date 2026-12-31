@@ -151,11 +151,6 @@ pub(crate) fn u_pg_phase_visit(which: c_int) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(60 + which).query() };
     }
 }
-#[inline]
-pub(crate) fn u_pg_float_overflow() -> Result<(), sift_host::SiftError> {
-    // SAFETY: the request only raises an error.
-    crate::call_host_ptr(|err| unsafe { leaf::primitives::FloatOverflowError::default().call(err) })
-}
 pub(crate) unsafe fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result<CUnLeaves, sift_host::SiftError> {
     let req = leaf::primitives::F2StoreOpen { arg0: host.cast(), flag0: table, flag1: !table, ..Default::default() };
     let a = super::call_host_init(req, |r, e| unsafe { r.call(e) })?;

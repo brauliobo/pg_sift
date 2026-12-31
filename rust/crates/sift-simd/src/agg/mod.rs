@@ -48,15 +48,18 @@ pub fn f8_cmp(a: f64, b: f64) -> i32 {
     if an || bn { i32::from(an) - i32::from(bn) } else { i32::from(a > b) - i32::from(a < b) }
 }
 
-#[inline(always)]
-fn op_holds(op: CmpOp, cmp: i32) -> bool {
-    match op {
-        CmpOp::Eq => cmp == 0,
-        CmpOp::Ne => cmp != 0,
-        CmpOp::Lt => cmp < 0,
-        CmpOp::Le => cmp <= 0,
-        CmpOp::Gt => cmp > 0,
-        CmpOp::Ge => cmp >= 0,
+impl CmpOp {
+    /// Whether the operator accepts a comparison that ended as `cmp`.
+    #[inline(always)]
+    pub const fn holds(self, cmp: i32) -> bool {
+        match self {
+            Self::Eq => cmp == 0,
+            Self::Ne => cmp != 0,
+            Self::Lt => cmp < 0,
+            Self::Le => cmp <= 0,
+            Self::Gt => cmp > 0,
+            Self::Ge => cmp >= 0,
+        }
     }
 }
 
@@ -437,7 +440,7 @@ pub(crate) unsafe fn tail_lt8<A>(
 #[inline(always)]
 fn cmp_scalar<T: Copy>(out: &mut [u64], v: &[T], op: CmpOp, cmp: impl Fn(T) -> i32) {
     for (slot, chunk) in out.iter_mut().zip(v.chunks(64)) {
-        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, &x)| w | (u64::from(op_holds(op, cmp(x))) << j));
+        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, &x)| w | (u64::from(op.holds(cmp(x))) << j));
     }
 }
 
@@ -499,12 +502,12 @@ fn cmp_pairs<T: Copy>(out: &mut [u64], a: &[T], b: &[T], holds: impl Fn(T, T) ->
 
 /// Bit `i` of `out` tells whether `a[i] op b[i]`.
 pub fn cmp_pairs_i64(out: &mut [u64], a: &[i64], b: &[i64], op: CmpOp) {
-    cmp_pairs(out, a, b, |x, y| op_holds(op, x.cmp(&y) as i32));
+    cmp_pairs(out, a, b, |x, y| op.holds(x.cmp(&y) as i32));
 }
 
 /// [`cmp_pairs_i64`] in the order of PostgreSQL's `float8`.
 pub fn cmp_pairs_f64(out: &mut [u64], a: &[f64], b: &[f64], op: CmpOp) {
-    cmp_pairs(out, a, b, |x, y| op_holds(op, f8_cmp(x, y)));
+    cmp_pairs(out, a, b, |x, y| op.holds(f8_cmp(x, y)));
 }
 
 pub fn minmax_f64_scalar(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {

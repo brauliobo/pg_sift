@@ -4,7 +4,7 @@ use crate::common::{pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts, sift_agg_group_spill_stats,
 };
-use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete, sift_two_stream_explain};
+use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
 use crate::shared::externs as pg;
 use crate::two::abi::{pg_hash_probe_each, state_tail, two_pg_ptr_call};
 use crate::two::fold::{TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches};
@@ -12,7 +12,7 @@ use crate::two::hash::CTwoHash;
 use crate::two::join_plan::{two_explain_arms, two_explain_routes, two_fold_arms, two_fold_pair};
 use crate::two::plan_exports::sift_rs_two_compute_dim_offsets;
 use crate::two::preagg::two_run_preagg;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgCustomScanState, PgExecutorState};
@@ -281,28 +281,19 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
                 crate::guard::call_host(|eb| explain_text(es, c"Summary Coverage".as_ptr(), cov.as_ptr(), eb))?;
             }
             crate::guard::call_host(|eb| explain_uint(es, c"Intermediate Groups".as_ptr(), ptr::null(), st.cells, eb))?;
-            sift_two_stream_explain(st.streamed, st.stream_parallel_batches, es);
-            if st.disjoint_folds > 0 {
-                crate::guard::call_host(|eb| {
-                    explain_int(es, c"Disjoint Arms".as_ptr(), ptr::null(), i64::from(st.disjoint_folds), eb)
-                })?;
-            }
-            if st.preagg_grans > 0 {
-                crate::guard::call_host(|eb| {
-                    explain_uint(es, c"Pre-Aggregated Granules".as_ptr(), ptr::null(), st.preagg_grans, eb)
-                })?;
-            }
-            if st.stored_preagg_arms > 0 {
-                crate::guard::call_host(|eb| {
-                    explain_int(
-                        es,
-                        c"Stored Preaggregate Arms".as_ptr(),
-                        ptr::null(),
-                        i64::from(st.stored_preagg_arms),
-                        eb,
-                    )
-                })?;
-            }
+            let count = |label: &CStr, n: i32| match n {
+                1.. => crate::guard::call_host(|eb| explain_int(es, label.as_ptr(), ptr::null(), i64::from(n), eb)),
+                _ => Ok(()),
+            };
+            let total = |label: &CStr, n: u64| match n {
+                1.. => crate::guard::call_host(|eb| explain_uint(es, label.as_ptr(), ptr::null(), n, eb)),
+                _ => Ok(()),
+            };
+            count(c"Streamed Arms", st.streamed)?;
+            total(c"Parallel Stream Batches", st.stream_parallel_batches)?;
+            count(c"Disjoint Arms", st.disjoint_folds)?;
+            total(c"Pre-Aggregated Granules", st.preagg_grans)?;
+            count(c"Stored Preaggregate Arms", st.stored_preagg_arms)?;
             if !st.fallback_reason.is_null() {
                 crate::guard::call_host(|eb| explain_text(es, c"Fallback Reason".as_ptr(), st.fallback_reason, eb))?;
             }

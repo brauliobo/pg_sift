@@ -97,6 +97,8 @@ mod step;
 #[cfg(feature = "host-pg")]
 pub mod table_scan;
 #[cfg(feature = "host-pg")]
+mod temp_file;
+#[cfg(feature = "host-pg")]
 pub mod tree;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
@@ -157,6 +159,8 @@ pub use spill::{SpillFile, SpillPos};
 pub use sql_call::{CallArgs, SqlCall};
 #[cfg(feature = "host-pg")]
 pub use table_scan::{ArrayValue, RowValue, TableRow, TableRows};
+#[cfg(feature = "host-pg")]
+pub use temp_file::TempFile;
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]

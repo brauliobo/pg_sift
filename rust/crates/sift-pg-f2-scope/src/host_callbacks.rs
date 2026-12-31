@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<197> = sift_pg_base::FnTable([
-    crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const (),
+    crate::scope::exec::two_scope::level::sift_agg_two_scope_level as *const (),
     crate::cube::api::sift_dayblock_pack_month as *const (),
     crate::cube::api::sift_dayblock_unpack_to_table as *const (),
     crate::preagg::lookup::deps_sec::sift_deps_sec_validate_spec as *const (),
@@ -151,8 +151,8 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<197> = sift_pg_base
     crate::preagg::pdl::sift_rs_pdl_subxact_cb as *const (),
     crate::preagg::pdl::derived_am::sift_rs_pdl_validate_base as *const (),
     crate::scope::exec::run::sift_rs_scope_run as *const (),
-    crate::scope::unnest::two::stream_cb::sift_rs_two_stream_can_add as *const (),
-    crate::scope::unnest::two::stream_cb::sift_rs_two_stream_cov as *const (),
+    crate::scope::unnest::stream::sift_rs_two_stream_can_add as *const (),
+    crate::scope::unnest::stream::sift_rs_two_stream_cov as *const (),
     crate::scope::unnest::two_plan::sift_rs_two_stream_specs as *const (),
     crate::scope::unnest::run::sift_rs_unnest_batch as *const (),
     crate::scope::unnest::run::sift_rs_unnest_open_run as *const (),

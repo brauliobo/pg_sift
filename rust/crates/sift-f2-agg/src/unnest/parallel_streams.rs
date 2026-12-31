@@ -131,11 +131,17 @@ pub fn par_threads_fit(
 /// Hashes a masked word key (`hash_words_key` in `unnest/two_stream_par_fold.c`).
 #[inline]
 pub fn hash_words_key(key: &[i64], valid: u32, compare: u32) -> u64 {
+    hash_key(valid, compare, |k| key[k])
+}
+
+/// Hashes the words that `word` gives for the bit positions in `compare`.
+#[inline]
+pub fn hash_key(valid: u32, compare: u32, word: impl Fn(usize) -> i64) -> u64 {
     let mut h = two_stream_mix64(u64::from(valid));
     let mut m = compare;
     while m != 0 {
         let k = m.trailing_zeros() as usize;
-        h ^= two_stream_mix64((key[k] as u64).wrapping_add((k as u64).wrapping_mul(SIFT_FIB64)));
+        h ^= two_stream_mix64((word(k) as u64).wrapping_add((k as u64).wrapping_mul(SIFT_FIB64)));
         m &= m - 1;
     }
     h
@@ -144,10 +150,15 @@ pub fn hash_words_key(key: &[i64], valid: u32, compare: u32) -> u64 {
 /// Compares two word keys on bit positions in `compare` (`sift_two_stream_words_eq`).
 #[inline]
 pub fn words_equal_mask(a: &[i64], b: &[i64], compare: u32) -> bool {
+    same_key(compare, |k| a[k] == b[k])
+}
+
+/// Whether `same` holds for every bit position in `compare`.
+#[inline]
+pub fn same_key(compare: u32, same: impl Fn(usize) -> bool) -> bool {
     let mut m = compare;
     while m != 0 {
-        let k = m.trailing_zeros() as usize;
-        if a[k] != b[k] {
+        if !same(m.trailing_zeros() as usize) {
             return false;
         }
         m &= m - 1;

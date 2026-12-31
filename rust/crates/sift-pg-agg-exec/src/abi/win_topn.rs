@@ -207,7 +207,7 @@ pub type UnnestRun = unsafe extern "C" fn(
     *mut sift_abi::handles::SiftAggScanStats,
     *mut sift_abi::handles::SiftAggStarRun,
 );
-pub type TwoScopeEligibleFn = unsafe fn(*const crate::abi::spec::CSiftAggSpec) -> bool;
+pub type TwoScopeEligibleFn = unsafe extern "C" fn(*const crate::abi::spec::CSiftAggSpec) -> bool;
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 #[derive(Debug)]

@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_pg_over_read_mask(
     sp: &CSiftScopeSpan,
     mask_out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_w5a_read_mask(p, p.meta, p.fkeys, p.nfkeys, p.changed, p.nchanged, sp, mask_out) }
+    unsafe { sift_pg_w5a_read_mask(p, p.meta, p.keys.as_ptr(), p.keys.count(), p.changed, p.nchanged, sp, mask_out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_read_mask(
@@ -345,8 +345,7 @@ pub(crate) unsafe fn sift_pg_over_owns_any_fkeys(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let pp = p;
-            *owns = crate::scope::store::ent_rt::sift_f2s_owns_any(p, m, pp.fkeys, pp.nfkeys);
+            *owns = crate::scope::store::ent_rt::sift_f2s_owns_any(p, m);
         })
     }
 }

@@ -1,8 +1,8 @@
+use crate::f2::scope::unnest::dict_map::codes::{gather_fixed, resolve_codes};
 use crate::f2::scope::unnest::dict_map::{
     UnDictMapState, dict_cache_valid, dim_key_parts, resolve_todo_all, use_dict_inner,
 };
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two::stream_core::{gather_fixed, resolve_codes};
 use crate::host::{
     sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup, sift_f2rs_unnest_gather_1key,
     sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,

@@ -30,10 +30,9 @@ use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::list::meas_rt::sift_f2s_list_reads;
 use crate::scope::store::pg::derived_relations::request_refresh_for_edits;
 use crate::scope::store::pg::fact_table::FactTable;
+use crate::scope::store::pg::phase_stats::note_fallback;
 use crate::scope::store::pg::{
-    sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w4_xs_fallback, sift_pg_w5b_bms_to_bloom,
-    sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
-    sift_pg_w5b_scope_stamp_key_of,
+    sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
 };
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
@@ -411,10 +410,10 @@ pub unsafe fn sift_f2s_pair_edits(
         let mut ch = CConnKeysFull::default();
         let why = pair_changes(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, keys, nkeys, km, &mut ch);
         if why != SIFT_CONN_OK {
-            sift_pg_w4_xs_fallback(if why == SIFT_CONN_OVERFLOW {
-                c"pair edit limit exceeded".as_ptr()
+            note_fallback(if why == SIFT_CONN_OVERFLOW {
+                c"pair edit limit exceeded"
             } else {
-                crate::host::sift_conn_why_name(why)
+                core::ffi::CStr::from_ptr(crate::host::sift_conn_why_name(why))
             });
             if why == SIFT_CONN_OVERFLOW {
                 crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));

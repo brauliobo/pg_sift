@@ -153,7 +153,7 @@ unsafe fn obj_from_meta(
                 sift_rs_f2a_scope_member_keys(p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?;
             }
             for &k in kb.iter().take(nk as usize) {
-                if !probed || sift_rs_f2b_i64_in_sorted(opt_slice(p.fkeys, p.nfkeys as usize), k) {
+                if !probed || sift_rs_f2b_i64_in_sorted(&p.keys, k) {
                     op.push(SiftScopeMemberKeyC { member: m_id, key: k });
                 }
             }
@@ -178,8 +178,8 @@ unsafe fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePai
     unsafe {
         let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
-        let (heap, owner, keys) = (&*p.heap, &*ow, opt_slice(p.fkeys, p.nfkeys as usize));
-        let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, keys)?;
+        let (heap, owner) = (&*p.heap, &*ow);
+        let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?;
         *pr = !pairs.is_null();
         if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) }
     }
@@ -213,11 +213,8 @@ unsafe fn object_pairs_in_rdr(
                     && s.index == oid
                     && s.relnumber == sc.summary.rel_number
                     && s.gen_id == p.membership_epoch
-                    && (s.nkeys == 0
-                        || (s.nkeys == p.nfkeys
-                            && sift_pg_base::guard::opt_slice(s.keys, s.nkeys as usize)
-                                == sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize)))
-                    && (p.nfkeys > 0 || s.nunknown == 0)
+                    && (s.nkeys == 0 || sift_pg_base::guard::opt_slice(s.keys, s.nkeys as usize) == &*p.keys)
+                    && (!p.keys.is_empty() || s.nunknown == 0)
                 {
                     found = Some(i);
                     break;
@@ -253,7 +250,7 @@ unsafe fn object_pairs_in_rdr(
             }
             if p.npair_changed.get() == 0 {
                 cpm
-            } else if p.nfkeys == 0 || sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
+            } else if p.keys.is_empty() || sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
                 reread_changed(p, cpm)?
@@ -275,7 +272,7 @@ unsafe fn object_pairs_in_rdr(
                         }
                         let mut k = 0i64;
                         sift_rs_f2a_spm_key_of(lv, o, &mut k)?;
-                        if pr || sift_rs_f2b_i64_in_sorted(opt_slice(p.fkeys, p.nfkeys as usize), k) {
+                        if pr || sift_rs_f2b_i64_in_sorted(&p.keys, k) {
                             nw.push(SiftScopeMemberKeyC { member: m, key: k });
                         }
                     }
@@ -283,7 +280,7 @@ unsafe fn object_pairs_in_rdr(
                 let _ = sift_rs_f2a_spm_free(lv);
                 patch_with(cpm, p.pair_changed.get(), p.npair_changed.get(), &mut nw)?
             }
-        } else if p.nchanged == 0 && p.nfkeys == 0 && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len > 0 && {
+        } else if p.nchanged == 0 && p.keys.is_empty() && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len > 0 && {
             let mut ex_ok = false;
             sift_rs_f2a_pck2_exact(&(*p.meta).pair_ckpt_v2, &mut ex_ok)?;
             ex_ok
@@ -305,14 +302,14 @@ unsafe fn object_pairs_in_rdr(
             p.pair_unknown.set(if ex { ptr::null() } else { p.changed });
             p.npair_unknown.set(if ex { 0 } else { p.nchanged });
             let live_has_probe = !(*pm_live).probe.is_null();
-            let skip_cache = (live_has_probe && (pr || p.nfkeys == 0))
+            let skip_cache = (live_has_probe && (pr || p.keys.is_empty()))
                 || sift_f2s_mem_transient(sc.mem.cast())
                 || (!p.km.is_null() && sift_keymap_transient_n(p.km) > 0);
             if !skip_cache {
                 let mut ach = ptr::null_mut();
                 let mut unk = if ex { ptr::null() } else { p.changed };
                 let mut nunk = if ex { 0 } else { p.nchanged };
-                let mut nk = if pr { p.nfkeys } else { 0 };
+                let mut nk = if pr { p.keys.count() } else { 0 };
                 let mut spm: *const SiftScopePairMapC = if pr { opm } else { pm_live };
                 let mut reb: *mut SiftScopePairMapC = ptr::null_mut();
                 let mut keep_ok = true;
@@ -332,7 +329,7 @@ unsafe fn object_pairs_in_rdr(
                                 nunk = 0;
                             }
                         }
-                    } else if p.nfkeys == 0 {
+                    } else if p.keys.is_empty() {
                         keep_ok = false;
                     } else {
                         let opm_r = &*opm;
@@ -364,7 +361,7 @@ unsafe fn object_pairs_in_rdr(
                                     sift_host_free(fl_raw);
                                     return Err(e);
                                 }
-                                if sift_rs_f2b_i64_in_sorted(opt_slice(p.fkeys, p.nfkeys as usize), k) {
+                                if sift_rs_f2b_i64_in_sorted(&p.keys, k) {
                                     if !opm_r.probe.is_null() && nn == cp {
                                         ovf = true;
                                         break;
@@ -382,7 +379,7 @@ unsafe fn object_pairs_in_rdr(
                             reb = sift_spm_build(fl, nn, ms);
                             sift_host_free(fl_raw);
                             spm = reb;
-                            nk = p.nfkeys;
+                            nk = p.keys.count();
                             unk = if ex { ptr::null() } else { p.changed };
                             nunk = if ex { 0 } else { p.nchanged };
                         }
@@ -435,7 +432,7 @@ unsafe fn object_pairs_in_rdr(
                         c.key_ordinals = copy_arr(ord_b, sr.key_ordinals.cast(), ord_b)?.cast();
                         c.scope_keys = copy_arr(key_b, sr.scope_keys.cast(), key_b)?.cast();
                         let ks = if nk > 0 {
-                            copy_arr((nk as usize) * 8, p.fkeys.cast(), (nk as usize) * 8)?.cast()
+                            copy_arr((nk as usize) * 8, p.keys.as_ptr().cast(), (nk as usize) * 8)?.cast()
                         } else {
                             ptr::null_mut()
                         };

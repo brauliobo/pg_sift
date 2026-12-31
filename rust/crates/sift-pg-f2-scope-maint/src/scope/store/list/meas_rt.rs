@@ -69,7 +69,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
         for i in 0..ncols {
             let d_ptr = schema_cols.add(i);
             let d = &*d_ptr;
-            let cut = if !cfg.is_null() { sift_f2s_measure_cuts(cfg.cast(), i as i32) } else { ptr::null() };
+            let cut = if !cfg.is_null() { sift_f2s_measure_cuts(&*cfg, i as i32) } else { ptr::null() };
             let mut m = ListColMetaFfi {
                 parent: i32::from(d.parent),
                 flags: u32::from(d.flags),
@@ -84,7 +84,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
                 },
                 selected: !cfg.is_null()
                     && if (*cfg).explicit_measures {
-                        !(sift_f2s_measure_option(cfg.cast(), i as i32)).is_null()
+                        !sift_f2s_measure_option(&*cfg, i as i32).is_null()
                     } else {
                         !cut.is_null()
                     },

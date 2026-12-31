@@ -19,7 +19,6 @@ use crate::scope::store::pg::phase_stats::{
     sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
 };
 use crate::scope::store::pg::test_sql::cases::*;
-use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::test_rt::{sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -246,16 +245,18 @@ pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
     }
 }
 /// Opens the summary stored in the index or table itself, whatever the statement could read.
-unsafe fn open_test_scope(rel: *mut HostRel, ord: i32) -> OpenScope {
+unsafe fn open_test_scope<'a>(rel: *mut HostRel, ord: i32) -> OpenScope<'a> {
     unsafe {
-        let read = ScopeRead {
-            storage: CSiftScopeStorage::new(rel.cast(), rel.cast()),
+        let mut read = ScopeRead {
+            base: &*rel,
+            summary: None,
+            summary_gen: 0,
             ord,
-            snap: active_snap(),
+            snap: &*active_snap(),
             excl_col: 0,
             keys: &[],
-            key_map: ptr::null_mut(),
-            maps: ptr::null(),
+            key_map: None,
+            maps: None,
             span: CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] },
             request: OpenRequest {
                 live: false,

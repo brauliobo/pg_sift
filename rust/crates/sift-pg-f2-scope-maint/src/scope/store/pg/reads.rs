@@ -69,7 +69,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_plan_scopes(plan: *const SiftPlanSnapshot, scopes: *mut *const sift_abi::ffi::CSiftManifestScopeRef, count: *mut i32);
     pub(super) fn sift_f2s_pg_partentry_has_l1_count(p0: *const SiftPartitionEntry) -> u64;
     pub(super) fn sift_f2s_pg_w5a_col_map_info(i0: i64, p0: *const SiftF2ColMap, out_i0: *mut i64, out_i1: *mut i64, out_i2: *mut i64, out_u1: *mut u64) -> u64;
-    pub(super) fn sift_f2s_pg_store_is_table(p0: *const sift_pg_table::types::CSiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_scope_list_meas_slots(p0: *const SiftScopeListMeasures) -> u64;
     pub(super) fn sift_f2s_pg_f2_delta_attnum(i0: i64, p0: *const sift_pg_table::types::CSiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_col_def_value_lanes(p0: *const sift_abi::ffi::CSiftColDef) -> u64;

@@ -16,7 +16,7 @@ use crate::scope::store::stats_test::{
     sift_f2_scope_note_folded_rows, sift_f2_scope_note_full_build, sift_f2_scope_note_granule_visits,
     sift_f2_scope_note_lineage_replay, sift_f2_scope_note_par_workers, sift_f2_scope_note_rebuilt_partitions,
 };
-use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::scope::store::unnamed::with_xs;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
@@ -85,77 +85,58 @@ pub(crate) fn count_rebuilt_refresh() {
 }
 
 pub(crate) fn sift_pg_xs_add_gone(rows: u64, grans: u64) {
-    if xs_on() {
-        let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
+    with_xs(|xs| {
         xs.gone_rows += rows;
         xs.gone_grans += grans;
-    }
+    });
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w4_xs_fallback(reason: *const c_char) {
-    unsafe {
-        if xs_on() {
-            let xs = &mut *sift_scope_xs.as_ptr();
-            if xs.fallback.is_null() {
-                xs.fallback = reason;
-            }
+/// Notes why the read does not use the summary; the first reason stays.
+pub(crate) fn note_fallback(reason: &'static CStr) {
+    with_xs(|xs| {
+        if xs.fallback.is_null() {
+            xs.fallback = reason.as_ptr();
         }
-    }
+    });
 }
 pub(crate) fn sift_pg_w5a_xs_add(kind: i32, v: u64) {
-    if kind == 1 && xs_on() {
-        unsafe { (*sift_scope_xs.as_ptr()).added_parts += v };
+    if kind == 1 {
+        with_xs(|xs| xs.added_parts += v);
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_xs_bypass(why: *const c_char) {
-    unsafe {
-        if xs_on() {
-            let xs = &mut *sift_scope_xs.as_ptr();
-            if xs.bypass.is_null() {
-                xs.bypass = why;
-            }
+/// Notes why the read goes around its caches; the first reason stays.
+pub(crate) fn note_bypass(why: &'static CStr) {
+    with_xs(|xs| {
+        if xs.bypass.is_null() {
+            xs.bypass = why.as_ptr();
         }
-    }
+    });
 }
 pub(crate) fn sift_pg_w5b_xs_mask(kept: u64) {
-    if xs_on() {
-        let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
+    with_xs(|xs| {
         xs.l1_mask_scans += 1;
         xs.l1_mask_granules += kept;
-    }
+    });
 }
 pub(crate) fn sift_pg_w5b_xs_add_added(rows: u64, slabs: u64) {
-    if xs_on() {
-        let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
+    with_xs(|xs| {
         xs.added_rows += rows;
         xs.added_slabs += slabs;
-    }
+    });
 }
-pub(crate) unsafe fn record_replace_fallback(slug: *const c_char, msg: *const c_char) {
-    if !xs_on() {
-        return;
-    }
-    let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
-    if xs.fallback.is_null() {
-        xs.fallback = msg;
-        let d = unsafe { &mut *(&raw mut xs.delta) };
-        if !slug.is_null() {
-            let bytes = unsafe { CStr::from_ptr(slug) }.to_bytes();
-            let dst = d.as_mut_ptr().cast::<u8>().wrapping_add(11 * 8);
-            let n = bytes.len().min(39);
-            unsafe {
-                sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, n);
-                *dst.add(n) = 0;
+/// The name of the reason is the text of 40 bytes that follows the counters of the deltas.
+pub(crate) fn record_replace_fallback(slug: &'static CStr, msg: &'static CStr) {
+    with_xs(|xs| {
+        if xs.fallback.is_null() {
+            xs.fallback = msg.as_ptr();
+            let mut text = slug.to_bytes().iter().copied().take(39);
+            for word in &mut xs.delta[11..] {
+                *word = u64::from_ne_bytes(core::array::from_fn(|_| text.next().unwrap_or(0)));
             }
         }
-    }
+    });
 }
 fn count_replaced(add: impl FnOnce(&mut [u64; 16])) {
-    if xs_on() {
-        // SAFETY: the counters belong to this backend, and `add` touches nothing else.
-        add(unsafe { &mut (*sift_scope_xs.as_ptr()).delta })
-    }
+    with_xs(|xs| add(&mut xs.delta));
 }
 pub(crate) fn count_replaced_partitions(n: u64) {
     count_replaced(|delta| delta[9] += n)

@@ -6,6 +6,7 @@ use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{
     CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month, span_union,
 };
+use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
@@ -98,7 +99,7 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
 fn gone_open(p: &crate::scope::store::structs::CScopeParts) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mask = gone_begin(p)?;
-        let (nparts, max_rows) = (p.n.get(), sift_pg_over_overlay_cap(p));
+        let (nparts, max_rows) = (p.n.get(), pg_try_copy(|| sift_pg_over_overlay_cap(p))?);
         let mut grans: Vec<GoneGran> = Vec::new();
         let mut total = 0u32;
         let mut ok = true;

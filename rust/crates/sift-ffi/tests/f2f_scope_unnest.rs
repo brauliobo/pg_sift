@@ -6,7 +6,7 @@ use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::{STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::two_stream_exec::{
-    build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
+    build_rollup_dag, is_outer_fixed_type, is_outer_int_type, par_arm_cap, spine_ht_insert, spine_ht_probe,
 };
 use sift_pg_f2_scope::scope::exec::dimensions::sift_f2_scope_window_span;
 use sift_pg_f2_scope::scope::unnest::core::{
@@ -14,7 +14,6 @@ use sift_pg_f2_scope::scope::unnest::core::{
     sift_rs_xtest_add_conj, sift_rs_xtest_drop, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
     sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
-use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap;
 
 #[test]
 fn scope_window_spans() {
@@ -70,7 +69,7 @@ fn ffi_unnest_core_and_two_stream() {
 
     assert!(is_outer_int_type(23));
     assert!(is_outer_fixed_type(1082));
-    assert_eq!(sift_rs_two_stream_par_arm_cap(1_000_000, 2, 64, 512), 512);
+    assert_eq!(par_arm_cap(1_000_000, 2, 64, 512), 512);
     let mut ht = [0u32; 8];
     let jk = [42i64];
     let jv = [1u32];

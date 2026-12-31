@@ -43,7 +43,7 @@ use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
     SiftRsCellsUpdateWithDistArgs, sift_rs_cells_dist_update, sift_rs_cells_update, sift_rs_cells_update_with_dist,
 };
-use sift_pg_agg_exec::compat::execution_kernels::two_hash::{CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at};
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{CTwoHash, sift_two_hash_slot_at, two_hash_next};
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf::primitives::{float_overflow_error, sift_fail_corrupt};
@@ -464,10 +464,12 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
     }
     fn spine_probe_next(&mut self) -> bool {
-        self.sp_slot = ptr::null_mut();
-        unsafe {
-            let _ = sift_rs_two_hash_next(self.ctx.sp.hash.cast::<CTwoHash>(), &mut self.sp_slot, self.err);
-        }
+        self.sp_slot = unsafe {
+            two_hash_next(self.ctx.sp.hash.cast::<CTwoHash>()).unwrap_or_else(|e| {
+                let _ = crate::common::result_to_status(self.err, Err(e));
+                ptr::null_mut()
+            })
+        };
         !self.sp_slot.is_null()
     }
     fn set_period_idx(&mut self, p: u32) {

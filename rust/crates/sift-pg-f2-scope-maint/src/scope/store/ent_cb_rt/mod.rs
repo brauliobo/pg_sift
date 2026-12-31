@@ -184,7 +184,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                     r.want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
                     r.want_filter = p.excl_leaf >= 0;
                     decode_sel(&*p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, &mut r);
-                    r
+                    CScopeRowsFull { member: ptr::null(), member_null: ptr::null(), ..r }
                 })
             });
             let (last_r, n) = (&raw const last, last.n);

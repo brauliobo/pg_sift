@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_two_hash_new(
 ) -> SiftStatus {
     unsafe { crate::common::status(two_hash_new(dim, ps, econtext, cx, allow_spill).map(|h| *out = h), err) }
 }
-pub(crate) unsafe fn two_hash_probe(h_ptr: *mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+pub unsafe fn two_hash_probe(h_ptr: *mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
         let can_match = sift_r3_th_probe_eval(h_ptr, cell.cast())?;
         let h = &mut *h_ptr;
@@ -224,14 +224,7 @@ pub(crate) unsafe fn two_hash_probe(h_ptr: *mut CTwoHash, cell: *mut sift_abi::H
     }
     Ok(())
 }
-pub unsafe fn sift_rs_two_hash_probe(
-    h_ptr: *mut CTwoHash,
-    cell: *mut sift_abi::HostSlot,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(two_hash_probe(h_ptr, cell), err) }
-}
-pub(crate) unsafe fn two_hash_next(h_ptr: *mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
+pub unsafe fn two_hash_next(h_ptr: *mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
     unsafe {
         while (*h_ptr).at >= 0 {
             let idx = (*h_ptr).at as usize;
@@ -245,13 +238,6 @@ pub(crate) unsafe fn two_hash_next(h_ptr: *mut CTwoHash) -> Result<*mut sift_abi
         }
         Ok(ptr::null_mut())
     }
-}
-pub unsafe fn sift_rs_two_hash_next(
-    h_ptr: *mut CTwoHash,
-    slot_out: *mut *mut sift_abi::HostSlot,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(two_hash_next(h_ptr).map(|s| *slot_out = s), err) }
 }
 pub unsafe fn sift_rs_two_hash_collect(
     h_ptr: *mut CTwoHash,

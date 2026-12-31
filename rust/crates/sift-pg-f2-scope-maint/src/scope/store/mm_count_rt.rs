@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
         let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for v in 0..st.ncols {
             let key = sift_f2b_hook_mm_key_leaf(p.store.cast(), v);
-            if key < 0 || !sift_f2b_hook_cfg_map_selected(p.store, p.sc.cast(), v) {
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*p.sc, v) {
                 continue;
             }
             let par = i32::from(cols_s[v as usize].parent);
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
         let mut ok = true;
         for v in 0..st.ncols {
             let key = sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v);
-            if key < 0 || !sift_f2b_hook_cfg_map_selected(st_ptr, c_ptr.cast(), v) {
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*c_ptr.cast(), v) {
                 continue;
             }
             let par = i32::from((*cols.add(v as usize)).parent);

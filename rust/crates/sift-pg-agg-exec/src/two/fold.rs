@@ -3,8 +3,9 @@ use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_COUNT, SAGG_COUNT_STAR, SIFT_TWO_BIN_MAX_CLAUSES, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM,
-    SVEC_F64, SVEC_I32, SVEC_STRVIEW,
+    SAGG_COUNT, SAGG_COUNT_STAR, SIFT_TWO_BIN_MAX_CLAUSES, SIFT_VEC_LEN, SIFT_VEC_WORDS, STWO_PRED_EQ, STWO_PRED_GE,
+    STWO_PRED_GT, STWO_PRED_IS_NULL, STWO_PRED_LE, STWO_PRED_LT, STWO_PRED_NOT_NULL, SVEC_BOOL, SVEC_DATUM, SVEC_F64,
+    SVEC_I32, SVEC_STRVIEW,
 };
 use sift_abi::float::f8_cmp;
 use sift_abi::handles::SiftAggGroup;
@@ -12,13 +13,6 @@ use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::sys::pg_layout;
-const STWO_PRED_IS_NULL_INT: i32 = sift_abi::agg::STWO_PRED_IS_NULL as i32;
-const STWO_PRED_NOT_NULL_INT: i32 = sift_abi::agg::STWO_PRED_NOT_NULL as i32;
-const STWO_PRED_LT: i32 = 2;
-const STWO_PRED_LE: i32 = 3;
-const STWO_PRED_EQ: i32 = 4;
-const STWO_PRED_GE: i32 = 5;
-const STWO_PRED_GT: i32 = 6;
 const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
 const PLAN_REWRITE_DIST_ID: usize = 152;
@@ -58,7 +52,7 @@ pub struct TwoDirectTest {
     pub varno: i32,
     pub varattno: i32,
     pub cutoff: f64,
-    pub op: i32,
+    pub op: u8,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,6 +67,32 @@ pub struct TwoDirectInput {
     pub ntests: i32,
     pub any: bool,
     pub spine_expr: bool,
+}
+impl TwoDirectInput {
+    /// The input is a column of the spine.
+    pub fn is_spine(&self) -> bool {
+        self.has_var && self.varno == pg_layout().outer_var && self.ntests == 0
+    }
+
+    /// The value of an input that is the same for every row; the inner one is empty when it is null.
+    pub fn constant(&self) -> Option<Option<usize>> {
+        (!self.has_var && self.ntests == 0 && !self.otherwise_node.is_null()).then(|| self.otherwise())
+    }
+
+    /// The value that an input without a column has.
+    pub fn otherwise(&self) -> Option<usize> {
+        (!self.otherwise_null).then_some(self.otherwise_val)
+    }
+
+    /// The column of the arms that the input reads. A key has no tests.
+    pub fn column(&self, key: bool) -> Option<usize> {
+        let of_arms = self.has_var && self.varno != pg_layout().outer_var && self.otherwise_node.is_null();
+        (of_arms && !(key && self.ntests != 0)).then_some(self.varattno as usize - 1)
+    }
+
+    pub fn tests(&self) -> &[TwoDirectTest] {
+        &self.tests[..self.ntests as usize]
+    }
 }
 #[inline]
 fn sift_r3_tf_f4_wide(d: usize) -> f64 {
@@ -90,10 +110,10 @@ unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {
     let k = (t.varattno - 1) as usize;
     let isnull = values.is_null() || unsafe { *nulls.add(k) };
-    if t.op == STWO_PRED_IS_NULL_INT {
+    if t.op == STWO_PRED_IS_NULL {
         return isnull;
     }
-    if t.op == STWO_PRED_NOT_NULL_INT {
+    if t.op == STWO_PRED_NOT_NULL {
         return !isnull;
     }
     if isnull {
@@ -118,17 +138,6 @@ fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) 
     }
     !inp.any
 }
-pub unsafe fn sift_two_fold_direct_attno(inputs: *const TwoDirectInput, input: c_int, key: bool) -> c_int {
-    unsafe {
-        let inp = &*inputs.add(input as usize);
-        if (inp.has_var && (inp.varno == pg_layout().outer_var || !inp.otherwise_node.is_null()))
-            || (key && (inp.ntests != 0 || !inp.has_var))
-        {
-            return -1;
-        }
-        if inp.has_var { inp.varattno } else { 0 }
-    }
-}
 #[inline]
 pub unsafe fn sift_two_fold_direct_value(
     inputs: *const TwoDirectInput,
@@ -152,21 +161,6 @@ pub unsafe fn sift_two_fold_direct_value(
         }
         *out = inp.otherwise_val;
         true
-    }
-}
-pub unsafe fn sift_two_fold_direct_spine(inputs: *const TwoDirectInput, input: c_int) -> bool {
-    unsafe {
-        let inp = &*inputs.add(input as usize);
-        inp.has_var && inp.varno == pg_layout().outer_var && inp.ntests == 0
-    }
-}
-pub unsafe fn sift_two_fold_direct_const(
-    inputs: *const TwoDirectInput,
-    input: c_int,
-) -> *const sift_pg_base::sys::pg::Const {
-    unsafe {
-        let inp = &*inputs.add(input as usize);
-        if !inp.has_var && inp.ntests == 0 { inp.otherwise_node.cast() } else { ptr::null() }
     }
 }
 unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
@@ -528,10 +522,6 @@ pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_
         }
     }
 }
-pub use sift_two_fold_direct_attno as sift_rs_two_fold_direct_attno;
-pub use sift_two_fold_direct_const as sift_rs_two_fold_direct_const;
-pub use sift_two_fold_direct_spine as sift_rs_two_fold_direct_spine;
-pub use sift_two_fold_direct_value as sift_rs_two_fold_direct_value;
 pub use sift_two_fold_empty as sift_rs_two_fold_empty;
 pub use sift_two_fold_group as sift_rs_two_fold_group;
 pub use sift_two_fold_partials as sift_rs_two_fold_partials;

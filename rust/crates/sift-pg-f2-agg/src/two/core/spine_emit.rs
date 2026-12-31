@@ -29,15 +29,12 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
-    CTwoHash, sift_rs_two_hash_collect, sift_rs_two_hash_probe,
-};
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{CTwoHash, sift_rs_two_hash_collect, two_hash_probe};
 use sift_pg_agg_exec::ht::sift_hash_bytes;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
@@ -593,7 +590,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 }
             }
             two_slot_store_virtual(ctx)?;
-            pg_try(|eb| sift_rs_two_hash_probe(ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot.cast(), eb))
+            two_hash_probe(ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot.cast())
         })();
         let end_res = two_slot_end(ctx, old);
         body_res.and(end_res)

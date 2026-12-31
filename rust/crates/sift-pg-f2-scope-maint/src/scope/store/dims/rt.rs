@@ -5,7 +5,7 @@ use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_count, sift_rs_f2a_scope_dict_get};
 use crate::f2::scope::common::{SIFT_DIM_RAW_CAP, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP, SIFT_SDIM_DICT};
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::maps::{sift_f2s_kept, sift_f2s_plain_leaf};
+use crate::scope::store::cfg::maps::{sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_plain_leaf};
 use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key, sift_pg_granule_ints,
     sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
@@ -305,9 +305,6 @@ pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     }
 }
 /* ---- 2. Public C-ABI dimension functions (part 1) ---- */
-fn key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
-    (0..store.nkey.clamp(0, 8) as usize).any(|k| i32::from(store.key_cols[k]) == leaf)
-}
 pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
@@ -397,7 +394,7 @@ unsafe fn dim_col_meta_one(
             is_map_key: sift_pg_def_map_key(d_ptr),
             has_path,
             is_jkey,
-            is_key_order: key_order_leaf(store, leaf),
+            is_key_order: sift_f2s_key_order_leaf(store, leaf),
             kept: sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), leaf),
             plain_leaf: sift_f2s_plain_leaf(d_ptr.cast()),
             inexact: st.is_some_and(|x| x.inexact),

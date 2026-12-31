@@ -109,36 +109,6 @@ SiftStatus sift_pg_f2exec_scope_legs(void *p_1, void *p_2, void *p_3, int64 i_0,
 SiftStatus sift_pg_f2exec_agg_route_keys(void *p_1, void *p_2, void *p_3, int64 i_0, uint32 *w_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = (uint32) sift_agg_route_keys((Oid) w_1, (Datum) i_0, (int64 *) p_1,
 																(int32) (intptr_t) p_2, (int64 **) p_3)));
 }
-SiftStatus sift_pg_f2exec_f2s_readiness(void *p_0, void *p_1, int64 *i_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*i_0) = (int64) sift_f2s_readiness((Relation) p_0, (Snapshot) p_1))); }
-SiftStatus sift_pg_f2exec_f2s_storage_cfg(void *p_0, void *p_1, void *p_2, void *p_3, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2s_storage_cfg(&(SiftScopeStorage){.base = (Relation) p_0, .summaries = (Relation) p_1},
-									   (const SiftF2Store *) p_2, s_1, (SiftF2ScopeCfg *) p_3));
-}
-SiftStatus sift_pg_f2exec_f2s_lists_possible(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2s_lists_possible((const SiftF2Store *) p_0, (const SiftF2ScopeCfg *) p_1))); }
-SiftStatus sift_pg_f2exec_f2s_list_value_leaf(void *p_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2s_list_value_leaf((const SiftF2Store *) p_0, s_1))); }
-SiftStatus sift_pg_f2exec_f2_scope_excl_ok(void *p_0, int32 s_1, int32 s_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2_scope_excl_ok((Relation) p_0, s_1, s_2))); }
-SiftStatus sift_pg_f2exec_two_payload_equal(void *p_0, int64 i_0, int32 s_1, int32 s_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_two_payload_equal((const SiftStarDim *) p_0, (uint32) s_1, (uint32) s_2,
-														  (uint32) i_0)));
-}
-SiftStatus sift_pg_f2exec_horizon_vacuum_read_begin(void *p_0, void *p_1, void *p_2, int32 s_1, int32 s_2, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((void) ((*b_0) = s_1 == 0	  ? (sift_horizon_vacuum_read_begin((Relation) p_0), true)
-								   : s_1 == 1 ? sift_scope_storage_open((const SiftScopeStorage *) p_0, s_2,
-																		(SiftScopeMeta *) p_1, 0)
-								   : s_1 == 2 ? sift_f2s_lists_of((SiftF2ScopeCfg *) p_0, (const SiftF2Store *) p_1,
-																  (const SiftScopeMeta *) p_2)
-											  : (sift_f2s_dims_of((SiftF2ScopeCfg *) p_0, (const SiftF2Store *) p_1,
-																  (const SiftScopeMeta *) p_2),
-												 true)));
-}
-SiftStatus sift_pg_f2exec_two_hash_probe(void **p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(void) ((*p_0) = s_1 == 0 ? (sift_two_hash_probe((struct TwoHash *) (*p_0), (TupleTableSlot *) p_1), NULL)
-								  : sift_two_hash_next((struct TwoHash *) (*p_0))));
-}
-SiftStatus sift_pg_f2exec_agg_group_update_dist_cells(void *p_0, void *p_1, void *p_2, void *p_3, int32 s_1, bool b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(b_0 ? sift_agg_group_update_dist_cells((SiftAggGroup *) p_0, s_1, (const SiftBatchSel *) p_1,
-														 (SiftVec **) p_2, (SiftVec **) p_3, false)
-					  : sift_agg_group_update_cells((SiftAggGroup *) p_0, (const SiftBatchSel *) p_1,
-													(SiftVec **) p_2, NULL, (const AggAcc *) p_3));
-}
 SiftStatus sift_pg_f2exec_agg_vec_put_datum(void *p_0, void *p_1, void *p_2, void *p_3, uint64 *u_0, uint32 w_1, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(bool nl = false;
 	Datum v;
 				  ((ExprContext *) p_0)->ecxt_outertuple = (TupleTableSlot *) p_1,

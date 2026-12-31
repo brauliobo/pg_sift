@@ -517,7 +517,6 @@ PG_READ(
 		(*out_i2) = m == NULL ? SIFT_CMAP_DIRECT : (int) m->mode[lf];
 		(*out_u1) = m == NULL ? 0 : m->missing_null[lf];
 	} return 0;)
-PG_READ(uint64 sift_f2s_pg_store_is_table(void *p0), return (uint64) sift_f2s_is_table((const SiftF2Store *) p0);)
 PG_READ(uint64 sift_f2s_pg_scope_list_meas_slots(void *p0), return (uint64) sift_scope_list_meas_slots((const SiftScopeListMeasures *) p0);)
 PG_READ(uint64 sift_f2s_pg_f2_delta_attnum(int64 i0, void *p0), return (uint64) (int64) sift_f2_delta_attnum((const SiftF2Store *) p0, (int) i0);)
 PG_READ(uint64 sift_f2s_pg_col_def_value_lanes(void *p0), return (uint64) (int64) sift_col_def_value_lanes((const SiftColDef *) p0);)
