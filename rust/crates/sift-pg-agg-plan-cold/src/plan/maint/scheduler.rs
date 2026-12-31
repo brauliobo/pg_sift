@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_mops_f1_step(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let began = sift_maint_host_now_us();
-        let snap = read_dir_snap_info(index)?;
+        let snap = read_dir_snap_info(&*index)?;
         let backoff_active = if snap.nsealed > 0 { snap.in_p0 } else { snap.in_bo };
         if f1_step_should_defer(snap.flags, backoff_active) {
             host_result!(sift_maint_host_schedule_f1_retry_try(index, snap.retry_at))?;

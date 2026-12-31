@@ -90,6 +90,19 @@ pub fn alloc_typed<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
     alloc_typed_in::<T>(core::ptr::null_mut(), count, zero)
 }
 
+/// Allocates space for `values.len().max(1)` elements of `T` in `CurrentMemoryContext`
+/// and copies `values` into it.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn alloc_slice_current<T: Copy>(values: &[T]) -> Result<*mut T, SiftError> {
+    let ptr = alloc_typed::<T>(values.len().max(1), false)?;
+    if !values.is_empty() {
+        // SAFETY: `alloc_typed` returned an aligned chunk of at least `values.len()` elements.
+        unsafe { crate::guard::write_slice(ptr, values) };
+    }
+    Ok(ptr)
+}
+
 /// Reallocates `ptr` to hold `new_count` elements of `T`, or allocates in `CurrentMemoryContext`
 /// when `ptr` is null, checking `new_count * size_of::<T>()` for overflow.
 ///

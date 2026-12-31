@@ -1,9 +1,9 @@
-use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CSiftExtent;
+use sift_abi::{HostMaintOps, HostRel};
 use sift_host::SiftError;
 use sift_maint::orch::{
     MakeRoomAction, SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, eval_make_room_step, self_promote_threshold,
@@ -11,6 +11,7 @@ use sift_maint::orch::{
 };
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::check_interrupts;
 const MAX_MOPS_KINDS: usize = 4;
 use crate::abi::consts::SIFT_GOAL_ANY;
 use sift_abi::engine::GOAL_REWRITE as SIFT_GOAL_REWRITE;
@@ -19,13 +20,13 @@ use sift_abi::engine::{JOB_REWRITE as SIFT_JOB_REWRITE, SIFT_GOAL_BACKGROUND};
 pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);
 struct MopsRegistry {
-    kinds: [*const sift_abi::PgNode; MAX_MOPS_KINDS],
+    kinds: [Option<&'static HostMaintOps>; MAX_MOPS_KINDS],
     n: usize,
 }
 sift_pg_base::pg_backend_local! {
 static MOPS_REG: RefCell<MopsRegistry> = const {
     RefCell::new(MopsRegistry {
-        kinds: [ptr::null(); MAX_MOPS_KINDS],
+        kinds: [None; MAX_MOPS_KINDS],
         n: 0,
     })
 };
@@ -37,7 +38,7 @@ pub use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
     host_claim_wait_try as sift_maint_host_claim_wait_try, host_cut_free_end_try as sift_maint_host_cut_free_end_try,
     host_dir_snap_info_try as sift_maint_host_dir_snap_info_try, host_errctx_pop as sift_maint_host_errctx_pop,
-    host_errctx_push as sift_maint_host_errctx_push, host_imm_extents_try as sift_maint_host_imm_extents_try,
+    host_errctx_push as sift_maint_host_errctx_push, host_imm_extents_extend,
     host_lock_try as sift_maint_host_lock_try, host_log_rewrite_try as sift_maint_host_log_rewrite_try,
     host_log_stall_try as sift_maint_host_log_stall_try, host_merge_next_try as sift_maint_host_merge_next_try,
     host_mops_is_index_try as sift_maint_host_mops_is_index_try, host_note_wait_done as sift_maint_host_note_wait_done,
@@ -51,108 +52,71 @@ pub use crate::hooks::{
     host_wait_claim_try as sift_maint_host_wait_claim_try, host_worker_ok_try as sift_maint_host_worker_ok_try,
 };
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
-pub unsafe extern "C" fn sift_mops_register(ops: *const sift_abi::HostMaintOps) {
+pub unsafe extern "C" fn sift_mops_register(ops: *const HostMaintOps) {
+    // SAFETY: C AM init registers static `SiftMaintOps` tables that live for the process lifetime.
+    let Some(ops) = (unsafe { ops.as_ref() }) else {
+        return;
+    };
     MOPS_REG.with(|r| {
         let mut reg = r.borrow_mut();
         if reg.n < MAX_MOPS_KINDS {
             let idx = reg.n;
-            reg.kinds[idx] = ops.cast();
+            reg.kinds[idx] = Some(ops);
             reg.n += 1;
         }
     });
 }
-pub unsafe fn sift_rs_mops_of(
-    index: *mut sift_abi::HostRel,
-    out: *mut *const sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (kinds, n) = MOPS_REG.with(|r| {
-            let reg = r.borrow();
-            (reg.kinds, reg.n)
-        });
-        let mut found: *const sift_abi::PgNode = ptr::null();
-        for ops in kinds.iter().take(n) {
-            let hit = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_maint_host_mops_is_index_try(*ops, index, output, eb)
-            })?;
-            if hit {
-                found = *ops;
-                break;
-            }
+pub fn sift_rs_mops_of(index: &HostRel) -> Result<Option<&'static HostMaintOps>, SiftError> {
+    let (kinds, n) = MOPS_REG.with(|r| {
+        let reg = r.borrow();
+        (reg.kinds, reg.n)
+    });
+    for ops in kinds.into_iter().take(n).flatten() {
+        if sift_maint_host_mops_is_index_try(ops, index)? {
+            return Ok(Some(ops));
         }
-        if let Some(o) = out.as_mut() {
-            *o = found;
-        }
-        Ok(())
     }
+    Ok(None)
 }
-pub unsafe fn sift_rs_maint_inputs(
-    index: *mut sift_abi::HostRel,
-    segs: &[CSiftSegEntry],
-    n: c_int,
-    out: *mut CSiftMaintInputs,
-) -> Result<(), SiftError> {
-    unsafe {
-        let n_u = n.max(0) as usize;
-        let sl = segs;
-        let gens_ptr = sift_pg_base::pg::mem::alloc_typed::<u64>(n_u.max(1), false)?;
-        let gens_sl = sift_pg_base::guard::opt_slice_mut(gens_ptr, n_u.max(1));
-        let mut release_vec: Vec<CSiftExtent> = Vec::new();
-        let mut total_bytes = 0u64;
-        for (i, seg) in sl.iter().enumerate() {
-            let mut ext_p = ptr::null();
-            let k: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_maint_host_imm_extents_try(index, seg, &mut ext_p, output, eb)
-            })?;
-            let exts = opt_slice(ext_p, k.max(0) as usize);
-            release_vec.extend_from_slice(exts);
-            if let Some(slot) = gens_sl.get_mut(i) {
-                *slot = seg.generation;
-            }
-            total_bytes = total_bytes.saturating_add(seg.bytes);
-        }
-        let rel_ptr = sift_pg_base::pg::mem::alloc_typed::<CSiftExtent>(release_vec.len().max(1), false)?;
-        sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref());
-        sift_pg_base::guard::write_opt(
-            out,
-            CSiftMaintInputs {
-                gens: gens_ptr,
-                release: rel_ptr,
-                nrelease: release_vec.len() as i32,
-                _pad: 0,
-                bytes: total_bytes,
-            },
-        );
-        Ok(())
+pub fn sift_rs_maint_inputs(index: &HostRel, segs: &[CSiftSegEntry]) -> Result<CSiftMaintInputs, SiftError> {
+    let mut gens = Vec::with_capacity(segs.len());
+    let mut release_vec: Vec<CSiftExtent> = Vec::new();
+    let mut total_bytes = 0u64;
+    for seg in segs {
+        host_imm_extents_extend(index, seg, &mut release_vec)?;
+        gens.push(seg.generation);
+        total_bytes = total_bytes.saturating_add(seg.bytes);
     }
+    let gens_ptr = sift_pg_base::pg::mem::alloc_slice_current(&gens)?;
+    let rel_ptr = sift_pg_base::pg::mem::alloc_slice_current(&release_vec)?;
+    Ok(CSiftMaintInputs {
+        gens: gens_ptr,
+        release: rel_ptr,
+        nrelease: release_vec.len() as i32,
+        _pad: 0,
+        bytes: total_bytes,
+    })
 }
-unsafe fn promote_sealed_inner(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
+fn promote_sealed_inner(
+    ops: &HostMaintOps,
+    index: &HostRel,
     propagate: bool,
     limit: c_int,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let mut n = 0;
-        for _ in 0..limit {
-            let mut busy = 0u64;
-            let res = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-                sift_maint_host_promote_next_try(ops, index, propagate, &mut busy, output, eb)
-            })?;
-            if res != SIFT_STEP_DONE {
-                break;
-            }
-            n += 1;
-            host_result!(sift_maint_host_check_interrupts_try())?;
+    let mut n = 0;
+    for _ in 0..limit {
+        let (res, _busy) = sift_maint_host_promote_next_try(ops, index, propagate)?;
+        if res != SIFT_STEP_DONE {
+            break;
         }
-        Ok(n)
+        n += 1;
+        check_interrupts()?;
     }
+    Ok(n)
 }
 pub use crate::plan::maint_types::DirSnapInfo;
-pub unsafe fn read_dir_snap_info(index: *mut sift_abi::HostRel) -> Result<DirSnapInfo, SiftError> {
-    sift_pg_base::guard::host_out(DirSnapInfo::default(), |output, eb| unsafe {
-        sift_maint_host_dir_snap_info_try(index, output, eb)
-    })
+pub fn read_dir_snap_info(index: &HostRel) -> Result<DirSnapInfo, SiftError> {
+    sift_maint_host_dir_snap_info_try(index)
 }
 unsafe fn with_step_lock_progress<R>(
     ops: *const sift_abi::HostMaintOps,
@@ -182,55 +146,34 @@ unsafe fn with_step_lock_progress<R>(
         res.map(Some)
     }
 }
-unsafe fn make_room_locked_inner(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-) -> Result<bool, SiftError> {
-    unsafe {
-        loop {
-            let snap = read_dir_snap_info(index)?;
-            if snap.nsegs < snap.room {
-                return Ok(true);
-            }
-            let mut busy = 0u64;
-            let mut r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-                sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb)
-            })?;
-            if r == SIFT_STEP_IDLE {
-                (r, busy) = sift_maint_host_merge_next_try(&*ops, &*index, false, SIFT_GOAL_ANY, false)?;
-            }
-            match eval_make_room_step(r, busy) {
-                MakeRoomAction::WaitClaim(sgen) => {
-                    host_result!(sift_maint_host_wait_claim_try(index, sgen))?;
-                }
-                MakeRoomAction::Continue => {
-                    host_result!(sift_maint_host_check_interrupts_try())?;
-                }
-                MakeRoomAction::Stop => return Ok(false),
-            }
+fn make_room_locked_inner(ops: &HostMaintOps, index: &HostRel) -> Result<bool, SiftError> {
+    loop {
+        let snap = read_dir_snap_info(index)?;
+        if snap.nsegs < snap.room {
+            return Ok(true);
+        }
+        let (mut r, mut busy) = sift_maint_host_promote_next_try(ops, index, false)?;
+        if r == SIFT_STEP_IDLE {
+            (r, busy) = sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_ANY, false)?;
+        }
+        match eval_make_room_step(r, busy) {
+            MakeRoomAction::WaitClaim(sgen) => sift_maint_host_wait_claim_try(index, sgen)?,
+            MakeRoomAction::Continue => check_interrupts()?,
+            MakeRoomAction::Stop => return Ok(false),
         }
     }
 }
-pub unsafe fn sift_rs_mops_promote_locked(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
+pub fn sift_rs_mops_promote_locked(
+    ops: &HostMaintOps,
+    index: &HostRel,
     seal_active: bool,
     propagate: bool,
-    out: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        if seal_active {
-            let _ = make_room_locked_inner(ops, index)?;
-            let _sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_maint_host_seal_try(ops, index, true, output, eb)
-            })?;
-        }
-        let n = promote_sealed_inner(ops, index, propagate, i32::MAX)?;
-        if let Some(o) = out.as_mut() {
-            *o = n;
-        }
-        Ok(())
+) -> Result<c_int, SiftError> {
+    if seal_active {
+        let _ = make_room_locked_inner(ops, index)?;
+        let _sgen = sift_maint_host_seal_try(ops, index, true)?;
     }
+    promote_sealed_inner(ops, index, propagate, i32::MAX)
 }
 pub unsafe fn sift_rs_mops_promote(
     ops: *const sift_abi::HostMaintOps,
@@ -242,7 +185,7 @@ pub unsafe fn sift_rs_mops_promote(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = with_step_lock_progress(ops, index, wait, errctx_buf, SIFT_JOB_PROMOTE, c"promote".as_ptr(), || {
-            promote_sealed_inner(ops, index, false, limit)
+            promote_sealed_inner(&*ops, &*index, false, limit)
         })?
         .unwrap_or(0);
         if let Some(o) = out.as_mut() {
@@ -259,7 +202,7 @@ pub unsafe fn sift_rs_mops_make_room(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_maint_host_bulk_load_publish(index);
-        let snap = read_dir_snap_info(index)?;
+        let snap = read_dir_snap_info(&*index)?;
         let mut made = false;
         if !snap.in_bo {
             let start = sift_maint_host_now_us();
@@ -269,7 +212,7 @@ pub unsafe fn sift_rs_mops_make_room(
             })?;
             sift_maint_host_note_wait_done(start);
             sift_maint_host_errctx_push(errctx_buf, index);
-            let res = make_room_locked_inner(ops, index);
+            let res = make_room_locked_inner(&*ops, &*index);
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
             made = res?;
@@ -309,20 +252,18 @@ pub unsafe fn sift_rs_mops_after_seal(
     unsafe {
         let threshold = self_promote_threshold(allow_self_promote);
         if do_seal {
-            let snap = read_dir_snap_info(index)?;
+            let snap = read_dir_snap_info(&*index)?;
             if snap.nsegs >= snap.room {
                 let mut made = false;
                 sift_rs_mops_make_room(ops, index, errctx_buf, &mut made)?;
             }
-            let sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_maint_host_seal_try(ops, index, false, output, eb)
-            })?;
+            let sgen = sift_maint_host_seal_try(&*ops, &*index, false)?;
             if sgen == 0 {
                 return Ok(());
             }
             host_result!(sift_maint_host_async_request_try(ops, index))?;
         }
-        let snap2 = read_dir_snap_info(index)?;
+        let snap2 = read_dir_snap_info(&*index)?;
         let bulk_pend = sift_maint_host_bulk_load_pending(index);
         if should_self_promote(snap2.nsealed, threshold, snap2.in_bo, bulk_pend) {
             let mut promoted = 0;
@@ -377,8 +318,7 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
         let mut n = 0i32;
         let run_res = (|| -> Result<(), SiftError> {
             host_result!(sift_maint_host_progress_begin_try(index, SIFT_JOB_REWRITE, c"promote".as_ptr(), &mut began))?;
-            let mut sealed = 0;
-            sift_rs_mops_promote_locked(ops, index, true, true, &mut sealed)?;
+            let sealed = sift_rs_mops_promote_locked(&*ops, &*index, true, true)?;
             if let Some(po) = promoted_out.as_mut() {
                 *po = sealed;
             }

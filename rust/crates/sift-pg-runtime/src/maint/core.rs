@@ -81,47 +81,43 @@ pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> boo
 pub unsafe extern "C" fn sift_maint_unlock(index: *mut HostRel) {
     unsafe { maint_unlock_mode(index, EXCLUSIVE_LOCK) }
 }
-pub unsafe fn host_mops_is_index_try(
-    ops: *const c_void,
-    index: *mut HostRel,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub fn host_mops_is_index_try(ops: &HostMaintOps, index: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut v = 0u64;
-    let st = unsafe { pg::sift_pg_maint_is_index(crate::ffi_ptr(ops), index, &mut v, err) };
-    if st.is_ok() {
-        unsafe { *out = v != 0 };
-    }
-    st
-}
-pub unsafe fn host_imm_extents_try(
-    index: *mut HostRel,
-    seg: *const CSiftSegEntry,
-    ext_out: *mut *const CSiftExtent,
-    k_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    // SAFETY: `ops` and `index` are valid references for this call; PG errors are captured into `err`.
     unsafe {
-        sift_pg_base::pg::pg_try_eb(err, || {
-            let mut k: c_int = 0;
-            let ext = crate::crt::host::io_meta::sift_store_immutable_extents(index, seg.cast(), &mut k);
-            *ext_out = ext.cast();
-            *k_out = k;
-        })
+        sift_pg_base::host_result!(pg::sift_pg_maint_is_index(
+            crate::ffi_ptr(core::ptr::from_ref(ops)),
+            index.as_ptr(),
+            &mut v,
+        ))?;
     }
+    Ok(v != 0)
 }
-pub unsafe fn host_dir_snap_info_try(index: *mut HostRel, out: *mut DirSnapInfo, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn host_imm_extents_extend(
+    index: &HostRel,
+    seg: &CSiftSegEntry,
+    out: &mut Vec<CSiftExtent>,
+) -> Result<(), sift_host::SiftError> {
+    let mut k: c_int = 0;
+    // SAFETY: `index` and `seg` are valid references; `pg_try_call` catches PG errors; `ext` is valid for `k` items.
+    let ext = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::crt::host::io_meta::sift_store_immutable_extents(
+                index.as_ptr(),
+                core::ptr::from_ref(seg).cast(),
+                &mut k,
+            )
+        })?
+    };
+    let ext: *const CSiftExtent = ext.cast();
+    let exts = unsafe { opt_slice(ext, k.max(0) as usize) };
+    out.extend_from_slice(exts);
+    Ok(())
+}
+pub fn host_dir_snap_info_try(index: &HostRel) -> Result<DirSnapInfo, sift_host::SiftError> {
+    // SAFETY: `index` is an open relation; `dir_read_raw` runs under `pg_try_call` and its snapshot is freed below.
     unsafe {
-        let mut d = None;
-        let st = sift_pg_base::pg::pg_try_eb(err, || {
-            d = Some(pg::dir_read_raw(index));
-        });
-        if !st.is_ok() {
-            return st;
-        }
-        let Some(d) = d else {
-            return SiftStatus::ErrInvariant;
-        };
+        let d = sift_pg_base::pg::pg_try_call(|| pg::dir_read_raw(index.as_ptr()))?;
         let (snap, nsegs, segs, cap, flags, req_at) = (d.snap, d.nsegs, d.segs, d.cap, d.flags, d.req_at);
         let mut ti = [0u64; 6];
         let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
@@ -130,7 +126,7 @@ pub unsafe fn host_dir_snap_info_try(index: *mut HostRel, out: *mut DirSnapInfo,
         let nap = maintenance_reads::maintenance_naptime() as i64;
         let bo_lim = maintenance_reads::limit_or() as i64;
         let now = now_ts();
-        *out = DirSnapInfo {
+        let info = DirSnapInfo {
             nsegs,
             nsealed,
             room: sift_rs_maint_room_segments(cap, test_room),
@@ -140,7 +136,7 @@ pub unsafe fn host_dir_snap_info_try(index: *mut HostRel, out: *mut DirSnapInfo,
             retry_at: sift_rs_maint_f1_retry_at(req_at, flags, nap, nsealed > 0, bo_lim),
         };
         sift_dir_free(snap.cast());
-        SiftStatus::Ok
+        Ok(info)
     }
 }
 pub unsafe fn host_step_lock_mode(ops: *const HostMaintOps) -> c_int {
@@ -163,42 +159,29 @@ pub unsafe fn host_lock_try(
 pub unsafe fn host_page_unlock(index: *mut HostRel, mode: c_int) {
     unsafe { maint_unlock_mode(index, mode) };
 }
-pub unsafe fn host_wait_claim_try(index: *mut HostRel, generation: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn host_wait_claim_try(index: &HostRel, generation: u64) -> Result<(), sift_host::SiftError> {
     let start = now_ts();
-    let st = unsafe { guard::run_ffi(err, || pg::claim(index, generation)) };
-    if st.is_ok() {
-        host_note_wait_done(start);
-    }
-    st
+    // SAFETY: `index` is an open relation; PG errors are captured by `pg::claim`.
+    unsafe { pg::claim(index.as_ptr(), generation)? };
+    host_note_wait_done(start);
+    Ok(())
 }
-unsafe fn step_result(
-    status: SiftStatus,
-    result: u64,
-    busy: u64,
-    res_out: &mut c_int,
-    busy_out: *mut u64,
-) -> SiftStatus {
-    if status.is_ok() {
-        unsafe {
-            *res_out = result as i32;
-            if let Some(out) = busy_out.as_mut() {
-                *out = busy;
-            }
-        }
-    }
-    status
-}
-pub unsafe fn host_promote_next_try(
-    ops: *const HostMaintOps,
-    index: *mut HostRel,
+pub fn host_promote_next_try(
+    ops: &HostMaintOps,
+    index: &HostRel,
     propagate: bool,
-    busy_out: *mut u64,
-    res_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(c_int, u64), sift_host::SiftError> {
     let (mut v0, mut v1) = (u64::from(propagate), 0u64);
-    let st = unsafe { pg::sift_pg_maint_promote_next(crate::ffi_ptr(ops), index, &mut v0, &mut v1, err) };
-    unsafe { step_result(st, v0, v1, &mut *(res_out), busy_out) }
+    // SAFETY: `ops` and `index` are valid references for this call; PG errors are captured into `err`.
+    unsafe {
+        sift_pg_base::host_result!(pg::sift_pg_maint_promote_next(
+            crate::ffi_ptr(core::ptr::from_ref(ops)),
+            index.as_ptr(),
+            &mut v0,
+            &mut v1,
+        ))?;
+    }
+    Ok((v0 as c_int, v1))
 }
 pub fn host_merge_next_try(
     ops: &HostMaintOps,
@@ -221,19 +204,17 @@ pub fn host_merge_next_try(
     }
     Ok((v0 as c_int, v2))
 }
-pub unsafe fn host_seal_try(
-    ops: *const HostMaintOps,
-    index: *mut HostRel,
-    force: bool,
-    gen_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub fn host_seal_try(ops: &HostMaintOps, index: &HostRel, force: bool) -> Result<u64, sift_host::SiftError> {
     let mut v0 = u64::from(force);
-    let st = unsafe { pg::sift_pg_maint_seal(crate::ffi_ptr(ops), index, &mut v0, err) };
-    if st.is_ok() {
-        unsafe { *gen_out = v0 };
+    // SAFETY: `ops` and `index` are valid references for this call; PG errors are captured into `err`.
+    unsafe {
+        sift_pg_base::host_result!(pg::sift_pg_maint_seal(
+            crate::ffi_ptr(core::ptr::from_ref(ops)),
+            index.as_ptr(),
+            &mut v0,
+        ))?;
     }
-    st
+    Ok(v0)
 }
 pub unsafe fn host_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_base::pg::externs::sift_r3_host_check_interrupts(err) }

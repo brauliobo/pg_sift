@@ -8,14 +8,12 @@ pub const SYS_MAINT: SysMaintHooks = SysMaintHooks {
     host_dir_snap_info_try: crate::sys::maint::core::host_dir_snap_info_try,
     host_errctx_pop: |a0| unsafe { crate::sys::maint::core::host_errctx_pop(a0.cast()) },
     host_errctx_push: |a0, a1| unsafe { crate::sys::maint::core::host_errctx_push(a0.cast(), a1) },
-    host_imm_extents_try: crate::sys::maint::core::host_imm_extents_try,
+    host_imm_extents_extend: crate::sys::maint::core::host_imm_extents_extend,
     host_lock_try: crate::sys::maint::core::host_lock_try,
     host_log_rewrite_try: crate::sys::maint::core::host_log_rewrite_try,
     host_log_stall_try: crate::sys::maint::core::host_log_stall_try,
     host_merge_next_try: crate::sys::maint::core::host_merge_next_try,
-    host_mops_is_index_try: |a0, a1, a2, a3| unsafe {
-        crate::sys::maint::core::host_mops_is_index_try(a0.cast(), a1, a2, a3)
-    },
+    host_mops_is_index_try: crate::sys::maint::core::host_mops_is_index_try,
     host_note_wait_done: crate::sys::maint::core::host_note_wait_done,
     host_now_us: crate::sys::maint::core::host_now_us,
     host_page_unlock: crate::sys::maint::core::host_page_unlock,

@@ -17,18 +17,28 @@ use sift_pg_base::zero::FromZeros;
 struct MaintenanceErrorContext([u8; 256]);
 /* ---- Maintenance orchestration entrypoints ---- */
 pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const core::ffi::c_void {
-    let mut ops = ptr::null();
-    unsafe { pg_result(index, || sift_rs_mops_of(index, &mut ops)) };
-    ops.cast()
+    let mut ops: Option<&'static sift_abi::HostMaintOps> = None;
+    // SAFETY: `index` is an open relation for the duration of this entry call.
+    unsafe {
+        pg_result(index, || {
+            ops = sift_rs_mops_of(&*index)?;
+            Ok(())
+        });
+    }
+    ops.map_or(ptr::null(), |p| core::ptr::from_ref(p).cast())
 }
 pub unsafe extern "C" fn sift_maint_inputs(
     index: *mut sift_abi::HostRel,
     segs: *const CSiftSegEntry,
     n: c_int,
 ) -> CSiftMaintInputs {
+    // SAFETY: `index` is an open relation and `segs` has `n.max(0)` initialized entries.
     unsafe {
         let mut mi = <CSiftMaintInputs as FromZeros>::new_zeroed();
-        pg_result(index, || sift_rs_maint_inputs(index, opt_slice(segs, n.max(0) as usize), n, &mut mi));
+        pg_result(index, || {
+            mi = sift_rs_maint_inputs(&*index, opt_slice(segs, n.max(0) as usize))?;
+            Ok(())
+        });
         mi
     }
 }
@@ -39,7 +49,13 @@ pub unsafe extern "C" fn promote_locked(
     propagate: bool,
 ) -> c_int {
     let mut n = 0;
-    unsafe { pg_result(index, || sift_rs_mops_promote_locked(ops, index, seal_active, propagate, &mut n)) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe {
+        pg_result(index, || {
+            n = sift_rs_mops_promote_locked(&*ops, &*index, seal_active, propagate)?;
+            Ok(())
+        });
+    }
     n
 }
 pub unsafe extern "C" fn sift_mops_promote(
