@@ -38,7 +38,7 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
         let base = (((ptr as usize) + 127) & !127) as *mut u8;
         let tranche = sift_pg_tranche_new(c"sift_part_lock".as_ptr());
         for i in 0..SIFT_PART_LOCK_STRIPES {
-            queries::shm_comb_qinit(base.add(i * 128).cast(), i64::from(tranche));
+            combiner::CombQueue::init(base.cast::<combiner::CombQueue>().add(i), tranche);
         }
     }
 }

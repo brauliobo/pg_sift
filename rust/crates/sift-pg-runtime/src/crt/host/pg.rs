@@ -3,9 +3,9 @@ use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::c_char;
 use sift_abi::handles::{
     MaintainResult, PartRow, SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck,
-    SiftCombHdr, SiftCombQueue, SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList,
-    SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource,
-    SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator,
+    SiftCombHdr, SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftMaintClaim,
+    SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource, SiftShmDHashCtrl,
+    SiftStoreSchema, StatusRow, TBMPrivateIterator,
 };
 use sift_pg_sys::pg::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
@@ -337,7 +337,6 @@ pg_queries! {
     sift_crt_pg_max_backends();
     sift_crt_pg_dhash_fields(p0: *const SiftShmDHashCtrl, p1: *const u8);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
-    sift_crt_pg_queue_fields(p0: *const SiftCombQueue, p1: *const u8);
     sift_crt_pg_shm_layout(p1: *const u8);
     sift_crt_pg_rel_info(oid: u32, fields: *mut u64);
     sift_crt_pg_shm_wait();

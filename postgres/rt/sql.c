@@ -698,14 +698,6 @@ CRT_READ(uint64 sift_crt_pg_dhash_fields(SiftShmDHashCtrl *p0, const void *p1))
 	void *o[6] = {(void *) (uintptr_t) (((uint64) c->val_size << 32) | c->key_size), &c->dsa.lock, &c->dsa.users, &c->dsa.pinned, &c->dsa.handle, (void *) (uintptr_t) MAXIMUM_ALIGNOF};
 	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
 }
-CRT_READ(uint64 sift_crt_pg_queue_fields(SiftCombQueue *p0, const void *p1))
-	SiftCombQueue *q = p0;
-	void *o[6] = {&q->lock, &q->wait_head, &q->contend_streak, &q->hot_epoch, &q->appliers};
-#ifdef SIFT_TESTING
-	o[5] = &q->test_gathering;
-#endif
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
-}
 CRT_READ(uint64 sift_crt_pg_shm_layout(const void *p1))
 	size_t o[4] = {sizeof(LWLock), sizeof(SiftShmDHashCtrl), offsetof(SiftShmDHashCtrl, shard), sizeof(SiftShmDHashShard)};
 	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);

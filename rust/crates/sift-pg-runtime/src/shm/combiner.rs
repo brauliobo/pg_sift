@@ -1,17 +1,17 @@
 pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_comb_apply_try, sift_shm_host_comb_backoff, sift_shm_host_comb_gather, sift_shm_host_comb_qview,
-    sift_shm_host_comb_wait, sift_shm_host_comb_wait_done, sift_shm_host_hold_interrupts,
-    sift_shm_host_interrupts_pending, sift_shm_host_lwlock_try, sift_shm_host_my_procno,
+    sift_shm_host_comb_apply_try, sift_shm_host_comb_backoff, sift_shm_host_comb_wait, sift_shm_host_comb_wait_done,
+    sift_shm_host_hold_interrupts, sift_shm_host_interrupts_pending, sift_shm_host_my_procno,
     sift_shm_host_resume_interrupts, sift_shm_host_wake,
 };
-use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::pg::externs::sift_shm_host_backoff_no_cfi;
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::mem::size_of;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
 const SIFT_COMB_NONE: u32 = u32::MAX;
 const SIFT_COMB_POOL_SLOTS: usize = 64;
+use sift_pg_base::pg::shmem::{ShmGuard, ShmLock};
 use sift_pg_f2_storage::host::SIFT_COMB_SHARDS;
 const SIFT_COMB_MAX_SLOTS: usize = SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS;
 const SIFT_COMB_BATCH_MAX: usize = 32;
@@ -56,20 +56,93 @@ pub struct CCombOps {
     pub gather_spins: u32,
     pub apply_unlocked: bool,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCombQueueView {
-    pub lock: *mut c_void,
-    pub wait_head: *mut AtomicU32,
-    pub contend_streak: *mut AtomicU32,
-    pub hot_epoch: *mut AtomicU32,
-    pub appliers: *mut u32,
+/// `SiftCombQueue` of C. The value of the lock counts the leaders that apply a batch without holding it.
+#[repr(C, align(128))]
+#[derive(Debug)]
+pub struct CombQueue {
+    appliers: ShmLock<u32>,
+    wait_head: AtomicU32,
+    contend_streak: AtomicU32,
+    hot_epoch: AtomicU32,
+    #[cfg(feature = "testing")]
+    gathering: AtomicU32,
+}
+const _: () = assert!(size_of::<CombQueue>() == 128 && offset_of!(CombQueue, wait_head) == 20);
+/// The lock of a queue. Its holder leads.
+type Lead<'q> = ShmGuard<'q, u32>;
+impl CombQueue {
+    /// # Safety
+    /// `at` must point to memory for a queue that no other process uses yet.
+    pub unsafe fn init(at: *mut Self, tranche: c_int) {
+        unsafe {
+            sift_pg_base::zero::zero_slice(at, 1);
+            ShmLock::init(&raw mut (*at).appliers, tranche, |_| ());
+            (*at).wait_head.store(SIFT_COMB_NONE, Ordering::Relaxed);
+        }
+    }
+
+    /// The lock if it is free and no leader applies a batch.
+    fn try_lead(&self) -> Option<Lead<'_>> {
+        self.appliers.try_lock().filter(|appliers| **appliers == 0)
+    }
+
+    /// Waits until no leader applies a batch. `None` when an interrupt is to be handled first.
+    fn wait_to_lead(&self) -> Option<Lead<'_>> {
+        let mut spins = 0;
+        loop {
+            let appliers = self.appliers.lock();
+            if *appliers == 0 {
+                return Some(appliers);
+            }
+            drop(appliers);
+            if sift_shm_host_interrupts_pending() {
+                return None;
+            }
+            unsafe { sift_shm_host_backoff_no_cfi(&mut spins) };
+        }
+    }
+
+    /// A queue without contention cools down.
+    fn cool(&self) {
+        let epoch = self.hot_epoch.load(Ordering::Relaxed);
+        let is_quiet = self.wait_head.load(Ordering::Relaxed) == SIFT_COMB_NONE;
+        if is_quiet && self.contend_streak.load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK && epoch > 0 {
+            self.hot_epoch.store(epoch - 1, Ordering::Relaxed);
+        }
+    }
+
+    /// Lets a test fill the queue behind its leader.
+    #[cfg(feature = "testing")]
+    fn gather(&self, a: &CCombArena) {
+        unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(65) };
+        let spec = crate::crt::vis_dsm::dsm_host_test_fail_spec();
+        for flag in unsafe { sift_pg_base::cstr::cstr_bytes(spec) }.split(|byte| *byte == b',') {
+            let want = match flag {
+                b"l0_shard_gather" => 1,
+                b"l0_shard_gather_2" => 2,
+                _ => continue,
+            };
+            let mut spins = 0;
+            self.gathering.store(1, Ordering::SeqCst);
+            let start = crate::crt::host::shm::sift_shm_host_now();
+            while crate::crt::host::shm::sift_shm_host_now() - start < 5_000_000 {
+                let first = self.wait_head.load(Ordering::Acquire);
+                if first != SIFT_COMB_NONE
+                    && (want == 1 || unsafe { &*slot_at(a, first) }.next.load(Ordering::Relaxed) != SIFT_COMB_NONE)
+                {
+                    break;
+                }
+                unsafe { sift_shm_host_backoff_no_cfi(&mut spins) };
+            }
+            self.gathering.store(0, Ordering::Release);
+        }
+    }
 }
 struct CombLead {
     arena: CCombArena,
     own: u32,
-    locked: bool,
-    applying: *mut c_void,
+    /// The queue whose batch is applied without its lock.
+    applying: Option<&'static CombQueue>,
     handoff: i32,
     n: usize,
     idx: [u32; SIFT_COMB_MAX_SLOTS],
@@ -80,8 +153,7 @@ impl Default for CombLead {
         Self {
             arena: CCombArena { pool: ptr::null_mut(), slots: ptr::null_mut(), stride: 0 },
             own: SIFT_COMB_NONE,
-            locked: false,
-            applying: ptr::null_mut(),
+            applying: None,
             handoff: -1,
             n: 0,
             idx: [0; SIFT_COMB_MAX_SLOTS],
@@ -91,14 +163,6 @@ impl Default for CombLead {
 }
 sift_pg_base::pg_backend_local! {
     static LEAD_STATE: RefCell<CombLead> = RefCell::new(CombLead::default());
-}
-#[inline]
-unsafe fn qview(q: *mut c_void) -> CCombQueueView {
-    let mut v = CCombQueueView::default();
-    unsafe {
-        sift_shm_host_comb_qview(q.cast(), &raw mut v);
-        v
-    }
 }
 #[inline]
 unsafe fn slot_at(a: &CCombArena, idx: u32) -> *mut CCombHdr {
@@ -136,9 +200,9 @@ fn pool_release(pool: *mut CCombPool, idx: u32) {
 }
 // Raw pointer (not `&mut`) + atomic `next` prevents LLVM from hoisting/sinking
 // the `next` store past the `AcqRel` CAS that publishes `idx` to other backends.
-fn push(qv: &CCombQueueView, slot: *mut CCombHdr, idx: u32) -> u32 {
+fn push(q: &CombQueue, slot: *mut CCombHdr, idx: u32) -> u32 {
     unsafe {
-        let wh = &*qv.wait_head;
+        let wh = &q.wait_head;
         let s = &*slot;
         let mut head = wh.load(Ordering::Relaxed);
         loop {
@@ -150,9 +214,9 @@ fn push(qv: &CCombQueueView, slot: *mut CCombHdr, idx: u32) -> u32 {
         }
     }
 }
-fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
+fn detach(a: &CCombArena, q: &CombQueue, ld: &mut CombLead) {
     unsafe {
-        let wh = &*qv.wait_head;
+        let wh = &q.wait_head;
         if wh.load(Ordering::Relaxed) == SIFT_COMB_NONE {
             return;
         }
@@ -222,7 +286,7 @@ unsafe fn select_group(
     }
     nb
 }
-fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
+fn requeue(a: &CCombArena, q: &CombQueue, appliers: u32, ld: &mut CombLead) {
     let (mut kept, mut bottom) = (0usize, true);
     unsafe {
         for i in 0..ld.n {
@@ -240,7 +304,7 @@ fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
                 kept += 1;
                 continue;
             }
-            if push(qv, s, ld.idx[i]) == SIFT_COMB_NONE && bottom && *qv.appliers == 0 {
+            if push(q, s, ld.idx[i]) == SIFT_COMB_NONE && bottom && appliers == 0 {
                 fence(Ordering::Release);
                 s_ref.state.store(SIFT_COMB_LEAD, Ordering::Relaxed);
                 ld.handoff = s_ref.procno;
@@ -251,22 +315,15 @@ fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
     }
 }
 fn end_apply(a: &CCombArena, ld: &mut CombLead) {
-    let q = ld.applying;
-    if q.is_null() {
-        return;
+    let Some(q) = ld.applying.take() else { return };
+    let mut appliers = q.appliers.lock_to_finish();
+    *appliers -= 1;
+    if *appliers == 0 {
+        detach(a, q, ld);
+        requeue(a, q, 0, ld);
     }
-    unsafe {
-        let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
-        ld.applying = ptr::null_mut();
-        *qv.appliers -= 1;
-        if *qv.appliers == 0 {
-            detach(a, &qv, ld);
-            requeue(a, &qv, ld);
-        }
-        sift_shm_host_lwlock_rel(qv.lock.cast());
-        resolve(a, ld, SIFT_COMB_NONE);
-    }
+    drop(appliers);
+    resolve(a, ld, SIFT_COMB_NONE);
 }
 fn wait_slot(slot: *mut CCombHdr, interruptible: bool) {
     let mut waited = false;
@@ -313,7 +370,8 @@ pub(crate) fn sift_rs_comb_lead_exit() {
 }
 unsafe fn run_leader(
     a: &CCombArena,
-    q: *mut c_void,
+    q: &'static CombQueue,
+    lead: Lead<'static>,
     ops: &CCombOps,
     ctx: *mut c_void,
     key: *mut CCombHdr,
@@ -322,7 +380,7 @@ unsafe fn run_leader(
 ) -> bool {
     let key_local = key_idx == SIFT_COMB_NONE;
     unsafe {
-        let qv = qview(q);
+        let mut lead = Some(lead);
         let mut ok = true;
         let mut batch = [ptr::null_mut::<CCombHdr>(); SIFT_COMB_BATCH_MAX];
         let mut sel = [0usize; SIFT_COMB_BATCH_MAX];
@@ -333,17 +391,18 @@ unsafe fn run_leader(
             ld.handoff = -1;
             ld.arena = *a;
             ld.own = key_idx;
-            ld.locked = true;
         });
-        sift_shm_host_comb_gather(a, q.cast());
+        #[cfg(feature = "testing")]
+        q.gather(a);
+        q.cool();
         let (mut nb, mut holds_key) = (0usize, false);
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
-            detach(a, &qv, &mut ld);
+            detach(a, q, &mut ld);
             nb = select_group(a, &ld, ops, key, &mut batch, &mut sel, usize::from(key_local));
             holds_key = batch[..nb].contains(&key);
             if !holds_key {
-                requeue(a, &qv, &mut ld);
+                requeue(a, q, 0, &mut ld);
                 return;
             }
             for b in usize::from(key_local)..nb {
@@ -369,14 +428,12 @@ unsafe fn run_leader(
                 }
             }
             nb = applied;
-            if ops.apply_unlocked {
-                *qv.appliers += 1;
-                ld.applying = q;
-            }
-            requeue(a, &qv, &mut ld);
-            if ops.apply_unlocked {
-                sift_shm_host_lwlock_rel(qv.lock.cast());
-                ld.locked = false;
+            let unlocked = if ops.apply_unlocked { lead.take() } else { None };
+            requeue(a, q, u32::from(unlocked.is_some()), &mut ld);
+            if let Some(mut appliers) = unlocked {
+                *appliers += 1;
+                ld.applying = Some(q);
+                drop(appliers);
                 if ld.handoff >= 0 {
                     sift_shm_host_wake(ld.handoff);
                 }
@@ -398,10 +455,7 @@ unsafe fn run_leader(
         }
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
-            if ld.locked {
-                sift_shm_host_lwlock_rel(qv.lock.cast());
-                ld.locked = false;
-            }
+            drop(lead.take());
             resolve(a, &mut ld, key_idx);
             end_apply(a, &mut ld);
             if !ok && !key_local {
@@ -413,21 +467,19 @@ unsafe fn run_leader(
         ok
     }
 }
-fn note_contention(qv: &CCombQueueView) {
-    unsafe {
-        let cs = &*qv.contend_streak;
-        let he = &*qv.hot_epoch;
-        if cs.load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK {
-            cs.fetch_add(1, Ordering::Relaxed);
-        }
-        if cs.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK && he.load(Ordering::Relaxed) != SIFT_COMB_HOT_EPOCHS {
-            he.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
-        }
+fn note_contention(q: &CombQueue) {
+    let cs = &q.contend_streak;
+    let he = &q.hot_epoch;
+    if cs.load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK {
+        cs.fetch_add(1, Ordering::Relaxed);
+    }
+    if cs.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK && he.load(Ordering::Relaxed) != SIFT_COMB_HOT_EPOCHS {
+        he.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
     }
 }
 unsafe fn leader_parked(
     a: &CCombArena,
-    q: *mut c_void,
+    q: &'static CombQueue,
     ops: &CCombOps,
     ctx: *mut c_void,
     slot: *mut CCombHdr,
@@ -435,59 +487,51 @@ unsafe fn leader_parked(
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
     unsafe {
-        let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
-        let st = (&*slot).state.load(Ordering::Relaxed);
-        if st == SIFT_COMB_WAITING && *qv.appliers == 0 {
-            if !run_leader(a, q, ops, ctx, slot, idx, saved_err) {
-                return false;
+        let lead = q.appliers.lock();
+        match (&*slot).state.load(Ordering::Relaxed) {
+            SIFT_COMB_WAITING if *lead == 0 => {
+                if !run_leader(a, q, lead, ops, ctx, slot, idx, saved_err) {
+                    return false;
+                }
             }
-        } else if st == SIFT_COMB_CANCELLED && *qv.appliers == 0 {
-            cancel_detach_resolve(a, &qv, idx);
-        } else {
-            sift_shm_host_lwlock_rel(qv.lock.cast());
+            SIFT_COMB_CANCELLED if *lead == 0 => cancel_detach_resolve(a, q, lead, idx),
+            _ => drop(lead),
         }
         wait_slot(slot, true);
         true
     }
 }
-fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
+fn cancel_detach_resolve(a: &CCombArena, q: &CombQueue, lead: Lead<'_>, idx: u32) {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
         ld.n = 0;
         ld.handoff = -1;
-        unsafe {
-            detach(a, qv, &mut ld);
-            for i in 0..ld.n {
-                if ld.idx[i] == idx {
-                    ld.fin[i] = SIFT_COMB_CANCELLED;
-                }
+        detach(a, q, &mut ld);
+        for i in 0..ld.n {
+            if ld.idx[i] == idx {
+                ld.fin[i] = SIFT_COMB_CANCELLED;
             }
-            requeue(a, qv, &mut ld);
-            sift_shm_host_lwlock_rel(qv.lock.cast());
-            resolve(a, &mut ld, idx);
         }
+        requeue(a, q, *lead, &mut ld);
+        drop(lead);
+        resolve(a, &mut ld, idx);
     });
 }
-unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: u32) {
-    unsafe {
-        let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
-        let s = &*slot;
-        if s.state.load(Ordering::Relaxed) == SIFT_COMB_WAITING && *qv.appliers == 0 {
-            cancel_detach_resolve(a, &qv, idx);
-        } else {
-            let _ =
-                s.state.compare_exchange(SIFT_COMB_WAITING, SIFT_COMB_CANCELLED, Ordering::AcqRel, Ordering::Relaxed);
-            sift_shm_host_lwlock_rel(qv.lock.cast());
-            wait_slot(slot, false);
-        }
+unsafe fn cancel_lead(a: &CCombArena, q: &CombQueue, slot: *mut CCombHdr, idx: u32) {
+    let lead = q.appliers.lock();
+    let state = &unsafe { &*slot }.state;
+    if state.load(Ordering::Relaxed) == SIFT_COMB_WAITING && *lead == 0 {
+        cancel_detach_resolve(a, q, lead, idx);
+    } else {
+        let _ = state.compare_exchange(SIFT_COMB_WAITING, SIFT_COMB_CANCELLED, Ordering::AcqRel, Ordering::Relaxed);
+        drop(lead);
+        wait_slot(slot, false);
     }
 }
 
 unsafe fn park(
     a: &'_ CCombArena,
-    q: *mut c_void,
+    q: &'static CombQueue,
     ops: &'_ CCombOps,
     ctx: *mut c_void,
     req: *mut CCombHdr,
@@ -496,7 +540,6 @@ unsafe fn park(
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> Option<u32> {
     unsafe {
-        let qv = qview(q);
         let slot = slot_at(a, idx);
         sift_pg_base::guard::copy_opt(req.cast::<u8>(), slot.cast::<u8>(), used);
         {
@@ -507,7 +550,7 @@ unsafe fn park(
             s.state.store(SIFT_COMB_WAITING, Ordering::Relaxed);
         }
         fence(Ordering::Release);
-        let mut lead = push(&qv, slot, idx) == SIFT_COMB_NONE;
+        let mut lead = push(q, slot, idx) == SIFT_COMB_NONE;
         loop {
             if lead {
                 if !leader_parked(a, q, ops, ctx, slot, idx, saved_err) {
@@ -533,38 +576,9 @@ unsafe fn park(
         Some((&*slot).state.load(Ordering::Relaxed))
     }
 }
-fn lead_now(qv: &CCombQueueView) -> bool {
-    unsafe {
-        if !sift_shm_host_lwlock_try(qv.lock.cast()) {
-            return false;
-        }
-        if *qv.appliers == 0 {
-            return true;
-        }
-        sift_shm_host_lwlock_rel(qv.lock.cast());
-        false
-    }
-}
-fn lock_for_lead(qv: &CCombQueueView) -> bool {
-    let mut spins = 0u32;
-    unsafe {
-        loop {
-            sift_shm_host_lwlock_acq(qv.lock.cast(), true);
-            if *qv.appliers == 0 {
-                return true;
-            }
-            sift_shm_host_lwlock_rel(qv.lock.cast());
-            if sift_shm_host_interrupts_pending() {
-                return false;
-            }
-            sift_shm_host_backoff_no_cfi(&mut spins);
-        }
-    }
-}
-
 pub(crate) unsafe fn sift_rs_comb_submit(
     a: *const CCombArena,
-    q: *mut c_void,
+    q: &'static CombQueue,
     ops: &'_ CCombOps,
     ctx: *mut c_void,
     req: *mut CCombHdr,
@@ -574,39 +588,27 @@ pub(crate) unsafe fn sift_rs_comb_submit(
 ) -> i32 {
     unsafe {
         let (arena, ops_ref) = (&*a, ops);
-        let qv = qview(q);
-        if force_lead {
-            if !lock_for_lead(&qv) {
-                return COMB_SUBMIT_CHECK_INTERRUPTS;
-            }
-            return if run_leader(arena, q, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
+        let run = |lead: Lead<'static>| {
+            if run_leader(arena, q, lead, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
                 COMB_SUBMIT_OK
             } else {
                 COMB_SUBMIT_ERROR
-            };
+            }
+        };
+        if force_lead {
+            return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
         }
-        if lead_now(&qv) {
-            let cs = &*qv.contend_streak;
+        if let Some(lead) = q.try_lead() {
+            let cs = &q.contend_streak;
             if cs.load(Ordering::Relaxed) != 0 {
                 cs.store(0, Ordering::Relaxed);
             }
-            return if run_leader(arena, q, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
-                COMB_SUBMIT_OK
-            } else {
-                COMB_SUBMIT_ERROR
-            };
+            return run(lead);
         }
-        note_contention(&qv);
+        note_contention(q);
         let idx = pool_claim(&*arena.pool);
         if idx < 0 {
-            if !lock_for_lead(&qv) {
-                return COMB_SUBMIT_CHECK_INTERRUPTS;
-            }
-            return if run_leader(arena, q, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
-                COMB_SUBMIT_OK
-            } else {
-                COMB_SUBMIT_ERROR
-            };
+            return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
         }
         let (uidx, mut retries) = (idx as u32, 0i32);
         loop {
@@ -622,14 +624,7 @@ pub(crate) unsafe fn sift_rs_comb_submit(
             }
             if retries >= SIFT_COMB_MAX_RETRIES {
                 pool_release(arena.pool, uidx);
-                if !lock_for_lead(&qv) {
-                    return COMB_SUBMIT_CHECK_INTERRUPTS;
-                }
-                return if run_leader(arena, q, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
-                    COMB_SUBMIT_OK
-                } else {
-                    COMB_SUBMIT_ERROR
-                };
+                return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
             }
             sift_shm_host_comb_backoff(retries);
             retries += 1;

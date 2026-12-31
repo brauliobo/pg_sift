@@ -2,7 +2,7 @@ use crate::crt::host::cb_sql::comb_lead_exit_cb;
 use crate::crt::host::leaf::queries;
 use crate::crt::host::{pg, sift_r3_host_now_us, sift_r3_host_recovery_in_progress};
 use crate::crt::host::{pg_syms, shm_budget};
-use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
+use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CombQueue, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance, sift_rs_struct_epoch_clear,
@@ -243,13 +243,6 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
     unsafe { queries::shm_dhash_attach(loc, pair.as_ptr().cast(), i64::from(create)) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_comb_qview(q: *mut u8, out: *mut CCombQueueView) {
-    unsafe { queries::shm_comb_qview(q, out.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_shm_host_comb_gather(_a: *const CCombArena, q: *mut u8) {
-    unsafe { queries::shm_comb_gather(_a, q) };
-}
 pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     apply: unsafe extern "C" fn(*mut c_void, *const *mut CCombHdr, u32),
     ctx: *mut u8,
@@ -269,7 +262,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     }
 }
 pub unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int) {
-    unsafe { queries::shm_comb_qinit(q, i64::from(tranche_id)) };
+    unsafe { CombQueue::init(q.cast(), tranche_id) };
 }
 pub unsafe extern "C" fn sift_comb_submit(
     a: *const CCombArena,
@@ -281,6 +274,7 @@ pub unsafe extern "C" fn sift_comb_submit(
 ) {
     unsafe {
         shm_budget::sift_shm_register_before_exit(comb_lead_exit_cb, 0);
+        let q = &*q.cast::<CombQueue>();
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();

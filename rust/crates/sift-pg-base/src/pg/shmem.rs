@@ -16,6 +16,9 @@ pub type SiftDsmInitFn = unsafe extern "C" fn(*mut core::ffi::c_void, *mut core:
 /// a lock below this limit cannot fail.
 const MAX_HELD: u32 = 160;
 
+/// The same limit for [`ShmLock::lock_to_finish`].
+const MAX_HELD_TO_FINISH: u32 = 199;
+
 /// A value in shared memory with the PostgreSQL lock that protects it. Only a guard gives access.
 #[repr(C)]
 pub struct ShmLock<T> {
@@ -36,8 +39,8 @@ struct HeldLock<'a> {
     backend_only: PhantomData<*mut ()>,
 }
 
-fn assert_room() {
-    assert!(HELD.with(Cell::get) < MAX_HELD, "too many shared memory locks");
+fn assert_room(limit: u32) {
+    assert!(HELD.with(Cell::get) < limit, "too many shared memory locks");
 }
 
 impl<'a> HeldLock<'a> {
@@ -75,29 +78,37 @@ impl<T> ShmLock<T> {
     /// Waits for the lock, to change the value.
     #[inline]
     pub fn lock(&self) -> ShmGuard<'_, T> {
-        self.wait(LWLockMode::LW_EXCLUSIVE);
+        self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD);
+        ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
+    }
+
+    /// Waits for the lock like [`lock`](Self::lock), to finish work that other processes wait for. It also
+    /// gets the locks that `lock` leaves free.
+    #[inline]
+    pub fn lock_to_finish(&self) -> ShmGuard<'_, T> {
+        self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD_TO_FINISH);
         ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
     }
 
     /// Waits until no process changes the value.
     #[inline]
     pub fn read(&self) -> ShmReadGuard<'_, T> {
-        self.wait(LWLockMode::LW_SHARED);
+        self.wait(LWLockMode::LW_SHARED, MAX_HELD);
         ShmReadGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
     }
 
     /// Takes the lock if nobody holds it.
     #[inline]
     pub fn try_lock(&self) -> Option<ShmGuard<'_, T>> {
-        assert_room();
+        assert_room(MAX_HELD);
         // SAFETY: as in `wait`.
         let got = unsafe { LWLockConditionalAcquire(self.lock.get(), LWLockMode::LW_EXCLUSIVE) };
         got.then(|| ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value })
     }
 
     #[inline]
-    fn wait(&self, mode: LWLockMode) {
-        assert_room();
+    fn wait(&self, mode: LWLockMode, limit: u32) {
+        assert_room(limit);
         // SAFETY: this is the backend thread and it holds fewer locks than PostgreSQL allows.
         unsafe { LWLockAcquire(self.lock.get(), mode) };
     }

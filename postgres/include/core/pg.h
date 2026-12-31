@@ -205,15 +205,18 @@ StaticAssertDecl(sizeof(SiftCombHdr) == 24, "SiftCombHdr must stay 24 bytes");
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombQueue
 {
 	SiftShmLock lock;
+	uint32		appliers;		/* the leaders that apply a batch with the queue lock let go (apply_unlocked); read and written under the lock */
 	pg_atomic_uint32 wait_head;
 	pg_atomic_uint32 contend_streak;
 	pg_atomic_uint32 hot_epoch;
-	uint32		appliers;		/* the leaders that apply a batch with the queue lock let go (apply_unlocked); read and written under the lock */
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
 	pg_atomic_uint32 test_gathering;
 #endif
 } SiftCombQueue;
 StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "SiftCombQueue must occupy exactly one cache line");
+#ifndef SIFT_SHM_STANDALONE
+StaticAssertDecl(offsetof(SiftCombQueue, appliers) == sizeof(LWLock) && offsetof(SiftCombQueue, wait_head) == 20, "CombQueue of Rust has this layout");
+#endif
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombShard
 {
 	pg_atomic_uint64 free_mask;

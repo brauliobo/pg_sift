@@ -195,7 +195,6 @@ opaque_handle!(
     SiftColVisibility,
     SiftColWTest,
     SiftCombHdr,
-    SiftCombQueue,
     SiftConnKeySet,
     SiftConnKeys,
     SiftConnPred,
