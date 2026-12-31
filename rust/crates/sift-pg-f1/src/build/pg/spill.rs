@@ -241,7 +241,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     if crate::build::SIFT_TEST_COL_BUILD_RUNS_OVERLAP.load(Ordering::Relaxed) {
         return Ok(false);
     }
-    let fname = unsafe { col_final_name_impl(b.index)? };
+    let fname = unsafe { col_final_name_impl(&*b.index)? };
     let mut s = Box::new(ColSpill {
         g: crate::build::ColRangesC {
             n: 0,
@@ -624,7 +624,7 @@ pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {
 pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), SiftError> {
     let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let res = (|| -> Result<(), SiftError> {
-        let fname = unsafe { col_final_name_impl(index)? };
+        let fname = unsafe { col_final_name_impl(&*index)? };
         let rcols = unsafe { opt_str(index, 8) };
         let nblks = unsafe { pg_rel_nblocks(index)? };
         unsafe {

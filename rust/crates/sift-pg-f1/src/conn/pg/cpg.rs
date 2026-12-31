@@ -313,7 +313,7 @@ pub(crate) unsafe fn log_connection(
     why: *const c_char,
     notice: bool,
 ) -> Result<(), SiftError> {
-    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(&*index)?) };
     let cnm = unsafe { sift_pg_base::guard::cstr_or_empty(conname) };
     let why = unsafe { sift_pg_base::guard::cstr_or_empty(why) };
     let msg = format!("sift_col index \"{inm}\": foreign key \"{cnm}\" is not connected: {why}");
@@ -330,7 +330,7 @@ pub(crate) unsafe fn explain_connection(
     conname: *const c_char,
     s: &SiftConnSpecC,
 ) -> Result<(), SiftError> {
-    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(&*index)?) };
     let qpt = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_table)?) };
     let qpk = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_key)?) };
     let cnm = unsafe { sift_pg_base::guard::cstr_or_empty(conname) };

@@ -83,7 +83,7 @@ impl DeriveState {
     }
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
-            self.ls = unsafe { choices_par::invalidate_and_stats(self.index)? };
+            self.ls = choices_par::invalidate_and_stats(unsafe { &*self.index })?;
         }
         Ok(self.ls)
     }
@@ -117,7 +117,9 @@ fn derive_all(
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
     unsafe {
-        let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index)?;
+        let index_ref = &*index;
+        let heap_opt = heap.as_ref();
+        let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index_ref)?;
         let mut d = DeriveState {
             index,
             kinds,
@@ -149,8 +151,8 @@ fn derive_all(
                 d.add(c"key-order", to_cstring(kos), None)?;
             }
         }
-        d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index)?)?;
-        if let Some(paths) = choices_par::auto_paths_opt(index)? {
+        d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index_ref)?)?;
+        if let Some(paths) = choices_par::auto_paths_opt(index_ref)? {
             let (mut js_need, mut ar_need) = (0usize, 0usize);
             sift_rs_ch_split_paths(paths, ptr::null_mut(), 0, &mut js_need, ptr::null_mut(), 0, &mut ar_need);
             let mut js = vec![0u8; js_need.max(1)];
@@ -172,7 +174,7 @@ fn derive_all(
                 d.add(id, to_cstring(cstr_opt(a)), None)?;
             }
         }
-        let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index);
+        let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index_ref);
         let pt_opt = cstr_opt(pt_p);
         if !pt_opt.is_empty() && pt_opt != "off" {
             let need = sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0);
@@ -196,7 +198,7 @@ fn derive_all(
                 }
             }
         }
-        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index)?;
+        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index_ref)?;
         let oa_opt = cstr_opt(oa_p);
         if (!oa_opt.is_empty() || al) && oa_opt != "off" {
             let ls = d.stats()?;
@@ -250,7 +252,7 @@ fn derive_all(
                 }
             }
         }
-        let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap, index)?;
+        let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap_opt, index_ref)?;
         let rk_s = cstr_opt(rk_p);
         if rk_on {
             d.add(
@@ -284,9 +286,9 @@ fn derive_all(
                 d.add(c"wildcard-keys-overflow", to_cstring(cstr_opt(val)), None)?;
             }
         }
-        if !heap.is_null() {
-            d.add_nonempty(c"foreign-key-not-indexed", choices_par::unindexed_fk_names(heap, index)?)?;
-            let names = choices_par::indexed_att_names(heap, index)?;
+        if let Some(heap_ref) = heap_opt {
+            d.add_nonempty(c"foreign-key-not-indexed", choices_par::unindexed_fk_names(heap_ref, index_ref)?)?;
+            let names = choices_par::indexed_att_names(heap_ref, index_ref)?;
             let mut cols = String::new();
             for nm_p in names {
                 if !nm_p.is_null() && sift_rs_col_volatile_name(nm_p) {
@@ -302,12 +304,12 @@ fn derive_all(
         }
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
             choices_par::run_col_caps(
-                index,
+                index_ref,
                 (caps_add_cb as *const ()).cast::<core::ffi::c_void>().cast_mut(),
                 ptr::from_mut(&mut d).cast(),
             )?;
         }
-        let (has_scope, coded, two) = choices_par::scope_minor_flags(index)?;
+        let (has_scope, coded, two) = choices_par::scope_minor_flags(index_ref)?;
         if has_scope {
             let m = if coded {
                 i32::from(SIFT_COL_FORMAT_SCOPEKEY)
@@ -328,14 +330,15 @@ pub(crate) fn choices_say_impl(
     build: bool,
 ) -> Result<(), SiftError> {
     unsafe {
+        let (index_ref, heap_ref) = (&*index, &*heap);
         let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
         if build {
-            choices_par::say_same_layout(heap, index)?;
+            choices_par::say_same_layout(heap_ref, index_ref)?;
         }
         if found.is_empty() {
             return Ok(());
         }
-        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
+        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index_ref)?;
         let mut kbits = Vec::with_capacity(found.len());
         let mut chs = Vec::with_capacity(found.len());
         let mut vals = Vec::with_capacity(found.len());
@@ -375,12 +378,12 @@ pub(crate) fn choices_say_impl(
             );
             let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { ptr::null() };
             choices_par::say_final_layout(
-                index,
-                name,
-                head.as_ptr().cast(),
-                detail.as_ptr().cast(),
-                minor_choice,
-                lib,
+                index_ref,
+                cstr_opt(name),
+                cstr_opt(head.as_ptr().cast()),
+                cstr_opt(detail.as_ptr().cast()),
+                cstr_opt(minor_choice),
+                cstr_opt(lib),
                 minor,
                 cur_minor,
                 SIFT_COL_FORMAT_MINOR,
@@ -393,13 +396,14 @@ pub(crate) fn choices_say_impl(
     }
 }
 pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let (index, heap, qname) = unsafe { choices_par::open_choices_srf(fcinfo)? };
+    let fc = unsafe { &*fcinfo };
+    let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
     let res = (|| -> Result<(), SiftError> {
         let (found, _, _) = derive_all(heap, index, SIFT_CHOICE_ALL)?;
         for f in &found {
             unsafe {
                 choices_par::write_choice_row(
-                    fcinfo,
+                    fc,
                     &*f.row,
                     f.value.as_ptr(),
                     f.cost.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
@@ -418,6 +422,6 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
     cl_res
 }
 pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let (rsi, rows_ptr, nrows, all, slug) = unsafe { choices_par::explain_options_srf(fcinfo)? };
+    let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(unsafe { &*fcinfo })?;
     unsafe { sift_rs_ch_help_run(rsi.cast(), rows_ptr, nrows, all, slug, sift_agg_refusal_row, sift_cpg_ch_help_row) }
 }

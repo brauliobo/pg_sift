@@ -48,17 +48,17 @@ unsafe fn ch_str_op(which: i32, p0: *const c_void, p2: *const c_void, u0: u32) -
     Ok(r.p1.cast())
 }
 
-pub(crate) unsafe fn col_final_name_impl(index: *mut HostRel) -> Result<*const c_char, SiftError> {
-    let orig = unsafe { sift_col_ric_origin(index) };
+pub(crate) fn col_final_name_impl(index: &HostRel) -> Result<*const c_char, SiftError> {
+    let orig = unsafe { sift_col_ric_origin(index.as_ptr()) };
     if orig != 0 {
         unsafe { ch_str_op(0, ptr::null(), ptr::null(), orig) }
     } else {
-        Ok(unsafe { rel_meta_info(index)? }.name)
+        Ok(unsafe { rel_meta_info(index.as_ptr())? }.name)
     }
 }
 
-pub(crate) unsafe fn col_index_ref_impl(index: *mut HostRel) -> Result<*const c_char, SiftError> {
-    let nm = unsafe { col_final_name_impl(index)? };
+pub(crate) fn col_index_ref_impl(index: &HostRel) -> Result<*const c_char, SiftError> {
+    let nm = col_final_name_impl(index)?;
     unsafe { ch_str_op(1, nm.cast(), ptr::null(), 0) }
 }
 
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_ch
     let mut out = ptr::null();
     unsafe {
         pg_global::result(|| {
-            out = col_final_name_impl(index)?;
+            out = col_final_name_impl(&*index)?;
             Ok(())
         });
     }
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_cha
     let mut out = ptr::null();
     unsafe {
         pg_global::result(|| {
-            out = col_index_ref_impl(index)?;
+            out = col_index_ref_impl(&*index)?;
             Ok(())
         });
     }
@@ -122,18 +122,12 @@ pub(crate) unsafe fn sift_cpg_ch_help_row(
     let _ = unsafe { r.try_call() };
 }
 
-unsafe fn same_opt(a: *const c_char, b: *const c_char) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    unsafe { CStr::from_ptr(a).to_bytes() == CStr::from_ptr(b).to_bytes() }
+fn same_opt(a: Option<&CStr>, b: Option<&CStr>) -> bool {
+    a.map(CStr::to_bytes) == b.map(CStr::to_bytes)
 }
 
-unsafe fn is_rebuilding(index: *mut HostRel) -> Result<bool, SiftError> {
-    let r1 = unsafe { pg::reindex_is_processing_index(index.cast(), false, core::ptr::null_mut()) }?;
+fn is_rebuilding(index: &HostRel) -> Result<bool, SiftError> {
+    let r1 = unsafe { pg::reindex_is_processing_index(index.as_ptr().cast(), false, core::ptr::null_mut()) }?;
     if r1.0 {
         return Ok(true);
     }
@@ -142,20 +136,21 @@ unsafe fn is_rebuilding(index: *mut HostRel) -> Result<bool, SiftError> {
     Ok(r2.b0)
 }
 
-pub(crate) unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+pub(crate) fn say_same_layout(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+    // SAFETY: `heap` and `index` are valid open relations.
     unsafe {
+        let (heap_p, index_p) = (heap.as_ptr(), index.as_ptr());
         if is_rebuilding(index)? {
             return Ok(());
         }
         let nm_c = col_final_name_impl(index)?;
         let nm = sift_pg_base::guard::cstr_or_empty(nm_c);
-        let im = rel_meta_info(index)?;
-        let hm = rel_meta_info(heap)?;
-        let rim = pg_leaf!(RootRelation; p0: index).try_run()?;
+        let im = rel_meta_info(index_p)?;
+        let hm = rel_meta_info(heap_p)?;
+        let rim = pg_leaf!(RootRelation; p0: index_p).try_run()?;
         let idx_pred = rim.p6;
 
-        let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap_p).try_run()?;
         for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
             if oid == im.oid {
                 continue;
@@ -163,20 +158,21 @@ pub(crate) unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) ->
             let rpo = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid).try_run()?;
             let o = rpo.p1;
             let mut found_cols: Option<(String, String)> = None;
+            let opt_c = |p: *const c_char| (!p.is_null()).then(|| CStr::from_ptr(p));
             let check_res = (|| -> Result<(), SiftError> {
                 let rom = pg_leaf!(RootRelation; p0: o).try_run()?;
                 let om = rel_meta_info(o.cast())?;
                 if om.relam == im.relam && om.indisvalid {
-                    let onm = sift_pg_base::guard::cstr_or_empty(col_final_name_impl(o.cast())?);
+                    let onm = sift_pg_base::guard::cstr_or_empty(col_final_name_impl(&*o.cast())?);
                     if onm != nm {
                         let req = pg::scan_equal(rom.p6.cast(), idx_pred.cast())?;
                         if req
-                            && same_opt(opt_str(o.cast(), 2), opt_str(index, 2))
-                            && same_opt(opt_str(o.cast(), 5), opt_str(index, 5))
-                            && same_opt(opt_str(o.cast(), 8), opt_str(index, 8))
-                            && same_opt(opt_str(o.cast(), 11), opt_str(index, 11))
-                            && same_opt(opt_str(o.cast(), 13), opt_str(index, 13))
-                            && same_opt(opt_str(o.cast(), 12), opt_str(index, 12))
+                            && same_opt(opt_c(opt_str(o.cast(), 2)), opt_c(opt_str(index_p, 2)))
+                            && same_opt(opt_c(opt_str(o.cast(), 5)), opt_c(opt_str(index_p, 5)))
+                            && same_opt(opt_c(opt_str(o.cast(), 8)), opt_c(opt_str(index_p, 8)))
+                            && same_opt(opt_c(opt_str(o.cast(), 11)), opt_c(opt_str(index_p, 11)))
+                            && same_opt(opt_c(opt_str(o.cast(), 13)), opt_c(opt_str(index_p, 13)))
+                            && same_opt(opt_c(opt_str(o.cast(), 12)), opt_c(opt_str(index_p, 12)))
                         {
                             let mut cols = String::new();
                             for &a in sift_pg_base::guard::opt_slice(om.indkey, om.natts.max(0) as usize) {
@@ -232,29 +228,28 @@ pub(crate) unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) ->
     }
 }
 
-pub(crate) unsafe fn read_choices_init(
-    index: *mut HostRel,
+pub(crate) fn read_choices_init(
+    index: &HostRel,
 ) -> Result<(*mut sift_abi::HostMemCtx, *const SiftMsgRowC, c_int, *const SiftColDef, c_int), SiftError> {
-    let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
+    let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()? };
     let rm = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1).try_run()? };
     Ok((unsafe { cur_mcxt() }, rm.p1.cast(), rm.i32s_3, rd.p1.cast(), rd.i32s_3))
 }
-pub(crate) unsafe fn invalidate_and_stats(
-    index: *mut HostRel,
-) -> Result<*const crate::seg::SiftColLeafStatsC, SiftError> {
-    let _ = unsafe { pg::invalidate(index) };
-    let (ls, _, _, _) = leaf_cache_entry(index, ptr::null())?;
+pub(crate) fn invalidate_and_stats(index: &HostRel) -> Result<*const crate::seg::SiftColLeafStatsC, SiftError> {
+    let _ = unsafe { pg::invalidate(index.as_ptr()) };
+    let (ls, _, _, _) = leaf_cache_entry(index.as_ptr(), ptr::null())?;
     Ok(ls)
 }
-pub(crate) unsafe fn array_lengths_names(index: *mut HostRel) -> Result<*const c_char, SiftError> {
-    let ro = unsafe { pg_leaf!(RootOptions; i32s_0: 0, p0: index).try_run()? };
+pub(crate) fn array_lengths_names(index: &HostRel) -> Result<*const c_char, SiftError> {
+    let index_p = index.as_ptr();
+    let ro = unsafe { pg_leaf!(RootOptions; i32s_0: 0, p0: index_p).try_run()? };
     if !ro.b3 {
         return Ok(ptr::null());
     }
-    let im = unsafe { rel_meta_info(index)? };
+    let im = unsafe { rel_meta_info(index_p)? };
     let mut nm = String::new();
     for i in 0..im.nkeyatts {
-        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: index).try_run()? };
+        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: index_p).try_run()? };
         if unsafe { sift_flip7_types_is_array(rtd.u32s_0) } {
             if !nm.is_empty() {
                 nm.push_str(", ");
@@ -268,57 +263,62 @@ pub(crate) unsafe fn array_lengths_names(index: *mut HostRel) -> Result<*const c
     let cnm = cstr_of(&nm);
     Ok(unsafe { pstrdup(cnm.as_ptr())? }.cast_const())
 }
-pub(crate) unsafe fn auto_paths_opt(index: *mut HostRel) -> Result<Option<*const c_char>, SiftError> {
-    let raw = unsafe { ch_str_op(3, index.cast(), ptr::null_mut(), 0)? };
+pub(crate) fn auto_paths_opt(index: &HostRel) -> Result<Option<*const c_char>, SiftError> {
+    let index_p = index.as_ptr();
+    let raw = unsafe { ch_str_op(3, index_p.cast(), ptr::null_mut(), 0)? };
     let is_auto = unsafe { sift_col_paths_auto(raw) }
         && !raw.is_null()
         && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
-    if is_auto { Ok(Some(unsafe { ch_str_op(4, index.cast(), ptr::null_mut(), 0)? })) } else { Ok(None) }
+    if is_auto { Ok(Some(unsafe { ch_str_op(4, index_p.cast(), ptr::null_mut(), 0)? })) } else { Ok(None) }
 }
-pub(crate) unsafe fn point_tid_options(
-    index: *mut HostRel,
-) -> (*const c_char, *const c_char, *const c_char, bool, bool) {
-    let opt = unsafe { opt_str(index, 1) };
+pub(crate) fn point_tid_options(index: &HostRel) -> (*const c_char, *const c_char, *const c_char, bool, bool) {
+    let index_p = index.as_ptr();
+    let opt = unsafe { opt_str(index_p, 1) };
     let mut al = false;
     let list = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-    let rk = if row_key_on_impl(index) { unsafe { opt_str(index, 0) } } else { ptr::null() };
-    let kc = unsafe { opt_str(index, 5) };
+    let rk = if row_key_on_impl(index_p) { unsafe { opt_str(index_p, 0) } } else { ptr::null() };
+    let kc = unsafe { opt_str(index_p, 5) };
     let has_kc = !kc.is_null() && unsafe { *kc != 0 };
     (opt, list, rk, al, has_kc)
 }
-pub(crate) unsafe fn order_array_options(
-    index: *mut HostRel,
+pub(crate) fn order_array_options(
+    index: &HostRel,
 ) -> Result<(*const c_char, *const c_char, bool, bool, bool), SiftError> {
-    let opt = unsafe { opt_str(index, 11) };
+    let index_p = index.as_ptr();
+    let opt = unsafe { opt_str(index_p, 11) };
     let (mut al, mut ga) = (false, false);
     let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-    let grp = unsafe { sift_cpagg_auto_list(opt_str(index, 13), &mut ga) };
-    let ol = unsafe { opt_str(index, 12) };
+    let grp = unsafe { sift_cpagg_auto_list(opt_str(index_p, 13), &mut ga) };
+    let ol = unsafe { opt_str(index_p, 12) };
     let explicit_layout = !ol.is_null() && unsafe { *ol != 0 };
     Ok((opt, unsafe { pstrdup(grp)? }.cast_const(), al, ga, explicit_layout))
 }
-pub(crate) unsafe fn row_key_choice(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub(crate) fn row_key_choice(
+    heap: Option<&HostRel>,
+    index: &HostRel,
 ) -> Result<(*const c_char, bool, bool, bool, *const c_char), SiftError> {
-    let rk = unsafe { pstrdup(opt_str(index, 0))? };
-    let on = unsafe { sift_col_track_on(index) };
-    let ctid = on && unsafe { sift_col_track_ctid(index) };
+    let index_p = index.as_ptr();
+    let rk = unsafe { pstrdup(opt_str(index_p, 0))? };
+    let on = unsafe { sift_col_track_on(index_p) };
+    let ctid = on && unsafe { sift_col_track_ctid(index_p) };
     let mut inc = false;
     if on {
-        unsafe { sift_rs_col_track_incomplete(index, &mut inc) }?;
+        unsafe { sift_rs_col_track_incomplete(index_p, &mut inc) }?;
     }
-    let why = if !on && !heap.is_null() && unsafe { sift_pg_base::cstr::cstr_bytes(rk) } == b"auto" {
+    let why = if !on
+        && let Some(heap) = heap
+        && unsafe { sift_pg_base::cstr::cstr_bytes(rk) } == b"auto"
+    {
         let mut pk = 0i16;
-        row_key_why_impl(heap, index, &mut pk)?
+        row_key_why_impl(heap.as_ptr(), index_p, &mut pk)?
     } else {
         ptr::null()
     };
     Ok((rk.cast_const(), on, ctid, inc, why))
 }
-pub(crate) unsafe fn unindexed_fk_names(heap: *mut HostRel, index: *mut HostRel) -> Result<*const c_char, SiftError> {
-    let hm = unsafe { rel_meta_info(heap)? };
-    let im = unsafe { rel_meta_info(index)? };
+pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<*const c_char, SiftError> {
+    let hm = unsafe { rel_meta_info(heap.as_ptr())? };
+    let im = unsafe { rel_meta_info(index.as_ptr())? };
     let rfk = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid).try_run()? };
     let mut fk = rfk.p1;
     for i in 0..im.natts as usize {
@@ -339,12 +339,9 @@ pub(crate) unsafe fn unindexed_fk_names(heap: *mut HostRel, index: *mut HostRel)
     let cnm = cstr_of(&nm);
     Ok(unsafe { pstrdup(cnm.as_ptr())? }.cast_const())
 }
-pub(crate) unsafe fn indexed_att_names(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<Vec<*const c_char>, SiftError> {
-    let hm = unsafe { rel_meta_info(heap)? };
-    let im = unsafe { rel_meta_info(index)? };
+pub(crate) fn indexed_att_names(heap: &HostRel, index: &HostRel) -> Result<Vec<*const c_char>, SiftError> {
+    let hm = unsafe { rel_meta_info(heap.as_ptr())? };
+    let im = unsafe { rel_meta_info(index.as_ptr())? };
     let n = im.natts as usize;
     let mut out = Vec::with_capacity(n);
     for &a in unsafe { sift_pg_base::guard::opt_slice(im.indkey, n) } {
@@ -359,36 +356,37 @@ pub(crate) unsafe fn indexed_att_names(
     }
     Ok(out)
 }
-pub(crate) unsafe fn run_col_caps(index: *mut HostRel, cb: *mut c_void, ctx: *mut c_void) -> Result<(), SiftError> {
-    let _rc =
-        unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: index, p2: cb, p3: ctx, b0: true).try_run()? };
+pub(crate) unsafe fn run_col_caps(index: &HostRel, cb: *mut c_void, ctx: *mut c_void) -> Result<(), SiftError> {
+    let _rc = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: index.as_ptr(), p2: cb, p3: ctx, b0: true).try_run()?
+    };
     Ok(())
 }
-pub(crate) unsafe fn scope_minor_flags(index: *mut HostRel) -> Result<(bool, bool, bool), SiftError> {
-    let has = !unsafe { pg::scan_scope_specs(index) }?.is_null();
+pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), SiftError> {
+    let has = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
     let (mut coded, mut two) = (false, false);
     if has {
-        unsafe { sift_rs_scope_coded(&*index, &mut coded) }?;
+        unsafe { sift_rs_scope_coded(index, &mut coded) }?;
         if !coded {
-            unsafe { sift_rs_scope_two_paths(&*index, &mut two) }?;
+            unsafe { sift_rs_scope_two_paths(index, &mut two) }?;
         }
     }
     Ok((has, coded, two))
 }
-pub(crate) unsafe fn scope_layout_info(index: *mut HostRel) -> Result<(*const c_char, bool, i32), SiftError> {
-    let has_scope = !unsafe { pg::scan_scope_specs(index) }?.is_null();
-    let name = unsafe { col_final_name_impl(index)? };
+pub(crate) fn scope_layout_info(index: &HostRel) -> Result<(*const c_char, bool, i32), SiftError> {
+    let has_scope = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
+    let name = col_final_name_impl(index)?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     Ok((name, has_scope, minor))
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn say_final_layout(
-    index: *mut HostRel,
-    name_p: *const c_char,
-    head_p: *const c_char,
-    detail_p: *const c_char,
-    mc_p: *const c_char,
-    lib_p: *const c_char,
+pub(crate) fn say_final_layout(
+    index: &HostRel,
+    name: &str,
+    head: &str,
+    detail: &str,
+    mc: &str,
+    lib: &str,
     minor: i32,
     cur_minor: i32,
     max_minor: i32,
@@ -396,11 +394,7 @@ pub(crate) unsafe fn say_final_layout(
     say_scope_rollup: bool,
     say_auto: bool,
 ) -> Result<(), SiftError> {
-    let s_of = |p: *const c_char| {
-        if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
-    };
-    let (name, head, detail, mc, lib) = (s_of(name_p), s_of(head_p), s_of(detail_p), s_of(mc_p), s_of(lib_p));
-    let iref = unsafe { col_index_ref_impl(index)? };
+    let iref = col_index_ref_impl(index)?;
     let qlit_c = unsafe { ch_str_op(2, iref.cast(), ptr::null(), 0)? };
     let qlit = unsafe { sift_pg_base::guard::cstr_or_empty(qlit_c) };
     pg_notice(
@@ -409,7 +403,7 @@ pub(crate) unsafe fn say_final_layout(
         Some(&format!("Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});")),
     )?;
     if say_scope_rollup {
-        unsafe { colb_scope_say_rollup(index)? };
+        unsafe { colb_scope_say_rollup(index.as_ptr())? };
     }
     if minor >= scope_minor && say_auto {
         pg_notice(
@@ -432,10 +426,10 @@ pub(crate) unsafe fn say_final_layout(
     }
     Ok(())
 }
-pub(crate) unsafe fn open_choices_srf(
-    fcinfo: *mut HostCallInfo,
+pub(crate) fn open_choices_srf(
+    fcinfo: &HostCallInfo,
 ) -> Result<(*mut HostRel, *mut HostRel, *const c_char), SiftError> {
-    let ra = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b5: true).try_run()? };
+    let ra = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b5: true).try_run()? };
     let idx = unsafe { crate::root::pg_callbacks::col_open_inspect(ra.u32s_0)? };
     let im = unsafe { rel_meta_info(idx)? };
     let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
@@ -443,7 +437,7 @@ pub(crate) unsafe fn open_choices_srf(
     Ok((idx, heap, qn))
 }
 pub(crate) unsafe fn write_choice_row(
-    fcinfo: *mut HostCallInfo,
+    fcinfo: &HostCallInfo,
     row: &SiftMsgRowC,
     val: *const c_char,
     cost: *const c_char,
@@ -451,17 +445,17 @@ pub(crate) unsafe fn write_choice_row(
 ) -> Result<(), SiftError> {
     let off_s = unsafe { ch_str_op(5, row.off.cast(), qname.cast(), 0)? };
     let cells: [*const c_char; 9] = [row.choice, row.kind, val, cost, row.typical, row.why, off_s, row.id, row.doc];
-    let rf = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo, b1: true).try_run()? };
+    let rf = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo.as_ptr(), b1: true).try_run()? };
     let _rp = unsafe {
         pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9).try_run()?
     };
     Ok(())
 }
-pub(crate) unsafe fn explain_options_srf(
-    fcinfo: *mut HostCallInfo,
+pub(crate) fn explain_options_srf(
+    fcinfo: &HostCallInfo,
 ) -> Result<(*mut c_void, *const SiftMsgRowC, c_int, bool, *const c_char), SiftError> {
-    let rarg = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo).try_run()? };
-    let rsrf = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()? };
+    let rarg = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo.as_ptr()).try_run()? };
+    let rsrf = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()? };
     let rm = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1).try_run()? };
     let slug = if rarg.b0 { c"".as_ptr() } else { rarg.p1.cast() };
     Ok((rsrf.p1, rm.p1.cast(), rm.i32s_3, rarg.b0, slug))

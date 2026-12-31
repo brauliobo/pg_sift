@@ -432,7 +432,7 @@ pub(crate) unsafe fn say_build_source(
     heap_mb: f64,
     room_mb: f64,
 ) -> Result<(), SiftError> {
-    let nm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let nm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(&*index)?) };
     let det = if det_ptr.is_null() { "" } else { unsafe { CStr::from_ptr(det_ptr) }.to_str().unwrap_or("") };
     let bt_name =
         if bt_name_ptr.is_null() { "" } else { unsafe { CStr::from_ptr(bt_name_ptr) }.to_str().unwrap_or("") };
