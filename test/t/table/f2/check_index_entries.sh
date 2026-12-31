@@ -7,7 +7,7 @@ node_init cie 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off"
 node_start cie || bail "start failed"
-ONLY="SET enable_seqscan = off; SET enable_bitmapscan = off; SET sift.enable_col_scan = off"
+ONLY="SET enable_seqscan = off; SET enable_bitmapscan = off; SET sift.enable_scan = off; SET sift.enable_agg = off; SET sift.enable_col_scan = off"
 problems() { sql cie "SELECT problem, detail FROM sift.check('t'::regclass, $1)" 2>&1; }
 
 sql cie "CREATE EXTENSION pg_sift" "CREATE TABLE t (id int8 PRIMARY KEY, v int8) USING sift_table WITH (autovacuum_enabled = false)" "CREATE INDEX t_v ON t (v)" \
@@ -40,7 +40,7 @@ not_ready t_part "INSERT INTO t VALUES (15008, 15008), (20001, 20001)"
 check "a partial index lacks only the row of its predicate" grep -q '^index "t_part" has no entry for 1 row of the table' <<<"$(problems true)"
 sql cie "REINDEX INDEX t_v" "REINDEX INDEX t_part" >/dev/null || bail "REINDEX failed"
 check "REINDEX adds the entries" test -z "$(problems true)"
-sql cie "CREATE INDEX t_col ON t USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX failed"
+sql cie "CREATE INDEX t_col ON t USING sift_col (id, v) WITH (track_changes = 'off')" >/dev/null || bail "CREATE INDEX failed"
 not_ready t_col "INSERT INTO t VALUES (15009, 15009)"
 check "the check of the table includes its Sift indexes" test "$(sql cie "SELECT DISTINCT index FROM sift.check('t', true)")" = t_col
 check "only with heapallindexed" test -z "$(problems false)"
