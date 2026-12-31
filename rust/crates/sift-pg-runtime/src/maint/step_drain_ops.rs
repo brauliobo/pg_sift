@@ -23,7 +23,7 @@ use sift_maint::sched::Settled;
 use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
 use sift_pg_agg_plan_cold::plan::maint::entry::{promote_locked, sift_mops_of};
 use sift_pg_agg_plan_cold::plan::maint::step::{
-    CBackendRelHold, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
+    BackendRelHold, REL_HELD_MAX, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
     sift_rs_maint_build_matches, sift_rs_vac_holds_drain, sift_rs_vac_holds_empty, sift_rs_vac_holds_end,
     sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq, sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact,
     sift_rs_vac_holds_push, sift_rs_vac_holds_set_seq,
@@ -35,8 +35,8 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     if sift_rs_vac_holds_empty() {
         return;
     }
-    let mut drained = [CBackendRelHold::default(); 16];
-    let n = unsafe { sift_rs_vac_holds_drain(min_subxid, drained.as_mut_ptr()) } as usize;
+    let mut drained = [BackendRelHold::default(); REL_HELD_MAX];
+    let n = sift_rs_vac_holds_drain(min_subxid, &mut drained);
     if n == 0 || sift_maint_table().is_none() {
         return;
     }
@@ -247,7 +247,13 @@ pub fn sift_maint_check_worker_build() {
         let extra = maintenance_reads::bgw_extra();
         let build = extra.add(SIFT_BGW_BUILD_OFFSET);
         let local = sift_dsm_code_id();
-        if sift_rs_maint_build_matches(build, local, SIFT_DSM_CODE_ID_BYTES) {
+        if !build.is_null()
+            && !local.is_null()
+            && sift_rs_maint_build_matches(
+                sift_pg_base::guard::opt_slice(build, SIFT_DSM_CODE_ID_BYTES),
+                sift_pg_base::guard::opt_slice(local, SIFT_DSM_CODE_ID_BYTES),
+            )
+        {
             return;
         }
         if *build != 0 {

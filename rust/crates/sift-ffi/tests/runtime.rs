@@ -66,35 +66,25 @@ fn test_maint_step_error_classification_and_locks() {
     );
     #[cfg(feature = "host-pg")]
     {
-        let mut skip_out = 0u32;
-        let mut step_out = 0u32;
         let mismatch_msg = c"pg_sift build a of this worker differs from build b of the process that started it";
-        // SAFETY: valid NUL-terminated C string and stack output pointers.
-        let mismatch_transient = unsafe {
+        let (skip_out, step_out, mismatch_transient) =
             sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_classify_pg_error(
                 pg_sqlstate(b"55000"),
-                mismatch_msg.as_ptr(),
-                &mut skip_out,
-                &mut step_out,
-            )
-        };
+                Some(mismatch_msg),
+            );
         assert!(mismatch_transient);
-        assert_eq!(skip_out, SkipReason::UnsupportedCap as u32);
-        assert_eq!(step_out, StepOutcome::Deferred as u32);
+        assert_eq!(skip_out, SkipReason::UnsupportedCap);
+        assert_eq!(step_out, StepOutcome::Deferred);
 
         let generic_msg = c"generic prereq error";
-        // SAFETY: valid NUL-terminated C string and stack output pointers.
-        let generic_transient = unsafe {
+        let (skip_out, step_out, generic_transient) =
             sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_classify_pg_error(
                 pg_sqlstate(b"55000"),
-                generic_msg.as_ptr(),
-                &mut skip_out,
-                &mut step_out,
-            )
-        };
+                Some(generic_msg),
+            );
         assert!(!generic_transient);
-        assert_eq!(skip_out, SkipReason::Error as u32);
-        assert_eq!(step_out, StepOutcome::Failed as u32);
+        assert_eq!(skip_out, SkipReason::Error);
+        assert_eq!(step_out, StepOutcome::Failed);
     }
     assert!(step_uses_row_exclusive_lock(0, 0));
     assert!(step_uses_row_exclusive_lock(5, 0));

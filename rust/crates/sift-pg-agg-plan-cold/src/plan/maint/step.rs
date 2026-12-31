@@ -1,15 +1,15 @@
-use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_maint::step_acct::{
-    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant, eval_request_worker, f1_in_kind_backoff,
-    f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
+    EvalRequestWorkerArgs, META_FAILURES_MASK, SegmentSwitchOutcome, StayLoopPolicy, StepAccountant,
+    eval_request_worker, f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
+pub use sift_maint::step_policy::{BackendRelHold, REL_HELD_MAX};
 use sift_maint::step_policy::{
-    BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch, classify_pg_step_error,
-    kind_backoff_ms, step_uses_row_exclusive_lock,
+    BackendRelHoldTable, DrainHoldStack, StepLockWatch, classify_pg_step_error, kind_backoff_ms,
+    step_uses_row_exclusive_lock,
 };
+pub use sift_maint::types::{SkipReason, StepOutcome};
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_DEFER_STARVE_US, SIFT_TIER_P2};
 use sift_pg_base::abi::engine::CSiftSegEntry;
 sift_pg_base::pg_backend_local! {
@@ -18,40 +18,20 @@ sift_pg_base::pg_backend_local! {
     static REL_HOLDS: RefCell<BackendRelHoldTable> = const { RefCell::new(BackendRelHoldTable::new()) };
     static DRAIN_STACK: RefCell<DrainHoldStack> = const { RefCell::new(DrainHoldStack::new()) };
 }
-pub unsafe fn sift_rs_maint_step_watch_list(out: *mut u32) -> c_int {
+pub fn sift_rs_maint_step_watch_list(rels: &mut [u32]) -> usize {
     STEP_WATCH.with(|w| {
         let w = w.borrow();
-        unsafe { sift_pg_base::guard::write_slice(out, &w.rels[..w.nrels]) };
-        w.nrels as i32
+        let n = w.nrels.min(rels.len());
+        rels[..n].copy_from_slice(&w.rels[..n]);
+        n
     })
 }
-pub unsafe fn sift_rs_maint_classify_pg_error(
-    sqlerrcode: c_int,
-    message: *const c_char,
-    skip_out: &mut u32,
-    step_out: &mut u32,
-) -> bool {
-    let (has_quar, has_reloc, has_build_mismatch) = if message.is_null() {
-        (false, false, false)
-    } else {
-        let s = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+pub fn sift_rs_maint_classify_pg_error(sqlerrcode: c_int, message: Option<&CStr>) -> (SkipReason, StepOutcome, bool) {
+    let (has_quar, has_reloc, has_build_mismatch) = message.map_or((false, false, false), |msg| {
+        let s = msg.to_string_lossy();
         (s.contains("quarantined"), s.contains("relocation"), s.contains("differs from build"))
-    };
-    let (skip, step, transient) = classify_pg_step_error(sqlerrcode, has_quar, has_reloc, has_build_mismatch);
-    *skip_out = skip as u32;
-    *step_out = step as u32;
-    transient
-}
-/// C-ABI mirror of one backend vacuum hold (`HeldRel`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBackendRelHold {
-    pub db: u32,
-    pub rel: u32,
-    pub subxid: u32,
-    pub sweep_seq: u64,
-    pub settled: bool,
-    pub _pad: [u8; 7],
+    });
+    classify_pg_step_error(sqlerrcode, has_quar, has_reloc, has_build_mismatch)
 }
 pub fn sift_rs_vac_holds_push(db: u32, rel: u32, subxid: u32) -> c_int {
     REL_HOLDS.with(|t| match t.borrow_mut().push(BackendRelHold { db, rel, subxid, sweep_seq: 0, settled: false }) {
@@ -76,21 +56,8 @@ pub fn sift_rs_vac_holds_get_seq(db: u32, rel: u32, seq_out: &mut u64) -> bool {
         true
     })
 }
-pub unsafe fn sift_rs_vac_holds_drain(min_subxid: u32, out: *mut CBackendRelHold) -> c_int {
-    let mut tmp = [BackendRelHold::default(); REL_HELD_MAX];
-    let n = REL_HOLDS.with(|t| t.borrow_mut().drain_matching(min_subxid, &mut tmp));
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, n) };
-    for (slot, h) in dst.iter_mut().zip(tmp.iter().take(n)) {
-        *slot = CBackendRelHold {
-            db: h.db,
-            rel: h.rel,
-            subxid: h.subxid,
-            sweep_seq: h.sweep_seq,
-            settled: h.settled,
-            _pad: [0; 7],
-        };
-    }
-    n as i32
+pub fn sift_rs_vac_holds_drain(min_subxid: u32, dst: &mut [BackendRelHold; REL_HELD_MAX]) -> usize {
+    REL_HOLDS.with(|t| t.borrow_mut().drain_matching(min_subxid, dst))
 }
 pub fn sift_rs_vac_holds_end(db: u32, rel: u32, succeeded: bool, keep_hold: bool, sweep_seq_out: &mut u64) -> bool {
     REL_HOLDS.with(|t| {
@@ -111,23 +78,16 @@ pub fn sift_rs_drain_stack_pop(db_out: &mut u32) -> bool {
         None => false,
     })
 }
-pub unsafe fn sift_rs_maint_build_matches(build: *const c_char, local_build: *const c_char, max_len: usize) -> bool {
-    unsafe {
-        if build.is_null() || local_build.is_null() {
+pub fn sift_rs_maint_build_matches(build: &[c_char], local_build: &[c_char]) -> bool {
+    for (&a, &b) in build.iter().zip(local_build.iter()) {
+        if a != b {
             return false;
         }
-        let lhs = opt_slice(build, max_len);
-        let rhs = opt_slice(local_build, max_len);
-        for (&a, &b) in lhs.iter().zip(rhs.iter()) {
-            if a != b {
-                return false;
-            }
-            if a == 0 {
-                return true;
-            }
+        if a == 0 {
+            return true;
         }
-        true
     }
+    true
 }
 pub fn sift_rs_maint_acct_end(peak_aux_out: &mut c_int) -> bool {
     let (was, peak) = STEP_ACCT.with(|a| a.borrow_mut().end());
@@ -175,7 +135,7 @@ pub fn sift_rs_maint_blocker_slug(
     launcher_async: u32,
     reset_async_off: bool,
     effective_max: c_int,
-) -> *const c_char {
+) -> Option<&'static CStr> {
     match maint_blocker_slug(
         max_workers,
         has_table,
@@ -185,11 +145,11 @@ pub fn sift_rs_maint_blocker_slug(
         reset_async_off,
         effective_max,
     ) {
-        Some("workers_disabled") => c"workers_disabled".as_ptr(),
-        Some("launcher_unavailable") => c"launcher_unavailable".as_ptr(),
-        Some("async_disabled") => c"async_disabled".as_ptr(),
-        Some("worker_capacity") => c"worker_capacity".as_ptr(),
-        _ => ptr::null(),
+        Some("workers_disabled") => Some(c"workers_disabled"),
+        Some("launcher_unavailable") => Some(c"launcher_unavailable"),
+        Some("async_disabled") => Some(c"async_disabled"),
+        Some("worker_capacity") => Some(c"worker_capacity"),
+        _ => None,
     }
 }
 #[derive(Debug)]
@@ -249,59 +209,19 @@ pub fn sift_rs_maint_stay_next_nap(
     }
     false
 }
-#[derive(Debug)]
-pub struct SiftRsMaintSwitchSegmentsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub segs: *mut CSiftSegEntry,
-    pub cur_len: c_int,
-    pub max_segs: c_int,
-    pub old_gens: &'a0 [u64],
-    pub nold: c_int,
-    pub neu: *const CSiftSegEntry,
-    pub more: *const CSiftSegEntry,
-    pub nmore: c_int,
-    pub new_len_out: &'a1 mut c_int,
-    pub insert_at_out: &'a2 mut c_int,
-    pub ndocs_io: &'a3 mut u64,
-    pub sum_dl_io: &'a4 mut u64,
-}
-pub unsafe fn sift_rs_maint_switch_segments(
-    SiftRsMaintSwitchSegmentsArgs {
-        segs,
-        cur_len,
-        max_segs,
-        old_gens,
-        nold,
-        neu,
-        more,
-        nmore,
-        new_len_out,
-        insert_at_out,
-        ndocs_io,
-        sum_dl_io,
-    }: SiftRsMaintSwitchSegmentsArgs<'_, '_, '_, '_, '_>,
-) -> bool {
-    unsafe {
-        let cur_n = cur_len.max(0) as usize;
-        let _old_n = nold.max(0) as usize;
-        let more_n = nmore.max(0) as usize;
-        let (cur, old) = (opt_slice(segs, cur_n), old_gens);
-        let mut new_vec = Vec::with_capacity(usize::from(!neu.is_null()) + more_n);
-        if !neu.is_null() {
-            new_vec.push(*neu);
-            if more_n > 0 {
-                new_vec.extend_from_slice(opt_slice(more, more_n));
-            }
-        }
-        let (out, outcome) = switch_segments(cur, old, &new_vec, max_segs.max(0) as usize);
-        if !segs.is_null() && !out.is_empty() {
-            sift_pg_base::guard::write_slice(segs, out.as_ref());
-        }
-        *ndocs_io = (*ndocs_io).wrapping_sub(outcome.sub_ndocs).wrapping_add(outcome.add_ndocs);
-        *sum_dl_io = (*sum_dl_io).wrapping_sub(outcome.sub_sum_dl).wrapping_add(outcome.add_sum_dl);
-        *new_len_out = outcome.new_len as i32;
-        *insert_at_out = outcome.insert_at as i32;
-        !outcome.overflow
+pub fn sift_rs_maint_switch_segments(
+    cur: &[CSiftSegEntry],
+    max_segs: usize,
+    old_gens: &[u64],
+    neu: Option<&CSiftSegEntry>,
+    more: &[CSiftSegEntry],
+) -> (Vec<CSiftSegEntry>, SegmentSwitchOutcome) {
+    let mut new_vec = Vec::with_capacity(usize::from(neu.is_some()) + more.len());
+    if let Some(first) = neu {
+        new_vec.push(*first);
+        new_vec.extend_from_slice(more);
     }
+    switch_segments(cur, old_gens, &new_vec, max_segs)
 }
 pub fn sift_maint_step_cold_admitted() -> bool {
     STEP_WATCH.with(|w| w.borrow().cold_admitted)

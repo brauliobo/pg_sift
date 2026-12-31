@@ -53,51 +53,49 @@ pub fn sift_maint_step_watch_rel(relid: u32) {
     }
 }
 pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
-    unsafe {
-        if !sift_maint_step_active() {
-            return false;
-        }
-        if sift_maint_step_lock_yielded() {
-            return true;
-        }
-        if maintenance_reads::config_reload_pending() != 0
-            && maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER
-        {
-            if maintenance_reads::is_in_parallel_mode() {
-                sift_maint_skip(SIFT_SKIP_PAUSED);
-                sift_rs_maint_step_set_lock_yielded(true);
-                return true;
-            }
-            pg_call(|| pg::process_config_file(false));
-        }
-        if sift_worker_in_queue() && !sift_maint_async_enabled() {
+    if !sift_maint_step_active() {
+        return false;
+    }
+    if sift_maint_step_lock_yielded() {
+        return true;
+    }
+    if maintenance_reads::config_reload_pending() != 0
+        && maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER
+    {
+        if maintenance_reads::is_in_parallel_mode() {
             sift_maint_skip(SIFT_SKIP_PAUSED);
             sift_rs_maint_step_set_lock_yielded(true);
             return true;
         }
-        let mut rels = [0u32; 3];
-        let nrels = sift_rs_maint_step_watch_list(rels.as_mut_ptr()) as usize;
-        let db = my_db_id();
-        for &r in rels.iter().take(nrels) {
-            let mut waited_for = false;
-            pg_call(|| {
-                waited_for = maintenance_reads::is_lock_waited_for(db, r)?;
-                Ok(())
-            });
-            if waited_for {
-                sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
-                sift_rs_maint_step_set_lock_yielded(true);
-                sift_pacer_note_lock_yield(r);
-                return true;
-            }
-            if sift_worker_in_queue() && sift_maint_table().is_some_and(|table| table.read().rel_held(db, r)) {
-                sift_maint_skip(SIFT_SKIP_PAUSED);
-                sift_rs_maint_step_set_lock_yielded(true);
-                return true;
-            }
-        }
-        false
+        pg_call(|| pg::process_config_file(false));
     }
+    if sift_worker_in_queue() && !sift_maint_async_enabled() {
+        sift_maint_skip(SIFT_SKIP_PAUSED);
+        sift_rs_maint_step_set_lock_yielded(true);
+        return true;
+    }
+    let mut rels = [0u32; 3];
+    let nrels = sift_rs_maint_step_watch_list(&mut rels);
+    let db = my_db_id();
+    for &r in rels.iter().take(nrels) {
+        let mut waited_for = false;
+        pg_call(|| {
+            waited_for = maintenance_reads::is_lock_waited_for(db, r)?;
+            Ok(())
+        });
+        if waited_for {
+            sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
+            sift_rs_maint_step_set_lock_yielded(true);
+            sift_pacer_note_lock_yield(r);
+            return true;
+        }
+        if sift_worker_in_queue() && sift_maint_table().is_some_and(|table| table.read().rel_held(db, r)) {
+            sift_maint_skip(SIFT_SKIP_PAUSED);
+            sift_rs_maint_step_set_lock_yielded(true);
+            return true;
+        }
+    }
+    false
 }
 pub fn sift_maint_step_cap_yield() -> bool {
     if !sift_maint_step_active() {
@@ -293,13 +291,13 @@ unsafe fn classify_error(err: *const c_void) -> Option<(u32, u32)> {
     if err.is_null() {
         return None;
     }
-    let (mut skip, mut step) = (0, 0);
     // SAFETY: the caller passes an error, whose message lives as long as it.
-    let transient = unsafe {
+    let (skip, step, transient) = unsafe {
         let (sqlstate, message, _) = maintenance_reads::sqlerrcode(err);
-        sift_rs_maint_classify_pg_error(sqlstate as i32, message, &mut skip, &mut step)
+        let msg = (!message.is_null()).then(|| CStr::from_ptr(message));
+        sift_rs_maint_classify_pg_error(sqlstate as i32, msg)
     };
-    transient.then_some((skip, step))
+    transient.then_some((skip as u32, step as u32))
 }
 /// Gives back what this process has claimed after an error. True when the job itself is to be marked as failed.
 ///

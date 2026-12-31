@@ -323,6 +323,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
         });
     }
     sift_rs_maint_blocker_slug(cfg_max, table.is_some(), lreg, launcher, launcher_async, reset_off, effective_max)
+        .map_or(core::ptr::null(), core::ffi::CStr::as_ptr)
 }
 pub fn sift_maint_last_run(rel: u32, kind: u32) -> i64 {
     sift_maint_table().and_then(|table| table.read().last_run(my_db_id(), rel, kind)).unwrap_or(0)

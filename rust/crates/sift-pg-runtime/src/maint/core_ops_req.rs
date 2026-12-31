@@ -51,33 +51,26 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
         pg_call(|| {
             let (m, d, sw) = (&mut *meta, &mut *dir, &*arg.cast::<CMaintSwitch>());
             let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
-            let (mut n, mut at): (c_int, c_int) = (0, 0);
-            let ok = sift_rs_maint_switch_segments(
-                sift_pg_agg_plan_cold::plan::maint::step::SiftRsMaintSwitchSegmentsArgs {
-                    segs: d.segs.as_mut_ptr(),
-                    cur_len: c_int::from(d.nsegs),
-                    max_segs: SIFT_DIR_WIDE_MAX as i32,
-                    old_gens: opt_slice(sw.old, sw.nold.max(0) as usize),
-                    nold: sw.nold,
-                    neu: sw.neu,
-                    more: sw.more,
-                    nmore: sw.nmore,
-                    new_len_out: &mut n,
-                    insert_at_out: &mut at,
-                    ndocs_io: &mut m.ndocs,
-                    sum_dl_io: &mut m.sum_dl,
-                },
-            );
-            if !ok {
+            let cur = opt_slice(d.segs.as_ptr(), usize::from(d.nsegs));
+            let old_gens = opt_slice(sw.old, sw.nold.max(0) as usize);
+            let neu = sw.neu.as_ref();
+            let more = if neu.is_some() { opt_slice(sw.more, sw.nmore.max(0) as usize) } else { &[] };
+            let (out, outcome) = sift_rs_maint_switch_segments(cur, SIFT_DIR_WIDE_MAX, old_gens, neu, more);
+            if !out.is_empty() {
+                sift_pg_base::guard::write_slice(d.segs.as_mut_ptr(), &out);
+            }
+            m.ndocs = m.ndocs.wrapping_sub(outcome.sub_ndocs).wrapping_add(outcome.add_ndocs);
+            m.sum_dl = m.sum_dl.wrapping_sub(outcome.sub_sum_dl).wrapping_add(outcome.add_sum_dl);
+            if outcome.overflow {
                 return Err(err_limit(
                     &format!("the directory has no room for the {k} segments this merge wrote"),
                     "Merge the segments first (sift.merge(), or sift.col_merge() for a sift_col index), or raise maintenance_work_mem so that a rewrite cuts fewer partitions.",
                 ));
             }
-            if !sw.neu.is_null() {
-                pg::dir_part_replace(arg.cast(), d, at, k)?;
+            if neu.is_some() {
+                pg::dir_part_replace(arg.cast(), d, outcome.insert_at as c_int, k)?;
             }
-            d.nsegs = n as u16;
+            d.nsegs = outcome.new_len as u16;
             m.inserted = m.inserted.wrapping_add(sw.inserted);
             m.flags &= !SIFT_META_FAILURES_MASK;
             Ok(())
