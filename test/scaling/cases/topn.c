@@ -10,11 +10,13 @@
 
 #define K 64
 
+extern SiftTournament *sift_test_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes);
+
 static void
 run_topn(uint32_t n)
 {
 	SiftTournSpec spec = {.nkeys = 1, .limit = K};
-	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, 0, NULL);
+	SiftTournament *t = sift_test_tourn_create(CurrentMemoryContext, &spec, 0);
 	SiftTopNWinRow *rows = calloc(n, sizeof(SiftTopNWinRow));
 	SiftTopNWinRow row;
 	uint32		got = 0;
