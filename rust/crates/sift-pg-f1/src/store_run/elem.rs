@@ -44,7 +44,7 @@ pub unsafe fn f1_strview_impl(
     dict: &SiftSrcDictC,
     code: u32,
 ) -> Result<(), SiftError> {
-    let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
+    let mut buf = None;
     let (p_raw, len) = crate::store_run::batch::srcdict_lookup(dict, code, &mut buf)?;
     let p = p_raw as *const u8;
     *sv = SiftStrViewC { len, prefix: [0; 4], u: [0; 8] };
@@ -267,7 +267,7 @@ fn image_open(
     head: &SiftSrcVecC,
     o: u32,
     a: &mut SiftArrImg,
-    buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
+    buf: &mut Option<[c_char; SIFT_SRC_DICT_ENTRY]>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (code, dict) = (ptr::read_unaligned(head.data.cast::<u32>().add(o as usize)), &*head.dict);
@@ -333,7 +333,7 @@ unsafe fn elems_batch(
         e.doc_valid = [0; SIFT_VEC_WORDS];
         let mut total: u32 = 0;
         if e.spec.image != 0 {
-            let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
+            let mut buf = None;
             let mut a = SiftArrImg::default();
             for (j, &ord) in ords.iter().enumerate() {
                 e.offsets[j] = total;

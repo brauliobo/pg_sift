@@ -1,8 +1,7 @@
 use crate::abi::ws::{
     JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
-    SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, agg_json_exc_raise_try, agg_json_exc_read_try,
-    const_val, f8_exact_int, list_last_str, list_length, list_path_prefix_eq_try, member_payload_try,
-    sift_shred_held_int,
+    SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, agg_json_exc_raise_try, agg_json_exc_read_try, const_val,
+    f8_exact_int, list_last_str, list_length, list_path_prefix_eq_try, member_payload_try, sift_shred_held_int,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -218,7 +217,7 @@ pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC, read: *const Sif
         m.dict_id = dict.id;
         m.coded = false;
         let key_bytes = sift_pg_base::cstr::cstr_bytes(m.key);
-        let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
+        let mut buf = None;
         for c in 0..dict.n {
             let (sptr, slen) = crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)?;
             if slen as usize == key_bytes.len() {

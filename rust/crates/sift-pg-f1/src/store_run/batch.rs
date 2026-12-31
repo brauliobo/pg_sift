@@ -137,10 +137,11 @@ fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     sp.pos = next_pos as c_int;
     k
 }
+#[inline]
 pub(crate) fn srcdict_lookup(
     dict: &SiftSrcDictC,
     code: u32,
-    buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
+    buf: &mut Option<[c_char; SIFT_SRC_DICT_ENTRY]>,
 ) -> Result<(*const c_char, u32), SiftError> {
     unsafe {
         if !dict.off.is_null() {
@@ -149,7 +150,7 @@ pub(crate) fn srcdict_lookup(
             return Ok((dict.bytes.add(o0), (o1 - o0) as u32));
         }
         let mut l = 0u32;
-        let ptr_out = srcdict_get_try(dict, code, &mut l, buf.as_mut_ptr())?;
+        let ptr_out = srcdict_get_try(dict, code, &mut l, buf.insert([0; SIFT_SRC_DICT_ENTRY]).as_mut_ptr())?;
         Ok((ptr_out, l))
     }
 }
@@ -182,7 +183,7 @@ unsafe fn code_datum(
 ) -> Result<usize, SiftError> {
     unsafe {
         let (code, dict) = (ptr::read_unaligned(v.data.cast::<u32>().add(r as usize)), &*v.dict);
-        let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
+        let mut buf = None;
         let (p, len) = srcdict_lookup(dict, code, &mut buf)?;
         if image {
             let l = len as usize;
