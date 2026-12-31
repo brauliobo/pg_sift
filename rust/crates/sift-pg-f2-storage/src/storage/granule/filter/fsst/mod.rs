@@ -6,20 +6,25 @@ pub use self::eval::{
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-fn fsst_needle_make(t: *const crate::codec::SiftFsst, p: &CColPred, j: usize) -> Result<CFsstNeedle, SiftError> {
-    unsafe {
-        let v = &*p.vals.add(j);
-        let needle = core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize);
-        let nlen = v.len;
-        let enc = scope_alloc(2 * nlen as usize + 2, false)?.cast::<u8>();
-        let mut raw = nlen;
-        let elen = if p.op == (SIFT_COL_CMP_PREFIX as i32) {
-            sift_fsst_encode_safe_prefix(t.cast(), needle, nlen, enc, &mut raw)
+unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
+    let value = unsafe { &*p.vals.add(index) };
+    let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
+    unsafe { opt_slice(data, value.len as usize) }
+}
+fn fsst_needle_make(t: &crate::codec::SiftFsst, needle: &[u8], is_prefix: bool) -> Result<CFsstNeedle, SiftError> {
+    let nlen = needle.len() as u32;
+    let enc = scope_alloc(2 * needle.len() + 2, false)?.cast::<u8>();
+    let mut raw = nlen;
+    let elen = unsafe {
+        let tptr = core::ptr::from_ref(t).cast();
+        let nptr = needle.as_ptr().cast();
+        if is_prefix {
+            sift_fsst_encode_safe_prefix(tptr, nptr, nlen, enc, &mut raw)
         } else {
-            sift_fsst_encode(t.cast(), needle, nlen, enc)
-        };
-        Ok(CFsstNeedle { enc, elen, raw })
-    }
+            sift_fsst_encode(tptr, nptr, nlen, enc)
+        }
+    };
+    Ok(CFsstNeedle { enc, elen, raw })
 }
 #[inline]
 fn fsst_hash(s: &[u8]) -> u32 {
@@ -41,7 +46,8 @@ pub(crate) fn fsst_pred_prepare_impl(fsst: *const c_void, p: &CColPred) -> Resul
         fc.min_elen = u32::MAX;
         let entries = opt_slice_mut(needles, n as usize);
         for j in 0..n as usize {
-            let nd = match fsst_needle_make(fsst.cast(), p, j) {
+            let needle = predicate_bytes(p, j);
+            let nd = match fsst_needle_make(&*fsst.cast(), needle, p.op == (SIFT_COL_CMP_PREFIX as i32)) {
                 Ok(nd) => nd,
                 Err(e) => {
                     for prev in &entries[..j] {
@@ -194,10 +200,11 @@ fn fsst_each_dense(
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
     for j in 0..nvals as usize {
         unsafe {
+            let needle = predicate_bytes(p, j);
             let (nd, owned) = if let Some(cache) = fc {
                 (*cache.needles.add(j), false)
             } else {
-                (fsst_needle_make(f.t.cast(), p, j)?, true)
+                (fsst_needle_make(&*f.t.cast(), needle, p.op == (SIFT_COL_CMP_PREFIX as i32))?, true)
             };
             let hi = if p.op == (SIFT_COL_CMP_PREFIX as i32) { i64::MAX } else { nd.elen as i64 };
             let st = sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, ptr::null(), probe.as_mut_ptr());
@@ -216,11 +223,8 @@ fn fsst_each_dense(
                     }
                     return Err(error);
                 }
-                let v = &*p.vals.add(j);
-                let tail = (core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize)).add(nd.raw as usize);
-                let tail_len = (v.len - nd.raw) as usize;
                 let enc_s = if nd.elen == 0 { &[] } else { opt_slice(nd.enc, nd.elen as usize) };
-                let tail_s = if tail_len == 0 { &[] } else { opt_slice(tail, tail_len) };
+                let tail_s = &needle[nd.raw as usize..];
                 any |= fsst_rows(f, enc_s, hi, &probe[..nw], &mut dense[..nw], tail_s);
             }
             if owned {

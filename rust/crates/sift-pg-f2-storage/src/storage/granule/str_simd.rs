@@ -1,3 +1,4 @@
+use super::frame::{Frames, sift_rs_frame_strs};
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_FSST_SLACK, sift_fsst_decode_strs,
 };
@@ -14,7 +15,6 @@ use crate::f2::storage::granule::dec::{
     chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl, chunk_open_str_inline_impl,
     chunk_open_str_view_impl, chunk_rank_advance_impl, chunk_row_valid,
 };
-use crate::f2::storage::granule::frame::sift_rs_frame_strs;
 use crate::f2::storage::granule::fsst::{
     sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
 };
@@ -395,19 +395,19 @@ fn fsst_bits(
         res
     }
 }
-fn framed_live(o: &mut StrOp, c: &CChunk, live: *const u64, dense: *mut u64) -> Result<(), SiftError> {
+fn framed_live(
+    o: &mut StrOp,
+    frames: Frames<'_>,
+    live: &[u64],
+    dense: &mut [MaybeUninit<u64>],
+) -> Result<(), SiftError> {
     unsafe {
-        let nn = c.nnonnull as u32;
-        let words = (nn as usize).div_ceil(64);
         const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
         const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
-        let (live, dense) = (raw_slice(live, words), raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words));
         for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
             output.fill(MaybeUninit::new(0));
             if input.iter().any(|&word| word != 0) {
-                let (mut offs, mut bytes) = (ptr::null_mut(), ptr::null_mut());
-                let mut cnt: c_int = 0;
-                { sift_rs_frame_strs(c, frame as u32, &mut offs, &mut bytes, &mut cnt) }?;
+                let (offs, bytes, cnt) = sift_rs_frame_strs(frames, frame as u32)?;
                 let src = StrSrc {
                     offs: offs.cast_const(),
                     bytes: bytes.cast::<u8>().cast_const(),
@@ -473,7 +473,8 @@ pub(crate) fn cfstr_bits_live_in_impl(
             }
             SIFT_CENC_STR_BLOCK => {
                 if !live.is_null() && chunk_framed(c) {
-                    framed_live(&mut o, c, live, dense)?;
+                    let words = (nn as usize).div_ceil(64);
+                    framed_live(&mut o, Frames::open(c), raw_slice(live, words), raw_slice_mut(dense.cast(), words))?;
                 } else {
                     let mut offs = ptr::null_mut();
                     let mut bytes = ptr::null_mut();

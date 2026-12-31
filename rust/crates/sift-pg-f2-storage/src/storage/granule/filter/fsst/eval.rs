@@ -26,11 +26,12 @@ pub(super) fn dense_rows(
     c: &CChunk,
     live: Option<&[u64]>,
     dense: &mut [u64],
-    recheck_dense: *mut u64,
+    recheck_dense: Option<&mut [u64]>,
     has_recheck: &mut bool,
 ) -> Result<c_int, SiftError> {
     let mut dense_live = [0u64; SIFT_CFILT_DENSE_WORDS];
     let mut live_nn = c.nnonnull as u32;
+    let mut dl_sub: Option<&[u64]> = None;
     let mut dl: *const u64 = ptr::null();
     if let Some(live) = live {
         live_nn = dense_live_make(c, live, &mut dense_live);
@@ -38,6 +39,7 @@ pub(super) fn dense_rows(
             return Ok(SIFT_CFILT_ALL_FALSE);
         }
         if live_nn < c.nnonnull as u32 {
+            dl_sub = Some(&dense_live[..(c.nnonnull as usize).div_ceil(64)]);
             dl = dense_live.as_ptr();
         }
     }
@@ -45,7 +47,7 @@ pub(super) fn dense_rows(
         return numeric_dense(cp, c, dl, live_nn, dense.as_mut_ptr());
     }
     if c.enc == SIFT_CENC_DICT_CODE {
-        return dict_dense(cp, c, dl, live_nn, dense.as_mut_ptr(), recheck_dense, has_recheck);
+        return dict_dense(cp, c, dl_sub, live_nn, dense, recheck_dense, has_recheck);
     }
     let dl_slice = live.map(|_| &dense_live[..(c.nnonnull as usize).div_ceil(64)]);
     let dl_or_live = if live.is_some() { dense_live.as_ptr() } else { ptr::null() };
@@ -176,7 +178,7 @@ pub(super) fn filter_opened(
             c,
             live,
             &mut dense,
-            if recheck_mask.is_some() { recheck_dense.as_mut_ptr() } else { ptr::null_mut() },
+            recheck_mask.is_some().then_some(&mut recheck_dense[..]),
             &mut recheck,
         )?;
         if res == SIFT_CFILT_UNSUPPORTED || res == SIFT_CFILT_ALL_FALSE {

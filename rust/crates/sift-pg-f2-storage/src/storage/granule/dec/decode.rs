@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::granule::frame::Frames;
 fn fill_str_range(
     k0: c_int,
     k1: c_int,
@@ -40,7 +41,7 @@ pub(crate) fn chunk_strs_own_impl(
             SIFT_CENC_STR_BLOCK => {
                 if chunk_framed(c) {
                     let b_out = own.as_mut().map_or(ptr::null_mut(), |o| o.a.as_mut_ptr());
-                    sift_rs_frames_strs(c, k0, k1, p, len, b_out)
+                    sift_rs_frames_strs(Frames::open(c), k0, k1, p, len, b_out)
                 } else {
                     {
                         let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
@@ -145,7 +146,7 @@ pub(crate) fn chunk_block_strs_own_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if chunk_framed(c) {
-            sift_rs_frames_block_strs(c, offs, bytes)?;
+            sift_rs_frames_block_strs(Frames::open(c), offs, bytes)?;
             return Ok(());
         }
         let rf = &*c.ref_;

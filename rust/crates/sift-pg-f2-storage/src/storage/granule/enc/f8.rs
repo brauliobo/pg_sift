@@ -133,7 +133,7 @@ fn put_f8_pick(
                 let alg = wrap_alg(opt);
                 unsafe {
                     sift_rs_frames_put(s, vals.len() as c_int, |frame, start, count| {
-                        sift_rs_frame_f8_put(frame, vals[start as usize..].as_ptr(), count, alg)
+                        sift_rs_frame_f8_put(frame, &vals[start as usize..(start + count) as usize], alg)
                     })?;
                 }
                 rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;

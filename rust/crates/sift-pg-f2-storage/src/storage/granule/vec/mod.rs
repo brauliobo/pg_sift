@@ -365,7 +365,7 @@ fn cursor_decode_inner(
     row_off: u32,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
+    exc_out: Option<&mut *const CVariantExcStream>,
 ) -> Result<(), SiftError> {
     unsafe {
         if (nrows as usize) > SIFT_VEC_LEN || (row_off + nrows as u32) > cur.chunk.nrows as u32 {
@@ -397,9 +397,8 @@ fn cursor_decode_inner(
         } else {
             &[]
         };
-        if !exc_out.is_null() {
-            let ex = cursor_exc(cur)?;
-            *exc_out = ex;
+        if let Some(slot) = exc_out {
+            *slot = cursor_exc(cur)?;
         }
         let count = (k1 - k0) as usize;
         match dst.vtype as u32 {
@@ -434,14 +433,12 @@ fn vec_cursor_decode_impl(
     row_off: u32,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
+    exc_out: Option<&mut *const CVariantExcStream>,
 ) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cur.cx.cast());
         let r = cursor_decode_inner(cur, row_off, nrows, dst, exc_out);
-        {
-            drop(_mcxt);
-        }
+        drop(_mcxt);
         r
     }
 }
@@ -451,7 +448,7 @@ fn granule_decode_vec_impl(
     row_off: u16,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
+    exc_out: Option<&mut *const CVariantExcStream>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();

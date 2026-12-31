@@ -114,7 +114,12 @@ pub unsafe fn sift_r3_chunk_f8_sel(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || chunk_f8_sel_impl(&*c, idx, m, out)) }
+    let n = m.max(0) as usize;
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            chunk_f8_sel_impl(&*c, sift_pg_base::guard::opt_slice(idx, n), sift_pg_base::guard::opt_slice_mut(out, n))
+        })
+    }
 }
 pub unsafe fn sift_r3_chunk_dict(
     c: *const CChunk,

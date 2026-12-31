@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::granule::frame::Frames;
 use sift_granule::selection::Validity;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
@@ -299,7 +300,7 @@ pub(crate) fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64])
             }
             SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => {
                 if chunk_framed(c) {
-                    sift_rs_frames_ints(c, k0, k1, out.as_mut_ptr())?;
+                    sift_rs_frames_ints(Frames::open(c), k0, k1, out)?;
                     Ok(())
                 } else {
                     cc_blob_ints_impl(body, c.nnonnull as u32, k0, k1, out)
@@ -327,16 +328,14 @@ pub(crate) fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64])
         }
     }
 }
-pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idx: *const u32, m: c_int, out: *mut i64) -> Result<(), SiftError> {
+pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idxs: &[u32], dst: &mut [i64]) -> Result<(), SiftError> {
+    if idxs.is_empty() {
+        return Ok(());
+    }
     unsafe {
         if matches!(c.enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE) && chunk_framed(c) {
-            return sift_rs_frames_ints_sel(c, opt_slice(idx, m.max(0) as usize), m, out);
+            return sift_rs_frames_ints_sel(Frames::open(c), idxs, dst);
         }
-        let count = m.max(0) as usize;
-        if count == 0 {
-            return Ok(());
-        }
-        let (idxs, dst) = (opt_slice(idx, count), opt_slice_mut(out, count));
         if let Some(cc) = chunk_cc_open_stack(c)? {
             return cc.decode_sel(idxs, dst);
         }
@@ -372,7 +371,7 @@ pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> 
             }),
             FLOAT_BYTE_STREAM_SPLIT => {
                 if chunk_framed(c) {
-                    sift_rs_frames_f8(c, k0, k1, out)
+                    sift_rs_frames_f8(Frames::open(c), k0, k1, opt_slice_mut(out, n.max(0) as usize))
                 } else {
                     body_holds(c, (c.nnonnull as u64) * 8)?;
                     let nvals = c.nnonnull as usize;
@@ -401,30 +400,30 @@ fn decode_f8_alp_family(
         decode(None)
     }
 }
-pub(crate) fn chunk_f8_sel_impl(c: &CChunk, idx: *const u32, m: c_int, out: *mut f64) -> Result<(), SiftError> {
+pub(crate) fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Result<(), SiftError> {
+    if idx.is_empty() {
+        return Ok(());
+    }
+    let out = &mut out[..idx.len()];
     unsafe {
         match c.enc {
             SIFT_CENC_ALP_RD => {
-                let count = m.max(0) as usize;
-                if count == 0 {
-                    return Ok(());
-                }
-                let (body, idxs, dst) = (
-                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize),
-                    sift_pg_base::guard::opt_slice(idx, count),
-                    sift_pg_base::guard::opt_slice_mut(out, count),
-                );
-                let rd = sift_codec::AlpRd::open(body, c.nnonnull as u32)?;
-                rd.decode_sel(idxs, dst)
+                let body = opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                sift_codec::AlpRd::open(body, c.nnonnull as u32)?.decode_sel(idx, out)
             }
-            SIFT_CENC_ALP => sift_rs_alp_f8_sel(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, idx, m as u32, out),
-            FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => {
-                sift_rs_frames_f8_sel(c, opt_slice(idx, m.max(0) as usize), m, out)
-            }
+            SIFT_CENC_ALP => sift_rs_alp_f8_sel(
+                c.body.cast(),
+                c.body_len,
+                c.nnonnull as u32,
+                idx.as_ptr(),
+                idx.len() as u32,
+                out.as_mut_ptr(),
+            ),
+            FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => sift_rs_frames_f8_sel(Frames::open(c), idx, out),
             _ => {
-                for (i, &ix) in opt_slice(idx, m.max(0) as usize).iter().enumerate() {
+                for (&ix, value) in idx.iter().zip(out) {
                     values_hold(c, ix as i64, ix as i64 + 1)?;
-                    chunk_f8_impl(c, ix as i32, ix as i32 + 1, out.add(i))?;
+                    chunk_f8_impl(c, ix as i32, ix as i32 + 1, value)?;
                 }
                 Ok(())
             }

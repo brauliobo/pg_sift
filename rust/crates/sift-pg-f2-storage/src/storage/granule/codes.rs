@@ -14,6 +14,7 @@ use crate::f2::storage::granule::frame::{
     sift_chunk_framed, sift_rs_frame_strs, sift_rs_frames_f8, sift_rs_frames_strs_sel,
 };
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
+use crate::storage::granule::frame::Frames;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -398,13 +399,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                         ptr::null_mut(),
                     )?;
                 } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
-                    sift_rs_frames_strs_sel(
-                        cr,
-                        opt_slice(k.as_ptr(), (m as i32).max(0) as usize),
-                        m as i32,
-                        p_arr.as_mut_ptr(),
-                        l_arr.as_mut_ptr(),
-                    )?;
+                    sift_rs_frames_strs_sel(Frames::open(cr), &k[..m], &mut p_arr[..m], &mut l_arr[..m])?;
                 } else if sparse {
                     sift_f2d_gran_chunk_fixed16_sel_try(
                         cr,
@@ -551,9 +546,9 @@ pub unsafe fn sift_rs_granule_frame_str(
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
-        let __r = (|| sift_rs_frame_strs(&*cr, frame, off, bytes, n_out))();
+        let result = sift_rs_frame_strs(Frames::open(cr), frame);
         sift_chunk_release_strs(cr);
-        __r?;
+        (*off, *bytes, *n_out) = result?;
         Ok(())
     }
 }
@@ -569,7 +564,12 @@ pub unsafe fn sift_rs_granule_frame_f8(
         let cr = &mut c;
         let k0 = (frame * GRANULE_FRAME_ROWS) as i32;
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as i32).min(cr.nnonnull);
-        let __r = sift_rs_frames_f8(&*cr, k0, k1, out);
+        let __r = sift_rs_frames_f8(
+            Frames::open(&*cr),
+            k0,
+            k1,
+            sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize),
+        );
         sift_chunk_release_strs(cr);
         __r?;
         Ok(())

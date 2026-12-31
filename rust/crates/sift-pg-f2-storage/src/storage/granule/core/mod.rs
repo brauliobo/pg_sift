@@ -319,11 +319,7 @@ pub unsafe fn sift_rs_granule_point_ints(
     out: *mut i64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        point_decode_scalar(v, col, rows, nrows, out, isnull, |c, idx, dst| {
-            chunk_ints_sel_impl(c, idx.as_ptr(), idx.len() as i32, dst.as_mut_ptr())
-        })
-    }
+    unsafe { point_decode_scalar(v, col, rows, nrows, out, isnull, chunk_ints_sel_impl) }
 }
 pub unsafe fn sift_rs_granule_point_f8(
     v: *const CGranuleView,
@@ -333,11 +329,7 @@ pub unsafe fn sift_rs_granule_point_f8(
     out: *mut f64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        point_decode_scalar(v, col, rows, nrows, out, isnull, |c, idx, dst| {
-            chunk_f8_sel_impl(c, idx.as_ptr(), idx.len() as i32, dst.as_mut_ptr())
-        })
-    }
+    unsafe { point_decode_scalar(v, col, rows, nrows, out, isnull, chunk_f8_sel_impl) }
 }
 pub mod chunk_read;
 pub use chunk_read as ext;

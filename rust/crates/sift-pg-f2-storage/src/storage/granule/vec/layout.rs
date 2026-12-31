@@ -124,7 +124,7 @@ pub(super) fn granule_array_layout_valid_impl(
     v: &CGranuleView,
     col: c_int,
     out: &mut CArrayLayout,
-    doc_valid: *mut u64,
+    doc_valid: Option<&mut [u64]>,
 ) -> Result<bool, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -179,7 +179,7 @@ pub(super) fn granule_array_layout_valid_impl(
                 sift_pg_base::guard::opt_slice_mut(buf, total_u32).fill(sift_pg_base::zero::FromZeros::new_zeroed());
             } else {
                 let res = {
-                    let dv = if doc_valid.is_null() { None } else { Some(raw_slice_mut(doc_valid, nwords)) };
+                    let dv = doc_valid.map(|s| &mut s[..nwords]);
                     let (ls, os, bs) =
                         (raw_slice_mut(lengths, len_cnt), raw_slice_mut(offsets, off_cnt), raw_slice_mut(blocks, nb));
                     if c.validity.is_null() {
@@ -481,10 +481,9 @@ pub unsafe fn sift_r3_vec_cursor_decode(
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        {
-            let _f = || vec_cursor_decode_impl(&mut *cur, row_off, nrows, &mut *dst, exc_out);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            vec_cursor_decode_impl(&mut *cur, row_off, nrows, &mut *dst, exc_out.as_mut())
+        })
     }
 }
 
@@ -499,7 +498,7 @@ pub unsafe fn sift_r3_granule_decode_vec(
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe { granule_decode_vec_impl(&*v, col, row_off, nrows, &mut *dst, exc_out) }
+    unsafe { granule_decode_vec_impl(&*v, col, row_off, nrows, &mut *dst, exc_out.as_mut()) }
 }
 
 /// # Safety
@@ -540,7 +539,10 @@ pub unsafe fn sift_r3_granule_array_layout_valid(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let ok = granule_array_layout_valid_impl(&*v, col, &mut *out, doc_valid)?;
+        let vr = &*v;
+        let nw = usize::from((*vr.hdr).nrows).div_ceil(64);
+        let dv = (!doc_valid.is_null()).then(|| raw_slice_mut(doc_valid, nw));
+        let ok = granule_array_layout_valid_impl(vr, col, &mut *out, dv)?;
         *ok_out = ok;
         Ok(())
     }
