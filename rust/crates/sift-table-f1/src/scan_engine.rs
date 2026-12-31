@@ -40,17 +40,17 @@ pub struct F1BlockRowEntry {
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct F1AnalyzeRow {
-    pub tup_ptr: usize,
+pub struct F1AnalyzeRow<T = usize> {
+    pub tup_ptr: T,
     pub key: u64,
     pub xmin: u32,
     pub cmin: u32,
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct F1BitmapRow {
+pub struct F1BitmapRow<T = usize> {
     pub off: u16,
-    pub tup_ptr: usize,
+    pub tup_ptr: T,
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -61,7 +61,6 @@ pub struct F1RowVerMeta {
     pub cmin: u32,
     pub flags: u16,
     pub token: u32,
-    pub tup_ptr: usize,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -73,7 +72,7 @@ enum ScanUnit {
 
 /// Complete per-scan state owned by safe Rust (`SiftTblScan::rs`).
 #[derive(Clone, Debug)]
-pub struct F1ScanEngine {
+pub struct F1ScanEngine<T = usize> {
     pub nseg: usize,
     pub ndpages: u32,
     pub dpos: u32,
@@ -93,7 +92,7 @@ pub struct F1ScanEngine {
     pub par_nunits: u64,
     pub par_nwbuf: u64,
     // Bitmap & TABLESAMPLE buffers
-    pub brows: Vec<F1BitmapRow>,
+    pub brows: Vec<F1BitmapRow<T>>,
     pub bri: usize,
     pub lrows: Vec<F1BlockRowEntry>,
     pub lri: usize,
@@ -113,11 +112,11 @@ pub struct F1ScanEngine {
     pub an_cur: u64,
     pub an_end: u64,
     pub aweight: f64,
-    pub arows: Vec<F1AnalyzeRow>,
+    pub arows: Vec<F1AnalyzeRow<T>>,
     pub ari: usize,
 }
 
-impl Default for F1ScanEngine {
+impl<T> Default for F1ScanEngine<T> {
     fn default() -> Self {
         Self {
             nseg: 0,
@@ -166,6 +165,7 @@ impl Default for F1ScanEngine {
 /// Host abstraction for Format 1 scan / fetch / bitmap / analyze PG I/O.
 pub trait F1ScanHost {
     type Err;
+    type Tuple: Copy;
 
     fn visit_next_unit(&mut self) -> Result<(), Self::Err>;
     fn par_claim_unit(&mut self) -> Result<u64, Self::Err>;
@@ -186,13 +186,13 @@ pub trait F1ScanHost {
         gen_id: u64,
         off: u16,
         chain: bool,
-    ) -> Result<Option<usize>, Self::Err>;
+    ) -> Result<Option<Self::Tuple>, Self::Err>;
     fn next_vblock_limit(&mut self) -> Result<u64, Self::Err>;
     fn hot_offsets(&mut self, vblock: u32) -> Result<[u64; SIFT_OFFMASK_WORDS], Self::Err>;
     fn is_hot_member(&mut self, key: u64) -> Result<bool, Self::Err>;
     fn hot_next(&mut self, key: u64) -> Result<Option<u64>, Self::Err>;
     fn chain_skip(&mut self, key: u64) -> Result<u64, Self::Err>;
-    fn fetch_row_visible(&mut self, key: u64) -> Result<Option<usize>, Self::Err>;
+    fn fetch_row_visible(&mut self, key: u64) -> Result<Option<Self::Tuple>, Self::Err>;
     fn gscan_block_lazy(
         &mut self,
         vblock: u32,
@@ -202,21 +202,21 @@ pub trait F1ScanHost {
         &mut self,
         vblock: u32,
         mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
-    ) -> Result<Vec<(F1RowVerMeta, usize)>, Self::Err>;
-    fn free_tuple(&mut self, tup_ptr: usize);
-    fn store_tuple(&mut self, tup_ptr: usize) -> Result<(), Self::Err>;
+    ) -> Result<Vec<(F1RowVerMeta, Self::Tuple)>, Self::Err>;
+    fn free_tuple(&mut self, tup_ptr: Self::Tuple);
+    fn store_tuple(&mut self, tup_ptr: Self::Tuple) -> Result<(), Self::Err>;
     fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err>;
     fn fetch_visible_tid(&mut self, key: u64, no_visible: bool) -> Result<bool, Self::Err>;
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err>;
     fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err>;
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err>;
-    fn store_sample_tuple(&mut self, tup_ptr: usize) -> Result<(), Self::Err>;
+    fn store_sample_tuple(&mut self, tup_ptr: Self::Tuple) -> Result<(), Self::Err>;
     fn check_interrupts(&mut self) -> Result<(), Self::Err>;
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err>;
     fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err>;
-    fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow>, Self::Err>;
-    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<usize>>, Self::Err>;
-    fn analyze_row_visible(&mut self, row: &F1AnalyzeRow) -> Result<bool, Self::Err>;
+    fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow<Self::Tuple>>, Self::Err>;
+    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<Self::Tuple>>, Self::Err>;
+    fn analyze_row_visible(&mut self, row: &F1AnalyzeRow<Self::Tuple>) -> Result<bool, Self::Err>;
 }
 
 fn offsets_to_mask(offsets: Option<&[u16]>) -> Option<[u64; SIFT_OFFMASK_WORDS]> {
@@ -228,7 +228,7 @@ fn offsets_to_mask(offsets: Option<&[u16]>) -> Option<[u64; SIFT_OFFMASK_WORDS]>
     Some(mask)
 }
 
-impl F1ScanEngine {
+impl<T: Copy> F1ScanEngine<T> {
     pub fn open_state(&mut self, nseg: usize, ndpages: u32, is_parallel: bool, par_nunits: u64, par_nwbuf: u64) {
         self.nseg = nseg;
         self.ndpages = ndpages;
@@ -436,7 +436,7 @@ impl F1ScanEngine {
         }
     }
 
-    fn bitmap_chains<H: F1ScanHost>(
+    fn bitmap_chains<H: F1ScanHost<Tuple = T>>(
         &mut self,
         host: &mut H,
         vblock: u32,
@@ -465,7 +465,7 @@ impl F1ScanEngine {
         Ok(())
     }
 
-    fn bitmap_lazy_page<H: F1ScanHost>(
+    fn bitmap_lazy_page<H: F1ScanHost<Tuple = T>>(
         &mut self,
         host: &mut H,
         vblock: u32,
@@ -491,8 +491,7 @@ impl F1ScanEngine {
         let mut emitted = [0u64; SIFT_OFFMASK_WORDS];
         let rows = host.gscan_block_lazy(vblock, mask.as_ref())?;
         for r in rows {
-            let rv =
-                F1RowVerMeta { key: r.key, wbuf: false, xmin: r.xmin, cmin: r.cmin, flags: 0, token: 0, tup_ptr: 0 };
+            let rv = F1RowVerMeta { key: r.key, wbuf: false, xmin: r.xmin, cmin: r.cmin, flags: 0, token: 0 };
             if !host.is_hot_member(rv.key)? && (no_visible || host.row_visible(&rv)?) {
                 let off = (r.key & 0xFFFF) as u16;
                 self.lrows.push(r);
@@ -502,7 +501,7 @@ impl F1ScanEngine {
         self.bitmap_chains(host, vblock, offsets, &emitted)
     }
 
-    pub fn bitmap_page<H: F1ScanHost>(
+    pub fn bitmap_page<H: F1ScanHost<Tuple = T>>(
         &mut self,
         host: &mut H,
         vblock: u32,
@@ -550,7 +549,7 @@ impl F1ScanEngine {
         Ok(())
     }
 
-    pub fn bitmap_emit<H: F1ScanHost>(&mut self, host: &mut H, no_visible: bool) -> Result<bool, H::Err> {
+    pub fn bitmap_emit<H: F1ScanHost<Tuple = T>>(&mut self, host: &mut H, no_visible: bool) -> Result<bool, H::Err> {
         if self.bri < self.brows.len() {
             let tup = self.brows[self.bri].tup_ptr;
             self.bri += 1;
@@ -574,7 +573,7 @@ impl F1ScanEngine {
         Ok(false)
     }
 
-    pub fn sample_next_block<H: F1ScanHost>(&mut self, host: &mut H) -> Result<bool, H::Err> {
+    pub fn sample_next_block<H: F1ScanHost<Tuple = T>>(&mut self, host: &mut H) -> Result<bool, H::Err> {
         let Some(blk) = host.sample_next_blk(self.sample_blk)? else {
             self.sample_blk = INVALID_BLOCK_NUMBER;
             return Ok(false);
@@ -587,7 +586,7 @@ impl F1ScanEngine {
         Ok(true)
     }
 
-    pub fn sample_next_tuple<H: F1ScanHost>(&mut self, host: &mut H) -> Result<bool, H::Err> {
+    pub fn sample_next_tuple<H: F1ScanHost<Tuple = T>>(&mut self, host: &mut H) -> Result<bool, H::Err> {
         while let Some(off) = host.sample_next_off(self.sample_blk, self.sample_max)? {
             host.check_interrupts()?;
             while self.bri < self.brows.len() && self.brows[self.bri].off < off {
@@ -603,7 +602,7 @@ impl F1ScanEngine {
         Ok(false)
     }
 
-    pub fn analyze_next_block<H: F1ScanHost>(&mut self, host: &mut H) -> Result<(), H::Err> {
+    pub fn analyze_next_block<H: F1ScanHost<Tuple = T>>(&mut self, host: &mut H) -> Result<(), H::Err> {
         if !self.an_started {
             let (p, m, v, keep) = host.analyze_start()?;
             self.an_started = true;
@@ -637,7 +636,7 @@ impl F1ScanEngine {
         Ok(())
     }
 
-    pub fn analyze_next_tuple<H: F1ScanHost>(
+    pub fn analyze_next_tuple<H: F1ScanHost<Tuple = T>>(
         &mut self,
         host: &mut H,
         liverows: &mut f64,

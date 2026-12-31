@@ -14,7 +14,7 @@ use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS,
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::reader::CSiftTblCursor;
-use crate::dml::scan::{F1ScanRsBox, SiftTblParallel, SiftTblScan, rv_to_c};
+use crate::dml::scan::{F1ScanRsBox, PgScanEngine, SiftTblParallel, SiftTblScan, rv_to_c};
 use crate::dml::vac_exec::{auto_defrag_tick, scan_note};
 use crate::dml::versions::SegmentVersions;
 use crate::leaf::ops_vtables::sift_tbl_f1_ops;
@@ -39,7 +39,6 @@ use sift_pg_base::pg::mcxt_current;
 use sift_table_f1::mvcc::VerState;
 use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
 use sift_table_f1::relcache::PageVersions;
-use sift_table_f1::scan_engine::F1ScanEngine;
 use sift_table_f1::wbuf::page_rec;
 use std::cell::RefCell;
 const SO_TEMP_SNAPSHOT: u32 = 1 << 9;
@@ -317,7 +316,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let rowcxt = mcxt_create_default(ptr::null_mut())?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
-            let rs = Box::into_raw(Box::new(F1ScanEngine::default()));
+            let rs = Box::into_raw(Box::new(PgScanEngine::default()));
             (*bx).rs = rs;
             if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
                 drop_raw_box(rs);

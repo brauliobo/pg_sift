@@ -28,7 +28,7 @@ use core::ffi::{c_int, c_void};
 #[cfg(feature = "host-pg")]
 use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
-use core::ptr;
+use core::ptr::{self, NonNull};
 #[cfg(feature = "host-pg")]
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "host-pg")]
@@ -58,9 +58,13 @@ pub struct CSiftTblBlockRow {
 }
 const _: () = assert!(core::mem::size_of::<CSiftTblBlockRow>() == 24);
 #[cfg(feature = "host-pg")]
+pub(super) type PgTuplePtr = NonNull<sift_pg_sys::pg::HeapTupleData>;
+#[cfg(feature = "host-pg")]
+pub(super) type PgScanEngine = F1ScanEngine<PgTuplePtr>;
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(super) struct F1ScanRsBox {
-    pub(super) rs: *mut F1ScanEngine,
+    pub(super) rs: *mut PgScanEngine,
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -119,7 +123,7 @@ pub(crate) struct SiftTblScan {
     pub(super) base: sift_pg_sys::pg::TableScanDescData,
     pub(super) ops: *const c_void,
     pub(super) st: *mut HostTableState,
-    pub(super) rs: *mut F1ScanEngine,
+    pub(super) rs: *mut PgScanEngine,
     pub(super) rs_box: *mut F1ScanRsBox,
     pub(super) rowcxt: *mut HostMemCtx,
     pub(super) desc: *mut c_void,
@@ -294,25 +298,25 @@ impl SiftTblScan {
         unsafe { self.cur.as_ref() }.map_or(0, |c| c.generation)
     }
     #[inline]
-    pub(super) fn engine_mut(&mut self) -> Option<&mut F1ScanEngine> {
+    pub(super) fn engine_mut(&mut self) -> Option<&mut PgScanEngine> {
         // SAFETY: `self.rs` is exclusively owned by this scan while live.
         unsafe { self.rs.as_mut() }
     }
     #[inline]
     pub(super) fn in_groups(&self) -> bool {
-        // SAFETY: `self.rs` is owned by this scan; no `&mut F1ScanEngine` is live here.
+        // SAFETY: `self.rs` is owned by this scan; no `&mut PgScanEngine` is live here.
         unsafe { self.rs.as_ref() }.is_some_and(|e| e.in_groups)
     }
-    /// Runs `f` with disjoint borrows of the scan's `F1ScanEngine` and its `PgF1ScanHost`.
-    /// `PgF1ScanHost` never touches `self.rs`, preserving exclusive access to `F1ScanEngine`.
+    /// Runs `f` with disjoint borrows of the scan's `PgScanEngine` and its `PgF1ScanHost`.
+    /// `PgF1ScanHost` never touches `self.rs`, preserving exclusive access to `PgScanEngine`.
     pub(super) fn run_engine<R>(
         &mut self,
         slot: *mut HostSlot,
         extra: *mut c_void,
-        f: impl FnOnce(&mut F1ScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
+        f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
         let rs = self.rs;
-        // SAFETY: `rs` is a separate heap `Box<F1ScanEngine>`, disjoint from `SiftTblScan`, and `PgF1ScanHost` never reads `scan.rs`.
+        // SAFETY: `rs` is a separate heap `Box<PgScanEngine>`, disjoint from `SiftTblScan`, and `PgF1ScanHost` never reads `scan.rs`.
         let engine = unsafe { rs.as_mut() }.ok_or_else(|| SiftError::invariant("scan has no engine"))?;
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
         let mut host = PgF1ScanHost { scan: self, slot, extra, range };
@@ -327,15 +331,7 @@ pub(super) fn sift_f1_scan_tup_key(tup: *const c_void) -> u64 {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(super) fn rv_from_c(c: &CSiftTblRowVer) -> F1RowVerMeta {
-    F1RowVerMeta {
-        key: c.key,
-        wbuf: c.wbuf,
-        xmin: c.xmin,
-        cmin: c.cmin,
-        flags: c.flags,
-        token: c.token,
-        tup_ptr: c.tuple as usize,
-    }
+    F1RowVerMeta { key: c.key, wbuf: c.wbuf, xmin: c.xmin, cmin: c.cmin, flags: c.flags, token: c.token }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -350,7 +346,7 @@ pub(super) fn rv_to_c(r: &F1RowVerMeta) -> CSiftTblRowVer {
         _pad1: [0; 2],
         token: r.token,
         _pad2: 0,
-        tuple: (r.tup_ptr as *mut u8).cast(),
+        tuple: ptr::null_mut(),
     }
 }
 #[cfg(feature = "host-pg")]
