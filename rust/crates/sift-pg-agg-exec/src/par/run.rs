@@ -29,7 +29,7 @@ use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_non
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParShape {
-    pub kind: *const c_void,
+    pub kind: Option<&'static crate::par::kinds::CParKind>,
     pub table: bool,
     pub nleaves: c_int,
     pub leaf_cap: c_int,

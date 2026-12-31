@@ -29,7 +29,7 @@ use crate::par::group_key::CSiftParGroupRow;
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
 use crate::par::gsink::sift_agg_gsink_record_bytes;
 use crate::par::pin::*;
-use crate::par::rows::{CSiftParOps, par_run_ring};
+use crate::par::rows::par_run_ring;
 use crate::par::run::CParShape;
 use crate::par::threads::{sift_rs_par_pin_fold_accs, sift_rs_par_pin_fold_word_keys};
 use crate::par::threads_run::par_add_leaf;
@@ -44,6 +44,7 @@ use sift_agg_exec::par::exec::apply_int_qual_mask;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_core::sys::runtime::par_run::{CParOps, CParRange};
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -159,20 +160,19 @@ unsafe extern "C" fn pop_fin(v: *mut c_void) {
         }
     })
 }
-unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const c_void, n: u32) {
+unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const CParRange, n: u32) {
     sift_pg_base::ffi_catch_keep!((), unsafe {
         if let Some(f) = sift_par_group_ops.overflow_drain {
             f((*v.cast::<CSiftAggPinRun>()).grp, l, n);
         }
     })
 }
-static PIN_OPS: CSiftParOps = CSiftParOps {
-    feed_slot: (pop_feed as *const u8).cast(),
-    release_slot: (pop_rel as *const u8).cast(),
-    may_feed: ptr::null(),
+static PIN_OPS: CParOps = CParOps {
+    feed_slot: Some(pop_feed),
+    release_slot: Some(pop_rel),
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: (pop_fb as *const u8).cast(),
+    fallback_item: Some(pop_fb),
     phase1: Some(pop_p1),
     prepare: Some(pop_prep),
     seal: Some(pop_seal),

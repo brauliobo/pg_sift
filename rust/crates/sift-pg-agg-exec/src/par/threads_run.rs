@@ -1,4 +1,3 @@
-use crate::abi::agg::CSiftParArenas;
 use crate::abi::entry::sift_agg_group_fold_rec;
 use crate::abi::par::{
     PG_DEBUG1, SIFT_CMP_GT, SIFT_CMP_LT, SIFT_PAR_GROUP_BY_KEY, SIFT_PAR_GROUP_LOW, SIFT_PAR_GROUP_TOPK_MAX,
@@ -24,7 +23,7 @@ use crate::par::group_key::{CSiftParGroupRow, pgk_word_rec_size, sift_par_group_
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops, sift_par_group_records};
 use crate::par::kinds::{CParKind, CSiftAggParScan, PAR_KIND_DISTINCT, PAR_KIND_ROWS};
 use crate::par::pin::par_quals_of;
-use crate::par::rows::{CSiftParOps, par_run_ring};
+use crate::par::rows::par_run_ring;
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
 use crate::par::run_fill::sift_rs_par_grp_fill;
 use crate::par::threads::sift_rs_par_unpack_grp_emit;
@@ -40,6 +39,7 @@ use sift_agg_exec::par::threads_pack::par_add_leaf_slot;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps, CParRange};
 #[inline]
 const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
@@ -83,7 +83,7 @@ unsafe fn shape_of(
         let kinds: [&CParKind; 3] = [&PAR_KIND_GROUP, &PAR_KIND_DISTINCT, &PAR_KIND_ROWS];
         for kind in kinds {
             sift_pg_base::guard::copy_opt(base, sh, 1);
-            sh.kind = ptr::from_ref(kind).cast();
+            sh.kind = Some(kind);
             let Some(shape_fn) = kind.shape else {
                 continue;
             };
@@ -96,7 +96,7 @@ unsafe fn shape_of(
 }
 unsafe fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(c_int, CParSizes, usize)> {
     unsafe {
-        let sizes_fn = (*sh.kind.cast::<CParKind>()).sizes?;
+        let sizes_fn = sh.kind?.sizes?;
         let mut sz = CParSizes::default();
         let mut st = 0usize;
         for n in (2..=mt).rev() {
@@ -119,21 +119,15 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
     }
 }
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
-#[inline]
-unsafe fn scan_kind(p: &CSiftAggParScan) -> &'static CParKind {
-    unsafe { &*p.sh.kind.cast::<CParKind>() }
-}
-unsafe fn op_partial(p: &CSiftAggParScan) -> bool {
-    let k = unsafe { scan_kind(p) };
-    p.npending > 0 && (k.drains || k.partial.is_some())
+fn op_partial(p: &CSiftAggParScan) -> bool {
+    p.npending > 0 && p.sh.kind.is_some_and(|k| k.drains || k.partial.is_some())
 }
 unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
     unsafe {
         let p = &mut *vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
         let jobs = sift_pin_win_items(p.win.cast());
         let mut job = p.next_job;
-        if let Some(skip_fn) = k.skip {
+        if let Some(skip_fn) = p.sh.kind.and_then(|k| k.skip) {
             job = (job..jobs).find(|&j| !skip_fn(p, j)).unwrap_or(jobs);
         }
         p.next_job = (job + 1).min(jobs);
@@ -167,7 +161,7 @@ unsafe extern "C" fn op_p1(
 ) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        let Some(f) = (*scan_kind(p).ops).phase1 else {
+        let Some(f) = p.sh.kind.and_then(|k| k.ops.phase1) else {
             return false;
         };
         f(p.op.cast(), t, l, h, s, d, e)
@@ -176,7 +170,7 @@ unsafe extern "C" fn op_p1(
 unsafe extern "C" fn op_prep(vp: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        let Some(f) = (*scan_kind(p).ops).prepare else {
+        let Some(f) = p.sh.kind.and_then(|k| k.ops.prepare) else {
             return false;
         };
         f(p.op.cast(), t, e)
@@ -189,7 +183,7 @@ unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
         if op_partial(p) {
             return true;
         }
-        match (*scan_kind(p).ops).seal {
+        match p.sh.kind.and_then(|k| k.ops.seal) {
             None => true,
             Some(f) => f(p.op.cast(), np, e),
         }
@@ -198,7 +192,7 @@ unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
 unsafe extern "C" fn op_p2(vp: *mut c_void, t: c_int, pt: u32, w: *mut CSiftArena, e: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        let Some(f) = (*scan_kind(p).ops).phase2 else {
+        let Some(f) = p.sh.kind.and_then(|k| k.ops.phase2) else {
             return false;
         };
         f(p.op.cast(), t, pt, w, e)
@@ -207,50 +201,49 @@ unsafe extern "C" fn op_p2(vp: *mut c_void, t: c_int, pt: u32, w: *mut CSiftAren
 unsafe extern "C" fn op_fin(vp: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), unsafe {
         let p = &mut *vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
+        let Some(k) = p.sh.kind else { return };
         p.finishing = true;
         if op_partial(p) {
             if let Some(part_fn) = k.partial {
                 part_fn(p);
-            } else if let Some(drain_fn) = (*k.ops).overflow_drain {
+            } else if let Some(drain_fn) = k.ops.overflow_drain {
                 drain_fn(p.op.cast(), ptr::null(), 0);
             }
             return;
         }
-        let is_group = ptr::eq(k as *const CParKind, &raw const PAR_KIND_GROUP);
+        let is_group = ptr::eq(k, &PAR_KIND_GROUP);
         if is_group
             && p.sh.gs.topk == 0
             && p.sh.gs.strs == 0
             && (*p.spec).topk == 0
             && sift_agg_group_bulk_begin(p.g.cast(), sift_par_group_records(p.op.cast()))
         {
-            if let Some(fin_fn) = (*k.ops).finish {
+            if let Some(fin_fn) = k.ops.finish {
                 fin_fn(p.op.cast());
             }
             sift_agg_group_bulk_end(p.g.cast());
-        } else if let Some(fin_fn) = (*k.ops).finish {
+        } else if let Some(fin_fn) = k.ops.finish {
             fin_fn(p.op.cast());
         }
     })
 }
-unsafe extern "C" fn op_ovf(vp: *mut c_void, l: *const c_void, nl: u32) {
+unsafe extern "C" fn op_ovf(vp: *mut c_void, l: *const CParRange, nl: u32) {
     sift_pg_base::ffi_catch_keep!((), unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
-        if k.drains
-            && let Some(drain_fn) = (*k.ops).overflow_drain
+        if let Some(k) = p.sh.kind
+            && k.drains
+            && let Some(drain_fn) = k.ops.overflow_drain
         {
             drain_fn(p.op.cast(), l, nl);
         }
     })
 }
-static RUN_OPS: CSiftParOps = CSiftParOps {
-    feed_slot: (op_feed as *const u8).cast(),
-    release_slot: (op_rel as *const u8).cast(),
-    may_feed: ptr::null(),
+static RUN_OPS: CParOps = CParOps {
+    feed_slot: Some(op_feed),
+    release_slot: Some(op_rel),
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: (op_fb as *const u8).cast(),
+    fallback_item: Some(op_fb),
     phase1: Some(op_p1),
     prepare: Some(op_prep),
     seal: Some(op_seal),
@@ -306,7 +299,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             p.stats = st.cast();
             p.index = idx;
             p.win = c_try(|| sift_pin_win_new(idx, snap, p.sh.leaf, p.sh.nleaves, (2 * pool) as u32, ok, parg))?.cast();
-            if let Some(setup_fn) = scan_kind(p).setup {
+            if let Some(setup_fn) = p.sh.kind.and_then(|k| k.setup) {
                 c_try(|| setup_fn(p))?;
             }
             Ok(ptr::from_mut(p))
@@ -335,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 if items == 0 {
                     return Ok(());
                 }
-                let kind = scan_kind(&*p);
+                let kind = sift_pg_base::guard::require_cb((*p).sh.kind, "parallel kind")?;
                 let fit = fit_threads(&(*p).sh, (*(*p).spec).groups_est, sift_pin_win_rows((*p).win), mt);
                 let Some((nt, sz, st)) = fit else {
                     elog_str(
@@ -374,13 +367,13 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
                     let create_fn = sift_pg_base::guard::require_cb(kind.create, "create")?;
                     let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*p).op = c_try(|| create_fn(&mut *p, ar.cast(), sift_pin_win_rows((*p).win), &mut err))?.cast();
+                    (*p).op = c_try(|| create_fn(&mut *p, ar, sift_pin_win_rows((*p).win), &mut err))?.cast();
                     if (*p).op.is_null() {
                         return Ok(false);
                     }
                     (*p).next_job = 0;
                     let mut ops = RUN_OPS;
-                    if (*kind.ops).prepare.is_none() {
+                    if kind.ops.prepare.is_none() {
                         ops.prepare = None;
                     }
                     par_run_ring(nt as u32, (2 * nt) as u32, &ops, p, ar, (*p).index)
@@ -630,7 +623,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         }
     })
 }
-unsafe fn grp_create(p: &mut CSiftAggParScan, ar: *mut CSiftParArenas, rows: u64, err: &mut CSiftErr) -> *mut c_void {
+unsafe fn grp_create(p: &mut CSiftAggParScan, ar: *mut CParArenas, rows: u64, err: &mut CSiftErr) -> *mut c_void {
     unsafe {
         let stats = &*p.stats.cast::<CSiftAggScanStats>();
         if p.sh.gs.topk > 0 && (stats.rows > 0 || stats.grans_preagg > 0 || sift_pin_win_refused(p.win.cast()) > 0) {
@@ -643,7 +636,7 @@ unsafe fn grp_create(p: &mut CSiftAggParScan, ar: *mut CSiftParArenas, rows: u64
             arg: ptr::from_mut(p).cast(),
         };
         sift_par_group_create(
-            ar.cast(),
+            ar,
             &raw const p.sh.gs,
             (*p.spec).groups_est > SIFT_PAR_GROUP_LOW,
             rows,
@@ -657,7 +650,7 @@ pub static PAR_KIND_GROUP: CParKind = CParKind {
     shape: Some(grp_shape),
     sizes: Some(grp_sizes),
     create: Some(grp_create),
-    ops: &raw const sift_par_group_ops,
+    ops: &sift_par_group_ops,
     setup: None,
     skip: None,
     done: None,

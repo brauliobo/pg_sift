@@ -9,7 +9,7 @@ use crate::runtime::shm_morsel::morsel_queue_sized;
 use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::morsel::MorselHead;
 #[inline]
@@ -99,7 +99,7 @@ fn align_up(v: usize, align: usize) -> usize {
     (v + (align - 1)) & !(align - 1)
 }
 pub unsafe extern "C" fn sift_par_arenas_create(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     nthreads: u32,
     scratch_bytes: usize,
     state_bytes: usize,

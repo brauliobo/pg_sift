@@ -1,4 +1,4 @@
-use crate::abi::agg::{CSiftParArenas, CSiftWinFuncSpec, SIFT_AGG_MAX_COLS};
+use crate::abi::agg::{CSiftWinFuncSpec, SIFT_AGG_MAX_COLS};
 use crate::abi::entry::{sift_window_create, sift_window_step};
 use crate::abi::handles::sift_win_carry_put;
 use crate::abi::pg_leaves::{
@@ -13,7 +13,7 @@ use crate::host::{
     sift_rs_par_win_vec_cell,
 };
 use crate::par::group::SIFT_ARENA_ALIGN;
-use crate::par::rows::{CSiftParOps, par_run_ring};
+use crate::par::rows::par_run_ring;
 use crate::par::tseries::CSiftErr;
 use crate::par::win_slots::{
     sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new, sift_rs_par_win_seal_slot,
@@ -46,6 +46,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub type SiftAggParWinEmitFn = unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinVal, *const bool);
 /* ---- 1. SiftParWinSpill ---- */
@@ -361,7 +362,7 @@ pub struct CSiftAggParWinRun {
     out_row: u32,
     cpos: u32,
     target: u32,
-    arenas: *mut CSiftParArenas,
+    arenas: *mut CParArenas,
     spill_started: bool,
     cur_live: bool,
     src_done: bool,
@@ -597,13 +598,12 @@ unsafe extern "C" fn spill_emit_cb(arg: *mut c_void, row: *const u8) {
         ((*w).emit)((*w).emit_arg, tag, res, flags);
     }
 }
-static WIN_OPS: CSiftParOps = CSiftParOps {
-    feed_slot: (win_feed_cb as *const u8).cast(),
-    release_slot: (win_rel_cb as *const u8).cast(),
-    may_feed: ptr::null(),
+static WIN_OPS: CParOps = CParOps {
+    feed_slot: Some(win_feed_cb),
+    release_slot: Some(win_rel_cb),
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: (win_fb_cb as *const u8).cast(),
+    fallback_item: Some(win_fb_cb),
     phase1: Some(win_p1_cb),
     prepare: None,
     seal: None,
@@ -637,8 +637,7 @@ pub unsafe fn sift_agg_par_win_open(
             w.slot = mcxt_alloc0(pcx.cast(), size_of::<WinSlot>() * (w.nslots as usize))?.cast();
             w.arenas = c_try(|| {
                 sift_par_arenas_create(pcx.cast(), nt as u32, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN)
-            })?
-            .cast();
+            })?;
             let ord_arr = mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>())?
                 .cast::<CSiftParWinKey>();
             w.ws = CSiftParWinSpec { n_ord: win.n_ord, ord: ord_arr, nfuncs: win.n_funcs, func: win.funcs.cast() };
@@ -710,7 +709,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                     (*w).inflight_bytes = 0;
                     (*w).has_spill = false;
                     let (nt, nslots, ar) = ((*w).nthreads as u32, (*w).nslots, (*w).arenas);
-                    let _ = par_run_ring(nt, nslots, &WIN_OPS, w, ar.cast(), ptr::null_mut())?;
+                    let _ = par_run_ring(nt, nslots, &WIN_OPS, w, ar, ptr::null_mut())?;
                     if (*w).ready == 0 {
                         return Ok(false);
                     }

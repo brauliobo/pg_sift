@@ -1,5 +1,6 @@
 #[cfg(feature = "host-pg")]
-use sift_abi::handles::{SiftErrCtx, SiftParArenas, SiftParCfg, SiftParOps};
+use sift_abi::handles::SiftErrCtx;
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParCfg, CParOps};
 crate::agg_exec_hooks! {
     sys: SysHooks;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_register(kind: *const crate::shared::sys::crt_cachebudget::CCacheKind);
@@ -20,8 +21,8 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_free(ptr: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_explain_resource(es: *mut sift_abi::PgExplainState, id: core::ffi::c_int);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_parallel_check_build();
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_arenas_create(cx: *mut sift_abi::HostMemCtx, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut SiftParArenas;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const SiftParCfg, ops: *const SiftParOps, ctx: *mut core::ffi::c_void, arenas: *mut SiftParArenas, rel: *mut sift_abi::HostRel) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_par_arenas_create(cx: *mut sift_abi::HostMemCtx, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut CParArenas;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_par_run(cfg: *const CParCfg, ops: *const CParOps, ctx: *mut core::ffi::c_void, arenas: *mut CParArenas, rel: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_explain(es: *mut sift_abi::PgExplainState, phase: core::ffi::c_int, row: *const core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;

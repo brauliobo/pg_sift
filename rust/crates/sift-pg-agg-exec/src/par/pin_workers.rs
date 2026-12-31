@@ -87,8 +87,8 @@ unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
 }
 #[inline]
-pub fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    a.alloc(n, align, false).cast()
+pub unsafe fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
+    unsafe { a.alloc(n, align, false).cast() }
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
 pub unsafe extern "C" fn sift_par_star_shape(sp: *const CSiftAggSpec, sh: *mut CSiftParWordShape) -> bool {

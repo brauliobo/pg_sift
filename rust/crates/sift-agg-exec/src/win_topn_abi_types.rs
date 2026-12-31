@@ -105,13 +105,3 @@ pub struct CSiftTextSlot {
     pub v1: i64,
     pub pad: u64,
 }
-
-/// C-ABI mirror of `SiftParCfg` (`src/core/scan_types.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParCfg {
-    pub mode: u32,
-    pub nthreads: u32,
-    pub items: u32,
-    pub ring_slots: u32,
-}

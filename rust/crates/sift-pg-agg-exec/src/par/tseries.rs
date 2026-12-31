@@ -5,7 +5,7 @@ use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::consts::SDB_OK;
 use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_agg_exec::tseries_fast::{
@@ -43,17 +43,7 @@ pub struct CSiftParCol {
 }
 sift_pg_base::from_zeros!(CSiftParCol);
 pub use crate::par::group::CSiftParGroupBatch;
-/// C-ABI mirror of `SiftErr` (`src/core/sift.h`, size 120).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftErr {
-    pub code: u32,
-    pub arg0: u32,
-    pub arg1: u32,
-    pub hint: *const c_char,
-    pub msg: [c_char; 96],
-}
-sift_pg_base::from_zeros!(CSiftErr);
+pub use sift_pg_core::sys::runtime::shm_par::CShmErr as CSiftErr;
 #[inline]
 fn arena_full(a: &CSiftArena, err: &mut CSiftErr) -> bool {
     unsafe {

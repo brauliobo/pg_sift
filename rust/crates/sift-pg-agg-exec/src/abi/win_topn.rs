@@ -11,8 +11,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 pub use sift_agg_exec::win_topn_abi_types::{
-    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftParCfg, CSiftScopeMemberWeight, CSiftTextSlot,
-    CSiftTournKey, CSiftTournStats, CSiftWinFrameSpec, CSiftWinShapeFunc,
+    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftScopeMemberWeight, CSiftTextSlot, CSiftTournKey,
+    CSiftTournStats, CSiftWinFrameSpec, CSiftWinShapeFunc,
 };
 /// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]

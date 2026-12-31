@@ -17,7 +17,6 @@ pub use sift_pg_agg_exec::par::group::{CSiftParGroupBatch, CSiftParGroupHooks};
 pub use sift_pg_agg_exec::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
 pub use sift_pg_agg_exec::par::pin::CSiftParUnnest;
 pub use sift_pg_agg_exec::par::pin_workers::CSiftUnSlot;
-pub use sift_pg_agg_exec::par::rows::CSiftParOps;
 pub use sift_pg_agg_exec::par::tseries::{CSiftErr, CSiftParGroupBatch as SeriesCSiftParGroupBatch};
 pub use sift_pg_agg_exec::par::wordsink::CSiftParWordShape;
 pub use sift_pg_agg_exec::scan::vet::CSiftAggVet;

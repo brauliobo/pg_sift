@@ -1,4 +1,3 @@
-use crate::abi::agg::CSiftParArenas;
 use crate::consts::SIFT_KEYTAB_NONE;
 pub use crate::consts::{SIFT_KEY_HEAD, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::distinct::exact::{SIFT_DIST_CACHE_BYTES, SIFT_DIST_CACHE_SLOTS};
@@ -13,7 +12,6 @@ use crate::par::keytab::{
     sift_keytab_intern_hashed,
 };
 use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
-use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -23,11 +21,11 @@ use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps, CParRange, OverflowDrainFn};
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 type DistFillFn =
     unsafe fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParDistinctBatch, *mut CSiftErr) -> bool;
-type DistOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 pub type EachRowFn = unsafe extern "C" fn(*mut c_void, *const CSiftParDistinctRow);
 pub type EachValueFn = unsafe fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
 /// C-ABI mirror of `SiftDistCache` (`src/agg/accumulator.h`, size 80).
@@ -60,7 +58,7 @@ pub struct CSiftParDistinctSpec {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParDistinctHooks {
     pub fill: Option<DistFillFn>,
-    pub overflow: Option<DistOverflowFn>,
+    pub overflow: Option<OverflowDrainFn>,
     pub arg: *mut c_void,
 }
 /// C-ABI mirror of `SiftParDistinctBatch` (`src/agg/par/ffi.h`, size 848).
@@ -122,7 +120,7 @@ sift_pg_base::from_zeros!(DistScan, DistResult);
 pub struct CSiftParDistinct {
     pub sp: CSiftParDistinctSpec,
     pub hooks: CSiftParDistinctHooks,
-    pub ar: *mut CSiftParArenas,
+    pub ar: *mut CParArenas,
     pub grouped: bool,
     pub direct: bool,
     pub ks: CSiftKeyShape,
@@ -217,15 +215,14 @@ pub unsafe fn dist_mm_offer(s: *mut u64, is_max: bool, p: *const u8, len: u32, o
     }
 }
 pub unsafe extern "C" fn sift_par_distinct_create(
-    ar_raw: *mut sift_abi::handles::SiftParArenas,
+    ar: *mut CParArenas,
     spec: *const CSiftParDistinctSpec,
     hooks: *const CSiftParDistinctHooks,
     err: *mut CSiftErr,
 ) -> *mut SiftParDistinct {
     unsafe {
-        let ar = ar_raw.cast::<CSiftParArenas>();
         let nw = (*ar).n as usize;
-        let boot = &mut (*ar).w[CSiftParArenas::LEADER].state;
+        let boot = &mut (*ar).w[CParArenas::LEADER].state;
         let d_ptr = boot.alloc(size_of::<CSiftParDistinct>(), SIFT_ARENA_ALIGN, true).cast::<CSiftParDistinct>();
         let (false, Some(scans), Some(results)) =
             (d_ptr.is_null(), alloc_per_worker::<DistScan>(boot, nw), alloc_per_worker::<DistResult>(boot, nw))
@@ -518,7 +515,7 @@ unsafe extern "C" fn distinct_phase2(
     (unsafe { sift_dist_phase2(&*vd.cast(), t, part, work) })
         || fail_mem(unsafe { &mut *err }, c"parallel distinct: the arena of a partition is full")
 }
-unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nleft: u32) {
+unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const CParRange, nleft: u32) {
     unsafe {
         let d = &*vd.cast::<CSiftParDistinct>();
         if let Some(ovf) = d.hooks.overflow {
@@ -527,13 +524,12 @@ unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nle
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_par_distinct_ops: CSiftParOps = CSiftParOps {
-    feed_slot: ptr::null(),
-    release_slot: ptr::null(),
-    may_feed: ptr::null(),
+pub static sift_par_distinct_ops: CParOps = CParOps {
+    feed_slot: None,
+    release_slot: None,
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: ptr::null(),
+    fallback_item: None,
     phase1: Some(distinct_phase1),
     prepare: Some(distinct_prepare),
     seal: Some(distinct_seal),

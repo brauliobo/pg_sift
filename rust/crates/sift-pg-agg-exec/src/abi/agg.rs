@@ -1,7 +1,6 @@
 use crate::abi::vec::CSiftGranuleDict;
 pub use crate::consts::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE};
 pub use crate::group::abi::{CAggDistState, CAggSet};
-use crate::group::cmp::CSiftArena;
 pub use crate::shared::exec::CSiftAggBudget;
 pub use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::c_void;
@@ -31,24 +30,6 @@ pub struct CSiftAggVexpr {
 }
 sift_pg_base::from_zeros!(CSiftAggVexpr);
 pub use crate::win::stream_abi::CSiftWinFuncSpec;
-/// C-ABI mirror of `SiftParThreadArenas` (`src/core/scan_types.h`, size 128, align 128).
-#[repr(C, align(128))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParThreadArenas {
-    pub scratch: CSiftArena,
-    pub state: CSiftArena,
-    pub work: CSiftArena,
-}
-/// C-ABI mirror of `SiftParArenas` (`src/core/scan_types.h`, size 32896, align 128).
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CSiftParArenas {
-    pub n: u32,
-    pub w: [CSiftParThreadArenas; SIFT_PAR_MAX_THREADS],
-}
-impl CSiftParArenas {
-    pub(crate) const LEADER: usize = 0;
-}
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

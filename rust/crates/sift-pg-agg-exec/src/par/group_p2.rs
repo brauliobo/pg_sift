@@ -1,4 +1,3 @@
-use crate::abi::agg::CSiftParArenas;
 use crate::group::cmp::{ArenaText, CSiftArena};
 use crate::group::compact_table::CompactTable;
 use crate::group::table_mem::TableMem;
@@ -13,16 +12,16 @@ use crate::par::group_key::{
     CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size, sift_par_group_spec_holds,
 };
 use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish};
-use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::handles::{SiftParArenas, SiftParGroup};
+use sift_abi::handles::SiftParGroup;
 use sift_agg_exec::par::kept_rows::{KeptRows, Row, Shape, merge};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps, CParRange};
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 fn fold_chunk(sp: &CSiftParGroupSpec, c: &mut CompactTable, partial: bool, chunk: &[u64]) -> bool {
     if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
@@ -134,7 +133,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft: u32) {
+unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const CParRange, nleft: u32) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let g = &*vg.cast::<CSiftParGroup>();
@@ -177,7 +176,8 @@ pub unsafe fn init_per_worker<W>(
     nw: usize,
     mut entry: impl FnMut(usize) -> Option<W>,
 ) -> Option<PerWorker<W>> {
-    let entries = boot.alloc(size_of::<W>() * nw, SIFT_ARENA_ALIGN.max(align_of::<W>()), false).cast::<W>();
+    let bytes = size_of::<W>().checked_mul(nw)?;
+    let entries = unsafe { boot.alloc(bytes, SIFT_ARENA_ALIGN.max(align_of::<W>()), false) }.cast::<W>();
     if entries.is_null() {
         return None;
     }
@@ -196,17 +196,16 @@ pub unsafe fn kept_rows_in(arena: &mut CSiftArena, shape: Shape, text: usize) ->
     // SAFETY: the caller keeps the memory of the arena.
     unsafe {
         let (numbers, small) = (arena.slice(shape.numbers())?, arena.slice(shape.small())?);
-        Some(KeptRows::new(shape, numbers, small, arena.text(text)?))
+        Some(KeptRows::new(shape, numbers, small, ArenaText::in_arena(arena, text)?))
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_par_group_ops: CSiftParOps = CSiftParOps {
-    feed_slot: ptr::null(),
-    release_slot: ptr::null(),
-    may_feed: ptr::null(),
+pub static sift_par_group_ops: CParOps = CParOps {
+    feed_slot: None,
+    release_slot: None,
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: ptr::null(),
+    fallback_item: None,
     phase1: Some(group_phase1),
     prepare: Some(group_prepare),
     seal: Some(group_seal),
@@ -228,7 +227,7 @@ pub unsafe fn sift_par_group_records(g_raw: *const CSiftParGroup) -> u64 {
     n
 }
 pub unsafe extern "C" fn sift_par_group_create(
-    ar_raw: *mut SiftParArenas,
+    ar: *mut CParArenas,
     spec: *const CSiftParGroupSpec,
     high_card: bool,
     rows_bound: u64,
@@ -247,9 +246,8 @@ pub unsafe extern "C" fn sift_par_group_create(
             );
             return ptr::null_mut();
         }
-        let ar = ar_raw.cast::<CSiftParArenas>();
         let nw = (*ar).n as usize;
-        let boot = &mut (*ar).w[CSiftParArenas::LEADER].state;
+        let boot = &mut (*ar).w[CParArenas::LEADER].state;
         let (nk, has_text) = (usize::from(sp.nk), sp.topk > 0 && sp.strs != 0);
         let shape = Shape { k: sp.topk.into(), words: nk + usize::from(sp.nsum), texts: if has_text { nk } else { 0 } };
         let g_ptr = boot.alloc(size_of::<CSiftParGroup>(), PG_CACHE_LINE_SIZE, true).cast::<CSiftParGroup>();

@@ -37,13 +37,9 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_parallel_check_build: crate::sys::crt::host::misc::sift_parallel_check_build,
     #[cfg(feature = "host-pg")]
-    sift_par_arenas_create: |a0, a1, a2, a3, a4| unsafe {
-        crate::sys::crt::host::par::sift_par_arenas_create(a0.cast(), a1, a2, a3, a4).cast()
-    },
+    sift_par_arenas_create: crate::sys::crt::host::par::sift_par_arenas_create,
     #[cfg(feature = "host-pg")]
-    sift_par_run: |a0, a1, a2, a3, a4| unsafe {
-        crate::sys::crt::host::par::sift_par_run(a0.cast(), a1.cast(), a2, a3.cast(), a4)
-    },
+    sift_par_run: crate::sys::crt::host::par::sift_par_run,
     #[cfg(feature = "host-pg")]
     sift_progress_explain: |a0, a1, a2| unsafe {
         crate::sys::crt::host::prog_sql_emit::sift_progress_explain(a0, a1, a2.cast())

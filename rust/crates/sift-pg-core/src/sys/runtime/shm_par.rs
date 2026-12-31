@@ -1,6 +1,9 @@
-use core::ffi::c_char;
+use core::ffi::{c_char, c_void};
+use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_shm::morsel::atomic_raise_u64;
 const LATCH_IDLE: u32 = 0;
 const LATCH_WRITING: u32 = 1;
@@ -9,7 +12,7 @@ const LATCH_SET: u32 = 2;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CShmArena {
-    pub base: *mut u8,
+    pub(crate) base: *mut u8,
     pub cap: usize,
     pub used: usize,
     pub high_water: usize,
@@ -33,6 +36,29 @@ pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize)
         unsafe { sift_pg_base::guard::opt_slice_mut(p, n).fill(0) };
     }
     p
+}
+impl CShmArena {
+    /// # Safety
+    /// `base` points to `cap` writable bytes that live as long as the arena is used.
+    #[inline]
+    pub const unsafe fn from_raw(base: *mut u8, cap: usize) -> Self {
+        Self { base, cap, used: 0, high_water: 0 }
+    }
+    #[inline]
+    /// # Safety
+    /// The arena bounds describe live, exclusively writable storage and alignment is a power of two.
+    pub unsafe fn alloc(&mut self, n: usize, align: usize, zero: bool) -> *mut c_void {
+        unsafe { if zero { arena_alloc0_raw(self, n, align) } else { arena_alloc_raw(self, n, align) }.cast() }
+    }
+    /// `n` zero values.
+    ///
+    /// # Safety
+    /// The arena is not reset, and its memory lives, as long as the slice is used.
+    pub unsafe fn slice<'a, T: FromZeros>(&mut self, n: usize) -> Option<&'a mut [T]> {
+        let p = unsafe { self.alloc(n.checked_mul(size_of::<T>())?, align_of::<T>(), true) }.cast::<T>();
+        // SAFETY: the memory is new, aligned and zero, which is a value of `T`; the caller keeps it.
+        (!p.is_null()).then(|| unsafe { opt_slice_mut(p, n) })
+    }
 }
 /// C-ABI mirror of `SiftErr` in `src/core/sift.h`.
 #[repr(C)]

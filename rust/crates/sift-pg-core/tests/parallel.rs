@@ -135,3 +135,49 @@ fn queue_rejects_more_granules_than_a_cursor_holds() {
     let queue = unsafe { morsel_queue_sized(segment.head(), 2) };
     assert!(!queue.init(&[u32::MAX, 1], None, 2));
 }
+
+#[test]
+fn parallel_run_matches_scan_types() {
+    use sift_pg_core::sys::runtime::par_run::*;
+    use std::mem::{align_of, offset_of, size_of};
+
+    macro_rules! layout {
+        ($ty:ty, $size:expr, $align:expr, $($field:ident = $offset:expr),+) => {
+            assert_eq!((size_of::<$ty>(), align_of::<$ty>()), ($size, $align));
+            $(assert_eq!(offset_of!($ty, $field), $offset);)+
+        };
+    }
+
+    layout!(CShmErr, 120, 8, code = 0, arg0 = 4, arg1 = 8, hint = 16, msg = 24);
+    layout!(CShmArena, 32, 8, cap = 8, used = 16, high_water = 24);
+    layout!(CParThreadArenas, 128, 128, scratch = 0, state = 32, work = 64);
+    layout!(CParArenas, 32896, 128, n = 0, w = 128);
+    layout!(CParRange, 8, 4, lo = 0, hi = 4);
+    layout!(CParCfg, 16, 4, mode = 0, nthreads = 4, items = 8, ring_slots = 12);
+    layout!(
+        CParOps,
+        88,
+        8,
+        feed_slot = 0,
+        release_slot = 8,
+        may_feed = 16,
+        release_emits = 24,
+        fallback_item = 32,
+        phase1 = 40,
+        prepare = 48,
+        seal = 56,
+        phase2 = 64,
+        finish = 72,
+        overflow_drain = 80
+    );
+}
+
+#[test]
+fn arena_slice_refuses_overflow_without_consuming_space() {
+    let mut storage = [u64::MAX; 2];
+    let mut arena = unsafe { CShmArena::from_raw(storage.as_mut_ptr().cast(), std::mem::size_of_val(&storage)) };
+    assert!(unsafe { arena.slice::<u64>(usize::MAX) }.is_none());
+    assert_eq!(unsafe { arena.slice::<u64>(2) }.unwrap(), &[0, 0]);
+    assert!(unsafe { arena.slice::<u64>(1) }.is_none());
+    assert_eq!((arena.used, arena.high_water), (16, 16));
+}

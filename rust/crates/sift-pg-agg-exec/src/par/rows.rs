@@ -1,7 +1,5 @@
-use crate::abi::agg::CSiftParArenas;
 use crate::abi::par::SIFT_PAR_RING;
 use crate::abi::pg_leaves::c_try;
-use crate::abi::win_topn::CSiftParCfg;
 use crate::c::sift_host_limit_get;
 use crate::group::cmp::{ArenaText, CSiftArena};
 use crate::host::sift_par_run;
@@ -17,10 +15,10 @@ use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_STR_NULL;
-use sift_abi::handles::SiftParArenas;
 use sift_agg_exec::par::kept_rows::{KeptRows, Row, RowOrder, Shape, merge};
 use sift_host::SiftError;
 use sift_pg_base::per_worker::PerWorker;
+use sift_pg_core::sys::runtime::par_run::{CParArenas, CParCfg, CParOps};
 use sift_pg_core::sys::runtime::shm_par::{sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill};
 pub const SIFT_PAR_ROWS_MAX_KEYS: usize = 12;
 use crate::consts::SIFT_PAR_ROWS_K_MAX;
@@ -38,13 +36,13 @@ type EmitFn = unsafe fn(arg: *mut c_void, row: *const CSiftParRowsRow);
 pub(crate) unsafe fn par_run_ring<T>(
     nthreads: u32,
     ring_slots: u32,
-    ops: &CSiftParOps,
+    ops: &CParOps,
     ctx: *mut T,
-    arenas: *mut SiftParArenas,
+    arenas: *mut CParArenas,
     rel: *mut HostRel,
 ) -> Result<bool, SiftError> {
-    let cfg = CSiftParCfg { mode: SIFT_PAR_RING, nthreads, items: 0, ring_slots };
-    unsafe { c_try(|| sift_par_run((&raw const cfg).cast(), ptr::from_ref(ops).cast(), ctx.cast(), arenas, rel)) }
+    let cfg = CParCfg { mode: SIFT_PAR_RING, nthreads, items: 0, ring_slots };
+    unsafe { c_try(|| sift_par_run(&cfg, ops, ctx.cast(), arenas, rel)) }
 }
 /// C-ABI mirror of `SiftParRowsSpec` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
@@ -85,30 +83,11 @@ pub struct CSiftParRowsRow {
     pub str_vals: [CSiftStrRef; SIFT_PAR_ROWS_MAX_KEYS],
     pub isnull: [bool; SIFT_PAR_ROWS_MAX_KEYS],
 }
-/// C-ABI mirror of `SiftParOps` (`src/core/scan_types.h`, size 88).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParOps {
-    pub feed_slot: *const c_void,
-    pub release_slot: *const c_void,
-    pub may_feed: *const c_void,
-    pub release_emits: bool,
-    pub _pad: [u8; 7],
-    pub fallback_item: *const c_void,
-    pub phase1:
-        Option<unsafe extern "C" fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut u32, *mut CSiftErr) -> bool>,
-    pub prepare: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut CSiftErr) -> bool>,
-    pub seal: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut CSiftErr) -> bool>,
-    pub phase2: Option<unsafe extern "C" fn(*mut c_void, c_int, u32, *mut CSiftArena, *mut CSiftErr) -> bool>,
-    pub finish: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub overflow_drain: Option<unsafe extern "C" fn(*mut c_void, *const c_void, u32)>,
-}
-unsafe impl Sync for CSiftParOps {}
 #[repr(C)]
 struct CSiftParRows {
     sp: CSiftParRowsSpec,
     hooks: CSiftParRowsHooks,
-    ar: *mut CSiftParArenas,
+    ar: *mut CParArenas,
     bound: AtomicU64,
     merge: CSiftArena,
     best: PerWorker<KeptRows<'static, ArenaText>>,
@@ -277,13 +256,12 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
     })
 }
 #[unsafe(no_mangle)]
-pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {
-    feed_slot: ptr::null(),
-    release_slot: ptr::null(),
-    may_feed: ptr::null(),
+pub static sift_par_rows_ops: CParOps = CParOps {
+    feed_slot: None,
+    release_slot: None,
+    may_feed: None,
     release_emits: false,
-    _pad: [0; 7],
-    fallback_item: ptr::null(),
+    fallback_item: None,
     phase1: Some(rows_phase1),
     prepare: None,
     seal: None,
@@ -303,16 +281,15 @@ pub unsafe fn sift_par_rows_excludes(r_raw: *const c_void, min: i64, max: i64, h
     }
 }
 pub unsafe extern "C" fn sift_par_rows_create(
-    ar_raw: *mut sift_abi::handles::SiftParArenas,
+    ar: *mut CParArenas,
     spec: *const CSiftParRowsSpec,
     hooks: *const CSiftParRowsHooks,
     err: *mut CSiftErr,
 ) -> *mut sift_abi::handles::SiftParRows {
     unsafe {
-        let ar = ar_raw.cast::<CSiftParArenas>();
         let (sp, arenas) = (&*spec, &mut *ar);
         let nw = arenas.n as usize;
-        let boot = &mut arenas.w[crate::abi::agg::CSiftParArenas::LEADER].state;
+        let boot = &mut arenas.w[CParArenas::LEADER].state;
         let max_keys = sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64);
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64);
         if sp.nkeys < 1 || i64::from(sp.nkeys) > max_keys || sp.k < 1 || i64::from(sp.k) > max_k {

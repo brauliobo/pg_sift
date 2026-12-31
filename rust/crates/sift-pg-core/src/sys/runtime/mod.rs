@@ -2,6 +2,7 @@ pub mod arena;
 pub mod cpu_api;
 pub mod maint;
 pub mod pacer;
+pub mod par_run;
 #[cfg(feature = "host-pg")]
 pub mod quarantine;
 pub mod shm_budget;

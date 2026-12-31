@@ -1,4 +1,3 @@
-use crate::abi::agg::CSiftParArenas;
 use crate::consts::SIFT_PAR_GROUP_LOW;
 pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
 use crate::group::cmp::{ArenaText, CSiftArena};
@@ -20,6 +19,7 @@ use sift_ht::hash::hash1;
 pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::runtime::par_run::{CParArenas, OverflowDrainFn};
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 pub const TAB_FIRST: u64 = 256;
 const TAB_PART_MAX: u64 = 16_384;
@@ -28,7 +28,6 @@ pub use sift_pg_core::sys::runtime::arena::{SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNS
 type GroupFillFn =
     unsafe extern "C" fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParGroupBatch, *mut CSiftErr) -> bool;
 type GroupEmitFn = unsafe extern "C" fn(*mut c_void, c_int, *const CSiftParGroupRow);
-type GroupOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 /// C-ABI mirror of `SiftParGroupBatch` (`src/agg/par/ffi.h`, size 1040).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,7 +45,7 @@ sift_pg_base::from_zeros!(CSiftParGroupBatch);
 pub struct CSiftParGroupHooks {
     pub fill: Option<GroupFillFn>,
     pub emit: Option<GroupEmitFn>,
-    pub overflow: Option<GroupOverflowFn>,
+    pub overflow: Option<OverflowDrainFn>,
     pub arg: *mut c_void,
 }
 #[repr(C, align(64))]
@@ -93,7 +92,7 @@ pub struct DoneFlag {
 pub struct CSiftParGroup {
     pub sp: CSiftParGroupSpec,
     pub hooks: CSiftParGroupHooks,
-    pub ar: *mut CSiftParArenas,
+    pub ar: *mut CParArenas,
     pub layout: CompactLayout,
     pub radix: AtomicBool,
     pub dict_fast: AtomicBool,
@@ -332,14 +331,14 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
 
                 return true;
             }
-            let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
+            let work = &raw mut (*g.ar).w[CParArenas::LEADER].work;
             let work = &mut *work;
             let mark = work.used;
             let folds = g.folds.sealed();
             let groups = folds.iter().map(|w| w.local.len()).max().unwrap_or(0);
             let ok = tab_open(g.layout, work, groups as u64).is_some_and(|mut m| {
                 folds.iter().all(|w| table_each(&g.sp, &w.local, |r| pgk_add(&mut m, &g.sp, r, None)))
-                    && deliver_table(g, &m, &mut *g.results.own(crate::abi::agg::CSiftParArenas::LEADER))
+                    && deliver_table(g, &m, &mut *g.results.own(CParArenas::LEADER))
             });
 
             work.used = mark;
