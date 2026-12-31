@@ -14,12 +14,13 @@ use crate::host::{
 use crate::host::{sift_errctx_pop, sift_errctx_push, sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::topn::batch::sift_topn_win_batch_next;
 use crate::topn::node::*;
-use crate::topn::plan::{sift_agg_topn_bound, sift_agg_topn_explain, sift_agg_topn_spec_unpack};
+use crate::topn::plan::{sift_agg_topn_spec_unpack, topn_bound, topn_explain};
 use crate::topn::tourn::sift_tourn_stats;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
     node: *mut c_void,
@@ -190,10 +191,10 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             let flags = fast_flags(opaque(es));
             let verbose = (flags & 1) != 0;
             let analyze = (flags & 2) != 0;
-            let bnd = sift_agg_topn_bound(spec.limit.cast(), spec.offset.cast());
+            let bnd = topn_bound(PgRef::from_raw(spec.limit.cast()), PgRef::from_raw(spec.offset.cast()));
+            c_try(|| sift_agg_explain_index(es, spec.indexoid, spec.is_table))?;
+            topn_explain(es, spec.desc.cast(), bnd, false, spec.with_ties)?;
             c_try(|| {
-                sift_agg_explain_index(es, spec.indexoid, spec.is_table);
-                sift_agg_topn_explain(es, spec.desc.cast(), bnd, false, spec.with_ties);
                 if verbose && !spec.serial_because.is_null() {
                     ExplainPropertyText(c"Parallel Restriction".as_ptr(), spec.serial_because, es);
                 }

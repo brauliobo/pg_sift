@@ -21,7 +21,7 @@ use crate::host::{
 use crate::pg::externs::work_mem;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::unnest::leaf::CSiftAggWindowSpec;
-use crate::vexpr::host::sift_agg_col_order_ok;
+use crate::vexpr::host::col_order_ok;
 use crate::win::partsort::sift_win_ps_type_ok;
 use crate::win::plan_exports::sift_agg_winx_order_free;
 use crate::win::plan_node::*;
@@ -392,7 +392,7 @@ unsafe fn vars_any(
             let vtype = vf[3] as u32;
             let vcoll = vf[5] as u32;
             if exact_coll {
-                if !c_try(|| sift_agg_col_order_ok(vtype, vcoll, true))? {
+                if !col_order_ok(vtype, vcoll, true)? {
                     return Ok(false);
                 }
             } else if vcoll != 0 && !c_try(|| sift_collation_deterministic(vcoll))? {

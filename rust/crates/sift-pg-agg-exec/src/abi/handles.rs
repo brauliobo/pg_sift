@@ -4,6 +4,8 @@ use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pwt_pg_entry,
 };
 use crate::abi::vec::CSiftBatchSel;
+use crate::group::cells::sift_rs_cells_update;
+use crate::guard::call_host;
 use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, pgk_parse, pgk_put_to};
 use crate::par::radix_out::RadixOut;
@@ -397,28 +399,33 @@ pub unsafe fn sift_agg_pipe_level_of(
         crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::level_of(p, l))
     }
 }
+/// Adds the cells of a relation to the groups of a pipe.
+///
+/// # Safety
+/// `p` is an open pipe; `fact`, `bs` and `acc` describe the same rows.
+pub unsafe fn pipe_cells(
+    p: *mut crate::abi::spec::CSiftAggPipe,
+    fact: *const *mut CSiftVec,
+    bs: *const CSiftBatchSel,
+    acc: *const sift_abi::acc::Acc,
+) -> Result<(), SiftError> {
+    unsafe {
+        invariant_check(
+            crate::pipe::gate::sift_rs_pipe_bind_cells(p, fact, -1, ptr::null_mut()),
+            "the cells of a relation reached a pipe whose rows go elsewhere than to its groups",
+        )?;
+        let (g, keys, args) = ((*p).group.cast(), (*p).keyvec.cast_const(), (*p).argvec.cast_const());
+        let filters = if args.is_null() { 0 } else { u64::MAX };
+        call_host(|err| sift_rs_cells_update(g, bs, 0, false, keys, args, acc, filters, ptr::null(), err))
+    }
+}
 pub unsafe extern "C" fn sift_agg_pipe_cells(
     p: *mut crate::abi::spec::CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *const CSiftBatchSel,
     acc: *const sift_abi::acc::Acc,
 ) {
-    unsafe {
-        pwt_pg_entry(|| {
-            invariant_check(
-                crate::pipe::gate::sift_rs_pipe_bind_cells(p, fact, -1, ptr::null_mut()),
-                "the cells of a relation reached a pipe whose rows go elsewhere than to its groups",
-            )?;
-            Ok(())
-        });
-        crate::abi::entry::sift_agg_group_update_cells(
-            (*p).group.cast(),
-            bs,
-            (*p).keyvec.cast_const(),
-            (*p).argvec.cast_const(),
-            acc,
-        );
-    }
+    pwt_pg_entry(|| unsafe { pipe_cells(p, fact, bs, acc) });
 }
 pub unsafe fn sift_spill_get_in(
     s: *mut CSiftSpillSet,

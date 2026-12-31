@@ -15,6 +15,7 @@ use crate::abi::pg_leaves::{
     u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
+use crate::common::pg_run;
 use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use crate::host::sift_agg_input_attno;
 use crate::host::{
@@ -25,73 +26,99 @@ use crate::host::{
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::vexpr::host::sift_agg_col_order_ok;
+use crate::vexpr::host::col_order_ok;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::sys::pg::{Const, Node};
 use sift_pg_base::zero::FromZeros;
 unsafe fn sort_key_text(root: *mut sift_abi::HostPlannerInfo, e: *mut c_void) -> Result<String, SiftError> {
     let mut_e = unsafe { c_try(|| sift_plan_init(e.cast(), root))? };
     let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e.cast(), false))? };
     Ok(cstr_from_ptr(p).to_owned())
 }
+/// The sort keys of a query as texts for `EXPLAIN`.
+///
+/// # Safety
+/// `root` is the running planner.
+pub unsafe fn topn_desc(
+    root: *mut sift_abi::HostPlannerInfo,
+    nkeys: c_int,
+) -> Result<*mut sift_abi::PgList, SiftError> {
+    unsafe {
+        let rtf = node_fields(19, root.cast())?;
+        let qf = node_fields(20, u64_p(rtf[0]))?;
+        let head = c_try(|| list_copy_head(u64_p(qf[3]), nkeys))?;
+        let tlist: *mut c_void = u64_p(qf[2]);
+        let mut keys: *mut sift_abi::PgList = ptr::null_mut();
+        for sgc in list_iter_ptr::<u8>(head.cast()) {
+            let sf = node_fields(12, sgc)?;
+            let mut desc = false;
+            let _ = c_try(|| get_equality_op_for_ordering_op(sf[0] as u32, &raw mut desc))?;
+            let nf = sf[1] != 0;
+            let expr = c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?;
+            let txt = sort_key_text(root, expr.cast())?;
+            let d_s = if desc { " DESC" } else { "" };
+            let n_s = if nf == desc {
+                ""
+            } else if nf {
+                " NULLS FIRST"
+            } else {
+                " NULLS LAST"
+            };
+            let cs = alloc_null_safe_cstr(&format!("{}{}{}", txt, d_s, n_s))?;
+            let sn = c_try(|| makeString(cs))?;
+            keys = c_try(|| lappend(keys, sn.cast()))?;
+        }
+        Ok(keys)
+    }
+}
 pub unsafe extern "C" fn sift_agg_topn_desc(
     root: *mut sift_abi::HostPlannerInfo,
     nkeys: c_int,
 ) -> *mut sift_abi::PgList {
-    unsafe {
-        pwt_pg_entry(|| {
-            let rtf = node_fields(19, root.cast())?;
-            let qf = node_fields(20, u64_p(rtf[0]))?;
-            let head = c_try(|| list_copy_head(u64_p(qf[3]), nkeys))?;
-            let tlist: *mut c_void = u64_p(qf[2]);
-            let mut keys: *mut sift_abi::PgList = ptr::null_mut();
-            for sgc in list_iter_ptr::<u8>(head.cast()) {
-                let sf = node_fields(12, sgc)?;
-                let mut desc = false;
-                let _ = c_try(|| get_equality_op_for_ordering_op(sf[0] as u32, &raw mut desc))?;
-                let nf = sf[1] != 0;
-                let expr = c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?;
-                let txt = sort_key_text(root, expr.cast())?;
-                let d_s = if desc { " DESC" } else { "" };
-                let n_s = if nf == desc {
-                    ""
-                } else if nf {
-                    " NULLS FIRST"
-                } else {
-                    " NULLS LAST"
-                };
-                let cs = alloc_null_safe_cstr(&format!("{}{}{}", txt, d_s, n_s))?;
-                let sn = c_try(|| makeString(cs))?;
-                keys = c_try(|| lappend(keys, sn.cast()))?;
-            }
-            Ok(keys)
-        })
-    }
+    pg_run(ptr::null_mut(), || unsafe { topn_desc(root, nkeys) })
+}
+/// `LIMIT` plus `OFFSET`, or -1 when they are no constants or their sum is too large.
+pub fn topn_bound(limit: Option<PgRef<'_, Node>>, offset: Option<PgRef<'_, Node>>) -> i64 {
+    let rows = |n: PgRef<'_, Node>| n.cast::<Const>()?.value().map(|v| v as i64);
+    limit.and_then(rows).zip(offset.map_or(Some(0), rows)).and_then(|(l, o)| l.checked_add(o)).unwrap_or(-1)
 }
 pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *const c_void) -> i64 {
-    pwt_pg_entry(|| {
-        if limit.is_null() || node_tag(limit.cast()) != PWT_TAG_CONST {
-            return Ok(-1);
+    unsafe { topn_bound(PgRef::from_raw(limit.cast()), PgRef::from_raw(offset.cast())) }
+}
+/// Shows the sort keys of a Top-N node and how many rows it keeps.
+///
+/// # Safety
+/// `es` is the running `EXPLAIN`, and `keys` comes from [`topn_desc`].
+pub unsafe fn topn_explain(
+    es: *mut sift_abi::PgExplainState,
+    keys: *const sift_abi::PgList,
+    bound: i64,
+    prefix: bool,
+    ties: bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut labels: *mut c_void = ptr::null_mut();
+        for k in list_iter_ptr::<u8>(keys.cast()) {
+            let s: *mut c_void = u64_p(fast_string(opaque(k)));
+            labels = c_try(|| lappend(labels.cast(), s))?.cast();
         }
-        let lf = node_fields(1, limit.cast())?;
-        if lf[1] != 0 {
-            return Ok(-1);
-        }
-        let ov = if offset.is_null() {
-            0i64
-        } else if node_tag(offset.cast()) == PWT_TAG_CONST {
-            let of = node_fields(1, offset.cast())?;
-            if of[1] != 0 {
-                return Ok(-1);
+        let prop = if prefix { c"Presorted Key".as_ptr() } else { c"Sort Key".as_ptr() };
+        c_try(|| {
+            ExplainPropertyList(prop, labels.cast(), es);
+            if bound >= 0 {
+                ExplainPropertyInteger(c"Row Bound".as_ptr(), ptr::null(), bound, es);
+            } else if bound == -1 {
+                ExplainPropertyText(c"Row Bound Source".as_ptr(), c"Query parameters".as_ptr(), es);
             }
-            of[2] as i64
-        } else {
-            return Ok(-1);
-        };
-        Ok((lf[2] as i64).checked_add(ov).unwrap_or(-1))
-    })
+            if ties {
+                ExplainPropertyBool(c"Includes Ties".as_ptr(), true, es);
+            }
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_topn_explain(
     es: *mut sift_abi::PgExplainState,
@@ -100,27 +127,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
     prefix: bool,
     ties: bool,
 ) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let mut labels: *mut c_void = ptr::null_mut();
-            for k in list_iter_ptr::<u8>(keys.cast()) {
-                let s: *mut c_void = u64_p(fast_string(opaque(k)));
-                labels = c_try(|| lappend(labels.cast(), s))?.cast();
-            }
-            let prop = if prefix { c"Presorted Key".as_ptr() } else { c"Sort Key".as_ptr() };
-            c_try(|| {
-                ExplainPropertyList(prop, labels.cast(), es);
-                if bound >= 0 {
-                    ExplainPropertyInteger(c"Row Bound".as_ptr(), ptr::null(), bound, es);
-                } else if bound == -1 {
-                    ExplainPropertyText(c"Row Bound Source".as_ptr(), c"Query parameters".as_ptr(), es);
-                }
-                if ties {
-                    ExplainPropertyBool(c"Includes Ties".as_ptr(), true, es);
-                }
-            })
-        });
-    }
+    pwt_pg_entry(|| unsafe { topn_explain(es, keys, bound, prefix, ties) });
 }
 pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
     unsafe {
@@ -495,7 +502,7 @@ pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -
         pwt_pg_entry(|| {
             let spec = &*spec;
             let att = i32::from(spec.key[0].attno);
-            Ok(c_try(|| sift_agg_col_order_ok(spec.key[0].typid, spec.collation[0], true))?
+            Ok(col_order_ok(spec.key[0].typid, spec.collation[0], true)?
                 && c_try(|| sift_agg_rel_sorted_by(spec.indexoid, spec.is_table, &raw const att, 1))?
                 && spec.order[0].desc == spec.order[0].nulls_first)
         })

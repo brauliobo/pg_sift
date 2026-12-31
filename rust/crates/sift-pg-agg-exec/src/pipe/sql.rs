@@ -35,6 +35,7 @@ use crate::pipe::sql_host::{
     stats_read_counter, stats_read_limit, stats_read_refused, stats_refusal, stats_reset, stats_share,
 };
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
+use sift_abi::handles::AggGenAgg;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::approx::{approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind};
 use sift_host::SiftError;
@@ -54,11 +55,14 @@ pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     let mut a = SiftCoreBArgs { i0: i64::from(s), i1: n, ..SiftCoreBArgs::default() };
     let _ = stats_share(&mut a);
 }
-pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
+/// Counts why a query did not use the index, and the limit that it met.
+pub fn count_refusal(why: c_int, lim: c_int) -> Result<(), SiftError> {
     LOCAL_REFUSED.with(|c| bump_local(c, why));
     LOCAL_LIMIT.with(|c| bump_local(c, lim));
-    let mut a = SiftCoreBArgs { i0: i64::from(why), i1: i64::from(lim), ..SiftCoreBArgs::default() };
-    let _ = stats_refusal(&mut a);
+    stats_refusal(&mut SiftCoreBArgs { i0: i64::from(why), i1: i64::from(lim), ..SiftCoreBArgs::default() })
+}
+pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
+    pg_run_void(|| count_refusal(why, lim));
 }
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -495,22 +499,24 @@ pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut sift_abi:
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
-    let mut ok = false;
-    pg_run_void(|| {
-        let mut info = SiftCoreBArgs { p0: ga.cast_mut(), ..SiftCoreBArgs::default() };
-        approx_vector_info(&mut info)?;
-        let f = info.u1;
-        ok = approx_vec_eligible(
-            (f & 1) != 0,
-            (f & 2) != 0,
-            info.i0 as i32,
-            (f & 4) != 0,
-            (f & 8) != 0,
-            info.u0 as u32,
-            (f & 16) != 0,
-        );
-        Ok(())
-    });
-    ok
+/// Whether an approximate aggregate can read whole vectors.
+///
+/// # Safety
+/// `ga` is a prepared aggregate.
+pub unsafe fn approx_vec_ok(ga: *const AggGenAgg) -> Result<bool, SiftError> {
+    let mut info = SiftCoreBArgs { p0: ga.cast_mut().cast(), ..SiftCoreBArgs::default() };
+    approx_vector_info(&mut info)?;
+    let f = info.u1;
+    Ok(approx_vec_eligible(
+        (f & 1) != 0,
+        (f & 2) != 0,
+        info.i0 as i32,
+        (f & 4) != 0,
+        (f & 8) != 0,
+        info.u0 as u32,
+        (f & 16) != 0,
+    ))
+}
+pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const AggGenAgg) -> bool {
+    pg_run(false, || unsafe { approx_vec_ok(ga) })
 }

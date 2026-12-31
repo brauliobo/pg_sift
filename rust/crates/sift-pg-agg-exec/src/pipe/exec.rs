@@ -602,9 +602,12 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
     });
     out
 }
-pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
-    pg_run_void(|| unsafe {
-        let pr = &mut *p;
+/// Makes the last key of a pipe a semi-join key, whose groups count once.
+///
+/// # Safety
+/// `pr` is an open pipe.
+pub unsafe fn pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), SiftError> {
+    unsafe {
         let sp = &*pr.spec;
         let x = sp.ext;
         let nmain = if x.is_null() { pr.ndims } else { (*x).nmain };
@@ -613,7 +616,10 @@ pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
         pr.semi_seen = pg_alloc_in::<u64>(pr.cx.cast(), VEC_WORDS, 0, true)?;
         pr.pass_dim = semi_pass_dim(nmain, last_mode, pr.pass_dim);
         Ok(())
-    });
+    }
+}
+pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
+    pg_run_void(|| unsafe { pipe_semi(&mut *p, slot) });
 }
 pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch, e: *mut c_void) {
     pg_run_void(|| unsafe {

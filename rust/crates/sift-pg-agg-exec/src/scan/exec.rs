@@ -1,5 +1,5 @@
 use crate::abi::core_args::SiftCoreBArgs;
-use crate::abi::pg_leaves::void_ptr;
+use crate::abi::pg_leaves::{c_try, void_ptr};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
@@ -21,9 +21,11 @@ use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::sys::pg::PlanState;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
-    fn sift_scan_pg_detach(ps: *mut sift_pg_base::sys::pg::PlanState) -> ();
+    fn sift_scan_pg_detach(ps: *mut PlanState) -> ();
 }
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
@@ -287,14 +289,12 @@ pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut si
         enter_sources(&mut a)
     });
 }
-pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut sift_pg_base::sys::pg::PlanState) {
-    if ps.is_null() {
-        return;
-    }
-    pg_run_void(|| {
-        unsafe { sift_scan_pg_detach(ps.cast()) };
-        Ok(())
-    });
+/// Frees what a plan node holds that a scan of the index replaced.
+pub fn exec_detach_bypassed(ps: PgRef<'_, PlanState>) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_scan_pg_detach(ps.as_ptr())) }
+}
+pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut PlanState) {
+    pg_run_void(|| unsafe { PgRef::from_raw(ps) }.map_or(Ok(()), exec_detach_bypassed));
 }
 unsafe fn exec_agg_par_dispatch(
     kind: u64,

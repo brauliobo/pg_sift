@@ -163,33 +163,22 @@ pub fn equal_by_bytes(collid: u32) -> Result<bool, SiftError> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_text_bytes_equal(collid: u32) -> bool {
-    let mut ok = false;
-    pg_run_void(|| {
-        ok = equal_by_bytes(collid)?;
-        Ok(())
-    });
-    ok
+    pg_run(false, || equal_by_bytes(collid))
+}
+/// Whether the bytes of a value give its equality or, for `total_order`, its order.
+pub fn col_order_ok(typid: u32, collid: u32, total_order: bool) -> Result<bool, SiftError> {
+    if crate::common::agg_class_of_oid(typid) != SAGG_C_TEXT {
+        return Ok(collid == 0 && typid != BPCHAROID);
+    }
+    if collid == 0 || !total_order {
+        return equal_by_bytes(collid);
+    }
+    let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 1, ..SiftCoreBArgs::default() };
+    crate::pipe::callbacks::coll_info(&mut a)?;
+    Ok(a.b0)
 }
 pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool {
-    if crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT {
-        if total_order {
-            if collid == 0 {
-                return false;
-            }
-            let mut ok = false;
-            pg_run_void(|| {
-                let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 1, ..SiftCoreBArgs::default() };
-                crate::pipe::callbacks::coll_info(&mut a)?;
-                ok = a.b0;
-                Ok(())
-            });
-            ok
-        } else {
-            sift_text_bytes_equal(collid)
-        }
-    } else {
-        collid == 0 && typid != BPCHAROID
-    }
+    pg_run(false, || col_order_ok(typid, collid, total_order))
 }
 pub unsafe fn sift_ht_init_str(
     ht: &mut CSiftSaltedHT,

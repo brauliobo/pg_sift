@@ -24,11 +24,12 @@ use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM};
 use sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT;
+use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo};
 unsafe extern "C" {
     fn sift_scan_pg_relation(
         root: *mut c_void,
-        rel: *mut c_void,
-        rte: *mut c_void,
+        rel: *mut RelOptInfo,
+        rte: *mut RangeTblEntry,
         id: *mut u32,
         quals: *mut *mut sift_abi::PgList,
     ) -> u64;
@@ -49,10 +50,10 @@ unsafe extern "C" {
         typmod: c_int,
         collid: u32,
     ) -> c_int;
-    fn sift_scan_pg_attrs(rel: *mut c_void, heapoid: u32, count: *mut c_int) -> *mut i16;
+    fn sift_scan_pg_attrs(rel: *mut RelOptInfo, heapoid: u32, count: *mut c_int) -> *mut i16;
     fn sift_scan_pg_price(
         root: *mut sift_abi::HostPlannerInfo,
-        rel: *mut c_void,
+        rel: *mut RelOptInfo,
         src: *const CSiftAggRelSource,
         quals: *mut sift_abi::PgList,
         pushed: *mut c_void,
@@ -60,7 +61,7 @@ unsafe extern "C" {
         c: *mut f64,
     ) -> ();
     fn sift_scan_pg_add(
-        rel: *mut c_void,
+        rel: *mut RelOptInfo,
         oid: u32,
         id: u32,
         cover: bool,
@@ -223,13 +224,16 @@ unsafe extern "C" fn col_scan_held_col_rs(arg: *mut c_void, col: *const CSiftAgg
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
+/// Adds the paths that read the columns of a relation through its index.
+///
+/// # Safety
+/// The nodes belong to the running planner.
+pub unsafe fn col_scan_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    _rti: u32,
-    rte: *mut c_void,
-) {
-    pg_run_void(|| unsafe {
+    rel: *mut RelOptInfo,
+    rte: *mut RangeTblEntry,
+) -> Result<(), SiftError> {
+    unsafe {
         let mut relid = 0;
         let mut rinfos = ptr::null_mut();
         let f = c_try(|| sift_scan_pg_relation(root.cast(), rel, rte, &mut relid, &mut rinfos))?;
@@ -250,7 +254,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
         if !eligible {
             return Ok(());
         }
-        let mut sa = SiftCoreBArgs { p0: root.cast(), p1: rel, ..SiftCoreBArgs::default() };
+        let mut sa = SiftCoreBArgs { p0: root.cast(), p1: rel.cast(), ..SiftCoreBArgs::default() };
         alloc_column_sources(&mut sa)?;
         let srcs = sa.p0.cast::<CSiftAggRelSource>();
         let nsrc = sa.i0.max(0) as usize;
@@ -343,7 +347,15 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
             })?;
         }
         Ok(())
-    });
+    }
+}
+pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut RelOptInfo,
+    _rti: u32,
+    rte: *mut RangeTblEntry,
+) {
+    pg_run_void(|| unsafe { col_scan_rel_paths(root, rel, rte) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_plan_path_rs(

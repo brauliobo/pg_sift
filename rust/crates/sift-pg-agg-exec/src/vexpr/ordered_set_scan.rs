@@ -23,10 +23,11 @@ use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::SiftAggState;
+use sift_abi::handles::{AggGenAgg, SiftAggState};
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::Aggref;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
@@ -59,7 +60,7 @@ use crate::abi::pg_sys::{
 use crate::pg::externs::get_rel_name;
 unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const Aggref) -> bool;
-    fn sift_ordered_hypothetical(agg: *const sift_abi::handles::AggGenAgg) -> bool;
+    fn sift_ordered_hypothetical(agg: *const AggGenAgg) -> bool;
     fn sift_active_simd() -> c_int;
     fn sift_explain_snapshot(node: *mut SiftAggState, es: *mut PgExplainState, snap: *mut ExplainStateSnap);
     fn sift_explain_member(
@@ -485,9 +486,20 @@ pub unsafe fn open_scan_run_inner(
         close_res
     }
 }
-pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
-    unsafe { sift_ordered_eligible(a) }
+/// Whether the ordered-set aggregate can read its input as columns.
+pub fn osa_eligible(agg: PgRef<'_, Aggref>) -> Result<bool, SiftError> {
+    unsafe { c_try(|| sift_ordered_eligible(agg.as_ptr())) }
 }
-pub unsafe extern "C" fn agg_osa_takes(ga: *const c_void, nulls: *const bool) -> bool {
-    unsafe { sift_ordered_hypothetical(ga.cast()) || !*nulls }
+pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
+    pg_run(false, || unsafe { PgRef::from_raw(a) }.map_or(Ok(false), osa_eligible))
+}
+/// Whether the aggregate takes a row, whose first argument may be NULL.
+///
+/// # Safety
+/// `ga` is a prepared aggregate, and `nulls` has a flag for its first argument.
+pub unsafe fn osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> Result<bool, SiftError> {
+    unsafe { Ok(c_try(|| sift_ordered_hypothetical(ga))? || !*nulls) }
+}
+pub unsafe extern "C" fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
+    pg_run(false, || unsafe { osa_takes(ga, nulls) })
 }

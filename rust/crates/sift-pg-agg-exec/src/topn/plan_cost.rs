@@ -31,7 +31,7 @@ use crate::par::path_add::rows_serial_why;
 use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::plan::*;
-use crate::vexpr::host::sift_agg_col_order_ok;
+use crate::vexpr::host::col_order_ok;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -43,7 +43,7 @@ use sift_vec::VEC_LEN;
 fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
     let att = i32::from(p.spec.key[0].attno);
     unsafe {
-        if c_try(|| sift_agg_col_order_ok(p.spec.key[0].typid, p.spec.collation[0], true))?
+        if col_order_ok(p.spec.key[0].typid, p.spec.collation[0], true)?
             && c_try(|| sift_agg_rel_sorted_by(p.spec.indexoid, p.spec.is_table, &raw const att, 1))?
         {
             return Ok(1.0);
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                         || p.spec.collation[0] == 0
                         || index_walk_rows(&p, plan_rows(p.spec.limit.cast(), p.spec.offset.cast())?, true)? < 0.0)
                 {
-                    p.spec.desc = c_try(|| sift_agg_topn_desc(root, nsort))?.cast();
+                    p.spec.desc = topn_desc(root, nsort)?.cast();
                     p.spec.serial_because = PgRef::from_raw(root.cast())
                         .zip(PgRef::from_raw(input_rel.cast()))
                         .and_then(|(root, rel)| rows_serial_why(root, rel, false))

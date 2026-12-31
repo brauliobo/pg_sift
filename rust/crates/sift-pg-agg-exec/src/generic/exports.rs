@@ -1,11 +1,13 @@
 use crate::abi::pg_leaves::{list_iter_ptr, u64_p};
-use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, anon_rec, entries};
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, anon_rec, entries, spec_has_gen};
 use core::ptr;
 use sift_pg_base::guard;
 
 use crate::shared::plan::consts::TAG_VAR;
 use crate::shared::plan::s1::{S1Io, handle, s1_enter, s1_pg_call};
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -217,17 +219,26 @@ pub fn sift_agg_spec_has_gen(spec: *const u8) -> bool {
 pub unsafe extern "C" fn sift_agg_vec_of_gen(spec: *const c_void, v: c_int) -> bool {
     s1_enter(entries::vec_of_gen_entry, S1Io::handles([handle(spec)]).ints([i64::from(v)]))[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const c_void, groups: f64) -> bool {
-    unsafe {
-        s1_pg_call(false, || {
-            let mut io = S1Io::handles([handle(spec)]).floats([groups]);
-            entries::gen_fits_entry(&mut io)?;
-            Ok(io.out[0] != 0)
-        })
-    }
+/// Whether the states of `groups` groups fit the memory of a query.
+pub fn gen_fits(spec: &CSiftAggSpec, groups: f64) -> Result<bool, SiftError> {
+    let (limit, slot, acc, ..) = crate::host::s1_memory_settings()?;
+    let (slot, acc, limit) = (slot as usize, acc as usize, limit as usize);
+    Ok(crate::generic::agg::gen_fits(spec_has_gen(spec), groups, spec.calls.count(), slot, acc, limit))
 }
-pub unsafe extern "C" fn sift_agg_gen_compile(p: *mut c_void, a: *mut c_void, out: *mut c_void) -> *mut c_void {
-    u64_p(s1_enter(entries::gen_compile_entry, S1Io::handles([handle(p), handle(a), handle(out)]))[0])
+pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const CSiftAggSpec, groups: f64) -> bool {
+    unsafe { s1_pg_call(false, || gen_fits(&*spec, groups)) }
+}
+/// Compiles an aggregate call that PostgreSQL computes itself.
+///
+/// # Safety
+/// The planner input, the call and the place of the result are live.
+pub unsafe fn gen_compile(p: *mut c_void, a: *mut PgNode, out: *mut CSiftAggCall) -> Result<*mut PgNode, SiftError> {
+    let mut io = S1Io::handles([handle(p), handle(a), handle(out)]);
+    entries::gen_compile_entry(&mut io)?;
+    Ok(u64_p(io.out[0]))
+}
+pub unsafe extern "C" fn sift_agg_gen_compile(p: *mut c_void, a: *mut PgNode, out: *mut CSiftAggCall) -> *mut PgNode {
+    unsafe { s1_pg_call(ptr::null_mut(), || gen_compile(p, a, out)) }
 }
 pub unsafe fn sift_agg_gen_serial_why(root: *mut sift_abi::HostPlannerInfo, a: *const u8) -> *const c_char {
     u64_p::<c_char>(s1_enter(entries::gen_serial_why_entry, S1Io::handles([handle(root), handle(a)]))[0]).cast_const()

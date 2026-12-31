@@ -6,7 +6,7 @@ use crate::abi::pg_leaves::{
 use crate::consts::{INT4OID, INT8OID};
 use crate::host::sift_agg_vec_type;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
-use crate::vexpr::host::sift_agg_col_order_ok;
+use crate::vexpr::host::col_order_ok;
 use crate::win::plan::WinPlan;
 use crate::win::plan_node::*;
 use core::ffi::c_void;
@@ -53,7 +53,7 @@ pub unsafe fn vars_of(
                 return Ok(false);
             }
             let vf = node_fields(0, v.cast_const().cast())?;
-            if !c_try(|| sift_agg_col_order_ok(vf[3] as u32, vf[5] as u32, true))? {
+            if !col_order_ok(vf[3] as u32, vf[5] as u32, true)? {
                 return Ok(false);
             }
             *out = c_try(|| lappend((*out).cast(), v))?.cast();

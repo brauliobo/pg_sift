@@ -32,21 +32,6 @@ pub fn vec_of_gen_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn gen_fits_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*u64_p::<CSiftAggSpec>(r.subject);
-        let lim = crate::host::s1_memory_settings()?;
-        r.out[0] = u64::from(gen_fits(
-            spec_has_gen(s),
-            r.estimate,
-            s.calls.count(),
-            lim.1 as usize,
-            lim.2 as usize,
-            lim.0 as usize,
-        ));
-    }
-    Ok(())
-}
 pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (p, a, out_ptr) = (r.subject, u64_p::<sift_abi::PgNode>(r.input), u64_p::<CSiftAggCall>(r.context));
