@@ -6,9 +6,9 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::pages::{FsmChainPage, FsmRootPage};
 use crate::wire::{
-    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_KEEP_SLABS, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_META_RESERVE, SIFT_FSM_META_SLAB,
-    SIFT_FSM_NCLASSES, SIFT_FSM_POOL_SPAN, SIFT_FSM_ROOT_SLABS, SIFT_FSM_SLAB_FIRST, SIFT_FSM_SMALL_META_RESERVE,
-    SIFT_FSM_SMALL_SLAB_LIMIT, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmMetaPageData, SiftFsmSlab,
+    SIFT_FSM_KEEP_SLABS, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_META_RESERVE, SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES,
+    SIFT_FSM_POOL_SPAN, SIFT_FSM_SLAB_FIRST, SIFT_FSM_SMALL_META_RESERVE, SIFT_FSM_SMALL_SLAB_LIMIT,
+    SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmSlab,
 };
 
 /// Initializes a fresh metadata slab descriptor with all `nblocks` bits marked free.
@@ -132,12 +132,6 @@ pub(crate) fn slab_is_partial(slab: &SiftFsmSlab, chain_host: bool) -> bool {
 #[inline]
 pub const fn meta_reserve(nslabs: u32) -> u32 {
     if nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT { SIFT_FSM_SMALL_META_RESERVE } else { SIFT_FSM_META_RESERVE }
-}
-
-/// True when `meta_free_count < SIFT_FSM_META_GROW_RESERVE` (hysteresis lower bound = 8).
-#[inline]
-pub(crate) const fn meta_below_grow_reserve(meta: &SiftFsmMetaPageData) -> bool {
-    meta.meta_free_count < SIFT_FSM_META_GROW_RESERVE
 }
 
 /// True when metadata free blocks are below hysteresis grow floor (8) OR below
@@ -438,55 +432,6 @@ impl SlabDirectory {
         };
         let owner = self.claim(root, blk)?;
         Ok(Some((blk, owner)))
-    }
-
-    /// Adds a new slab to root, an existing chain page, or a new `FSLB` chain page.
-    pub(crate) fn add_slab(
-        &mut self,
-        root: &mut FsmRootPage,
-        start: BlockNo,
-        nblocks: u32,
-        root_cap: usize,
-        chain_cap: usize,
-    ) -> Result<Option<BlockNo>, SiftError> {
-        let cap_r = root_cap.min(SIFT_FSM_ROOT_SLABS);
-        let cap_c = chain_cap.min(SIFT_FSM_CHAIN_SLABS);
-        let mut slab = slab_init(start, nblocks)?;
-
-        if root.slabs.len() < cap_r {
-            slab_table_insert(&mut root.slabs, slab);
-            root.meta.meta_free_count += nblocks;
-            self.reindex(root);
-            return Ok(None);
-        }
-
-        root.chain_stamp = root.chain_stamp.wrapping_add(1);
-        for (p, cp) in self.chain_pages.iter_mut().enumerate() {
-            if cp.slabs.len() < cap_c {
-                slab_table_insert(&mut cp.slabs, slab);
-                self.chain_dirty[p] = true;
-                root.meta.meta_free_count += nblocks;
-                self.reindex(root);
-                return Ok(None);
-            }
-        }
-
-        slab_mark_allocated(&mut slab, start)?;
-        let new_cp = FsmChainPage { chain: 0, slabs: vec![slab] };
-        if let Some(last) = self.chain_pages.last_mut() {
-            last.chain = start.as_u32();
-            if let Some(d) = self.chain_dirty.last_mut() {
-                *d = true;
-            }
-        } else {
-            root.chain = start.as_u32();
-        }
-        self.page_blks.push(start);
-        self.chain_pages.push(new_cp);
-        self.chain_dirty.push(true);
-        root.meta.meta_free_count += nblocks - 1;
-        self.reindex(root);
-        Ok(Some(start))
     }
 }
 

@@ -613,10 +613,9 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
 
     apply_empty_and_suffix(&mut dir, &mut root);
 
-    // Evacuate sparse interior slabs guided by plan_sparse_interior_slabs into lower slabs.
+    // Evacuate sparse interior slabs above the floor of plan_sparse_repack_floor into lower slabs.
     dir.reindex(&root);
-    let cut = sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root)
-        .expect("plan_sparse_interior_slabs must return a cut when bloated");
+    let cut = plan_sparse_repack_floor(&dir, &root).expect("a bloated map has a floor");
     assert!(cut.as_u32() > root.slabs[1].start, "cut must lie above kept root slabs");
     let cut_raw = cut.as_u32();
     for cp in &mut dir.chain_pages {
@@ -636,10 +635,6 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
         }
     }
     apply_empty_and_suffix(&mut dir, &mut root);
-
-    // After reclamation, plan_sparse_interior_slabs must return None (no longer bloated).
-    dir.reindex(&root);
-    assert_eq!(sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root), None);
 
     let final_free = count_free(&dir, &root);
     let reclaimed_pct = ((initial_free - final_free) as f64) * 100.0 / (initial_free as f64);

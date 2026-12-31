@@ -1,5 +1,5 @@
 //! MVCC quarantine queue, skew-binary directory forest, standby-aware horizon
-//! math, `standby_feedback_pinned`, `relocated` exclusive bypass, and blocker
+//! math, `relocated` exclusive bypass, and blocker
 //! diagnostics (`src/core/f2/fsm/{quarantine.c,reclaim.c,reclaim_release.c,shrink.c}`).
 
 use sift_host::{BlockNo, SiftError};
@@ -159,18 +159,6 @@ pub const fn effective_standby_horizon(
     } else {
         standby
     }
-}
-
-/// Exact `rc18` `standby_feedback_pinned` predicate (`shrink.c`).
-#[inline]
-pub const fn standby_feedback_pinned(horizons: &FsmHorizons, peek: &QuarantinePeek) -> bool {
-    if !horizons.standby_conflicts || !horizons.standby_streams {
-        return false;
-    }
-    peek.blocks > 0
-        && xid_is_valid(peek.min_safexid)
-        && xid_is_valid(peek.feedback_horizon)
-        && !xid_precedes(peek.min_safexid, peek.feedback_horizon)
 }
 
 /// O(1) quarantine diagnostics snapshot (`SiftFsmQuarantinePeek`).

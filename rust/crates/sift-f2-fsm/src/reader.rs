@@ -1,18 +1,93 @@
-//! Diagnostics & integrity verification on [`FsmEngine`]: `check`,
-//! `stats_fast`, `quarantine_peek`, and `tail_blocker` (`src/core/f2/fsm/check.c`).
+//! Reads and checks the free space map of a relation (`src/core/f2/fsm/check.c`).
 
 use sift_f2_wire::caps::{SIFT_COMPAT_FSM_STRUCT_Q, SIFT_ROCOMPAT_FSM_CHAIN, SIFT_ROCOMPAT_FSM_ROOT_V2};
-use sift_host::{BlockNo, ExtentRange, Host, SiftError, check_interrupts};
+use sift_f2_wire::page::{BLCKSZ, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO};
+use sift_host::{BlockNo, ExtentRange, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::engine::FsmEngine;
-use crate::lifecycle::{BlockLifecycleHooks, FsmStats};
+use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::quarantine_note;
-use crate::slab::slab_free_count;
+use crate::slab::{SlabDirectory, slab_free_count};
 use crate::slab_reclaim::slabs_idle;
 use crate::struct_queue::walk_struct_queue;
-use crate::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_NCLASSES, SiftFsmRootV2, class_blocks};
+use crate::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_NCLASSES, SiftFsmExtent, SiftFsmRootV2, class_blocks};
 
-impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
+/// Statistics returned by `FsmReader::check_with` and `FsmReader::stats_fast` (`SiftFsmStats`).
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct FsmStats {
+    pub class_blocks: [u64; SIFT_FSM_NCLASSES],
+    pub class_extents: [u32; SIFT_FSM_NCLASSES],
+    pub meta_free: u64,
+    pub meta_total: u64,
+    pub struct_pending_blocks: u64,
+    pub meta_idle: u64,
+    pub quarantine_blocks: u64,
+    pub tail_blocks: u64,
+    pub quarantine_extents: u32,
+    pub pages: u32,
+}
+
+/// The free space map of `rel`.
+#[derive(Debug)]
+pub struct FsmReader<'a, H: Host> {
+    host: &'a H,
+    rel: RelHandle,
+}
+
+impl<'a, H: Host> FsmReader<'a, H> {
+    pub fn new(host: &'a H, rel: RelHandle) -> Self {
+        Self { host, rel }
+    }
+
+    pub fn read_meta(&self) -> Result<FsmMetaBlock0, SiftError> {
+        let mut buf = [0u8; BLCKSZ];
+        self.host.read_page(self.rel, SIFT_METAPAGE_BLKNO, &mut buf)?;
+        FsmMetaBlock0::decode(&buf)
+    }
+
+    pub fn read_root(&self) -> Result<FsmRootPage, SiftError> {
+        let mut buf = [0u8; BLCKSZ];
+        self.host.read_page(self.rel, SIFT_FSM_BLKNO, &mut buf)?;
+        FsmRootPage::decode(&buf)
+    }
+
+    fn read_list_page(&self, blk: BlockNo, expected_class: u16) -> Result<FsmListPage, SiftError> {
+        let mut buf = [0u8; BLCKSZ];
+        self.host.read_page(self.rel, blk.as_u32(), &mut buf)?;
+        FsmListPage::decode(&buf, expected_class)
+    }
+
+    pub fn load_slab_dir(&self, root: &FsmRootPage) -> Result<SlabDirectory, SiftError> {
+        let hw = self.read_meta()?.high_water;
+        self.load_slab_dir_with_hw(root, hw)
+    }
+
+    fn load_slab_dir_with_hw(&self, root: &FsmRootPage, high_water: u32) -> Result<SlabDirectory, SiftError> {
+        SlabDirectory::load(self.host, self.rel, root, high_water.max(16) as usize)
+    }
+
+    fn walk_list(
+        &self,
+        head: BlockNo,
+        size_class: u16,
+        max_pages: usize,
+    ) -> Result<(Vec<SiftFsmExtent>, Vec<BlockNo>), SiftError> {
+        let mut out = Vec::new();
+        let mut pages = Vec::new();
+        let mut cur = head;
+        while cur.is_valid() {
+            if pages.len() >= max_pages {
+                return Err(
+                    SiftError::corrupt_index("An allocator list loops.").with_detail(format!("class {size_class}"))
+                );
+            }
+            let list = self.read_list_page(cur, size_class)?;
+            out.extend_from_slice(&list.entries);
+            pages.push(cur);
+            cur = BlockNo::new(list.next_blk);
+        }
+        Ok((out, pages))
+    }
+
     /// O(1) fast statistics from Block 1 (`sift_fsm_stats_fast`).
     pub fn stats_fast(&self) -> Result<FsmStats, SiftError> {
         let root = self.read_root()?;
@@ -33,20 +108,9 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         Ok(st)
     }
 
-    /// Walks every list, quarantine page, structural queue page, and slab chain page,
-    /// asserting all Format 2 FSM invariants (`sift_fsm_check`).
-    pub fn check(&self) -> Result<FsmStats, SiftError> {
-        let meta = self.read_meta()?;
-        let root = self.read_root()?;
-        self.check_with(&meta, &root)
-    }
-
-    /// Walks all FSM structures against caller-locked Block 0 and Block 1 snapshots.
-    pub fn check_with(
-        &self,
-        meta: &crate::pages::FsmMetaBlock0,
-        root: &crate::pages::FsmRootPage,
-    ) -> Result<FsmStats, SiftError> {
+    /// Walks every list, quarantine page, structural queue page and slab chain page against caller-locked snapshots of
+    /// Block 0 and Block 1, asserting all Format 2 FSM invariants (`sift_fsm_check`).
+    pub fn check_with(&self, meta: &FsmMetaBlock0, root: &FsmRootPage) -> Result<FsmStats, SiftError> {
         let mut st = FsmStats::default();
         let mut all: Vec<ExtentRange> = Vec::new();
         let mut list_pages: Vec<BlockNo> = Vec::new();
@@ -173,7 +237,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             }
         }
         st.meta_free = freebits;
-        for idle in slabs_idle(root, BlockNo::new(meta.high_water), false, self.is_index) {
+        for idle in slabs_idle(root, BlockNo::new(meta.high_water), false, true) {
             st.meta_idle += u64::from(idle.nblocks);
         }
         st.quarantine_extents = queue.len() as u32;

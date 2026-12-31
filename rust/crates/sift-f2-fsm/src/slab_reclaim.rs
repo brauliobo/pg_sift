@@ -96,11 +96,6 @@ pub fn slabs_drop_in_table(slabs: &mut Vec<SiftFsmSlab>, meta_free_count: &mut u
     *slabs = kept;
 }
 
-/// Applies idle slab drops/trims to `root` (`sift_fsm_slabs_drop`).
-pub(crate) fn slabs_drop(root: &mut FsmRootPage, idle: &[SiftFsmExtent]) {
-    slabs_drop_in_table(&mut root.slabs, &mut root.meta.meta_free_count, idle);
-}
-
 /// Planned empty-slab recycling victim (`EmptyVictim` in `slab_reclaim.c`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct EmptySlabVictim {
@@ -568,44 +563,6 @@ pub fn plan_sparse_repack_floor(dir: &SlabDirectory, root: &FsmRootPage) -> Opti
             return Some(BlockNo::new(s.start));
         }
         room_below = room_below.saturating_add(s.nblocks - used);
-    }
-    None
-}
-
-/// Returns a `cut` block above which sparse interior slabs can be evacuated into
-/// lower slabs when `meta_free_count >= 1024 && meta_free_count > 2 * total_meta_used`
-/// and lower slabs have at least `used_above + meta_reserve(below) + SIFT_FSM_REHOME_SLACK`
-/// free blocks.
-pub fn plan_sparse_interior_slabs(dir: &SlabDirectory, root: &FsmRootPage) -> Option<BlockNo> {
-    let n = dir.total_slabs();
-    if n <= SIFT_FSM_KEEP_SLABS as usize || root.meta.meta_free_count < 1024 {
-        return None;
-    }
-    let mut total_meta_used = 0u32;
-    let mut used_above = 0u32;
-    for k in 0..n {
-        let u = slab_used_count(dir.slab_at(root, k));
-        total_meta_used = total_meta_used.saturating_add(u);
-        used_above = used_above.saturating_add(u.saturating_sub(u32::from(dir.is_chain_host(k))));
-    }
-    if root.meta.meta_free_count <= total_meta_used.saturating_mul(2) {
-        return None;
-    }
-    let mut room_below = 0u32;
-    for k in 0..n {
-        let s = dir.slab_at(root, k);
-        let u = slab_used_count(s);
-        let non_host = u.saturating_sub(u32::from(dir.is_chain_host(k)));
-        let below = k as u32;
-        if below > 0
-            && !dir.is_root_kept(k)
-            && used_above > 0
-            && room_below >= used_above.saturating_add(meta_reserve(below)).saturating_add(SIFT_FSM_REHOME_SLACK)
-        {
-            return Some(BlockNo::new(s.start));
-        }
-        room_below = room_below.saturating_add(s.nblocks.saturating_sub(u));
-        used_above = used_above.saturating_sub(non_host);
     }
     None
 }

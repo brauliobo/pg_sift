@@ -3,6 +3,7 @@ use crate::manifest::fsm::slab_sweep::{CRsRelLocator, with_online_reclaim_neg};
 use crate::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, req_ref, require_rel};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_f2_fsm::FsmReader;
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use sift_f2_fsm::slab::{
     SlabDirectory, meta_reserve, slab_dir_choose_take, slab_first_free, slab_free_class, slab_table_find,
@@ -17,7 +18,6 @@ use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent, SiftFsmMetaPageData,
     SiftFsmSlab, SiftFsmStructFence,
 };
-use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 pub use sift_f2_manifest::manifest_fsm_ops_abi_types::{
     CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim,
 };
@@ -50,8 +50,8 @@ where
     P: FnOnce(&SlabDirectory, &FsmRootPage, usize) -> Vec<T>,
 {
     let rel_h = require_rel(rel, fn_name)?;
-    let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-    let root = eng.read_root()?;
+    let reader = FsmReader::new(&CAbiHost, rel_h);
+    let root = reader.read_root()?;
     let has_chain = root.chain != 0;
     if !should_scan(&root) {
         return Ok((Vec::new(), false, has_chain));
@@ -175,8 +175,8 @@ pub(crate) unsafe fn sift_rs_fsm_plan_online_reclaim(
 ) -> Result<RsOnlineReclaimPlan, SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_plan_online_reclaim")?;
     let rel_loc = (*unsafe { req_ref(loc, "sift_rs_fsm_plan_online_reclaim")? }).into();
-    let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-    let root = eng.read_root()?;
+    let reader = FsmReader::new(&CAbiHost, rel_h);
+    let root = reader.read_root()?;
     let plan = with_online_reclaim_neg(|neg| {
         plan_online_reclaim_coalesced(
             &CAbiHost,
@@ -227,8 +227,8 @@ pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
     let mut dst =
         CRsHostMovePlan { owner_blk: BlockNo::INVALID.as_u32(), prev_blk: BlockNo::INVALID.as_u32(), target_start: 0 };
-    let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-    let root = eng.read_root()?;
+    let reader = FsmReader::new(&CAbiHost, rel_h);
+    let root = reader.read_root()?;
     if root.chain == 0 {
         return Ok(dst);
     }

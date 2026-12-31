@@ -5,7 +5,7 @@
 use sift_f2_wire::page::{SIFT_F2_LOCK_FLOOR, SIFT_FSM_BLKNO};
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
-use crate::wire::{SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SiftFsmExtent, class_blocks, class_floor};
+use crate::wire::{SiftFsmExtent, class_blocks, class_floor};
 
 /// Sorts extents by start block, rejects any overlap with `Err(CorruptIndex)`,
 /// and coalesces contiguous runs (`coalesce` in `coalesce.c`).
@@ -53,117 +53,6 @@ pub fn cut_into_classes(run: ExtentRange) -> Vec<(usize, ExtentRange)> {
         left -= u64::from(len);
     }
     out
-}
-
-/// Result of merging listed + newly matured extents (`FsmMerge` + `split_runs` in `merge.h`).
-#[derive(Clone, Debug)]
-pub(crate) struct MergeSplitPlan {
-    /// Coalesced maximal contiguous runs in ascending `start` order.
-    pub runs: Vec<ExtentRange>,
-    /// Largest single run capped at `SIFT_FSM_META_SLAB` (256).
-    pub _largest: u32,
-    /// `first[n]` = lowest start block of a run with `>= n` blocks (`1..=largest`).
-    pub _first: Vec<BlockNo>,
-    /// Power-of-two extents per class (`0..SIFT_FSM_NCLASSES`) after carving `home` and `cut`.
-    pub by_class: [Vec<BlockNo>; SIFT_FSM_NCLASSES],
-    /// Count of output extents in class `k` that already existed identically in `listed`.
-    pub matched: [usize; SIFT_FSM_NCLASSES],
-}
-
-impl MergeSplitPlan {
-    /// Merges `listed` and `added` extents, rejects overlaps, and records `first[1..=256]`.
-    pub fn merge(listed: &[ExtentRange], added: &[ExtentRange]) -> Result<Self, SiftError> {
-        let mut combined = Vec::with_capacity(listed.len() + added.len());
-        combined.extend_from_slice(listed);
-        combined.extend_from_slice(added);
-        let runs = coalesce_extents(combined)?;
-
-        let mut largest = 0u32;
-        let mut first = vec![BlockNo::INVALID; (SIFT_FSM_META_SLAB as usize) + 1];
-        for run in &runs {
-            let cap = run.nblocks.min(SIFT_FSM_META_SLAB);
-            if cap > largest {
-                first[(largest as usize + 1)..=(cap as usize)].fill(run.start);
-                largest = cap;
-            }
-        }
-
-        Ok(Self {
-            runs,
-            _largest: largest,
-            _first: first,
-            by_class: core::array::from_fn(|_| Vec::new()),
-            matched: [0; SIFT_FSM_NCLASSES],
-        })
-    }
-
-    /// Computes the start of the contiguous free tail ending at `end` (`tail_start` in `merge.h`).
-    pub fn tail_start(&self, end: BlockNo, home: Option<ExtentRange>) -> BlockNo {
-        let end_raw = end.as_u32();
-        let candidate = self.runs.iter().rev().find(|r| r.start.as_u32() < end_raw);
-        let Some(run) = candidate else {
-            return end;
-        };
-        if u64::from(run.start.as_u32()) + u64::from(run.nblocks) != u64::from(end_raw) {
-            return end;
-        }
-        let skip = match home {
-            Some(h) if h.start == run.start => h.nblocks,
-            _ => 0,
-        };
-        BlockNo::new(run.start.as_u32() + skip)
-    }
-
-    /// Splits merged runs into power-of-two size classes excluding `home` (new slab) and `cut` (truncated tail).
-    pub(crate) fn split_into_classes(
-        &mut self,
-        listed: &[ExtentRange],
-        home: Option<ExtentRange>,
-        cut: Option<BlockNo>,
-    ) {
-        let mut sorted_listed = listed.to_vec();
-        sift_host::sort::sort_by_key(&mut sorted_listed[..], |e| e.start.as_u32());
-        let mut old_idx = 0usize;
-
-        for slot in &mut self.by_class {
-            slot.clear();
-        }
-        self.matched = [0; SIFT_FSM_NCLASSES];
-
-        for &(mut run) in &self.runs {
-            if let Some(h) = home
-                && run.start == h.start
-            {
-                let next_start = run.start.as_u32() + h.nblocks;
-                run.nblocks = run.nblocks.saturating_sub(h.nblocks);
-                run.start = BlockNo::new(next_start);
-            }
-            if run.nblocks == 0 {
-                continue;
-            }
-            if let Some(c) = cut
-                && run.start == c
-            {
-                continue;
-            }
-            let mut start = run.start.as_u32();
-            let mut left = u64::from(run.nblocks);
-            while left > 0 {
-                let cls = class_floor(left);
-                let n = class_blocks(cls);
-                old_idx += sorted_listed[old_idx..].iter().take_while(|e| e.start.as_u32() < start).count();
-                if old_idx < sorted_listed.len()
-                    && sorted_listed[old_idx].start.as_u32() == start
-                    && sorted_listed[old_idx].nblocks == n
-                {
-                    self.matched[cls] += 1;
-                }
-                self.by_class[cls].push(BlockNo::new(start));
-                start += n;
-                left -= u64::from(n);
-            }
-        }
-    }
 }
 
 /// Validates a batch of extents before release/quarantine (`check_batch` in `release_guard.c`):

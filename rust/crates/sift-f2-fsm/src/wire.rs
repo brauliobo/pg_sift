@@ -523,8 +523,8 @@ pub(crate) fn validate_slab_bounds(slab: &SiftFsmSlab) -> Result<(), SiftError> 
 }
 
 pub(crate) use sift_f2_wire::le::{
-    i64_at as le_i64, put_i64_at as put_le_i64, put_u16_at as put_le_u16, put_u32_at as put_le_u32,
-    put_u64_at as put_le_u64, u16_at as le_u16, u32_at as le_u32, u64_at as le_u64,
+    i64_at as le_i64, put_u32_at as put_le_u32, put_u64_at as put_le_u64, u16_at as le_u16, u32_at as le_u32,
+    u64_at as le_u64,
 };
 
 // Compile-time C ABI parity assertions matching every `StaticAssertDecl` in `fsm.h` & `int.h`.

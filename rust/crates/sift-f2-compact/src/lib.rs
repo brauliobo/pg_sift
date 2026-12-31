@@ -5,7 +5,6 @@
 //! Vacuum / Seal / Visibility-Map Capture, Sparse Vacuum, and Retention
 //! Partition Drop (`sift-f2-compact`).
 
-pub mod alloc;
 pub mod compact_core_wire_types;
 pub mod compact_corr_row_records;
 pub mod compact_digest_wire_types;

@@ -8,14 +8,10 @@
 
 pub mod alloc;
 pub mod coalesce;
-pub mod engine;
-pub mod engine_check;
-pub mod engine_maint;
-pub mod engine_shrink;
-pub mod lifecycle;
 pub mod ops;
 pub mod pages;
 pub mod quarantine;
+pub mod reader;
 pub mod repack;
 pub mod slab;
 pub mod slab_ops;
@@ -28,13 +24,12 @@ pub use coalesce::{
     ReleaseCheck, coalesce_extents, cut_into_classes, extents_contain_block, release_guard_check_batch,
     sort_extents_and_max_end,
 };
-pub use engine::FsmEngine;
-pub use lifecycle::{BlockLifecycleHooks, FsmStats, NoopLifecycle};
 pub use pages::{FsmChainPage, FsmListPage, FsmRootPage};
 pub use quarantine::{
     FsmHorizons, QuarantinePeek, TailCoarse, eval_shrink_block, preview_horizon, quarantine_backpressure_eval,
-    quarantine_lag, quarantine_note, reclaim_blocker, standby_feedback_pinned, tail_enough, xid_is_valid, xid_precedes,
+    quarantine_lag, quarantine_note, reclaim_blocker, tail_enough, xid_is_valid, xid_precedes,
 };
+pub use reader::{FsmReader, FsmStats};
 pub use slab::{
     SlabDirectory, meta_below_reserve_raw, meta_reserve, slab_dir_choose_take, slab_ending_at, slab_first_free,
     slab_free_class, slab_init, slab_table_find, slab_take_window, slab_used_count, slab_used_prefix,

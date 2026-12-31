@@ -5,7 +5,7 @@
 //! - `PartList` & F2.1 delta chains, bounds, L0/L1/time/xid/totals, header/slot uniqueness
 //! - `PartTail` (`PTAL` ver 1/2), `ScopeDir` (`SCPD`), `TierDir` (`TRDR`/`TRDI`),
 //!   `PackOwners` (`POWN`), `ColDelta`/`ColDeltaDir` (`CDLT`/`CDDR`), `KeyJournal` (`KJRN`)
-//! - Extent non-overlap across all live structures AND `FsmEngine` free/quarantine/struct_q/slabs
+//! - Extent non-overlap across all live structures AND the free space map's free/quarantine/struct_q/slabs
 //! - Orphan block detection across `0..high_water`.
 //!
 //! Mirrors `src/core/f2/manifest/check.c`, `src/col/f2/check*.c`, and `src/core/f2/inspect.c`.

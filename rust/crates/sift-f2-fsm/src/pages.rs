@@ -15,8 +15,7 @@ use crate::wire::{
     SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF, SIFT_FSM_STAMP_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF,
     SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmChainHeader, SiftFsmExtent,
     SiftFsmMetaPageData, SiftFsmPageHeader, SiftFsmRootV2, SiftFsmSlab, SiftFsmStructFence, SiftFsmStructQueue,
-    SiftQueueDirectory, SiftShrinkBlock, le_i64, le_u16, le_u32, le_u64, put_le_i64, put_le_u16, put_le_u32,
-    put_le_u64, validate_slab_bounds,
+    SiftQueueDirectory, SiftShrinkBlock, le_i64, le_u16, le_u32, le_u64, put_le_u32, put_le_u64, validate_slab_bounds,
 };
 
 /// Decoded Block 1 FSM root page (`SIFT_PT_FSM_META`) including fixed trailers.
@@ -65,14 +64,6 @@ impl FsmRootPage {
 
     pub(crate) fn window_forget(&mut self, cls: usize) {
         if let Some(slot) = self.window_slot(cls) {
-            self.root_v2.window_prev[slot] = BlockNo::INVALID.as_u32();
-        }
-    }
-
-    pub(crate) fn window_popped(&mut self, cls: usize, head: u32) {
-        if let Some(slot) = self.window_slot(cls)
-            && self.root_v2.window_prev[slot] == head
-        {
             self.root_v2.window_prev[slot] = BlockNo::INVALID.as_u32();
         }
     }
@@ -564,25 +555,6 @@ impl FsmMetaBlock0 {
             shrink_blocked: le_u16(payload, SIFT_COL_META_SHRINK_BLOCKED_OFF),
             page_lsn: reader.lsn(),
         })
-    }
-
-    /// Writes FSM-owned Block 0 fields into `page` and reseals `SiftMetaCommon.crc32c`.
-    pub(crate) fn write_into(&self, page: &mut [u8; BLCKSZ], full_init: bool) -> Result<u32, SiftError> {
-        let mut pw =
-            if full_init { PageWriter::init(page, SiftPageType::Meta, 0, 0) } else { PageWriter::from_existing(page)? };
-        let struct_size = usize::from(self.common.struct_size).max(SIFT_COL_META_WIRE_SIZE);
-        pw.set_used(struct_size)?;
-        {
-            let area = pw.payload_area_mut();
-            self.common.encode(&mut area[..SiftMetaCommon::WIRE_SIZE])?;
-            put_le_u32(area, SIFT_COL_META_PARTDIR_ROOT_OFF, self.partdir_root_blk);
-            put_le_u32(area, SIFT_COL_META_FSM_BLK_OFF, self.fsm_meta_blk);
-            put_le_u32(area, SIFT_COL_META_HIGH_WATER_OFF, self.high_water);
-            put_le_u32(area, SIFT_COL_META_SLAB_END_OFF, self.meta_slab_end);
-            put_le_i64(area, SIFT_COL_META_LAST_SHRINK_AT_OFF, self.last_shrink_at);
-            put_le_u16(area, SIFT_COL_META_SHRINK_BLOCKED_OFF, self.shrink_blocked);
-        }
-        pw.seal_meta(struct_size)
     }
 }
 
