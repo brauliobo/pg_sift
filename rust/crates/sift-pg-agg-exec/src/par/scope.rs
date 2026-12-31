@@ -353,7 +353,7 @@ pub unsafe fn sift_agg_par_run(
                         ptr::null_mut(),
                     )
                 })?;
-                let gr = c_try(|| sift_agg_par_node_list_units(pn))?;
+                let gr = c_try(|| sift_agg_par_node_list_units(&mut *pn))?;
                 if gr < SIFT_PAR_ITEMS_MIN {
                     *why = c"it reads too few granules to share with workers".as_ptr();
                     return Ok(());

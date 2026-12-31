@@ -126,8 +126,9 @@ pub fn words_hash(k: &[u64], nk: usize, cnt_hi: bool) -> u64 {
     h
 }
 #[inline]
-pub unsafe fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
-    unsafe { sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
+pub fn fail_mem(err: &mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
+    // SAFETY: `err` is a valid mutable reference and `msg` is a static C string.
+    unsafe { sift_err_fill(ptr::from_mut(err).cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
     false
 }
 pub fn table_each(sp: &CSiftParGroupSpec, c: &CompactTable, mut f: impl FnMut(&CSiftParGroupRow) -> bool) -> bool {
@@ -140,7 +141,7 @@ pub fn table_each(sp: &CSiftParGroupSpec, c: &CompactTable, mut f: impl FnMut(&C
 unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CompactTable, out: &mut RadixOut) -> bool {
     out.all_or_nothing(|out| table_each(sp, tab, |r| unsafe { pgk_put(&tab.layout, sp, out, true, r) }))
 }
-unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
+unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: &mut CSiftErr) -> bool {
     unsafe {
         if !table_to_radix(&g.sp, &w.local, &mut w.pa) {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
@@ -151,7 +152,7 @@ unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: *mut CSiftErr) 
         true
     }
 }
-unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch, err: *mut CSiftErr) -> bool {
+unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch, err: &mut CSiftErr) -> bool {
     unsafe {
         let mut strbytes = 0usize;
         let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
@@ -267,10 +268,11 @@ pub unsafe extern "C" fn group_phase1(
             return true;
         }
         let w = &mut *g.folds.own(t as usize);
+        let err_r = &mut *err;
         let ok = if let Some(ref dh) = dict_hint {
-            fold_dict_batch(g, w, dh, err)
+            fold_dict_batch(g, w, dh, err_r)
         } else {
-            batch_room(g, w, &b, err)
+            batch_room(g, w, &b, err_r)
                 && (fold_batch(g, w, &b) || {
                     sift_err_fill(
                         err.cast(),
@@ -307,7 +309,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
     unsafe {
         let g = &*vg.cast::<CSiftParGroup>();
         let w = &mut *g.folds.own(t as usize);
-        let ok = !g.radix.load(Ordering::Relaxed) || w.radix || spill_local(g, w, err);
+        let ok = !g.radix.load(Ordering::Relaxed) || w.radix || spill_local(g, w, &mut *err);
         publish();
         ok
     }
@@ -317,8 +319,9 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         unsafe {
             let g = &mut *vg.cast::<CSiftParGroup>();
 
+            let err_r = &mut *err;
             *nparts = 0;
-            match seal_dict_fast(g, err) {
+            match seal_dict_fast(g, err_r) {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(()) => return false,
@@ -340,7 +343,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             });
 
             work.used = mark;
-            ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")
+            ok || fail_mem(err_r, c"parallel aggregation: the arena of the merge is full")
         }
     })
 }

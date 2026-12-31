@@ -210,27 +210,26 @@ pub(super) unsafe extern "C" fn delete_units(node: *mut c_void) {
 pub fn sift_agg_par_stream_size() -> usize {
     size_of::<UnitsHdr>() + sift_spool_arena_size(BLCKSZ)
 }
-pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize) -> u64 {
+pub unsafe fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(8);
             let hov = size_of::<UnitsHdr>() + size_of::<CSiftSpoolArena>();
-            let zspec = spec_zord(&*(*pn).spec)?;
+            let zspec = spec_zord(&*pn.spec)?;
             let (zord, zd, znf) = match zspec {
                 Some((d, nf, _)) => (true, d, nf),
                 None => (false, false, false),
             };
-            let has_hdr = !(*pn).hdr.is_null();
-            let fixed_base =
-                if has_hdr { 0 } else { sift_agg_par_leader_bytes(pn) + (((*pn).nsources as usize) + 1) * 8 };
+            let has_hdr = !pn.hdr.is_null();
+            let fixed_base = if has_hdr { 0 } else { sift_agg_par_leader_bytes(pn) + ((pn.nsources as usize) + 1) * 8 };
             let acap = sift_agg_exec::par::exec::stream_units_arena_cap(
                 zord,
                 has_hdr,
-                if has_hdr { (*(*pn).hdr).part_ref_bytes } else { 0 },
+                if has_hdr { (*pn.hdr).part_ref_bytes } else { 0 },
                 hov,
                 budget,
                 fixed_base,
-                (*pn).plan_window,
+                pn.plan_window,
                 BLCKSZ,
                 UNITS_ARENA_MAX_BYTES,
             );
@@ -253,7 +252,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 cdview_started: false,
                 child: 0,
             };
-            (*pn).plan = CSiftParPlan {
+            pn.plan = CSiftParPlan {
                 refs: u.cast(),
                 ref_bytes: bytes,
                 nrefs: 1,
@@ -264,40 +263,40 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
-            let ns = (*pn).nsources as usize;
-            (*pn).staged_start = palloc0((ns + 1) * 8)?.cast();
+            let ns = pn.nsources as usize;
+            pn.staged_start = palloc0((ns + 1) * 8)?.cast();
             let fixed = if has_hdr {
-                (*(*pn).hdr).mem_budget.reserved_bytes.load(Ordering::Relaxed) as usize
+                (*pn.hdr).mem_budget.reserved_bytes.load(Ordering::Relaxed) as usize
             } else {
                 sift_agg_par_leader_bytes(pn)
             };
-            if !sift_mem_fits(budget, fixed, (*pn).plan_window) {
+            if !sift_mem_fits(budget, fixed, pn.plan_window) {
                 return Err(ereport_err(
                     0,
-                    &format!("parallel aggregate cannot reserve {} bytes for scan planning", (*pn).plan_window),
+                    &format!("parallel aggregate cannot reserve {} bytes for scan planning", pn.plan_window),
                     None,
                     Some("Increase work_mem or disable parallel aggregation."),
                 ));
             }
             let fs = (*u).files.as_ptr().cast::<sift_pg_sys::pg::FileSet>();
             c_try(|| FileSetInit(fs))?;
-            if !(*pn).streams {
-                McxtRef::from_raw((*pn).mcx).on_reset(delete_units, pn.cast())?;
-                (*pn).streams = true;
+            if !pn.streams {
+                McxtRef::from_raw(pn.mcx).on_reset(delete_units, ptr::from_mut(pn).cast())?;
+                pn.streams = true;
             }
             c_try(|| sift_spool_arena_init(ar, acap))?;
             w.refs = c_try(|| sift_spool_shared(ar, fs.cast(), c"refs".as_ptr()))?;
             w.dead = c_try(|| sift_spool_shared(ar, fs.cast(), c"dead".as_ptr()))?;
             w.cdview = c_try(|| sift_spool_shared(ar, fs.cast(), c"cdview".as_ptr()))?;
             let mut st: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
-            let sources = opt_slice((*pn).sources, ns);
-            let staged = opt_slice_mut((*pn).staged_start, ns + 1);
+            let sources = opt_slice(pn.sources, ns);
+            let staged = opt_slice_mut(pn.staged_start, ns + 1);
             for (k, src) in sources.iter().enumerate() {
                 let ops = sift_agg_src_par(src);
                 let ops = &*ops;
                 let stream_fn = sift_pg_base::guard::require_cb(ops.plan_stream, "plan_stream")?;
                 let end_fn = sift_pg_base::guard::require_cb(ops.end, "end")?;
-                let sc = par_src_begin(ops, src, (*pn).snap, &raw mut st, (*pn).star, ptr::null_mut())?;
+                let sc = par_src_begin(ops, src, pn.snap, &raw mut st, pn.star, ptr::null_mut())?;
                 let sz = if zord { spec_zord(&*src.spec)? } else { None };
                 w.child = k as u16;
                 w.ops = ops;
@@ -340,8 +339,8 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             (*ar).nblocks = ub;
             if ab < bytes {
                 u = pg_realloc(u.cast(), ab)?.cast();
-                (*pn).plan.refs = u.cast();
-                (*pn).plan.ref_bytes = ab;
+                pn.plan.refs = u.cast();
+                pn.plan.ref_bytes = ab;
             }
             if !w.zbuf.is_null() {
                 c_try(|| pfree(w.zbuf.cast()))?;

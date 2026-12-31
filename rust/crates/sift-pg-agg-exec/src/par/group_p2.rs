@@ -73,7 +73,7 @@ unsafe extern "C" fn group_phase2(
             });
             publish();
             if !ok {
-                return fail_mem(err, c"parallel aggregation: the arena of a partition is full");
+                return fail_mem(&mut *err, c"parallel aggregation: the arena of a partition is full");
             }
             g.done[part as usize].v.store(true, Ordering::Release);
             true
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_par_group_create(
                 Some(GroupResult { fin: RadixOut::new_zeroed(), best: kept_rows_in(work, shape, text)? })
             }),
         ) else {
-            fail_mem(err, c"parallel aggregation: no room for the state");
+            fail_mem(&mut *err, c"parallel aggregation: no room for the state");
             return ptr::null_mut();
         };
         let g = &mut *g_ptr;
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_par_group_create(
             let bytes = nw * usize::from(sp.topk) * size_of::<u64>();
             let p = boot.alloc(bytes, SIFT_ARENA_ALIGN, false).cast::<u8>();
             if p.is_null() {
-                fail_mem(err, c"parallel aggregation: no room for the merge of the K best");
+                fail_mem(&mut *err, c"parallel aggregation: no room for the merge of the K best");
                 return ptr::null_mut();
             }
             g.merge = CSiftArena::from_raw(p, bytes);
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_par_group_create(
             rt.fin.init(state);
             if !high_card {
                 let Some(table) = CompactTable::new(TableMem::arena(state), layout, TAB_FIRST as usize) else {
-                    fail_mem(err, c"parallel aggregation: an arena is too small for its first table");
+                    fail_mem(&mut *err, c"parallel aggregation: an arena is too small for its first table");
                     return ptr::null_mut();
                 };
                 wt.local = table;

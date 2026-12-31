@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
         let (false, Some(scans), Some(results)) =
             (d_ptr.is_null(), alloc_per_worker::<DistScan>(boot, nw), alloc_per_worker::<DistResult>(boot, nw))
         else {
-            fail_mem(err, c"parallel distinct: no room for the state");
+            fail_mem(&mut *err, c"parallel distinct: no room for the state");
             return ptr::null_mut();
         };
         let d = &mut *d_ptr;
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
             let state = &mut (*ar).w[t].state;
             wt.cache = state.alloc(SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>(), SIFT_ARENA_ALIGN, true).cast();
             if wt.cache.is_null() {
-                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
+                fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             wt.raw.init(state);
@@ -258,18 +258,18 @@ pub unsafe extern "C" fn sift_par_distinct_create(
                 sift_keytab_init(&mut wt.keys, state, d.ks, false)
             };
             if !ok_k {
-                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
+                fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             if d.sp.vstr && !sift_keytab_init(&mut wt.vals, state, d.vs, false) {
-                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
+                fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             if !d.grouped {
                 let h = sift_key_hash(&d.ks, ptr::null(), ptr::null(), 0);
                 let nokey = CSiftTabKey { h, w: ptr::null(), p: ptr::null(), len: 0 };
                 if sift_keytab_intern_hashed(&mut wt.keys, &nokey) != 0 {
-                    fail_mem(err, c"parallel distinct: an arena is too small for the tables");
+                    fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
                     return ptr::null_mut();
                 }
             }
@@ -463,7 +463,7 @@ unsafe extern "C" fn distinct_phase1(
         let wt = &mut *d.scans.own(t as usize);
         let need_raw = u64::from(b.n) * (rec_bytes(d) as u64);
         if !wt.raw.has_room(need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
-            return fail_mem(err, c"parallel distinct: the arena of a thread has no room for a batch");
+            return fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for a batch");
         }
         if !hs.is_null() {
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
@@ -475,7 +475,7 @@ unsafe extern "C" fn distinct_phase1(
         let hashes = crate::guard::opt_slice(hs, b.n as usize);
         let ok = rows_in(d, wt, &b, hashes, kids);
         publish();
-        ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for the keys")
+        ok || fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for the keys")
     }
 }
 unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
@@ -501,7 +501,7 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
             }
         };
         publish();
-        ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for its keys")
+        ok || fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for its keys")
     }
 }
 unsafe extern "C" fn distinct_seal(_vd: *mut c_void, nparts: *mut u32, _err: *mut CSiftErr) -> bool {
@@ -516,7 +516,7 @@ unsafe extern "C" fn distinct_phase2(
     err: *mut CSiftErr,
 ) -> bool {
     (unsafe { sift_dist_phase2(&*vd.cast(), t, part, work) })
-        || unsafe { fail_mem(err, c"parallel distinct: the arena of a partition is full") }
+        || fail_mem(unsafe { &mut *err }, c"parallel distinct: the arena of a partition is full")
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nleft: u32) {
     unsafe {

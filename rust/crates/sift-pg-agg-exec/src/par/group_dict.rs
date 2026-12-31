@@ -220,7 +220,7 @@ fn collect_matching_accs<'a>(
     }
     (nact_w, any_exact)
 }
-pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
+pub fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: &mut CSiftErr) -> bool {
     let n_act = usize::from(w.dict.n_active);
     for si in 0..n_act {
         if !w.dict.slots[si].active {
@@ -229,7 +229,7 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: 
         let (layout, pa) = (&w.local.layout, &mut w.pa);
         let ok = w.dict.slots[si].for_each_row(|r| unsafe { pgk_put(layout, sp, pa, true, r) });
         if !ok {
-            return unsafe { fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch") };
+            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         w.dict.slots[si].active = false;
     }
@@ -238,7 +238,7 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: 
     w.radix = true;
     true
 }
-pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBatchHint, err: *mut CSiftErr) -> bool {
+pub fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBatchHint, err: &mut CSiftErr) -> bool {
     let dn = dh.dict.n as usize;
     let slots = dh.dict.slots();
     let mut found_slot: Option<usize> = None;
@@ -313,7 +313,7 @@ pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBat
                 };
                 let promoted = w.state_mem().is_some_and(|mem| w.dict.slots[si].promote_fexact(mem));
                 if !promoted {
-                    return unsafe { spill_and_fallback(g, w, dh, &batch, start_r / 64, start_r, err) };
+                    return spill_and_fallback(g, w, dh, &batch, start_r / 64, start_r, err);
                 }
                 let acc = &mut w.dict.slots[si];
                 for r in start_r..n_rows {
@@ -347,7 +347,7 @@ pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBat
                     }
                     let promoted = state_mem.is_some_and(|mem| acc.promote_fexact(mem));
                     if !promoted {
-                        return unsafe { spill_and_fallback(g, w, dh, &batch, wi, r, err) };
+                        return spill_and_fallback(g, w, dh, &batch, wi, r, err);
                     }
                 }
                 let src = Acc::of_f64_sum(v, 1);
@@ -356,33 +356,33 @@ pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBat
         }
         return true;
     }
-    unsafe { spill_and_fallback(g, w, dh, &batch, 0, 0, err) }
+    spill_and_fallback(g, w, dh, &batch, 0, 0, err)
 }
-unsafe fn spill_and_fallback(
+fn spill_and_fallback(
     g: &CSiftParGroup,
     w: &mut GroupFold,
     dh: &DictBatchHint,
     batch: &DictBatchSlices<'_>,
     start_wi: usize,
     start_r: usize,
-    err: *mut CSiftErr,
+    err: &mut CSiftErr,
 ) -> bool {
-    if w.dict.n_active > 0 && !unsafe { spill_worker_dict(&g.sp, w, err) } {
+    if w.dict.n_active > 0 && !spill_worker_dict(&g.sp, w, err) {
         return false;
     }
     w.dict.mixed = true;
     w.radix = true;
     g.radix.store(true, Ordering::Relaxed);
-    unsafe { spill_dict_batch_from(g, w, dh, batch, start_wi, start_r, err) }
+    spill_dict_batch_from(g, w, dh, batch, start_wi, start_r, err)
 }
-unsafe fn spill_dict_batch_from(
+fn spill_dict_batch_from(
     g: &CSiftParGroup,
     w: &mut GroupFold,
     dh: &DictBatchHint,
     batch: &DictBatchSlices<'_>,
     start_wi: usize,
     start_r: usize,
-    err: *mut CSiftErr,
+    err: &mut CSiftErr,
 ) -> bool {
     for (wi, &word) in batch.active.iter().enumerate().skip(start_wi) {
         let (mut bits, base) = (word, wi * 64);
@@ -400,15 +400,13 @@ unsafe fn spill_dict_batch_from(
             };
             let row = row_for_code(dh.dict, code, 1, dh.has_fsum, fsum);
             if !unsafe { pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) } {
-                return unsafe {
-                    fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
-                };
+                return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
             }
         }
     }
     true
 }
-pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Result<bool, ()> {
+pub fn seal_dict_fast(g: &mut CSiftParGroup, err: &mut CSiftErr) -> Result<bool, ()> {
     let folds = g.folds.all_mut();
     let mut any_dict = false;
     let mut can_fast = g.sp.topk == 0;
@@ -434,7 +432,7 @@ pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Resul
         return Ok(true);
     }
     for wt in folds {
-        if wt.dict.n_active > 0 && !unsafe { spill_worker_dict(&g.sp, wt, err) } {
+        if wt.dict.n_active > 0 && !spill_worker_dict(&g.sp, wt, err) {
             return Err(());
         }
     }

@@ -271,18 +271,17 @@ pub unsafe fn sift_agg_par_shape_fill(
         };
     }
 }
-pub unsafe fn sift_agg_par_leader_bytes(pn: *mut CSiftAggParNode) -> usize {
+pub unsafe fn sift_agg_par_leader_bytes(pn: &CSiftAggParNode) -> usize {
     unsafe {
-        let pn_r = &*pn;
-        let mut b = GetMemoryChunkSpace(pn.cast()) + GetMemoryChunkSpace(pn_r.sources.cast());
-        if !pn_r.plan.refs.is_null() {
-            b += GetMemoryChunkSpace(pn_r.plan.refs);
+        let mut b = GetMemoryChunkSpace(ptr::from_ref(pn).cast_mut().cast()) + GetMemoryChunkSpace(pn.sources.cast());
+        if !pn.plan.refs.is_null() {
+            b += GetMemoryChunkSpace(pn.plan.refs);
         }
-        if !pn_r.plan.staged_dead.is_null() {
-            b += GetMemoryChunkSpace(pn_r.plan.staged_dead.cast());
+        if !pn.plan.staged_dead.is_null() {
+            b += GetMemoryChunkSpace(pn.plan.staged_dead.cast());
         }
-        if !pn_r.staged_start.is_null() {
-            b += GetMemoryChunkSpace(pn_r.staged_start.cast());
+        if !pn.staged_start.is_null() {
+            b += GetMemoryChunkSpace(pn.staged_start.cast());
         }
         b
     }
@@ -316,19 +315,19 @@ pub unsafe fn par_src_begin(
         })
     }
 }
-pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError> {
+pub unsafe fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
     unsafe {
-        let cls = if (*(*pn_ptr).spec).rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM };
+        let cls = if (*pn.spec).rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM };
         let raw = sift_mem_budget_bytes(cls, 1, 1);
-        let ldr = sift_agg_par_leader_bytes(pn_ptr);
-        let bgt = raw.max(ldr.saturating_add((*pn_ptr).plan_window));
-        let grant: *mut u8 = (*pn_ptr).owner.grant.as_mut_ptr().cast();
-        c_try(|| sift_mem_commit(grant.cast(), (*pn_ptr).mcx, bgt))?;
-        if !(*pn_ptr).staged_start.is_null() {
-            if (*pn_ptr).streams {
-                c_try(|| delete_units(pn_ptr.cast()))?;
+        let ldr = sift_agg_par_leader_bytes(pn);
+        let bgt = raw.max(ldr.saturating_add(pn.plan_window));
+        let grant: *mut u8 = pn.owner.grant.as_mut_ptr().cast();
+        c_try(|| sift_mem_commit(grant.cast(), pn.mcx, bgt))?;
+        if !pn.staged_start.is_null() {
+            if pn.streams {
+                c_try(|| delete_units(ptr::from_mut(pn).cast()))?;
             }
-            let (r, sd, ss) = ((*pn_ptr).plan.refs, (*pn_ptr).plan.staged_dead, (*pn_ptr).staged_start);
+            let (r, sd, ss) = (pn.plan.refs, pn.plan.staged_dead, pn.staged_start);
             c_try(|| {
                 pfree(r.cast());
                 if !sd.is_null() {
@@ -336,14 +335,13 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
                 }
                 pfree(ss.cast());
             })?;
-            (*pn_ptr).plan.refs = ptr::null_mut();
-            (*pn_ptr).plan.staged_dead = ptr::null_mut();
-            (*pn_ptr).staged_start = ptr::null_mut();
+            pn.plan.refs = ptr::null_mut();
+            pn.plan.staged_dead = ptr::null_mut();
+            pn.staged_start = ptr::null_mut();
         }
-        if (*pn_ptr).plan_window != 0 {
-            return c_try(|| sift_agg_par_stream_units(pn_ptr, bgt));
+        if pn.plan_window != 0 {
+            return c_try(|| sift_agg_par_stream_units(pn, bgt));
         }
-        let pn = &mut *pn_ptr;
         let ns = pn.nsources as usize;
         let mut st: CSiftAggScanStats = FromZeros::new_zeroed();
         let mut each = vec![
@@ -425,10 +423,10 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
         Ok(gr)
     }
 }
-pub unsafe fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
+pub unsafe fn sift_agg_par_node_list_units(pn: &mut CSiftAggParNode) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
             list_units(pn)
         })
     }
@@ -440,7 +438,7 @@ unsafe fn estimate_shape(
 ) -> Result<usize, SiftError> {
     unsafe {
         let sp = &*pn.spec;
-        let ldr = sift_agg_par_leader_bytes(ptr::from_mut(pn));
+        let ldr = sift_agg_par_leader_bytes(pn);
         let mut pinfo = [0u64; 4];
         fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
         let nw = pinfo[0] as i32;
@@ -533,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pc
                 let raw = sift_mem_raw_bytes(cls);
                 if !pn.alone
                     && pn.plan_window != 0
-                    && !sift_mem_fits(raw, sift_agg_par_leader_bytes(ptr::from_mut(pn)), pn.plan_window)
+                    && !sift_mem_fits(raw, sift_agg_par_leader_bytes(pn), pn.plan_window)
                 {
                     pn.alone = true;
                 }
