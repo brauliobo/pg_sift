@@ -246,7 +246,6 @@ pub fn add_path_parts(
         let root = p.root;
         let nparts = parts.len() as i32;
         let mut prune: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-        prune.nparts = nparts;
         let gexprs = if p.spec.scan && p.scan_spec.keys.count() > 0 {
             summary::group_exprs_of(root.cast())? as usize as u64
         } else {

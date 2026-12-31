@@ -3,7 +3,6 @@ use super::{
     rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
-use crate::guard::opt_slice;
 use crate::hooks::{pg_children_iter, pg_fields, sift_agg_spec_fold_set};
 use crate::plan::consts::{RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT};
 use crate::plan::node::ca::{self, Request};
@@ -90,14 +89,6 @@ pub fn emit_explain_ops(es: *mut sift_abi::PgExplainState, ops: &[ExplainOp]) ->
         }
     }
     Ok(())
-}
-#[inline]
-pub unsafe fn spec_part_oid(spec: &CSiftAggSpec, k: usize) -> u32 {
-    if spec.nparts > 0 { unsafe { opt_slice(spec.part_index, spec.nparts as usize)[k] } } else { spec.relid }
-}
-#[inline]
-pub unsafe fn spec_part_is_table(spec: &CSiftAggSpec, k: usize) -> bool {
-    if spec.nparts > 0 { unsafe { opt_slice(spec.part_is_table, spec.nparts as usize)[k] } } else { spec.is_table }
 }
 fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -408,8 +399,8 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             if spec.affine || pg_list_len(tlist.cast())? < spec.keys.len() {
                 return Ok(());
             }
-            let oid0 = spec_part_oid(spec, 0);
-            let tbl0 = spec_part_is_table(spec, 0);
+            let oid0 = spec.source_relid(0);
+            let tbl0 = spec.source_is_table(0);
             let mut keys = ptr::null_mut();
             let targets = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast());
             for (i, (col, tle)) in spec.keys.iter().zip(targets).enumerate() {
@@ -462,8 +453,8 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
     unsafe {
         rs_void(|| {
             let spec = &*spec_ptr;
-            let oid0 = spec_part_oid(spec, 0);
-            let tbl0 = spec_part_is_table(spec, 0);
+            let oid0 = spec.source_relid(0);
+            let tbl0 = spec.source_is_table(0);
             let mut names = Vec::new();
             for agg in &*spec.calls {
                 if agg.kind == SAGG_COUNT_ROWS {

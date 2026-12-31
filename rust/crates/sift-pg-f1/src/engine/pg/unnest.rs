@@ -116,7 +116,7 @@ unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*con
             && spec.calls[0].fclause == 0
             && spec.sets.count() == 0
             && spec.nfilters == 0
-            && spec.nfuncs == 0
+            && spec.funcs.is_empty()
             && spec.text_queries.is_null()
             && spec.jsonqual.is_null()
             && spec.vqual.is_null()

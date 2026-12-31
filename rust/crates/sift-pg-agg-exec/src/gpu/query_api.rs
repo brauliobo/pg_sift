@@ -128,7 +128,7 @@ unsafe fn agg_gpu_agg_inner(
             sp.nderive,
             !sp.vqual.is_null(),
             sp.sets.count(),
-            sp.nfuncs,
+            sp.funcs.count(),
             sp.calls.count(),
             !sp.jsonqual.is_null(),
             keys_plain,

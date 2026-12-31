@@ -249,7 +249,6 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     ap.spec.ext = ext.cast();
     ap.spec.jmembers = jmem;
     ap.freg = u2p(invoke::new_registry()?);
-    ap.cap_funcs = 0;
     ap.why = AGG_REFUSE_NONE;
     ap.why_at = ptr::null_mut();
     Ok(!ap.ops.is_null()

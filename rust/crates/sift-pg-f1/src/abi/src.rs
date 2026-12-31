@@ -177,21 +177,6 @@ pub struct SiftF1SrcC {
     pub ords: [u32; SIFT_VEC_LEN],
     pub tids: [CItemPointerData; SIFT_VEC_LEN],
 }
-/// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAggSpecC {
-    pub _head: [u64; 861],
-    pub vqual: *mut sift_abi::PgList,
-    pub vqual_prune_n: c_int,
-    pub _mid_pad: u32,
-    pub _mid: [u64; 2449],
-    pub tid_range: bool,
-    pub _tid_pad: [u8; 7],
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub _tail: [u64; 4],
-}
 /// C-ABI mirror of `SiftTombMemo` (`src/core/f1/tomb/tomb.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

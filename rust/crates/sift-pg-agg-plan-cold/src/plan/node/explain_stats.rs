@@ -1,6 +1,5 @@
 use super::explain::{
     cstr_owned, emit_explain_ops, explain_col_name, explain_list, explain_meta, explain_text, explain_uint,
-    spec_part_is_table, spec_part_oid,
 };
 use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_strdup_cx, rs_void};
 use crate::guard::opt_slice;
@@ -48,8 +47,8 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 return Ok(());
             }
             let keys = slice_i32(spec.keys.as_ptr(), spec.keys.count());
-            let oid0 = spec_part_oid(spec, 0);
-            let tbl0 = spec_part_is_table(spec, 0);
+            let oid0 = spec.source_relid(0);
+            let tbl0 = spec.source_is_table(0);
             let mut labels = ptr::null_mut();
             for item in topk_items {
                 let Some(col) = keys.get(item.pos as usize) else {

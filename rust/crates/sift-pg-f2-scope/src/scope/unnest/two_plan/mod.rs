@@ -356,7 +356,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
         || spec.rows
         || spec.topk != 0
         || spec.sets.count() != 0
-        || spec.nfuncs != 0
+        || !spec.funcs.is_empty()
         || spec.affine
         || !spec.scope_weights.is_null()
         || spec.tid_range

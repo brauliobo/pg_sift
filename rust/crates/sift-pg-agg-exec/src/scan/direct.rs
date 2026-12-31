@@ -418,7 +418,7 @@ pub fn prepare_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             let sp = &*a.p1.cast::<CSiftAggSpec>();
             let info = css_info(a.p0.cast());
             let desc = slot_desc(u64_p(info[1]));
-            if sp.nparts == 0 && sp.ext.is_null() && sp.text_indexoid == 0 {
+            if sp.parts.is_empty() && sp.ext.is_null() && sp.text_indexoid == 0 {
                 let (_plan, qual) = crate::host::scan_plan_qual(a.p0)?;
                 let has_qual = !qual.is_null();
                 let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(a.p0.cast());

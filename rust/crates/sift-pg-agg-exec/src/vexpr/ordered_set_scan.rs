@@ -1,5 +1,4 @@
 use crate::abi::core_args::SiftCoreBArgs;
-use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
@@ -206,11 +205,11 @@ unsafe fn explain_doc_reads_inner(
     }
 }
 fn explain_parts_inner(sp: &CSiftAggSpec, es: *mut PgExplainState) -> Result<(), SiftError> {
-    if sp.nparts == 0 {
+    if sp.parts.is_empty() {
         return Ok(());
     }
     let parts_none = i64::from(sp.parts_none);
-    explain_int(es, c"Partitions Considered", i64::from(sp.nparts) - parts_none)?;
+    explain_int(es, c"Partitions Considered", i64::from(sp.parts.count()) - parts_none)?;
     let removed = i64::from(sp.parts_removed) + parts_none;
     if removed > 0 {
         explain_int(es, c"Partitions Removed", removed)?;
@@ -250,7 +249,7 @@ pub unsafe extern "C" fn exec_agg_explain(
         let sp = &*s.spec;
         let st = &*s.stats;
         let heap_reread_rows = st.heap_reread_rows + s.par_heap_reread_rows;
-        c_try(|| sift_agg_explain_index(es, sift_agg_spec_part_oid(sp, 0), sift_agg_spec_part_is_table(sp, 0)))?;
+        c_try(|| sift_agg_explain_index(es, sp.source_relid(0), sp.source_is_table(0)))?;
         explain_parts_inner(&*s.spec, es)?;
         c_try(|| sift_explain_sources(node.cast(), es))?;
         if s.analyze && st.global_order_reads > 0 {

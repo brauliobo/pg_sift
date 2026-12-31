@@ -82,7 +82,6 @@ pub struct CAggPlan {
     pub part_leaves: *mut sift_abi::PgList,
     pub spec: CSiftAggSpec,
     pub key_bit: *mut c_int,
-    pub cap_funcs: c_int,
     pub scan_tlist: *mut sift_abi::PgList,
     pub scan_lookup: *mut sift_pg_sys::pg::HTAB,
     pub generated: *mut sift_abi::PgList,

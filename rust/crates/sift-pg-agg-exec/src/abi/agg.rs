@@ -1,21 +1,15 @@
 use crate::abi::vec::CSiftGranuleDict;
-use crate::consts::SIFT_AGG_MAX_KEYS;
 pub use crate::consts::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE};
+pub use crate::group::abi::{CAggDistState, CAggSet};
 use crate::group::cmp::CSiftArena;
 pub use crate::shared::exec::CSiftAggBudget;
+pub use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::c_void;
 use sift_abi::HostMemCtx;
+pub use sift_pg_base::abi::agg_types::{
+    CSiftAggBin, CSiftAggCall, CSiftAggCol, CSiftAggFunc, CSiftAggPart, CSiftAggSpec,
+};
 pub use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_PAR_MAX_THREADS};
-/// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`, size 132).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggFunc {
-    pub nargs: i32,
-    pub key: [i32; SIFT_AGG_MAX_KEYS],
-}
-pub use crate::group::abi::{CAggDistState, CAggSet};
-pub use crate::vexpr::expr_str::CSiftAggDerive;
-pub use sift_pg_base::abi::agg_types::{CSiftAggBin, CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 /// C-ABI mirror of `SiftTextArena` (`src/agg/gen/gen.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

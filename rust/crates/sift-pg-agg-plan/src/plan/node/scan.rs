@@ -144,7 +144,7 @@ pub fn exec_run_rows_init(a: &mut CExecArgs) -> Result<(), SiftError> {
         if !a.flag_a {
             let (offset, count) = crate::plan::node::snapshot::row_limits(st.cast())?;
             a.i64_a = offset;
-            a.i32_a = spec.nparts;
+            a.i32_a = spec.parts.count();
             a.i32_b = snap.sources;
             if !spec.topk_count.is_null() {
                 spec.topk = count;
@@ -229,8 +229,8 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
         let nsources = a.i32_b;
         let spec = &*ca::alloc_sources(st.cast(), nsources)?.cast::<CSiftAggSpec>();
         for k in 0..(nsources.max(0) as usize) {
-            let oid = super::explain::spec_part_oid(spec, k);
-            let is_tbl = super::explain::spec_part_is_table(spec, k);
+            let oid = spec.source_relid(k);
+            let is_tbl = spec.source_is_table(k);
             ca::open_source(is_tbl, st.cast(), k as i32, oid)?;
         }
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
@@ -460,7 +460,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         pg_list_free(quals)?;
         pg_free(text_ptr.cast());
         let ps = crate::plan::node::snapshot::parts_signature(st.cast())?;
-        let parts_sig = if spec.nparts > 0 { ps.signature } else { 0 };
+        let parts_sig = if !spec.parts.is_empty() { ps.signature } else { 0 };
         let cp_ok = ca::fuse_params(st.cast(), a.ptr_a.cast())?;
         ca::explain_only(!cp_ok, st.cast(), a.ptr_a.cast(), a.i32_a, parts_sig, sig, a.u32_a)?;
         ca::describe_scan(st.cast(), a.ptr_a.cast())

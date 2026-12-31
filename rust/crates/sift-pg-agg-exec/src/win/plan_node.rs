@@ -203,7 +203,7 @@ pub unsafe fn build_window_spec(
                 return Ok(false);
             }
             let wx = &mut *out_r.winx;
-            out_r.win.n_funcs = wx.spec.nfuncs;
+            out_r.win.n_funcs = wx.spec.funcs.count();
             wx.spec.n_part = out_r.win.n_part;
             wx.spec.n_ord = out_r.win.n_ord;
             ps_order(ints.cast(), out_r);

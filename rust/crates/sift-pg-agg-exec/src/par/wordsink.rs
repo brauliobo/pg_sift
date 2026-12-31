@@ -58,7 +58,7 @@ pub unsafe fn sift_par_word_shape(
     unsafe {
         let (sp, sh) = (&*sp_raw, &mut *sh_raw);
         let eligible = !sp.is_table
-            && sp.nparts == 0
+            && sp.parts.is_empty()
             && !sp.rows
             && sp.sets.count() == 0
             && sp.nbins == 0

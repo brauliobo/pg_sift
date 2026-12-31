@@ -1,7 +1,7 @@
 //! Unit tests for the counts of a packed aggregate spec.
 
 use sift_col_am::spec_pack::{
-    PackSpecCoreIntsArgs, SpecBin, SpecCol, SpecFunc, pack_spec_core_ints, spec_unpack_counts,
+    PackSpecCoreIntsArgs, SpecBin, SpecCol, SpecFunc, SpecPart, pack_spec_core_ints, spec_unpack_counts,
 };
 
 fn packed() -> Vec<i32> {
@@ -14,8 +14,7 @@ fn packed() -> Vec<i32> {
         funcs: &[SpecFunc::default()],
         fcols: &[SpecCol::default()],
         bins: &[SpecBin::default()],
-        part_index: &[5, 6],
-        part_is_table: &[false, true],
+        parts: &[SpecPart { relid: 5, is_table: false }, SpecPart { relid: 6, is_table: true }],
         tail: &[0; 11],
         tid_lo: 0,
         tid_hi: 0,

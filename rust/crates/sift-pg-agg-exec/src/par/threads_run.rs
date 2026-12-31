@@ -71,7 +71,7 @@ unsafe fn shape_of(
     quals: *mut CParQual,
 ) -> bool {
     unsafe {
-        if sp.nparts != 0
+        if !sp.parts.is_empty()
             || !sp.ext.is_null()
             || !sp.jsonqual.is_null()
             || !sp.jmembers.is_null()

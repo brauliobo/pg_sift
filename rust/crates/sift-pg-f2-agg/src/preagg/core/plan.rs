@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             }
             let elem_unnest = sr.ext.as_ref().is_some_and(|e| e.unnest && e.elem.group_leaf >= 0);
             let star_ok = !elem_unnest && sift_agg_preagg_star_ok(spec.cast());
-            let early_exit = sr.nparts != 0
+            let early_exit = !sr.parts.is_empty()
                 || (!elem_unnest
                     && (rinfo.limit_of != 0
                         || sr.tid_range

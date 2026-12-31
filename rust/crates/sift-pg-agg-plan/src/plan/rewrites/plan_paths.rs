@@ -124,7 +124,7 @@ pub fn add_join_path_impl(
         let num_paths = numeric_paths(&raw const ap.spec)?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
         let postgres = path_avgs > 0 || !num_paths.is_null();
-        ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.nparts == 0 {
+        ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.parts.is_empty() {
             limit_of_impl(parse)?
         } else {
             0
@@ -143,7 +143,7 @@ pub fn add_join_path_impl(
             sets_groups_est: sg_est,
             sets_groups_raw: sg_raw,
             postgres,
-            nparts: ap.spec.nparts,
+            nparts: ap.spec.parts.count(),
             has_text: !ap.text.is_null(),
         });
         if !g_ok {

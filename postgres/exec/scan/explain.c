@@ -390,7 +390,7 @@ SiftStatus sift_ca_explain_only(bool flag0, SiftAggState *arg0, EState *arg1, in
 	st->explain_only = (index1 & EXEC_FLAG_EXPLAIN_ONLY) != 0,
 	st->arm = (SiftAggFuseArm){.owner = st,
 							   .indexoid = st->spec->relid,
-							   .is_table = sift_agg_spec_part_is_table(st->spec, 0),
+							   .is_table = sift_agg_spec_part(st->spec, 0).is_table,
 							   .nparts = st->spec->nparts,
 							   .parts_sig = value0,
 							   .snap = ((EState *)arg1)->es_snapshot,

@@ -235,17 +235,22 @@ typedef struct SiftAggRowOut
 	int			at;
 } SiftAggRowOut;
 struct SiftScopeWeights;
+typedef struct SiftAggPart
+{
+	Oid			relid;			/* the index of a partition, or its sift_table when is_table */
+	bool		is_table;
+} SiftAggPart;
 typedef struct SiftAggSpec
 {
 	const struct SiftScanRowMask *cpu_rows;
 	const struct SiftScopeWeights *scope_weights;
 	Oid			relid;			/* what the scan reads: the sift_col index, or the sift_table when is_table */
 	bool		is_table;
-	int			nparts;			/* a partitioned table: the index of each live partition, read into the one set of groups (indexoid is the first); 0 for one index */
-	Oid		   *part_index;
-	int			part_ncols;		/* the attributes of the partitioned table, and the attribute of each in every partition (part_attno[partition * part_ncols + attno - 1], 0 for a dropped one) */
-	AttrNumber *part_attno;
-	bool	   *part_is_table;	/* of each partition: its sift_table is read, not an index of it (the other fields of a partition are those of part_index) */
+	bool		summary_alone;	/* a question about the summary of route, whatever the plan reads (stored_share) */
+	int			nparts;			/* a partitioned table: each live partition, read into the one set of groups; 0 for one index */
+	SiftAggPart *parts;
+	int			npart_atts;		/* of each partition in turn, its attribute for each attribute of the partitioned table, 0 for a dropped one */
+	AttrNumber *part_atts;
 	struct PartitionPruneInfo *prune;	/* a generic plan: PostgreSQL's steps that prune the partitions on the values of the execution (agg/part_prune.c); NULL without them */
 	List	   *prune_rels;		/* the partitioned table of each PartitionedRelPruneInfo of prune, in order */
 	Expr	   *prune_array;	/* the array of `key = ANY (array)` whose elements the steps take one by one (agg/part_prune.c); NULL without one */
@@ -338,15 +343,10 @@ sift_agg_key_bin(const SiftAggSpec *spec, int key)
 			return &spec->bin[b];
 	return NULL;
 }
-static inline Oid
-sift_agg_spec_part_oid(const SiftAggSpec *s, int k)
+static inline SiftAggPart
+sift_agg_spec_part(const SiftAggSpec *s, int k)
 {
-	return s->nparts > 0 ? s->part_index[k] : s->relid;
-}
-static inline bool
-sift_agg_spec_part_is_table(const SiftAggSpec *s, int k)
-{
-	return s->nparts > 0 ? s->part_is_table[k] : s->is_table;
+	return s->nparts > 0 ? s->parts[k] : (SiftAggPart) {s->relid, s->is_table};
 }
 static inline int
 sift_agg_agg_xvec(const SiftAggSpec *s, int j)

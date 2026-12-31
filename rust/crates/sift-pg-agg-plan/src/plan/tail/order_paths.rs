@@ -137,13 +137,12 @@ pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     if !s.is_null() {
         let sp = unsafe { &*s };
         for p in [
-            sp.part_index.cast::<c_void>(),
-            sp.part_attno.cast::<c_void>(),
-            sp.part_is_table.cast::<c_void>(),
+            allocation(&sp.parts).cast::<c_void>(),
+            allocation(&sp.part_atts).cast(),
             allocation(&sp.keys).cast(),
             allocation(&sp.calls).cast(),
             allocation(&sp.sets).cast(),
-            sp.func,
+            allocation(&sp.funcs).cast(),
             sp.out.cast::<c_void>(),
             sp.ext.cast::<c_void>(),
             s.cast::<c_void>(),

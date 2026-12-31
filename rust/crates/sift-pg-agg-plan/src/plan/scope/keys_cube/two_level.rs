@@ -497,7 +497,7 @@ pub(super) fn two_level_summary_covered(cand: &CScopePlan) -> Result<bool, SiftE
         let mut spec: sift_pg_agg_exec::abi::spec::CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.relid = cand.spec.relid;
         spec.is_table = cand.spec.is_table;
-        spec.nparts = -1;
+        spec.summary_alone = true;
         spec.route = (&raw mut route).cast();
         let f = (*pa).stored_share;
         let share = sift_pg_base::pg::pg_try_call(|| f((&raw const spec).cast()))?;

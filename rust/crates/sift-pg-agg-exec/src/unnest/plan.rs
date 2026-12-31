@@ -474,7 +474,7 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
             allow_vqual,
             allow_month,
             sp.nbins,
-            sp.nfuncs,
+            sp.funcs.count(),
             !sp.text_queries.is_null(),
             !sp.jsonqual.is_null(),
             !sp.vqual.is_null(),

@@ -440,7 +440,7 @@ pub(super) fn agg_price_rs(
     let bq = backend::sift_range::index_paths::base_clauses(ix.cast_mut(), vqual.cast())?;
     let pg_vquals = bq;
     let key_share = sp.key_share;
-    let nparts = sp.nparts as i64;
+    let nparts = i64::from(sp.parts.count());
     let key_runs = sp.key_runs as i64;
     let mut n_datum_keys = 0i64;
     for &kc in &*sp.keys {

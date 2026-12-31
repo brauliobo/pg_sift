@@ -222,7 +222,7 @@ pub fn topk_paths_impl(
             if sp.sets.count() == 0
                 && sp.topk == 0
                 && sp.nord == 0
-                && sp.nparts == 0
+                && sp.parts.is_empty()
                 && !par_aware
                 && pavgs == 0
                 && !hnum

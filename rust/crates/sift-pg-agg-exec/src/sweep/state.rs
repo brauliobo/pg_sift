@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_sweep_dist_agg(
     let spec = unsafe { &*spec_raw };
     let ok = spec.sets.count() == 0
         && !has_ext
-        && spec.nparts == 0
+        && spec.parts.is_empty()
         && spec.topk == 0
         && !spec.rows
         && spec.text_indexoid == 0

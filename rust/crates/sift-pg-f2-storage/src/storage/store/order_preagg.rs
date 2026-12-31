@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         let spec = unsafe { PreaggSpec::from_raw(spec) };
         let sp = &spec.info;
         let scope_direct =
-            sp.has_route && sp.route_has_keys && sp.route_summary_oid != 0 && !sp.has_ext && sp.nparts < 0;
+            sp.has_route && sp.route_has_keys && sp.route_summary_oid != 0 && !sp.has_ext && sp.summary_alone;
         if scope_direct || spec.uses_scope_summary()? {
             let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
             let sum = OpenRel::<sift_abi::HostRel>::open(sp.route_summary_oid, LockMode::ACCESS_SHARE)?;

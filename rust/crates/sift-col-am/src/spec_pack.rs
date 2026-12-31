@@ -49,6 +49,14 @@ pub struct SpecFunc {
     pub key: [i32; SPEC_MAX_KEYS],
 }
 
+/// Portable mirror of `SiftAggPart`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SpecPart {
+    pub relid: u32,
+    pub is_table: bool,
+}
+
 /// Portable mirror of `SiftAggXSeries`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -498,7 +506,7 @@ pub fn unpack_ext_ints(
 }
 
 #[derive(Debug)]
-pub struct PackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+pub struct PackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pub relid: u32,
     pub is_table: bool,
     pub keys: &'a0 [SpecCol],
@@ -507,12 +515,11 @@ pub struct PackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9
     pub funcs: &'a3 [SpecFunc],
     pub fcols: &'a4 [SpecCol],
     pub bins: &'a5 [SpecBin],
-    pub part_index: &'a6 [u32],
-    pub part_is_table: &'a7 [bool],
-    pub tail: &'a8 [i32; 11],
+    pub parts: &'a6 [SpecPart],
+    pub tail: &'a7 [i32; 11],
     pub tid_lo: u64,
     pub tid_hi: u64,
-    pub dtail: &'a9 [i32; 7],
+    pub dtail: &'a8 [i32; 7],
 }
 /// Packs `SiftAggSpec`'s core integer stream (up to `sift_agg_derive_pack`).
 pub fn pack_spec_core_ints(
@@ -525,13 +532,12 @@ pub fn pack_spec_core_ints(
         funcs,
         fcols,
         bins,
-        part_index,
-        part_is_table,
+        parts,
         tail,
         tid_lo,
         tid_hi,
         dtail,
-    }: PackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    }: PackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Vec<i32> {
     let mut out = Vec::with_capacity(128);
     out.extend_from_slice(&[relid as i32, keys.len() as i32, aggs.len() as i32, i32::from(is_table)]);
@@ -567,10 +573,9 @@ pub fn pack_spec_core_ints(
     for b in bins {
         pack_bin(b, &mut out);
     }
-    out.push(part_index.len() as i32);
-    for i in 0..part_index.len() {
-        out.push(part_index[i] as i32);
-        out.push(i32::from(part_is_table[i]));
+    out.push(parts.len() as i32);
+    for part in parts {
+        out.extend_from_slice(&[part.relid as i32, i32::from(part.is_table)]);
     }
     out.extend_from_slice(tail);
     push_i64(&mut out, tid_lo as i64);
@@ -604,7 +609,7 @@ pub fn spec_unpack_counts(inp: &[i32]) -> Result<[usize; 5], SiftError> {
 }
 
 #[derive(Debug)]
-pub struct UnpackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11, 'a12, 'a13, 'a14> {
+pub struct UnpackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11, 'a12, 'a13> {
     pub inp: &'a0 [i32],
     pub keys: &'a1 mut [SpecCol],
     pub aggs: &'a2 mut [SpecCall],
@@ -614,12 +619,11 @@ pub struct UnpackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, '
     pub nfcols_out: &'a6 mut i32,
     pub bins: &'a7 mut [SpecBin],
     pub nbins_out: &'a8 mut i32,
-    pub part_index: &'a9 mut [u32],
-    pub part_is_table: &'a10 mut [bool],
-    pub tail_out: &'a11 mut [i32; 11],
-    pub tid_lo_out: &'a12 mut u64,
-    pub tid_hi_out: &'a13 mut u64,
-    pub dtail_out: &'a14 mut [i32; 7],
+    pub parts: &'a9 mut [SpecPart],
+    pub tail_out: &'a10 mut [i32; 11],
+    pub tid_lo_out: &'a11 mut u64,
+    pub tid_hi_out: &'a12 mut u64,
+    pub dtail_out: &'a13 mut [i32; 7],
 }
 /// Unpacks `SiftAggSpec`'s core integer stream and returns the next `at` offset for `sift_agg_derive_unpack`.
 pub fn unpack_spec_core_ints(
@@ -633,13 +637,12 @@ pub fn unpack_spec_core_ints(
         nfcols_out,
         bins,
         nbins_out,
-        part_index,
-        part_is_table,
+        parts,
         tail_out,
         tid_lo_out,
         tid_hi_out,
         dtail_out,
-    }: UnpackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    }: UnpackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> usize {
     let mut at = 4usize;
     for k in keys.iter_mut() {
@@ -675,13 +678,10 @@ pub fn unpack_spec_core_ints(
     }
     *nfcols_out = take_run(inp, &mut at, fcols, unpack_col);
     *nbins_out = take_run(inp, &mut at, bins, unpack_bin);
-    let nparts = inp[at].max(0) as usize;
-    at += 1;
-    for k in 0..nparts {
-        part_index[k] = inp[at] as u32;
-        part_is_table[k] = inp[at + 1] != 0;
-        at += 2;
-    }
+    take_run(inp, &mut at, parts, |inp, at| {
+        *at += 2;
+        SpecPart { relid: inp[*at - 2] as u32, is_table: inp[*at - 1] != 0 }
+    });
     tail_out.copy_from_slice(&inp[at..at + 11]);
     at += 11;
     *tid_lo_out = take_i64(inp, &mut at) as u64;

@@ -410,7 +410,8 @@ SiftStatus sift_pg_plan_agg_spec_of_source(void *p_0, void *p_1, void *p_2, int6
 			double		groups = u64_f64(u_0);
 			SiftRsPartLeafPrice *out = p_2;
 			SiftAggSpec spec = *sift_agg_spec_of_source(&p->spec, k), alone = spec;
-			SiftAggRelSource src = {.reloid = sift_agg_spec_part_oid(&p->spec, k), .is_table = sift_agg_spec_part_is_table(&p->spec, k)};
+			SiftAggPart part = sift_agg_spec_part(&p->spec, k);
+			SiftAggRelSource src = {.reloid = part.relid, .is_table = part.is_table};
 			bool		walks = false;
 			foreach_ptr(IndexOptInfo, ix, leaf->indexlist)
 				if (ix->indexoid == src.reloid)

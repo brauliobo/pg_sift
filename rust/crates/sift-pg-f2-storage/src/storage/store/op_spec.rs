@@ -119,7 +119,8 @@ fn spec_info(
     o.derived_list_preagg = sp.derived_list_preagg;
     o.derived_preagg = sp.derived_preagg;
     o.prune_share_ppm = sp.prune_share_ppm;
-    o.nparts = sp.nparts;
+    o.nparts = sp.parts.count();
+    o.summary_alone = sp.summary_alone;
     o.has_vqual = !sp.vqual.is_null();
     o.tid_range = sp.tid_range;
     o.has_scope_weights = !sp.scope_weights.is_null();

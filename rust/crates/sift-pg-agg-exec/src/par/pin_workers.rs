@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_par_ts_shape(
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         if s.is_table
-            || s.nparts != 0
+            || !s.parts.is_empty()
             || !s.ext.is_null()
             || s.rows
             || s.sets.count() != 0

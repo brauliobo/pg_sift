@@ -83,7 +83,7 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     let max_keys =
         unsafe { crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) } as c_int;
     if sp.is_table
-        || sp.nparts != 0
+        || !sp.parts.is_empty()
         || sp.rows
         || sp.sets.count() != 0
         || sp.nfilters != 0

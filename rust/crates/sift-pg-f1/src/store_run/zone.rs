@@ -1,4 +1,4 @@
-use crate::abi::src::{ScanKeyDataC, SiftAggSpecC};
+use crate::abi::src::ScanKeyDataC;
 use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
@@ -10,6 +10,7 @@ use crate::abi::ws::{
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLayoutC;
+use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::store_run::sift_f1_att_leaf;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
@@ -25,7 +26,7 @@ pub unsafe extern "C" fn sift_f1_spec_scan(
 ) -> SiftF1ScanC {
     unsafe {
         let mut out: SiftF1ScanC = if scan.is_null() { sift_pg_base::zero::FromZeros::new_zeroed() } else { *scan };
-        let sp = &*(spec as *const SiftAggSpecC);
+        let sp = &*spec.cast::<CSiftAggSpec>();
         out.tid_range = sp.tid_range;
         out.tid_lo = sp.tid_lo;
         out.tid_hi = sp.tid_hi;
@@ -122,10 +123,10 @@ pub(crate) unsafe fn f1_key_scan_impl(
     index: *mut HostRel,
     keys: *const ScanKeyDataC,
     nkeys: c_int,
-    spec: *const SiftAggSpecC,
+    spec: Option<&CSiftAggSpec>,
 ) -> Result<SiftF1ScanC, SiftError> {
     unsafe {
-        let nprune: c_int = if spec.is_null() { 0 } else { (*(spec as *const SiftAggSpecC)).vqual_prune_n };
+        let nprune: c_int = spec.map_or(0, |spec| spec.vqual_prune_n);
         let cap = (nkeys.max(0) as usize) + (nprune.max(0) as usize) + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1;
         let prunes = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap, true)?;
         let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -163,7 +164,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
             scan.ntypes += 1;
         }
         if nprune > 0 {
-            let vqual = (*(spec as *const SiftAggSpecC)).vqual as *const u8;
+            let vqual = spec.map_or(ptr::null_mut(), |spec| spec.vqual);
             for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).take(nprune as usize) {
                 let ok = host_out(false, |output, err| {
                     shape_qual_try(index, lay, q, scan.prunes.add(scan.nprunes as usize), output, err)
@@ -183,7 +184,7 @@ pub unsafe fn sift_rs_f1_key_scan(
     spec: *const sift_abi::handles::SiftAggSpec,
     out: *mut SiftF1ScanC,
 ) -> Result<(), SiftError> {
-    let s = unsafe { f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())? };
+    let s = unsafe { f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast::<CSiftAggSpec>().as_ref())? };
     unsafe { *out = s };
     Ok(())
 }
@@ -305,7 +306,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
                 "Format 1 has no device parts or scope summaries to scan index {relid} by"
             )));
         }
-        let mut scan = f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())?;
+        let mut scan = f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast::<CSiftAggSpec>().as_ref())?;
         f1_star_prunes_impl(index, star, &mut scan)?;
         let quals = zone_scankey_quals_try(index, keys, nkeys)?;
         zone_fold_run_try(
@@ -336,7 +337,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
 ) -> Result<(), SiftError> {
     unsafe {
         let scan: SiftF1ScanC = if !index.is_null() {
-            f1_key_scan_impl(index, keys.cast(), nkeys, ptr::null())?
+            f1_key_scan_impl(index, keys.cast(), nkeys, None)?
         } else {
             sift_pg_base::zero::FromZeros::new_zeroed()
         };

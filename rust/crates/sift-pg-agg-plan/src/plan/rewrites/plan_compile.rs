@@ -41,7 +41,7 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg::{
     bms_is_empty, bms_is_member, copy_object, expr_type_mod_coll, list_first, list_len, list_make1, list_nth,
-    list_to_vec, palloc, pg_equal, tag_of, tlist_add,
+    list_to_vec, pg_equal, tag_of, tlist_add,
 };
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR};
@@ -111,20 +111,8 @@ pub fn add_scan_var(p: *mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<(), Si
 }
 
 fn push_func(ap: &mut CAggPlan, func: CSiftAggFunc) -> Result<(), SiftError> {
-    let at = ap.spec.nfuncs;
-    if at >= ap.cap_funcs {
-        ap.cap_funcs = (ap.cap_funcs * 2).max(8);
-        let bytes = (ap.cap_funcs as usize) * core::mem::size_of::<CSiftAggFunc>();
-        ap.spec.func = if ap.spec.func.is_null() {
-            palloc(bytes)?.cast()
-        } else {
-            (crate::plan::host::pg::resize(ap.spec.func.cast(), bytes as u64)?).cast()
-        };
-    }
-    // SAFETY: `spec.func` has room for `cap_funcs` items.
-    unsafe { ap.spec.func.cast::<CSiftAggFunc>().add(at as usize).write(func) };
-    ap.spec.nfuncs += 1;
-    Ok(())
+    // SAFETY: as in `push_call`.
+    unsafe { ap.spec.funcs.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), func) }
 }
 
 fn push_call(ap: &mut CAggPlan, call: CSiftAggCall) -> Result<(), SiftError> {
@@ -531,7 +519,7 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
     let ap = unsafe { &mut *p };
     let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     call.kind = SAGG_GROUPING;
-    call.arg.attno = ap.spec.nfuncs;
+    call.arg.attno = ap.spec.funcs.count();
     call.restype = INT4OID;
     push_func(ap, f)?;
     push_call(ap, call)?;

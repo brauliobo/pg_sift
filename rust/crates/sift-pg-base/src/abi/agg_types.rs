@@ -345,6 +345,22 @@ pub struct CSiftAggExt {
     pub test_inits: *mut c_void,
 }
 
+/// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`, size 132).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggFunc {
+    pub nargs: i32,
+    pub key: [i32; SIFT_AGG_MAX_KEYS],
+}
+
+/// C-ABI mirror of `SiftAggPart` (`src/agg/engine.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggPart {
+    pub relid: u32,
+    pub is_table: bool,
+}
+
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -353,11 +369,9 @@ pub struct CSiftAggSpec {
     pub scope_weights: *const c_void,
     pub relid: u32,
     pub is_table: bool,
-    pub nparts: c_int,
-    pub part_index: *mut u32,
-    pub part_ncols: c_int,
-    pub part_attno: *mut i16,
-    pub part_is_table: *mut bool,
+    pub summary_alone: bool,
+    pub parts: CountedArray<CSiftAggPart>,
+    pub part_atts: CountedArray<i16>,
     pub prune: *mut c_void,
     pub prune_rels: *mut c_void,
     pub prune_array: *mut c_void,
@@ -368,8 +382,7 @@ pub struct CSiftAggSpec {
     pub keys: CountedArray<CSiftAggCol>,
     pub calls: CountedArray<CSiftAggCall>,
     pub sets: CountedArray<u32>,
-    pub nfuncs: c_int,
-    pub func: *mut c_void,
+    pub funcs: CountedArray<CSiftAggFunc>,
     pub fact_quals: *mut c_void,
     pub indexqual: *mut c_void,
     pub nfilters: c_int,
@@ -460,7 +473,33 @@ impl CSiftAggSpec {
     pub fn check_counts(&self) -> Result<(), SiftError> {
         self.keys.check()?;
         self.calls.check()?;
-        self.sets.check()
+        self.sets.check()?;
+        self.funcs.check()?;
+        self.parts.check()?;
+        self.part_atts.check()
+    }
+
+    /// The index, or the table, that `source` of the scan reads.
+    pub fn source_relid(&self, source: usize) -> u32 {
+        self.parts.get(source).map_or(self.relid, |part| part.relid)
+    }
+
+    pub fn source_is_table(&self, source: usize) -> bool {
+        self.parts.get(source).map_or(self.is_table, |part| part.is_table)
+    }
+
+    /// The attributes of the partitioned table; 0 when its partitions number theirs as it does.
+    pub fn part_natts(&self) -> usize {
+        self.part_atts.len() / self.parts.len().max(1)
+    }
+
+    pub fn source_atts(&self, source: usize) -> &[i16] {
+        self.part_atts.chunks_exact(self.part_natts().max(1)).nth(source).unwrap_or_default()
+    }
+
+    pub fn source_attno(&self, source: usize, attno: i16) -> i16 {
+        let at = usize::try_from(i32::from(attno) - 1).ok();
+        at.and_then(|at| self.source_atts(source).get(at)).copied().unwrap_or(attno)
     }
 }
 
@@ -590,6 +629,8 @@ pub struct SiftAdaptiveFilter {
 crate::from_zeros!(
     CSiftAggCol,
     CSiftAggCall,
+    CSiftAggFunc,
+    CSiftAggPart,
     CSiftAggSpec,
     CSiftVexprMaskIn,
     CSiftAggDerive,

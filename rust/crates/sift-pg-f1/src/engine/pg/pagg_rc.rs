@@ -13,6 +13,7 @@ use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
 use crate::engine::{
     BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, SCL_SCALAR, SCV_CODE, SCV_I32, SCV_I64,
 };
+use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_col_key_numeric;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -378,7 +379,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
     let lay_res = unsafe { rlay.try_call() };
-    let spec = unsafe { &*a.spec.cast::<crate::abi::src::SiftAggSpecC>() };
+    let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
     let vqual = spec.vqual;
     let quals = a.quals;
     let n1 = unsafe { list_len(vqual.cast()) };

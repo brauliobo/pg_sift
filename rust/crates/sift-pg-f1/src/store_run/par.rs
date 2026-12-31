@@ -60,7 +60,12 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
         let s = alloc_typed_in::<F1ParScanC>(cx, 1, true)?;
         let mut key_scan: SiftF1ScanC = if !index.is_null() {
-            f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())?
+            f1_key_scan_impl(
+                index,
+                keys.cast(),
+                nkeys,
+                spec.cast::<crate::execution_kernels::agg_abi::CSiftAggSpec>().as_ref(),
+            )?
         } else {
             sift_pg_base::zero::FromZeros::new_zeroed()
         };

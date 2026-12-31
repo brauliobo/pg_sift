@@ -267,7 +267,7 @@ unsafe fn spec_cube_aggs(
 ) -> bool {
     unsafe {
         let sp = &*spec;
-        if ((sp.sets.count() != 0 || sp.nfuncs != 0) && !sets)
+        if ((sp.sets.count() != 0 || !sp.funcs.is_empty()) && !sets)
             || (!sp.ext.is_null() && (!sets || !agg_preagg_star_ok_inner(spec)))
             || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
             || !sp.jsonqual.is_null()

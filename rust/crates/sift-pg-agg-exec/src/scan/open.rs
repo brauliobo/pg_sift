@@ -99,7 +99,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
     unsafe {
         let spec = &*s;
         if spec.rows
-            || spec.nparts != 0
+            || !spec.parts.is_empty()
             || !spec.ext.is_null()
             || !spec.indexqual.is_null()
             || !spec.jsonqual.is_null()

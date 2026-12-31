@@ -8,8 +8,8 @@ use crate::abi::pg_leaves::{
     add_path, agg_exact_float, c_try, contain_subplans, cpu_operator_cost, create_gather_merge_path,
     create_gather_path, create_projection_path, debug_parallel_query, is_parallel_safe, lappend, list_iter_ptr,
     node_fields, node_tag, p_u64, parallel_setup_cost, parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped,
-    sift_agg_par_min_rows, sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits, sift_parallel_scan,
-    sift_plan_copy, sift_plan_keys, sift_plan_parallel, sift_plan_price, u64_p,
+    sift_agg_par_min_rows, sift_mem_fits, sift_parallel_scan, sift_plan_copy, sift_plan_keys, sift_plan_parallel,
+    sift_plan_price, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
@@ -289,11 +289,11 @@ unsafe fn lk_ser_why(
 unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
         let sp = &*sp;
-        let n = sp.nparts.max(1);
+        let n = sp.parts.len().max(1);
         let mut str_mode = false;
         let bgt = sift_mem_raw_bytes(if sp.rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM });
         for k in 0..n {
-            let ops = sift_store_ops_for_oid(sift_agg_spec_part_oid(sp, k), sift_agg_spec_part_is_table(sp, k))
+            let ops = sift_store_ops_for_oid(sp.source_relid(k), sp.source_is_table(k))
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
             let par = if !ops.is_null() { sift_agg_par_ops(&*sp, ops) } else { ptr::null() };
             if par.is_null() || (k != 0 && str_mode != (*par).plan_stream.is_some()) {
@@ -450,7 +450,8 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             let cp = par_safe_ch(root, cp_in.cast(), sp.ext)?;
             if !sp.ext.is_null() {
                 let x = &*sp.ext;
-                let bad_ext = if x.unnest { sp.is_table || sp.nparts > 0 } else { !sift_agg_ext_piped(sp.ext.cast()) };
+                let bad_ext =
+                    if x.unnest { sp.is_table || !sp.parts.is_empty() } else { !sift_agg_ext_piped(sp.ext.cast()) };
                 if bad_ext {
                     return Ok(c"the rows it unnests are made by the process that runs the scan".as_ptr());
                 }
@@ -504,12 +505,9 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 && qf[7] == 0
             {
                 let mut tl = true;
-                for k in 0..sp.nparts.max(1) {
-                    let ops = sift_store_ops_for_oid(
-                        sift_agg_spec_part_oid(&raw const sp, k),
-                        sift_agg_spec_part_is_table(&raw const sp, k),
-                    )
-                    .cast::<crate::abi::win_topn::CSiftStoreOps>();
+                for k in 0..sp.parts.len().max(1) {
+                    let ops = sift_store_ops_for_oid(sp.source_relid(k), sp.source_is_table(k))
+                        .cast::<crate::abi::win_topn::CSiftStoreOps>();
                     if ops.is_null() {
                         tl = false;
                         break;
@@ -689,7 +687,7 @@ pub fn join_parallel_safe(
 ) -> Result<bool, SiftError> {
     let host_root = root.as_ptr().cast();
     let having: *mut sys::Node = having.map_or(ptr::null_mut(), PgRef::as_ptr);
-    if no_workers_planned(root, rel) || spec.text_indexoid != 0 || spec.nparts > 0 {
+    if no_workers_planned(root, rel) || spec.text_indexoid != 0 || spec.parts.count() != 0 {
         return Ok(false);
     }
     // SAFETY: the planner object and the trees of the spec are live while the plan is made.

@@ -6,7 +6,7 @@ use crate::abi::pg_leaves::{
     fast_disabled, float_overflow_error, node_fields, node_tag, pg_realloc, pwt_pg_entry, repalloc_huge_try,
     sift_pwt_finalize, sift_pwt_invariant, u64_p,
 };
-use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
+use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use crate::abi::win_topn::{CSiftCardStatsView, CSiftColCardStats, CSiftTextSlot};
 use crate::c::sift_host_limit_get;
@@ -379,44 +379,6 @@ pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
             }
         }
         -1
-    }
-}
-#[inline]
-pub unsafe fn sift_agg_spec_part_oid(sp: *const CSiftAggSpec, k: c_int) -> u32 {
-    unsafe {
-        let s = &*sp;
-        if s.nparts > 0 && k >= 0 && k < s.nparts && !s.part_index.is_null() {
-            *s.part_index.add(k as usize)
-        } else {
-            s.relid
-        }
-    }
-}
-#[inline]
-pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> bool {
-    unsafe {
-        let s = &*sp;
-        if s.nparts > 0 && k >= 0 && k < s.nparts && !s.part_is_table.is_null() {
-            *s.part_is_table.add(k as usize)
-        } else {
-            s.is_table
-        }
-    }
-}
-#[inline]
-pub unsafe fn sift_agg_spec_source_attno(s: &CSiftAggSpec, source: c_int, attno: i16) -> i16 {
-    unsafe {
-        if s.nparts > 0
-            && source >= 0
-            && source < s.nparts
-            && attno > 0
-            && i32::from(attno) <= s.part_ncols
-            && !s.part_attno.is_null()
-        {
-            *s.part_attno.add((source as usize) * (s.part_ncols as usize) + (attno as usize) - 1)
-        } else {
-            attno
-        }
     }
 }
 #[inline]

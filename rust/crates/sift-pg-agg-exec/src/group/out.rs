@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const Acc, scale: c_int,
     }
 }
 pub unsafe fn sift_rs_grouping_value(spec_raw: *const CSiftAggSpec, func_idx: c_int, mask: u32) -> i32 {
-    let f = unsafe { &*(*spec_raw).func.cast::<crate::abi::agg::CSiftAggFunc>().add(func_idx as usize) };
+    let f = unsafe { &(&(*spec_raw).funcs)[func_idx as usize] };
     let (nargs, mut v) = (f.nargs as usize, 0i32);
     for i in 0..nargs {
         let k = f.key[i] as u32;

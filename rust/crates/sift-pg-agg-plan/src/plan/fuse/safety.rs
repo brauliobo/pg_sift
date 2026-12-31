@@ -249,7 +249,7 @@ impl FuseSafetyHost for PgFuseHost {
             group_order_bad,
             has_ext,
             unnest,
-            nparts: s.nparts,
+            nparts: s.parts.count(),
             relid_valid: s.relid != 0,
             has_ops,
             fuse_paths_flags: s.fuse_paths_flags,
@@ -369,7 +369,7 @@ impl FuseSafetyHost for PgFuseHost {
             return Ok(None);
         }
         let (s, fs) = unsafe { (&*self.spec, &*self.fact_spec) };
-        if s.nparts != 0 || s.ext.is_null() || fs.ext.is_null() {
+        if !s.parts.is_empty() || s.ext.is_null() || fs.ext.is_null() {
             return Ok(None);
         }
         let (x, o) = unsafe { (&*s.ext, &*fs.ext) };

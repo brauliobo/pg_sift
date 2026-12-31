@@ -477,9 +477,6 @@ pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut sift_abi::PgList) -> Re
             }
         }
         let na = list_len(aggs.cast());
-        let fn_sz = super::ops::SIFT_AGG_FUNC_SIZE;
-        let func_raw = crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * fn_sz, 0, true)?;
-        (*t.spec).func = func_raw.cast();
         for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast()).take(na as usize).enumerate() {
             let idx = idx as i32;
             let mut in_tl = false;

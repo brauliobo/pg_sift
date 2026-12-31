@@ -398,7 +398,7 @@ fn plan_canon_str_cx(ps: *mut sift_abi::PgNode, cx: &mut CanonCtx, buf: &mut Str
                     i64::from(sp.topk),
                     i64::from(sp.lock_k),
                     sp.par_strategy,
-                    sp.nparts,
+                    sp.parts.count(),
                     nd,
                 )
             };

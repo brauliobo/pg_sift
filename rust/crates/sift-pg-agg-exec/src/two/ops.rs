@@ -63,7 +63,6 @@ unsafe fn path_safe_set(path: *mut sift_abi::PgNode, safe: bool) {
     unsafe { path.cast::<u8>().add(pg_layout().path_safe).cast::<bool>().write(safe) };
 }
 const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
-pub(super) const SIFT_AGG_FUNC_SIZE: usize = 132;
 const PROPARALLEL_SAFE: c_char = b's' as c_char;
 fn preagg_ops(spec: &CSiftAggSpec) -> Result<Option<&crate::abi::win_topn::CSiftPreaggOps>, SiftError> {
     unsafe {

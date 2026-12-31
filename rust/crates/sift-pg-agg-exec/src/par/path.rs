@@ -383,7 +383,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         par_unnest_threads_ok(
             x.unnest,
             sp_r.is_table,
-            sp_r.nparts,
+            sp_r.parts.count(),
             x.elem.group_leaf,
             sift_par_pool_threads(),
             x.elem.r#fn,
@@ -406,7 +406,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
 pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
     unsafe {
         let sp_r = &*sp;
-        let ops = if sp_r.nparts == 0 {
+        let ops = if sp_r.parts.is_empty() {
             sift_store_ops_for_oid(sp_r.relid, sp_r.is_table).cast::<crate::abi::win_topn::CSiftStoreOps>()
         } else {
             ptr::null()

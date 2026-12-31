@@ -10,6 +10,8 @@ use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
+use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::analytical_plan::part_prune_outcome;
@@ -334,7 +336,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
     pg_run_void(|| unsafe {
         let sp = &mut *spec;
         let Some(KeptParts(keep)) = part_prune_keep_all_rs(
-            sp.nparts,
+            sp.parts.count(),
             sp.prune.cast(),
             sp.prune_rels.cast(),
             sp.prune_array.cast(),
@@ -352,27 +354,23 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
                 preserves |= mode_preserves_dim(ext.dim[d].mode as i32);
             }
         }
-        let kept_cnt = pg_bms_count(keep.cast())?;
-        let (parts_none, eff_kept, removed) = part_prune_outcome(kept_cnt, sp.nparts, preserves);
-        sp.parts_none = parts_none;
-        let ncols = sp.part_ncols.max(0) as usize;
-        if kept_cnt == 0 {
-        } else {
-            let mut n = 0usize;
-            let mut k = pg_bms_next(keep.cast(), -1)?;
-            while k >= 0 {
-                let ku = k as usize;
-                *sp.part_index.add(n) = *sp.part_index.add(ku);
-                *sp.part_is_table.add(n) = *sp.part_is_table.add(ku);
-                if ncols > 0 {
-                    ptr::copy(sp.part_attno.add(ku * ncols), sp.part_attno.add(n * ncols), ncols);
-                }
-                n += 1;
-                k = pg_bms_next(keep.cast(), k)?;
-            }
+        let mut kept = Vec::new();
+        let mut k = pg_bms_next(keep.cast(), -1)?;
+        while k >= 0 {
+            kept.push(k as usize);
+            k = pg_bms_next(keep.cast(), k)?;
         }
+        let (parts_none, _, removed) = part_prune_outcome(kept.len() as i32, sp.parts.count(), preserves);
+        if kept.is_empty() {
+            kept.push(0);
+        }
+        let parts: Vec<_> = kept.iter().map(|&k| sp.parts[k]).collect();
+        let atts: Vec<i16> = kept.iter().flat_map(|&k| sp.source_atts(k)).copied().collect();
+        let query = McxtRef::from_raw(ptr::null_mut());
+        sp.parts_none = parts_none;
         sp.parts_removed = removed;
-        sp.nparts = eff_kept;
+        sp.part_atts = CountedArray::from_slice(query.alloc_slice(&atts)?)?;
+        sp.parts = CountedArray::from_slice(query.alloc_slice(&parts)?)?;
         Ok(())
     });
 }

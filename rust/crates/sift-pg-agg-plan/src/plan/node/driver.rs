@@ -88,7 +88,7 @@ pub unsafe fn exec_fusable_spec(
         };
         let has_ext = !sp.ext.is_null();
         let unnest = sp.ext.as_ref().is_some_and(|ext| ext.unnest);
-        let src_ok = fusable_source_ok(has_ext, unnest, sp.nparts, sp.is_table, has_unnest_arms, has_star);
+        let src_ok = fusable_source_ok(has_ext, unnest, sp.parts.count(), sp.is_table, has_unnest_arms, has_star);
         agg_fusable_ok(AggFusableOkArgs {
             is_par_worker,
             nsources,
@@ -137,7 +137,7 @@ pub fn exec_begin_run(
     let mut a = CExecArgs { st: st.cast(), ptr_a: estate.cast(), i32_a: eflags, ..CExecArgs::default() };
     exec_begin_init(&mut a)?;
     let sp = unsafe { &*a.ptr_b.cast::<CSiftAggSpec>() };
-    let nsources = exec_source_count(sp.parts_none, sp.nparts);
+    let nsources = exec_source_count(sp.parts_none, sp.parts.count());
     let mut s =
         CExecArgs { st: st.cast(), ptr_a: estate.cast(), i32_a: eflags, i32_b: nsources, ..CExecArgs::default() };
     exec_begin_sources(&mut s)?;

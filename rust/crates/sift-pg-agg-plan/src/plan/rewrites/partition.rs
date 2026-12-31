@@ -25,6 +25,9 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::abi::agg_types::CSiftAggPart;
+use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_planner::plan_rewrites::dispatch_entry;
 /// One way to turn a plan over a fact table into a path; called once per source of the fact table.
 pub(crate) trait FactPaths {
@@ -374,13 +377,11 @@ fn pt_ext_dispatch(
                     )?;
                 } else {
                     let n = in_u64.len();
-                    let rels = palloc(n * 4)?;
-                    let is_t = palloc(n)?;
+                    let mut parts = Vec::with_capacity(n);
                     let cur_cx = snapshot::planner_settings().current_context;
-                    for (k, &sp) in in_u64.iter().enumerate() {
+                    for &sp in in_u64 {
                         let sf = nodes::relation_source(crate::pg::node_ptr(sp));
-                        core::ptr::write_unaligned(rels.cast::<u32>().add(k), sf[0] as u32);
-                        *is_t.cast::<bool>().add(k) = sf[1] != 0;
+                        parts.push(CSiftAggPart { relid: sf[0] as u32, is_table: sf[1] != 0 });
                         let ops_k =
                             invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, sf[0], sf[1])?;
                         f.ops = invoke::ptr_ptr_ptr_ptr(
@@ -395,15 +396,10 @@ fn pt_ext_dispatch(
                     let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;
                     f.spec.is_table = false;
-                    f.spec.nparts = n as i32;
-                    f.spec.part_index = rels.cast();
-                    f.spec.part_is_table = is_t.cast();
-                    f.spec.part_ncols = c;
-                    let pa = palloc(in_i32.len().max(1) * 2)?;
-                    for (i, &v) in in_i32.iter().enumerate() {
-                        core::ptr::write_unaligned(pa.cast::<i16>().add(i), v as i16);
-                    }
-                    f.spec.part_attno = pa.cast();
+                    let atts: Vec<i16> = in_i32.iter().map(|&v| v as i16).collect();
+                    let planner = McxtRef::from_raw(ptr::null_mut());
+                    f.spec.parts = CountedArray::from_slice(planner.alloc_slice(&parts)?)?;
+                    f.spec.part_atts = CountedArray::from_slice(planner.alloc_slice(&atts)?)?;
                 }
             }
             710 => {
@@ -589,7 +585,7 @@ pub fn add_rows_partition_paths_impl(
         (&raw const first.spec) as *mut sift_abi::PgNode,
     )? != 0;
     let rows = f64::from_bits(nodes::relation_cost(input_rel)[0]);
-    let div = if prune_start { first.spec.nparts as f64 } else { 1.0 };
+    let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
     rows_add_impl(&raw mut first, k, rows / div, fed, scan, ptr::null_mut(), 0.0, 0.0)
 }
 pub unsafe extern "C" fn sift_agg_top_attno_of(
@@ -637,7 +633,7 @@ pub unsafe extern "C" fn sift_agg_index_as_parent(
         }))
     }
 }
-pub unsafe extern "C" fn sift_agg_table_attnos(
+pub unsafe fn sift_agg_table_attnos(
     root: *mut sift_abi::HostPlannerInfo,
     leaf: *const sift_abi::PgNode,
     top: *const sift_abi::PgNode,

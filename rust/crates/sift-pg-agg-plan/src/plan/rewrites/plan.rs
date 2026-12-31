@@ -191,7 +191,6 @@ pub fn compile_head_impl(
         ap.spec.ext = ext.cast();
         ap.spec.jmembers = jmem;
         ap.freg = u2p(invoke::new_registry()?);
-        ap.cap_funcs = 0;
         ap.scan_tlist = ptr::null_mut();
         ap.gen_vars = ptr::null_mut();
         ap.text_quals = ptr::null_mut();
@@ -366,8 +365,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 }
                 r = crate::pg::node_ptr(ri[0]).cast();
             }
-            for k in 0..sp.nparts as usize {
-                rel_oids = lappend_oid(rel_oids, *sp.part_index.add(k))?;
+            for part in sp.parts.iter() {
+                rel_oids = lappend_oid(rel_oids, part.relid)?;
             }
             set::relation_oids(ru.cast(), rel_oids);
             free_spec_pub(spec)?;

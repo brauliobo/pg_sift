@@ -6,8 +6,8 @@ use crate::abi::pg_leaves::{
     ExecDropSingleTupleTableSlot, ExecStoreMinimalTuple, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, c_try,
     datum_copy_try, exprType, fast_clear, fast_relation, fast_store, fast_tuple, invariant_check, list_iter_ptr,
     mcxt_parent, node_fields, pg_type_len_byval, plan_rte, pwt_pg_entry, pwt_release_slot_buf, pwt_slot_getattr,
-    sift_agg_spec_source_attno, sift_pwt_buffer_fetch, sift_pwt_copy, sift_pwt_fetch, sift_pwt_index_fetch,
-    sift_pwt_minimal, table_open, table_slot_create, u64_p,
+    sift_pwt_buffer_fetch, sift_pwt_copy, sift_pwt_fetch, sift_pwt_index_fetch, sift_pwt_minimal, table_open,
+    table_slot_create, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftAggTopNSource, CSiftTopNWinBatch, CSiftTopNWinRow};
@@ -410,7 +410,7 @@ unsafe fn fill_row_batch(
                     }
                     for i in 0..b.nout {
                         if (*(*spec).out.add(i)).from == SAGG_OUT_HEAP {
-                            let att = sift_agg_spec_source_attno(&*spec, source as i32, b.attno[i]);
+                            let att = (*spec).source_attno(source as usize, b.attno[i]);
                             copy_slot_attr(b, p, i, src.fetch_slot, att)?;
                         }
                     }
