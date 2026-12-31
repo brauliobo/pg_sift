@@ -21,9 +21,10 @@ use crate::parallel::{
     sift_par_set_bind,
 };
 use crate::phrase_api::{sift_plan_eval_doc, sift_plan_recheck_needed};
+use crate::rank_abi::RankHandle;
 use crate::rank_api::{
-    RankHandle, sift_rank_begin, sift_rank_end, sift_rank_feedback, sift_rank_group_floor, sift_rank_max_score,
-    sift_rank_next, sift_rank_parallel, sift_rank_reopen, sift_rank_ties,
+    sift_rank_begin, sift_rank_end, sift_rank_feedback, sift_rank_group_floor, sift_rank_max_score, sift_rank_next,
+    sift_rank_parallel, sift_rank_reopen, sift_rank_ties,
 };
 use crate::seg_abi::{CItemPointerData, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use crate::views::FilterView;

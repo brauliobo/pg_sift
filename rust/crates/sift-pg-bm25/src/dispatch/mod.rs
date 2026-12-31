@@ -24,7 +24,6 @@ unsafe extern "C" {
         drop_fn: unsafe extern "C" fn(*mut c_void),
     ) -> *mut c_void;
     pub fn rs_drop_handle_now(handle: *mut c_void);
-    pub fn rs_disarm_drop_handle(handle: *mut c_void);
 }
 #[inline]
 pub unsafe fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {

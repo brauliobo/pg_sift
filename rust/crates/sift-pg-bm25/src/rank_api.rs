@@ -1,12 +1,10 @@
 use crate::eval_abi::CSiftPlan;
-use crate::host::{pg_alloc, unwrap_or_raise};
+use crate::host::{alloc_typed, unwrap_or_raise};
 use crate::parallel::CSiftPar;
-use crate::query_api::{check_r3, checked_call};
-use crate::rank::{
-    sift_rs_r3_rank_drop, sift_rs_r3_rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied, sift_rs_r3_rank_ties,
-};
-use crate::rank_abi::Ranker;
-use crate::rank_bounds::{rank_parallel, sift_rs_r3_rank_begin};
+use crate::query_api::checked_call;
+use crate::rank::{rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied, sift_rs_r3_rank_ties};
+use crate::rank_abi::RankHandle;
+use crate::rank_bounds::{rank_begin, rank_parallel};
 use crate::rank_search::{
     sift_rs_r3_rank_dead_tid, sift_rs_r3_rank_feedback, sift_rs_r3_rank_max_score, sift_rs_r3_rank_next,
     sift_rs_r3_rank_reopen,
@@ -14,17 +12,7 @@ use crate::rank_search::{
 use crate::seg_abi::CItemPointerData;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-#[repr(C)]
-#[derive(Debug)]
-pub struct RankHandle {
-    pub rs: *mut Ranker,
-    pub drop_handle: *mut c_void,
-}
-use crate::dispatch::{rs_disarm_drop_handle, rs_register_drop_handle};
-unsafe extern "C" fn rank_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_r3_rank_drop(p.cast::<Ranker>()) };
-}
+use sift_host::SiftError;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_begin(
     plan: *mut CSiftPlan,
@@ -35,30 +23,21 @@ pub unsafe extern "C" fn sift_rank_begin(
     arg: *mut c_void,
 ) -> *mut RankHandle {
     unsafe {
-        let mut rs = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb);
-        check_r3(st, &eb);
-        let mut raw = ptr::null_mut();
-        let st2 = pg_alloc((*plan).mcxt, core::mem::size_of::<RankHandle>(), true, false, &mut raw, &mut eb);
-        if st2 != SiftStatus::Ok {
-            sift_rs_r3_rank_drop(rs);
-            check_r3(st2, &eb);
-        }
-        let h = raw.cast::<RankHandle>();
-        (*h).rs = rs;
-        (*h).drop_handle = rs_register_drop_handle((*plan).mcxt, rs.cast(), rank_drop_void);
-        h
+        unwrap_or_raise((|| -> Result<_, SiftError> {
+            let rank = rank_begin(plan, k, verify, arg)?;
+            let handle = alloc_typed::<RankHandle>((*plan).mcxt, 1, false, false)?;
+            handle.write(rank);
+            Ok(handle)
+        })())
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_end(r: *mut RankHandle) {
     unsafe {
         if !(*r).rs.is_null() {
-            let p = (*r).rs;
+            let rank = *r;
             (*r).rs = ptr::null_mut();
-            rs_disarm_drop_handle((*r).drop_handle);
-            sift_rs_r3_rank_end(p);
+            rank_end(rank);
         }
     }
 }

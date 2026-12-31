@@ -4,7 +4,7 @@ pub(crate) use crate::dispatch::io::{
 };
 pub(crate) use crate::dispatch::{
     bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current,
-    pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop,
+    pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop, rs_register_drop_handle,
     sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 use core::ffi::{c_int, c_void};
@@ -191,20 +191,22 @@ pub(crate) fn guarded<T>(mut f: impl FnMut() -> Result<T, SiftError>) -> Result<
 }
 /// Moves `value` into a box that `mcxt` drops when it is reset or deleted.
 pub(crate) unsafe fn own_box<T>(mcxt: *mut HostMemCtx, value: T) -> Result<*mut T, SiftError> {
+    // SAFETY: the caller keeps the contract of `own_box_early`.
+    Ok(unsafe { own_box_early(mcxt, value) }?.0)
+}
+/// `own_box` for a value that can end before `mcxt`: `rs_drop_handle_now` drops it through the second pointer.
+pub(crate) unsafe fn own_box_early<T>(mcxt: *mut HostMemCtx, value: T) -> Result<(*mut T, *mut c_void), SiftError> {
     unsafe extern "C" fn drop_box<T>(p: *mut c_void) {
         // SAFETY: `p` came from `Box::into_raw` below and the context runs this once.
         sift_pg_base::ffi_catch_or!((), unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) });
     }
     let raw = Box::into_raw(Box::new(value));
     // SAFETY: the caller passes a live context; on failure the box was not registered and is still ours.
-    unsafe {
-        guarded(|| {
-            rs_register_drop(mcxt, raw.cast(), drop_box::<T>);
-            Ok(())
-        })
-        .inspect_err(|_| sift_pg_base::guard::drop_raw_box(raw))?;
-    }
-    Ok(raw)
+    let handle = unsafe {
+        guarded(|| Ok(rs_register_drop_handle(mcxt, raw.cast(), drop_box::<T>)))
+            .inspect_err(|_| sift_pg_base::guard::drop_raw_box(raw))?
+    };
+    Ok((raw, handle))
 }
 #[cfg(feature = "host-pg")]
 #[inline]

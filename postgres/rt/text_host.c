@@ -139,10 +139,6 @@ void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) {
 void *rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *)) { return sift_rs_own(mcxt, ptr, drop_fn); }
 void rs_register_drop(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *)) { (void) rs_register_drop_handle(mcxt, ptr, drop_fn); }
 void rs_drop_handle_now(void *handle) { sift_rs_owned_drop(handle); }
-void rs_disarm_drop_handle(void *handle) {
-	if (handle != NULL)
-		((SiftRsOwned *) handle)->ptr = NULL;
-}
 SiftStatus sift_bm25_host_check_interrupts(SiftErrBuf *err) {
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
 	if (likely(!InterruptPending))

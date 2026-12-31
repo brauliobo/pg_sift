@@ -1,4 +1,5 @@
 use crate::bm25_kern::SiftAttrCodes;
+use crate::dispatch::rs_drop_handle_now;
 use crate::eval_abi::{CSiftFilterSB, CSiftPlan, CSiftTidBridgeSB};
 use crate::host::{check_interrupts_err, pg_mcxt_delete};
 use crate::kernels::sift_kern;
@@ -8,8 +9,9 @@ use crate::rank::terms::{
     term_locate_bound, term_mask, zero_rows,
 };
 use crate::rank_abi::{
-    BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask, rank_bridge_intersect_pages,
-    rank_deadkeys_clear, rank_deadkeys_tighten, rank_hitspill_end, rank_seek_eq_cand, rank_stat_inc, sum_margin,
+    BlockMask, RankHandle, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask,
+    rank_bridge_intersect_pages, rank_deadkeys_clear, rank_deadkeys_tighten, rank_hitspill_end, rank_seek_eq_cand,
+    rank_stat_inc, sum_margin,
 };
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftAttrTest, CSiftDocChunk, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN, SIFT_AT_ISNULL,
@@ -570,28 +572,21 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
     }
 }
 /* ---- Direct C-ABI lifecycle/setter exports ---- */
-pub unsafe fn sift_rs_r3_rank_drop(r: *mut Ranker) {
-    unsafe {
-        if let Some(mut boxed) = sift_pg_base::guard::take_raw_box(r) {
-            if !boxed.spill.is_null() {
-                rank_hitspill_end(boxed.spill);
-                boxed.spill = ptr::null_mut();
-            }
+impl Drop for Ranker {
+    fn drop(&mut self) {
+        if !self.spill.is_null() {
+            // SAFETY: the ranker owns its spill and clears the pointer wherever it ends the spill earlier.
+            unsafe { rank_hitspill_end(self.spill) };
         }
     }
 }
-pub unsafe fn sift_rs_r3_rank_end(r: *mut Ranker) {
-    if r.is_null() {
-        return;
-    }
+/// Ends a search before its context does.
+///
+/// # Safety
+/// `rank` came from `rank_begin` and has not ended yet.
+pub unsafe fn rank_end(rank: RankHandle) {
     unsafe {
-        let rk = &mut *r;
-        rk.hot.clear();
-        if !rk.spill.is_null() {
-            rank_hitspill_end(rk.spill);
-            rk.spill = ptr::null_mut();
-            rk.spill_ready = false;
-        }
+        let rk = &mut *rank.rs;
         let p = &*rk.plan;
         for s in 0..(p.nsegs as usize) {
             seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
@@ -600,7 +595,7 @@ pub unsafe fn sift_rs_r3_rank_end(r: *mut Ranker) {
             pg_mcxt_delete(rk.tmpcx);
             rk.tmpcx = ptr::null_mut();
         }
-        sift_rs_r3_rank_drop(r);
+        rs_drop_handle_now(rank.drop_handle);
     }
 }
 pub fn sift_rs_r3_rank_ties(r: &mut Ranker) {

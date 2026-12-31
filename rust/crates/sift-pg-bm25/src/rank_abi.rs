@@ -223,6 +223,12 @@ pub(crate) type VerifyFn = Option<
         *mut *mut sift_abi::handles::Varlena,
     ) -> bool,
 >;
+/// A search, and what `rs_drop_handle_now` drops it through.
+#[derive(Debug, Clone, Copy)]
+pub struct RankHandle {
+    pub rs: *mut Ranker,
+    pub drop_handle: *mut c_void,
+}
 #[derive(Debug)]
 pub enum Units {
     Own(Vec<CUnit>),

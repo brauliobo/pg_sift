@@ -14,9 +14,9 @@ use crate::guard::opt_slice;
 use crate::index_access::in_context;
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
 use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
-use crate::rank::sift_rs_r3_rank_end;
+use crate::rank::rank_end;
 use crate::rank_abi::Ranker;
-use crate::rank_bounds::sift_rs_r3_rank_begin;
+use crate::rank_bounds::rank_begin;
 use crate::rank_search::sift_rs_r3_rank_next;
 use crate::text_index::{self, TextIndex};
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
@@ -335,8 +335,7 @@ fn search_listed(
     rows: &ResultSet<'_>,
 ) -> Result<(), SiftError> {
     let mut keys: Vec<u64> = tids.iter().copied().map(key_of).collect();
-    let (mut state, mut query, mut plan, mut rank) =
-        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    let (mut state, mut query, mut plan) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     // SAFETY: the index is open, and everything that is made here lives in `cx` until the end of the search.
     unsafe {
         let bridge = sift_tidbridge_create(cx.as_ptr(), (args.flags as usize) * 1024, SIFT_TBR_EXACT);
@@ -356,9 +355,9 @@ fn search_listed(
             host_status!(sift_rs_r3_plan_bind, state, one, 1, SIFT_BIND_SCORE, none, ptr::null(), &raw mut plan)?;
             sift_plan_set_tidbridge(plan, bridge.cast());
             let listed = ptr::from_ref(&keys).cast_mut().cast();
-            host_status!(sift_rs_r3_rank_begin, plan, args.limit, Some(row_is_listed), listed, &raw mut rank)?;
-            let ranked = put_ranked(rank, args.limit, rows);
-            sift_rs_r3_rank_end(rank);
+            let rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
+            let ranked = put_ranked(rank.rs, args.limit, rows);
+            rank_end(rank);
             ranked
         })();
         sift_state_close(state);

@@ -539,13 +539,6 @@ rs_drop_handle_now(void *handle)
 		rs_shim_drop_cb(handle);
 }
 
-__attribute__((weak)) void
-rs_disarm_drop_handle(void *handle)
-{
-	if (handle != NULL)
-		((RsShimDropCb *) handle)->ptr = NULL;
-}
-
 __attribute__((weak)) SiftStatus
 sift_pg_try_call(void (*fn) (void *), void *arg, SiftErrBuf *err)
 {
