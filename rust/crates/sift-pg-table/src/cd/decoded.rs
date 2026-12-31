@@ -2,7 +2,7 @@
 use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry};
 use crate::host::sift_cache_scan_bytes;
 use crate::types::CSiftColDeltaTarget;
-use core::cell::RefCell;
+use core::cell::{OnceCell, RefCell};
 use sift_abi::pg::BLCKSZ;
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::page::{HeadPageStamp, decode_head_page_stamp};
@@ -26,38 +26,93 @@ pub struct PointRec {
     pub cid: u32,
     pub row_ordinal: u16,
 }
-impl PointRec {
-    const fn row(&self) -> (u64, u32, u16) {
-        (self.part_gen, self.granule_id, self.row_ordinal)
-    }
+#[derive(Copy, Clone, Debug)]
+struct CompactRec {
+    move_tid: u64,
+    granule_id: u32,
+    row_ordinal: u16,
+    batch: u16,
+}
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+struct BatchMeta {
+    part_gen: u64,
+    xmin: u32,
+    cid: u32,
 }
 #[derive(Debug)]
 pub struct DecodedPage {
-    recs: Vec<PointRec>,
-    by_row: Vec<u16>,
-    by_tid: Vec<u16>,
+    recs: Vec<CompactRec>,
+    batches: Vec<BatchMeta>,
+    by_row: OnceCell<Vec<u16>>,
+    by_tid: OnceCell<Vec<u16>>,
 }
 impl DecodedPage {
-    pub fn new(recs: Vec<PointRec>) -> Self {
-        let mut by_row: Vec<u16> = (0..recs.len() as u16).collect();
-        let mut by_tid: Vec<u16> = by_row.iter().copied().filter(|&i| recs[i as usize].move_tid != 0).collect();
-        sift_host::sort::sort_unstable_by_key(&mut by_row, |&i| (recs[i as usize].row(), i));
-        sift_host::sort::sort_unstable_by_key(&mut by_tid, |&i| (recs[i as usize].move_tid, i));
-        Self { recs, by_row, by_tid }
+    pub fn new(raw: Vec<PointRec>) -> Self {
+        let mut batches: Vec<BatchMeta> = Vec::new();
+        let mut recs = Vec::with_capacity(raw.len());
+        for r in raw {
+            let meta = BatchMeta { part_gen: r.part_gen, xmin: r.xmin, cid: r.cid };
+            let batch = if batches.last() == Some(&meta) {
+                batches.len() - 1
+            } else if let Some(pos) = batches.iter().position(|b| *b == meta) {
+                pos
+            } else {
+                batches.push(meta);
+                batches.len() - 1
+            };
+            recs.push(CompactRec {
+                move_tid: r.move_tid,
+                granule_id: r.granule_id,
+                row_ordinal: r.row_ordinal,
+                batch: batch as u16,
+            });
+        }
+        Self { recs, batches, by_row: OnceCell::new(), by_tid: OnceCell::new() }
     }
-    pub fn recs(&self) -> &[PointRec] {
-        &self.recs
+    #[inline]
+    fn expand(&self, c: CompactRec) -> PointRec {
+        let b = self.batches[usize::from(c.batch)];
+        PointRec {
+            part_gen: b.part_gen,
+            move_tid: c.move_tid,
+            granule_id: c.granule_id,
+            xmin: b.xmin,
+            cid: b.cid,
+            row_ordinal: c.row_ordinal,
+        }
+    }
+    #[inline]
+    fn row_key(&self, i: u16) -> (u64, u32, u16) {
+        let c = self.recs[usize::from(i)];
+        (self.batches[usize::from(c.batch)].part_gen, c.granule_id, c.row_ordinal)
+    }
+    fn by_row(&self) -> &[u16] {
+        self.by_row.get_or_init(|| {
+            let mut order: Vec<u16> = (0..self.recs.len() as u16).collect();
+            sift_host::sort::sort_unstable_by_key(&mut order, |&i| (self.row_key(i), i));
+            order
+        })
+    }
+    fn by_tid(&self) -> &[u16] {
+        self.by_tid.get_or_init(|| {
+            let mut order: Vec<u16> =
+                (0..self.recs.len() as u16).filter(|&i| self.recs[usize::from(i)].move_tid != 0).collect();
+            sift_host::sort::sort_unstable_by_key(&mut order, |&i| (self.recs[usize::from(i)].move_tid, i));
+            order
+        })
+    }
+    pub fn recs(&self) -> impl Iterator<Item = PointRec> + '_ {
+        self.recs.iter().map(|&c| self.expand(c))
     }
     /// The records of the row that `target` names, or that moved to its address; oldest first.
-    pub fn matches(&self, reverse: bool, target: &CSiftColDeltaTarget) -> impl Iterator<Item = &PointRec> {
-        let row = (target.part_gen, target.granule_id, target.row_ordinal);
-        let order = if reverse { &self.by_tid } else { &self.by_row };
+    pub fn matches(&self, reverse: bool, target: &CSiftColDeltaTarget) -> impl Iterator<Item = PointRec> + '_ {
+        let (row, tid) = ((target.part_gen, target.granule_id, target.row_ordinal), target.tid);
+        let order = if reverse { self.by_tid() } else { self.by_row() };
         let cmp = move |i: &u16| {
-            let rec = &self.recs[*i as usize];
-            if reverse { rec.move_tid.cmp(&target.tid) } else { rec.row().cmp(&row) }
+            if reverse { self.recs[usize::from(*i)].move_tid.cmp(&tid) } else { self.row_key(*i).cmp(&row) }
         };
         let first = order.partition_point(|i| cmp(i).is_lt());
-        order[first..].iter().take_while(move |i| cmp(i).is_eq()).map(|&i| &self.recs[i as usize])
+        order[first..].iter().take_while(move |i| cmp(i).is_eq()).map(|&i| self.expand(self.recs[usize::from(i)]))
     }
 }
 /// The directory of a chain of column delta pages, oldest page first, and the granules that every page changes.
@@ -74,9 +129,9 @@ pub trait Decoded: Sized + 'static {
     fn with_recent<R>(f: impl FnOnce(&mut Recent<Self>) -> R) -> R;
 }
 impl Decoded for DecodedPage {
-    const SHARE: usize = 8;
+    const SHARE: usize = 4;
     fn bytes(&self) -> usize {
-        size_of_val(&self.recs[..]) + size_of_val(&self.by_row[..]) + size_of_val(&self.by_tid[..]) + 128
+        size_of_val(&self.recs[..]) + size_of_val(&self.batches[..]) + self.recs.len() * size_of::<u16>() + 128
     }
     fn with_recent<R>(f: impl FnOnce(&mut Recent<Self>) -> R) -> R {
         PAGES.with_borrow_mut(f)

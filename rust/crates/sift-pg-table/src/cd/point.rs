@@ -24,15 +24,22 @@ struct PointCursor {
     left: u32,
 }
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-struct Posting {
-    hash: u32,
+struct RunPage {
     depth: u32,
     blk: u32,
 }
 #[derive(Clone, Debug)]
 struct PointRun {
     next: PointCursor,
-    items: Vec<Posting>,
+    pages: Vec<RunPage>,
+    hashes: Vec<u32>,
+    page_idx: Vec<u16>,
+}
+const POSTING_BYTES: usize = size_of::<u32>() + size_of::<u16>();
+impl PointRun {
+    fn bytes(&self) -> usize {
+        self.hashes.len() * POSTING_BYTES + self.pages.len() * size_of::<RunPage>() + 64
+    }
 }
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct RunKey {
@@ -53,16 +60,16 @@ impl RunCache {
     }
     fn remove(&mut self, key: &RunKey) -> Option<Rc<PointRun>> {
         let removed = self.map.remove(key)?;
-        self.bytes = self.bytes.saturating_sub(removed.items.len() * core::mem::size_of::<Posting>() + 64);
+        self.bytes = self.bytes.saturating_sub(removed.bytes());
         Some(removed)
     }
     fn insert(&mut self, key: RunKey, run: Rc<PointRun>, max_bytes: usize) {
-        let sz = run.items.len() * core::mem::size_of::<Posting>() + 64;
+        let sz = run.bytes();
         if sz > max_bytes || max_bytes == 0 {
             return;
         }
         if let Some(old) = self.map.insert(key, run) {
-            self.bytes = self.bytes.saturating_sub(old.items.len() * core::mem::size_of::<Posting>() + 64);
+            self.bytes = self.bytes.saturating_sub(old.bytes());
         }
         self.bytes += sz;
         self.order.push_back(key);
@@ -163,7 +170,7 @@ impl Lookup<'_> {
         let (cursor, page) = self.pages.decoded(blk, depth)?;
         let sought = *self.target;
         for rec in page.matches(self.reverse, &sought) {
-            if !unsafe { cdp_visible_try(self.ops, rec) }? {
+            if !unsafe { cdp_visible_try(self.ops, &rec) }? {
                 continue;
             }
             let found = &mut *self.target;
@@ -175,17 +182,24 @@ impl Lookup<'_> {
         }
         Ok(cursor)
     }
-    fn match_run(&mut self, run: &PointRun, q_hash: u32) -> Result<(), SiftError> {
+    fn match_run(&mut self, run: &PointRun, q_hash: u32, wanted: Option<&[usize]>) -> Result<(), SiftError> {
         cdp_note_matches();
-        let lo = run.items.partition_point(|p| p.hash < q_hash);
+        let lo = run.hashes.partition_point(|&h| h < q_hash);
         let mut last_blk = INVALID_BLOCK_NUMBER;
-        for item in run.items[lo..].iter().take_while(|p| p.hash == q_hash) {
+        for i in (lo..run.hashes.len()).take_while(|&i| run.hashes[i] == q_hash) {
             if self.answered() {
                 break;
             }
-            if item.blk != last_blk {
-                self.visit(item.blk, item.depth)?;
-                last_blk = item.blk;
+            let p = run.pages[usize::from(run.page_idx[i])];
+            if let Some(w) = wanted
+                && p.depth > 0
+                && w.binary_search(&(p.depth as usize - 1)).is_err()
+            {
+                continue;
+            }
+            if p.blk != last_blk {
+                self.visit(p.blk, p.depth)?;
+                last_blk = p.blk;
             }
         }
         Ok(())
@@ -195,12 +209,14 @@ fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Resul
     cdp_note_build_run();
     let stop = cur.left & cur.left.saturating_sub(1);
     let limit = (cdp_work_mem_kb().saturating_mul(1024) / 4).min(1024 * 1024);
-    let max_items = limit.saturating_sub(64) / size_of::<Posting>();
-    let mut items: Vec<Posting> = Vec::with_capacity(256);
+    let max_items = limit.saturating_sub(64) / POSTING_BYTES;
+    let mut packed: Vec<u64> = Vec::with_capacity(256);
+    let mut run_pages: Vec<RunPage> = Vec::with_capacity(16);
     let mut run_next = cur;
-    'outer: while cur.left > stop {
+    'outer: while cur.left > stop && run_pages.len() < usize::from(u16::MAX) {
         sift_pg_base::pg::check_interrupts()?;
-        let start = items.len();
+        let start = packed.len();
+        let pidx = run_pages.len() as u64;
         let (next, page) = pages.decoded(cur.prev, cur.left)?;
         let (mut last_row, mut last_tid) = (None, None);
         for rec in page.recs() {
@@ -208,17 +224,14 @@ fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Resul
             let tid = (rec.move_tid != 0).then(|| tid_hash(rec.move_tid));
             let new_row = row.filter(|_| row != last_row);
             let new_tid = tid.filter(|_| tid != last_tid);
-            if items.len() + 2 > max_items {
-                items.truncate(start);
+            if packed.len() + 2 > max_items {
+                packed.truncate(start);
                 break 'outer;
             }
-            items.extend(new_row.into_iter().chain(new_tid).map(|hash| Posting {
-                hash,
-                depth: cur.left,
-                blk: cur.prev,
-            }));
+            packed.extend(new_row.into_iter().chain(new_tid).map(|h| (u64::from(h) << 16) | pidx));
             (last_row, last_tid) = (row, tid.or(last_tid));
         }
+        run_pages.push(RunPage { depth: cur.left, blk: cur.prev });
         cur = next;
         run_next = cur;
         while cur.left > stop {
@@ -226,7 +239,9 @@ fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Resul
             let merged = RUN_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();
                 let part = cache.get(&older_key)?;
-                if items.len() + part.items.len() > max_items {
+                if packed.len() + part.hashes.len() > max_items
+                    || run_pages.len() + part.pages.len() > usize::from(u16::MAX)
+                {
                     return Some(None);
                 }
                 let taken = cache.remove(&older_key)?;
@@ -236,19 +251,26 @@ fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Resul
                 None => break,
                 Some(None) => break 'outer,
                 Some(Some(part)) => {
-                    items.extend_from_slice(&part.items);
+                    let base = run_pages.len() as u64;
+                    run_pages.extend_from_slice(&part.pages);
+                    packed.extend(
+                        part.hashes
+                            .iter()
+                            .zip(&part.page_idx)
+                            .map(|(&h, &p)| (u64::from(h) << 16) | (base + u64::from(p))),
+                    );
                     cur = part.next;
                     run_next = cur;
                 }
             }
         }
     }
-    sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
-        a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth))
-    });
-    let run = Rc::new(PointRun { next: run_next, items });
-    if !run.items.is_empty() {
-        let max_bytes = sift_cache_scan_bytes() / 4 * 3;
+    packed.sort_unstable();
+    let hashes: Vec<u32> = packed.iter().map(|&k| (k >> 16) as u32).collect();
+    let page_idx: Vec<u16> = packed.iter().map(|&k| k as u16).collect();
+    let run = Rc::new(PointRun { next: run_next, pages: run_pages, hashes, page_idx });
+    if !run.hashes.is_empty() {
+        let max_bytes = sift_cache_scan_bytes() / 8 * 5;
         RUN_CACHE.with(|cell| cell.borrow_mut().insert(key, Rc::clone(&run), max_bytes));
     }
     Ok(run)
@@ -303,13 +325,16 @@ pub unsafe fn sift_rs_col_delta_point(
         let mut head_blk = INVALID_BLOCK_NUMBER;
         let pages = ChainPages::new(rel, part_id, ver);
         let mut lookup = Lookup { pages, reverse, target: &mut *target_ptr, ops, collector };
+        let mut owned_dir = None;
+        let mut wanted_pages: Option<(&[CSiftColDeltaDirEntry], Vec<usize>)> = None;
         if !reverse
             && tvi.anchor.npages > 0
             && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
         {
-            let dir =
-                if tvi.cd_entries.is_null() { Some(cdp_chain_dir_try(rel, part_id, ver, &tvi.anchor)?) } else { None };
-            let (entries, cov, cov_complete) = match &dir {
+            if tvi.cd_entries.is_null() {
+                owned_dir = Some(cdp_chain_dir_try(rel, part_id, ver, &tvi.anchor)?);
+            }
+            let (entries, cov, cov_complete) = match &owned_dir {
                 Some(dir) => (&dir.entries[..], &dir.cov[..], dir.cov_complete),
                 None => (
                     opt_slice(tvi.cd_entries, usize::from(tvi.anchor.npages)),
@@ -347,6 +372,7 @@ pub unsafe fn sift_rs_col_delta_point(
                     }
                     return Ok(());
                 }
+                wanted_pages = Some((entries, wanted));
             }
         }
         let q_hash = if reverse {
@@ -359,6 +385,27 @@ pub unsafe fn sift_rs_col_delta_point(
         }
         let mut cur = lookup.visit(head_blk, u32::from(tvi.anchor.npages))?;
         while cur.left != 0 && !lookup.answered() {
+            if let Some((entries, ref wanted)) = wanted_pages {
+                let rem = wanted.partition_point(|&i| i < cur.left as usize);
+                if rem == 0 {
+                    break;
+                }
+                if rem <= usize::from(SIFT_CDDIR_FLAT_PAGES) {
+                    for &i in wanted[..rem].iter().rev() {
+                        if lookup.answered() {
+                            break;
+                        }
+                        lookup.visit(entries[i].blkno, i as u32 + 1)?;
+                    }
+                    break;
+                }
+                let hi_w = wanted[rem - 1];
+                let stop = (cur.left & cur.left.saturating_sub(1)) as usize;
+                if hi_w < stop {
+                    cur = lookup.visit(entries[hi_w].blkno, hi_w as u32 + 1)?;
+                    continue;
+                }
+            }
             let next = if indexed {
                 let key = RunKey { loc: lookup.pages.loc, page_gen: cur.page_gen, blk: cur.blk, left: cur.left };
                 let cached = RUN_CACHE.with(|c| c.borrow().get(&key).cloned());
@@ -366,7 +413,8 @@ pub unsafe fn sift_rs_col_delta_point(
                     Some(r) => r,
                     None => build_run(&mut lookup.pages, cur, key)?,
                 };
-                lookup.match_run(&run, q_hash)?;
+                let w_slice = wanted_pages.as_ref().map(|(_, w)| &w[..]);
+                lookup.match_run(&run, q_hash, w_slice)?;
                 run.next
             } else {
                 cur
