@@ -23,7 +23,7 @@ pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
         if !g.r#gen.is_null() {
             bytes += agg_gen_bytes(g.r#gen.cast_const().cast());
         }
-        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             if set.nk == 0 {
                 continue;
             }
@@ -47,8 +47,8 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g_r = &*g;
         let mut bytes = 0u64;
-        let ndist = g_r.ndist.max(0) as usize;
-        for set in opt_slice(g_r.set, g_r.nsets.max(0) as usize) {
+        let ndist = g_r.ndist().max(0) as usize;
+        for set in g_r.sets() {
             if !set.dstate.dist.is_null() {
                 bytes += sift_distinct_bytes(set.dstate.dist.cast());
             }
@@ -459,7 +459,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
             }));
         }
         let naggs = (*g_r.spec).calls.count();
-        for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
+        for set in g_r.sets_mut() {
             crate::group::compact_emit::group_compact_free(ptr::from_mut(set).cast());
             if set.nk == 0 {
                 opt_slice_mut(set.plain.cast::<u8>(), (naggs.max(1) as usize) * SIZEOF_AGG_ACC).fill(0);
@@ -495,16 +495,17 @@ pub(crate) unsafe fn native_group_reset_state(g: *mut CSiftAggGroup, mode: c_int
             let g_r = &mut *g;
             let folded = g_r.fold >= 0 && !g_r.fold_off;
             let avail = g_r.budget.saturating_sub(g_r.dist_budget);
-            let div = if folded { 1 } else { g_r.nsets.max(1) } as u64;
+            let div = if folded { 1 } else { g_r.nsets().max(1) } as u64;
             let room = avail / div / 2;
             let cap = prevpower2_32(
                 (SIFT_HT_MIN_SLOTS as u64)
                     .max((room / (SIZEOF_SLOT64 + 1 + g_r.stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
                     as u32,
             );
-            for (s, set) in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize).iter_mut().enumerate() {
+            let fold = g_r.fold;
+            for (s, set) in g_r.sets_mut().iter_mut().enumerate() {
                 if set.nk > 0 {
-                    let target = if folded && s as i32 != g_r.fold { SIFT_HT_MIN_SLOTS } else { cap };
+                    let target = if folded && s as i32 != fold { SIFT_HT_MIN_SLOTS } else { cap };
                     crate::hash::table::shrink_to(&mut set.ht, target)?;
                 }
             }
@@ -532,10 +533,7 @@ pub unsafe fn values_reset(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftE
 pub(crate) unsafe fn native_values_reset(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_r = &*g;
-        if opt_slice(g_r.set, g_r.nsets.max(0) as usize)
-            .iter()
-            .any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0))
-        {
+        if g_r.sets().iter().any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0)) {
             return Ok(());
         }
         native_group_reset_state(g, AGG_RESET_SPILL)

@@ -28,9 +28,9 @@ pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *m
     unsafe {
         let (g, fine) = {
             let g = &*g_raw;
-            (g, &*g.set.add(g.fold as usize))
+            (g, &*g.set_ptr(g.fold as usize))
         };
-        let (nsets, fine_ht) = (g.nsets as u64, &fine.ht);
+        let (nsets, fine_ht) = (g.nsets() as u64, &fine.ht);
         let (budget, tx_cap, stride) = (g.budget, g.tx.cap, u64::from(g.stride));
         let use_parts = g.dist_put.is_none()
             && (!fine.spill.is_null()
@@ -48,8 +48,8 @@ pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *m
 pub unsafe fn sift_rs_group_sets_parent(g_raw: *const CSiftAggGroup, t: c_int, done: *const bool) -> c_int {
     let (sets, done_s) = unsafe {
         let g = &*g_raw;
-        let nsets = g.nsets as usize;
-        (crate::guard::opt_slice(g.set, nsets), crate::guard::opt_slice(done, nsets))
+        let nsets = g.nsets() as usize;
+        (g.sets(), crate::guard::opt_slice(done, nsets))
     };
     let t_mask = sets[t as usize].mask;
     let nsets = sets.len();

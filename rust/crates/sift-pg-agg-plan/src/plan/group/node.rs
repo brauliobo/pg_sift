@@ -49,8 +49,8 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
 fn held_any(g: *const CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
     unsafe {
         let gr = &*g;
-        for s in 0..(gr.nsets.max(0) as usize) {
-            if ca::overflow(raise, false, g as *mut sift_abi::PgNode, gr.set.add(s).cast(), ptr::null_mut())? {
+        for s in 0..(gr.nsets().max(0) as usize) {
+            if ca::overflow(raise, false, g as *mut sift_abi::PgNode, gr.set_ptr(s).cast(), ptr::null_mut())? {
                 return Ok(true);
             }
         }
@@ -227,10 +227,9 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
             let spec = &*spec;
             let naggs = spec.calls.len().max(1);
             g.off = pg_alloc_cx(ptr::null_mut(), naggs * size_of::<u32>(), 4, false)?.cast();
-            g.nsets = spec.sets.count().max(1);
-            g.set =
-                pg_alloc_cx(ptr::null_mut(), (g.nsets as usize) * size_of::<CAggSet>(), align_of::<CAggSet>(), true)?
-                    .cast();
+            let nsets = spec.sets.count().max(1);
+            let bytes = nsets as usize * size_of::<CAggSet>();
+            g.own_sets(pg_alloc_cx(ptr::null_mut(), bytes, align_of::<CAggSet>(), true)?.cast(), nsets);
         }
         a.g = ng;
         Ok(())
@@ -255,8 +254,8 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
             let _ = held_any(g_ptr, true)?;
         }
         if g.spill_overflow || g.merge_raises {
-            for s in 0..(g.nsets.max(0) as usize) {
-                let sp = crate::guard::opt_slice(g.set, g.nsets as usize)[s].spill;
+            for s in 0..(g.nsets().max(0) as usize) {
+                let sp = g.sets()[s].spill;
                 if sp.is_null() {
                     continue;
                 }
@@ -266,7 +265,7 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
                     if ht.is_null() {
                         break;
                     }
-                    ca::overflow(true, false, g_ptr.cast(), g.set.add(s).cast(), ht as *mut sift_abi::PgNode)?;
+                    ca::overflow(true, false, g_ptr.cast(), g.set_ptr(s).cast(), ht as *mut sift_abi::PgNode)?;
                 }
                 gspill_iter_end_res(it);
             }
@@ -281,7 +280,7 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
         if !g.r#gen.is_null() {
             crate::plan::node::direct::group_gen_cleanup(g_ptr.cast(), true)?;
         }
-        for set in crate::guard::opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             if !set.spill.is_null() {
                 if !set.it.is_null() {
                     gspill_iter_end_res(set.it.cast());

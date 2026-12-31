@@ -251,8 +251,8 @@ pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
             return false;
         }
         let const_groups = (*g.spec).constant_groups;
-        for s in 0..g.nsets {
-            let set = &*g.set.add(s as usize);
+        for s in 0..g.nsets() {
+            let set = &*g.set_ptr(s as usize);
             if set.nk == 0 {
                 if set.plain_row && const_groups {
                     return false;

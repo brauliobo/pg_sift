@@ -639,13 +639,13 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
         let Some(gr) = g.as_mut() else {
             return false;
         };
-        if gr.frozen || gr.spilled || gr.nsets != 1 {
+        if gr.frozen || gr.spilled || gr.nsets() != 1 {
             return false;
         }
         if !mr.pb.bin_direct && (mr.pb.bcol >= 0 || gr.nfilters > 0) {
             return false;
         }
-        let set0 = gr.set;
+        let set0 = gr.set_ptr(0);
         let g_cx = gr.cx;
         let Some(rc) = resolve_cell_targets(m, cd, gran, pl, g, set0, err) else {
             return err_failed(err);

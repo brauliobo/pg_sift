@@ -163,7 +163,7 @@ pub(crate) unsafe fn try_call_dist_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if let Some(put_fn) = (*g).dist_put {
-            let set_idx = set.offset_from((*g).set) as u32;
+            let set_idx = set.offset_from((*g).set_ptr(0)) as u32;
             return super::direct::try_pg(|| {
                 put_fn((*g).dist_arg, set_idx, slot, buf.cast(), len);
             });
@@ -303,8 +303,8 @@ pub(crate) unsafe fn dist_finish_d(d: *mut DistinctWrap) -> Result<(), sift_host
                 }
                 let mut state = ptr::null_mut();
                 dist_group_state(set, pfx.as_ptr(), pfx.len() as u32, &mut state)?;
-                if slot < (*g).ndist as u32 {
-                    let agg_i = *(*g).dagg.add(slot as usize) as usize;
+                if slot < (*g).ndist() as u32 {
+                    let agg_i = (*g).daggs()[slot as usize] as usize;
                     let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<Acc>();
                     (*acc).v0 = (*acc).v0.wrapping_add(cnt);
                 }
@@ -326,7 +326,7 @@ unsafe fn try_value_visit_one(
     k: *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let agg_idx = *(*g).dagg.add(slot as usize) as usize;
+        let agg_idx = (*g).daggs()[slot as usize] as usize;
         let a = (*(*g).spec).calls.as_ptr().add(agg_idx);
         let (acc, valp) = if (*set).nk == 0 {
             ((*set).plain.add(agg_idx), k)

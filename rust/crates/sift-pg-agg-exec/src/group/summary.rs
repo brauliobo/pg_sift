@@ -22,8 +22,7 @@ pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(g_raw);
-        let nsets = g.nsets as usize;
-        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+        for set in g.sets() {
             if set.nk > 0 {
                 bytes += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
             }
@@ -56,8 +55,7 @@ pub unsafe fn group_note_peak(g_raw: *mut c_void) {
         let mut grp = group_bulk_bytes(g_raw);
         let dist = group_dist_live_bytes(g_raw.cast());
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        let nsets = g.nsets as usize;
-        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+        for set in g.sets() {
             if set.nk > 0 {
                 grp += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
             }
@@ -88,8 +86,8 @@ pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
 pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
-        let (mut p, mut b, nsets) = (g.dist_spill_puts, g.dist_spill_bytes, g.nsets as usize);
-        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+        let (mut p, mut b) = (g.dist_spill_puts, g.dist_spill_bytes);
+        for set in g.sets() {
             let dist = set.dstate.dist.cast_const();
             if !dist.is_null() {
                 let st = &*sift_distinct_stats(dist.cast());
@@ -110,8 +108,8 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
 pub unsafe fn sift_agg_group_spill_parts(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
-        let (mut parts, nsets) = (g.dist_spill_parts, g.nsets as usize);
-        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+        let mut parts = g.dist_spill_parts;
+        for set in g.sets() {
             let dist = set.dstate.dist.cast_const();
             if !dist.is_null() {
                 parts += u64::from((*sift_distinct_stats(dist.cast())).passes);

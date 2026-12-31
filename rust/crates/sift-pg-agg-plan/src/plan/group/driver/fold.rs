@@ -259,9 +259,9 @@ pub unsafe fn plain_batch_inner(
             if kind_distinct(a.kind) {
                 let slot = opt_slice(grp.dslot, naggs)[j] as usize;
                 let fused_idx =
-                    if group_dist_tiers(grp) { opt_slice(grp.dfused, grp.ndist as usize)[slot] } else { -1 };
+                    if group_dist_tiers(grp) { opt_slice(grp.dfused, grp.ndist() as usize)[slot] } else { -1 };
                 if fused_idx >= 0 {
-                    if opt_slice(grp.dfused_arm, grp.ndist as usize)[slot] == 0 {
+                    if opt_slice(grp.dfused_arm, grp.ndist() as usize)[slot] == 0 {
                         sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(g, set, fused_idx, bs, argvec))?;
                     }
                 } else {

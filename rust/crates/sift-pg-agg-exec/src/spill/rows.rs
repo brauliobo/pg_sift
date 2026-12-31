@@ -13,7 +13,7 @@ unsafe fn rows_of(g: *mut CSiftAggGroup) -> Result<*mut AggRows, sift_host::Sift
         if !existing.is_null() {
             return Ok(existing);
         }
-        let nsets = (*g).nsets;
+        let nsets = (*g).nsets();
         if nsets > u16::MAX as i32 {
             let msg = format!("agg group rows: {nsets} grouping sets exceeds uint16");
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant { msg }));
@@ -154,7 +154,7 @@ unsafe fn put_row(
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = set.offset_from(g.set) as u16;
+        let s = set.offset_from(g.set_ptr(0)) as u16;
         let part = part_of(hash, rs.level, rs.nparts);
         let rec = &raw mut rs.rec;
         let rec = &mut *rec;
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_group_rows_split(
 pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
     unsafe {
         let g = &*g;
-        opt_slice(g.set, g.nsets.max(0) as usize).iter().any(|s| s.nk > 0)
+        g.sets().iter().any(|s| s.nk > 0)
     }
 }
 pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
@@ -286,7 +286,7 @@ pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
         let mut slots = g_r.r#gen.is_null()
             && g_r.gkeys.is_null()
             && !(g_r.may_overflow && group_states_spill(g.cast()))
-            && g_r.ndist == 0
+            && g_r.ndist() == 0
             && !g_r.spilled
             && g_r.fold < 0
             && (*set_at(g, 0)).tlht.is_null();
@@ -310,9 +310,9 @@ pub(crate) unsafe fn native_group_freeze(g: *mut CSiftAggGroup) -> Result<(), si
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
         let rs = rows_of(g)?;
-        let nsets = (*g).nsets.max(0) as usize;
+        let nsets = (*g).nsets().max(0) as usize;
         for s in 0..nsets {
-            let set = (*g).set.add(s);
+            let set = (*g).set_ptr(s);
             if (*set).nk > 0 {
                 crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
                 (*set).frozen = true;
@@ -327,7 +327,7 @@ pub(crate) unsafe fn native_group_freeze(g: *mut CSiftAggGroup) -> Result<(), si
 pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
     unsafe {
         let g_r = &mut *g;
-        for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
+        for set in g_r.sets_mut() {
             set.frozen = false;
             set.ht.set_lock_at(0);
         }

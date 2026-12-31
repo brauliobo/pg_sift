@@ -266,8 +266,8 @@ unsafe fn rec_state_rs(
     key_nulls: u64,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
-        if (*(*g).set).nk > 0 {
-            (sift_rs_group_table_only(g, (*g).set))?;
+        if (*(*g).set_ptr(0)).nk > 0 {
+            (sift_rs_group_table_only(g, (*g).set_ptr(0)))?;
         }
         group_rec_state(g, key, str_in, key_nulls)
     }
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_group_bulk_next(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;
-        let set = &*(*g).set;
+        let set = &*(*g).set_ptr(0);
         let (mut key, mut acc, mut nulls) = (ptr::null(), ptr::null(), 0u64);
         if !sift_rs_group_bulk_pop(g.cast(), &mut key, &mut nulls, &mut acc) {
             *got_out = false;
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_group_bulk_any(
         let mut accs = ptr::null();
         let n = sift_rs_group_bulk_view(g.cast(), ptr::null_mut(), ptr::null_mut(), &mut accs);
         let naggs = (&*(*g).spec).calls.len();
-        let mask = (*(*g).set).mask;
+        let mask = (*(*g).set_ptr(0)).mask;
         for r in 0..n as usize {
             let mut hit = false;
             (crate::leaf::call_group_acc_fn(fn_cb, g.cast(), accs.add(r * naggs).cast(), mask, &mut hit))?;

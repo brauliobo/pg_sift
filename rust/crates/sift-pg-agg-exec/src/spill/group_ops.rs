@@ -8,7 +8,7 @@ pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
 pub use group_presize_room as sift_rs_group_presize_room;
 pub use group_spill_own as sift_rs_group_spill_own;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 pub unsafe fn group_states_spill(g: *const c_void) -> bool {
     unsafe { states_spill_impl(g.cast()) }
 }
@@ -18,7 +18,7 @@ pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presi
         let sbytes = SIZEOF_SLOT64 + 1;
         let per_group = sbytes + if set.ht.inline_ext() { 0 } else { g.stride as u64 };
         let avail = g.budget.saturating_sub(g.dist_budget);
-        let nsets = (g.nsets as u64).max(1);
+        let nsets = (g.nsets() as u64).max(1);
         let cap_bytes = if g.budget == u64::MAX {
             u64::MAX
         } else if states_spill_impl(g) && avail >= 1024 * 1024 {
@@ -58,7 +58,7 @@ pub unsafe fn group_spill_own(g: *mut c_void) {
             return;
         }
         g.own_recs = true;
-        for set in opt_slice_mut(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets_mut() {
             sift_r3_sp_install_own_cbs(ptr::from_mut(set).cast());
         }
     }
@@ -71,13 +71,13 @@ unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
         let avail = g.budget.saturating_sub(g.dist_budget);
         let per_slot = SIZEOF_SLOT64 + 1 + if set.shape.inline_ext { 0 } else { g.stride as u64 };
         let min_bytes = SIFT_TWOLEVEL_BUCKETS as u64 * SIFT_HT_MIN_SLOTS as u64 * per_slot + SIZEOF_TLHT;
-        g.nsets == 1
+        g.nsets() == 1
             && set.nk > 0
             && !set.wide
             && set.ht.lock_at() == 0
             && set.cmp.is_null()
             && !g.own_recs
-            && g.ndist == 0
+            && g.ndist() == 0
             && g.r#gen.is_null()
             && !g.frozen
             && g.gkeys.is_null()
@@ -214,12 +214,12 @@ pub(crate) unsafe fn native_group_spill_set(
 }
 pub(crate) unsafe fn native_group_spill_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nsets = (*g).nsets;
+        let nsets = (*g).nsets();
         if (*g).fold_owed && !(*g).fold_off {
             let cap = spill_local_cap(&*g);
             let fold = (*g).fold;
             native_group_spill_set(g, set_at_mut(g, fold))?;
-            for (s, set) in opt_slice_mut((*g).set, nsets.max(0) as usize).iter_mut().enumerate() {
+            for (s, set) in (*g).sets_mut().iter_mut().enumerate() {
                 if s as i32 == fold {
                     continue;
                 }
@@ -252,7 +252,7 @@ pub(crate) unsafe fn native_group_spill_all(g: *mut CSiftAggGroup) -> Result<(),
 unsafe fn group_payload(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let mut bytes = if g.own_recs { values_held(g) } else { 0 };
-        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             if set.nk > 0 {
                 bytes += (set.ht.ext_cap() as u64) * (set.ht.ext_stride() as u64) + set.ht.arena_cap();
             }
@@ -263,15 +263,14 @@ unsafe fn group_payload(g: &CSiftAggGroup) -> u64 {
 unsafe fn arena_full(g: &CSiftAggGroup) -> bool {
     unsafe {
         let limit = sift_r3_sp_arena_limit();
-        limit < MAX_ALLOC_SIZE as u64 / 2
-            && opt_slice(g.set, g.nsets.max(0) as usize).iter().any(|set| set.nk > 0 && set.ht.arena_cap() >= limit)
+        limit < MAX_ALLOC_SIZE as u64 / 2 && g.sets().iter().any(|set| set.nk > 0 && set.ht.arena_cap() >= limit)
     }
 }
 unsafe fn in_local_tables(g: &CSiftAggGroup) -> bool {
     unsafe {
         let cap = spill_local_cap(g);
         let chunk = batch_chunk_cap_impl(g) as u32;
-        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             if set.nk == 0 {
                 continue;
             }
@@ -299,7 +298,7 @@ pub(crate) unsafe fn native_group_spill_if_over(g: *mut CSiftAggGroup) -> Result
         if (*g).dist_put.is_some() || (*g).frozen || group_rows_sorting(g) {
             return Ok(());
         }
-        if (*g).nsets == 1 {
+        if (*g).nsets() == 1 {
             let set0 = set_at_mut(g, 0);
             native_group_try_twolevel(g, set0)?;
             if !(*set0).tlht.is_null() {
@@ -340,7 +339,7 @@ pub unsafe fn sift_rs_group_rows_if_over(g: *mut c_void, arena_cap: u64) -> Resu
             crate::guard::call_host(|eb| sift_r3_sp_rows_spill_if_grown(g.cast(), eb))?;
             return native_group_mem_check(g, false);
         }
-        if (*g).nsets == 1 && !group_rows_sorting(g) {
+        if (*g).nsets() == 1 && !group_rows_sorting(g) {
             group_try_twolevel(g, set_at_mut(g, 0))?;
         }
         group_note_peak(g.cast());
@@ -364,7 +363,7 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void) -> Result<(), SiftError> 
     unsafe {
         group_note_peak(g.cast());
         let iter_budget = (*g).budget / 4 * 3;
-        for set in opt_slice_mut((*g).set, (*g).nsets.max(0) as usize) {
+        for set in (*g).sets_mut() {
             if set.nk > 0 {
                 if !set.tlht.is_null() {
                     sift_r3_sp_tlht_free(ptr::from_mut(set).cast())?;

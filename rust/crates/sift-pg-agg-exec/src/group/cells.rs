@@ -474,13 +474,13 @@ unsafe fn cells_update_inner(
         } else {
             -1
         };
-        let nsets = (*g).nsets;
+        let nsets = (*g).nsets();
         let const_groups = (*(*g).spec).constant_groups;
 
         let merge_kind = ChunkKind::Merge { bs, acc, filters: eval_filters, agg_mode, dist_aggs, dist_argvec: argvec };
         let dist_only_kind = ChunkKind::Dist { aggs: dist_aggs, argvec };
         for s_u in 0..(nsets.max(0) as usize) {
-            let set = (*g).set.add(s_u);
+            let set = (*g).set_ptr(s_u);
             let s = s_u as i32;
             let do_merge = only < 0 || s == only;
             if !do_merge && dist_aggs.is_empty() {
@@ -678,8 +678,8 @@ pub unsafe fn sift_rs_cells_dist_update(
         (*g).filters_active = filters && (*g).nfilters > 0;
         (*g).codes_in_flight = !(*g).gkeys.is_null();
 
-        let nsets = (*g).nsets;
-        let sets_base = (*g).set;
+        let nsets = (*g).nsets();
+        let sets_base = (*g).set_ptr(0);
         let spec = &*(*g).spec;
         let const_groups = spec.constant_groups;
         let kind = ChunkKind::Dist { aggs, argvec };

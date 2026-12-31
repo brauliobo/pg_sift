@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
         let Some(grp) = g.as_mut() else {
             return;
         };
-        let (spec, set0) = (&*grp.spec, &mut *grp.set);
+        let (spec, set0) = (&*grp.spec, &mut *grp.set_ptr(0));
         let naggs = spec.calls.len();
         let plain = opt_slice_mut(set0.plain, naggs);
         for acc in plain {
@@ -194,7 +194,7 @@ pub unsafe fn group_scan_sink_run(
         let grp = &mut *g;
         grp.dist_put = Some(put);
         grp.dist_arg = arg.cast();
-        for set in sift_pg_base::guard::opt_slice_mut(grp.set, grp.nsets.max(0) as usize) {
+        for set in grp.sets_mut() {
             set.cmp_off = true;
         }
         grp.dist_budget = 0;

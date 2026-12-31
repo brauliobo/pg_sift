@@ -170,14 +170,14 @@ unsafe fn grouped_slice_inner(
             n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
         }
         let tiers = group_dist_tiers(grp);
-        for d in 0..(grp.ndist.max(0) as usize) {
-            if !tiers || sift_pg_base::guard::opt_slice(grp.dfused, grp.ndist as usize)[d] < 0 {
-                let agg_j = sift_pg_base::guard::opt_slice(grp.dagg, grp.ndist as usize)[d];
+        for d in 0..(grp.ndist().max(0) as usize) {
+            if !tiers || sift_pg_base::guard::opt_slice(grp.dfused, grp.ndist() as usize)[d] < 0 {
+                let agg_j = grp.daggs()[d];
                 host_result!(sift_rs_group_dist_group_rows(g, set, agg_j, argvec, n))?;
             }
         }
         if tiers {
-            for f in 0..grp.nfused {
+            for f in 0..grp.nfused() {
                 host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n))?;
             }
         }
@@ -311,13 +311,13 @@ pub unsafe fn update_slice_inner(
                 only = grp.fold;
                 grp.fold_owed = true;
             }
-            let nsets = grp.nsets;
+            let nsets = grp.nsets();
             let const_groups = (&*grp.spec).constant_groups;
             for s in 0..nsets {
                 if only >= 0 && s != only {
                     continue;
                 }
-                let set_ptr = grp.set.add(s as usize);
+                let set_ptr = grp.set_ptr(s as usize);
                 let st = &mut *set_ptr;
                 if st.nk == 0 {
                     st.plain_row |= const_groups;
@@ -377,7 +377,7 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
             sift_agg_vexpr::group::SET_PRESIZE_MAX
         };
         let room = sift_rs_group_presize_room(g.cast(), set.cast(), max_presize);
-        let target = presize_target(spec.groups_est, grp.nsets, filtered, room, st.nk);
+        let target = presize_target(spec.groups_est, grp.nsets(), filtered, room, st.nk);
         if target > 0 {
             let mut pa = CGrpArgs { g, set, u32_a: target, ..CGrpArgs::default() };
             host_ht_presize(&mut pa)?;

@@ -141,7 +141,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
     let spec = unsafe { &*g.spec };
     if spec.sets.count() != 0
         || g.nfilters != 0
-        || g.ndist > 0
+        || g.ndist() > 0
         || set.nk == 0
         || set.ht.lock_at() != 0
         || !g.gkeys.is_null()

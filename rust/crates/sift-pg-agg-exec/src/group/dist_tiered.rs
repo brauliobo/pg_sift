@@ -99,7 +99,7 @@ pub(crate) unsafe fn try_ensure_fused_arrays(
     unsafe {
         let ds = &mut (*set).dstate;
         let g = &*g;
-        let nfused = g.nfused;
+        let nfused = g.nfused();
         if ds.fused.is_null() && nfused > 0 {
             let (cx, n) = (g.cx, nfused as usize);
             let p1 = crate::abi::vec::allocate(cx, n * size_of::<*mut c_void>(), 8, true)?;
@@ -116,7 +116,7 @@ pub(crate) unsafe fn try_ensure_fused_arrays(
 unsafe fn ensure_tiered_arrays(g: &mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ds = &mut (*set).dstate;
-        let nd = g.ndist.max(1) as usize;
+        let nd = g.ndist().max(1) as usize;
         let cx = g.cx;
         if ds.tiered.is_null() {
             ds.tiered = crate::common::pg_alloc_bytes(cx, nd * size_of::<*mut c_void>(), 8, true)?.cast();
@@ -164,16 +164,16 @@ pub unsafe fn sift_rs_group_dist_fused_init(g: *mut CSiftAggGroup) -> Result<(),
     unsafe {
         let g = &mut *g;
         let spec = &*g.spec;
-        let nd = g.ndist.max(0) as usize;
+        let nd = g.ndist().max(0) as usize;
         let aggs = &*spec.calls;
-        let daggs = opt_slice(g.dagg, nd);
+        let daggs = g.daggs().to_vec();
         let (dfused_p, dfused_arm_p) = crate::group::dist_ops::alloc_i32_pair(nd.max(1))?;
         g.dfused = dfused_p;
         g.dfused_arm = dfused_arm_p;
         let (dfused, dfused_arm) = (opt_slice_mut(dfused_p, nd), opt_slice_mut(dfused_arm_p, nd));
         dfused.fill(-1);
         dfused_arm.fill(-1);
-        let (mut cap, mut i) = (0i32, 0usize);
+        let (mut cap, mut i, mut plan) = (0i32, 0usize, ptr::null_mut::<CAggFusedGroup>());
         loop {
             if i >= nd {
                 break;
@@ -199,18 +199,18 @@ pub unsafe fn sift_rs_group_dist_fused_init(g: *mut CSiftAggGroup) -> Result<(),
                 i += 1;
                 continue;
             }
-            let nfused = g.nfused;
+            let nfused = g.nfused();
             if nfused == cap {
                 cap = (cap * 2).max(4);
                 let bytes = (cap as usize) * size_of::<CAggFusedGroup>();
-                let np = if g.fused_plan.is_null() {
+                plan = if plan.is_null() {
                     crate::common::pg_alloc_bytes(ptr::null_mut(), bytes, 8, false)?
                 } else {
-                    crate::common::pg_realloc_bytes(g.fused_plan.cast(), bytes)?
-                };
-                g.fused_plan = np.cast();
+                    crate::common::pg_realloc_bytes(plan.cast(), bytes)?
+                }
+                .cast();
             }
-            let fg_ptr = g.fused_plan.add(nfused as usize);
+            let fg_ptr = plan.add(nfused as usize);
             opt_slice_mut(fg_ptr.cast::<u8>(), size_of::<CAggFusedGroup>()).fill(0);
             let fg = &mut *fg_ptr;
             fg.narms = nm as i32;
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_group_dist_fused_init(g: *mut CSiftAggGroup) -> Result<(),
             fg.unfiltered_mask = unf;
             fg.fclause_mask = fcm;
             fg.multi_vec = multi_vec;
-            g.nfused = nfused + 1;
+            g.own_fused_groups(plan, nfused + 1);
             if nm != SIFT_FUSED_MAX_ARMS {
                 i += 1;
             }
@@ -342,8 +342,8 @@ pub(crate) unsafe fn group_dist_flush_set(
         }
         let spec = &*(*g).spec;
         let aggs = &*spec.calls;
-        let nd = (*g).ndist.max(0) as usize;
-        let daggs = opt_slice((*g).dagg, nd);
+        let nd = (*g).ndist().max(0) as usize;
+        let daggs = (*g).daggs();
         let dfused = opt_slice((*g).dfused, nd);
         let has_put = (*g).dist_put.is_some();
         for k in 0..nd {
@@ -354,7 +354,7 @@ pub(crate) unsafe fn group_dist_flush_set(
                 *(*set).dstate.tier.add(k) = DIST_TIER_IDLE;
             }
         }
-        let nf = (*g).nfused.max(0) as usize;
+        let nf = (*g).nfused().max(0) as usize;
         for f in 0..nf {
             if !(*set).dstate.fused.is_null() && !(*(*set).dstate.fused.add(f)).is_null() {
                 crate::leaf::dist_tiered::dt_fused_flush_to_dist(g, set, f as i32)?;
@@ -410,8 +410,8 @@ pub(crate) unsafe fn group_dist_tiered_finish(
         }
         let spec = &*(*g).spec;
         let aggs = &*spec.calls;
-        let nd = (*g).ndist.max(0) as usize;
-        let daggs = opt_slice((*g).dagg, nd);
+        let nd = (*g).ndist().max(0) as usize;
+        let daggs = (*g).daggs();
         let dfused = opt_slice((*g).dfused, nd);
         let offs = opt_slice((*g).off, spec.calls.len());
         let (nk, phase) = ((*set).nk, (*set).dstate.phase);
@@ -454,7 +454,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     }
                 }
             }
-            let nf = (*g).nfused.max(0) as usize;
+            let nf = (*g).nfused().max(0) as usize;
             for f in 0..nf {
                 if (*set).dstate.fused.is_null() {
                     break;
@@ -512,7 +512,7 @@ pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
     unsafe {
         let set = &mut *set;
         let owner = &*set.owner;
-        let (nd, nf) = (owner.ndist as usize, owner.nfused as usize);
+        let (nd, nf) = (owner.ndist() as usize, owner.nfused() as usize);
         let ds = &mut set.dstate;
         if !ds.tiered.is_null() {
             crate::group::dist_ops::free_ptr_table(ds.tiered, nd, sift_tiered_free);
@@ -534,7 +534,7 @@ pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
 pub unsafe fn group_dist_gflat_free(set: *mut CAggSet) {
     unsafe {
         let set = &mut *set;
-        let nd = (*set.owner).ndist as usize;
+        let nd = (*set.owner).ndist() as usize;
         let ds = &mut set.dstate;
         if !ds.gflat.is_null() {
             crate::group::dist_ops::free_ptr_table(ds.gflat, nd, sift_du64g_free);
@@ -549,7 +549,7 @@ pub unsafe fn group_dist_gflat_free(set: *mut CAggSet) {
 pub unsafe fn group_dist_tiered_live_bytes(g: *const CSiftAggGroup, set: *const CAggSet) -> u64 {
     unsafe {
         let g = &*g;
-        let (nd, nf) = (g.ndist as usize, g.nfused as usize);
+        let (nd, nf) = (g.ndist() as usize, g.nfused() as usize);
         let ds = &(*set).dstate;
         crate::group::dist_ops::sum_ptr_table_bytes(ds.tiered.cast(), nd, sift_tiered_bytes) + {
             unsafe fn fused_bytes_void(p: *const c_void) -> u64 {

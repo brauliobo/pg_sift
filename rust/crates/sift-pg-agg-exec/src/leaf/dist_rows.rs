@@ -77,7 +77,7 @@ unsafe fn drain_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
             && let Some(f) = c.fn_cb
         {
             let g = &*g;
-            let set_idx = (*c.ds).set.offset_from(g.set) as u32;
+            let set_idx = (*c.ds).set.offset_from(g.set_ptr(0)) as u32;
             c.st = super::direct::try_pg(|| {
                 f(
                     c.arg,
@@ -369,7 +369,7 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
     is_text: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let set = (*g).set;
+        let set = (*g).set_ptr(0);
         let k = &raw mut (*g).dkey;
         sift_dkey_reset(&mut *k);
         if (*set).nk > 0 {
@@ -413,7 +413,7 @@ pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
     unsafe extern "C" fn finish_add_cb(arg: *mut c_void, set_idx: u32, slot: u32, key: *const c_void, len: u32) {
         unsafe {
             let g = arg.cast::<CSiftAggGroup>();
-            let set = (*g).set.add(set_idx as usize);
+            let set = (*g).set_ptr(set_idx as usize);
             if let Ok(d) = sift_rs_group_dist_dist_of(g, set) {
                 let _ = sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len);
             }

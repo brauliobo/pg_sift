@@ -167,7 +167,7 @@ impl GroupOffer {
             sift_pg_base::guard::opt_slice_mut(r.isnull, (&*g.spec).keys.len()).fill(true);
             let mut c = Cand {
                 g: self.g,
-                set: g.set,
+                set: g.set_ptr(0),
                 slot,
                 cslot,
                 acc,
@@ -194,7 +194,7 @@ impl GroupOffer {
     }
     unsafe fn compact(&mut self, r: &mut CSiftAggTopKRun, acc: *mut Acc) -> Result<(), SiftError> {
         unsafe {
-            let set = (*self.g).set;
+            let set = (*self.g).set_ptr(0);
             let mut at = 0;
             loop {
                 let slot = sift_rs_compact_next_slot(&*(*set).cmp, &mut at);
@@ -217,7 +217,7 @@ impl GroupOffer {
     unsafe fn run(&mut self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
         unsafe {
             refresh_count_bar(r, &mut self.bar);
-            let set = (*self.g).set;
+            let set = (*self.g).set_ptr(0);
             let set = &*set;
             if (*self.g).spilled || (*self.g).frozen || set.nk == 0 || !set.tlht.is_null() {
                 while c_try(|| crate::host::sift_agg_group_next(self.g, r.values.cast(), r.isnull))? {

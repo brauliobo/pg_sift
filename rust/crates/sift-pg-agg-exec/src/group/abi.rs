@@ -10,6 +10,7 @@ use crate::shared::exec::CSiftAggBudget;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_FUSED_MAX_ARMS: usize = 64;
 pub const SIFT_AGG_MAX_FILTERS: usize = 64;
@@ -130,15 +131,15 @@ pub struct CAggFusedGroup {
 }
 /// C-ABI mirror of `SiftAggGroup` (`src/agg/gen/gen.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftAggGroup {
     pub spec: *const CSiftAggSpec,
     pub gkeys: *mut c_void,
     pub codes_in_flight: bool,
     pub merge_cells: bool,
     pub cx: *mut HostMemCtx,
-    pub nsets: c_int,
-    pub set: *mut CAggSet,
+    nsets: c_int,
+    set: *mut CAggSet,
     pub fold: c_int,
     pub fold_off: bool,
     pub fold_owed: bool,
@@ -146,16 +147,16 @@ pub struct CSiftAggGroup {
     pub stride: u32,
     pub off: *mut u32,
     pub dist_off: u32,
-    pub ndist: c_int,
-    pub dagg: *mut c_int,
+    ndist: c_int,
+    dagg: *mut c_int,
     pub dvalued: *mut u64,
     pub dvalued_words: u32,
     pub dist_only: bool,
     pub dist_count_pieces: u64,
     pub dist_done: bool,
     pub dslot: *mut c_int,
-    pub nfused: c_int,
-    pub fused_plan: *mut CAggFusedGroup,
+    nfused: c_int,
+    fused_plan: *mut CAggFusedGroup,
     pub dfused: *mut c_int,
     pub dfused_arm: *mut c_int,
     pub dist_budget: u64,
@@ -210,6 +211,63 @@ pub struct CSiftAggGroup {
     pub rows: *mut c_void,
     pub row_prepare: *const c_void,
     pub row_prepare_arg: *mut c_void,
+}
+impl CSiftAggGroup {
+    #[inline]
+    pub const fn nsets(&self) -> c_int {
+        self.nsets
+    }
+    /// The grouping sets.
+    #[inline]
+    pub fn sets(&self) -> &[CAggSet] {
+        // SAFETY: `own_sets` got the array.
+        unsafe { opt_slice(self.set, self.nsets.max(0) as usize) }
+    }
+    #[inline]
+    pub fn sets_mut(&mut self) -> &mut [CAggSet] {
+        // SAFETY: as in `sets`, and the group is borrowed for writing.
+        unsafe { opt_slice_mut(self.set, self.nsets.max(0) as usize) }
+    }
+    /// The address of a set, for a writer that uses the group beside it. Valid as long as the group.
+    #[inline]
+    pub const fn set_ptr(&self, at: usize) -> *mut CAggSet {
+        self.set.wrapping_add(at)
+    }
+    /// # Safety
+    /// `set` has `n` initialized sets that live as long as the group and belong to it alone.
+    pub const unsafe fn own_sets(&mut self, set: *mut CAggSet, n: c_int) {
+        (self.set, self.nsets) = (set, n);
+    }
+    #[inline]
+    pub const fn ndist(&self) -> c_int {
+        self.ndist
+    }
+    /// The aggregate of each distinct slot.
+    #[inline]
+    pub fn daggs(&self) -> &[c_int] {
+        // SAFETY: `own_daggs` got the array.
+        unsafe { opt_slice(self.dagg, self.ndist.max(0) as usize) }
+    }
+    /// # Safety
+    /// `dagg` has `n` initialized values that live as long as the group and belong to it alone.
+    pub const unsafe fn own_daggs(&mut self, dagg: *mut c_int, n: c_int) {
+        (self.dagg, self.ndist) = (dagg, n);
+    }
+    #[inline]
+    pub const fn nfused(&self) -> c_int {
+        self.nfused
+    }
+    /// The groups of distinct counts that share a column.
+    #[inline]
+    pub fn fused_groups(&self) -> &[CAggFusedGroup] {
+        // SAFETY: `own_fused_groups` got the array.
+        unsafe { opt_slice(self.fused_plan, self.nfused.max(0) as usize) }
+    }
+    /// # Safety
+    /// `plan` has `n` initialized values that live as long as the group and belong to it alone.
+    pub const unsafe fn own_fused_groups(&mut self, plan: *mut CAggFusedGroup, n: c_int) {
+        (self.fused_plan, self.nfused) = (plan, n);
+    }
 }
 #[inline]
 pub const fn group_dist_tiers(g: &CSiftAggGroup) -> bool {

@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         ensure_fused_arrays(g, set)?;
-        let fg = &*(*g).fused_plan.add(f as usize);
+        let fg = &(*g).fused_groups()[f as usize];
         let frows = if (*g).filters_active && fg.fclause_mask != 0 {
             sift_r3_fmasks_rows((*g).fmasks.cast())
         } else {
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         ensure_fused_arrays(g, set)?;
-        let fg = &*(*g).fused_plan.add(f as usize);
+        let fg = &(*g).fused_groups()[f as usize];
         let (vref, bs_ref) = (&*v, &*bs);
         let mut t = FusedTile::new();
         crate::group::dist_ops::for_each_mask_bit(bs_ref.mask.as_ptr(), usize::from(bs_ref.n_raw), |ru| {
@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_group_dist_fused_group(
     unsafe {
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                let fg = &*(*g).fused_plan.add(f as usize);
+                let fg = &(*g).fused_groups()[f as usize];
                 if fg.multi_vec {
                     let (aggs, narms) = fused_prepare_multi(g, set, fg)?;
                     let mut t = FusedTile::new();
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     unsafe {
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                let fg = &*(*g).fused_plan.add(f as usize);
+                let fg = &(*g).fused_groups()[f as usize];
                 if fg.multi_vec {
                     let (aggs, narms) = fused_prepare_multi(g, set, fg)?;
                     let bs_ref = &*bs;

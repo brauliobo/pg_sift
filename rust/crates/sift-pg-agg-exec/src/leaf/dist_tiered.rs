@@ -205,8 +205,8 @@ unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut ma
             }
             let s = if !c.by_gid.is_null() { *c.by_gid.add(gid as usize) } else { ptr::null() };
             if let Some(fp) = (*c.g).dist_fused_put {
-                let set_idx = c.set.offset_from((*c.g).set) as u32;
-                let f_idx = c.fg.offset_from((*c.g).fused_plan) as u32;
+                let set_idx = c.set.offset_from((*c.g).set_ptr(0)) as u32;
+                let f_idx = c.fg.offset_from((*c.g).fused_groups().as_ptr()) as u32;
                 c.st = super::direct::try_pg(|| {
                     fp((*c.g).dist_arg, set_idx, f_idx, s, val, mask);
                 });
@@ -250,7 +250,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         let ts =
             if !(*set).dstate.tiered.is_null() { *(*set).dstate.tiered.add(slot as usize) } else { ptr::null_mut() };
-        let j = *(*g).dagg.add(slot as usize) as usize;
+        let j = (*g).daggs()[slot as usize] as usize;
         sift_dkey_init(&raw mut k, (*g).cx);
         let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set);
         if !(*set).dstate.tier.is_null() && *(*set).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
@@ -362,7 +362,7 @@ pub(crate) unsafe fn dt_gflat_emit(
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let agg_i = *(*g).dagg.add(k as usize) as usize;
+        let agg_i = (*g).daggs()[k as usize] as usize;
         try_run_emit_with_by_gid(
             g,
             set,
@@ -394,7 +394,7 @@ pub(crate) unsafe fn dt_fused_finish_one(
             (*(*set).dstate.fused.add(f as usize)).cast(),
             (fused_finish_cb as *const ()).cast(),
             avail,
-            (*g).fused_plan.add(f as usize),
+            &raw const (*g).fused_groups()[f as usize],
             0,
         )
     }
@@ -408,7 +408,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &*fs;
-        let fg = (*g).fused_plan.add(f as usize);
+        let fg = &raw const (*g).fused_groups()[f as usize];
         let (mut nparts, mut part) = (0u32, 0u32);
         loop {
             crate::abi::pg_leaves::check_interrupts()?;
@@ -482,7 +482,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             k: &raw mut k,
             s: ptr::null(),
             by_gid,
-            fg: (*g).fused_plan.add(f as usize),
+            fg: &raw const (*g).fused_groups()[f as usize],
             fs: ptr::null_mut(),
             off: 0,
             st: Ok(()),
@@ -559,10 +559,10 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = &mut *g;
-        let fg = g.fused_plan.add(f as usize);
+        let fg = &raw const g.fused_groups()[f as usize];
         let k = &raw mut g.dkey;
         if let Some(fp) = g.dist_fused_put {
-            let set_idx = set.offset_from(g.set) as u32;
+            let set_idx = set.offset_from(g.set_ptr(0)) as u32;
             return super::direct::try_pg(|| {
                 fp(g.dist_arg, set_idx, (f as u64) as u32, s, val, mask);
             });

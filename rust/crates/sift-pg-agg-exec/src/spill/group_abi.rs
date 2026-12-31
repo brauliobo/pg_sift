@@ -120,11 +120,11 @@ pub fn prevpower2_32(x: u32) -> u32 {
 }
 #[inline]
 pub unsafe fn set_at(g: *const CSiftAggGroup, s: i32) -> *const CAggSet {
-    unsafe { (*g).set.add(s as usize) }
+    unsafe { (*g).set_ptr(s as usize) }
 }
 #[inline]
 pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
-    unsafe { (*g).set.add(s as usize) }
+    unsafe { (*g).set_ptr(s as usize) }
 }
 #[inline]
 pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {
@@ -168,7 +168,7 @@ pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {
 #[inline]
 pub fn spill_active_sets(g: &CSiftAggGroup) -> i32 {
     let (fold_owed, fold_off) = (g.fold_owed, g.fold_off);
-    if fold_owed && !fold_off { 1 } else { g.nsets }
+    if fold_owed && !fold_off { 1 } else { g.nsets() }
 }
 #[inline]
 pub unsafe fn spill_io_budget(g: &CSiftAggGroup) -> u64 {
@@ -233,7 +233,7 @@ pub unsafe fn values_held(g: *const CSiftAggGroup) -> u64 {
 #[inline]
 pub unsafe fn all_keyed(g: *const CSiftAggGroup) -> bool {
     unsafe {
-        let nsets = (*g).nsets;
+        let nsets = (*g).nsets();
         for s in 0..nsets {
             let set = set_at(g, s);
             let set = &*set;

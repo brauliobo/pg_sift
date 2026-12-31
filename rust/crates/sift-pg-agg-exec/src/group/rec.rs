@@ -66,7 +66,7 @@ pub(crate) unsafe fn group_rec_state(
 ) -> Result<*mut u8, sift_host::SiftError> {
     use crate::spill::group::{group_slot_of, prepare_inline_key};
     unsafe {
-        let set = (*g).set;
+        let set = (*g).set_ptr(0);
         if (*set).nk == 0 {
             return Ok((*set).plain.cast());
         }
@@ -97,7 +97,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
     let (g, spec, set0_nk) = unsafe {
         let g = &mut *g_raw;
         let spec = &*g.spec;
-        let set0_nk = (*g.set).nk;
+        let set0_nk = (*g.set_ptr(0)).nk;
         (g, spec, set0_nk)
     };
     let nkeys = spec.keys.count();
@@ -108,7 +108,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         || nkeys == 0
         || spec.topk != 0
         || !g.gkeys.is_null()
-        || g.ndist != 0
+        || g.ndist() != 0
         || g.nfilters != 0
         || !g.r#gen.is_null()
         || bulk_bytes_calc(nkeys as usize, naggs as usize, records) > g.budget.min(PG_MAX_ALLOC_SIZE as u64)
@@ -192,7 +192,7 @@ pub unsafe fn sift_rs_group_bulk_needs_flush(g_raw: *const CSiftAggGroup) -> boo
         if g.bulk.is_null() {
             return false;
         }
-        let set0 = &*g.set;
+        let set0 = &*g.set_ptr(0);
         let cnt = if !set0.tlht.is_null() {
             (*set0.tlht.cast::<CSiftTwoLevelHT>()).count
         } else {

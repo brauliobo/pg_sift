@@ -59,14 +59,14 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let base = size_of::<CSiftAggRecHdr>() + accs;
             let put_fn = sift_pg_base::guard::require_cb(sink.put, "put")?;
             let sarg = sink.arg;
-            let nsets = (*g_ptr).nsets.max(0) as usize;
-            if (*l_ptr).scanning && (*g_ptr).ndist > 0 {
+            let nsets = (*g_ptr).nsets().max(0) as usize;
+            if (*l_ptr).scanning && (*g_ptr).ndist() > 0 {
                 let (sp, sa) = ((*e_ptr).dist_put, (*e_ptr).relief_arg);
                 (*e_ptr).dist_put = sink.put;
                 (*e_ptr).relief_arg = sarg;
                 let res = (|| -> Result<(), SiftError> {
                     for s in 0..nsets {
-                        let set_ptr = (*g_ptr).set.add(s);
+                        let set_ptr = (*g_ptr).set_ptr(s);
                         group_dist_flush_set(g_ptr, set_ptr)?;
                     }
                     Ok(())
@@ -90,7 +90,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let has_tail = (*e_ptr).has_tail;
             let mut out_vec = if has_tail { vec![Acc::default(); naggs.max(1)] } else { Vec::new() };
             for s in 0..nsets {
-                let set_ptr = (*g_ptr).set.add(s);
+                let set_ptr = (*g_ptr).set_ptr(s);
                 if (*set_ptr).nk == 0 {
                     let mut tc = TailCur { j: 0, first: true };
                     let mut h = CSiftAggRecHdr {
@@ -276,7 +276,7 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
             c_try(|| sift_agg_par_dist_add(l.dist.cast(), rec))?;
             return Ok(false);
         }
-        let set = &mut *(*g).set.add(h.set_idx as usize);
+        let set = &mut *(*g).set_ptr(h.set_idx as usize);
         if (h.flags & AGGREC_DIST) != 0 {
             let payload = rec.add(size_of::<CSiftAggRecHdr>());
             group_dist_add(g, set, h.key.u64s[0] as u32, payload, h.key.u64s[1] as u32)?;
@@ -312,7 +312,7 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
             let g = l.g;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
             group_sets_unfold(g)?;
-            for set in opt_slice_mut((*g).set, (*g).nsets.max(0) as usize) {
+            for set in (*g).sets_mut() {
                 group_compact_flush(g, set)?;
             }
             if merge_rec(l, rec)? {
@@ -346,7 +346,7 @@ impl MBatch {
             return Ok(());
         }
         unsafe {
-            let set = &mut *(*l.g).set.add(self.si as usize);
+            let set = &mut *(*l.g).set_ptr(self.si as usize);
             let accs = (&*(*l.env).spec).calls.len() * size_of::<Acc>();
             let n = self.n as u32;
             c_try(|| {
@@ -378,7 +378,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             let mut b = MBatch::new();
             let mut grps = false;
             group_sets_unfold(g)?;
-            for set in opt_slice_mut((*g).set, (*g).nsets.max(0) as usize) {
+            for set in (*g).sets_mut() {
                 group_compact_flush(g, set)?;
             }
             let mut rem = opt_slice(blk, len as usize);
@@ -386,7 +386,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             while !rem.is_empty() {
                 let rp = rem.as_ptr();
                 let h = &*rp.cast::<CSiftAggRecHdr>();
-                if (h.flags & special) != 0 || (*(*g).set.add(h.set_idx as usize)).ht.lock_at() != 0 {
+                if (h.flags & special) != 0 || (*(*g).set_ptr(h.set_idx as usize)).ht.lock_at() != 0 {
                     b.flush(l)?;
                     grps |= merge_rec(l, rp)?;
                 } else {
@@ -421,8 +421,8 @@ unsafe extern "C" fn par_lpresize(loc: *mut c_void, n: u64) {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
             let entry_bytes = (size_of::<CSiftAggSlot64>() + 1 + (g.stride as usize)) as u64;
             let cap = sift_agg_exec::par::exec::par_presize_slots(g.budget, g.dist_budget, entry_bytes, n);
-            if g.ndist == 0 && !(*l.env).lean {
-                for set in opt_slice_mut(g.set, g.nsets.max(0) as usize) {
+            if g.ndist() == 0 && !(*l.env).lean {
+                for set in g.sets_mut() {
                     if set.nk > 0 {
                         c_try(|| sift_ht_presize(&raw mut set.ht, cap))?;
                     }
@@ -511,8 +511,8 @@ unsafe extern "C" fn par_lset_dist(loc: *mut c_void, sl: u32, tot: u64) {
         let g = (*loc.cast::<CParLocal>()).g;
         if !group_dist_valued(g, sl) {
             let g = &*g;
-            let dagg = *g.dagg.add(sl as usize) as usize;
-            (*(*g.set).plain.add(dagg)).v0 = tot;
+            let dagg = g.daggs()[sl as usize] as usize;
+            (*(*g.set_ptr(0)).plain.add(dagg)).v0 = tot;
         }
     }
 }
@@ -521,10 +521,10 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
         pwt_pg_entry(|| {
             let f = &*from.cast::<CParLocal>();
             let (fg, tg, e) = (&*f.g, &*(*into.cast::<CParLocal>()).g, &*f.env);
-            let ndist = fg.ndist.max(0) as usize;
-            let naggs = (&*e.spec).calls.len();
-            let (daggs, ops, aggs) = (opt_slice(fg.dagg, ndist), opt_slice(e.op, naggs), &(&*e.spec).calls[..naggs]);
-            let (dsts, srcs) = (opt_slice_mut((*tg.set).plain, naggs), opt_slice((*fg.set).plain, naggs));
+            let aggs = &(&*e.spec).calls[..];
+            let naggs = aggs.len();
+            let (daggs, ops) = (fg.daggs(), opt_slice(e.op, naggs));
+            let (dsts, srcs) = (opt_slice_mut((*tg.set_ptr(0)).plain, naggs), opt_slice((*fg.set_ptr(0)).plain, naggs));
             for (k, &dagg) in daggs.iter().enumerate() {
                 if group_dist_valued(f.g, k as u32) {
                     let da = dagg as usize;
@@ -662,7 +662,7 @@ pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggG
             let mut into: CParLocal = FromZeros::new_zeroed();
             into.env = (*(*r).eng).env.cast();
             into.g = g;
-            for set in opt_slice_mut((*g).set, (*g).nsets.max(0) as usize) {
+            for set in (*g).sets_mut() {
                 if set.nk > 0 {
                     group_table_only(g, set)?;
                 }

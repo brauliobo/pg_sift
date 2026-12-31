@@ -95,7 +95,7 @@ pub unsafe fn dist_set_budget(g: *const CSiftAggGroup, set: *const CAggSet) -> u
             let other_res = (*eb).reserved.saturating_sub(self_b + grp_excess);
             (*eb).total.saturating_sub(other_res)
         };
-        let nsets = g_ref.nsets as u64;
+        let nsets = g_ref.nsets() as u64;
         let share = if nsets <= 1 { db } else { avail.max((db / nsets).min(32 * 1024)) };
         share.min(room).max(32 * 1024)
     }
@@ -108,7 +108,6 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup) -> Result<(), sift_
         let aggs = &spec.calls[..naggs];
         let (dslot_p, dagg_p) = crate::group::dist_ops::alloc_i32_pair(naggs.max(1))?;
         g_ref.dslot = dslot_p;
-        g_ref.dagg = dagg_p;
         let (dslot, dagg) = (opt_slice_mut(dslot_p, naggs), opt_slice_mut(dagg_p, naggs));
         let (mut k, mut has_valued) = (0usize, false);
         for (j, a) in aggs.iter().enumerate() {
@@ -120,7 +119,7 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup) -> Result<(), sift_
                 k += 1;
             }
         }
-        g_ref.ndist = k as i32;
+        g_ref.own_daggs(dagg_p, k as i32);
         if has_valued {
             let words = k.div_ceil(64) as u32;
             let dv_p = crate::common::pg_alloc_bytes(ptr::null_mut(), (words as usize) * 8, 8, true)?.cast::<u64>();
@@ -269,7 +268,7 @@ pub unsafe fn flat_add(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_r = &*g;
-        let (cx, nd) = (g_r.cx, g_r.ndist as usize);
+        let (cx, nd) = (g_r.cx, g_r.ndist() as usize);
         let ds = &mut (*set).dstate;
         crate::group::dist_ops::ensure_dist_slot_pair(cx, &mut ds.flat, &mut ds.flat_moved, nd)?;
         let (flat_arr, moved_arr) = (ds.flat, ds.flat_moved);
@@ -277,7 +276,7 @@ pub unsafe fn flat_add(
         if !*moved_arr.add(slot as usize) {
             let fslot = flat_arr.add(slot as usize);
             if (*fslot).is_null() {
-                sift_r3_dist_flat_create(cx, g_r.dist_budget / (g_r.nsets as u64 * nd as u64), fslot)?;
+                sift_r3_dist_flat_create(cx, g_r.dist_budget / (g_r.nsets() as u64 * nd as u64), fslot)?;
             }
             sift_r3_dist_flat_add_u64(*fslot, vals, n, &mut done)?;
             if done == n {
@@ -300,7 +299,7 @@ pub unsafe fn dict_slot_of(
     unsafe {
         let ds = &mut (*set).dstate;
         if ds.dict.is_null() {
-            let (cx, nd) = ((*g).cx, (*g).ndist.max(0) as usize);
+            let (cx, nd) = ((*g).cx, (*g).ndist().max(0) as usize);
             let arr = crate::common::pg_alloc_bytes(cx, nd.max(1) * size_of::<CAggDictSlot>(), 8, true)?
                 .cast::<CAggDictSlot>();
             for (k, ent) in opt_slice_mut(arr, nd).iter_mut().enumerate() {
@@ -325,7 +324,7 @@ unsafe fn dict_slot(
             let g_r = &*g;
             let base = if g_r.dist_put.is_none() { g_r.dist_budget / 2 } else { sift_r3_dist_hash_budget() };
             let mut seen = ptr::null_mut();
-            sift_r3_dist_dict_create(g_r.cx, base / (g_r.nsets as u64 * g_r.ndist as u64), &mut seen)?;
+            sift_r3_dist_dict_create(g_r.cx, base / (g_r.nsets() as u64 * g_r.ndist() as u64), &mut seen)?;
             ent.seen = seen;
         }
         Ok(out)
@@ -335,8 +334,8 @@ pub unsafe fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
     unsafe {
         let g = &*g;
         let spec = &*g.spec;
-        g.nsets == 1
-            && (*g.set).nk == 0
+        g.nsets() == 1
+            && (*g.set_ptr(0)).nk == 0
             && g.nfilters == 0
             && spec.calls.count() != 0
             && spec
@@ -360,7 +359,7 @@ pub unsafe fn sift_rs_group_dist_dict_part(
         let dslot = opt_slice((*g).dslot, naggs);
         for (j, a) in aggs.iter().enumerate() {
             if a.arg.attno == attno {
-                let ds = dict_slot(g, (*g).set, dslot[j] as u32)?;
+                let ds = dict_slot(g, (*g).set_ptr(0), dslot[j] as u32)?;
                 sift_r3_dist_dict_part(ds, src)?;
             }
         }
@@ -380,10 +379,10 @@ pub(crate) unsafe fn group_dist_dict_drain(
     arg: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nd = (*g).ndist.max(0) as usize;
-        let nsets = (*g).nsets.max(0) as usize;
+        let nd = (*g).ndist().max(0) as usize;
+        let nsets = (*g).nsets().max(0) as usize;
         for s in 0..nsets {
-            let set = (*g).set.add(s);
+            let set = (*g).set_ptr(s);
             if (*set).dstate.dict.is_null() {
                 continue;
             }
@@ -400,9 +399,9 @@ pub(crate) unsafe fn group_dist_dict_drain(
 pub unsafe fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g;
-        let nd = g.ndist.max(0) as usize;
+        let nd = g.ndist().max(0) as usize;
         let mut n = 0u64;
-        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             for ent in opt_slice(set.dstate.dict, nd) {
                 if !ent.seen.is_null() {
                     n += sift_dictseen_count(ent.seen.cast_const().cast());

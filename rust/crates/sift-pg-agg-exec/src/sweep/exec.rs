@@ -96,8 +96,8 @@ unsafe fn rec_absorb_table(
             let acc_ptr = (*ht).state_ptr(s).cast::<Acc>();
             let acc = opt_slice(acc_ptr, naggs);
             let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
-                if (*(*into).set).nk > 0 {
-                    crate::group::cells::native_group_table_only(into, (*into).set)?;
+                if (*(*into).set_ptr(0)).nk > 0 {
+                    crate::group::cells::native_group_table_only(into, (*into).set_ptr(0))?;
                 }
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
@@ -139,8 +139,8 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
 }
 unsafe fn agg_group_absorb_local(into: *mut CSiftAggGroup, from: *mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
-        let is_ptr = (*into).set;
-        let fs_ptr = (*from).set;
+        let is_ptr = (*into).set_ptr(0);
+        let fs_ptr = (*from).set_ptr(0);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*into).cx);
         (*into).dist_done = true;
         let res = (|| -> Result<(), SiftError> {

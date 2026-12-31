@@ -110,10 +110,10 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGrou
             let g = &mut *g;
             let sp = &*g.spec;
             let tmp = AllocSetContextCreateInternal(g.cx, c"sift agg text winners".as_ptr(), 0, 1024, 8192);
-            let nkeep = (g.nsets * sp.calls.count()).max(1) as usize;
+            let nkeep = (g.nsets() * sp.calls.count()).max(1) as usize;
             let keep = crate::abi::pg_sys::MemoryContextAllocZero(tmp, nkeep * core::mem::size_of::<*mut u8>())
                 .cast::<*mut u8>();
-            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets.max(0) as usize).iter().enumerate() {
+            for (s, set) in g.sets().iter().enumerate() {
                 if set.nk != 0 {
                     continue;
                 }
@@ -138,7 +138,8 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGrou
                 }
             }
             crate::abi::handles::sift_tarena_reset(&raw mut g.tx);
-            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets.max(0) as usize).iter().enumerate() {
+            for s in 0..g.nsets() as usize {
+                let set = &*g.set_ptr(s);
                 if set.nk != 0 {
                     continue;
                 }

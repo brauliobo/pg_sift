@@ -237,7 +237,7 @@ pub unsafe extern "C" fn park_dist_cb(arg: *mut c_void, si: u32, slot: u32, byte
         pwt_pg_entry(|| {
             let l = &mut *arg.cast::<CParLocal>();
             let id = (si << 16) | slot;
-            let set = &*(*l.g).set.add(si as usize);
+            let set = &*(*l.g).set_ptr(si as usize);
             let h0 = sift_aggk_hash_bytes(bytes, len);
             if sift_dist_cache_seen(l.seen.cast(), h0, id, bytes.cast(), len) {
                 return Ok(());
@@ -286,25 +286,23 @@ pub unsafe extern "C" fn park_dist_cb(arg: *mut c_void, si: u32, slot: u32, byte
 }
 fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
     phase_visit(0);
-    unsafe {
-        let mut gr = 0u64;
-        for (i, set) in opt_slice(g.set, g.nsets.max(0) as usize).iter().enumerate() {
-            if set.nk == 0 || (g.fold >= 0 && !g.fold_off && (i as i32) != g.fold) {
-                continue;
-            }
-            let ht = &set.ht;
-            gr += sift_rs_par_ht_growth(
-                ht.count(),
-                ht.capacity(),
-                ht.grow_at(),
-                ht.inline_ext(),
-                ht.ext_cap(),
-                ht.ext_stride(),
-                rows,
-            );
+    let mut gr = 0u64;
+    for (i, set) in g.sets().iter().enumerate() {
+        if set.nk == 0 || (g.fold >= 0 && !g.fold_off && (i as i32) != g.fold) {
+            continue;
         }
-        gr
+        let ht = &set.ht;
+        gr += sift_rs_par_ht_growth(
+            ht.count(),
+            ht.capacity(),
+            ht.grow_at(),
+            ht.inline_ext(),
+            ht.ext_cap(),
+            ht.ext_stride(),
+            rows,
+        );
     }
+    gr
 }
 unsafe fn batch_to_local_inner(
     e: *mut CParEnv,
@@ -414,7 +412,7 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
                 c_try(|| sift_agg_par_dist_out_new((*l).g, share, dist_flush_put_cb, l.cast()))
                     .map(|p| (*l).dist_out = p.cast())
             } else {
-                let r = if (*(*l).g).ndist > 0 {
+                let r = if (*(*l).g).ndist() > 0 {
                     palloc0(SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES).map(|p| (*l).seen = p.cast())
                 } else {
                     Ok(())
@@ -451,7 +449,7 @@ unsafe fn local_make(
             c_try(|| sift_hbytes_init(&raw mut l.tail, lcx))?;
         }
         if !whole {
-            for set in opt_slice_mut((*g_ptr).set, (*g_ptr).nsets.max(0) as usize) {
+            for set in (*g_ptr).sets_mut() {
                 set.plain_row = false;
             }
         }
@@ -594,7 +592,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
             + (l.tail.cap as u64)
             + (l.keys.cap as u64)
             + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 };
-        if l.scanning && g.ndist > 0 {
+        if l.scanning && g.ndist() > 0 {
             b += group_dist_live_bytes(l.g)
                 + if (*l.env).lean {
                     sift_agg_par_dist_load(l.dist_out.cast())
@@ -603,7 +601,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
                         + group_dist_dict_load(l.g) * FOLD_SEEN_ENTRY_BYTES
                 };
         }
-        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+        for set in g.sets() {
             if set.nk > 0 {
                 b += (set.ht.bytes() as u64) + group_compact_bytes(ptr::from_ref(set).cast());
             }
@@ -614,7 +612,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
 pub unsafe extern "C" fn par_lgroups(loc: *const c_void) -> u64 {
     unsafe {
         let g = &*(*loc.cast::<CParLocal>()).g;
-        opt_slice(g.set, g.nsets.max(0) as usize).iter().map(|set| u64::from(set.ht.count())).sum()
+        g.sets().iter().map(|set| u64::from(set.ht.count())).sum()
     }
 }
 pub use crate::par::fold_merge::*;

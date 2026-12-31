@@ -146,15 +146,15 @@ pub(crate) unsafe fn group_sets_settle_rs(g: *mut CSiftAggGroup) -> Result<(), s
         (*g).fold_owed = false;
         in_group_context((*g).cx, || {
             let fold = (*g).fold as usize;
-            let fine = (*g).set.add(fold);
-            let nsets = (*g).nsets as usize;
+            let fine = (*g).set_ptr(fold);
+            let nsets = (*g).nsets() as usize;
             let mut limit = u64::MAX;
             if !sift_rs_group_sets_plan(g.cast(), &mut limit) {
                 let mut done = vec![false; nsets];
                 done[fold] = true;
                 for nk in (0..=(*fine).nk).rev() {
                     for t in 0..nsets {
-                        let to = (*g).set.add(t);
+                        let to = (*g).set_ptr(t);
                         if done[t] || (*to).nk != nk {
                             continue;
                         }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: *mut CSiftAggGroup) -> Result<(), s
                                 msg: "grouping set has no summed parent set".into(),
                             }));
                         }
-                        let from = (*g).set.add(parent as usize);
+                        let from = (*g).set_ptr(parent as usize);
                         sets_fold_into_rs(g, from, &raw const (*from).ht, to, u64::MAX)?;
                         done[t] = true;
                     }
@@ -181,7 +181,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: *mut CSiftAggGroup) -> Result<(), s
                         return Ok(());
                     }
                     for t in 0..nsets {
-                        let target = (*g).set.add(t);
+                        let target = (*g).set_ptr(t);
                         if target == fine {
                             continue;
                         }

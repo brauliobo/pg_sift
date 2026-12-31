@@ -19,7 +19,7 @@ fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u64 {
     unsafe {
         let naggs = (&*g.spec).calls.len();
         let dslot = opt_slice(g.dslot, naggs);
-        let ndist = g.ndist.max(0) as usize;
+        let ndist = g.ndist().max(0) as usize;
         let dfused = opt_slice(g.dfused, ndist);
         let dfused_arm = opt_slice(g.dfused_arm, ndist);
         let mut arms = 0u64;
@@ -48,7 +48,7 @@ pub(super) unsafe fn cells_dist_grouped(
         let g_ref = &*g;
         let naggs = (&*g_ref.spec).calls.len();
         let dslot = opt_slice(g_ref.dslot, naggs);
-        let dfused = opt_slice(g_ref.dfused, g_ref.ndist.max(0) as usize);
+        let dfused = opt_slice(g_ref.dfused, g_ref.ndist().max(0) as usize);
         let argvecs = opt_slice(argvec, naggs);
         let tiers = group_dist_tiers(g_ref);
         for (i, &agg) in aggs.iter().enumerate() {
@@ -84,8 +84,8 @@ pub(super) unsafe fn cells_dist_plain(
         let argvecs = opt_slice(argvec, naggs);
         let tiers = group_dist_tiers(g_ref);
         let dslot = opt_slice(g_ref.dslot, naggs);
-        let dfused = opt_slice(g_ref.dfused, g_ref.ndist.max(0) as usize);
-        let fused_plan = opt_slice(g_ref.fused_plan, g_ref.nfused.max(0) as usize);
+        let dfused = opt_slice(g_ref.dfused, g_ref.ndist().max(0) as usize);
+        let fused_plan = g_ref.fused_groups();
         let fmasks = g_ref.fmasks;
         for (i, &agg) in aggs.iter().enumerate() {
             let agg_u = agg as usize;
