@@ -1,5 +1,9 @@
 use super::*;
-use crate::seg::hooks::seg_direct_result;
+use crate::seg::hooks::{seg_checked, seg_direct_result};
+use crate::seg::pagg_super::{self, PageMask};
+use crate::seg::segment::Segment;
+use crate::seg::sets::SETS;
+use crate::seg::sets_exports::key_table;
 use sift_host::SiftError;
 
 #[inline]
@@ -66,14 +70,8 @@ pub unsafe fn cseg_unit_view_try(
 }
 
 seg_try! {
-    cseg_unit_pagemask_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, pm: *mut u64, out: &mut bool) =>
-        crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemask(seg, u, pm, out);
-    cseg_unit_pagemasks_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, first: u32, n: u32, pm: *mut u64) =>
-        crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemasks(seg, first, n, pm);
     cseg_dict_count_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64, out: *mut bool) =>
         crate::seg::dict_search_exports::sift_rs_cseg_dict_count(seg, col, op, c, rows, out);
-    cseg_ktab_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, out: &mut *const SiftCHistDimC) =>
-        crate::seg::sets_exports::sift_rs_cseg_ktab(seg, col, out);
     cseg_gorder_info_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) =>
         crate::seg::gorder::core_exports::sift_rs_cseg_gorder(seg, col, entries, values, out);
     cseg_dict_view_lazy_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, d: *mut SiftColDictC, out: &mut bool) =>
@@ -115,18 +113,10 @@ seg_query! {
         |s: *const sift_pg_col::host::types::SiftColSegmentC, out| sift_pg_base::guard::call_host(|eb| crate::seg::points_stream::sift_rs_cseg_point_nkeys(s.cast_mut(), col, out, eb));
     cseg_gorder_grouped_by(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, gcol: c_int) -> (bool, false) =>
         |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_grouped_by(s, col, gcol, out);
-    cseg_set_kinds(seg: *const sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (u32, 0) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| crate::seg::sets_exports::sift_rs_cseg_set_kinds(s.cast_mut(), col, out);
     cseg_dict_counted(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
         |s, out| crate::seg::dict_exports::sift_rs_cseg_dict_counted(s, col, out);
     cseg_gorder_group(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (c_int, -1) =>
         |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group(s, slot, out);
-    cseg_super_fan(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> (u32, 0) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| sift_pg_base::guard::call_host(|eb| crate::seg::pagg_super_exports::sift_rs_cseg_super_fan(s.cast_mut(), out, eb));
-    cseg_super_at(seg: *const sift_pg_col::host::types::SiftColSegmentC, u: u32, skip: u32, k: &mut u32) -> (bool, false) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| crate::seg::pagg_super_exports::sift_rs_cseg_super_at(s.cast_mut(), u, skip, k, out);
-    cseg_super_of(seg: *const sift_pg_col::host::types::SiftColSegmentC, u: u32, nsu: u32, k: &mut u32) -> (bool, false) =>
-        |s: *const sift_pg_col::host::types::SiftColSegmentC, out| crate::seg::pagg_super_exports::sift_rs_cseg_super_of(s.cast_mut(), u, nsu, k, out);
     cseg_dict_lazy(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, m: u32) -> (bool, false) =>
         |s, out| crate::seg::dict_exports::sift_rs_cseg_dict_lazy(s, col, m, out);
     cseg_dict_inplace(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
@@ -143,17 +133,52 @@ seg_query! {
         |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_compact(s, slot, out);
 }
 
-#[inline]
-pub unsafe fn cseg_super_range(
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
-    k: u32,
-    first: &mut u32,
-    n: &mut u32,
-) {
-    // SAFETY: caller upholds segment and out-ref validity.
-    let _ = unsafe { crate::seg::pagg_super_exports::sift_rs_cseg_super_range(seg.cast_mut(), k, first, n) };
+/// Defines functions that report damage of the segment to the backend.
+macro_rules! seg_reads {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $read:path;)*) => {
+        $(
+            #[inline]
+            pub(crate) unsafe fn $name(seg: *mut sift_pg_col::host::types::SiftColSegmentC, $($arg: $ty),*) -> Result<$ret, SiftError> {
+                // SAFETY: the caller has an open segment.
+                seg_checked(unsafe { Segment::from_raw(seg) }, |seg| $read(seg, $($arg),*))
+            }
+        )*
+    };
 }
-
+seg_reads! {
+    cseg_page_mask_try(u: u32) -> Option<PageMask> => pagg_super::page_mask;
+    cseg_page_masks_try(first: u32, masks: &mut [PageMask]) -> () => pagg_super::read_page_masks;
+}
+/// The keys of leaf `col`, null when the segment does not keep them.
+#[inline]
+pub(crate) unsafe fn cseg_ktab_try(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> Result<*const SiftCHistDimC, SiftError> {
+    // SAFETY: the caller has an open segment.
+    seg_checked(unsafe { Segment::from_raw(seg) }, |seg| {
+        Ok(key_table(seg, col)?.map_or(core::ptr::null(), core::ptr::from_ref))
+    })
+}
+/// Defines functions that take damage of the segment for "no".
+macro_rules! seg_asks {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $read:expr;)*) => {
+        $(
+            #[inline]
+            pub(crate) unsafe fn $name(seg: *const sift_pg_col::host::types::SiftColSegmentC, $($arg: $ty),*) -> $ret {
+                // SAFETY: the caller has an open segment.
+                $read(unsafe { Segment::from_raw(seg) }, $($arg),*).unwrap_or_default()
+            }
+        )*
+    };
+}
+seg_asks! {
+    cseg_set_kinds(col: c_int) -> u32 => |seg, col| SETS.kinds(seg, col);
+    cseg_super_fan() -> u32 => pagg_super::super_fan;
+    cseg_super_at(u: u32, skip: u32) -> Option<u32> => pagg_super::super_at;
+    cseg_super_of(first: u32, n: u32) -> Option<u32> => pagg_super::super_of;
+    cseg_super_range(k: u32) -> (u32, u32) => pagg_super::super_range;
+}
 #[inline]
 pub unsafe fn cseg_dead_fits(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> bool {
     let (mut out, mut eb) = (false, SiftErrBuf::uninit_header());

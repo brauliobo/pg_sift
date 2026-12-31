@@ -1,387 +1,108 @@
-use crate::abi::bm::{SIFT_SEC_DICTIDX, SUPER_KMAGIC};
+//! What the superunit block of a segment says about its units and leaves.
 use crate::core::wide::SiftW128C;
 use crate::core::{SIFT_COLZ_CONST, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::pagg::types::{SIFT_CAGG_SUMSQ_OVF, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC};
-use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::pagg_super::{
-    SiftCSbSpanC, SuperPart, cseg_super_count_impl, seg_keyed, super_at_impl, super_blob, super_dset_mask_impl,
-    super_has_rollup_impl, super_header, super_leaf_ok, super_pm_off, super_range_impl, super_sets_part,
-    super_x_rollup, super_x_sets, unit_pagemasks_impl,
+    SiftCSbSpanC, page_mask, seg_keyed, super_header, super_leaf_ok, super_pm_off, super_start,
 };
-use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
-use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
+use crate::seg::segment::Segment;
+use crate::seg::{SuperUnits, seg_corrupt};
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{McxtOps, McxtRef};
-pub unsafe fn sift_rs_cseg_super_fan(seg: *mut SiftColSegmentC, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let h = super_header(seg)?;
-            *out = h.map_or(0, |units| units.header.fan);
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_cseg_super_keyed(seg: *mut SiftColSegmentC, out: *mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = super_header(seg)?;
-        *out = h.is_some_and(|units| units.header.magic == SUPER_KMAGIC);
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_count(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = cseg_super_count_impl(seg)?;
-        *out = n;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_range(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    first: &mut u32,
-    n: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { super_range_impl(seg, k, first, n) }
-}
-pub unsafe fn sift_rs_cseg_super_at(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    skip: u32,
-    k: &mut u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ok = super_at_impl(seg, u, skip, k)?;
-        *out = ok;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_of(
-    seg: *mut SiftColSegmentC,
-    first: u32,
-    n: u32,
-    k: &mut u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = super_header(seg)?;
-        let mut found = false;
-        if h.is_some() {
-            let mut skip = 0u32;
-            while super_at_impl(seg, first, skip, k)? {
-                let (mut f, mut m) = (0u32, 0u32);
-                super_range_impl(seg, *k, &mut f, &mut m)?;
-                if m == n {
-                    found = true;
-                    break;
-                }
-                skip += 1;
-            }
-        }
-        *out = found;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_unit_pagemasks(
-    seg: *mut SiftColSegmentC,
-    first: u32,
-    n: u32,
-    pm: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { unit_pagemasks_impl(seg, first, n, pm) }
-}
-pub unsafe fn sift_rs_cseg_unit_pagemask(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    pm: *mut u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = super_header(seg)?;
-        if h.is_none() || u >= (&*seg).nsb {
-            *out = false;
-            return Ok(());
-        }
-        unit_pagemasks_impl(seg, u, 1, pm)?;
-        *out = true;
-        Ok(())
-    }
-}
+use sift_host::SiftError;
+use sift_pg_base::pg::McxtOps;
 /// The superblocks that the units have rows of, in ascending order.
-///
-/// # Safety
-/// `seg` is an open segment, which outlives the spans, and nothing borrows its private state.
-pub unsafe fn sift_rs_cseg_sb_spans(
-    seg: *mut SiftColSegmentC,
-) -> Result<&'static [SiftCSbSpanC], sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-        if let Some(spans) = (*s.private()).spans {
-            return Ok(spans);
-        }
-        let nsb = s.nsb as usize;
-        let keyed = seg_keyed(s);
-        let mut r = Vec::with_capacity(nsb.max(1));
-        let has_super = super_header(seg)?.is_some();
-        let sb_pages = SIFT_SB_PAGES as u32;
-        let sbdir = opt_slice(s.sbdir, nsb);
-        for u in 0..nsb {
-            if !keyed {
-                let id = sbdir[u].id;
-                r.push(SiftCSbSpanC { lo: id, hi: id });
-            } else if has_super {
-                let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
-                unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())?;
-                r.push(SiftCSbSpanC { lo: (pm[0] as u32) / sb_pages, hi: ((pm[0] >> 32) as u32) / sb_pages });
-            } else {
-                r.push(SiftCSbSpanC { lo: 0, hi: u32::MAX });
-            }
-        }
-        if keyed {
-            sift_host::sort::sort_unstable_by_key(&mut r[..], |x| x.lo);
-        }
-        let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
-        for sp in r {
-            if let Some(last) = merged.last_mut()
-                && u64::from(sp.lo) <= u64::from(last.hi) + 1
-            {
-                if sp.hi > last.hi {
-                    last.hi = sp.hi;
-                }
-            } else {
-                merged.push(sp);
-            }
-        }
-        let spans: &'static [SiftCSbSpanC] = McxtRef::from_raw(s.mcxt).alloc_slice(&merged)?;
-        (*s.private()).spans = Some(spans);
-        Ok(spans)
+pub(crate) fn sb_spans(seg: Segment<'_>) -> Result<&[SiftCSbSpanC], SiftError> {
+    if let Some(spans) = seg.state().spans.get() {
+        return Ok(spans);
     }
-}
-pub(crate) unsafe fn sift_rs_cseg_super_agg(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    k: u32,
-    a: *mut SiftCAggC,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = super_header(seg)?;
-        let (s, c) = (&*seg, col as usize);
-        let sc = &*s.schema;
-        let ncols = sc.ncols();
-        let cols = sc.cols();
-        let def = &cols[c];
-        let Some(units) = h else {
-            *out = false;
-            return Ok(());
-        };
-        let hr = &units.header;
-        if k >= hr.nsu || !super_leaf_ok(def) {
-            *out = false;
-            return Ok(());
-        }
-        let kept = leaf_state(seg, c as c_int).supers;
-        let supers = if let Some(supers) = kept {
-            supers
+    let keyed = seg_keyed(&seg);
+    let mut r = Vec::with_capacity(seg.units().len());
+    let sb_pages = SIFT_SB_PAGES as u32;
+    for (u, unit) in seg.units().iter().enumerate() {
+        r.push(if !keyed {
+            SiftCSbSpanC { lo: unit.id, hi: unit.id }
+        } else if let Some(mask) = page_mask(seg, u as u32)? {
+            SiftCSbSpanC { lo: (mask[0] as u32) / sb_pages, hi: ((mask[0] >> 32) as u32) / sb_pages }
         } else {
-            let slot = cols[..c].iter().filter(|d| super_leaf_ok(d)).count() as u64;
-            let nsu = hr.nsu as usize;
-            let bytes = nsu * size_of::<SiftCSuperLeafC>();
-            let supers = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![SiftCSuperLeafC::default(); nsu])?;
-            let pv = &*s.private();
-            let pagg_r = pv.read_pagg()?;
-            let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
-            let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
-                + (pv.pagg_end as u64)
-                + sdir
-                + super_pm_off(hr)
-                + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
-                + slot * (bytes as u64);
-            seg_read_impl(seg, off, bytes, supers.as_mut_ptr().cast())?;
-            for (i, l) in supers.iter().enumerate() {
-                let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
-                    || (l.zflags & !SIFT_COLZ_CONST) != 0
-                    || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
-                        l.nnull > l.nvals
-                            || (l.nnull < l.nvals && l.min > l.max)
-                            || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0 && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
-                            || (def.store == SIFT_COLS_STR
-                                && (l.sum_lo != 0
-                                    || l.sum_hi != 0
-                                    || l.sumsq_lo != 0
-                                    || l.sumsq_hi != 0
-                                    || l.flags != SIFT_SUPER_LEAF_OK))
-                    } else {
-                        l.flags != 0 || l.zflags != 0 || l.nvals != 0 || l.nnull != 0 || l.sum_lo != 0 || l.sum_hi != 0
-                    };
-                if bad {
-                    return Err(seg_corrupt(format!("The summary of leaf {col} in superunit {i} is malformed.")));
-                }
+            SiftCSbSpanC { lo: 0, hi: u32::MAX }
+        });
+    }
+    if keyed {
+        sift_host::sort::sort_unstable_by_key(&mut r[..], |x| x.lo);
+    }
+    let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
+    for sp in r {
+        if let Some(last) = merged.last_mut()
+            && u64::from(sp.lo) <= u64::from(last.hi) + 1
+        {
+            if sp.hi > last.hi {
+                last.hi = sp.hi;
             }
-            let supers: &'static [SiftCSuperLeafC] = supers;
-            leaf_state(seg, c as c_int).supers = Some(supers);
-            supers
-        };
-        let r = &supers[k as usize];
-        if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
-            *out = false;
-            return Ok(());
+        } else {
+            merged.push(sp);
         }
-        *a = SiftCAggC {
-            nvals: r.nvals,
-            nnull: r.nnull,
-            min: r.min,
-            max: r.max,
-            sum_f: 0.0,
-            sum: SiftW128C { lo: r.sum_lo, hi: r.sum_hi as i64 },
-            sumsq: SiftW128C { lo: r.sumsq_lo, hi: r.sumsq_hi as i64 },
-            zflags: r.zflags,
-            flags: r.flags & SIFT_CAGG_SUMSQ_OVF,
-            has_sums: def.store == SIFT_COLS_INT,
-        };
-        *out = true;
-        Ok(())
     }
+    let spans = &*seg.memory().alloc_slice(&merged)?;
+    seg.state().spans.set(Some(spans));
+    Ok(spans)
 }
-pub(crate) unsafe fn sift_rs_cseg_super_cube(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    len: &mut u32,
-    out: *mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let p = super_blob(seg, k, SuperPart::Merged, len)?;
-            *out = p;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_super_extra(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    len: &mut u32,
-    out: *mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let p = super_blob(seg, k, SuperPart::Extra, len)?;
-            *out = p;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_cseg_super_rollup(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    len: &mut u32,
-    out: *mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = super_blob(seg, k, SuperPart::Rollup, len)?;
-        *out = p;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_days(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    len: &mut u32,
-    out: *mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let part = super_sets_part(seg, k)?.map(|(days, _)| days);
-        (*out, *len) = part.map_or((ptr::null(), 0), |part| (part.as_ptr(), part.len() as u32));
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_sets(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    len: &mut u32,
-    out: *mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let part = super_sets_part(seg, k)?.map(|(_, sets)| sets);
-        (*out, *len) = part.map_or((ptr::null(), 0), |part| (part.as_ptr(), part.len() as u32));
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_has_sets(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let has = super_dset_mask_impl(seg, k)? != 0;
-        *out = has;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_dset_mask(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mask = super_dset_mask_impl(seg, k)?;
-        *out = mask;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_has_rollup(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let has = super_has_rollup_impl(seg, k)?;
-        *out = has;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_super_sets_count(
-    seg: *mut SiftColSegmentC,
-    groups: &mut u32,
-    units: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut g, mut u) = (0u32, 0u32);
-        for (&units, &x) in super_header(seg)?.iter().flat_map(|units| units.units.iter().zip(units.cubes)) {
-            if super_x_sets(x) != 0 {
-                g += 1;
-                u += units;
-            }
+fn leaf_damaged(def: &SiftColDef, l: &SiftCSuperLeafC) -> bool {
+    (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
+        || (l.zflags & !SIFT_COLZ_CONST) != 0
+        || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
+            l.nnull > l.nvals
+                || (l.nnull < l.nvals && l.min > l.max)
+                || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0 && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
+                || (def.store == SIFT_COLS_STR
+                    && (l.sum_lo != 0
+                        || l.sum_hi != 0
+                        || l.sumsq_lo != 0
+                        || l.sumsq_hi != 0
+                        || l.flags != SIFT_SUPER_LEAF_OK))
+        } else {
+            l.flags != 0 || l.zflags != 0 || l.nvals != 0 || l.nnull != 0 || l.sum_lo != 0 || l.sum_hi != 0
         }
-        *groups = g;
-        *units = u;
-        Ok(())
-    }
 }
-pub unsafe fn sift_rs_cseg_super_rollups(
-    seg: *mut SiftColSegmentC,
-    groups: &mut u32,
-    units: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut g, mut u) = (0u32, 0u32);
-        for (&units, &x) in super_header(seg)?.iter().flat_map(|units| units.units.iter().zip(units.cubes)) {
-            if super_x_rollup(x) {
-                g += 1;
-                u += units;
-            }
-        }
-        *groups = g;
-        *units = u;
-        Ok(())
+/// The summaries of leaf `col` over the groups.
+fn leaf_supers<'s>(seg: Segment<'s>, units: &SuperUnits<'_>, col: c_int) -> Result<&'s [SiftCSuperLeafC], SiftError> {
+    let c = col as usize;
+    if let Some(supers) = seg.state().leaf(c).supers {
+        return Ok(supers);
     }
+    let columns = seg.columns();
+    let slot = columns[..c].iter().filter(|d| super_leaf_ok(d)).count() as u64;
+    let supers = seg.memory().alloc_slice(&vec![SiftCSuperLeafC::default(); units.header.nsu as usize])?;
+    let masks = u64::from(seg.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8;
+    let off = super_pm_off(&units.header) + masks + slot * size_of_val(supers) as u64;
+    seg.read(super_start(seg)? + off, supers)?;
+    if let Some(i) = supers.iter().position(|l| leaf_damaged(&columns[c], l)) {
+        return Err(seg_corrupt(format!("The summary of leaf {col} in superunit {i} is malformed.")));
+    }
+    let supers = &*supers;
+    seg.state().change_leaf(c, |leaf| leaf.supers = Some(supers));
+    Ok(supers)
+}
+/// The aggregates of leaf `col` over group `k`. None: they are not kept.
+pub(crate) fn super_agg(seg: Segment<'_>, col: c_int, k: u32) -> Result<Option<SiftCAggC>, SiftError> {
+    let def = &seg.columns()[col as usize];
+    let Some(units) = super_header(seg)?.filter(|units| k < units.header.nsu && super_leaf_ok(def)) else {
+        return Ok(None);
+    };
+    let r = &leaf_supers(seg, units, col)?[k as usize];
+    if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
+        return Ok(None);
+    }
+    Ok(Some(SiftCAggC {
+        nvals: r.nvals,
+        nnull: r.nnull,
+        min: r.min,
+        max: r.max,
+        sum_f: 0.0,
+        sum: SiftW128C { lo: r.sum_lo, hi: r.sum_hi as i64 },
+        sumsq: SiftW128C { lo: r.sumsq_lo, hi: r.sumsq_hi as i64 },
+        zflags: r.zflags,
+        flags: r.flags & SIFT_CAGG_SUMSQ_OVF,
+        has_sums: def.store == SIFT_COLS_INT,
+    }))
 }

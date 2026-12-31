@@ -16,6 +16,11 @@ pub(crate) use crate::scan::source::ops::{
 pub(crate) use crate::scan::source::ops::{sift_col_sel_count, sift_col_sel_idx};
 pub(crate) use crate::scan::unit::seg::{sift_col_unit_stored, sift_rs_col_unit_allvisible};
 pub(crate) use crate::scan::view_mem::sift_col_view_size;
+use crate::seg::hooks::seg_checked;
+use crate::seg::segment::Segment;
+use crate::seg::sets::unit_run;
+use crate::seg::sets_exports::{read_run_heads, run_head_count};
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
 pub unsafe fn col_vet_try(cu: *const SiftColUnitC, sel: *mut SiftColSelC, err: &mut SiftErrBuf) -> SiftStatus {
     let mut dummy = false;
@@ -71,33 +76,25 @@ pub unsafe fn cseg_zone_try(
         crate::seg::hooks::seg_direct_status(seg, st)
     }
 }
+/// The sorted run of leaf `col` in unit `u`, and where it is in the stream.
 #[inline]
-pub unsafe fn cseg_run_try(
+pub(crate) unsafe fn cseg_run_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     u: u32,
-    r: *mut SiftCRunC,
-    at: &mut u64,
-) -> Result<bool, sift_host::SiftError> {
-    let mut out = false;
-    unsafe {
-        crate::seg::hooks::seg_direct_result(
-            seg,
-            crate::seg::sets_exports::sift_rs_cseg_run(seg, col, u, r, at, &mut out),
-        )?;
-    }
-    Ok(out)
+) -> Result<Option<(SiftCRunC, u64)>, sift_host::SiftError> {
+    seg_checked(unsafe { Segment::from_raw(seg) }, |seg| unit_run(seg, col, u))
 }
+/// Reads the heads of a run to `e`, which has room for all.
 #[inline]
-pub unsafe fn cseg_run_heads_try(
+pub(crate) unsafe fn cseg_run_heads_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     at: u64,
-    r: &SiftCRunC,
+    run: &SiftCRunC,
     e: *mut SiftCHeadEntC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::seg::hooks::seg_direct_result(seg, crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e))
-    }
+    let (seg, heads) = unsafe { (Segment::from_raw(seg), opt_slice_mut(e, run_head_count(run))) };
+    seg_checked(seg, |seg| read_run_heads(seg, at, run, heads))
 }
 pub(crate) use crate::scan::read::ops::{
     sift_rs_col_lane_n, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text,

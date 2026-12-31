@@ -30,7 +30,7 @@ use sift_pg_table::col::live::{
 };
 use sift_pg_table::col::point::{sift_cpoint_hash, sift_cpoint_syntax};
 use sift_pg_table::col::runs::{
-    SiftCPaggColC, SiftCRunC, sift_crun_build, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_syntax,
+    SiftCPaggColC, sift_crun_build, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_syntax,
 };
 use sift_pg_table::col::setsum::{SiftCSetC, sift_cset_build, sift_cset_keys_syntax};
 use sift_pg_table::col::setsum_query::{sift_cset_matches, sift_cset_may_hold, sift_cset_open};
@@ -395,9 +395,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     // SAFETY: valid def and col, and a string buffer with room for the run.
     assert!(unsafe { sift_crun_build(&def, &rcol, ptr::null(), false, (&raw mut buffer).cast()) }.unwrap());
     let run_blob = &room[..buffer.len as usize];
-    let mut run = SiftCRunC::default();
-    // SAFETY: valid blob.
-    assert!(unsafe { sift_crun_head(run_blob.as_ptr(), run_blob.len() as u32, 4, &mut run) });
+    let run = sift_crun_head(run_blob, run_blob.len() as u32, 4).expect("the head of the run");
     let mut ords = [0u32; 4];
     // SAFETY: valid header and entry slice.
     assert!(unsafe { sift_crun_entries(&run, run_blob.as_ptr().add(16), 0, 4, ords.as_mut_ptr()) });

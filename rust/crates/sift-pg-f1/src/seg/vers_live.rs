@@ -4,7 +4,8 @@ use crate::abi::bm::{
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::host::sift_cseg_dict_peek;
-use crate::seg::core::{leaf_state, seg_read_impl};
+use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
+use crate::seg::segment::Segment;
 use crate::seg::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
     LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC,
@@ -30,27 +31,27 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 fn vers_tag(seg: &SiftColSegmentC) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
-pub unsafe fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
-    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (&*s.private()).vers_len > 0) }
+pub fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
+    vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.state().vers_len.get() > 0)
 }
 pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<&'static [VersUnitC], SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.private();
-        if let Some(units) = pv.vu {
+        let pv = s.state();
+        if let Some(units) = pv.vu.get() {
             return Ok(units);
         }
-        if pv.vers_len == 0 {
+        if pv.vers_len.get() == 0 {
             return Err(seg_corrupt("The segment has no version section."));
         }
         let doc_off = seg_sec_ref(s, SIFT_SEC_DOCMAP).off;
-        let at = doc_off + (pv.vers_at as u64);
+        let at = doc_off + (pv.vers_at.get() as u64);
         let dirsz = (s.nsb as usize) * size_of::<VersUnitC>();
-        let h: VersHeaderC = super::sets::seg_read_struct(seg, at)?;
+        let h: VersHeaderC = Segment::from_raw(seg).read_one(at)?;
         if h.magic != VERS_MAGIC
             || h.version != 1
             || h.nsb != s.nsb
-            || (size_of::<VersHeaderC>() as u64) + (dirsz as u64) + h.blob_bytes > (pv.vers_len as u64)
+            || (size_of::<VersHeaderC>() as u64) + (dirsz as u64) + h.blob_bytes > (pv.vers_len.get() as u64)
         {
             return Err(seg_corrupt(format!(
                 "The version section starts with 0x{:08x}, version {}, {} units, {} bytes of vectors.",
@@ -72,12 +73,12 @@ pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<&'stat
             }
         }
         let vu: &'static [VersUnitC] = vu;
-        let pv = &mut *s.private();
-        pv.vblob_at = at + (size_of::<VersHeaderC>() as u64) + (dirsz as u64);
-        pv.vblob_len = h.blob_bytes;
-        pv.vmin = h.min_xid;
-        pv.vmax = h.max_xid;
-        pv.vu = Some(vu);
+        let pv = s.state();
+        pv.vblob_at.set(at + (size_of::<VersHeaderC>() as u64) + (dirsz as u64));
+        pv.vblob_len.set(h.blob_bytes);
+        pv.vmin.set(h.min_xid);
+        pv.vmax.set(h.max_xid);
+        pv.vu.set(Some(vu));
         Ok(vu)
     }
 }
@@ -93,9 +94,9 @@ pub unsafe fn sift_rs_cseg_ver_range(
             *xmin_hi = s.entry.reserved;
         } else {
             let _ = vers_units_impl(seg)?;
-            let pv = &*s.private();
-            *xmin_lo = pv.vmin;
-            *xmin_hi = pv.vmax;
+            let pv = s.state();
+            *xmin_lo = pv.vmin.get();
+            *xmin_hi = pv.vmax.get();
         }
         Ok(())
     }
@@ -141,7 +142,7 @@ pub unsafe fn sift_rs_cseg_ver_unit(
             if (vu.flags & VU_VEC) != 0 {
                 let total = (vu.xlen as usize) + (vu.clen as usize);
                 let mut buf = vec![0u8; total];
-                let vblob_at = (&*s.private()).vblob_at;
+                let vblob_at = s.state().vblob_at.get();
                 seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr())?;
                 let ok_x = sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin);
                 let ok_c = sift_cver_decode(buf.as_ptr().add(vu.xlen as usize), vu.clen as usize, n, cmin);
@@ -439,7 +440,7 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
         }
         if leaf_state(seg, col).dict.is_null() {
             let dict = sift_cseg_dict_peek(seg.cast(), col).cast();
-            leaf_state(seg, col).dict = dict;
+            change_leaf(seg, col, |leaf| leaf.dict = dict);
         }
         let mut ans = false;
         if leaf_state(seg, col).dict.is_null() {

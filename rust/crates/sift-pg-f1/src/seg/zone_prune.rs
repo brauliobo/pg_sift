@@ -8,17 +8,17 @@ use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
-use crate::seg::core::{leaf_state, seg_read_impl};
+use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
 use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
 use crate::seg::points_read::seg_points_read_impl;
-use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
+use crate::seg::segment::Segment;
+use crate::seg::sets::{RUNS, SETS, unit_run};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
     SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt,
     seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head, sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
-use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -236,13 +236,14 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
         let c = col as usize;
         if leaf_state(seg, col).zones.is_null() && head_cached() {
             let zones = sift_cseg_zones_find(seg.cast(), col).cast();
-            leaf_state(seg, col).zones = zones;
+            change_leaf(seg, col, |leaf| leaf.zones = zones);
         }
         if leaf_state(seg, col).zones.is_null() {
-            let def = &sc.cols()[c];
+            let def = &opt_slice(sc.cols, ncols)[c];
             let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
             let sz = zone_block_size(def, s.nsb);
             let cx = super::sets::create_small_mcxt(s.mcxt, c"sift cache segment zones")?;
@@ -281,13 +282,18 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
             if def.store != SIFT_COLS_STR && s.nsb > 64 {
                 zone_words(cx, zr, s.nsb);
             }
-            leaf_state(seg, col).zones = z;
+            change_leaf(seg, col, |leaf| leaf.zones = z);
             if head_cached() {
                 sift_cseg_zones_keep(seg.cast(), col, cx, z.cast());
             }
         }
         Ok(leaf_state(seg, col).zones)
     }
+}
+/// The zones of leaf `col`.
+pub(super) fn leaf_zones(seg: Segment<'_>, col: c_int) -> Result<Zones<'_>, SiftError> {
+    // SAFETY: the segment is open, its zones stay with it, and they have one value for each unit.
+    unsafe { zone_arrays_impl(seg.as_ptr(), col).map(|zones| Zones::new(&*zones, seg.nsb as usize)) }
 }
 pub unsafe fn sift_rs_cseg_zone(
     seg: *mut SiftColSegmentC,
@@ -300,7 +306,7 @@ pub unsafe fn sift_rs_cseg_zone(
         let s = &*seg;
         let sc = &*s.schema;
         let z = Zones::new(raw, s.nsb as usize);
-        let def = &sc.cols()[col as usize];
+        let def = &opt_slice(sc.cols, sc.ncols as usize)[col as usize];
         let idx = u as usize;
         let o = &mut *out;
         *o = SiftCZoneC::default();
@@ -343,7 +349,7 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
     unsafe {
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
-        let ncols = (&*s.schema).ncols();
+        let ncols = (&*s.schema).ncols as usize;
         let tab = read_leaf_offset_table(seg, sec.off, ncols, DICTS_MAGIC, "DICTS")?;
         let off = tab[col as usize];
         if off == 0 || off + 8 > sec.len {
@@ -361,7 +367,8 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
             return Ok(true);
         }
         let sc = &*s.schema;
-        for (c, def) in sc.cols().iter().enumerate() {
+        let ncols = sc.ncols as usize;
+        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             if !col_def_has_kinds(def) {
                 continue;
             }
@@ -383,7 +390,7 @@ unsafe fn sample_overflow(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (&*s.schema).ncols();
+        let ncols = (&*s.schema).ncols as usize;
         let zflags = opt_slice(z.flags, s.nsb as usize);
         let flagged = zflags.iter().filter(|&&f| (f & SIFT_COLZ_OVERFLOW) != 0).count() as u32;
         let stride = (flagged / OVF_STATS_UNITS).max(1);
@@ -433,20 +440,20 @@ unsafe fn sample_overflow(
 pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.private();
-        if !pv.lst_read {
-            pv.lst_read = true;
+        let pv = s.state();
+        if !pv.lst_read.get() {
+            pv.lst_read.set(true);
             if (s.entry.flags & SIFT_SEG_LSTATS) != 0 {
                 let d = seg_sec_ref(s, SIFT_SEC_DOCMAP);
                 let at = align8_u64(d.off + d.len);
-                let size = payload_bytes(s.sr.npages);
+                let size = payload_bytes(s.npages());
                 if at + (size_of::<LstHeaderC>() as u64) > size {
                     return Err(seg_corrupt(format!(
                         "The directory entry says the segment has leaf statistics, the stream ends at {size}."
                     )));
                 }
-                let h: LstHeaderC = super::sets::seg_read_struct(seg, at)?;
-                let ncols = (&*s.schema).ncols_raw() as u32;
+                let h: LstHeaderC = Segment::from_raw(seg).read_one(at)?;
+                let ncols = (&*s.schema).ncols as u32;
                 if h.magic != LST_MAGIC
                     || h.ncols != ncols
                     || h.nsb != s.nsb
@@ -461,10 +468,10 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
                 }
                 let blk: *mut u8 = host_alloc(s.mcxt, h.len as usize, 8, false).cast();
                 seg_read_impl(seg, at, h.len as usize, blk)?;
-                pv.lst = blk;
+                pv.lst.set(blk);
             }
         }
-        Ok(pv.lst)
+        Ok(pv.lst.get())
     }
 }
 #[inline]
@@ -492,8 +499,9 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
         }
         let s = &*seg;
         let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
         let ns = (&*blk.cast::<LstHeaderC>()).nsample as usize;
-        for (c, def) in sc.cols().iter().enumerate() {
+        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             let have = lst_leaf_ref(blk, c);
             let smp = lst_sample(blk, c);
             let sampled = sift_lst_sampled(def);
@@ -528,10 +536,10 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
     acc: &mut SiftColLeafStatsC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (s, c) = (&*seg, col as usize);
+        let (s, c) = (Segment::from_raw(seg), col as usize);
         let sc = &*s.schema;
-        let ncols = sc.ncols();
-        let def = &sc.cols()[c];
+        let ncols = sc.ncols as usize;
+        let def = &opt_slice(sc.cols, ncols)[c];
         let blk = lst_block(seg)?;
         let l = if blk.is_null() { None } else { Some(lst_leaf_ref(blk, c)) };
         let inl = if let Some(l) = l.filter(|l| (l.flags & LST_ANY_OVF) == 0) {
@@ -581,15 +589,11 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 acc.point_rows += f64::from(p.count);
             }
         }
-        if s.entry.format >= SIFT_COL_FORMAT_HEADS && cseg_run_kinds_impl(seg, col)? != 0 {
+        if s.entry.format >= SIFT_COL_FORMAT_HEADS && RUNS.kinds(s, col)? != 0 {
             let stride = (s.nsb / SET_STATS_UNITS).max(1) as usize;
             let (mut seen, mut with) = (0u32, 0u32);
             for u in (0..s.nsb).step_by(stride) {
-                let mut r = SiftCRunC { kind: 0, width: 0, n: 0, nvals: 0, nnull: 0, heads: 0 };
-                let mut at = 0u64;
-                if cseg_run_impl(seg, col, u, &mut r, &mut at)? && r.heads > 0 {
-                    with += 1;
-                }
+                with += u32::from(unit_run(s, col, u)?.is_some_and(|(run, _)| run.heads > 0));
                 seen += 1;
             }
             acc.head_units += f64::from(s.nsb) * f64::from(with) / f64::from(seen.max(1));
@@ -597,7 +601,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         if !cseg_gorder_has_impl(seg, col)? {
             acc.gord_free_rows += s.entry.ndocs as f64;
         }
-        let ncols_i = sc.ncols_raw();
+        let ncols_i = sc.ncols;
         for k in 0..2 {
             if let Some(g) = seg_gord_leaf_impl(seg, col + k * ncols_i)? {
                 let gr = &*g;
@@ -625,17 +629,14 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 }
             }
         }
-        if seg_set_leaf_impl(seg, col)?.is_some() {
+        if SETS.leaf(s, col)?.is_some() {
             let stride = (s.nsb / SET_STATS_UNITS).max(1) as usize;
             for u in (0..s.nsb).step_by(stride) {
-                let mut blen = 0u32;
-                let blob = cseg_set_impl(seg, col, u, &mut blen)?;
                 acc.set_sampled += 1.0;
-                if !blob.is_null() && blen >= SIFT_CSET_HDR as u32 {
-                    let mut n = 0u32;
-                    sift_pg_base::guard::copy_opt(blob.add(4), (&raw mut n).cast::<u8>(), 4);
+                let blob = SETS.blob(s, col, u)?;
+                if let Some(&[.., a, b, c, d]) = blob.first_chunk::<8>().filter(|_| blob.len() >= SIFT_CSET_HDR) {
                     acc.set_units += 1.0;
-                    acc.set_keys += f64::from(n);
+                    acc.set_keys += f64::from(u32::from_ne_bytes([a, b, c, d]));
                 }
             }
         } else {

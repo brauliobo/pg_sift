@@ -19,7 +19,9 @@ use crate::scan::{
     SIFT_COLENC_CC, bit_test,
 };
 use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
-use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
+use crate::seg::segment::Segment;
+use crate::seg::sets::unit_run;
+use crate::seg::sets_exports::read_run_rows;
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::shred::{SiftLikeNeedle, SiftLikeShape};
@@ -181,10 +183,9 @@ pub(crate) unsafe fn filter_run_window_try(
         if !cur.run.known || cur.run.col != col {
             cur.run.col = col;
             cur.run.known = true;
-            let found = sift_pg_base::guard::result_out(false, |output| {
-                sift_rs_cseg_run(cur.seg, col, cur.u, (&raw mut cur.run.r).cast(), &mut cur.run.at, output)
-            })?;
-            cur.run.found = found;
+            let run = unit_run(Segment::from_raw(cur.seg), col, cur.u)?;
+            cur.run.found = run.is_some();
+            (cur.run.r, cur.run.at) = run.unwrap_or_default();
         }
         if !cur.run.found {
             return Ok(());
@@ -196,7 +197,7 @@ pub(crate) unsafe fn filter_run_window_try(
         let mut buf: Vec<u8> = Vec::new();
         let ents = if rr.kind == SIFT_CRUN_ORD {
             buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-            sift_rs_cseg_run_bytes_read(cur.seg, cur.run.at, rr, 0, rr.nvals, buf.as_mut_ptr())?;
+            read_run_rows(Segment::from_raw(cur.seg), cur.run.at, rr, &mut buf)?;
             buf.as_ptr()
         } else {
             ptr::null()

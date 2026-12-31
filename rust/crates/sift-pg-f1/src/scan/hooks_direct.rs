@@ -1,6 +1,9 @@
 use super::*;
 use crate::seg::hooks::{seg_direct_result, seg_direct_status};
+use crate::seg::segment::Segment;
+use crate::seg::sets::prune_sets;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 
 macro_rules! seg_direct_out_fns {
     ($($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty = $init:expr => $target:path;)*) => {
@@ -55,13 +58,29 @@ seg_direct_out_fns! {
         => crate::seg::gorder::exports::sift_rs_cseg_gorder_tids_groups;
 }
 
+unsafe fn cseg_prune_sets(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+    t: &SiftCTestC,
+    keep: *mut u64,
+    ulo: u32,
+    uhi: u32,
+    setcut: *mut u64,
+) -> Result<(), SiftError> {
+    let words = (uhi as usize).div_ceil(64);
+    // SAFETY: the segment is open, and both bitmaps have a bit for each unit.
+    unsafe {
+        let (seg, keep, setcut) = (Segment::from_raw(seg), opt_slice_mut(keep, words), opt_slice_mut(setcut, words));
+        prune_sets(seg, col, t, keep, ulo, uhi, setcut)
+    }
+}
 seg_direct_void_fns! {
     cseg_dict_codes_try(col: c_int, from: u32, to: u32, keys: *mut i64)
         => crate::seg::points_stream::sift_rs_cseg_dict_codes;
     cseg_prune_full_try(col: c_int, t: &SiftCTestC, keep: *mut u64, ulo: u32, uhi: u32, setcut: *mut u64, sets: bool)
         => crate::seg::prune::sift_rs_cseg_prune;
     cseg_prune_sets_try(col: c_int, t: &SiftCTestC, keep: *mut u64, ulo: u32, uhi: u32, setcut: *mut u64)
-        => crate::seg::sets_exports::sift_rs_cseg_prune_sets;
+        => cseg_prune_sets;
 }
 
 #[inline]

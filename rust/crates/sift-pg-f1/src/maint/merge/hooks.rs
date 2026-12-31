@@ -21,7 +21,8 @@ use crate::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_carry, sift_scope_fill_hook, sift_scope_fill_stamps,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::pagg_super_exports::sift_rs_cseg_sb_spans;
+use crate::seg::pagg_super_exports::sb_spans;
+use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -54,7 +55,7 @@ pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC)
     let idx = unsafe { (*seg).index };
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
     if !(q.8 && q.9) {
-        let spans = unsafe { sift_rs_cseg_sb_spans(seg) }?;
+        let spans = sb_spans(unsafe { Segment::from_raw(seg) })?;
         let e = unsafe { &(*seg).entry };
         let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
         let by_tid = keyed && (e.flags & SIFT_SEG_BYTID) != 0;

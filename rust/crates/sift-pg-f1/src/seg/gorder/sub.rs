@@ -41,7 +41,7 @@ fn gord_decoded(n: u32) {
 pub(crate) unsafe fn seg_gord_present_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<bool, SiftError> {
     unsafe {
         seg_points_read_impl(seg)?;
-        Ok((&*(*seg).private()).go.get(col as usize).is_some_and(|order| order.bytes != 0))
+        Ok((&*seg).state().go.get().get(col as usize).is_some_and(|order| order.get().bytes != 0))
     }
 }
 pub(crate) unsafe fn seg_gord_leaf_impl(
@@ -53,7 +53,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
             return Ok(None);
         }
         let s = &*seg;
-        let g = &raw mut (&mut *s.private()).go[col as usize];
+        let g = s.state().go.get()[col as usize].as_ptr();
         let gr = &mut *g;
         if !gr.dir.is_null() {
             return Ok(Some(g));

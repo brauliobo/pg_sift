@@ -215,8 +215,8 @@ use crate::common::xid_precedes;
 pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.private();
-        if pv.vers_len == 0 || !seg_has_vers(s) {
+        let pv = s.state();
+        if pv.vers_len.get() == 0 || !seg_has_vers(s) {
             return Ok(());
         }
         let units = vers_units_impl(seg)?;
@@ -268,10 +268,16 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
             any = true;
             crate::pg::error::check_interrupts()?;
         }
-        if !any || lo != pv.vmin || hi != pv.vmax || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.entry.reserved != lo) {
+        if !any
+            || lo != pv.vmin.get()
+            || hi != pv.vmax.get()
+            || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.entry.reserved != lo)
+        {
             return Err(seg_corrupt(format!(
                 "The smallest xmin of the entry ({}) and the range of the version section ({}..{}) are not what the vectors ({lo}..{hi}) say.",
-                s.entry.reserved, pv.vmin, pv.vmax
+                s.entry.reserved,
+                pv.vmin.get(),
+                pv.vmax.get()
             )));
         }
         Ok(())

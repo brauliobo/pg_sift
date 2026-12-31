@@ -13,8 +13,9 @@ use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::core_exports::sift_rs_cseg_live_rows;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
-use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
+use crate::seg::pagg::pagg_bytes;
 use crate::seg::prune::sift_rs_cseg_preagg_units;
+use crate::seg::segment::Segment;
 use crate::seg::vers_live::{sift_rs_cseg_live_audit, sift_rs_cseg_live_repair};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
@@ -165,7 +166,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
                 let seg = cseg_open_impl(index, e, mcxt)?;
                 let (mut s_pb, mut s_pu) = (0u64, 0u32);
                 let step = (|| -> Result<(), SiftError> {
-                    (sift_rs_cseg_preagg_bytes(seg, &mut s_pb))?;
+                    s_pb = pagg_bytes(Segment::from_raw(seg))?.rest;
                     sift_rs_cseg_preagg_units(seg, &mut s_pu)
                 })();
                 let nsb = (&*seg).nsb;
@@ -298,7 +299,8 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 let (mut live, mut pb) = (0u64, 0u64);
                 let step = (|| -> Result<(), SiftError> {
                     live = cseg_live_rows(seg)?;
-                    sift_rs_cseg_preagg_bytes(seg, &mut pb)
+                    pb = pagg_bytes(Segment::from_raw(seg))?.rest;
+                    Ok(())
                 })();
                 let seg_r = &*seg;
                 let (nsb, nextents) = (seg_r.nsb, (&*seg_r.hdr).nextents);

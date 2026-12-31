@@ -1,9 +1,9 @@
 use crate::abi::ws::{
     SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW, SIFT_CRUN_HEAD_MAX,
-    SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC, SiftSrcDictC, SiftSrcHistC,
-    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, col_unit_src_presence, crun_head_info,
-    cseg_run_heads_try, cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist,
-    sift_rs_col_unit_rollup, sift_rs_col_unit_seg_ktab, unit_net_rows_try,
+    SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftColUnitC, SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC,
+    SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, col_unit_src_presence, crun_head_info, cseg_run_heads_try,
+    cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
+    sift_rs_col_unit_seg_ktab, unit_net_rows_try,
 };
 use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
@@ -116,10 +116,9 @@ pub(crate) unsafe fn f1_unit_head_impl(
         if !sift_col_unit_stored(unit, &mut seg, &mut u) || !unit_exact(unit)? {
             return Ok(false);
         }
-        let (mut r, mut at) = (SiftCRunC::default(), 0u64);
-        if !cseg_run_try(seg, col, u, &mut r, &mut at)? {
+        let Some((r, at)) = cseg_run_try(seg, col, u)? else {
             return Ok(false);
-        }
+        };
         let (mut nlo, mut nhi) = (0u32, 0u32);
         if !crun_head_info(&r, &mut nlo, &mut nhi) {
             return Ok(false);

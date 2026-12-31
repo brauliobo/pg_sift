@@ -4,14 +4,15 @@ use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
 use crate::seg::points_stream::{sift_rs_cseg_point_check_tids, sift_rs_cseg_point_count};
-use crate::seg::sets::{cseg_run_impl, cseg_set_impl};
-use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_run_blob};
+use crate::seg::segment::Segment;
+use crate::seg::sets::{SETS, open_set, unit_run};
+use crate::seg::sets_exports::{run_blob, unit_sketch};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
-use crate::table::col::runs::{SiftCPaggColC, SiftCRunC, sift_crun_matches, sift_crun_total};
+use crate::table::col::runs::{SiftCPaggColC, sift_crun_matches};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
-use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
-use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
+use crate::table::col::setsum::sift_cset_keys;
+use crate::table::col::setsum_query::sift_cset_matches;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
@@ -49,15 +50,11 @@ pub(super) unsafe fn verify_set(
     col: &SiftCPaggColC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut len = 0u32;
-        let blob = cseg_set_impl(seg, c, u, &mut len)?;
-        if blob.is_null() {
+        let blob = SETS.blob(Segment::from_raw(seg), c, u)?;
+        if blob.is_empty() {
             return Ok(());
         }
-        let mut s = SiftCSetC::default();
-        if !sift_cset_open(blob, len, &mut s) {
-            return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} is malformed.")));
-        }
+        let s = open_set(&blob, c, u)?;
         if !col.ready {
             return Err(seg_corrupt(format!(
                 "Leaf {c} has a small-set summary in unit {u}, whose chunk has no codes."
@@ -79,19 +76,16 @@ pub(super) unsafe fn verify_run(
     keys: *const u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut r, mut at) = (SiftCRunC::default(), 0u64);
-        if !cseg_run_impl(seg, c, u, &mut r, &mut at)? {
+        let seg = Segment::from_raw(seg);
+        let Some((r, at)) = unit_run(seg, c, u)? else {
             return Ok(());
-        }
+        };
         if !col.ready {
             return Err(seg_corrupt(format!("Leaf {c} has a sorted run in unit {u}, whose chunk has no keys.")));
         }
-        let total = sift_crun_total(&r);
-        let mut blob = vec![0u8; total as usize];
-        sift_rs_cseg_run_blob(seg, at, &r, blob.as_mut_ptr())?;
-        let sc = &*(&*seg).schema;
-        let def = &sc.cols()[c as usize];
-        if !sift_crun_matches(def, col, keys, blob.as_ptr(), total) {
+        let blob = run_blob(seg, at, &r)?;
+        let def = &seg.columns()[c as usize];
+        if !sift_crun_matches(def, col, keys, blob.as_ptr(), blob.len() as u32) {
             return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
@@ -104,16 +98,14 @@ pub(super) unsafe fn verify_hll(
     col: &SiftCPaggColC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut len = 0u32;
-        let blob: *const u8 =
-            sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_hll(seg, c, u, &mut len, output))?;
-        if blob.is_null() {
+        let s = Segment::from_raw(seg);
+        let blob = unit_sketch(s, c, u)?;
+        if blob.is_empty() {
             return Ok(());
         }
-        let sc = &*(&*seg).schema;
-        let def = &sc.cols()[c as usize];
+        let def = &s.columns()[c as usize];
         let dict = if def.store == SIFT_COLS_STR { cseg_dict_impl(seg, c)? } else { ptr::null_mut() };
-        let mut want = vec![0u8; (len as usize).max(2048)];
+        let mut want = vec![0u8; blob.len().max(2048)];
         let wlen = sift_hll_build_buf(
             def as *const SiftColDef,
             core::ptr::from_ref(col).cast(),
@@ -121,8 +113,7 @@ pub(super) unsafe fn verify_hll(
             want.as_mut_ptr(),
             want.len() as u32,
         );
-        let have = crate::guard::opt_slice(blob, len as usize);
-        if wlen == 0 || wlen != len || &want[..(wlen as usize)] != have {
+        if wlen == 0 || wlen as usize != blob.len() || want[..wlen as usize] != *blob {
             return Err(seg_corrupt(format!("The sketch of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())

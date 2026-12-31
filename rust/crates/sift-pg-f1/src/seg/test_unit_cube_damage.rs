@@ -11,8 +11,8 @@ use crate::pagg::types::{SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRoll
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_unit_impl;
-use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::pagg::{sift_rs_cseg_ecube, sift_rs_cseg_rollup};
+use crate::seg::pagg::{unit_cube, unit_ecube, unit_rollup};
+use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -146,12 +146,8 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
     r: *mut SiftTestDamageC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut len, mut blob) = (0u32, ptr::null());
-        if rows {
-            sift_rs_cseg_rollup(seg, u, -1, &mut len, &mut blob)?;
-        } else {
-            blob = cseg_cube_impl(seg, u, &mut len)?;
-        }
+        let s = Segment::from_raw(seg);
+        let (blob, len) = if rows { unit_rollup(s, u, -1)? } else { unit_cube(s, u)?.address() };
         if blob.is_null() {
             return Ok(());
         }
@@ -190,8 +186,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                 }
             }
         } else {
-            let (mut elen, mut ecube) = (0u32, ptr::null());
-            sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube)?;
+            let (ecube, elen) = unit_ecube(s, u)?.address();
             sift_test_cube_damage(sc, spec, blob, len, ecube, elen, cx, r);
         }
         Ok(())

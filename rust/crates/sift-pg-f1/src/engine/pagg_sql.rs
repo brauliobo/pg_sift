@@ -7,7 +7,7 @@ use crate::col::pg_prim::{
 use crate::common::host_out;
 use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 use crate::pagg::read::sift_cpagg_meas_slot;
-use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
+use crate::pagg::types::SiftCHistDimC;
 use crate::pagg::unit::{sift_rs_pagg_seg_hist, sift_rs_pagg_unit_preagg_ok};
 use crate::scan::source::ops::{
     SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_check_access, sift_rs_col_close,
@@ -16,7 +16,8 @@ use crate::scan::source::ops::{
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
-use crate::seg::pagg::sift_rs_cseg_agg;
+use crate::seg::pagg::unit_agg;
+use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -72,8 +73,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
                 put_row(rsi, v, nl)?;
                 continue;
             };
-            let mut a = SiftCAggC::default();
-            (sift_rs_cseg_agg(seg, leaf, u, &mut a))?;
+            let a = unit_agg(Segment::from_raw(seg), leaf, u)?;
             let mut exact = false;
             (sift_rs_pagg_unit_preagg_ok(&unit, &mut exact))?;
             let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;

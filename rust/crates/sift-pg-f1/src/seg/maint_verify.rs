@@ -10,7 +10,7 @@ use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
-use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
+use crate::pagg::types::SiftCLeafAggC;
 use crate::seg::core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::dict_exports::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
@@ -19,10 +19,11 @@ use crate::seg::dict_search::{
 };
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::sift_rs_cseg_net_verify;
-use crate::seg::pagg::{cseg_cube_impl, cseg_ecube_impl, sift_rs_cseg_agg, sift_rs_cseg_xcube, sift_rs_cseg_xecube};
+use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube, unit_xecube};
 use crate::seg::points_stream::sift_rs_cseg_point_count;
-use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl};
-use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds};
+use crate::seg::segment::Segment;
+use crate::seg::sets::{LeafPart, RUNS, SETS, SKETCHES, unit_run};
+use crate::seg::sets_exports::{key_table, unit_sketch};
 use crate::seg::verify::{sift_rs_cseg_verify_mirror, sift_rs_cseg_verify_points};
 use crate::seg::verify_super::sift_rs_cseg_verify_super;
 use crate::seg::vers_live::sift_rs_cseg_live_verify;
@@ -34,7 +35,7 @@ use crate::seg::{
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
 use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
-use crate::table::col::runs::{SiftCPaggColC, SiftCRunC};
+use crate::table::col::runs::SiftCPaggColC;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -49,22 +50,21 @@ unsafe fn verify_unit(
     crows: &mut [Vec<u32>],
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = &*seg;
+        let s = Segment::from_raw(seg);
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let sc = s.schema;
         let sc_r = &*sc;
-        let (ncols, mut len) = (sc_r.ncols(), 0u32);
-        let sc_cols = sc_r.cols();
+        let (ncols, mut len) = (sc_r.ncols as usize, 0u32);
+        let sc_cols = opt_slice(sc_r.cols, ncols);
         let rec = cseg_unit_impl(seg, u, &mut len)?;
-        let (mut clen, mut elen) = (0u32, 0u32);
-        let cube = cseg_cube_impl(seg, u, &mut clen)?;
-        let ecube = cseg_ecube_impl(seg, u, &mut elen)?;
+        let (cubes, elem_cubes) = (unit_cube(s, u)?, unit_ecube(s, u)?);
+        let ((cube, clen), (ecube, elen)) = (cubes.address(), elem_cubes.address());
         let mut v = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, len, sc, &mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse or lists another row count.", r.id)));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
-        if !sift_cpagg_leaves(sc, opt_slice(cube, clen as usize), opt_slice(ecube, elen as usize), need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(sc, &cubes, &elem_cubes, need.as_mut_ptr()) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} do not decode.",
                 r.id
@@ -166,9 +166,9 @@ unsafe fn verify_unit(
                 hi: 0,
             };
             if def.store == SIFT_COLS_INT {
-                let (mut la, mut sa) = (SiftCLeafAggC::default(), SiftCAggC::default());
+                let mut la = SiftCLeafAggC::default();
                 sift_cpagg_leaf(&pc, &mut la);
-                sift_rs_cseg_agg(seg, c as i32, u, &mut sa)?;
+                let sa = unit_agg(s, c as i32, u)?;
                 if sa.sum.lo != la.sum.lo
                     || sa.sum.hi != la.sum.hi
                     || sa.sumsq.lo != la.sumsq.lo
@@ -245,10 +245,8 @@ unsafe fn verify_unit(
             )));
         }
         if fmt >= SIFT_COL_FORMAT_EXCEPT {
-            let (mut xlen, mut xelen, mut xcube) = (0u32, 0u32, ptr::null());
-            let mut xecube = ptr::null();
-            sift_rs_cseg_xcube(seg, u, &mut xlen, &mut xcube)?;
-            sift_rs_cseg_xecube(seg, u, &mut xelen, &mut xecube)?;
+            let (xcubes, xelem_cubes) = (unit_xcube(s, u)?, unit_xecube(s, u)?);
+            let ((xcube, xlen), (xecube, xelen)) = (xcubes.address(), xelem_cubes.address());
             let mut own: Vec<Vec<u32>> = vec![Vec::new(); ncols];
             let mut eoff: Vec<*const u32> = vec![ptr::null(); ncols];
             for (c, eoff_c) in eoff.iter_mut().enumerate().take(ncols) {
@@ -277,9 +275,9 @@ unsafe fn verify_unit(
                 elen,
                 i32::from(fmt),
                 xcube,
-                if xcube.is_null() { 0 } else { xlen },
+                xlen,
                 xecube,
-                if xecube.is_null() { 0 } else { xelen },
+                xelen,
             );
             if !same {
                 return Err(seg_corrupt(format!("The exceptions of the unit of SB {} differ from its chunks.", r.id)));
@@ -292,8 +290,8 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
         let sc_r = &*s.schema;
-        let fmt = s.entry.format;
-        let sc_cols = sc_r.cols();
+        let (ncols, fmt) = (sc_r.ncols as usize, s.entry.format);
+        let sc_cols = opt_slice(sc_r.cols, ncols);
         for (c, def) in sc_cols.iter().enumerate() {
             if def.store != SIFT_COLS_STR {
                 continue;
@@ -356,15 +354,33 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
         Ok(())
     }
 }
+/// Checks that the record of leaf `c` lists the kinds that its units hold.
+fn verify_kinds(
+    seg: Segment<'_>,
+    c: usize,
+    part: &LeafPart,
+    what: &str,
+    unit_kind: impl Fn(u32) -> Result<u32, SiftError>,
+) -> Result<(), SiftError> {
+    let want = part.kinds(seg, c as i32)?;
+    if want == 0 {
+        return Ok(());
+    }
+    let have = (0..seg.nsb).try_fold(0, |have, u| Ok::<u32, SiftError>(have | unit_kind(u)?))?;
+    if have != want {
+        return Err(seg_corrupt(format!(
+            "The record of the {what} of leaf {c} lists kinds {want}, its units hold {have}."
+        )));
+    }
+    Ok(())
+}
 pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let s = &*seg;
-        let ncols = (&*s.schema).ncols();
+        let s = Segment::from_raw(seg);
+        let ncols = s.columns().len();
         let mut haskt = [false; SIFT_COL_MAX_COLS];
         for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
-            let dim: *const crate::pagg::types::SiftCHistDimC =
-                sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_ktab(seg, c as i32, output))?;
-            *slot = !dim.is_null();
+            *slot = key_table(s, c as i32)?.is_some();
         }
         let cur = sift_r3_mcxt_current();
         let kt = sift_ktab_begin(s.schema, haskt.as_ptr(), cur);
@@ -400,12 +416,8 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
             }
         }
         for (c, &has) in haskt.iter().enumerate().take(ncols) {
-            if has {
-                let dim: *const crate::pagg::types::SiftCHistDimC =
-                    sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_ktab(seg, c as i32, output))?;
-                if !sift_ktab_check(kt, dim) {
-                    return Err(seg_corrupt(format!("The key table of leaf {c} differs from the units.")));
-                }
+            if has && !sift_ktab_check(kt, key_table(s, c as i32)?.map_or(ptr::null(), ptr::from_ref)) {
+                return Err(seg_corrupt(format!("The key table of leaf {c} differs from the units.")));
             }
         }
         for (c, row_vec) in crows.iter().enumerate() {
@@ -415,67 +427,28 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         }
         sift_rs_cseg_verify_super(seg)?;
         for c in 0..ncols {
-            let want = sift_pg_base::guard::result_out(0u32, |output| sift_rs_cseg_set_kinds(seg, c as i32, output))?;
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    let mut len = 0u32;
-                    let blob = cseg_set_impl(seg, c as i32, u, &mut len)?;
-                    if !blob.is_null() && len > 0 {
-                        let k = *blob;
-                        have |= if k == SIFT_CSET_EXACT_K {
-                            SETS_EXACT
-                        } else if k == SIFT_CSET_BLOOM {
-                            SETS_BLOOM
-                        } else {
-                            SETS_PRES
-                        };
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the small-set summaries of leaf {c} lists kinds {want}, its units hold {have}."
-                    )));
-                }
-            }
+            verify_kinds(s, c, &SETS, "small-set summaries", |u| {
+                Ok(SETS.blob(s, c as i32, u)?.first().map_or(0, |&kind| match kind {
+                    SIFT_CSET_EXACT_K => SETS_EXACT,
+                    SIFT_CSET_BLOOM => SETS_BLOOM,
+                    _ => SETS_PRES,
+                }))
+            })?;
         }
         for c in 0..ncols {
-            let want = cseg_run_kinds_impl(seg, c as i32)?;
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    let (mut r, mut at) = (SiftCRunC::default(), 0u64);
-                    if cseg_run_impl(seg, c as i32, u, &mut r, &mut at)? {
-                        have |= if r.kind == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT };
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the sorted runs of leaf {c} lists kinds {want}, its units hold {have}."
-                    )));
-                }
-            }
+            verify_kinds(s, c, &RUNS, "sorted runs", |u| {
+                Ok(unit_run(s, c as i32, u)?.map_or(
+                    0,
+                    |(run, _)| {
+                        if run.kind == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT }
+                    },
+                ))
+            })?;
         }
         for c in 0..ncols {
-            let mut want = 0u32;
-            sift_rs_cseg_hll_kinds(seg, c as i32, &mut want)?;
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    let mut len = 0u32;
-                    let blob: *const u8 = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                        sift_rs_cseg_hll(seg, c as i32, u, &mut len, output)
-                    })?;
-                    if !blob.is_null() {
-                        have |= u32::from(*blob);
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the sketches of leaf {c} lists forms {want}, its units hold {have}."
-                    )));
-                }
-            }
+            verify_kinds(s, c, &SKETCHES, "sketches", |u| {
+                Ok(unit_sketch(s, c as i32, u)?.first().map_or(0, |&form| u32::from(form)))
+            })?;
         }
         let mut live = (&*s.hdr).ndocs;
         if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {

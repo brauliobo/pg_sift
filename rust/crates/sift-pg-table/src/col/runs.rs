@@ -335,34 +335,34 @@ pub unsafe fn sift_crun_build(
         Ok(true)
     }
 }
-pub unsafe fn sift_crun_head(blob: *const u8, len: u32, nrows: u32, r: *mut SiftCRunC) -> bool {
-    unsafe {
-        if blob.is_null() || r.is_null() || len < SIFT_CRUN_HDR {
-            return false;
+/// The run that starts with `b` and is `len` bytes for a unit of `nrows` rows. None: it is malformed.
+pub fn sift_crun_head(b: &[u8], len: u32, nrows: u32) -> Option<SiftCRunC> {
+    {
+        if b.len() < SIFT_CRUN_HDR as usize || len < SIFT_CRUN_HDR {
+            return None;
         }
-        let b = sift_pg_base::guard::opt_slice(blob, len as usize);
         if u32::from(b[2]) > SIFT_CRUN_HEAD_MAX || b[3] != 0 {
-            return false;
+            return None;
         }
         let n = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
         let nvals = u32::from_le_bytes([b[8], b[9], b[10], b[11]]);
         let nnull = u32::from_le_bytes([b[12], b[13], b[14], b[15]]);
         if n != nrows || nvals > n || nnull > n - nvals {
-            return false;
+            return None;
         }
         if b[2] != 0 && (nvals != n || nnull != 0) {
-            return false;
+            return None;
         }
         if b[0] == SIFT_CRUN_IDENT {
             if b[1] != 0 || nvals != n || nnull != 0 {
-                return false;
+                return None;
             }
         } else if b[0] != SIFT_CRUN_ORD || b[1] != width_of(n) {
-            return false;
+            return None;
         }
         let run = SiftCRunC { kind: b[0], width: b[1], n, nvals, nnull, heads: b[2] };
-        *r = run;
-        len == sift_crun_total(r)
+        // SAFETY: the run is a reference.
+        (len == unsafe { sift_crun_total(&run) }).then_some(run)
     }
 }
 pub unsafe fn sift_crun_entries(r: &SiftCRunC, e: *const u8, pos: u32, cnt: u32, out: *mut u32) -> bool {

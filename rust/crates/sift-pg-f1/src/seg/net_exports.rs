@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_cseg_net_finish(net: *mut StringInfoDataC, at: u64, err: &
 pub unsafe fn sift_rs_cseg_net_pages(seg: *mut SiftColSegmentC, at: &mut u64, out: *mut u32) -> Result<(), SiftError> {
     unsafe {
         let n = seg_net(seg)?;
-        let npages = (*seg).sr.npages;
+        let npages = (*seg).npages();
         if n.is_null() {
             *at = payload_bytes(npages);
             *out = 0;

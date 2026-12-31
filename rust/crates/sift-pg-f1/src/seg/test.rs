@@ -1,14 +1,16 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN, SIFT_SEC_DICT,
-    SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create, sift_r3_mcxt_current,
+    SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_RECLEN, SIFT_SEC_DICT, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
+    sift_r3_mcxt_current,
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
+use crate::seg::pagg::pagg_start;
 use crate::seg::points_read::seg_points_read_impl;
+use crate::seg::segment::Segment;
+use crate::seg::sets::{LeafPart, RUNS, SETS, key_tables_span, super_span, unit_run};
 use crate::seg::unitbuf::unit_room;
 use crate::seg::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CSET_HDR, SegPriv, SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::ktab::sift_ktab_decode;
-use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::ptr;
@@ -31,9 +33,9 @@ pub fn unit_room_after_failure() -> Result<bool, SiftError> {
     // SAFETY: `next` owns `private`, and the buffer has `unitcap` bytes.
     unsafe {
         unit_room(next.mcxt().as_ptr(), private, 100_000)?;
-        private.unitbuf.write_bytes(0x5a, private.unitcap);
+        private.unitbuf.get().write_bytes(0x5a, private.unitcap.get());
     }
-    Ok(refused && private.unitcap >= 100_000 + SIFT_COL_PAD)
+    Ok(refused && private.unitcap.get() >= 100_000 + SIFT_COL_PAD)
 }
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,
@@ -42,7 +44,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some((base_off, sec_len, _)) = crate::seg::sets::pagg_sub_span(seg, 0, 4, 4)? else {
+        let Some((base_off, sec_len)) = super_span(Segment::from_raw(seg))? else {
             *out = false;
             return Ok(());
         };
@@ -52,69 +54,37 @@ pub(crate) unsafe fn sift_rs_cseg_test_super_span(
         Ok(())
     }
 }
-#[derive(Copy, Clone)]
-enum TestSpanKind {
-    Runs,
-    Sets,
-}
 unsafe fn test_sets_like_span(
     seg: *mut SiftColSegmentC,
-    kind: TestSpanKind,
+    part: &LeafPart,
+    unit_head: impl Fn(Segment<'_>, i32, u32) -> Result<Option<(u64, usize)>, SiftError>,
     off: &mut u64,
     len: *mut u64,
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (min_fmt, min_ver, slot_off) = match kind {
-            TestSpanKind::Runs => (SIFT_COL_FORMAT_RUNS, 5, 6),
-            TestSpanKind::Sets => (SIFT_COL_FORMAT_SETS, 3, 2),
-        };
-        let Some((base_off, sec_len, ncols)) = crate::seg::sets::pagg_sub_span(seg, min_fmt, min_ver, slot_off)? else {
+        let s = Segment::from_raw(seg);
+        let Some((rel_off, sec_len)) = part.span(s)? else {
             *out = false;
             return Ok(());
         };
-        let s = &*seg;
-        let rel_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.private()).pagg_end as u64));
-        let sh: SetsHeaderC = crate::seg::sets::seg_read_struct(seg, base_off)?;
+        let base_off = pagg_start(s) + rel_off;
+        let sh: SetsHeaderC = s.read_one(base_off)?;
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
         let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
         sift_pg_base::zero::fill_bytes(map, 2, hdr_len);
         let dir_bytes = ((s.nsb as usize) + 1) * size_of::<u64>();
-        for c in 0..ncols {
-            let ci = c as i32;
-            let meta = match kind {
-                TestSpanKind::Runs => crate::seg::sets::seg_run_leaf_impl(seg, ci)?,
-                TestSpanKind::Sets => crate::seg::sets::seg_set_leaf_impl(seg, ci)?,
-            };
-            let Some(meta) = meta else {
+        for c in 0..s.columns().len() as i32 {
+            let Some(meta) = part.leaf(s, c)? else {
                 continue;
             };
             let dir = (meta.dir_off - rel_off) as usize;
             sift_pg_base::zero::fill_bytes(map.add(dir), 2, dir_bytes);
             sift_pg_base::zero::fill_bytes(map.add(dir + dir_bytes), 1, meta.bytes as usize);
             for u in 0..s.nsb {
-                match kind {
-                    TestSpanKind::Runs => {
-                        let mut r = SiftCRunC { kind: 0, width: 0, n: 0, nvals: 0, nnull: 0, heads: 0 };
-                        let mut at = 0u64;
-                        if crate::seg::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? {
-                            sift_pg_base::zero::fill_bytes(
-                                map.add((at - base_off) as usize),
-                                2,
-                                SIFT_CRUN_HDR as usize,
-                            );
-                        }
-                    }
-                    TestSpanKind::Sets => {
-                        let mut blen = 0u32;
-                        let blob = crate::seg::sets::cseg_set_impl(seg, ci, u, &mut blen)?;
-                        if !blob.is_null() {
-                            let o: u64 =
-                                crate::seg::sets::seg_read_struct(seg, base_off + (dir as u64) + u64::from(u) * 8)?;
-                            sift_pg_base::zero::fill_bytes(map.add(dir + dir_bytes + (o as usize)), 2, SIFT_CSET_HDR);
-                        }
-                    }
+                if let Some((at, head)) = unit_head(s, c, u)? {
+                    sift_pg_base::zero::fill_bytes(map.add((at - base_off) as usize), 2, head);
                 }
             }
         }
@@ -132,7 +102,17 @@ pub(crate) unsafe fn sift_rs_cseg_test_run_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { test_sets_like_span(seg, TestSpanKind::Runs, &mut *(off), len, used, out) }
+    unsafe {
+        test_sets_like_span(
+            seg,
+            &RUNS,
+            |seg, c, u| Ok(unit_run(seg, c, u)?.map(|(_, at)| (at, SIFT_CRUN_HDR as usize))),
+            &mut *off,
+            len,
+            used,
+            out,
+        )
+    }
 }
 pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     seg: *mut SiftColSegmentC,
@@ -141,7 +121,27 @@ pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { test_sets_like_span(seg, TestSpanKind::Sets, &mut *(off), len, used, out) }
+    unsafe {
+        test_sets_like_span(
+            seg,
+            &SETS,
+            |seg, c, u| {
+                let Some(meta) = SETS.leaf(seg, c)? else {
+                    return Ok(None);
+                };
+                if SETS.blob(seg, c, u)?.is_empty() {
+                    return Ok(None);
+                }
+                let starts = pagg_start(seg) + meta.dir_off;
+                let start: u64 = seg.read_one(starts + u64::from(u) * 8)?;
+                Ok(Some((starts + u64::from(seg.nsb + 1) * 8 + start, SIFT_CSET_HDR)))
+            },
+            &mut *off,
+            len,
+            used,
+            out,
+        )
+    }
 }
 pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     seg: *mut SiftColSegmentC,
@@ -151,12 +151,10 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut base_off = 0u64;
-        let mut sec_len = 0u64;
-        if !crate::seg::sets::seg_ktab_span_impl(seg, &mut base_off, &mut sec_len)? {
+        let Some((base_off, sec_len)) = key_tables_span(Segment::from_raw(seg))? else {
             *out = false;
             return Ok(());
-        }
+        };
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, false).cast();
         sift_pg_base::zero::fill_bytes(map, 1, sec_len as usize);
         let cur = sift_r3_mcxt_current();
@@ -209,7 +207,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         }
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
-        let dict_end = (*s.private()).dict_end;
+        let dict_end = s.state().dict_end.get();
         let (base_off, sec_len) = (sec.off + dict_end, sec.len - dict_end);
         let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT { sec_len - 2 * 16 } else { 0 };
         let mut hdr = [0u32; 4];

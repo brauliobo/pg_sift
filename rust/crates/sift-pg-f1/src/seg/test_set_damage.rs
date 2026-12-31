@@ -5,20 +5,19 @@ use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cuni
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_unit_impl;
-use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
+use crate::seg::segment::Segment;
+use crate::seg::sets::{SETS, unit_run};
+use crate::seg::sets_exports::run_blob;
 use crate::seg::test::{
     sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span, sift_rs_cseg_test_set_span,
     sift_rs_cseg_test_super_span,
 };
 use crate::table::col::runs::SIFT_CRUN_IDENT;
-use crate::table::col::runs::{
-    SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
-};
+use crate::table::col::runs::{SiftCPaggColC, sift_crun_entries, sift_crun_head, sift_crun_matches};
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
 use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -64,14 +63,12 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                 if d.blobs >= max_blobs {
                     break;
                 }
-                let (mut len, mut blob) = (0u32, ptr::null());
-                sift_rs_cseg_set(seg, c as i32, u, &mut len, &mut blob)?;
-                if blob.is_null() {
+                let orig = SETS.blob(Segment::from_raw(seg), c as i32, u)?.to_vec();
+                if orig.is_empty() {
                     continue;
                 }
                 d.blobs += 1;
-                let len_u = len as usize;
-                let orig = crate::guard::opt_slice(blob, len_u).to_vec();
+                let (len_u, len) = (orig.len(), orig.len() as u32);
                 let mut copy = orig.clone();
                 let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
                 let pcol = SiftCPaggColC {
@@ -203,21 +200,14 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 if d.blobs >= max_blobs {
                     break;
                 }
-                let mut r: SiftCRunC = FromZeros::new_zeroed();
-                let mut at = 0u64;
-                let has_r = sift_pg_base::guard::result_out(false, |output| {
-                    sift_rs_cseg_run(seg, c as i32, u, &raw mut r, &mut at, output)
-                })?;
-                if !has_r {
+                let Some((r, at)) = unit_run(Segment::from_raw(seg), c as i32, u)? else {
                     continue;
-                }
+                };
                 d.blobs += 1;
-                let len = sift_crun_total(&r);
-                let len_u = len as usize;
-                let mut orig = vec![0u8; len_u];
+                let orig = run_blob(Segment::from_raw(seg), at, &r)?;
+                let (len_u, len) = (orig.len(), orig.len() as u32);
                 let mut copy = vec![0u8; len_u];
                 let mut ords = vec![0u32; r.n as usize + 1];
-                sift_rs_cseg_run_blob(seg, at, &r, orig.as_mut_ptr())?;
                 let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
                 let mut addr = vec![0u64; ch.n as usize];
                 host_result!(sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr()))?;
@@ -238,8 +228,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 if r.kind == SIFT_CRUN_IDENT {
                     d.kinds[1] += 1;
                 }
-                let mut r2 = SiftCRunC::default();
-                if sift_crun_head(orig.as_ptr(), len, r.n, &raw mut r2) {
+                if sift_crun_head(&orig, len, r.n).is_some() {
                     d.intact += 1;
                     if sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) {
                         d.matching += 1;
@@ -247,7 +236,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 }
                 for l in 0..len {
                     d.cut += 1;
-                    if sift_crun_head(orig.as_ptr(), l, r.n, &raw mut r2) {
+                    if sift_crun_head(&orig, l, r.n).is_some() {
                         d.cut_accepted += 1;
                     }
                 }
@@ -259,8 +248,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                         }
                         copy[i] = vbyte;
                         d.damaged += 1;
-                        if sift_crun_head(copy.as_ptr(), len, r.n, &raw mut r2) {
-                            let r2v = r2;
+                        if let Some(r2v) = sift_crun_head(&copy, len, r.n) {
                             if sift_crun_entries(
                                 &r2v,
                                 copy.as_ptr().add(SIFT_CRUN_HDR as usize),
@@ -289,7 +277,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                         _ => copy[1] = if copy[1] == 4 { 1 } else { 4 },
                     }
                     d.named += 1;
-                    if sift_crun_head(copy.as_ptr(), len, r.n, &raw mut r2) {
+                    if sift_crun_head(&copy, len, r.n).is_some() {
                         d.named_accepted += 1;
                     }
                 }

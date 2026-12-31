@@ -21,7 +21,8 @@ use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
 use crate::seg::core_exports::sift_rs_cseg_unit_keys;
 use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::seg::maint_verify::sift_rs_cseg_verify;
-use crate::seg::pagg::{cseg_cube_impl, sift_rs_cseg_preagg_bytes};
+use crate::seg::pagg::{pagg_bytes, unit_cube};
+use crate::seg::segment::Segment;
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::seg::zone_prune::{cseg_kinds_exact_impl, sift_rs_cseg_leaf_stats};
 use crate::seg_write::begin::sift_rs_colw_begin;
@@ -112,7 +113,7 @@ stor_fns! {
     pub cseg_unit_keys(seg: *mut sift_pg_col::host::types::SiftColSegmentC, keys: *mut u64, u: u64) -> () => sift_rs_cseg_unit_keys(seg, u as u32, keys);
     pub col_key_attr(heap: *mut sift_abi::HostRel, attno: i16, schema: *const sift_abi::handles::SiftColSchema, column: *const crate::table::col::api::SiftColDef) -> bool =>
         sift_pg_base::guard::result_out(false, |output| sift_rs_col_key_attr(heap, attno, schema.cast(), column, output));
-    pub cseg_preagg_bytes(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_preagg_bytes(seg, out));
+    pub cseg_preagg_bytes(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => pagg_bytes(Segment::from_raw(seg)).map(|bytes| bytes.rest);
     pub cseg_kinds_exact(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => cseg_kinds_exact_impl(seg).map(u64::from);
     pub cseg_decode_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, dst: *mut u8, u: u64) -> () => sift_rs_cseg_decode_unit(seg, u as u32, dst.cast(), ptr::null(), ptr::null(), ptr::null_mut());
     pub cseg_leaf_stats(col: i64, seg: *mut sift_pg_col::host::types::SiftColSegmentC, acc: *mut crate::seg::SiftColLeafStatsC) -> () => sift_rs_cseg_leaf_stats(seg, col as c_int, acc);
@@ -160,10 +161,9 @@ pub struct Cube {
     pub length: u64,
 }
 pub fn cube(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u64) -> Result<Cube, SiftError> {
-    let mut len = 0u32;
     // SAFETY: `seg` is a valid segment handle.
-    let out = unsafe { cseg_cube_impl(seg, u as u32, &mut len)? };
-    Ok(Cube { data: out.cast::<u8>().cast_mut(), length: u64::from(len) })
+    let (data, len) = unit_cube(unsafe { Segment::from_raw(seg) }, u as u32)?.address();
+    Ok(Cube { data: data.cast_mut(), length: u64::from(len) })
 }
 
 #[derive(Debug, Default)]

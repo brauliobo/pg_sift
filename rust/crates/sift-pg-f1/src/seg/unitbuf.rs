@@ -37,15 +37,12 @@ pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
         false
     }
 }
-pub(crate) unsafe fn unit_give_back(pv: *mut SegPriv<'static>) {
+pub(crate) unsafe fn unit_give_back(pvr: &SegPriv<'_>) {
     unsafe {
-        let pvr = &mut *pv;
-        if pvr.unitbuf.is_null() {
+        if pvr.unitbuf.get().is_null() {
             return;
         }
-        let (buf, cap) = (pvr.unitbuf, pvr.unitcap);
-        pvr.unitbuf = ptr::null_mut();
-        pvr.unitcap = 0;
+        let (buf, cap) = (pvr.unitbuf.replace(ptr::null_mut()), pvr.unitcap.replace(0));
         let limit = UNIT_KEEP_BYTES.min(crate::host::sift_cache_scan_bytes());
         let mut keep = false;
         {
@@ -62,30 +59,26 @@ pub(crate) unsafe fn unit_give_back(pv: *mut SegPriv<'static>) {
     }
 }
 pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
-    unsafe { unit_give_back(arg.cast()) };
+    unsafe { unit_give_back(&*arg.cast::<SegPriv<'_>>()) };
 }
 pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
-    unsafe { unit_give_back((*seg).private()) };
+    unsafe { unit_give_back((*seg).state()) };
 }
-pub unsafe fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
-    unsafe { (*seg.private()).unitcap }
+pub fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
+    seg.state().unitcap.get()
 }
 /// Makes room for a unit of `len` bytes and the padding that its readers run over.
 ///
 /// # Safety
 /// `mcxt` owns `pvr`, or outlives it: its end hands the buffer back through a pointer to `pvr`.
-pub(crate) unsafe fn unit_room(
-    mcxt: *mut HostMemCtx,
-    pvr: &mut SegPriv<'_>,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn unit_room(mcxt: *mut HostMemCtx, pvr: &SegPriv<'_>, len: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let need = (len as usize) + SIFT_COL_PAD;
-        let grow = pvr.unitcap.saturating_mul(2);
-        if need <= pvr.unitcap {
+        let grow = pvr.unitcap.get().saturating_mul(2);
+        if need <= pvr.unitcap.get() {
             return Ok(());
         }
-        if !pvr.unit_kept {
+        if !pvr.unit_kept.get() {
             let need_init = {
                 let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
                 pool.cx.is_null()
@@ -98,11 +91,11 @@ pub(crate) unsafe fn unit_room(
             host_result!(crate::execution_kernels::sift_host_mcxt_register_cb(
                 mcxt,
                 sift_rs_unit_release_cb,
-                ptr::from_mut(pvr).cast()
+                ptr::from_ref(pvr).cast_mut().cast()
             ))?;
-            pvr.unit_kept = true;
+            pvr.unit_kept.set(true);
         }
-        if pvr.unitbuf.is_null() {
+        if pvr.unitbuf.get().is_null() {
             let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
             if !pool.spares.is_empty() {
                 let last = pool.spares.len() - 1;
@@ -115,18 +108,18 @@ pub(crate) unsafe fn unit_room(
                     }
                 }
                 let sp = pool.spares.swap_remove(best);
-                pvr.unitbuf = sp.buf;
-                pvr.unitcap = sp.cap;
+                pvr.unitbuf.set(sp.buf);
+                pvr.unitcap.set(sp.cap);
             }
         }
-        if need > pvr.unitcap {
+        if need > pvr.unitcap.get() {
             let cap = need.max(grow);
             let cx = {
                 let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
                 pool.cx
             };
-            pvr.unitbuf = crate::common::regrow_huge_in(cx, pvr.unitbuf.cast(), cap)?.cast();
-            pvr.unitcap = cap;
+            pvr.unitbuf.set(crate::common::regrow_huge_in(cx, pvr.unitbuf.get().cast(), cap)?.cast());
+            pvr.unitcap.set(cap);
         }
         Ok(())
     }

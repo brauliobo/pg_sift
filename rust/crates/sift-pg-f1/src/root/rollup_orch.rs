@@ -11,7 +11,8 @@ use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::choices_cube_exports::sift_rs_col_format_caps;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
-use crate::seg::sets_exports::sift_rs_cseg_set;
+use crate::seg::segment::Segment;
+use crate::seg::sets::SETS;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::setsum::SiftCSetC;
@@ -177,10 +178,9 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                             continue;
                         }
                         for u in 0..nsb {
-                            let (mut len, mut blob) = (0u32, ptr::null());
-                            sift_rs_cseg_set(seg, l as i32, u, &mut len, &mut blob)?;
+                            let blob = SETS.blob(Segment::from_raw(seg), l as i32, u)?;
                             let mut s = SiftCSetC::default();
-                            let open = !blob.is_null() && sift_cset_open(blob, len, &raw mut s);
+                            let open = !blob.is_empty() && sift_cset_open(blob.as_ptr(), blob.len() as u32, &raw mut s);
                             if open {
                                 let sv = s;
                                 if sv.kind == SIFT_CSET_BLOOM {

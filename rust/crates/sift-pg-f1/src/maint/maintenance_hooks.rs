@@ -295,7 +295,7 @@ pub(crate) unsafe fn col_net_write_rs(
         let mut at = 0u64;
         let mut net_pages = 0u32;
         sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages)?;
-        let sr_npages = (&*seg).sr.npages;
+        let sr_npages = (&*seg).npages();
         let keep_pages = sr_npages - net_pages;
         sift_pg_base::host_result!(sift_rs_cseg_net_finish(net, at))?;
         let er = &*entry;

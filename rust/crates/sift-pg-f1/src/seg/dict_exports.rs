@@ -1,6 +1,6 @@
 use crate::abi::bm::sift_r3_mcxt_create;
 use crate::host::sift_cseg_dict_peek;
-use crate::seg::core::leaf_state;
+use crate::seg::core::{change_leaf, leaf_state};
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
@@ -80,7 +80,7 @@ pub(super) unsafe fn dict_peek_or_look(
         }
         if leaf_state(seg, col).dict.is_null() {
             let dict = sift_cseg_dict_peek(seg.cast(), col).cast();
-            leaf_state(seg, col).dict = dict;
+            change_leaf(seg, col, |leaf| leaf.dict = dict);
         }
         let cached = leaf_state(seg, col).dict;
         if !cached.is_null() {
@@ -118,9 +118,9 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                     }
                 }
                 let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary", false)?;
-                leaf_state(seg, col).stream_cx = cx;
+                change_leaf(seg, col, |leaf| leaf.stream_cx = cx);
                 let dict = dict_load_impl(seg, col, cx)?;
-                leaf_state(seg, col).dict = dict;
+                change_leaf(seg, col, |leaf| leaf.dict = dict);
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(1);
             }

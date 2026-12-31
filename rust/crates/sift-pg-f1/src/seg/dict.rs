@@ -2,11 +2,11 @@ use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT};
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
 use crate::pg::mcxt::host_mcxt_delete;
-use crate::seg::core::{leaf_state, seg_read_impl};
+use crate::seg::core::{change_leaf, leaf_state, seg_read_impl};
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::vers_live::{sift_rs_cseg_look_block, sift_rs_seg_dict_ref_load};
 use crate::seg::{
-    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, SiftColSegmentC, ckeyed_get,
+    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SegLeaf, SiftCBisectC, SiftColSegmentC, ckeyed_get,
     head_cached, seg_corrupt, seg_sec_ref,
 };
 use crate::table::col::api::SIFT_COLS_STR;
@@ -19,7 +19,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
     DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
@@ -72,8 +72,8 @@ pub(crate) unsafe fn seg_dict_region(seg: *mut SiftColSegmentC, col: c_int) -> R
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         let s = &*seg;
-        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols());
-        let mut next = (&*s.private()).dict_end;
+        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols as usize);
+        let mut next = s.state().dict_end.get();
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
         if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
@@ -143,24 +143,24 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols();
-        if sc.cols()[col as usize].store != SIFT_COLS_STR {
+        let ncols = sc.ncols as usize;
+        if opt_slice(sc.cols, ncols)[col as usize].store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
         if leaf_state(seg, col).dict.is_null() {
             let dict = sift_r3_dict_cached(seg, col)?;
-            leaf_state(seg, col).dict = dict;
+            change_leaf(seg, col, |leaf| leaf.dict = dict);
         }
         Ok(leaf_state(seg, col).dict)
     }
 }
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        for leaf in (&mut *(*seg).private()).leaves.iter_mut() {
+        for slot in (&*seg).state().leaves.get() {
+            let leaf = slot.get();
             if !leaf.stream_cx.is_null() {
                 host_mcxt_delete(leaf.stream_cx)?;
-                leaf.stream_cx = ptr::null_mut();
-                leaf.dict = ptr::null_mut();
+                slot.set(SegLeaf { stream_cx: ptr::null_mut(), dict: ptr::null_mut(), ..leaf });
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(-1);
             }
@@ -457,19 +457,19 @@ pub(crate) unsafe fn seg_dict_look_impl(seg: *mut SiftColSegmentC, col: c_int) -
         if leaf.look_checked {
             return Ok(leaf.look);
         }
-        leaf.look_checked = true;
+        change_leaf(seg, col, |leaf| leaf.look_checked = true);
         if head_cached() {
             let bc: *mut SiftCBisectC = sift_cseg_bisect_find(seg.cast(), col).cast();
             if bc.as_ref().is_some_and(|b| b.have_head) {
                 let l = look_from_head(seg, col, bc);
-                leaf_state(seg, col).look = l;
+                change_leaf(seg, col, |leaf| leaf.look = l);
                 return Ok(l);
             }
         }
         let (off, len) = seg_dict_region(seg, col)?;
         let sec_off = seg_sec_ref(s, SIFT_SEC_DICT).off;
         let l = look_at(seg, col, sec_off + off, len, true)?;
-        leaf_state(seg, col).look = l;
+        change_leaf(seg, col, |leaf| leaf.look = l);
         Ok(l)
     }
 }

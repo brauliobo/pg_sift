@@ -1,6 +1,6 @@
 use crate::abi::bm::{
-    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SiftColSBRefC, sift_r3_mcxt_create,
-    sift_r3_mcxt_current, sift_r3_si_init,
+    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SiftColSBRefC,
+    SuperHeaderC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init,
 };
 use crate::common::host_out;
 use crate::common::zero_si;
@@ -13,35 +13,21 @@ use crate::pagg::types::{
 };
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::cseg_unit_impl;
-use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::zone_prune::zone_arrays_impl;
-use crate::seg::{
-    SIFT_COL_PAD, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cseg_agg, sift_r3_cseg_super_agg,
-    sift_r3_cseg_super_blob, sift_r3_cseg_super_flags, sift_r3_cseg_super_meta, sift_r3_cseg_super_range,
-    sift_r3_cseg_unit_pagemasks, sift_r3_cunit_chunk,
+use crate::seg::pagg::{unit_agg, unit_cube};
+use crate::seg::pagg_super::{
+    SuperPart, group_has_rollup, group_set_kinds, group_sets, read_page_masks, super_blob, super_header, super_leaf_ok,
+    super_range,
 };
-use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
+use crate::seg::pagg_super_exports::super_agg;
+use crate::seg::segment::Segment;
+use crate::seg::zone_prune::leaf_zones;
+use crate::seg::{SIFT_COL_PAD, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk};
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
 use crate::table::col::runs::SiftCPaggColC;
-use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-#[inline]
-fn super_leaf_ok(def: &SiftColDef) -> bool {
-    def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
-}
-unsafe fn copy_super_blob(seg: *mut SiftColSegmentC, k: u32, which: c_int) -> Result<Vec<u8>, SiftError> {
-    unsafe {
-        let mut glen = 0u32;
-        let got = host_out(ptr::null(), |output, err| sift_r3_cseg_super_blob(seg, k, which, &mut glen, output, err))?;
-        if glen == 0 || got.is_null() {
-            Ok(Vec::new())
-        } else {
-            Ok((crate::guard::opt_slice(got, glen as usize)).to_vec())
-        }
-    }
-}
 unsafe fn verify_merged_cube_matches(
     seg: *mut SiftColSegmentC,
     cx: *mut sift_abi::HostMemCtx,
@@ -52,19 +38,10 @@ unsafe fn verify_merged_cube_matches(
     err_label: &str,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = &*seg;
-        let mut unit_cubes: Vec<Vec<u8>> = Vec::with_capacity(n as usize);
-        let mut anycube = false;
-        for i in 0..n {
-            let mut blen = 0u32;
-            let bptr = cseg_cube_impl(seg, first + i, &mut blen)?;
-            if blen > 0 && !bptr.is_null() {
-                anycube = true;
-                unit_cubes.push(crate::guard::opt_slice(bptr, blen as usize).to_vec());
-            } else {
-                unit_cubes.push(Vec::new());
-            }
-        }
+        let s = Segment::from_raw(seg);
+        let unit_cubes =
+            (first..first + n).map(|u| Ok(unit_cube(s, u)?.to_vec())).collect::<Result<Vec<_>, SiftError>>()?;
+        let anycube = unit_cubes.iter().any(|cube| !cube.is_empty());
         let ptrs: Vec<*const u8> =
             unit_cubes.iter().map(|v| if v.is_empty() { ptr::null() } else { v.as_ptr() }).collect();
         let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
@@ -82,10 +59,9 @@ unsafe fn verify_merged_cube_matches(
         {
             want.len = 0;
         }
-        let got = copy_super_blob(seg, k, 0)?;
+        let got = super_blob(s, k, SuperPart::Merged)?;
         let same = (want.len as usize) == got.len()
-            && (got.is_empty()
-                || crate::guard::opt_slice(want.data.cast::<u8>(), want.len.max(0) as usize) == got.as_slice());
+            && (got.is_empty() || crate::guard::opt_slice(want.data.cast::<u8>(), want.len.max(0) as usize) == &*got);
         if !same {
             return Err(seg_corrupt(format!("The {err_label} {k} differs from the cubes of its units.")));
         }
@@ -104,15 +80,15 @@ unsafe fn verify_key_cube(
     rows: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (s, n, ncols) = (&*seg, units.len() as u32, defs.len());
+        let (s, n, ncols) = (Segment::from_raw(seg), units.len() as u32, defs.len());
         let cur = sift_r3_mcxt_current();
         verify_merged_cube_matches(seg, cur, k, first, n, false, "merged part of the cube of key group")?;
-        let read = |kind| copy_super_blob(seg, k, kind);
-        let (x, e, dc, ds) = (read(1)?, read(2)?, read(3)?, read(4)?);
-        let (has_rollup, has_sets, dset_mask) =
-            host_out((false, false, 0u32), |(has_rollup, has_sets, dset_mask), eb| {
-                sift_r3_cseg_super_flags(seg, k, has_rollup, has_sets, dset_mask, eb)
-            })?;
+        let read = |part| Ok::<_, SiftError>(super_blob(s, k, part)?.to_vec());
+        let (x, e) = (read(SuperPart::Extra)?, read(SuperPart::Rollup)?);
+        let sets = group_sets(s, k)?;
+        let (dc, ds) = sets.as_ref().map_or((&[][..], &[][..]), |sets| (sets.days(), sets.sets()));
+        let (has_rollup, dset_mask) = (group_has_rollup(s, k)?, group_set_kinds(s, k)?);
+        let has_sets = dset_mask != 0;
         if has_rollup != !e.is_empty() {
             return Err(seg_corrupt(format!(
                 "The rollup of the rows of key group {k} is flagged and absent, or present and not flagged."
@@ -138,7 +114,7 @@ unsafe fn verify_key_cube(
                 return Err(seg_corrupt(format!("The id sets of key group {k} do not decode.")));
             }
         }
-        if !sift_cpagg_leaves(s.schema, &dc, &[], need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(s.schema, dc, &[], need.as_mut_ptr()) {
             return Err(seg_corrupt(format!("The cells of days of key group {k} do not decode.")));
         }
         let mut want_mask = 0u32;
@@ -251,7 +227,7 @@ unsafe fn verify_key_cube(
             sift_r3_si_init(cur, &mut built)?;
             sift_cdsets_build(s.schema, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
-                && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds.as_slice();
+                && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds;
             if !same_ds {
                 return Err(seg_corrupt(format!("The id sets of key group {k} differ from the rows of its units.")));
             }
@@ -284,27 +260,23 @@ fn verify_key_units(
 }
 pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        let mut fan = 0u32;
-        let mut count = 0u32;
-        let keyed = host_out(false, |output, err| sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err))?;
-        if fan == 0 {
+        let s = Segment::from_raw(seg);
+        let Some(SuperHeaderC { magic, nsu: count, .. }) = super_header(s)?.map(|units| units.header) else {
             return Ok(());
-        }
+        };
+        let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
         let cx = sift_r3_mcxt_create(cur, c"sift col verify superunits", false)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
-            let s = &*seg;
-            let (defs, directory) = {
-                let schema = &*s.schema;
-                (schema.cols(), opt_slice(s.sbdir, s.nsb as usize))
-            };
+            let (defs, directory) = (s.columns(), s.units());
             let scope_key = defs.iter().rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
-            let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
             for u in 0..s.nsb {
                 let mut ulen = 0u32;
                 let rec = cseg_unit_impl(seg, u, &mut ulen)?;
-                sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr())?;
+                let mut pm = [[0u64; SIFT_PAGEMASK_WORDS]];
+                read_page_masks(s, u, &mut pm)?;
+                let [pm] = pm;
                 let mut v = SiftCUnitViewC::default();
                 let ok_pm = sift_cunit_parse(rec, ulen, s.schema, &mut v)
                     && if v.keyed {
@@ -322,16 +294,13 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             }
             let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
             for k in 0..count {
-                let mut first = 0u32;
-                let n = sift_pg_base::guard::result_out(0u32, |output| {
-                    sift_r3_cseg_super_range(seg, k, &mut first, output)
-                })?;
+                let (first, n) = super_range(s, k)?;
                 for (c, def) in defs.iter().enumerate() {
                     if !super_leaf_ok(def) {
                         continue;
                     }
                     for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
-                        sift_r3_cseg_agg(seg, c as i32, first + (i as u32), ua_i)?;
+                        *ua_i = unit_agg(s, c as i32, first + (i as u32))?;
                     }
                     let mut want_leaf = SiftCSuperLeafC::default();
                     let want_ok = n >= 2
@@ -340,10 +309,9 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                             def.store == SIFT_COLS_INT,
                             &mut want_leaf,
                         );
-                    let mut got_leaf = SiftCAggC::default();
-                    let got_ok = sift_pg_base::guard::result_out(false, |output| {
-                        sift_r3_cseg_super_agg(seg, c as i32, k, &mut got_leaf, output)
-                    })?;
+                    let got_leaf = super_agg(s, c as i32, k)?;
+                    let got_ok = got_leaf.is_some();
+                    let got_leaf = got_leaf.unwrap_or_default();
                     let mismatch = want_ok != got_ok
                         || (want_ok
                             && (got_leaf.nvals != want_leaf.nvals
@@ -366,15 +334,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     let key =
                         scope_key.ok_or_else(|| seg_corrupt("The segment has key groups and no derived scope key."))?;
                     let units = &directory[first as usize..][..n as usize];
-                    let (nulls, mins, maxs) = {
-                        let z = &*zone_arrays_impl(seg, key as i32)?;
-                        (
-                            opt_slice(z.nnull, directory.len()),
-                            opt_slice(z.min, directory.len()),
-                            opt_slice(z.max, directory.len()),
-                        )
-                    };
-                    let rows = verify_key_units(k, first, units, nulls, mins, maxs)?;
+                    let z = leaf_zones(s, key as i32)?;
+                    let rows = verify_key_units(k, first, units, z.nnull, z.min, z.max)?;
                     verify_key_cube(seg, k, first, units, defs, rows)?;
                 } else {
                     verify_merged_cube_matches(seg, cx, k, first, n, true, "cube of superunit")?;

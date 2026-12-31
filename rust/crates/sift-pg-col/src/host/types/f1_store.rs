@@ -12,9 +12,11 @@ use crate::abi::consts::{SIFT_LANES, SIFT_SCOPE_MAX};
 use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
-use core::cell::Cell;
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::ManuallyDrop;
+use core::fmt;
+use core::mem::{ManuallyDrop, offset_of, size_of};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -87,20 +89,21 @@ pub struct SiftCBisectC {
 }
 /// C-ABI mirror of `SiftColSegment` (712 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftColSegmentC {
-    pub dv: *mut c_void,
+    /// The deletions that a scan lays over the segment.
+    pub dv: Cell<*mut c_void>,
     pub index: *mut HostRel,
     pub entry: SiftSegEntry,
     pub hdr: *mut SiftSegHeaderDataC,
-    pub sr: SiftStreamReaderC,
+    pub sr: UnsafeCell<SiftStreamReaderC>,
     pub mcxt: *mut HostMemCtx,
     pub schema: *const SiftColSchema,
     pub nsb: u32,
     pub _pad0: u32,
     pub sbdir: *const SiftColSBRefC,
     /// The [`SegPriv`] of the segment, which C only passes on.
-    pub private: *mut c_void,
+    private: *mut c_void,
     pub nconn: c_int,
     pub _pad1: u32,
     pub conn: [SiftConnStampC; SIFT_CONN_MAX_CONNECTIONS],
@@ -112,10 +115,28 @@ pub struct SiftColSegmentC {
     pub cut: [c_int; SIFT_COL_CUT_MAX],
     pub _tail_pad: u32,
 }
+const _: () = assert!(size_of::<SiftColSegmentC>() == 712);
+const _: () = assert!(offset_of!(SiftColSegmentC, private) == 328);
+const _: () = assert!(offset_of!(SiftColSegmentC, nscope) == 472);
+const _: () = assert!(offset_of!(SiftColSegmentC, ncut) == 688);
 impl SiftColSegmentC {
+    /// Gives the segment its state, before anything reads it.
+    ///
+    /// # Safety
+    /// `state` lives as long as the segment.
+    pub const unsafe fn set_state(&mut self, state: &SegPriv<'_>) {
+        self.private = ptr::from_ref(state).cast_mut().cast();
+    }
     #[inline]
-    pub const fn private(&self) -> *mut SegPriv<'static> {
-        self.private.cast()
+    pub const fn state(&self) -> &SegPriv<'_> {
+        // SAFETY: the opener sets the state before it gives out the segment, and both live equally long.
+        unsafe { &*self.private.cast() }
+    }
+    /// The pages of the stream.
+    #[inline]
+    pub const fn npages(&self) -> u32 {
+        // SAFETY: a segment belongs to one thread, and the count does not change after the stream was opened.
+        unsafe { (*self.sr.get()).npages }
     }
 }
 #[cfg(feature = "testing")]
@@ -190,30 +211,40 @@ pub const VRUN_HEAD_SIZE: usize = VRunHead::WIRE_SIZE;
 pub const BISECT_STR: usize = 24;
 /// Bytes in a memory context that grow with the largest use. The context frees the last chunk.
 #[derive(Debug, Default)]
-pub struct Room<'cx>(Option<ManuallyDrop<PgSlice<'cx, u8>>>);
+pub struct Room<'cx> {
+    chunk: Option<ManuallyDrop<PgSlice<'cx, u8>>>,
+    /// The blob that the content is and its bytes, once its reader says so.
+    pub holds: Option<(u32, usize)>,
+}
 impl<'cx> Room<'cx> {
     /// Returns `len` bytes, whose content the caller replaces.
     pub fn bytes(&mut self, memory: McxtRef<'cx>, len: usize) -> Result<&mut [u8], SiftError> {
-        let have = self.0.as_ref().map_or(0, |chunk| chunk.len());
+        self.holds = None;
+        let have = self.chunk.as_ref().map_or(0, |chunk| chunk.len());
         if len > have {
-            drop(self.0.take().map(ManuallyDrop::into_inner));
-            self.0 = Some(ManuallyDrop::new(memory.zeroed_slice(len.max(2 * have))?));
+            drop(self.chunk.take().map(ManuallyDrop::into_inner));
+            self.chunk = Some(ManuallyDrop::new(memory.zeroed_slice(len.max(2 * have))?));
         }
-        Ok(match &mut self.0 {
+        Ok(match &mut self.chunk {
             Some(chunk) => &mut chunk[..len],
             None => &mut [],
         })
     }
     /// The first `len` bytes of the last content.
     pub fn kept(&self, len: usize) -> &[u8] {
-        self.0.as_ref().map_or(&[], |chunk| &chunk[..len])
+        self.chunk.as_ref().map_or(&[], |chunk| &chunk[..len])
     }
 }
 /// The blobs that a section holds for units or key groups: where each one starts, once read, and the last one.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct UnitBlobs<'cx> {
-    pub starts: Option<&'cx [u64]>,
-    pub room: Room<'cx>,
+    pub starts: Cell<Option<&'cx [u64]>>,
+    pub room: Cell<Room<'cx>>,
+}
+impl fmt::Debug for UnitBlobs<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnitBlobs").field("starts", &self.starts).finish_non_exhaustive()
+    }
 }
 /// The superblocks `lo` to `hi`.
 #[repr(C)]
@@ -236,14 +267,23 @@ pub struct SuperUnits<'cx> {
     pub sets_bytes: u64,
 }
 /// The blobs that a section holds for the units of each leaf.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct LeafBlobs<'cx> {
     /// The record of each leaf, once read; without an offset the leaf has no blobs.
-    pub records: Option<&'cx [SetsLeafC]>,
+    pub records: Cell<Option<&'cx [SetsLeafC]>>,
     /// Where the blobs of each leaf start, once read.
-    pub starts: &'cx mut [Option<&'cx [u64]>],
+    pub starts: Cell<&'cx [Cell<Option<&'cx [u64]>>]>,
     /// The last blob, of any leaf.
-    pub room: Room<'cx>,
+    pub room: Cell<Room<'cx>>,
+}
+impl fmt::Debug for LeafBlobs<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeafBlobs").field("records", &self.records).finish_non_exhaustive()
+    }
+}
+/// The values as cells, for tables that are filled while they are shared.
+pub const fn as_cells<T>(values: &mut [T]) -> &[Cell<T>] {
+    Cell::from_mut(values).as_slice_of_cells()
 }
 /// What an open segment keeps for one leaf, each part read on first use.
 #[derive(Copy, Clone, Debug, Default)]
@@ -263,79 +303,92 @@ pub struct SegLeaf<'cx> {
     pub set_open: *mut c_void,
 }
 /// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct SegPriv<'cx> {
-    pub live: CSiftLiveBridge,
+    pub live: Cell<CSiftLiveBridge>,
     /// The LIVE page the last dirty bit came from, pinned between reads (never locked) and released by cseg_close
-    pub live_pin: c_int,
+    pub live_pin: Cell<c_int>,
     /// One for each leaf of the schema.
-    pub leaves: &'cx mut [SegLeaf<'cx>],
-    pub key_tables_read: bool,
-    pub unitbuf: *mut u8,
-    pub unitcap: usize,
+    pub leaves: Cell<&'cx [Cell<SegLeaf<'cx>>]>,
+    pub key_tables_read: Cell<bool>,
+    pub unitbuf: Cell<*mut u8>,
+    pub unitcap: Cell<usize>,
     /// `unitbuf` goes back to the backend's spare buffers when the segment's context ends
-    pub unit_kept: bool,
+    pub unit_kept: Cell<bool>,
     /// The sidecar's header, read on first use
-    pub pagg: Option<PaggHeader<'cx>>,
+    pub pagg: Cell<Option<PaggHeader<'cx>>>,
     /// Offset of the sidecar in the ZONES section
-    pub pagg_end: usize,
+    pub pagg_end: Cell<usize>,
     /// The net pre-aggregates of the dirty units, NULL: the segment has none
-    pub net: *mut c_void,
-    pub net_read: bool,
+    pub net: Cell<*mut c_void>,
+    pub net_read: Cell<bool>,
     /// The copies of ranges of the stream in the header page.
-    pub mirror: Option<Mirror<'cx>>,
+    pub mirror: Cell<Option<Mirror<'cx>>>,
     /// Its checksum was checked, when a read first took from it or by the backend for the same header (`SegHeadC`).
-    pub mirror_sound: bool,
+    pub mirror_sound: Cell<bool>,
     /// The segment's head, which keeps that check for the backend.
-    pub head: Option<&'cx SegHeadC>,
+    pub head: Cell<Option<&'cx SegHeadC>>,
     /// The leaf statistics block (LstHeader first), NULL: the segment has none
-    pub lst: *const u8,
-    pub lst_read: bool,
+    pub lst: Cell<*const u8>,
+    pub lst_read: Cell<bool>,
     pub cube: UnitBlobs<'cx>,
     /// The superunit block, once looked for.
-    pub super_units: Option<Option<&'cx SuperUnits<'cx>>>,
+    pub super_units: Cell<Option<Option<&'cx SuperUnits<'cx>>>>,
     pub super_cube: UnitBlobs<'cx>,
     pub group_sets: UnitBlobs<'cx>,
-    /// The key group whose id sets are in `group_sets`, and their bytes.
-    pub sets_kept: Option<(u32, usize)>,
     pub ecube: UnitBlobs<'cx>,
     pub xcube: UnitBlobs<'cx>,
     pub xecube: UnitBlobs<'cx>,
     /// [ncols] sums of the INT leaves, read on first use: slo, shi, qlo, qhi, then flags
-    pub lagg: &'cx mut [Option<&'cx [u64]>],
+    pub lagg: Cell<&'cx [Cell<Option<&'cx [u64]>>]>,
     /// The small-set summaries.
     pub sets: LeafBlobs<'cx>,
     pub sketches: LeafBlobs<'cx>,
     /// The sorted runs, whose blobs are read piece by piece.
     pub runs: LeafBlobs<'cx>,
     /// Offset of the version section in the DOCMAP section; vers_len 0: there is none
-    pub vers_at: usize,
-    pub vers_len: usize,
+    pub vers_at: Cell<usize>,
+    pub vers_len: Cell<usize>,
     /// Its directory of units, read on first use
-    pub vu: Option<&'cx [VersUnitC]>,
+    pub vu: Cell<Option<&'cx [VersUnitC]>>,
     /// Stream offset of the vectors
-    pub vblob_at: u64,
-    pub vblob_len: u64,
-    pub vmin: u32,
-    pub vmax: u32,
+    pub vblob_at: Cell<u64>,
+    pub vblob_len: Cell<u64>,
+    pub vmin: Cell<u32>,
+    pub vmax: Cell<u32>,
     /// The point directories at the end of the DICT section were looked for
-    pub pt_checked: bool,
+    pub pt_checked: Cell<bool>,
     /// Where the dictionaries end in the DICT section (before the point directories, if any)
-    pub dict_end: u64,
+    pub dict_end: Cell<u64>,
     /// The tables of the point directories and the bytes of the global orders that follow the dictionaries
-    pub point_bytes: u64,
-    pub gorder_bytes: u64,
+    pub point_bytes: Cell<u64>,
+    pub gorder_bytes: Cell<u64>,
     /// One for each leaf, or none at all.
-    pub pt: &'cx [PointLeafC],
+    pub pt: Cell<&'cx [PointLeafC]>,
     /// The superblocks the units have rows of, once asked (cseg_sb_spans)
-    pub spans: Option<&'cx [SiftCSbSpanC]>,
+    pub spans: Cell<Option<&'cx [SiftCSbSpanC]>>,
     /// Two for each leaf, or none at all.
-    pub go: &'cx mut [GOrdLeafC],
+    pub go: Cell<&'cx [Cell<GOrdLeafC>]>,
+}
+impl fmt::Debug for SegPriv<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SegPriv").field("live", &self.live).finish_non_exhaustive()
+    }
 }
 impl<'cx> SegPriv<'cx> {
+    /// What the segment keeps for leaf `col`.
+    #[inline]
+    pub fn leaf(&self, col: usize) -> SegLeaf<'cx> {
+        self.leaves.get()[col].get()
+    }
+    pub fn change_leaf(&self, col: usize, change: impl FnOnce(&mut SegLeaf<'cx>)) {
+        let mut leaf = self.leaf(col);
+        change(&mut leaf);
+        self.leaves.get()[col].set(leaf);
+    }
     /// The header of the pre-aggregates, for code that runs after it was read.
     pub fn read_pagg(&self) -> Result<PaggHeader<'cx>, SiftError> {
-        self.pagg.ok_or_else(|| SiftError::invariant("the header of the pre-aggregates was not read"))
+        self.pagg.get().ok_or_else(|| SiftError::invariant("the header of the pre-aggregates was not read"))
     }
 }
 #[repr(C)]

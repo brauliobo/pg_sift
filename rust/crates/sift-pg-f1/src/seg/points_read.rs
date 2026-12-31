@@ -9,8 +9,8 @@ use crate::common::align8_u64;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
 use crate::seg::core::seg_read_impl;
 use crate::seg::{
-    GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, SegPtsC, SiftColSegmentC, head_cached, seg_corrupt,
-    seg_sec_ref,
+    GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, SegPtsC, SiftColSegmentC, as_cells, head_cached,
+    seg_corrupt, seg_sec_ref,
 };
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
@@ -55,16 +55,16 @@ fn build_point_leaf(
 pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<&'static [PointLeafC], SiftError> {
     unsafe {
         let s = &*seg;
-        if (&*s.private()).pt_checked {
-            return Ok((&*s.private()).pt);
+        if s.state().pt_checked.get() {
+            return Ok(s.state().pt.get());
         }
         let memory = McxtRef::from_raw(s.mcxt);
         let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols());
         let none = || {
-            let pv = &mut *s.private();
-            pv.pt_checked = true;
-            pv.dict_end = sec.len;
-            Ok(pv.pt)
+            let pv = s.state();
+            pv.pt_checked.set(true);
+            pv.dict_end.set(sec.len);
+            Ok(pv.pt.get())
         };
         if s.entry.format < SIFT_COL_FORMAT_DICTIDX || sec.len < 32 {
             return none();
@@ -73,14 +73,14 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<&
             let cached: *mut SegPtsC = sift_cseg_pts_find(seg.cast()).cast();
             if !cached.is_null() {
                 let cr = &*cached;
-                let pv = &mut *s.private();
-                pv.pt_checked = true;
-                pv.dict_end = cr.dict_end;
-                pv.point_bytes = cr.point_bytes;
-                pv.gorder_bytes = cr.gorder_bytes;
-                pv.pt = memory.alloc_slice(opt_slice(cr.pt, ncols))?;
-                pv.go = memory.alloc_slice(opt_slice(cr.go, 2 * ncols))?;
-                return Ok(pv.pt);
+                let pv = s.state();
+                pv.dict_end.set(cr.dict_end);
+                pv.point_bytes.set(cr.point_bytes);
+                pv.gorder_bytes.set(cr.gorder_bytes);
+                pv.pt.set(memory.alloc_slice(opt_slice(cr.pt, ncols))?);
+                pv.go.set(as_cells(memory.alloc_slice(opt_slice(cr.go, 2 * ncols))?));
+                pv.pt_checked.set(true);
+                return Ok(pv.pt.get());
             }
         }
         let rooted = s.entry.format >= SIFT_COL_FORMAT_ROOT;
@@ -328,13 +328,13 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<&
         if next != end {
             return Err(seg_corrupt(format!("The point directories of the DICT section end at {next} of {end}.")));
         }
-        let pv = &mut *s.private();
-        pv.pt_checked = true;
-        pv.dict_end = foot[0];
-        pv.gorder_bytes = orders.iter().map(|order| order.bytes).sum();
-        pv.point_bytes = end - first - pv.gorder_bytes;
-        pv.pt = memory.alloc_slice(&points)?;
-        pv.go = memory.alloc_slice(&orders)?;
+        let pv = s.state();
+        pv.dict_end.set(foot[0]);
+        pv.gorder_bytes.set(orders.iter().map(|order| order.bytes).sum());
+        pv.point_bytes.set(end - first - pv.gorder_bytes.get());
+        pv.pt.set(memory.alloc_slice(&points)?);
+        pv.go.set(as_cells(memory.alloc_slice(&orders)?));
+        pv.pt_checked.set(true);
         if head_cached() {
             let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift cache segment points", true)?;
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
@@ -342,28 +342,28 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<&
             let pt_copy = kept.alloc_slice(&points)?.as_mut_ptr();
             let go_copy = if orders.is_empty() { ptr::null_mut() } else { kept.alloc_slice(&orders)?.as_mut_ptr() };
             *p = SegPtsC {
-                dict_end: pv.dict_end,
-                point_bytes: pv.point_bytes,
-                gorder_bytes: pv.gorder_bytes,
+                dict_end: pv.dict_end.get(),
+                point_bytes: pv.point_bytes.get(),
+                gorder_bytes: pv.gorder_bytes.get(),
                 pt: pt_copy,
                 go: go_copy,
             };
             sift_cseg_pts_keep(seg.cast(), cx, p.cast());
         }
-        Ok(pv.pt)
+        Ok(pv.pt.get())
     }
 }
 pub unsafe fn sift_rs_cseg_point_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
-        *out = (*(*seg).private()).point_bytes;
+        *out = (&*seg).state().point_bytes.get();
         Ok(())
     }
 }
 pub unsafe fn sift_rs_cseg_gorder_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
-        *out = (*(*seg).private()).gorder_bytes;
+        *out = (&*seg).state().gorder_bytes.get();
         Ok(())
     }
 }

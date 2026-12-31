@@ -9,13 +9,14 @@ use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::read::sift_cpagg_census;
 use crate::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
-use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::sets::cseg_prune_sets_impl;
+use crate::seg::pagg::{unit_cube, unit_ecube};
+use crate::seg::segment::Segment;
+use crate::seg::sets::prune_sets;
 use crate::seg::zone_prune::{
     Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone, sift_col_leaf_stats_init,
     zone_arrays_impl,
 };
-use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_cseg_ecube};
+use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
 use core::ptr;
@@ -155,19 +156,9 @@ pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftC
 /* ---------- prune.c ---------- */
 pub(crate) unsafe fn sift_rs_cseg_preagg_units(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), SiftError> {
     unsafe {
-        let (nsb, mut n) = ((&*seg).nsb, 0u32);
-        for u in 0..nsb {
-            let mut len = 0u32;
-            let c = cseg_cube_impl(seg, u, &mut len)?;
-            if !c.is_null() {
-                n += 1;
-                continue;
-            }
-            let mut ec = ptr::null();
-            sift_r3_cseg_ecube(seg, u, &mut len, &mut ec)?;
-            if !ec.is_null() {
-                n += 1;
-            }
+        let (s, mut n) = (Segment::from_raw(seg), 0u32);
+        for u in 0..s.nsb {
+            n += u32::from(!unit_cube(s, u)?.is_empty() || !unit_ecube(s, u)?.is_empty());
         }
         *out = n;
         Ok(())
@@ -181,26 +172,16 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
     c: *mut SiftCPaggCensusC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (s, sp) = (&*seg, &*spec);
+        let (s, sp) = (Segment::from_raw(seg), &*spec);
         let exact = cseg_kinds_exact_impl(seg)?;
         let minmax = sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
         let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
         sift_pg_base::zero::zero_slice(c, 1);
         for k in 0..n {
             let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
-            let (mut len, mut elen, mut ecube) = (0u32, 0u32, ptr::null());
-            let cube = cseg_cube_impl(seg, u, &mut len)?;
-            sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube)?;
-            sift_cpagg_census(
-                s.schema,
-                spec,
-                minmax,
-                cube,
-                if cube.is_null() { 0 } else { len },
-                ecube,
-                if ecube.is_null() { 0 } else { elen },
-                c,
-            );
+            let (cube, len) = unit_cube(s, u)?.address();
+            let (ecube, elen) = unit_ecube(s, u)?.address();
+            sift_cpagg_census(s.schema, spec, minmax, cube, len, ecube, elen, c);
         }
         Ok(())
     }
@@ -283,7 +264,7 @@ unsafe fn prune_notnull_and_sets(
     ulo: u32,
     uhi: u32,
     sets: bool,
-    setcut: *mut u64,
+    setcut: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
         let units = lo as usize..hi as usize;
@@ -293,7 +274,7 @@ unsafe fn prune_notnull_and_sets(
             zone_set(&z.set[units], &t.fold, words);
         }
         if sets {
-            cseg_prune_sets_impl(seg, col, t, keep.as_mut_ptr(), ulo.max(lo), uhi.min(hi), setcut)?;
+            prune_sets(Segment::from_raw(seg), col, t, keep, ulo.max(lo), uhi.min(hi), setcut)?;
         }
         Ok(())
     }
@@ -306,7 +287,7 @@ unsafe fn prune_words(
     keep: &mut [u64],
     ulo: u32,
     uhi: u32,
-    setcut: *mut u64,
+    setcut: &mut [u64],
     z: &Zones<'_>,
     lo: u32,
     hi: u32,
@@ -424,7 +405,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let hi = nsb.min(uhi.div_ceil(64) * 64);
         let w0 = (lo / 64) as usize;
         let w1 = (hi as usize).div_ceil(64);
-        let keep = crate::guard::opt_slice_mut(keep, w1);
+        let (keep, setcut) = (opt_slice_mut(keep, w1), opt_slice_mut(setcut, w1));
         if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
             let wmin = crate::guard::opt_slice(z.wmin, w1);
             let wmax = crate::guard::opt_slice(z.wmax, w1);

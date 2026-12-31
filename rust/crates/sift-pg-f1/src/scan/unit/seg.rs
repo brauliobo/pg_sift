@@ -33,13 +33,10 @@ unsafe fn seg_exact_impl(
             return Ok(!dirty);
         }
         let keyed = cseg_keyed(seg_entry(seg));
-        let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
         for u in 0..nsb {
-            let mut ok = false;
-            cseg_unit_pagemask_try(seg, u, pm.as_mut_ptr(), &mut ok)?;
-            if !ok {
+            let Some(pm) = cseg_page_mask_try(seg, u)? else {
                 return Ok(false);
-            }
+            };
             let cov = if keyed {
                 col_range_allvisible_impl(src, seg, pm[0] as u32, (pm[0] >> 32) as u32)?
             } else {
@@ -80,15 +77,15 @@ unsafe fn units_allvisible_impl(
     n: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut pm = [0u64; SIFT_SUPER_MAX_FAN * SIFT_PAGEMASK_WORDS];
-        cseg_unit_pagemasks_try(seg, first, n, pm.as_mut_ptr())?;
+        let mut masks = [[0u64; SIFT_PAGEMASK_WORDS]; SIFT_SUPER_MAX_FAN];
+        let masks = &mut masks[..n as usize];
+        cseg_page_masks_try(seg, first, masks)?;
         let keyed = cseg_keyed(seg_entry(seg));
-        for i in 0..n as usize {
-            let m = pm.as_ptr().add(i * SIFT_PAGEMASK_WORDS);
+        for (u, pm) in (first..).zip(masks) {
             let cov = if keyed {
-                col_range_allvisible_impl(src, seg, (*m) as u32, ((*m) >> 32) as u32)?
+                col_range_allvisible_impl(src, seg, pm[0] as u32, (pm[0] >> 32) as u32)?
             } else {
-                col_sb_covers_impl(src, seg, cseg_unit_sb(seg, first + i as u32), ptr::null(), m)?
+                col_sb_covers_impl(src, seg, cseg_unit_sb(seg, u), ptr::null(), pm.as_ptr())?
             };
             if !cov {
                 return Ok(false);
@@ -122,11 +119,10 @@ pub(crate) unsafe fn col_super_take_impl(
         {
             return Ok(false);
         }
-        let (mut skip, mut k) = (0u32, 0u32);
-        while cseg_super_at(seg, (*c).cur, skip, &mut k) {
+        let mut skip = 0u32;
+        while let Some(k) = cseg_super_at(seg, (*c).cur, skip) {
             skip += 1;
-            let (mut first, mut n) = (0u32, 0u32);
-            cseg_super_range(seg, k, &mut first, &mut n);
+            let (_, n) = cseg_super_range(seg, k);
             if n < SIFT_SUPER_MIN_FAN
                 || (*c).cur + n > (*c).end
                 || !keep_all(&*c, (*c).cur, n)
@@ -340,8 +336,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
         }
         status_out(
             (|| -> Result<*const SiftCHistDimC, SiftError> {
-                let mut kt = ptr::null();
-                cseg_ktab_try((*cu).seg, col, &mut kt)?;
+                let kt = cseg_ktab_try((*cu).seg, col)?;
                 if kt.is_null() || !seg_exact_impl((*cu).src, (*cu).seg)? {
                     return Ok(ptr::null());
                 }
@@ -393,12 +388,9 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                 let nsb = seg_nsb(&*seg);
                 let exact = palloc_typed::<bool>(nsb.max(1) as usize)?;
                 let keyed = cseg_keyed(seg_entry(seg));
-                let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
                 let body = (|| -> Result<bool, SiftError> {
                     for u in 0..nsb {
-                        let mut ok_pm = false;
-                        cseg_unit_pagemask_try(seg, u, pm.as_mut_ptr(), &mut ok_pm)?;
-                        let cov = if ok_pm {
+                        let cov = if let Some(pm) = cseg_page_mask_try(seg, u)? {
                             if keyed {
                                 col_range_allvisible_impl((*cu).src, seg, pm[0] as u32, (pm[0] >> 32) as u32)?
                             } else {
@@ -472,7 +464,8 @@ pub unsafe fn sift_col_unit_super(
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
         *seg = (*cu).seg;
-        (*cu).nsu > 0 && cseg_super_of((*cu).seg, (*cu).u, (*cu).nsu, k)
+        let group = if (*cu).nsu > 0 { cseg_super_of((*cu).seg, (*cu).u, (*cu).nsu) } else { None };
+        group.inspect(|&group| *k = group).is_some()
     }
 }
 pub unsafe fn sift_col_unit_stored(

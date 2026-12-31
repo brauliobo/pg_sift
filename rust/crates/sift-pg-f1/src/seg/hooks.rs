@@ -23,20 +23,14 @@ pub(crate) use crate::seg::gorder::core_exports::{
 pub(crate) use crate::seg::gorder::scan::{
     sift_rs_seg_gord_addrs as sift_r3_seg_gord_addrs, sift_rs_seg_gord_seek as sift_r3_seg_gord_seek,
 };
-pub(crate) use crate::seg::pagg::{
-    sift_rs_cseg_agg as sift_r3_cseg_agg, sift_rs_cseg_cube as sift_r3_cseg_cube,
-    sift_rs_cseg_ecube as sift_r3_cseg_ecube, sift_rs_cseg_xcube as sift_r3_cseg_xcube,
-};
-pub(crate) use crate::seg::pagg_super_exports::{
-    sift_rs_cseg_super_agg as sift_r3_cseg_super_agg, sift_rs_cseg_super_range as sift_r3_cseg_super_range,
-    sift_rs_cseg_unit_pagemasks as sift_r3_cseg_unit_pagemasks,
-};
 pub(crate) use crate::seg::points::{
     sift_rs_seg_point_list_count as sift_r3_seg_point_list_count,
     sift_rs_seg_point_list_read as sift_r3_seg_point_list_read, sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
-use core::ffi::{c_int, c_void};
+use crate::seg::segment::Segment;
+use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_test_seg_flip_at: u64;
@@ -60,8 +54,8 @@ pub(crate) unsafe fn seg_direct_status(
 }
 pub(crate) unsafe fn seg_direct_result<T>(
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
-    res: Result<T, sift_host::SiftError>,
-) -> Result<T, sift_host::SiftError> {
+    res: Result<T, SiftError>,
+) -> Result<T, SiftError> {
     if let Err(ref e) = res
         && e.status() == SiftStatus::ErrCorruptIndex
     {
@@ -79,68 +73,11 @@ pub unsafe fn sift_r3_keystore_open_epoch(
 ) -> SiftStatus {
     unsafe { crate::ks::run::sift_rs_ks_open_epoch(oid, ACCESS_SHARE_LOCK, u64::from(epoch), out, err) }
 }
-#[inline]
-pub unsafe fn sift_r3_cseg_super_meta(
-    seg: *mut SiftColSegmentC,
-    fan: &mut u32,
-    count: &mut u32,
-    keyed: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    use super::pagg_super_exports::{sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed};
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_pg_base::host_result!(sift_rs_cseg_super_fan(seg, fan))?;
-            if *fan == 0 {
-                *count = 0;
-                *keyed = false;
-                return Ok(());
-            }
-            sift_rs_cseg_super_count(seg, count)?;
-            sift_rs_cseg_super_keyed(seg, keyed)
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_cseg_super_blob(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    which: c_int,
-    len: &mut u32,
-    out: *mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    use super::pagg_super_exports::{
-        sift_rs_cseg_super_cube, sift_rs_cseg_super_days, sift_rs_cseg_super_extra, sift_rs_cseg_super_rollup,
-        sift_rs_cseg_super_sets,
-    };
-    unsafe {
-        match which {
-            0 => sift_rs_cseg_super_cube(seg, k, len, out, err),
-            1 => sift_rs_cseg_super_extra(seg, k, len, out, err),
-            2 => crate::guard::run_ffi(err, || sift_rs_cseg_super_rollup(seg, k, len, out)),
-            3 => crate::guard::run_ffi(err, || sift_rs_cseg_super_days(seg, k, len, out)),
-            _ => crate::guard::run_ffi(err, || sift_rs_cseg_super_sets(seg, k, len, out)),
-        }
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_cseg_super_flags(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-    has_rollup: &mut bool,
-    has_sets: &mut bool,
-    dset_mask: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    use super::pagg_super_exports::{
-        sift_rs_cseg_super_dset_mask, sift_rs_cseg_super_has_rollup, sift_rs_cseg_super_has_sets,
-    };
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cseg_super_has_rollup(seg, k, has_rollup)?;
-            sift_rs_cseg_super_has_sets(seg, k, has_sets)?;
-            sift_rs_cseg_super_dset_mask(seg, k, dset_mask)
-        })
-    }
+/// Runs `read` and reports to the backend when it finds damage.
+pub(crate) fn seg_checked<'s, T>(
+    seg: Segment<'s>,
+    read: impl FnOnce(Segment<'s>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    // SAFETY: the segment is open.
+    unsafe { seg_direct_result(seg.as_ptr(), read(seg)) }
 }

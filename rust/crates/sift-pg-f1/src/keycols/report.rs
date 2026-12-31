@@ -14,8 +14,8 @@ use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::prune::sift_rs_cseg_pre_census;
-use crate::seg::sets::cseg_set_impl;
-use crate::seg::sets_exports::sift_rs_cseg_set_kinds;
+use crate::seg::segment::Segment;
+use crate::seg::sets::SETS;
 use crate::table::col::setsum::sift_cset_pres_leaf_ok;
 use core::ffi::c_int;
 use core::ptr;
@@ -125,10 +125,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                 for l in 0..ncols {
                     let def = &(*rel.schema).cols()[l];
                     if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema, def) {
-                        let kinds = sift_pg_base::guard::result_out(0u32, |output| {
-                            sift_rs_cseg_set_kinds(seg, l as i32, output)
-                        })?;
-                        if kinds != 0 {
+                        if SETS.kinds(Segment::from_raw(seg), l as i32)? != 0 {
                             sr.set[l] = true;
                             sr.pres[l] = true;
                             sr.lookup[l] |= dl_auto;
@@ -185,13 +182,9 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                         continue;
                     }
                     for u in 0..nsb {
-                        let mut len = 0u32;
-                        let blob = cseg_set_impl(seg, l as i32, u, &mut len)?;
-                        if !blob.is_null() && len > 0 {
-                            let k = *blob;
-                            if matches!(k, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS | SIFT_CSET_BLOOM) {
-                                *hslot += 1;
-                            }
+                        let kind = SETS.blob(Segment::from_raw(seg), l as i32, u)?.first().copied();
+                        if let Some(SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS | SIFT_CSET_BLOOM) = kind {
+                            *hslot += 1;
                         }
                     }
                 }

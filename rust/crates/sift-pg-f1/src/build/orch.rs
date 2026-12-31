@@ -18,7 +18,8 @@ use crate::root::rowfile::{
     sift_rs_rowfile_seal,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::pagg::sift_rs_cseg_rollup_bytes;
+use crate::seg::pagg::rollup_bytes;
+use crate::seg::segment::Segment;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -347,12 +348,11 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
                 continue;
             }
             let seg = cseg_open_impl(index, e, mcxt)?;
-            let mut rb = 0.0f64;
-            let r = sift_rs_cseg_rollup_bytes(seg, 64, &mut rb);
+            let r = rollup_bytes(Segment::from_raw(seg), 64);
             let cl = cseg_close_impl(seg);
-            r?;
+            let scope_bytes = r?;
             cl?;
-            bytes += rb;
+            bytes += scope_bytes;
         }
         *out_bytes = bytes;
         Ok(())

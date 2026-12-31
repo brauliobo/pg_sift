@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             )?;
                         }
                         2 => {
-                            let mirror = (*(*seg).private()).mirror;
+                            let mirror = (&*seg).state().mirror.get();
                             for (i, (r, _)) in mirror.iter().flat_map(Mirror::ranges).enumerate() {
                                 let block = mirror.map_or(0, |mirror| mirror.bytes().len());
                                 put_row(

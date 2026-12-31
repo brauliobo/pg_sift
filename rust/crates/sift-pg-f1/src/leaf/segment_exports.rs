@@ -58,7 +58,8 @@ pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
 pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {
-            crate::seg::pagg::sift_rs_cseg_preagg_bytes(seg, o)
+            *o = crate::seg::pagg::pagg_bytes(crate::seg::segment::Segment::from_raw(seg))?.rest;
+            Ok(())
         })
     }
 }

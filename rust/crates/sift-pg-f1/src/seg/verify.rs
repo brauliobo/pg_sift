@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) 
     };
     // SAFETY: as above.
     let behind = page.get(seg_hdrlen(unsafe { &*s.hdr })..).unwrap_or_default();
-    let mirror = Mirror::parse(behind, payload_bytes(s.sr.npages)).map_err(|damage| {
+    let mirror = Mirror::parse(behind, payload_bytes(s.npages())).map_err(|damage| {
         let detail = match damage {
             MirrorDamage::Size { len, nranges } => {
                 format!("The mirror in the header page ({len} bytes, {nranges} ranges) is damaged.")
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) 
         super::segment_damage(s, detail)
     })?;
     // SAFETY: nothing borrows the state.
-    unsafe { (*s.private()).mirror = mirror };
+    s.state().mirror.set(mirror);
     Ok(())
 }
 /// Copies `len` bytes from `off` of the stream when the mirror has them.
@@ -422,14 +422,14 @@ pub unsafe fn sift_rs_seg_mirror_copy(
 ) -> Result<bool, SiftError> {
     // SAFETY: the caller passes an open segment whose state is free, and room for the bytes.
     unsafe {
-        let pv = &mut *(*seg).private();
-        let Some((mirror, copy)) = pv.mirror.and_then(|mirror| Some((mirror, mirror.find(off, len)?))) else {
+        let pv = (&*seg).state();
+        let Some((mirror, copy)) = pv.mirror.get().and_then(|mirror| Some((mirror, mirror.find(off, len)?))) else {
             return Ok(false);
         };
-        if !pv.mirror_sound {
+        if !pv.mirror_sound.get() {
             mirror_check_sum(&*seg, mirror)?;
-            pv.mirror_sound = true;
-            if let Some(head) = pv.head {
+            pv.mirror_sound.set(true);
+            if let Some(head) = pv.head.get() {
                 head.mirror_sound.set(true);
             }
         }
@@ -443,7 +443,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
 /// `seg` is an open segment and nothing borrows its private state.
 pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     // SAFETY: the caller passes an open segment.
-    let (s, mirror) = unsafe { (&*seg, (*(*seg).private()).mirror) };
+    let (s, mirror) = unsafe { (&*seg, (&*seg).state().mirror.get()) };
     let Some(mirror) = mirror else {
         return Ok(());
     };
@@ -468,6 +468,6 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
 /// `seg` is an open segment, which outlives the bytes.
 pub(crate) unsafe fn mirror_for<'s>(seg: *const SiftColSegmentC, nextents: usize) -> &'s [u8] {
     // SAFETY: the caller passes an open segment.
-    let mirror = unsafe { (*(*seg).private()).mirror }.map_or(&[][..], |mirror| mirror.bytes());
+    let mirror = unsafe { &*seg }.state().mirror.get().map_or(&[][..], |mirror| mirror.bytes());
     if SEG_HDR_EXTENTS_OFF + nextents * 8 + mirror.len() > SIFT_PAGE_PAYLOAD { &[] } else { mirror }
 }

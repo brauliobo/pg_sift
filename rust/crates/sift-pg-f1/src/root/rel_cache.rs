@@ -13,8 +13,9 @@ use crate::root::relation_access::{
     rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs, relops_pagg_hash_rs,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::pagg_super_exports::{sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count};
+use crate::seg::pagg_super::{groups_with_rollup, groups_with_sets};
 use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_zone_sample};
+use crate::seg::segment::Segment;
 use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
 use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::SiftColSchema;
@@ -237,8 +238,9 @@ pub(super) fn fold_segments(
                         let is_scope = (e.flags & SIFT_SEG_SCOPE) != 0;
                         let (mut rg, mut gu, mut sg, mut su) = (0u32, 0u32, 0u32, 0u32);
                         if is_scope {
-                            unsafe { sift_rs_cseg_super_rollups(seg, &mut rg, &mut gu) }?;
-                            unsafe { sift_rs_cseg_super_sets_count(seg, &mut sg, &mut su) }?;
+                            // SAFETY: the segment is closed below.
+                            let seg = unsafe { Segment::from_raw(seg) };
+                            ((rg, gu), (sg, su)) = (groups_with_rollup(seg)?, groups_with_sets(seg)?);
                         }
                         let nsb = unsafe { (*seg).nsb };
                         unsafe {

@@ -280,7 +280,7 @@ pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErr
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
             o.src = src;
             for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
-                (&mut *cur.seg).dv = (&raw mut o.unit_fn).cast();
+                (*cur.seg).dv.set((&raw mut o.unit_fn).cast());
             }
             src.dvov = raw.cast();
             Ok(())

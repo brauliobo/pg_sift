@@ -19,8 +19,8 @@ use crate::seg::dict::cseg_dict_release_impl;
 use crate::seg::unitbuf::unit_room;
 use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
 use crate::seg::{
-    SIFT_COL_PAD, SegHeadC, SegLeaf, SegPriv, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
-    seg_sec_ref,
+    SIFT_COL_PAD, SegHeadC, SegLeaf, SegPriv, SiftColSegmentC, as_cells, head_cached, payload_bytes, seg_corrupt,
+    seg_hdrlen, seg_sec_ref,
 };
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
@@ -287,12 +287,12 @@ pub(crate) unsafe fn cseg_open_impl(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut SiftColSegmentC, SiftError> {
             let seg: *mut SiftColSegmentC = host_alloc(mcxt, size_of::<SiftColSegmentC>(), 8, true).cast();
-            let pv: *mut SegPriv<'static> = McxtRef::from_raw(mcxt).alloc(SegPriv::default())?;
-            let (sr, pvr) = (&mut *seg, &mut *pv);
+            let pv: *const SegPriv<'static> = McxtRef::from_raw(mcxt).alloc(SegPriv::default())?;
+            let (sr, pvr) = (&mut *seg, &*pv);
             sr.index = index;
             sr.entry = er;
             sr.mcxt = mcxt;
-            sr.private = pv.cast();
+            sr.set_state(pvr);
             let (hdr, used) = sift_r3_seg_read_header_used(index, entry)?;
             sr.hdr = hdr;
             let h = &*hdr;
@@ -314,7 +314,7 @@ pub(crate) unsafe fn cseg_open_impl(
                 )));
             }
             sift_r3_sr_init(seg)?;
-            let size = payload_bytes(sr.sr.npages);
+            let size = payload_bytes(sr.npages());
             let secs = &h.sections;
             if secs[SIFT_SEC_POSTINGS].off != 0
                 || secs[SIFT_SEC_DICT].off != secs[SIFT_SEC_POSTINGS].len
@@ -335,15 +335,15 @@ pub(crate) unsafe fn cseg_open_impl(
             if head.is_null() {
                 let cx: *mut HostMemCtx = sift_r3_mcxt_create(mcxt, c"sift cache segment head", true)?;
                 let hd = head_read(seg, cx)?;
-                (*hd).mirror_sound.set(pvr.mirror_sound);
+                (*hd).mirror_sound.set(pvr.mirror_sound.get());
                 if head_cached() {
                     sift_cseg_head_keep(index.cast(), entry.cast(), cx, hd.cast(), mcxt);
                 }
                 head = hd;
             }
             let hr = &*head;
-            pvr.head = Some(hr);
-            pvr.mirror_sound |= hr.mirror_sound.get();
+            pvr.head.set(Some(hr));
+            pvr.mirror_sound.set(pvr.mirror_sound.get() | hr.mirror_sound.get());
             sr.schema = hr.schema;
             sr.nconn = hr.nconn;
             sr.ncut = hr.ncut;
@@ -354,24 +354,26 @@ pub(crate) unsafe fn cseg_open_impl(
             sr.scope_journals = hr.scope_journals;
             sr.nsb = h.dictroot_n;
             sr.sbdir = hr.sbdir;
-            pvr.vers_at = align8(h.dictroot_off as usize) + (sr.nsb as usize) * size_of::<SiftColSBRefC>();
-            if (pvr.vers_at as u64) > secs[SIFT_SEC_DOCMAP].len {
+            pvr.vers_at.set(align8(h.dictroot_off as usize) + (sr.nsb as usize) * size_of::<SiftColSBRefC>());
+            if (pvr.vers_at.get() as u64) > secs[SIFT_SEC_DOCMAP].len {
                 return Err(seg_corrupt("The DOCMAP section ends inside the unit directory."));
             }
-            pvr.vers_len = (secs[SIFT_SEC_DOCMAP].len as usize) - pvr.vers_at;
+            pvr.vers_len.set((secs[SIFT_SEC_DOCMAP].len as usize) - pvr.vers_at.get());
             let min_vers = size_of::<VersHeaderC>() + (sr.nsb as usize) * size_of::<VersUnitC>();
-            if pvr.vers_len > 0 && (er.format < SIFT_COL_FORMAT_VERS || pvr.vers_len < min_vers) {
+            if pvr.vers_len.get() > 0 && (er.format < SIFT_COL_FORMAT_VERS || pvr.vers_len.get() < min_vers) {
                 return Err(seg_corrupt(format!(
                     "The DOCMAP section holds {} bytes after the unit directory, which is no version section of {} units (format 1.{}).",
-                    pvr.vers_len, sr.nsb, er.format
+                    pvr.vers_len.get(),
+                    sr.nsb,
+                    er.format
                 )));
             }
-            if (er.flags & SIFT_SEG_VERS) != 0 && pvr.vers_len == 0 {
+            if (er.flags & SIFT_SEG_VERS) != 0 && pvr.vers_len.get() == 0 {
                 return Err(seg_corrupt(
                     "The directory entry says the segment has unfrozen rows but it has no version section.",
                 ));
             }
-            pvr.live = CSiftLiveBridge {
+            pvr.live.set(CSiftLiveBridge {
                 index: sr.index,
                 generation: sr.entry.seg_gen,
                 first: h.live_first,
@@ -379,26 +381,31 @@ pub(crate) unsafe fn cseg_open_impl(
                 nsb: h.sb_hi - h.sb_lo + 1,
                 _pad: 0,
                 nbits: h.ndocs,
-            };
-            live_check(&pvr.live)?;
+            });
+            live_check(&pvr.live.get())?;
             let nterms = h.nterms as usize;
-            pvr.leaves = McxtRef::from_raw(mcxt).alloc_slice(&vec![SegLeaf::default(); nterms])?;
+            pvr.leaves.set(as_cells(McxtRef::from_raw(mcxt).alloc_slice(&vec![SegLeaf::default(); nterms])?));
             Ok(seg)
         })();
         drop(_old_mcxt);
         res
     }
 }
-/// What the segment keeps for leaf `col`. Take it again after every call that gets the segment.
+/// What the segment keeps for leaf `col`.
 ///
 /// # Safety
-/// `seg` is an open segment and nothing borrows its private state.
-pub(crate) unsafe fn leaf_state<'a>(seg: *mut SiftColSegmentC, col: c_int) -> &'a mut SegLeaf<'static> {
-    unsafe { &mut (*(*seg).private()).leaves[col as usize] }
+/// `seg` is an open segment.
+pub(crate) unsafe fn leaf_state(seg: *const SiftColSegmentC, col: c_int) -> SegLeaf<'static> {
+    unsafe { &*seg }.state().leaf(col as usize)
+}
+/// # Safety
+/// `seg` is an open segment.
+pub(crate) unsafe fn change_leaf(seg: *const SiftColSegmentC, col: c_int, change: impl FnOnce(&mut SegLeaf<'static>)) {
+    unsafe { &*seg }.state().change_leaf(col as usize, change);
 }
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        release_buffer(core::mem::replace(&mut (*(*seg).private()).live_pin, INVALID_BUFFER));
+        release_buffer((*seg).state().live_pin.replace(INVALID_BUFFER));
         cseg_dict_release_impl(seg)?;
         {
             sift_r3_sr_release(seg);
@@ -467,11 +474,11 @@ pub(crate) unsafe fn cseg_unit_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = s.private();
+        let pv = s.state();
         let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        unit_room(s.mcxt, &mut *pv, r.len)?;
+        unit_room(s.mcxt, pv, r.len)?;
         let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
-        let buf = (&*pv).unitbuf;
+        let buf = pv.unitbuf.get();
         seg_read_impl(seg, off, r.len as usize, buf)?;
         sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
         *len_out = r.len;
@@ -486,11 +493,11 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.private();
+        let pv = s.state();
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
-        seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.add(off as usize))?;
-        sift_pg_base::zero::zero_slice(pv.unitbuf.add(r.len as usize), SIFT_COL_PAD);
+        seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.get().add(off as usize))?;
+        sift_pg_base::zero::zero_slice(pv.unitbuf.get().add(r.len as usize), SIFT_COL_PAD);
         Ok(())
     }
 }
@@ -502,14 +509,14 @@ pub(crate) unsafe fn cseg_unit_head_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = s.private();
+        let pv = s.state();
         let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        unit_room(s.mcxt, &mut *pv, r.len)?;
+        unit_room(s.mcxt, pv, r.len)?;
         let mut off = 0u64;
         let mut n = 0u64;
         sift_cseg_unit_head_span(s, u, &mut off, &mut n);
         let mut avail = n as u32;
-        let buf = (&*pv).unitbuf;
+        let buf = pv.unitbuf.get();
         seg_read_impl(seg, off, avail as usize, buf)?;
         let ncols = (&*s.schema).ncols_raw();
         loop {

@@ -1,3 +1,4 @@
+pub(crate) mod blob;
 pub mod core;
 pub mod core_exports;
 pub mod dead;
@@ -21,6 +22,7 @@ pub mod points_read;
 pub mod points_stream;
 pub mod probe;
 pub mod prune;
+pub(crate) mod segment;
 pub mod sets;
 pub mod sets_exports;
 #[cfg(feature = "testing")]
@@ -79,7 +81,7 @@ pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
     BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LeafBlobs, LookKeptC, PaggHeader,
     PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
-    SiftStreamReaderC, SuperUnits, UnitBlobs, u32_pair,
+    SiftStreamReaderC, SuperUnits, UnitBlobs, as_cells, u32_pair,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
@@ -225,10 +227,6 @@ pub use crate::abi::ws::SiftCHeadEntC;
 const _: () = assert!(size_of::<SiftCHeadEntC>() == 16);
 const _: () = assert!(size_of::<SiftStreamReaderC>() == 216);
 const _: () = assert!(offset_of!(SiftStreamReaderC, npages) == 120);
-const _: () = assert!(size_of::<SiftColSegmentC>() == 712);
-const _: () = assert!(offset_of!(SiftColSegmentC, private) == 328);
-const _: () = assert!(offset_of!(SiftColSegmentC, nscope) == 472);
-const _: () = assert!(offset_of!(SiftColSegmentC, ncut) == 688);
 const _: () = assert!(size_of::<GOrdLeafC>() == 200);
 const _: () = assert!(offset_of!(GOrdLeafC, head) == 184);
 const _: () = assert!(offset_of!(GOrdLeafC, pcache) == 192);
