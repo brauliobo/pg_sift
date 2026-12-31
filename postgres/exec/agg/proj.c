@@ -589,7 +589,6 @@ SiftStatus sift_pg_f2exec_tts_values(void **p_0, void **p_1, void **p_2, int32 *
 }
 SiftStatus sift_pg_f2exec_agg_scope_parts_kept(void **p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_scope_parts_kept((CustomScan *) (*p_0), (PlanState *) p_1, s_1))); }
 SiftStatus sift_pg_f2exec_agg_scope_spec_unpack(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_scope_spec_unpack((List *) (*p_0)))); }
-SiftStatus sift_pg_f2exec_agg_scope_expr_grain(void *p_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = (uint32) sift_agg_scope_expr_grain((const Node *) p_0))); }
 SiftStatus sift_pg_f2exec_agg_scope_input_layout(void *p_0, void *p_1, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_scope_input_layout((const ScopeSpec *) p_0, s_1, s_2, (SiftScopeInputLayout *) p_1)); }
 SiftStatus sift_pg_f2exec_agg_spec_unpack(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_spec_unpack((List *) (*p_0), ((EState *) p_1)->es_param_list_info))); }
 SiftStatus sift_pg_f2exec_f2_scope_plan_keymap(void **p_0, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_f2_scope_plan_keymap((Relation) (*p_0), (Oid) w_1, s_1))); }

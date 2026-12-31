@@ -3,7 +3,6 @@ use super::two_level_lookup::{
     verify_lookup_not_null_filter,
 };
 use super::two_level_outer::walk_outer_expr;
-use super::two_level_periods::compile_union_period_quals;
 use super::{lc_prepare_schema_ex, lc_var_col_idx, with_lc_host};
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeOpsPrefix, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C,
@@ -11,16 +10,14 @@ use crate::plan::abi::scope::{
 use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals_rs, scope_col_slot};
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::{fn_rel_isolated, fn_rel_path};
-use crate::plan::scope::match_driver::{
-    sift_agg_scope_folded_semi, sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
-};
+use crate::plan::scope::match_driver::{sift_agg_scope_folded_semi, sift_agg_scope_matches};
+use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
 use crate::plan::scope::periods::cover::{cover_ext, outer_join, semi_ok, table_col_is_unique};
-use crate::plan::scope::periods::window::month_group;
-use crate::plan::scope::periods::{period_col, periods_begin};
+use crate::plan::scope::periods::{Periods, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PgScopeHost, TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, list_len, list_make1, list_nth,
+    PgScopeHost, TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_make1, list_nth,
     pg_alloc_typed, rel_at, rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::{
@@ -32,6 +29,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cover_engine::run_cover_semi;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
@@ -41,14 +39,16 @@ pub(super) const ST_CONST: u64 = 2;
 pub(super) const ST_OPEXPR: u64 = 3;
 pub(super) const ST_NULLTEST: u64 = 6;
 pub(super) const ST_AGGREF: u64 = 21;
-pub(super) const ST_SETOP: u64 = 48;
+pub(crate) const ST_SETOP: u64 = 48;
 pub(super) const RTE_KIND_SUBQUERY: u64 = 2;
 pub(super) const AP_RTE_CTE: u64 = 3;
 pub(super) const AP_RTE_RELATION: u64 = 5;
 
 pub(super) use sift_f2_agg::scope::exec::{SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL};
 pub(super) use sift_vec::scope_plan::{ST_BOOLEXPR, ST_RTREF};
-pub(super) const KIND_PERIOD: i32 = 4;
+pub(in crate::plan::scope) const QUERY_HAS_SET_RETURNING: u64 = 1 << 2;
+const QUERY_HAS_SUBLINKS: u64 = 1 << 5;
+pub(crate) const KIND_PERIOD: i32 = 4;
 
 #[inline]
 pub(super) fn ptr_addr<T>(p: *const T) -> u64 {
@@ -139,18 +139,22 @@ pub(super) fn compile_lc_pred_on(p: *mut CScopePlan, pred: u64, is_where: bool) 
     with_lc_host(|h| sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(h, ptr_addr(p), pred, is_where))
 }
 
-pub(super) fn query_plain_select_shape(parse: *mut sift_abi::PgNode, reject_sublinks: bool) -> Result<bool, SiftError> {
+pub(in crate::plan::scope) fn query_plain_select_shape(
+    parse: *mut sift_abi::PgNode,
+    reject_sublinks: bool,
+) -> Result<bool, SiftError> {
+    selects_only(parse, if reject_sublinks { 0 } else { QUERY_HAS_SUBLINKS })
+}
+
+/// `parse` only selects from its relations and has at most the features `allowed`.
+pub(in crate::plan::scope) fn selects_only(parse: *mut sift_abi::PgNode, allowed: u64) -> Result<bool, SiftError> {
     if parse.is_null() {
         return Ok(false);
     }
     let feat = scope_pg::query_features(parse)?;
     let clauses = scope_pg::query_clauses(parse)?;
     let lim = scope_pg::query_limits(parse)?;
-    let mut mask: u64 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6);
-    if reject_sublinks {
-        mask |= 1 << 5;
-    }
-    Ok((feat.0 & mask) == 0
+    Ok((feat.0 & 0x7f & !allowed) == 0
         && feat.1 == 0
         && feat.2 == 0
         && feat.3 == 0
@@ -256,29 +260,6 @@ pub(super) unsafe fn classify_inner_aggref(
     Ok(None)
 }
 
-pub(super) fn union_period_col(period_relid: u64, expr: u64, atts: &mut Vec<i16>) -> Result<i32, SiftError> {
-    if period_relid == 0 {
-        return Ok(0);
-    }
-    let (t, bare) = strip_relabel(expr)?;
-    if t != ST_VAR {
-        return Ok(0);
-    }
-    let v0 = scope_pg::variable(bare, 0)?;
-    let att = v0[1] as i16;
-    if v0[0] != period_relid || v0[2] != 0 || att <= 0 {
-        return Ok(0);
-    }
-    let idx = if let Some(pos) = atts.iter().position(|&a| a == att) {
-        pos as i32
-    } else {
-        let pos = atts.len() as i32;
-        atts.push(att);
-        pos
-    };
-    Ok(scope_col_slot(KIND_PERIOD, idx))
-}
-
 pub(super) fn compile_lc_br_quals(
     cand: &mut CScopePlan,
     lc_rel: *mut sift_abi::PgNode,
@@ -371,8 +352,7 @@ unsafe fn compile_inner_spec(
     p: *mut CScopePlan,
     subroot: *mut sift_abi::HostPlannerInfo,
     lookup: Option<LookupRels>,
-    union_period_relid: u64,
-    union_period_atts: &mut Vec<i16>,
+    periods: &mut Periods<'_>,
     id_attno_out: &mut i16,
     inner_mask_out: &mut u8,
     val_nn_mask_out: &mut u8,
@@ -422,13 +402,8 @@ unsafe fn compile_inner_spec(
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
-            if !pl.period_rel.is_null() && period_col(p, expr)? != 0 {
-                continue;
-            }
-            if union_period_col(union_period_relid, ptr_addr(expr), union_period_atts)? != 0 {
-                continue;
-            }
-            if month_group(pl, expr)? {
+            let node = PgRef::from_raw(expr.cast());
+            if (!pl.period_rel.is_null() && periods.label(pl, node)?.is_some()) || periods.time_group(pl, node)? {
                 continue;
             }
             if match_fact_id_or_member_var(pl, ptr_addr(expr), fid, fact_relid, fnn, &mut id_attno, &mut id_notnull)? {
@@ -470,21 +445,13 @@ unsafe fn compile_inner_spec(
                 cols_out[resno - 1] = InnerCol::LcStr(sidx as u8);
                 continue;
             }
-            if !pl.period_rel.is_null() {
-                let pcol = period_col(p, addr_ptr(e))?;
-                if pcol != 0 {
-                    cols_out[resno - 1] = InnerCol::Period(pcol);
-                    continue;
-                }
+            if !pl.period_rel.is_null()
+                && let Some(pcol) = periods.label(pl, PgRef::from_raw(addr_ptr(e)))?
+            {
+                cols_out[resno - 1] = InnerCol::Period(pcol);
+                continue;
             }
-            if union_period_relid != 0 {
-                let pcol = union_period_col(union_period_relid, e, union_period_atts)?;
-                if pcol != 0 {
-                    cols_out[resno - 1] = InnerCol::Period(pcol);
-                    continue;
-                }
-            }
-            if month_group(pl, addr_ptr(e))? {
+            if periods.time_group(pl, PgRef::from_raw(addr_ptr(e)))? {
                 cols_out[resno - 1] = InnerCol::Month;
                 continue;
             }
@@ -568,7 +535,6 @@ pub(super) unsafe fn init_base_scope_plan(
     pairs: *mut sift_abi::PgNode,
     lc_rel: *mut sift_abi::HostRelOptInfo,
     period_rel: *mut sift_abi::PgNode,
-    has_union_rows: bool,
     has_lmap: bool,
     inner_folded: u32,
     inner_folded_att: i16,
@@ -579,9 +545,7 @@ pub(super) unsafe fn init_base_scope_plan(
     p.fact = fact.cast();
     p.pairs = pairs.cast();
     p.lc_rel = lc_rel;
-    if !has_union_rows {
-        p.period_rel = period_rel.cast();
-    }
+    p.period_rel = period_rel.cast();
     p.outer = if has_lmap { false } else { outer_join(subroot)? };
     p.folded = inner_folded;
     p.folded_member_att = inner_folded_att;
@@ -612,7 +576,6 @@ unsafe fn try_two_level_pair(
     sub_rti: u64,
     lc_rel: *mut sift_abi::HostRelOptInfo,
     period_rel: *mut sift_abi::PgNode,
-    union_rows: Option<&[Vec<u64>]>,
     lookup: Option<LookupRels>,
     f_rti: i32,
     p_rti: i32,
@@ -639,7 +602,6 @@ unsafe fn try_two_level_pair(
             pairs,
             lc_rel,
             period_rel,
-            union_rows.is_some(),
             lookup.is_some(),
             inner_folded,
             inner_folded_att,
@@ -647,9 +609,10 @@ unsafe fn try_two_level_pair(
         let joined_ok = if let Some(lk) = lookup {
             pairs_joined_for_lookup(&mut p, lk)?
         } else {
-            sift_agg_scope_pairs_joined(&mut p)
+            join_pairs(&mut p)?;
+            true
         };
-        let pok = sift_agg_scope_pairs_ok(&mut p);
+        let pok = readable_pairs(&mut p)?;
         if p.outer || !pok || !joined_ok {
             return Ok(false);
         }
@@ -688,13 +651,7 @@ unsafe fn try_two_level_pair(
                 if !cand.member_cover_path.is_null() {
                     continue;
                 }
-                periods_begin(&mut cand)?;
-                let union_period_relid = if union_rows.is_some() && !period_rel.is_null() {
-                    scope_pg::relation_base(period_rel)?.0
-                } else {
-                    0
-                };
-                let mut union_period_atts = Vec::new();
+                let mut periods = Periods::with_arms(&cand)?;
                 let (mut id_attno, mut inner_mask, mut val_nn_mask) = (0i16, 0u8, 0u8);
                 let mut cols = Vec::new();
                 let mut fact_dim = None;
@@ -702,8 +659,7 @@ unsafe fn try_two_level_pair(
                     &mut cand,
                     subroot,
                     lookup,
-                    union_period_relid,
-                    &mut union_period_atts,
+                    &mut periods,
                     &mut id_attno,
                     &mut inner_mask,
                     &mut val_nn_mask,
@@ -712,12 +668,7 @@ unsafe fn try_two_level_pair(
                 )? {
                     continue;
                 }
-                if !key_filter(&mut cand)? || !compile_fact_quals_rs(&mut cand) || !semi_ok(&mut cand)? {
-                    continue;
-                }
-                if let Some(urows) = union_rows
-                    && !compile_union_period_quals(&mut cand, period_rel, urows, &union_period_atts)?
-                {
+                if !key_filter(&mut cand)? || !compile_fact_quals_rs(&mut cand, periods) || !semi_ok(&mut cand)? {
                     continue;
                 }
                 if cand_has_unsupported_features(&cand) {
@@ -879,13 +830,11 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
-        let mut union_rows: Option<Vec<Vec<u64>>> = None;
         if bms_count(rem)? == 3 {
-            let Some((pr, ur)) = super::two_level_periods::find_period_rel(subroot, rem)? else {
+            let Some((pr, _)) = find_period_rel(subroot, bms_members(rem))? else {
                 return Ok(false);
             };
             period_rel = pr;
-            union_rows = ur;
             let pr_id = scope_pg::relation_base(period_rel)?.0 as i32;
             rem = bms_del(rem, pr_id)?;
         }
@@ -903,7 +852,6 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
                 sub_rti as u64,
                 lc_rel.cast(),
                 period_rel,
-                union_rows.as_deref(),
                 lookup,
                 f_rti,
                 p_rti,

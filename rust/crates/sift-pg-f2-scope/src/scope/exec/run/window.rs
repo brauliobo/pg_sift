@@ -1,4 +1,4 @@
-use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, SpecView};
+use super::abi::{SIFT_SCOPE_KEY_REL_MAX_KEYS, SpecView};
 use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
@@ -20,6 +20,7 @@ use sift_f2_agg::scope::merge_lookup::fmix64;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_host::SiftError;
+use sift_scope_plan::window::shift_ts_safe;
 
 const MONTH_WINDOW_MAX: i64 = 600;
 const BOUND_OK: i32 = 0;
@@ -209,9 +210,9 @@ pub unsafe fn scope_group_kr(
     }
 }
 
-unsafe fn tz_op_call(op: i32, a: i64, b: i32, c: i32, o0_in: i64) -> Result<(i64, i64, i64, i32), SiftError> {
-    call_host_init((o0_in, 0i64, 0i64, 0i32), |out, err| unsafe {
-        f2s_pg_tz_op(op, a, b, c, &mut out.0, &mut out.1, &mut out.2, &mut out.3, err)
+unsafe fn tz_op_call(op: i32, a: i64) -> Result<(i64, i64, i64, i32), SiftError> {
+    call_host_init((0i64, 0i64, 0i64, 0i32), |out, err| unsafe {
+        f2s_pg_tz_op(op, a, &mut out.0, &mut out.1, &mut out.2, &mut out.3, err)
     })
 }
 
@@ -288,16 +289,16 @@ unsafe fn eval_bound(
             if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
                 return Ok(BOUND_FALLBACK);
             }
-            let mut day = tz_op_call(3, t, 0, 0, 0)?.0 as i32;
-            while is_valid_date(day - 1) && tz_op_call(0, i64::from(day), 0, 0, 0)?.0 > t {
+            let mut day = tz_op_call(3, t)?.0 as i32;
+            while is_valid_date(day - 1) && tz_op_call(0, i64::from(day))?.0 > t {
                 day -= 1;
             }
-            while is_valid_date(day + 1) && tz_op_call(0, i64::from(day + 1), 0, 0, 0)?.0 <= t {
+            while is_valid_date(day + 1) && tz_op_call(0, i64::from(day + 1))?.0 <= t {
                 day += 1;
             }
             let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
                 i64::from(day) + 1
-            } else if tz_op_call(0, i64::from(day), 0, 0, 0)?.0 == t {
+            } else if tz_op_call(0, i64::from(day))?.0 == t {
                 i64::from(day)
             } else {
                 i64::from(day) + 1
@@ -316,7 +317,7 @@ unsafe fn eval_bound(
                     if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
                         return Ok(BOUND_FALLBACK);
                     }
-                    let (from1, off0, off1, nz) = tz_op_call(5, tz_b, 0, 0, 0)?;
+                    let (from1, off0, off1, nz) = tz_op_call(5, tz_b)?;
                     if nz < 0 {
                         return Ok(BOUND_FALLBACK);
                     }
@@ -327,7 +328,7 @@ unsafe fn eval_bound(
             let (t, ovf) = if btype == TIMESTAMPOID {
                 (d as i64, 0)
             } else {
-                let (r, _, _, o) = tz_op_call(1, i64::from(d as i32), 0, 0, 0)?;
+                let (r, _, _, o) = tz_op_call(1, i64::from(d as i32))?;
                 (r, o)
             };
             return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
@@ -335,10 +336,10 @@ unsafe fn eval_bound(
         let (t, ovf) = if btype == TIMESTAMPTZOID {
             (d as i64, 0)
         } else if btype == DATEOID {
-            let (r, _, _, o) = tz_op_call(0, i64::from(d as i32), 0, 0, 0)?;
+            let (r, _, _, o) = tz_op_call(0, i64::from(d as i32))?;
             (r, o)
         } else {
-            let (r, _, _, o) = tz_op_call(2, d as i64, 0, 0, 0)?;
+            let (r, _, _, o) = tz_op_call(2, d as i64)?;
             (r, o)
         };
         Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
@@ -353,9 +354,9 @@ pub unsafe fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool
     if !sp.month_shifted || start == DT_NOBEGIN || start == DT_NOEND {
         return Ok(true);
     }
-    let (_, ts, _, ok_i) = unsafe { tz_op_call(4, sp.shift_time, sp.shift_days, sp.shift_months, start)? };
-    Ok(ok_i != 0
-        && (!sp.month_zoned || (ts >= MIN_TIMESTAMP + 2 * USECS_PER_DAY && ts < END_TIMESTAMP - 2 * USECS_PER_DAY)))
+    Ok(shift_ts_safe(start, sp.shift_months, sp.shift_days, sp.shift_time).is_some_and(|ts| {
+        !sp.month_zoned || (ts >= MIN_TIMESTAMP + 2 * USECS_PER_DAY && ts < END_TIMESTAMP - 2 * USECS_PER_DAY)
+    }))
 }
 
 pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<Datum, SiftError> {
@@ -413,15 +414,15 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
             if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
                 return Ok(true);
             }
-            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket), 0, 0, 0)?;
+            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket))?;
             return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
         }
         if grain == GRAIN_WEEK {
             if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
                 return Ok(true);
             }
-            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket), 0, 0, 0)?;
-            let (t1, _, _, ovf1) = tz_op_call(0, i64::from(bucket + 6), 0, 0, 0)?;
+            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket))?;
+            let (t1, _, _, ovf1) = tz_op_call(0, i64::from(bucket + 6))?;
             return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
         }
         let start = bucket_start(grain, bucket);
@@ -429,8 +430,8 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
         if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
             return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
         }
-        let (t0, _, _, ovf0) = tz_op_call(0, start / USECS_PER_DAY, 0, 0, 0)?;
-        let (t1, _, _, ovf1) = tz_op_call(0, end / USECS_PER_DAY - 1, 0, 0, 0)?;
+        let (t0, _, _, ovf0) = tz_op_call(0, start / USECS_PER_DAY)?;
+        let (t1, _, _, ovf1) = tz_op_call(0, end / USECS_PER_DAY - 1)?;
         Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
     }
 }
@@ -459,9 +460,9 @@ pub unsafe fn month_window(
             return Ok(true);
         }
         w.ranged = true;
-        for i in 0..(spec.nlo.max(0) as usize) {
+        let (lower, upper) = spec.bounds();
+        for (i, &strat) in lower.iter().enumerate() {
             let mut v = 0i64;
-            let strat = *spec.bound_strat.add(i);
             let bv = eval_bound(ec, spec.time_type, *lo.add(i), *lo_type.add(i), strat, false, &mut v, None)?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
@@ -472,9 +473,8 @@ pub unsafe fn month_window(
                 w.lo = w.lo.max(v);
             }
         }
-        for i in 0..(spec.nhi.max(0) as usize) {
+        for (i, &strat) in upper.iter().enumerate() {
             let (mut v, mut hm) = (0i64, false);
-            let strat = *spec.bound_strat.add(spec.nlo as usize + i);
             let bv = eval_bound(ec, spec.time_type, *hi.add(i), *hi_type.add(i), strat, true, &mut v, Some(&mut hm))?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
@@ -502,21 +502,15 @@ pub unsafe fn month_window(
 }
 
 pub unsafe fn apply_period_shift(scopes: *const sift_abi::PgList, spec0: *mut CScopeSpec, period: i32) {
-    let sp0 = unsafe { &mut *spec0 };
-    if !sp0.has_period_shift || period < 0 || period >= sp0.nperiods {
-        return;
-    }
-    let iv = unsafe { *sp0.period_shift.cast::<CPgInterval>().add(period as usize) };
-    sp0.month_shifted = true;
-    sp0.shift_months = iv.month;
-    sp0.shift_days = iv.day;
-    sp0.shift_time = iv.time;
-    for sp_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes.cast()) } {
-        let sp = unsafe { &mut *sp_ptr };
-        let piv = unsafe { *sp.period_shift.cast::<CPgInterval>().add(period as usize) };
-        sp.month_shifted = true;
-        sp.shift_months = piv.month;
-        sp.shift_days = piv.day;
-        sp.shift_time = piv.time;
+    let scopes = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes.cast()) };
+    for spec in core::iter::once(spec0).chain(scopes) {
+        let spec = unsafe { &mut *spec };
+        let Some(&shift) = usize::try_from(period).ok().and_then(|at| spec.period_shifts().get(at)) else {
+            return;
+        };
+        spec.month_shifted = true;
+        spec.shift_months = shift.month;
+        spec.shift_days = shift.day;
+        spec.shift_time = shift.time;
     }
 }

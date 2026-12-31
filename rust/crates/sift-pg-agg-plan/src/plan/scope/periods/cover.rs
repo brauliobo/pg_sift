@@ -1,10 +1,31 @@
-use super::*;
+use super::{is_int_eq_op, is_int_type, is_not_null, is_var_att};
+use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
 use crate::plan::host::scope::summary;
+use crate::plan::scope::keys_cube::keys::{any_sublink_lhs, key_bound};
+use crate::plan::scope::match_driver::{
+    sift_agg_scope_folded_semi, sift_agg_scope_match_two_paths, sift_agg_scope_rel_is_semi,
+};
+use crate::plan::scope::matching::pairs::{member_equality, plain_relation};
+use crate::plan::scope::matching::{key_clause, only_varno, plain_rel_rte, plain_select, pred_exact};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg_leaf::{
+    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, bms_copy, bms_del, bms_free, bms_intersect, bms_is_member,
+    bms_union, expr_type_mod_coll, p2u, pg_free, pg_only_host, rel_at, rte_fetch, tag, u2p,
+};
+use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
+use crate::plan::scope::route_plan::route_keys_eval;
+use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
+use core::ffi::c_char;
 use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::zero::FromZeros;
+use sift_vec::scope_plan::cover_engine::{
+    run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join, run_topk_in_reach,
+    semi_ok_check,
+};
 /* ---- Cover engine (`agg_plan_scope_cover.c`) ---- */
 pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(relid))?;
@@ -292,9 +313,8 @@ pub fn cover_ext(
                     out[2] = u64::from(p.spec.time_type);
                     out[3] = (p.hi_exprs) as usize as u64;
                 } else if c > 0 {
-                    let idx = (p.spec.nlo + c - 1) as usize;
-                    out[0] = crate::guard::opt_slice(p.spec.bound_strat, (p.spec.nlo + p.spec.nhi) as usize)[idx] as i64
-                        as u64;
+                    let upper = p.spec.bounds().1.get(c as usize - 1);
+                    out[0] = *upper.ok_or_else(|| SiftError::invariant("no such time bound"))? as i64 as u64;
                 } else {
                     let kc = scope_pg::constant((p.key_expr) as usize as u64, 0)?;
                     let mut stack = [0i64; 64];

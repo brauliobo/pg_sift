@@ -1,5 +1,6 @@
 //! Time windows and how `CASE` arms split them.
 
+use super::Cmp;
 use super::time::TimeType;
 
 /// Bounds as written: `(value, excluded)`.
@@ -23,14 +24,17 @@ pub enum Window {
 }
 
 impl Bounds {
-    pub fn tighten_lo(&mut self, value: i64, excluded: bool) {
-        self.lo = self.lo.max(Some((value, excluded)));
-    }
-
-    pub fn tighten_hi(&mut self, value: i64, excluded: bool) {
-        let tighter = self.hi.is_none_or(|(hi, open)| (value, !excluded) < (hi, !open));
-        if tighter {
-            self.hi = Some((value, excluded));
+    /// Keeps the times for which `time <cmp> value` holds.
+    pub fn tighten(&mut self, cmp: Cmp, value: i64) {
+        if matches!(cmp, Cmp::Greater | Cmp::GreaterEqual | Cmp::Equal) {
+            self.lo = self.lo.max(Some((value, cmp == Cmp::Greater)));
+        }
+        if matches!(cmp, Cmp::Less | Cmp::LessEqual | Cmp::Equal) {
+            let excluded = cmp == Cmp::Less;
+            let tighter = self.hi.is_none_or(|(hi, open)| (value, !excluded) < (hi, !open));
+            if tighter {
+                self.hi = Some((value, excluded));
+            }
         }
     }
 

@@ -14,7 +14,7 @@ use crate::plan::scope::lookup_graph::sift_rs_scope_lookup_register_out;
 use crate::plan::scope::map_summary::{SiftRsMapMeasCand, sift_agg_scope_map_rel_fn};
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::cover::outer_join;
-use crate::plan::scope::periods::{eval_const_node, period_rel_rows};
+use crate::plan::scope::periods::{eval_const_node, values_rows};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
@@ -545,7 +545,7 @@ pub fn lookup_setup(
                     return Ok(false);
                 }
                 map_rel = rel;
-            } else if !rel.is_null() && period_rel_rows(root, rel.cast())? != 0 {
+            } else if !rel.is_null() && values_rows(root, rel.cast())?.is_some() {
                 if !period_rel.is_null() {
                     return Ok(false);
                 }

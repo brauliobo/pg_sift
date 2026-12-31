@@ -337,7 +337,7 @@ extern bool sift_agg_preagg_star_ok(const SiftAggSpec *spec);
 #define sift_agg_sketch_acc ((void (*)(const uint8 *blob, MemoryContext cx, AggAcc *out)) sift_vtbl_agg_exec_host_pg[80])
 typedef struct SiftDimTry SiftDimTry;
 typedef struct SiftKeyedDim SiftKeyedDim;
-#define sift_dimcache_keyed_identity ((char *(*)(const PlanState *scan, const List *params)) sift_vtbl_agg_plan_host_pg[327])
+#define sift_dimcache_keyed_identity ((char *(*)(const PlanState *scan, const List *params)) sift_vtbl_agg_plan_host_pg[325])
 typedef struct SiftAggSweepLead
 {
 	int			key;			/* the key of the groups a row is routed by; -1: the argument of aggregate agg */
@@ -407,7 +407,7 @@ extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPa
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
 extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, const CustomScanMethods *methods, int priv_a, int priv_b);
 extern void sift_agg_sip_begin_attrs(Relation rel, const CustomScan *cs, AttrNumber **attnos, int *nattrs, Datum **fvals, bool **fnull);
-#define sift_agg_sip_emit_row ((TupleTableSlot *(*)(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos, const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull, const int *slots, const SiftAggInCol *cols, MemoryContext per_tuple_mcx, uint64 *fetches)) sift_vtbl_agg_plan_host_pg[257])
+#define sift_agg_sip_emit_row ((TupleTableSlot *(*)(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos, const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull, const int *slots, const SiftAggInCol *cols, MemoryContext per_tuple_mcx, uint64 *fetches)) sift_vtbl_agg_plan_host_pg[255])
 typedef struct SiftAggExec
 {
 	PlanState  *ps;
@@ -433,7 +433,7 @@ typedef struct SiftAggRelSource
 	const AttrNumber *part_att;	/* a sift_table partition that numbers its columns otherwise than its partitioned table: its attribute for each of the table's (part_att[attno - 1], 0: none); NULL: the same */
 } SiftAggRelSource;
 extern bool sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
-#define sift_agg_source_scan_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[260])
+#define sift_agg_source_scan_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[258])
 extern AttrNumber sift_agg_table_lead(Oid relid);
 extern void sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 extern Relation sift_agg_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out);
@@ -665,24 +665,24 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_first_plan_methods;
 typedef struct SiftBlockSort SiftBlockSort;
 typedef int (*SiftBsRawCmp) (const uint8 *a, uint32 alen, uint64 ak0,
 							 const uint8 *b, uint32 blen, uint64 bk0, void *arg);
-#define sift_bsort_begin_raw ((SiftBlockSort *(*)(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg)) sift_vtbl_agg_plan_host_pg[302])
-#define sift_bsort_put_raw ((void (*)(SiftBlockSort *s, uint64 k0, const void *data, uint32 len)) sift_vtbl_agg_plan_host_pg[310])
-#define sift_bsort_next_raw ((bool (*)(SiftBlockSort *s, const uint8 **out, uint32 *out_len)) sift_vtbl_agg_plan_host_pg[308])
+#define sift_bsort_begin_raw ((SiftBlockSort *(*)(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg)) sift_vtbl_agg_plan_host_pg[300])
+#define sift_bsort_put_raw ((void (*)(SiftBlockSort *s, uint64 k0, const void *data, uint32 len)) sift_vtbl_agg_plan_host_pg[308])
+#define sift_bsort_next_raw ((bool (*)(SiftBlockSort *s, const uint8 **out, uint32 *out_len)) sift_vtbl_agg_plan_host_pg[306])
 extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
 											 const AttrNumber *attnos, const Oid *sortops,
 											 const Oid *collations, const bool *nulls_first,
 											 uint64 budget, int64 bound, bool random_access);
 extern void sift_bsort_put_slot(SiftBlockSort *s, TupleTableSlot *slot);
 extern bool sift_bsort_get_slot(SiftBlockSort *s, bool forward, TupleTableSlot *slot);
-#define sift_bsort_finish ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[305])
-#define sift_bsort_skip ((bool (*)(SiftBlockSort *s, int64 n)) sift_vtbl_agg_plan_host_pg[314])
-#define sift_bsort_rescan ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[312])
-#define sift_bsort_mark ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[307])
-#define sift_bsort_restore ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[313])
-#define sift_bsort_end ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[304])
-#define sift_bsort_spilled ((bool (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[315])
-#define sift_bsort_nrows ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[309])
-#define sift_bsort_spilled_bytes ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[316])
+#define sift_bsort_finish ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[303])
+#define sift_bsort_skip ((bool (*)(SiftBlockSort *s, int64 n)) sift_vtbl_agg_plan_host_pg[312])
+#define sift_bsort_rescan ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[310])
+#define sift_bsort_mark ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[305])
+#define sift_bsort_restore ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[311])
+#define sift_bsort_end ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[302])
+#define sift_bsort_spilled ((bool (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[313])
+#define sift_bsort_nrows ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[307])
+#define sift_bsort_spilled_bytes ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[314])
 typedef enum SiftCutKind
 {
 	SIFT_CUT_NONE,

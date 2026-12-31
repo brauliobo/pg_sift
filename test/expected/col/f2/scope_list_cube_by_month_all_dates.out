@@ -688,6 +688,23 @@ SELECT check_case('case2b_member_cte_month_values_365d_empty', :'q2b');
  case2b_member_cte_month_values_365d_empty: ok (summary=1 stored_src=1 stored=6 raw=0)
 (1 row)
 
+-- Case 3: groups by day against a list of months. A day that the list lacks has no row.
+SELECT replace(replace(replace(replace(replace(:'q1a',
+    'date_trunc(''month'', f.event_date)', 'date_trunc(''day'', f.event_date)'),
+    '2025-11-15', '2025-12-01'), '2025-12-15', '2025-12-03'),
+    '2024-11-15', '2024-12-01'), '2024-12-15', '2024-12-03') AS q3 \gset
+SET sift.agg_scope = off;
+CREATE TEMP TABLE day_ref AS :q3;
+SET sift.agg_scope = on;
+CREATE TEMP TABLE day_sift AS :q3;
+SELECT (SELECT count(*) > 0 FROM day_ref) AS has_rows,
+       (SELECT count(*) FROM (TABLE day_sift EXCEPT ALL TABLE day_ref) t) AS extra,
+       (SELECT count(*) FROM (TABLE day_ref EXCEPT ALL TABLE day_sift) t) AS missing;
+ has_rows | extra | missing 
+----------+-------+---------
+ t        |     0 |       0
+(1 row)
+
 DROP FUNCTION check_case(text, text);
 DROP TABLE facts, item_map, pairs, groups, members;
 DROP EXTENSION pg_sift_test;

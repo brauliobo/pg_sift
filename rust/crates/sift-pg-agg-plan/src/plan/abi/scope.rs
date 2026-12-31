@@ -1,5 +1,8 @@
+use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_core::sys::root::col::abi::PgInterval;
 pub use sift_scope_plan::abi_scope_abi_types::{
     CScopeDimFilter, CScopeKeyGroup, CScopeListCubeFilter, CSiftScopeLayoutDim, CSiftScopeLayoutListCube,
     CSiftScopeLayoutRollup, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, SCOPE_LAYOUT_FLAG_LEN, SCOPE_LAYOUT_FLAGS,
@@ -156,12 +159,13 @@ pub struct CScopeSpec {
     pub by_month: bool,
     pub month_utc: bool,
     pub month_zoned: bool,
+    pub month_grain: u8,
     pub month_shifted: bool,
     pub shift_months: i32,
     pub shift_days: i32,
     pub shift_time: i64,
     pub has_period_shift: bool,
-    pub period_shift: *mut sift_abi::handles::Interval,
+    pub period_shift: *mut PgInterval,
     pub month_type: u32,
     pub ranged: bool,
     pub nlo: c_int,
@@ -200,9 +204,9 @@ pub struct CScopeSpec {
     pub dim_strs: *mut sift_abi::PgList,
     pub nkey_rel_groups: c_int,
     pub nkey_rel_key_groups: c_int,
-    pub key_rel_groups: *mut c_void,
+    pub key_rel_groups: *mut CScopeKeyGroup,
     pub ntopk_dims: c_int,
-    pub topk_dims: *mut c_void,
+    pub topk_dims: *mut CScopeTopkDim,
     pub topk_dim_exprs: *mut sift_abi::PgList,
     pub nperiods: c_int,
     pub nlabels: c_int,
@@ -241,6 +245,21 @@ pub struct CScopeSpec {
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
     pub lc_filter_vals: *mut sift_abi::PgList,
 }
+impl CScopeSpec {
+    /// The strategies of the lower and of the upper bounds of each period.
+    pub fn bounds(&self) -> (&[c_int], &[c_int]) {
+        let lower = self.nlo.max(0) as usize;
+        // SAFETY: a spec has one strategy per bound.
+        let all = unsafe { opt_slice(self.bound_strat, lower + self.nhi.max(0) as usize) };
+        all.split_at_checked(lower).unwrap_or_default()
+    }
+    /// What each period adds to the truncated time.
+    pub fn period_shifts(&self) -> &[PgInterval] {
+        let periods = if self.has_period_shift { self.nperiods.max(0) as usize } else { 0 };
+        // SAFETY: a spec with shifts has one per period.
+        unsafe { opt_slice(self.period_shift, periods) }
+    }
+}
 sift_pg_base::from_zeros!(CScopeSpec);
 /// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
 #[repr(C)]
@@ -266,8 +285,6 @@ pub struct CScopePlan {
     pub scan_key_var: *mut sift_abi::handles::Var,
     pub lo_exprs: *mut sift_abi::PgList,
     pub hi_exprs: *mut sift_abi::PgList,
-    pub lo_strats: *mut sift_abi::PgList,
-    pub hi_strats: *mut sift_abi::PgList,
     pub month_expr: *mut sift_abi::handles::Expr,
     pub scan_tlist: *mut sift_abi::PgList,
     pub spec: CScopeSpec,
@@ -296,10 +313,7 @@ pub struct CScopePlan {
     pub key_rel_group_exprs: *mut sift_abi::PgList,
     pub key_path: *mut sift_abi::handles::Path,
     pub period_rel: *mut sift_abi::HostRelOptInfo,
-    pub period_or: *mut sift_abi::handles::Expr,
     pub period_exprs: *mut sift_abi::PgList,
-    pub period_shift_var: *const sift_abi::handles::Var,
-    pub period_shift_neg: bool,
     pub map_rel: *mut sift_abi::HostRelOptInfo,
     pub map_out_exprs: *mut sift_abi::PgList,
     pub map_col: c_int,

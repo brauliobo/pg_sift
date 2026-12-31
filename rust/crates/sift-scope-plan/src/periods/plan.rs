@@ -268,10 +268,7 @@ impl TimeBounds {
             let same_type = self.time_type.is_some_and(|ty| exprs.ty(bound.value).oid == ty.oid());
             match exprs.as_const(bound.value) {
                 Some(Value::Null) if same_type => return Known::Empty,
-                Some(&Value::Word(value)) if same_type => match bound.cmp {
-                    Cmp::Greater | Cmp::GreaterEqual => bounds.tighten_lo(value, bound.cmp == Cmp::Greater),
-                    _ => bounds.tighten_hi(value, bound.cmp == Cmp::Less),
-                },
+                Some(&Value::Word(value)) if same_type => bounds.tighten(bound.cmp, value),
                 _ => return Known::Nothing,
             }
         }

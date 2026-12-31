@@ -414,9 +414,9 @@ struct SiftAggPipe
 #define sift_agg_pipe_new ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)) sift_vtbl_agg_exec_host_pg[64])
 extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
 #define sift_agg_pipe_clone ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg)) sift_vtbl_agg_exec_host_pg[61])
-#define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[293])
+#define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[291])
 extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
-#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[294])
+#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[292])
 #define sift_agg_pipe_dim_slot ((int (*)(const SiftAggPipe *p, int dim, int pay)) sift_vtbl_agg_plan_host_pg[192])
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 #define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_host_pg[65])

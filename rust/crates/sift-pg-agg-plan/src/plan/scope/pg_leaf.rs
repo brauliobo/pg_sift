@@ -78,18 +78,6 @@ macro_rules! scope_access {
             scope_pg::list_concat(a, b)
         }
         #[inline]
-        fn slist_concat_copy(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-            scope_pg::list_concat_copy(a, b)
-        }
-        #[inline]
-        fn slist_make1(&self, p: u64) -> Result<u64, Self::Error> {
-            scope_pg::list_make1(p)
-        }
-        #[inline]
-        fn slist_member(&self, l: u64, p: u64) -> Result<bool, Self::Error> {
-            scope_pg::list_member(l, p)
-        }
-        #[inline]
         fn slist_member_int(&self, l: u64, x: i32) -> Result<bool, Self::Error> {
             scope_pg::list_member_int(l, x)
         }
@@ -114,10 +102,6 @@ macro_rules! scope_access {
             scope_pg::bms_overlap(a, b)
         }
         #[inline]
-        fn sbms_subset(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-            scope_pg::bms_is_subset(a, b)
-        }
-        #[inline]
         fn sbms_free(&self, b: u64) -> Result<(), Self::Error> {
             scope_pg::bms_free(b)
         }
@@ -132,10 +116,6 @@ macro_rules! scope_access {
         #[inline]
         fn sbms_copy(&self, b: u64) -> Result<u64, Self::Error> {
             scope_pg::bms_copy(b)
-        }
-        #[inline]
-        fn sbms_union(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-            scope_pg::bms_union(a, b)
         }
         #[inline]
         fn sbms_empty(&self, b: u64) -> Result<bool, Self::Error> {

@@ -4,6 +4,7 @@
 //! `as_ref()` so internal planner and executor helpers operate on safe slices
 //! and `Option<&T>` rather than raw pointer arithmetic.
 
+use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::c_int;
 
 use sift_abi::ffi::CSiftColDef;
@@ -87,14 +88,9 @@ impl<'a> ScopeSpecView<'a> {
     }
 
     #[inline]
-    pub fn topk_dims<T>(&self) -> &'a [T] {
-        // SAFETY: caller supplies the C-ABI `CScopeTopkDim` type matching `topk_dims` of length `ntopk_dims`.
-        unsafe {
-            {
-                let ptr: *const T = self.spec.topk_dims.cast();
-                opt_slice(ptr, self.spec.ntopk_dims.max(0) as usize)
-            }
-        }
+    pub fn topk_dims(&self) -> &'a [CScopeTopkDim] {
+        // SAFETY: a spec has `ntopk_dims` dimensions.
+        unsafe { opt_slice(self.spec.topk_dims, self.spec.ntopk_dims.max(0) as usize) }
     }
 }
 

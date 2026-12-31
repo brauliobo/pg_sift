@@ -177,8 +177,6 @@ pub unsafe fn f2s_pg_datum_op(
 pub unsafe fn f2s_pg_tz_op(
     op: i32,
     a_in: i64,
-    b_in: i32,
-    c_in: i32,
     o0: *mut i64,
     o1: *mut i64,
     o2: *mut i64,
@@ -191,7 +189,7 @@ pub unsafe fn f2s_pg_tz_op(
             return SiftStatus::Ok;
         }
         let mut value = a_in;
-        let mut offset = if op == 4 && !o0.is_null() { *o0 } else { 0 };
+        let mut offset = 0;
         let mut shifted = 0;
         let mut result = op;
         let st = {
@@ -200,15 +198,12 @@ pub unsafe fn f2s_pg_tz_op(
                 1 => sift_pg_f2agg_date_to_ts(&mut value, &mut result, err),
                 2 => sift_pg_f2agg_ts_to_tz(&mut value, &mut result, err),
                 3 => sift_pg_f2agg_datum_get_date_adt(&mut value, &mut result, err),
-                5 => sift_pg_f2agg_zone_open(&mut value, &mut offset, &mut shifted, &mut result, err),
-                _ => sift_pg_f2agg_agg_shift_ts_safe(&mut value, offset, &mut shifted, &mut result, b_in, c_in, err),
+                _ => sift_pg_f2agg_zone_open(&mut value, &mut offset, &mut shifted, &mut result, err),
             }
         };
         if st == SiftStatus::Ok {
             {
-                if op == 4 {
-                    *o1 = shifted;
-                } else if op == 5 {
+                if op == 5 {
                     *o0 = value;
                     *o1 = offset;
                     *o2 = shifted;

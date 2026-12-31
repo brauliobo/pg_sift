@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_agg_plan::plan::scope::plan_path::CSiftScopeInputLayout;
 use sift_pg_f2_scope::scope::common::Datum;
-use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
+use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_bms_is_member, pg_list_len, pg_list_nth, pg_mcxt_alloc};
 #[repr(C)]
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
-        let (exprs, tlist, ps, cpriv) = (m.arg2, m.arg3, m.arg6, m.arg7);
+        let (exprs, ps, cpriv) = (m.arg2, m.arg6, m.arg7);
         let cplans: *const sift_abi::PgList = core::ptr::with_exposed_provenance(m.value1 as usize);
         let cs = *ps.cast::<*mut c_void>().add(1);
         let kp = leaf::custom_scan::AggScopePartsKept::new(eflags, cs, ps.cast()).query();
@@ -77,19 +77,13 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             up.arg0.cast()
         };
         let sp = &*st.spec;
-        let mut tlist_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(tlist.cast());
         for i in 0..sp.ncols as usize {
-            let te_opt = tlist_iter.next();
             if (*sp.col.add(i)) == SCOPE_COL_KEY {
                 st.emit_key = true;
             }
-            if (*sp.col.add(i)) == SCOPE_COL_MONTH
-                && let Some(te) = te_opt
-            {
-                let expr = *te.cast::<*mut c_void>().add(1);
-                let gr = leaf::custom_scan::AggScopeExprGrain::new(3, expr.cast()).query();
-                st.time_grain = gr.oid0;
-            }
+        }
+        if sp.by_month {
+            st.time_grain = u32::from(sp.month_grain);
         }
         if !st.scopes.is_null() {
             let mut relation = ptr::null_mut();

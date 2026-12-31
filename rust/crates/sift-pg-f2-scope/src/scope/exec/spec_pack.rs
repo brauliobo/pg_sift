@@ -4,6 +4,7 @@ use crate::shared::CSiftAggCall;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::root::col::abi::PgInterval;
 use sift_vec::scope_plan::spec_codec::{
     ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire, SpecKeyGroupWire, SpecLcFilterWire,
     SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire, SpecTopkDimWire, pack_spec_extra, pack_spec_ints,
@@ -13,7 +14,7 @@ const SIFT_SCOPE_LAYOUT_LC_STR: usize = 3;
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
-pub use crate::f2::scope::exec::run::abi::{CPgInterval as CScopeInterval, CScopeTopkDim};
+pub use crate::f2::scope::exec::run::abi::CScopeTopkDim;
 pub use crate::shared::{
     CScopeKeyGroup, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupKey, CScopeSpec,
 };
@@ -63,6 +64,7 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
         once: s.once,
         month_utc: s.month_utc,
         month_zoned: s.month_zoned,
+        month_grain: s.month_grain,
         key_rel: s.key_rel,
         nperiods: s.nperiods,
         nlabels: s.nlabels,
@@ -72,13 +74,8 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
         summary_gen: s.summary_gen,
         offset: s.offset,
     };
-    let (cols, bounds, aggs_raw) = unsafe {
-        (
-            opt_slice(s.col, s.ncols.max(0) as usize),
-            opt_slice(s.bound_strat, (s.nlo + s.nhi).max(0) as usize),
-            opt_slice(s.agg, s.naggs.max(0) as usize),
-        )
-    };
+    let (cols, aggs_raw) =
+        unsafe { (opt_slice(s.col, s.ncols.max(0) as usize), opt_slice(s.agg, s.naggs.max(0) as usize)) };
     let aggs: Vec<SpecAggWire> = aggs_raw
         .iter()
         .map(|a| SpecAggWire {
@@ -90,7 +87,8 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
             fclause: a.fclause,
         })
         .collect();
-    pack_spec_ints(&h, cols, bounds, &aggs)
+    let (lower, upper) = s.bounds();
+    pack_spec_ints(&h, cols, &[lower, upper].concat(), &aggs)
 }
 fn to_key_group_wire(g: CScopeKeyGroup) -> SpecKeyGroupWire {
     SpecKeyGroupWire { typid: g.r#type, coll: g.coll }
@@ -98,7 +96,7 @@ fn to_key_group_wire(g: CScopeKeyGroup) -> SpecKeyGroupWire {
 fn to_topk_dim_wire(d: &CScopeTopkDim) -> SpecTopkDimWire {
     SpecTopkDimWire { left: d.left, pk_index: d.pk_index, fk_col: d.fk_col, fk_att: d.fk_att, fk_type: d.fk_type }
 }
-fn to_interval_wire(iv: &CScopeInterval) -> SpecIntervalWire {
+fn to_interval_wire(iv: &PgInterval) -> SpecIntervalWire {
     SpecIntervalWire { month: iv.month, day: iv.day, time: iv.time }
 }
 fn to_lookup_join_wire(j: &CScopeLookupJoin) -> SpecLookupJoinWire {
@@ -152,20 +150,10 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.cover_key = s.cover_key;
 }
 fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
-    let (kr, td, ps, lk, lg) = unsafe {
+    let (kr, td, lk, lg) = unsafe {
         (
-            {
-                let ptr: *const CScopeKeyGroup = s.key_rel_groups.cast();
-                opt_slice(ptr, s.nkey_rel_groups.max(0) as usize)
-            },
-            {
-                let ptr: *const CScopeTopkDim = s.topk_dims.cast();
-                opt_slice(ptr, s.ntopk_dims.max(0) as usize)
-            },
-            {
-                let ptr: *const CScopeInterval = s.period_shift.cast();
-                opt_slice(ptr, if s.has_period_shift { s.nperiods.max(0) as usize } else { 0 })
-            },
+            opt_slice(s.key_rel_groups, s.nkey_rel_groups.max(0) as usize),
+            opt_slice(s.topk_dims, s.ntopk_dims.max(0) as usize),
             opt_slice(s.lookups, s.nlookups.max(0) as usize),
             opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize),
         )
@@ -175,7 +163,7 @@ fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
         key_rel_groups: kr.iter().copied().map(to_key_group_wire).collect(),
         topk_dims: td.iter().map(to_topk_dim_wire).collect(),
         map_slots: s.map_slots[..ns.min(SIFT_SCOPE_LAYOUT_MEAS)].to_vec(),
-        period_shifts: ps.iter().map(to_interval_wire).collect(),
+        period_shifts: s.period_shifts().iter().map(to_interval_wire).collect(),
         lookups: lk.iter().map(to_lookup_join_wire).collect(),
         lookup_groups: lg.iter().map(to_lookup_group_wire).collect(),
         bin_band_masks: s.bin_band_masks[..(s.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS)].to_vec(),
@@ -247,6 +235,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
         sp.once = h.once;
         sp.month_utc = h.month_utc;
         sp.month_zoned = h.month_zoned;
+        sp.month_grain = h.month_grain;
         sp.key_rel = h.key_rel;
         sp.nperiods = h.nperiods;
         sp.nlabels = h.nlabels;
@@ -325,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
     s: *mut CScopeSpec,
     kr_buf: *mut CScopeKeyGroup,
     td_buf: *mut CScopeTopkDim,
-    ps_buf: *mut CScopeInterval,
+    ps_buf: *mut PgInterval,
     lk_buf: *mut CScopeLookupJoin,
     lg_buf: *mut CScopeLookupGroup,
 ) {
@@ -368,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         }
         sp.has_period_shift = ex.has_period_shift;
         for (i, iv) in ex.period_shifts.iter().enumerate() {
-            *ps_buf.add(i) = CScopeInterval { time: iv.time, day: iv.day, month: iv.month };
+            *ps_buf.add(i) = PgInterval { time: iv.time, day: iv.day, month: iv.month };
         }
         sp.has_member_cover = ex.has_member_cover;
         sp.has_member_rel = ex.has_member_rel;

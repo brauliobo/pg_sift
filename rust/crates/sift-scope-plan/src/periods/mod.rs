@@ -6,6 +6,7 @@ mod bound;
 mod grain;
 mod label;
 mod plan;
+mod series;
 mod span;
 mod time;
 
@@ -13,6 +14,7 @@ pub use bound::{Bound, TimeBounds};
 pub use grain::{GroupShift, TimeGroup};
 pub use label::{CaseLabel, PeriodLabel, Scope};
 pub use plan::{Period, PeriodPlan, PeriodQuery, PeriodRows, PeriodShift};
+pub use series::{MAX_LISTED, month_series, time_groups};
 use sift_plan_ir::query::{ExprId, Exprs};
 pub use span::{Bounds, Span, Window, split_by_arms};
 pub use time::{TimeType, date_literal, shift_time};

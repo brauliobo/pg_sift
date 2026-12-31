@@ -27,6 +27,7 @@ pub const OID_TIMESTAMPTZ: u32 = 1184;
 
 /// PostgreSQL function OIDs (`utils/fmgroids.h`).
 pub const FN_DATE_TIMESTAMP: u32 = 2029;
+pub const FN_GENERATE_SERIES_TIMESTAMP: u32 = 938;
 pub const FN_DATE_TIMESTAMPTZ: u32 = 1178;
 pub const FN_DATE_PLI: u32 = 1141;
 pub const FN_DATE_MII: u32 = 1142;

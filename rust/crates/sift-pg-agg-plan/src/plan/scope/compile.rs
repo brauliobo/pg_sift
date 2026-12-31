@@ -23,9 +23,8 @@ use crate::plan::scope::map_summary::{
 use crate::plan::scope::multi_driver::{
     sift_agg_scope_compile_arr_filter, sift_agg_scope_compile_lookup_group, sift_agg_scope_map_each_agg,
 };
+use crate::plan::scope::periods::Periods;
 use crate::plan::scope::periods::cover::compile_member_cover;
-use crate::plan::scope::periods::window::{compile_window_qual, month_group};
-use crate::plan::scope::periods::{compile_periods, period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
@@ -44,6 +43,7 @@ use crate::plan::views::ScopePlanView;
 use core::ffi::c_int;
 use core::ptr;
 use sift_pg_agg_abi::acc::CSiftAggCall;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
 use sift_scope_plan::scan::{SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT};
 use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut s
         ok
     }
 }
-pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
+pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan, mut periods: Periods<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -265,7 +265,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 if clause.is_null() {
                     return Ok(());
                 }
-                if clause == plan.period_or.cast() {
+                if periods.is_arms(clause) {
                     continue;
                 }
                 let (is_nt, is_null_op, col, is_op) = plan_inspect_qual(&*p, clause as usize as u64)?;
@@ -290,7 +290,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                         || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause.cast_const().cast())
                             .unwrap_or(false)
                 } else {
-                    (is_op && compile_window_qual(plan, clause)?)
+                    (is_op && periods.bound(plan, PgRef::from_raw(clause.cast()))?)
                         || { sift_agg_scope_compile_dim_qual(p, clause) }
                         || compile_member_cover(p, clause.cast())?
                         || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause.cast_const().cast())
@@ -300,37 +300,13 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                     return Ok(());
                 }
             }
-            if !compile_periods(p)? {
-                return Ok(());
-            }
-            fill_bound_strats(plan)?;
-            ok = true;
+            ok = periods.finish(plan)?;
             Ok(())
         })();
         ok
     }
 }
-pub(crate) unsafe fn fill_bound_strats(plan: &mut CScopePlan) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let lo_iter = sift_pg_base::pg::ast::list_iter_int(plan.lo_strats.cast());
-        let hi_iter = sift_pg_base::pg::ast::list_iter_int(plan.hi_strats.cast());
-        let (nlo, nhi) = (lo_iter.len() as c_int, hi_iter.len() as c_int);
-        plan.spec.nlo = nlo;
-        plan.spec.nhi = nhi;
-        let total = (nlo + nhi).max(0) as usize;
-        if total > 0 {
-            let buf = pg_alloc_typed::<c_int>(total, false)?;
-            let dst = opt_slice_mut(buf, total);
-            for (slot, val) in dst.iter_mut().zip(lo_iter.chain(hi_iter)) {
-                *slot = val;
-            }
-            plan.spec.bound_strat = buf;
-        }
-        plan.spec.ranged = nlo > 0 || nhi > 0;
-        Ok(())
-    }
-}
-unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
+unsafe fn compile_groups_rs(p: *mut CScopePlan, periods: &mut Periods<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -358,7 +334,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 if key_var(p, g)? && !plan.spec.by_key {
                     plan.spec.by_key = true;
                     sift_rs_scope_plan_add_col(p, g, SCOPE_COL_KEY)?;
-                } else if month_group(plan, g)? {
+                } else if periods.time_group(plan, PgRef::from_raw(g.cast()))? {
                     sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MONTH)?;
                 } else if !plan.spec.by_member
                     && member_var(p, g)?
@@ -379,8 +355,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 } else {
                     let g_base = unwrap_phv(g);
                     let g_clean = strip_nulling_ptr(g_base)?;
-                    let pcol = period_col(p, g_clean)?;
-                    if pcol != 0 {
+                    if let Some(pcol) = periods.label(plan, PgRef::from_raw(g_clean.cast()))? {
                         sift_rs_scope_plan_add_col(p, g, pcol)?;
                     } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, g) {
                         let s = plan.spec.nmap_groups - 1;
@@ -408,13 +383,13 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                     let (ty, _, coll) = expr_type_mod_coll(p2u(ke))?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
-                plan.spec.key_rel_groups = kgs.cast();
+                plan.spec.key_rel_groups = kgs;
             }
             let q2 = scope_pg::query_features(r6.0)?;
             plan.spec.grouped_const = !grouped && q2.1 != 0;
             if q2.2 != 0
                 && crate::plan::host::scope::summary::scope_compile_member_rollup(p.cast(), tlist_ptr)? == 0
-                && !compile_band_period_gsets(p, q2.2, r6.2, tlist_ptr)?
+                && !compile_band_period_gsets(p, periods, q2.2, r6.2, tlist_ptr)?
             {
                 return Ok(());
             }
@@ -426,6 +401,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
 }
 unsafe fn compile_band_period_gsets(
     p: *mut CScopePlan,
+    periods: &mut Periods<'_>,
     gsets: u64,
     proc_gc: *mut sift_abi::PgNode,
     tlist_ptr: *mut sift_abi::PgNode,
@@ -448,7 +424,7 @@ unsafe fn compile_band_period_gsets(
                 return Ok(false);
             }
             band_ref = sref;
-        } else if period_col(p, g_clean)? != 0 {
+        } else if periods.label(plan, unsafe { PgRef::from_raw(g_clean.cast()) })?.is_some() {
             if !period_refs.contains(&sref) {
                 period_refs.push(sref);
             }
@@ -570,15 +546,15 @@ pub unsafe fn compile_target_rs(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            periods_begin(p)?;
+            let mut periods = Periods::with_arms(plan)?;
             let mut out_exprs: *const sift_abi::PgNode = ptr::null();
             let step_ok = (plan.map_rel.is_null() || sift_agg_scope_map_each_prepare(p))
                 && (plan.lc_rel.is_null() || list_cube_prepare(p)?)
-                && compile_groups_rs(p)
+                && compile_groups_rs(p, &mut periods)
                 && sift_agg_scope_add_dim_out_exprs(p, out.cast(), extra)
                 && sift_agg_scope_add_lookup_out_exprs(p, out.cast(), extra)
                 && key_filter(p)?
-                && compile_fact_quals_rs(p)
+                && compile_fact_quals_rs(p, periods)
                 && sift_agg_scope_compile_dim_joins(p)
                 && sift_agg_scope_compile_lookups(p)
                 && {

@@ -304,16 +304,25 @@ pub fn semi_joins(root: *mut sift_abi::PgNode, pairs_relid: u32) -> Result<bool,
     bms_free(sgl as usize as u64)?;
     Ok(hit)
 }
-pub fn match_pairs_joined_flags(p: *const CScopePlan) -> Result<(bool, bool, bool), SiftError> {
-    let pl = unsafe { &*p };
-    let root = pl.root;
-    let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
-    let f_id = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
-    let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
-    let (has_semi, has_outer) = classify_pairs_sjs(&pool, f_id, p_id, pl.folded, &sjs);
-    let jt = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[2];
-    let ws = written_semi(jt, p_id)?;
-    Ok((has_semi, has_outer, ws))
+/// Finds out how the pairs relation is joined to the summarized table, and stores it in the plan.
+pub fn join_pairs(plan: &mut CScopePlan) -> Result<(), SiftError> {
+    let root = plan.root.cast();
+    let (pool, joins) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
+    let fact = scope_pg::relation_base(plan.fact.cast())?.0 as u32;
+    let pairs = scope_pg::relation_base(plan.pairs.cast())?.0 as u32;
+    (plan.semi, plan.outer) = classify_pairs_sjs(&pool, fact, pairs, plan.folded, &joins);
+    let join_tree = scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[2];
+    plan.written_once = written_semi(join_tree, pairs)? || plan.semi;
+    plan.once = plan.written_once;
+    Ok(())
+}
+/// The pairs relation is readable and joined to the summarized table.
+pub fn joined_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
+    let readable = readable_pairs(plan)?;
+    if readable {
+        join_pairs(plan)?;
+    }
+    Ok(readable)
 }
 pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     let mut att = 0i16;
@@ -425,40 +434,33 @@ pub fn barrier_view_ok(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) 
     }
     Ok(true)
 }
-pub fn match_pairs_ok_eval(
-    p: *const CScopePlan,
-) -> Result<Option<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
-    let pl = unsafe { &*p };
-    let rel = pl.pairs;
-    let root = pl.root;
-    if rel.is_null() {
-        return Ok(None);
+/// The pairs relation is a table, or a subquery or CTE that gives the pairs: the plan then keeps its query.
+pub fn readable_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
+    let (root, rel) = (plan.root, plan.pairs.cast());
+    if plan.pairs.is_null() {
+        return Ok(false);
     }
-    let r0 = scope_pg::relation_base(rel.cast())?;
-    let r3 = scope_pg::relation_shape(rel.cast())?;
-    if (r3.0 & 1) == 0
-        || r0.2 != 0
-        || !(nodes::rel_security_ok(root.cast(), rel.cast())? != 0 || barrier_view_ok(root.cast(), rel.cast())?)
+    let (rti, _, lateral, _) = scope_pg::relation_base(rel)?;
+    if scope_pg::relation_shape(rel)?.0 & 1 == 0
+        || lateral != 0
+        || !(nodes::rel_security_ok(root.cast(), rel)? != 0 || barrier_view_ok(root.cast(), rel)?)
     {
-        return Ok(None);
+        return Ok(false);
     }
-    let rte = rte_fetch(root.cast(), r0.0 as u32)?;
+    let rte = rte_fetch(root.cast(), rti as u32)?;
     if plain_table(rte)? {
-        return Ok(Some((true, core::ptr::null_mut(), core::ptr::null_mut())));
+        return Ok(true);
     }
-    let re0 = scope_pg::range_entry(rte)?;
-    let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel.cast())?[3]);
-    let pq = if (re0.0 & 0xF) == 2 {
-        if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(re0.1) }
-    } else {
-        cte_query(pl.root, rte)?
+    let (flags, subquery, _) = scope_pg::range_entry(rte)?;
+    let planned = match scope_pg::relation_size(rel)?[3] {
+        0 => None,
+        subroot => Some(scope_pg::planner_query(crate::pg::node_ptr(subroot))?.0),
     };
-    if !pq.is_null() && !single_table_query(pq)? {
-        let raw = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { pq };
-        Ok(Some((false, core::ptr::null_mut(), raw)))
-    } else {
-        Ok(Some((false, pq, core::ptr::null_mut())))
-    }
+    let query = if flags & 0xF == 2 { planned.unwrap_or(crate::pg::node_ptr(subquery)) } else { cte_query(root, rte)? };
+    let single = query.is_null() || single_table_query(query)?;
+    plan.pairs_query = if single { query.cast() } else { ptr::null_mut() };
+    plan.pairs_raw = if single { ptr::null_mut() } else { planned.unwrap_or(query).cast() };
+    Ok(!query.is_null())
 }
 pub fn match_planned(
     p: *mut CScopePlan,

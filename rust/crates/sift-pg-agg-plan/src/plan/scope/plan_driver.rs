@@ -9,12 +9,12 @@ use crate::plan::rewrites::partition::{sift_agg_live_leaves, sift_agg_partitione
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::keys::key_count_ok;
 use crate::plan::scope::keys_cube::try_list_cube;
-use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
+use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::multi_driver::{
     sift_agg_scope_try_deferred_lookup, sift_agg_scope_try_dim_compose, sift_agg_scope_try_map_each,
 };
 use crate::plan::scope::periods::cover::{outer_join, resolve_semi, semi_ok};
-use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::periods::{try_key_rels, try_periods};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
@@ -127,7 +127,6 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         plan.dim_group_expr = ptr::null_mut();
         plan.member_cover_expr = ptr::null_mut();
         plan.bin_band_expr = ptr::null_mut();
-        plan.period_shift_var = ptr::null();
         plan.member_cover_path = ptr::null_mut();
         plan.pairs_member_att = 0;
         plan.bin_qual_meas = -1;
@@ -144,8 +143,6 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         plan.lookup_null_exprs = ptr::null_mut();
         plan.lo_exprs = ptr::null_mut();
         plan.hi_exprs = ptr::null_mut();
-        plan.lo_strats = ptr::null_mut();
-        plan.hi_strats = ptr::null_mut();
         plan.dim_set_exprs = ptr::null_mut();
         plan.period_exprs = ptr::null_mut();
         plan.map_out_exprs = ptr::null_mut();
@@ -154,7 +151,6 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         plan.map_has_cuts = false;
         plan.has_map_distinct_id = false;
         plan.has_map_distinct_ent = false;
-        plan.period_shift_neg = false;
         plan.has_distinct_agg = false;
     }
 }
@@ -174,7 +170,7 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
-        let grain = if plan.spec.by_month { unsafe { expr_grain(plan.month_expr.cast()) }? as u8 } else { 0 };
+        let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
         let (kinds, fclauses, attnos) = extract_agg_target_vecs(crate::plan::views::ScopePlanView::new(plan).aggs());
         if let Some(new_dm) = validate_summary_target(
             plan.spec.grouped_const,
@@ -437,8 +433,7 @@ impl ScopePlanHost for DirectUpperHost {
         let ok = !fact.is_null()
             && !pairs.is_null()
             && (partitioned || fact_ok(self.root, fact.cast()).unwrap_or(false))
-            && unsafe { sift_agg_scope_pairs_ok(p) }
-            && unsafe { sift_agg_scope_pairs_joined(p) };
+            && joined_pairs(unsafe { &mut *p }).unwrap_or(false);
         (ok, partitioned)
     }
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {

@@ -769,8 +769,7 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
     }
     unsafe {
         let spec = &(*p).spec;
-        let dims = spec.topk_dims.cast::<CScopeTopkDim>();
-        crate::guard::opt_slice_mut(dims, spec.ntopk_dims as usize)[k as usize].quals = u2p(quals);
+        crate::guard::opt_slice_mut(spec.topk_dims, spec.ntopk_dims as usize)[k as usize].quals = u2p(quals);
     }
     Ok(())
 }

@@ -8,7 +8,6 @@ use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{add_dim_str, dim_build_join_path, dim_extract_pred, dim_fk_col, scalar_dim};
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
-use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{
     expr_eq, expr_type_mod_coll, lappend, lappend_int, list_first, list_len, list_nth, scope_pg_call, tag, u2p,
 };
@@ -171,11 +170,7 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let grain = if plan.spec.by_month && !plan.month_expr.is_null() {
-                expr_grain(plan.month_expr.cast_const().cast())? as u8
-            } else {
-                0
-            };
+            let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
             let aggs: Vec<DimAggCheck> = crate::plan::views::ScopePlanView::new(plan)
                 .aggs()
                 .iter()

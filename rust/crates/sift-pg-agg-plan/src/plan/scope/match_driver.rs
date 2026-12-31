@@ -5,8 +5,7 @@ use crate::plan::abi::scope::{
 };
 use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written, match_left_paths,
-    match_pairs_joined_flags, match_pairs_ok_eval, match_pairs_table_oid, match_planned, match_refuse_flags,
-    match_set_join_why,
+    match_pairs_table_oid, match_planned, match_refuse_flags, match_set_join_why,
 };
 use crate::plan::scope::matching::{match_union_build_one_path, match_union_eval_arms, match_union_inspect};
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
@@ -364,40 +363,4 @@ pub unsafe fn sift_agg_scope_match_two_paths(
         })();
         res.cast()
     }
-}
-pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let (has_semi, has_outer, written) = match_pairs_joined_flags(p)?;
-        plan.semi = has_semi;
-        plan.written_once = has_semi || written;
-        plan.once = plan.written_once;
-        plan.outer = has_outer;
-        ok = true;
-        Ok(())
-    })();
-    ok
-}
-pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let Some((plain, pq, pr)) = match_pairs_ok_eval(p)? else {
-            return Ok(());
-        };
-        if plain {
-            ok = true;
-            return Ok(());
-        }
-        plan.pairs_query = pq.cast();
-        plan.pairs_raw = pr.cast();
-        ok = !pq.is_null() || !pr.is_null();
-        Ok(())
-    })();
-    ok
 }

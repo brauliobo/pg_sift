@@ -4,18 +4,18 @@ use super::two_level::{
 use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
-use super::two_level_periods::{extract_const_rows, find_period_rel};
 use super::two_level_union::MappedArm;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeOpsPrefix};
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
+use crate::plan::scope::periods::{ConstRows, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, copy_obj, expr_type_mod_coll, rel_at,
-    strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, copy_obj, expr_type_mod_coll,
+    rel_at, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok};
@@ -217,22 +217,12 @@ pub(super) fn compile_member_arm(
         }
 
         let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
-        let mut period_rows: Vec<Vec<u64>> = Vec::new();
-        let mut union_rows: Option<Vec<Vec<u64>>> = None;
+        let mut period_rows = ConstRows::new();
         if bms_count(rem)? >= 3
-            && let Some((pr, ur)) = find_period_rel(subroot, rem)?
+            && let Some((rel, rows)) = find_period_rel(subroot, bms_members(rem))?
         {
-            period_rel = pr;
-            period_rows = match ur {
-                Some(u) => {
-                    union_rows = Some(u.clone());
-                    u
-                }
-                None => match extract_const_rows(subroot, pr)? {
-                    Some(rows) => rows,
-                    None => return Ok(None),
-                },
-            };
+            period_rel = rel;
+            period_rows = rows;
             rem = bms_del(rem, scope_pg::relation_base(period_rel)?.0 as i32)?;
         }
 
@@ -287,7 +277,6 @@ pub(super) fn compile_member_arm(
             pairs,
             lc_rel.cast(),
             period_rel,
-            union_rows.is_some(),
             lmap.is_some(),
             inner_folded,
             inner_folded_att,
@@ -352,10 +341,8 @@ pub(super) fn compile_member_arm(
                         f_rti,
                         lc_rel,
                         lmap,
-                        period_rel,
                         period_rel_rti,
                         period_rows: period_rows.clone(),
-                        union_rows: union_rows.as_deref(),
                         sub_ncols,
                         member_ctx: Some((meta, member_relids, nmem_rels)),
                     },

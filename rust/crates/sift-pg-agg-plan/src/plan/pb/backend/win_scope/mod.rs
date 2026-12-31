@@ -19,7 +19,7 @@ use crate::plan::scope::dim_map::{sift_agg_scope_dim_pack, sift_agg_scope_dim_un
 use crate::plan::scope::keys_cube::keys::sift_agg_scope_bin_filter;
 use crate::plan::scope::lookup_map::map_each::sift_agg_scope_const_lists_equal;
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
-use crate::plan::scope::periods::sift_agg_scope_period_col;
+use crate::plan::scope::periods::period_slot;
 use crate::plan::scope::plan_path::sift_agg_scope_index_col;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;

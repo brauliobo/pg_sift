@@ -1,7 +1,7 @@
 use super::two_level::{InnerCol, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use super::two_level_arm::DirectArmResult;
-use super::two_level_periods::{expected_period_month_consts, extract_const_rows};
 use super::two_level_union::{MappedArm, bms_iter_u64, non_resjunk_tlist};
+use crate::plan::scope::periods::{listed_rows, period_groups};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
@@ -157,7 +157,7 @@ pub(super) fn detect_outer_ad_and_sub(
         {
             continue;
         }
-        let Some(rows) = extract_const_rows(root, ad_rel)? else {
+        let Some(rows) = listed_rows(root, ad_rel)? else {
             continue;
         };
         let jinfo = scope_pg::planner_join_info(root.cast())?.1;
@@ -332,7 +332,7 @@ impl OuterAd {
             by_period[pi].push(ri);
         }
         for (pi, ridxs) in by_period.iter().enumerate() {
-            let Some(expected) = expected_period_month_consts(cand, pi)? else {
+            let Some(expected) = period_groups(cand, pi)? else {
                 return Ok(false);
             };
             if ridxs.len() != expected.len() {

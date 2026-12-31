@@ -149,7 +149,6 @@ leaf_request!(VxOutInit(arg0, arg1), sift_pg_f2exec_vx_out_init, in arg0: *mut s
 leaf_request!(AggFoldsOverflow(oid0, arg0), sift_pg_f2exec_agg_folds_overflow, out arg0: *mut sift_abi::handles::SiftAggCall, out oid0: u32, out oid1: u32, out flag0: bool, out flag1: bool, out flag2: bool);
 leaf_request!(AggMemberPath(flag0, arg0), sift_pg_f2exec_agg_member_path, out arg0: *mut c_void, out arg1: *mut sift_abi::handles::Const, out index0: i32, out flag0: bool);
 leaf_request!(AggRecfnNew(arg0, arg1), sift_pg_f2exec_agg_recfn_new, out arg0: *mut c_void, in arg1: *mut sift_abi::PgList);
-leaf_request!(AggScopeExprGrain(oid0, arg0), sift_pg_f2exec_agg_scope_expr_grain, in arg0: *mut sift_abi::PgNode, out oid0: u32);
 leaf_request!(AggScopeInputLayout(index1, index2, arg0, arg1), sift_pg_f2exec_agg_scope_input_layout, in arg0: *mut sift_abi::handles::ScopeSpec, in arg1: *mut sift_abi::handles::SiftScopeInputLayout, in index1: i32, in index2: i32);
 leaf_request!(AggScopePartsKept(index1, arg0, arg1), sift_pg_f2exec_agg_scope_parts_kept, out arg0: *mut c_void, in arg1: *mut sift_abi::handles::PlanState, in index1: i32);
 leaf_request!(AggScopeShow(arg0, arg1, arg2, arg3), sift_pg_f2exec_agg_scope_show, in arg0: *mut sift_abi::handles::ScopeShow, in arg1: *mut sift_abi::handles::PlanState, in arg2: *mut sift_abi::PgList, in arg3: *mut sift_abi::PgExplainState);

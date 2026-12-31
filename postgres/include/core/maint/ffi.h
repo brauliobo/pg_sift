@@ -691,7 +691,7 @@ extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
 extern void sift_maint_rescan_db(void);
 #define sift_pacer_wal_rate_kbps ((int (*)(void)) sift_vtbl_runtime_maint[25])
 struct SiftRssReleaseReport;
-#define sift_maint_worker_rss_check ((bool (*)(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out)) sift_vtbl_agg_plan_host_pg[351])
+#define sift_maint_worker_rss_check ((bool (*)(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out)) sift_vtbl_agg_plan_host_pg[349])
 extern bool sift_maint_step_lock_waiter(void);
 #define sift_maint_step_spent ((bool (*)(uint64 budget)) sift_vtbl_runtime_maint[39])
 extern bool sift_maint_step_active(void);
@@ -759,7 +759,7 @@ extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64
 #define sift_maint_replace_partitions ((void (*)(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs, int part_first, int part_n, const uint8 (*part_lo)[SIFT_BOUND_BYTES])) sift_vtbl_runtime_host_pg[65])
 extern BlockNumber sift_maint_space_budget(Relation rel, int elevel, uint64 budget);
 extern void sift_maint_space_rounds(Relation rel, int elevel, uint64 budget);
-#define sift_maint_rescan_database ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_agg_plan_host_pg[350])
+#define sift_maint_rescan_database ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_agg_plan_host_pg[348])
 extern PGDLLEXPORT void sift_maint_startup_rescan_main(Datum main_arg);
 #define SIFT_MAINT_DEFER_DBS_MAX 64
 extern void sift_maint_idx_init(SiftMaintShmem *m);

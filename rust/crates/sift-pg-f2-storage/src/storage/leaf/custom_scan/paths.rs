@@ -58,7 +58,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_tts_values(p_0: *mut *mut sift_abi::HostSlot, p_1: *mut *mut bool, p_2: *mut *mut sift_abi::PgTupleDesc, s_0: *mut i32);
     pub(super) fn sift_pg_f2exec_agg_scope_parts_kept(p_0: *mut *mut c_void, p_1: *mut PlanState, s_1: i32);
     pub(super) fn sift_pg_f2exec_agg_scope_spec_unpack(p_0: *mut *mut sift_abi::PgList);
-    pub(super) fn sift_pg_f2exec_agg_scope_expr_grain(p_0: *mut sift_abi::PgNode, w_0: *mut u32);
     pub(super) fn sift_pg_f2exec_agg_scope_input_layout(p_0: *mut ScopeSpec, p_1: *mut SiftScopeInputLayout, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2exec_agg_spec_unpack(p_0: *mut *mut sift_abi::PgList, p_1: *mut sift_abi::PgExecutorState);
     pub(super) fn sift_pg_f2exec_f2_scope_plan_keymap(p_0: *mut *mut sift_abi::HostRel, w_1: u32, s_1: i32);

@@ -4,9 +4,6 @@ pub mod cover_engine;
 pub mod cube_dim_engine;
 pub mod keys_engine;
 pub mod path_engine;
-pub mod periods_case_engine;
-pub mod periods_engine;
-pub mod periods_math;
 pub mod rewrite_keyrels;
 pub mod route_engine;
 pub mod route_share;
@@ -21,21 +18,16 @@ pub trait ScopeHost {
     fn slist_nth_int(&self, l: u64, i: i32) -> Result<i32, Self::Error>;
     fn slist_append(&self, l: u64, p: u64) -> Result<u64, Self::Error>;
     fn slist_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
-    fn slist_concat_copy(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
-    fn slist_make1(&self, p: u64) -> Result<u64, Self::Error>;
-    fn slist_member(&self, l: u64, p: u64) -> Result<bool, Self::Error>;
     fn slist_member_int(&self, l: u64, x: i32) -> Result<bool, Self::Error>;
     fn slist_free(&self, l: u64) -> Result<(), Self::Error>;
     fn slist_make1_int(&self, x: i32) -> Result<u64, Self::Error>;
     fn sbms_next(&self, b: u64, prev: i32) -> Result<i32, Self::Error>;
     fn sbms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error>;
     fn sbms_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
-    fn sbms_subset(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
     fn sbms_free(&self, b: u64) -> Result<(), Self::Error>;
     fn sbms_count(&self, b: u64) -> Result<i32, Self::Error>;
     fn sbms_del(&self, b: u64, x: i32) -> Result<u64, Self::Error>;
     fn sbms_copy(&self, b: u64) -> Result<u64, Self::Error>;
-    fn sbms_union(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
     fn sbms_empty(&self, b: u64) -> Result<bool, Self::Error>;
     fn variable(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn constant(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
@@ -73,28 +65,19 @@ pub(crate) const SN_SUBLINK: i32 = 16;
 pub(crate) const SN_TLE: i32 = 11;
 
 /// PostgreSQL built-in type OIDs used across scope planner modules.
-pub const OID_BOOL: u32 = 16;
 pub const OID_INT8: u32 = 20;
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_TEXT: u32 = 25;
-pub const OID_JSON: u32 = 114;
-pub const OID_UNKNOWN: u32 = 705;
 pub(crate) const OID_TEXTARRAY: u32 = 1009;
-pub const OID_VARCHAR: u32 = 1043;
 pub const OID_DATE: u32 = 1082;
 pub const OID_TIMESTAMP: u32 = 1114;
 pub const OID_TIMESTAMPTZ: u32 = 1184;
-pub(crate) const OID_INTERVAL: u32 = 1186;
-pub(crate) const OID_CSTRING: u32 = 2275;
-pub const OID_UUID: u32 = 2950;
-pub const OID_JSONB: u32 = 3802;
 
 /// B-tree strategy numbers + Sift not-equal strategy (`AGG_CMP_NE`).
 pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
 pub const BT_EQUAL: i32 = 3;
-pub const BT_GREATER_EQUAL: i32 = 4;
 pub(crate) const BT_GREATER: i32 = 5;
 pub const STRATEGY_NE: i32 = 6;
 
@@ -110,13 +93,6 @@ pub(crate) const LOOKUP_MAX_KEYS: usize = 8;
 pub(crate) const TOPK_MAX_KEYS: i32 = 64;
 
 pub const COL_KEYS: i32 = -3;
-pub(crate) const COL_KIND_PERIOD: i32 = 4;
-pub(crate) const COL_KIND_COUNT: i32 = 8;
-
-/// Computes `scope_col_slot(kind, idx)`.
-pub(crate) const fn scope_col_slot(kind: i32, idx: i32) -> i32 {
-    -6 - kind - idx * COL_KIND_COUNT
-}
 
 /// Filter clause flags matching `sift-abi`.
 pub(crate) const FCLAUSE_DIST_DIM: i32 = 0x0400;
@@ -149,14 +125,6 @@ pub const ST_BOOLEXPR: u64 = 7;
 pub(crate) const ST_SUBLINK: u64 = 8;
 pub(crate) const ST_PARAM: u64 = 9;
 pub const ST_CASEEXPR: u64 = 10;
-pub(crate) const ST_CASEWHEN: u64 = 11;
-pub(crate) const ST_COERCE_IO: u64 = 12;
-pub(crate) const ST_COALESCE: u64 = 13;
-pub(crate) const ST_RELABEL: u64 = 14;
-pub(crate) const ST_BOOLTEST: u64 = 15;
-pub(crate) const ST_CASETEST: u64 = 16;
-pub(crate) const ST_DISTINCT: u64 = 17;
-pub(crate) const ST_NULLIF: u64 = 18;
 pub(crate) const ST_SUBPLAN: u64 = 19;
 pub(crate) const ST_ALT_SUBPLAN: u64 = 20;
 pub const ST_AGGREF: u64 = 21;
@@ -166,7 +134,7 @@ pub(crate) const ST_PHV: u64 = 24;
 pub(crate) const ST_CURRENTOF: u64 = 25;
 pub(crate) const ST_NEXTVALUE: u64 = 26;
 pub(crate) const ST_QUERY: u64 = 27;
-pub(crate) const ST_LIST: u64 = 28;
+pub const ST_LIST: u64 = 28;
 pub(crate) const ST_INT_OID_XID_LIST: u64 = 29;
 pub(crate) const ST_ARRAYEXPR: u64 = 30;
 pub(crate) const ST_SUBSCRIPTING: u64 = 31;
@@ -181,33 +149,23 @@ pub(crate) const SE_TYPE_MOD_COLL: i32 = 0;
 pub(crate) const SE_EQUAL: i32 = 1;
 pub(crate) const SE_ANDS_IMPLICIT: i32 = 3;
 pub(crate) const SE_ANDS_EXPLICIT: i32 = 4;
-pub(crate) const SE_PULL_VARNOS: i32 = 5;
 pub(crate) const SE_CONTAIN_VAR: i32 = 6;
 pub(crate) const SE_CONTAIN_VOLATILE: i32 = 7;
 pub(crate) const SE_CONTAIN_SUBPLANS: i32 = 8;
 pub(crate) const SE_CONTAIN_VARS_LVL1: i32 = 9;
 pub(crate) const SE_RETURNS_SET: i32 = 10;
-pub(crate) const SE_IS_AND: i32 = 11;
-pub(crate) const SE_IS_OR: i32 = 12;
 pub(crate) const SE_COLL_DET: i32 = 13;
 pub(crate) const SE_NODE_COLLS_DET: i32 = 14;
 pub(crate) const SE_EXPR_MAY_RAISE: i32 = 15;
-pub(crate) const SE_NODE_QUIET: i32 = 16;
-pub(crate) const SE_HAS_PARAM: i32 = 17;
 pub(crate) const SE_OPCODE: i32 = 19;
 pub(crate) const SE_COMMUTATOR: i32 = 20;
 pub(crate) const SE_ELEM_ARRAY_TYPE: i32 = 21;
 pub(crate) const SE_TYPE_INFO: i32 = 22;
 pub(crate) const SE_ACT_STRAT: i32 = 23;
-pub(crate) const SE_DEF_BTREE_OPF: i32 = 24;
-pub(crate) const SE_OPF_BTORDER: i32 = 25;
 pub(crate) const SE_PLAIN_VAR: i32 = 26;
 pub(crate) const SE_AGG_ACT_STRAT: i32 = 27;
-pub(crate) const SE_FUNC_VOLATILE: i32 = 28;
 pub(crate) const SE_COLL_IS_DET: i32 = 29;
 pub(crate) const SE_CONTAIN_AGG_WIN: i32 = 30;
-pub(crate) const SE_GUC_INDEP_IO: i32 = 31;
-pub(crate) const SE_HASHABLE_DET: i32 = 33;
 pub(crate) const SE_CHECK_INTERRUPTS: i32 = 34;
 
 /// Integer type predicate shared across scope planner modules.
@@ -268,10 +226,6 @@ pub trait ScopeHostExt: ScopeHost {
         self.node_fields(n, 0, kind)
     }
 
-    fn snode2(&self, n: u64, sub: u64, kind: i32) -> Result<[u64; 4], Self::Error> {
-        self.node_fields(n, sub, kind)
-    }
-
     fn squery(&self, q: u64, which: i32) -> Result<[u64; 4], Self::Error> {
         self.query_fields(q, which)
     }
@@ -293,18 +247,6 @@ pub trait ScopeHostExt: ScopeHost {
     fn slist_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
         let n = self.slist_len(l)?.max(0) as usize;
         sift_host::StackVec::try_from_fn(n, |i| self.slist_nth(l, i as i32))
-    }
-
-    fn slist_ints(&self, l: u64) -> Result<sift_host::StackVec<i32, 16>, Self::Error> {
-        let n = self.slist_len(l)?.max(0) as usize;
-        sift_host::StackVec::try_from_fn(n, |i| self.slist_nth_int(l, i as i32))
-    }
-
-    fn slist_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {
-        if self.slist_len(l)? != 1 {
-            return Ok(None);
-        }
-        Ok(Some(self.slist_nth(l, 0)?))
     }
 
     fn slist_pair(&self, l: u64) -> Result<Option<(u64, u64)>, Self::Error> {

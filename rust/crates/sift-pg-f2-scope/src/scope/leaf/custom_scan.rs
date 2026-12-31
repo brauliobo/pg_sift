@@ -376,5 +376,5 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) f2s_pg_datum_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, i1: i32, k0: i64, s: *const c_char, out: &mut Datum, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_datum_op(op, fval, lo, hi, i0, i1, k0, s, out, err);
-    pub(crate) f2s_pg_tz_op(op: i32, a_in: i64, b_in: i32, c_in: i32, o0: *mut i64, o1: *mut i64, o2: *mut i64, oi: &mut i32, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_tz_op(op, a_in, b_in, c_in, o0, o1, o2, oi, err);
+    pub(crate) f2s_pg_tz_op(op: i32, a_in: i64, o0: *mut i64, o1: *mut i64, o2: *mut i64, oi: &mut i32, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_tz_op(op, a_in, o0, o1, o2, oi, err);
 }

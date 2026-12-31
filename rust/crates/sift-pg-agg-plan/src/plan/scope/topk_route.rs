@@ -2,7 +2,8 @@ use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::pb::refuse;
 use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, route_find, route_match_query};
-use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_ok};
+use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, pg_alloc_typed, pg_free, rel_at, scope_pg_call};
@@ -273,7 +274,7 @@ pub unsafe fn sift_agg_scope_route_key(
             pl.pairs = pairs.cast();
             pl.index = ix.cast();
             pl.route = true;
-            let ok = if sift_agg_scope_pairs_ok(p) {
+            let ok = if readable_pairs(pl)? {
                 let mut k = KeyRouteArg { fact_att, pairs_att, ord, keys: keys.cast() };
                 route_find(p, ix.cast(), fact_att, summary, key_route_match_cb, (&raw mut k).cast())?
             } else {

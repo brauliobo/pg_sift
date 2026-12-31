@@ -41,8 +41,8 @@ static inline void sift_bytes_init(SiftBytes *b, MemoryContext cx) {
 	memset(b, 0, sizeof(*b));
 	b->cx = cx;
 }
-#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[376])
-#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[377])
+#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[374])
+#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[375])
 static SiftAggInput ap_input(const AggPlan *plan) {
 const AggPlan *p = plan;
 				SiftAggInput bi = {.indexoid = p->relid, .is_table = p->is_table, .nkeys = p->is_table ? p->sch.natts : 0, .part_att = p->tab_att};

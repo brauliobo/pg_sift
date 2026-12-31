@@ -5,8 +5,9 @@ use sift_plan_ir::query::{
 };
 use sift_scope_plan::periods::{
     Bound, Cmp, GroupShift, Period, PeriodPlan, PeriodQuery, PeriodRows, PeriodShift, PlanHost, Scope, Span,
-    TimeBounds, TimeGroup, TimeType, Window, date_literal, split_by_arms,
+    TimeBounds, TimeGroup, TimeType, Window, date_literal, month_series, split_by_arms, time_groups,
 };
+use sift_scope_plan::window::{GRAIN_DAY, GRAIN_MONTH};
 
 const DATE: u32 = 1082;
 const TEXT: u32 = 25;
@@ -412,4 +413,48 @@ fn a_truncation_zone_must_be_utc() {
         let group = NO_PERIODS.time_group(&q.exprs, trunc);
         assert_eq!(group.map(|group| (group.grain, group.utc, group.zoned)), planned.then_some((0, true, true)));
     }
+}
+
+const DAY: i64 = 86_400_000_000;
+
+fn series(start: i64, stop: i64, step: Interval, to: TimeType) -> Option<Vec<i64>> {
+    let mut exprs = Exprs::default();
+    let ty = |oid| ExprType { oid, typmod: -1, collation: 0 };
+    let mut bytes = step.micros.to_ne_bytes().to_vec();
+    bytes.extend(step.days.to_ne_bytes());
+    bytes.extend(step.months.to_ne_bytes());
+    let args = [
+        exprs.constant(Value::Word(start), ty(TimeType::Timestamp.oid())),
+        exprs.constant(Value::Word(stop), ty(TimeType::Timestamp.oid())),
+        exprs.constant(Value::Bytes(bytes.into()), ty(INTERVAL)),
+    ];
+    month_series(&exprs, args, to)
+}
+
+#[test]
+fn a_series_of_months_steps_from_its_last_time() {
+    let months = |months| Interval { months, ..Interval::default() };
+    let days = Some(vec![30, 59, 88]);
+    assert_eq!(series(30 * DAY, 90 * DAY, months(1), TimeType::Date), days, "31 January, 29 February, 29 March 2000");
+    assert_eq!(series(DAY, 0, months(1), TimeType::Date), Some(vec![]));
+    assert_eq!(series(0, i64::MAX, months(1), TimeType::Date), None, "a series without end");
+    assert_eq!(series(0, DAY, months(0), TimeType::Date), None);
+    assert_eq!(series(0, DAY, Interval { days: 1, ..months(1) }, TimeType::Date), None);
+}
+
+#[test]
+fn time_groups_cover_the_window_in_its_grain() {
+    let groups = |bounds: &[_], grain| time_groups(bounds, grain, Interval::default(), TimeType::Date);
+    let date = |cmp, day| (cmp, TimeType::Date, day);
+    let january = [date(Cmp::GreaterEqual, 0), date(Cmp::LessEqual, 2)];
+    assert_eq!(groups(&january, GRAIN_MONTH), Some(vec![0]));
+    assert_eq!(groups(&january, GRAIN_DAY), Some(vec![0, 1, 2]));
+    assert_eq!(groups(&[date(Cmp::Greater, 30), date(Cmp::Less, 60)], GRAIN_MONTH), Some(vec![31]));
+    assert_eq!(groups(&[date(Cmp::Equal, 40)], GRAIN_MONTH), Some(vec![31]));
+    assert_eq!(groups(&january[..1], GRAIN_MONTH), None, "an open window");
+    assert_eq!(groups(&[date(Cmp::GreaterEqual, 3), date(Cmp::Less, 3)], GRAIN_MONTH), None, "an empty window");
+    let last_micro = [(Cmp::GreaterEqual, TimeType::Timestamp, 0), (Cmp::Less, TimeType::Timestamp, 31 * DAY)];
+    assert_eq!(groups(&last_micro, GRAIN_MONTH), Some(vec![0]));
+    let shift = Interval { months: 12, ..Interval::default() };
+    assert_eq!(time_groups(&january, GRAIN_MONTH, shift, TimeType::Date), Some(vec![366]));
 }

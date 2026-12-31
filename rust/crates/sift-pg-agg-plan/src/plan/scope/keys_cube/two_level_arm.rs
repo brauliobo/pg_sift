@@ -1,34 +1,34 @@
 use super::two_level::{
     AP_RTE_RELATION, InnerCol, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref, compile_lc_br_quals,
     init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, resolve_inner_folded,
-    strip_oj_relids, union_period_col,
+    strip_oj_relids,
 };
 use super::two_level_lookup::{
     LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
     pairs_joined_for_lmap_rti, verify_lmap_not_null_filter, verify_lookup_entity_join,
 };
-use super::two_level_periods::{compile_union_period_quals, eval_to_const, extract_const_rows, find_period_rel};
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use super::{lc_prepare_schema_ex, lc_var_col_idx};
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeOpsPrefix};
 use crate::plan::scope::compile::compile_fact_quals_rs;
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
-use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
+use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
 use crate::plan::scope::periods::cover::semi_ok;
-use crate::plan::scope::periods::window::month_group;
-use crate::plan::scope::periods::{period_col, periods_begin};
+use crate::plan::scope::periods::{ConstRows, Periods, constant, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, expr_eq, list_len, list_nth, rel_at,
-    rte_fetch, strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, list_len, list_nth,
+    rel_at, rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
+use sift_pg_base::pg::borrow::PgRef;
 
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
@@ -183,20 +183,12 @@ pub(super) unsafe fn compile_direct_arm(
         }
 
         let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
-        let mut period_rows: Vec<Vec<u64>> = Vec::new();
-        let mut union_rows: Option<Vec<Vec<u64>>> = None;
+        let mut period_rows = ConstRows::new();
         if bms_count(rem)? >= 3
-            && let Some((pr, ur)) = find_period_rel(subroot, rem)?
+            && let Some((rel, rows)) = find_period_rel(subroot, bms_members(rem))?
         {
-            period_rel = pr;
-            if let Some(urows) = ur {
-                period_rows = urows.clone();
-                union_rows = Some(urows);
-            } else if let Some(rows) = extract_const_rows(subroot, pr)? {
-                period_rows = rows;
-            } else {
-                return Ok(None);
-            }
+            period_rel = rel;
+            period_rows = rows;
             rem = bms_del(rem, scope_pg::relation_base(period_rel)?.0 as i32)?;
         }
         if bms_count(rem)? == 3
@@ -243,7 +235,6 @@ pub(super) unsafe fn compile_direct_arm(
                 pairs,
                 lc_rel.cast(),
                 period_rel,
-                union_rows.is_some(),
                 lmap.is_some(),
                 inner_folded,
                 inner_folded_att,
@@ -251,9 +242,10 @@ pub(super) unsafe fn compile_direct_arm(
             let joined_ok = if let Some((_, lmap_rti, _)) = lmap {
                 pairs_joined_for_lmap_rti(&mut p, lmap_rti, false)?
             } else {
-                sift_agg_scope_pairs_joined(&mut p)
+                join_pairs(&mut p)?;
+                true
             };
-            let pok = sift_agg_scope_pairs_ok(&mut p);
+            let pok = readable_pairs(&mut p)?;
             if p.outer || !pok || !joined_ok {
                 continue;
             }
@@ -303,10 +295,8 @@ pub(super) unsafe fn compile_direct_arm(
                             f_rti,
                             lc_rel,
                             lmap,
-                            period_rel,
                             period_rel_rti,
                             period_rows: period_rows.clone(),
-                            union_rows: union_rows.as_deref(),
                             sub_ncols,
                             member_ctx: None,
                         },
@@ -327,30 +317,16 @@ pub(super) struct ArmBody<'a> {
     pub(super) f_rti: i32,
     pub(super) lc_rel: *mut sift_abi::PgNode,
     pub(super) lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
-    pub(super) period_rel: *mut sift_abi::PgNode,
     pub(super) period_rel_rti: u64,
     pub(super) period_rows: Vec<Vec<u64>>,
-    pub(super) union_rows: Option<&'a [Vec<u64>]>,
     pub(super) sub_ncols: usize,
     pub(super) member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
 }
 
 pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Result<Option<DirectArmResult>, SiftError> {
-    let ArmBody {
-        subroot,
-        arm,
-        f_rti,
-        lc_rel,
-        lmap,
-        period_rel,
-        period_rel_rti,
-        period_rows,
-        union_rows,
-        sub_ncols,
-        member_ctx,
-    } = body;
+    let ArmBody { subroot, arm, f_rti, lc_rel, lmap, period_rel_rti, period_rows, sub_ncols, member_ctx } = body;
     unsafe {
-        periods_begin(cand)?;
+        let mut periods = Periods::with_arms(cand)?;
         let fid = f_rti as u64;
         let is_member = member_ctx.is_some();
         let mut arm_uses_lookup = false;
@@ -399,8 +375,6 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
         let mut inner_mask = 0u8;
         let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
         let mut dim_exprs: Vec<u64> = Vec::new();
-        let mut union_period_atts = Vec::new();
-        let up_relid = if union_rows.is_some() { period_rel_rti } else { 0 };
         let member_relids = member_ctx.as_ref().map_or(0, |(_, r, _)| *r);
         let mut grp_ok = true;
         for gi in 0..ng {
@@ -414,16 +388,11 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
-            if eval_to_const(ptr_addr(expr))?.is_some() {
+            if constant(ptr_addr(expr))?.is_some() {
                 continue;
             }
-            if month_group(cand, expr)? {
-                continue;
-            }
-            if !cand.period_rel.is_null() && period_col(cand, expr)? != 0 {
-                continue;
-            }
-            if union_period_col(up_relid, ptr_addr(expr), &mut union_period_atts)? != 0 {
+            let node = PgRef::from_raw(expr.cast());
+            if periods.time_group(cand, node)? || (!cand.period_rel.is_null() && periods.label(cand, node)?.is_some()) {
                 continue;
             }
             if match_fact_id_or_member_var(cand, ptr_addr(expr), fid, fact_relid, fnn, &mut id_attno, &mut id_notnull)?
@@ -487,37 +456,25 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                 cols[sub_i] = InnerCol::LcStr(sidx as u8);
                 continue;
             }
-            if let Some(c) = eval_to_const(e)? {
+            if let Some(c) = constant(e)? {
                 cols[sub_i] = InnerCol::Const(c);
                 continue;
             }
             if (!cand.month_expr.is_null() && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
-                || month_group(cand, addr_ptr(e))?
+                || periods.time_group(cand, PgRef::from_raw(addr_ptr(e)))?
             {
                 cols[sub_i] = InnerCol::Month;
                 continue;
             }
-            if !cand.period_rel.is_null() {
-                let pcol = period_col(cand, addr_ptr(e))?;
-                if pcol != 0 {
-                    cols[sub_i] = InnerCol::Period(pcol);
-                    let (pt, pb) = strip_relabel(e)?;
-                    if pt == ST_VAR {
-                        period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
-                    }
-                    continue;
+            if !cand.period_rel.is_null()
+                && let Some(pcol) = periods.label(cand, PgRef::from_raw(addr_ptr(e)))?
+            {
+                cols[sub_i] = InnerCol::Period(pcol);
+                let (pt, pb) = strip_relabel(e)?;
+                if pt == ST_VAR {
+                    period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
                 }
-            }
-            if up_relid != 0 {
-                let pcol = union_period_col(up_relid, e, &mut union_period_atts)?;
-                if pcol != 0 {
-                    cols[sub_i] = InnerCol::Period(pcol);
-                    let (pt, pb) = strip_relabel(e)?;
-                    if pt == ST_VAR {
-                        period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
-                    }
-                    continue;
-                }
+                continue;
             }
             let (t, bare) = strip_relabel(e)?;
             if t == ST_VAR {
@@ -561,12 +518,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
         }
         let kf_ok = key_filter(cand)?;
         cand.route = false;
-        if !kf_ok || !compile_fact_quals_rs(cand) || !semi_ok(cand)? {
-            return Ok(None);
-        }
-        if let Some(urows) = union_rows
-            && !compile_union_period_quals(cand, period_rel, urows, &union_period_atts)?
-        {
+        if !kf_ok || !compile_fact_quals_rs(cand, periods) || !semi_ok(cand)? {
             return Ok(None);
         }
         if arm_has_unsupported_features(cand) {

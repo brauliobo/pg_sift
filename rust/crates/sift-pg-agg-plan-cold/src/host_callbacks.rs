@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<436> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<434> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -240,7 +240,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<436> = sift_pg_base
     crate::plan::scope::dim_map::sift_agg_scope_add_dim_filter as *const (),
     crate::plan::scope::lookup_map::map_each::sift_agg_scope_const_lists_equal as *const (),
     crate::plan::scope::scan_weights::sift_agg_scope_emit as *const (),
-    crate::plan::scope::periods::window::sift_agg_scope_expr_grain as *const (),
     crate::plan::scope::scan_weights::sift_agg_scope_fold as *const (),
     crate::plan::scope::plan_path::path::sift_agg_scope_input_layout as *const (),
     crate::plan::scope::route_plan::plan::sift_agg_scope_plan_route_share as *const (),
@@ -255,7 +254,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<436> = sift_pg_base
     crate::plan::scope::route_plan::sift_agg_scope_router as *const (),
     crate::plan::scope::keys_cube::keys::sift_agg_scope_runtime_stable_expr as *const (),
     crate::plan::scope::dim_compose::sift_agg_scope_scalar_dim as *const (),
-    crate::plan::scope::periods::window::sift_agg_shift_ts_safe as *const (),
     crate::plan::tail::lateral_arms::sift_agg_short_mutator as *const (),
     crate::plan::bridge::ast_helpers::sift_agg_single_rel_query as *const (),
     crate::ile::sip::sift_agg_sip_emit_row as *const (),

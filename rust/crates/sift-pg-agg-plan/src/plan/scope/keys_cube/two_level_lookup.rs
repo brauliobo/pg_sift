@@ -301,7 +301,7 @@ pub(super) fn pairs_joined_for_lmap_rti(
 }
 
 /// Verify that `p.pairs` is semi-joined to `p.fact` when `subroot` also carries
-/// the `JOIN_LEFT` to `lk.lmap_rti` (which `sift_agg_scope_pairs_joined` rejects).
+/// the `JOIN_LEFT` to `lk.lmap_rti` (which `join_pairs` rejects).
 pub(super) fn pairs_joined_for_lookup(p: *mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
     pairs_joined_for_lmap_rti(p, lk.lmap_rti, true)
 }

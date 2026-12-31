@@ -17,8 +17,6 @@ mod two_level_mat_cte_arm;
 #[cfg(feature = "host-pg")]
 mod two_level_outer;
 #[cfg(feature = "host-pg")]
-mod two_level_periods;
-#[cfg(feature = "host-pg")]
 mod two_level_union;
 use crate::guard;
 use crate::plan::abi::scope::{
@@ -27,10 +25,8 @@ use crate::plan::abi::scope::{
 use crate::plan::consts::{OID_INT8, OID_TEXT};
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::lookup_map::map_each::{const_double, expected_path, fn_rel_isolated, fn_rel_path};
-use crate::plan::scope::match_driver::{
-    sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
-};
-use crate::plan::scope::matching::pairs::{cte_query, plain_table};
+use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
+use crate::plan::scope::matching::pairs::{cte_query, joined_pairs, plain_table};
 use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
@@ -59,6 +55,8 @@ use sift_vec::scope_plan::keys_engine::{
 };
 use sift_vec::scope_plan::route_engine::{run_any_sublink_lhs, run_route_match_query};
 use sift_vec::scope_plan::{ScopeHost, ScopeHostExt};
+#[cfg(feature = "host-pg")]
+pub(super) use two_level::{KIND_PERIOD, QUERY_HAS_SET_RETURNING, ST_SETOP, query_plain_select_shape, selects_only};
 #[inline]
 pub fn mm_test(w: &[u64; 2], bit: u32) -> bool {
     let idx = (bit >> 6) as usize;
@@ -466,8 +464,7 @@ pub(super) fn lc_ext(
                     && bms_is_member(scope_pg::relation_base(p.fact.cast())?.0 as i32, lc_lat)?
                     && fact_ok(tc.root, p.fact.cast())?
                     && scope_pg::relation_shape(p.pairs.cast())?.2 == 0
-                    && sift_agg_scope_pairs_ok(&mut p)
-                    && sift_agg_scope_pairs_joined(&mut p)
+                    && joined_pairs(&mut p)?
                     && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out)
                 {
                     let copy = pg_alloc_typed::<CScopePlan>(1, false)?;

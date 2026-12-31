@@ -260,8 +260,9 @@ pub(crate) fn member_column(
     } else {
         0
     };
-    let pc = crate::plan::host::invoke::int_ptr_ptr(sift_agg_scope_period_col as *mut sift_abi::PgNode, sp, expression)?
-        as i64;
+    // SAFETY: `sp` is the plan of the scope, which outlives this call.
+    let plan = unsafe { &*sp.cast::<crate::plan::abi::scope::CScopePlan>() };
+    let pc = period_slot(plan, expression)?.map_or(0, i64::from);
     Ok((is_v, ic, pc))
 }
 pub(crate) fn member_rollup(sp: *mut sift_abi::PgNode) {

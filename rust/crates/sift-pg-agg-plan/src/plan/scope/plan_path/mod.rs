@@ -17,10 +17,9 @@ use crate::plan::scope::lookup_graph::{
     sift_agg_scope_lookup_paths,
 };
 use crate::plan::scope::map_summary::sift_agg_scope_map_each_out_col;
-use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
-use crate::plan::scope::matching::pairs::plain_table;
+use crate::plan::scope::matching::pairs::{joined_pairs, plain_table};
 use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
-use crate::plan::scope::periods::{is_int_type, period_col};
+use crate::plan::scope::periods::{Periods, is_int_type, period_slot};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
@@ -200,16 +199,14 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
                 return Ok(false);
             }
         }
-        let pc = period_col(p, n)?;
-        if pc != 0 {
+        if let Some(pc) = period_slot(pl, n)? {
             sift_rs_scope_plan_add_col(p, n, pc)?;
             return Ok(false);
         }
         if pl.spec.gset_flags != 0 {
             let n_base = crate::plan::scope::compile::unwrap_phv(n);
             let sn = crate::plan::scope::compile::strip_nulling_ptr(n_base)?;
-            let pc2 = period_col(p, sn)?;
-            if pc2 != 0 {
+            if let Some(pc2) = period_slot(pl, sn)? {
                 sift_rs_scope_plan_add_col(p, n, pc2)?;
                 return Ok(false);
             }
@@ -473,12 +470,11 @@ pub fn plan_topk_pair_ok(
     nr: i32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &*p;
+        let pl = &mut *p;
         Ok(!pl.fact.is_null()
             && !pl.pairs.is_null()
             && fact_ok(pl.root, pl.fact.cast())?
-            && sift_agg_scope_pairs_ok(p)
-            && sift_agg_scope_pairs_joined(p)
+            && joined_pairs(pl)?
             && !pl.outer
             && scope_pg::relation_shape(pl.pairs.cast())?.2 == 0
             && (nr <= 2 || { sift_agg_scope_topk_find_dims(p, brels, target) }))
@@ -629,7 +625,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
         }
         pl.spec.ntopk_dims = pl.ndim_rels;
         let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
-        pl.spec.topk_dims = tds.cast();
+        pl.spec.topk_dims = tds;
         for (k, dr) in ScopePlanView::new(pl).dim_rels().iter().enumerate() {
             let td = &mut crate::guard::opt_slice_mut(tds, pl.ndim_rels as usize)[k];
             td.left = dr.left;
@@ -672,7 +668,7 @@ pub fn plan_topk_step(p: *mut CScopePlan, target: *mut sift_abi::PgNode, step: u
                         <= SCOPE_TOPK_MAX_KEYS)
                     && (pl.summary.is_null() || pl.layout.topk > 0)
             }
-            1 => (compile_fact_quals_rs(p)) && pl.spec.ndim_filters == 0,
+            1 => compile_fact_quals_rs(p, Periods::new(pl)?) && pl.spec.ndim_filters == 0,
             2 => topk_order(p, list_first(sort_cl)?)?,
             3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
             4 => list_len(sort_cl)? == 1 || topk_tie(p, list_nth(sort_cl, 1)?)?,

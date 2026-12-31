@@ -162,14 +162,12 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
                 continue;
             }
             if !p.month_expr.is_null() && expr_eq(expr, p.month_expr.cast())? {
-                if let Some(buckets) = crate::plan::scope::periods::window::window_grain_buckets(p)? {
+                if let Some(buckets) = crate::plan::scope::periods::window::window_grain_buckets(p) {
                     keys *= buckets;
                     continue;
                 }
             }
-            if period_col(core::ptr::from_ref(p).cast_mut(), expr)? != 0
-                || crate::plan::scope::keys_cube::keys::runtime_stable_expr(expr)?
-            {
+            if period_slot(p, expr)?.is_some() || crate::plan::scope::keys_cube::keys::runtime_stable_expr(expr)? {
                 continue;
             }
             let mut is_dim = false;
@@ -477,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                     let _ = cat::append_oid(root.cast(), u64::from(fidx))?;
                 }
             }
-            for td in ScopeSpecView::new(spec).topk_dims::<CScopeTopkDim>() {
+            for td in ScopeSpecView::new(spec).topk_dims() {
                 let pk_ix = td.pk_index;
                 if pk_ix != 0 {
                     let _ = cat::append_oid(root.cast(), u64::from(pk_ix))?;

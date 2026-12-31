@@ -214,11 +214,10 @@ impl Scope {
             if *time_type.get_or_insert(ty) != ty {
                 return Ok(None);
             }
-            match cmp {
-                Cmp::Greater | Cmp::GreaterEqual => bounds.tighten_lo(value, cmp == Cmp::Greater),
-                Cmp::Less | Cmp::LessEqual => bounds.tighten_hi(value, cmp == Cmp::Less),
-                Cmp::Equal => return Ok(None),
+            if cmp == Cmp::Equal {
+                return Ok(None);
             }
+            bounds.tighten(cmp, value);
         }
         Ok(time_type.and_then(|ty| Some((ty, bounds.window(ty)?))))
     }

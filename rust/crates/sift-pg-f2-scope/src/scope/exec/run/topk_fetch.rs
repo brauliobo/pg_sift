@@ -1,4 +1,4 @@
-use super::abi::{CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED};
+use super::abi::{SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED};
 use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
 use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
 use crate::scope::exec::run::core::scope_key_datum;
@@ -102,8 +102,7 @@ pub unsafe fn topk_run(
         let nk = scan_spec.nkeys.max(0) as usize;
         let nd = sp.ntopk_dims.max(0) as usize;
         let scan_keys = opt_slice(scan_spec.key, nk);
-        let topk_dims_p: *const CScopeTopkDim = sp.topk_dims.cast();
-        let topk_dims = opt_slice(topk_dims_p, nd);
+        let topk_dims = opt_slice(sp.topk_dims, nd);
         let mut leaves: Vec<i32> = Vec::with_capacity(nk + nd + 3);
         for kc in scan_keys {
             if kc.attno > 0 {

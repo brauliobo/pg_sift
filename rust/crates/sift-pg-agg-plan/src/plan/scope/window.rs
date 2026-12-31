@@ -1,8 +1,6 @@
-use crate::guard::opt_slice;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::OID_DATE;
 use crate::plan::host::client::{node_tags, read};
-use crate::plan::scope::periods::window::expr_grain;
 use sift_abi::PgNode;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_scope_plan::window::{WindowBoundItem, windows_partial_month_count, windows_whole_units};
@@ -34,16 +32,10 @@ pub(super) unsafe fn window_bound(node: *const PgNode, strat: i32) -> WindowBoun
 
 unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
     let periods = plan.spec.nperiods.max(1) as usize;
-    let nlo = plan.spec.nlo.max(0) as usize;
-    let nhi = plan.spec.nhi.max(0) as usize;
-    let (strats, mut lo, mut hi) = unsafe {
-        (
-            opt_slice(plan.spec.bound_strat, nlo + nhi),
-            list_iter_ptr::<PgNode>(plan.lo_exprs.cast()),
-            list_iter_ptr::<PgNode>(plan.hi_exprs.cast()),
-        )
-    };
-    let (lower, upper) = strats.split_at(nlo);
+    let (lower, upper) = plan.spec.bounds();
+    let (nlo, nhi) = (lower.len(), upper.len());
+    let (mut lo, mut hi) =
+        unsafe { (list_iter_ptr::<PgNode>(plan.lo_exprs.cast()), list_iter_ptr::<PgNode>(plan.hi_exprs.cast())) };
     let mut bounds = WindowBounds {
         periods,
         nlo,
@@ -81,14 +73,7 @@ pub unsafe fn sift_agg_scope_windows_whole_units(plan: &CScopePlan) -> bool {
     if !plan.spec.ranged {
         return true;
     }
-    let grain = if plan.spec.by_month {
-        let Ok(grain) = (unsafe { expr_grain(plan.month_expr.cast()) }) else {
-            return false;
-        };
-        grain as u8
-    } else {
-        0
-    };
+    let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
     let bounds = unsafe { collect_window_bounds(plan) };
     windows_whole_units(
         true,

@@ -4,7 +4,6 @@ use crate::plan::scope::dim_map::layout_dims_vec;
 use crate::plan::scope::lookup_map::{
     lookup_append_nulls, lookup_build_path, lookup_est_groups, lookup_fk_col, lookup_rel_cost_rows, lookup_walk_outs,
 };
-use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use crate::plan::views::ScopePlanView;
@@ -96,7 +95,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
                 let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
                 lk.keys[..nk].iter().any(|k| k.kind == 3)
             });
-            let grain = if plan.spec.by_month { expr_grain(plan.month_expr.cast_const().cast())? as u8 } else { 0 };
+            let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
             let aggs = view.aggs();
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
             let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();

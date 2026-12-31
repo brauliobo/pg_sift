@@ -40,7 +40,6 @@ static inline const char * sift_calendar_unit_name(int64 stride) {
 		default:					return "month";
 	}
 }
-#define sift_agg_shift_ts_safe ((int (*)(int64 ts, Interval iv, int64 *out)) sift_vtbl_agg_plan_host_pg[254])
 SiftStatus sift_pg_f2agg_agg_qual_private_strategy(uint32 *w_0, uint32 w_1, uint32 w_2, int32 *s_0, bool b_0, bool b_1, bool b_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			o0 = (Oid) w_1;
 		Oid o1 = (Oid) w_2;
@@ -258,10 +257,6 @@ SiftStatus sift_pg_f2agg_zone_open(int64 *i_0, int64 *i_1, int64 *i_2, int32 *s_
 				(void) 0;
 			});
 		}
-	); }
-SiftStatus sift_pg_f2agg_agg_shift_ts_safe(int64 *i_0, int64 i_1, int64 *i_2, int32 *s_0, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		int			ovf = 0;
-		(*i_0) = (ovf = sift_agg_shift_ts_safe(i_1, (Interval) {.time = (*i_0), .day = s_1, .month = s_2}, i_2) ? 1 : 0, (*i_0)), (*s_0) = ovf;
 	); }
 SiftStatus sift_pg_f2agg_calendar_unit_name(int64 i_0, int32 s_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(if (!zone_is_utc(session_timezone)) {
 		const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(i_0));

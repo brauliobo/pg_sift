@@ -164,9 +164,12 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/match_driver.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/scope/matching/mod.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/matching/pairs.rs	15
 rust/crates/sift-pg-agg-plan/src/plan/scope/multi_driver.rs	3
-rust/crates/sift-pg-agg-plan/src/plan/scope/periods/cover.rs	41
-rust/crates/sift-pg-agg-plan/src/plan/scope/periods/mod.rs	49
-rust/crates/sift-pg-agg-plan/src/plan/scope/periods/window.rs	21
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/cover.rs	43
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/key_rels.rs	14
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/mod.rs	12
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/rows.rs	13
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/search.rs	4
+rust/crates/sift-pg-agg-plan/src/plan/scope/periods/series.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/mod.rs	17
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	22
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_ops.rs	15

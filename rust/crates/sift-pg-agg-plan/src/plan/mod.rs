@@ -21,6 +21,8 @@ pub mod par;
 #[cfg(feature = "host-pg")]
 pub mod pb;
 pub mod qual;
+#[cfg(feature = "host-pg")]
+pub mod query_reader;
 pub mod rewrites;
 #[cfg(feature = "host-pg")]
 pub mod s1;

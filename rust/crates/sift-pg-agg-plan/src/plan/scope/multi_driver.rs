@@ -10,7 +10,7 @@ use crate::plan::scope::lookup_map::{
     lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels, period_rel_ok_lookup,
 };
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
-use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
+use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
@@ -164,7 +164,7 @@ fn init_semi_pair_plan(
         plan.folded_member_att = semi.folded_att;
         plan.period_rel = period_rel.cast();
         plan.map_rel = map_rel.cast();
-        if !sift_agg_scope_pairs_ok(p) || !sift_agg_scope_pairs_joined(p) || (*p).outer {
+        if !joined_pairs(plan)? || plan.outer {
             return Ok(None);
         }
     }
@@ -245,7 +245,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
                         return Ok(false);
                     };
                     (*p).period_rel = period_rel.cast();
-                    let joined = sift_agg_scope_pairs_ok(p) && sift_agg_scope_pairs_joined(p) && !(*p).outer;
+                    let joined = joined_pairs(&mut *p)? && !(*p).outer;
                     if !joined
                         || !attach_dim_rels_and_check_ji(p, root, fact, period_rel, out, extra, rs, fi, pi, true)?
                     {

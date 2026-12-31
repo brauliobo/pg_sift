@@ -52,7 +52,7 @@ impl<'a> IntReader<'a> {
 }
 
 /// Header word count of the primary packed `ScopeSpec` integer list.
-pub(crate) const SPEC_HEADER_LEN: usize = 38;
+pub(crate) const SPEC_HEADER_LEN: usize = 39;
 
 /// Error returned when a packed `ScopeSpec` violates structural invariants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl SpecCodecError {
     }
 }
 
-/// Scalar fields of `ScopeSpec` (exact order matches the 38-int wire header + extra scalars).
+/// Scalar fields of `ScopeSpec` (exact order matches the 39-int wire header + extra scalars).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScopeSpecHeader {
     pub relid: u32,
@@ -121,6 +121,7 @@ pub struct ScopeSpecHeader {
     pub once: bool,
     pub month_utc: bool,
     pub month_zoned: bool,
+    pub month_grain: u8,
     pub key_rel: bool,
     pub nperiods: i32,
     pub nlabels: i32,
@@ -310,6 +311,7 @@ pub fn pack_spec_ints(h: &ScopeSpecHeader, cols: &[i32], bound_strat: &[i32], ag
         gen_hi,
         gen_lo,
         h.offset,
+        i32::from(h.month_grain),
     ]);
     let pad = |out: &mut Vec<i32>, src: &[i32], n: usize| {
         let take = src.len().min(n);
@@ -371,6 +373,7 @@ pub fn unpack_spec_ints(ints: &[i32]) -> Result<UnpackedPrimarySpec, SpecCodecEr
         summary_oid: oid(34),
         summary_gen: join_u64(hdr[35], hdr[36]),
         offset: hdr[37],
+        month_grain: hdr[38] as u8,
     };
     if h.ncols < 0 || h.nlo < 0 || h.nhi < 0 || h.naggs < 0 {
         return Err(SpecCodecError::BodyTooShort);

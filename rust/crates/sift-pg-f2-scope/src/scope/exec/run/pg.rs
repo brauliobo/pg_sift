@@ -341,7 +341,7 @@ pub unsafe fn cstring_to_text(s: *const c_char, len: i32) -> Result<Datum, SiftE
 pub unsafe fn tz_is_utc() -> bool {
     let mut oi = 0i32;
     let _ = crate::call_host_ptr(|eb| unsafe {
-        f2s_pg_tz_op(-1, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut oi, eb)
+        f2s_pg_tz_op(-1, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut oi, eb)
     });
     oi != 0
 }

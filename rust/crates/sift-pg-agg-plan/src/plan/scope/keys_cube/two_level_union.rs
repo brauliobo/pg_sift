@@ -6,9 +6,9 @@ use super::two_level::{
 use super::two_level_ad::{ad_col_label_vals, detect_outer_ad_and_sub, is_ad_date_var};
 use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
-use super::two_level_periods::{eval_to_const, period_shifts_eq, walk_union_all_rtrefs};
 use crate::plan::abi::scope::{CScopeListCubeFilter, CScopePlan, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
+use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
@@ -54,7 +54,7 @@ fn map_col_expr(e: u64, child_rti: i32) -> Result<Option<(i16, Option<u64>)>, Si
         }
         return Ok(Some((v[1] as i16, None)));
     }
-    Ok(eval_to_const(e)?.map(|c| (0, Some(c))))
+    Ok(constant(e)?.map(|c| (0, Some(c))))
 }
 
 pub(super) struct MappedArm {
@@ -488,14 +488,12 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
             arms_ok = false;
             break;
         };
-        let mut same = ar.cand.spec.relid == compiled[0].cand.spec.relid
+        let same = ar.cand.spec.relid == compiled[0].cand.spec.relid
             && ar.cand.spec.has_cover_probe == compiled[0].cand.spec.has_cover_probe
             && ar.cand.spec.cover_scope_ix == compiled[0].cand.spec.cover_scope_ix
             && ar.cand.spec.cover_key == compiled[0].cand.spec.cover_key
-            && ar.cand.spec.nperiods == compiled[0].cand.spec.nperiods
             && ar.cand.spec.by_month == compiled[0].cand.spec.by_month
             && ar.cand.spec.month_shifted == compiled[0].cand.spec.month_shifted
-            && ar.cand.spec.has_period_shift == compiled[0].cand.spec.has_period_shift
             && ar.cand.spec.month_type == compiled[0].cand.spec.month_type
             && ar.cand.spec.month_utc == compiled[0].cand.spec.month_utc
             && ar.cand.spec.month_zoned == compiled[0].cand.spec.month_zoned
@@ -505,14 +503,8 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
             && ar.member_meta.as_ref().map_or(0, |m| m.dim_exprs.len())
                 == compiled[0].member_meta.as_ref().map_or(0, |m| m.dim_exprs.len())
             && expr_eq(ar.cand.key_expr.cast(), compiled[0].cand.key_expr.cast())?
-            && expr_eq(ar.cand.lo_exprs.cast(), compiled[0].cand.lo_exprs.cast())?
-            && expr_eq(ar.cand.hi_exprs.cast(), compiled[0].cand.hi_exprs.cast())?
-            && expr_eq(ar.cand.lo_strats.cast(), compiled[0].cand.lo_strats.cast())?
-            && expr_eq(ar.cand.hi_strats.cast(), compiled[0].cand.hi_strats.cast())?
+            && same_windows(&ar.cand, &compiled[0].cand)?
             && super::two_level_dim::fact_dim_compatible(compiled[0].fact_dim.as_ref(), ar.fact_dim.as_ref())?;
-        if same && ar.cand.spec.has_period_shift {
-            same = period_shifts_eq(&ar.cand, &compiled[0].cand);
-        }
         let _ = crate::plan::host::scope::summary::scope_close((&raw mut ar.cand).cast());
         if !same {
             arms_ok = false;
@@ -589,7 +581,7 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
     for gi in 0..ong {
         let gexpr = cat::sort_expression(list_nth(ptr_addr(outer_r6.2), gi)?, outer_tl)?;
         let gaddr = ptr_addr(gexpr);
-        if eval_to_const(gaddr)?.is_some() {
+        if constant(gaddr)?.is_some() {
             continue;
         }
         if let Some(ic) = resolve_sub_var(gaddr, sub_rti as u64, &merged_cols)? {

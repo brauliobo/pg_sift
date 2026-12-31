@@ -3,7 +3,6 @@ use sift_abi::handles::Jsonb;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_zone_open(i_0: *mut i64, i_1: *mut i64, i_2: *mut i64, s_0: *mut i32);
-    pub(super) fn sift_pg_f2agg_agg_shift_ts_safe(i_0: *mut i64, i_1: i64, i_2: *mut i64, s_0: *mut i32, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2agg_calendar_unit_name(i_0: i64, s_0: i32, s_1: i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_datum_get_jsonb_p_33_7(p_0: *mut *mut Jsonb, w_0: *mut u32, b_0: bool);
     pub(super) fn sift_pg_f2agg_numeric_int8(p_0: *mut Jsonb, p_1: *mut core::ffi::c_char, i_0: *mut i64, w_1: u32, b_0: *mut bool);

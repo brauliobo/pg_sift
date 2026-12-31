@@ -4,12 +4,11 @@
 //! outer/semi join checks.
 
 use crate::scope_plan::ScopeHost;
-
-use crate::scope_plan::periods_math::const_hi_micros;
 use crate::scope_plan::{
-    BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
-    SE_ELEM_ARRAY_TYPE, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR,
-    ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
+    BOUND_FLAG_UTC_ONLY, BT_EQUAL, BT_LESS_EQUAL, OID_DATE, OID_TIMESTAMP, OID_TIMESTAMPTZ, SE_ACT_STRAT,
+    SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SN_OPEXPR,
+    SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP,
+    ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
 };
 
 pub(crate) const CV_PLAIN_SELECT: u32 = 101;
@@ -637,4 +636,32 @@ pub(crate) fn flatten_cover_node<H: ScopeHost>(
         *r = host.slist_concat(*r, rhs_rtis)?;
         Ok(true)
     })
+}
+
+/// The last microsecond that a constant upper bound of a time column admits.
+pub const fn const_hi_micros(coltype: u32, consttype: u32, isnull: bool, val: i64, strat_raw: i32) -> Option<i64> {
+    if isnull {
+        return None;
+    }
+    let strat = strat_raw & !BOUND_FLAG_UTC_ONLY;
+    let inc = if strat == BT_LESS_EQUAL { 1i64 } else { 0i64 };
+    if coltype == OID_DATE && consttype == OID_DATE {
+        let d = val as i32;
+        if d == i32::MIN || d == i32::MAX {
+            return None;
+        }
+        let Some(hi_excl) = (d as i64 + inc).checked_mul(sift_abi::pg::USECS_PER_DAY) else {
+            return None;
+        };
+        return Some(hi_excl - 1);
+    }
+    if (coltype == OID_TIMESTAMP && consttype == OID_TIMESTAMP)
+        || (coltype == OID_TIMESTAMPTZ && consttype == OID_TIMESTAMPTZ)
+    {
+        if val == i64::MIN || val == i64::MAX {
+            return None;
+        }
+        return Some((val + inc) - 1);
+    }
+    None
 }
