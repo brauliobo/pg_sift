@@ -27,7 +27,7 @@ sift-f2-cube many_args 19
 sift-f2-cube out_param 23
 sift-f2-derived many_args 15
 sift-f2-derived out_param 2
-sift-f2-fsm many_args 6
+sift-f2-fsm many_args 5
 sift-f2-fsm out_param 1
 sift-f2-l0 many_args 12
 sift-f2-l0 out_param 17
