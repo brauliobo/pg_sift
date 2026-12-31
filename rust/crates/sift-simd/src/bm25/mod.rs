@@ -5,13 +5,18 @@
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod neon;
+mod tf;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod x86;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 pub use neon::bmw128_ub_neon;
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub use tf::EXPAND;
+use tf::position_after;
+pub use tf::{TF_BLOCK, TF_PAD, TfPosition, TfRun, TfStreams, tf_decode_scalar};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-pub use x86::{bmw128_ub_avx2, tids_below_avx2, tids_below_avx512};
+pub use x86::{bmw128_ub_avx2, tf_decode_avx2, tf_decode_avx512, tids_below_avx2, tids_below_avx512};
 
 /// 128-doc Block-Max WAND header for `SiftBmw128`.
 #[repr(C)]
@@ -59,4 +64,38 @@ pub fn tids_below(tids: &[u64], lim: u64) -> u32 {
         x86 use_avx512 => tids_below_avx512,
         x86 use_avx2 => tids_below_avx2
     )
+}
+
+type TfKernel = unsafe fn(TfRun);
+
+fn tf_kernel() -> TfKernel {
+    #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+    {
+        let cpu = crate::cpu::cpu_state();
+        if cpu.use_avx512_vbmi2() {
+            return tf_decode_avx512;
+        }
+        if cpu.use_avx2() {
+            return tf_decode_avx2;
+        }
+    }
+    tf_decode_scalar
+}
+
+/// Decodes `count` frequencies with the widest kernel the CPU has and returns where the next one is. `frequencies` has
+/// room for whole blocks of [`TF_BLOCK`], and [`TF_PAD`] bytes follow what each stream needs; else this panics.
+pub fn tf_decode(frequencies: &mut [u8], streams: TfStreams<'_>, mut at: TfPosition, count: u32) -> TfPosition {
+    let end = position_after(streams, at, count as usize);
+    let run = TfRun {
+        frequencies: frequencies[..(count as usize).next_multiple_of(TF_BLOCK)].as_mut_ptr(),
+        ones: streams.ones.as_ptr(),
+        nibbles: streams.nibbles.as_ptr(),
+        escapes: streams.escapes.as_ptr(),
+        position: &raw mut at,
+        count,
+    };
+    // SAFETY: `position_after` checked the padding of each stream, and `frequencies` holds whole blocks.
+    unsafe { tf_kernel()(run) };
+    debug_assert_eq!(at, end);
+    at
 }

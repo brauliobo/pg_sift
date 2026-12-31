@@ -1,12 +1,16 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
     LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SiftAttrCodes,
-    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bits64, bm25_for_each_knorm_byte, bm25_ub_accum_loop,
-    esc_tf, expand_scalar_rs, ld64, rank_bits, ub_accum_scalar_rs, vm_scalar_rs,
+    SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_for_each_knorm_byte, bm25_ub_accum_loop, expand_scalar_rs,
+    ld64, rank_bits, tf_decode_slot, ub_accum_scalar_rs, vm_scalar_rs,
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 use core::ptr;
+tf_decode_slot!(
+    #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+    tf_decode_avx2 = sift_simd::bm25::tf_decode_avx2
+);
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
@@ -211,78 +215,6 @@ unsafe extern "C" fn select_gt_avx2(
             }
         });
         n as i32
-    }
-}
-#[inline]
-#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe fn nibbles64_avx2(out: *mut u8, nib: *const u8, nb: u32) {
-    unsafe {
-        let p = nib.add((nb >> 1) as usize);
-        let lo = _mm256_set1_epi16(0x0F0F);
-        let two = _mm256_set1_epi8(2);
-        let mut x = _mm256_loadu_si256(p.cast());
-        if (nb & 1) != 0 {
-            x = _mm256_or_si256(
-                _mm256_srli_epi64::<4>(x),
-                _mm256_slli_epi64::<60>(_mm256_loadu_si256(p.add(8).cast())),
-            );
-        }
-        let w0 = _mm256_cvtepu8_epi16(_mm256_castsi256_si128(x));
-        let w1 = _mm256_cvtepu8_epi16(_mm256_extracti128_si256::<1>(x));
-        _mm256_storeu_si256(
-            out.cast(),
-            _mm256_add_epi8(_mm256_and_si256(_mm256_or_si256(w0, _mm256_slli_epi16::<4>(w0)), lo), two),
-        );
-        _mm256_storeu_si256(
-            out.add(32).cast(),
-            _mm256_add_epi8(_mm256_and_si256(_mm256_or_si256(w1, _mm256_slli_epi16::<4>(w1)), lo), two),
-        );
-    }
-}
-#[inline(never)]
-#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn tf_decode_avx2(
-    tf: *mut u8,
-    l1: *const u8,
-    nib: *const u8,
-    esc: *const u8,
-    pos: *mut SiftTfPos,
-    count: u32,
-) {
-    unsafe {
-        let one = _mm_set1_epi8(1);
-        let x17 = _mm_set1_epi8(17);
-        let p = &mut *pos;
-        let mut nibs = [0u8; 64 + 16];
-        for i in (0..count).step_by(64) {
-            let bits = _bzhi_u64(bits64(l1, u64::from(p.rank) + u64::from(i)), (count - i).min(64));
-            if bits == 0 {
-                let v1 = _mm256_set1_epi8(1);
-                _mm256_storeu_si256(tf.add(i as usize).cast(), v1);
-                _mm256_storeu_si256(tf.add(i as usize + 32).cast(), v1);
-                continue;
-            }
-            nibbles64_avx2(nibs.as_mut_ptr(), nib, p.nib);
-            p.nib += _popcnt64(bits as i64) as u32;
-            let mut k = 0usize;
-            for j in (0..64).step_by(8) {
-                let b = ((bits >> j) & 0xFF) as u32;
-                let v = _mm_max_epu8(
-                    _mm_shuffle_epi8(_mm_loadu_si128(nibs.as_ptr().add(k).cast()), load_lut8_avx2(&LUT_EXPAND, b)),
-                    one,
-                );
-                _mm_storel_epi64(tf.add(i as usize + j).cast(), v);
-                k += b.count_ones() as usize;
-                let mut em = (_mm_movemask_epi8(_mm_cmpeq_epi8(v, x17)) as u32) & b;
-                while em != 0 {
-                    let eidx = p.esc as usize;
-                    p.esc += 1;
-                    *tf.add(i as usize + j + em.trailing_zeros() as usize) = esc_tf(*esc.add(eidx));
-                    em &= em - 1;
-                }
-            }
-        }
-        p.rank += count;
     }
 }
 #[inline(never)]

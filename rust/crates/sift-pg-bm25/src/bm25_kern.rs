@@ -3,6 +3,7 @@ use core::ffi::c_int;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub(crate) use sift_pg_base::abi::consts::SIFT_PAGEMASK_WORDS;
+use sift_simd::bm25::TfPosition;
 pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 /// C-ABI mirror of `SiftTfPos` in `src/bm25/query/query.h`.
 #[repr(C)]
@@ -12,6 +13,37 @@ pub struct SiftTfPos {
     pub nib: u32,
     pub esc: u32,
 }
+const _: () =
+    assert!(size_of::<SiftTfPos>() == size_of::<TfPosition>() && align_of::<SiftTfPos>() == align_of::<TfPosition>());
+/// A slot of the kernel table around a decoder of `sift-simd`. With the same CPU features the decoder is inlined.
+macro_rules! tf_decode_slot {
+    ($(#[$feature:meta])* $name:ident = $decode:path) => {
+        $(#[$feature])*
+        pub(crate) unsafe extern "C" fn $name(
+            tf: *mut u8,
+            l1: *const u8,
+            nib: *const u8,
+            esc: *const u8,
+            pos: *mut $crate::bm25_kern::SiftTfPos,
+            count: u32,
+        ) {
+            // SAFETY: the slot has the contract of the decoder, and `pos` is a valid position of the same layout.
+            unsafe {
+                $decode(sift_simd::bm25::TfRun {
+                    frequencies: tf,
+                    ones: l1,
+                    nibbles: nib,
+                    escapes: esc,
+                    position: pos.cast(),
+                    count,
+                })
+            };
+        }
+    };
+}
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+pub(crate) use tf_decode_slot;
+tf_decode_slot!(tf_decode_scalar_rs = sift_simd::bm25::tf_decode_scalar);
 /// C-ABI mirror of `SiftAttrCodes` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,19 +128,7 @@ macro_rules! const_for {
     };
 }
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
-    let mut table = [[0x80u8; 8]; 256];
-    const_for!(m in 0..256 => {
-        let mut rank = 0u8;
-        const_for!(j in 0..8 => {
-            if ((m >> j) & 1) != 0 {
-                table[m][j] = rank;
-                rank += 1;
-            }
-        });
-    });
-    table
-};
+pub(crate) use sift_simd::bm25::EXPAND as LUT_EXPAND;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
@@ -136,21 +156,8 @@ pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
     table
 };
 #[inline(always)]
-pub(crate) const fn esc_tf(e: u8) -> u8 {
-    if e > 255 - 17 { 255 } else { e + 17 }
-}
-#[inline(always)]
 pub(crate) unsafe fn ld64(p: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(p.cast::<u64>()) }
-}
-#[inline(always)]
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-pub(crate) unsafe fn bits64(p: *const u8, pos: u64) -> u64 {
-    unsafe {
-        let q = p.add((pos >> 3) as usize);
-        let s = (pos & 7) as u32;
-        (ld64(q) >> s) | ((u64::from(*q.add(8)) << 1) << (63 - s))
-    }
 }
 #[inline(always)]
 pub(crate) unsafe fn rank_bits(rb: *const u64, pos: u32, n: u32) -> u64 {
@@ -253,36 +260,6 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
         }
     }
     left as i32
-}
-pub(crate) unsafe extern "C" fn tf_decode_scalar_rs(
-    tf: *mut u8,
-    l1: *const u8,
-    nib: *const u8,
-    esc: *const u8,
-    pos: *mut SiftTfPos,
-    count: u32,
-) {
-    unsafe {
-        let p = &mut *pos;
-        for i in 0..count {
-            let r = p.rank;
-            p.rank += 1;
-            if ((*l1.add((r >> 3) as usize) >> (r & 7)) & 1) == 0 {
-                *tf.add(i as usize) = 1;
-                continue;
-            }
-            let nb = p.nib;
-            p.nib += 1;
-            let n = (*nib.add((nb >> 1) as usize) >> ((nb & 1) * 4)) & 15;
-            *tf.add(i as usize) = if n < 15 {
-                n + 2
-            } else {
-                let e = p.esc;
-                p.esc += 1;
-                esc_tf(*esc.add(e as usize))
-            };
-        }
-    }
 }
 pub(crate) unsafe extern "C" fn knorm_scalar_rs(
     knorm: *mut f32,

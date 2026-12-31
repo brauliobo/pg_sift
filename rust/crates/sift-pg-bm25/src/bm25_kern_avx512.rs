@@ -1,11 +1,15 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, SiftTfPos, bits64, bm25_ub_accum_loop,
+    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, bm25_ub_accum_loop, tf_decode_slot,
     ub_accum_scalar_rs,
 };
 use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2, vm_pext_avx2};
 use core::arch::x86_64::*;
 use core::ffi::c_int;
+tf_decode_slot!(
+    #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi2,avx2,bmi1,bmi2,popcnt")]
+    tf_decode_avx512 = sift_simd::bm25::tf_decode_avx512
+);
 #[inline]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -206,59 +210,6 @@ unsafe extern "C" fn select_gt_avx512(
             }
         });
         n as i32
-    }
-}
-#[inline]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe fn nibbles64_avx512(nib: *const u8, nb: u32) -> __m512i {
-    unsafe {
-        let q = _mm512_loadu_si512(nib.add((nb >> 1) as usize).cast());
-        let x = _mm512_shrdv_epi64(q, _mm512_alignr_epi64::<1>(q, q), _mm512_set1_epi64(i64::from((nb & 1) * 4)));
-        let w = _mm512_cvtepu8_epi16(_mm512_castsi512_si256(x));
-        _mm512_and_si512(_mm512_or_si512(w, _mm512_slli_epi16::<4>(w)), _mm512_set1_epi16(0x0F0F))
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn tf_decode_avx512(
-    tf: *mut u8,
-    l1: *const u8,
-    nib: *const u8,
-    esc: *const u8,
-    pos: *mut SiftTfPos,
-    count: u32,
-) {
-    unsafe {
-        let one = _mm512_set1_epi8(1);
-        let two = _mm512_set1_epi8(2);
-        let x17 = _mm512_set1_epi8(17);
-        let p = &mut *pos;
-        let (mut nb, mut e) = (p.nib, p.esc);
-        for i in (0..count).step_by(64) {
-            let bits = _bzhi_u64(bits64(l1, u64::from(p.rank) + u64::from(i)), (count - i).min(64));
-            let mut v = one;
-            if bits != 0 {
-                v = _mm512_mask_expand_epi8(one, bits, _mm512_add_epi8(nibbles64_avx512(nib, nb), two));
-                nb += _popcnt64(bits as i64) as u32;
-                let em = _mm512_mask_cmpeq_epi8_mask(bits, v, x17);
-                if em != 0 {
-                    v = _mm512_mask_expand_epi8(
-                        v,
-                        em,
-                        _mm512_adds_epu8(_mm512_loadu_si512(esc.add(e as usize).cast()), x17),
-                    );
-                    e += _popcnt64(em as i64) as u32;
-                }
-            }
-            _mm512_storeu_si512(tf.add(i as usize).cast(), v);
-        }
-        p.rank += count;
-        p.nib = nb;
-        p.esc = e;
     }
 }
 pub(crate) const BM25_TABLE_AVX512: SiftBm25Kernels = SiftBm25Kernels {

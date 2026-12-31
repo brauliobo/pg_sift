@@ -1,1 +1,2 @@
 sift-pg-agg-plan	sift-pg-runtime	blocks+56 functions+3 av+14 ax+1 extern_c+9 raw_ptr+43 many_args+1
+sift-simd	sift-pg-bm25	blocks+5 functions+4
