@@ -322,8 +322,8 @@ impl<S: PageSource + Clone, L: Liveness> TermReader<'_, S, L> {
             tf.extend_from_slice(group.frequencies(0, found.keys.len() as u32)?);
             let whole = !has_positions && field.is_none() && !found.has_dead;
             let mut at = 0;
-            while at < found.keys.len() {
-                if found.lengths[at] == 0 {
+            while let Some(&length) = found.lengths.get(at) {
+                if length == 0 {
                     at += 1;
                     continue;
                 }
@@ -339,7 +339,7 @@ impl<S: PageSource + Clone, L: Liveness> TermReader<'_, S, L> {
                     at = batch.extend(found, tf, at);
                     continue;
                 }
-                let (key, length) = (found.keys[at], found.lengths[at]);
+                let key = found.keys[at];
                 batch.keys.push(key);
                 batch.tf.push(tf[at]);
                 batch.lengths.push(field.map_or(Ok(length), |field| docs.field_length(field, key))?);
