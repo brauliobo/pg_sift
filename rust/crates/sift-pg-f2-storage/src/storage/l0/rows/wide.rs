@@ -57,50 +57,59 @@ pub unsafe fn spill_wide(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftE
     }
 }
 
-/// Leaves the pages of the wide values to whoever has the rows now.
-fn disown_wide(rows: &mut Rows) {
-    rows.clear_tag(SIFT_COLTAG_WIDE_BLOB, 0..rows.len());
-}
-
-/// Frees the pages of the wide values of rows that are not written; those that cannot be freed now are left for the
-/// next sweep.
+/// Frees the pages of the wide values of the rows that `is_dead` tells, which are not written; those that cannot be
+/// freed now are left for the next sweep.
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn release_wide(rel: *mut HostRel, rows: &mut Rows) {
-    if !has_wide(rows) {
+pub unsafe fn release_wide(rel: *mut HostRel, rows: &mut Rows, is_dead: impl Fn(&Rows, usize) -> bool) {
+    if !rows.payloads_of(SIFT_COLTAG_WIDE_BLOB).any(|(row, _)| is_dead(rows, row)) {
         return;
     }
     // SAFETY: the caller promises it.
     unsafe {
-        if release_pages(rel, rows).is_err() {
-            note_orphans(rel);
+        if release_pages(rel, rows, &is_dead).is_err() {
+            note_orphans(&*rel);
         }
     }
-    disown_wide(rows);
+    for row in 0..rows.len() {
+        if is_dead(rows, row) {
+            rows.clear_tag(SIFT_COLTAG_WIDE_BLOB, row..row + 1);
+        }
+    }
 }
 
-unsafe fn release_pages(rel: *mut HostRel, rows: &Rows) -> Result<(), SiftError> {
+unsafe fn release_pages(
+    rel: *mut HostRel,
+    rows: &Rows,
+    is_dead: impl Fn(&Rows, usize) -> bool,
+) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
         let Some(release) = host_of(rel)?.1.release_wide_ref else {
             return Ok(());
         };
-        release_inner(rel, &extents_of(rel, release, rows)?, 0)
+        release_inner(rel, &extents_of(rel, release, rows, is_dead)?, 0)
     }
 }
 
-/// The pages that the wide values of `rows` take.
+/// The pages that the wide values of the rows that `is_of` tells take.
 ///
 /// # Safety
 /// `rel` must be open, and `release` the function of its access method.
-unsafe fn extents_of(rel: *mut HostRel, release: ReleaseWideRef, rows: &Rows) -> Result<Vec<CSiftExtent>, SiftError> {
+unsafe fn extents_of(
+    rel: *mut HostRel,
+    release: ReleaseWideRef,
+    rows: &Rows,
+    is_of: impl Fn(&Rows, usize) -> bool,
+) -> Result<Vec<CSiftExtent>, SiftError> {
     let mut extents = CExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
     // SAFETY: the caller promises it; the host fills `extents` with memory of the current context.
     unsafe {
         let to = &raw mut extents;
         let found = rows
             .payloads_of(SIFT_COLTAG_WIDE_BLOB)
+            .filter(|&(row, _)| is_of(rows, row))
             .try_for_each(|(_, value)| guard(|| release(rel, value.as_ptr().cast(), value.len() as u32, to)));
         let list = opt_slice(extents.ext, extents.n.max(0) as usize).to_vec();
         if !extents.ext.is_null() {
@@ -125,15 +134,12 @@ pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Resul
         };
         let (spec, mut rows) = (&(*store).spec, new_rows(&(*store).spec)?);
         read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), &mut rows)?;
-        extents_of(host_rel, release, &rows)
+        extents_of(host_rel, release, &rows, |_, _| true)
     }
 }
 
 /// Lets the next sweep look for pages of `rel` that nothing refers to.
-///
-/// # Safety
-/// `rel` is an open relation.
-pub unsafe fn note_orphans(rel: *mut HostRel) {
-    // SAFETY: the caller promises it.
-    unsafe { sift_fsm_note_orphans(&sift_r3_uniq_rel_locator(rel)) };
+pub fn note_orphans(rel: &HostRel) {
+    // SAFETY: this reads the relation.
+    unsafe { sift_fsm_note_orphans(&sift_r3_uniq_rel_locator(ptr::from_ref(rel).cast_mut())) };
 }

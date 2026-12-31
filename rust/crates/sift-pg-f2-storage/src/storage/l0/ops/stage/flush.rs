@@ -10,7 +10,7 @@ use sift_host::SiftError;
 use sift_pg_table::types::CTxnStage;
 
 use super::del::{dels_of, sift_r3_stage_del_index_reset};
-use super::flush_rows::{ScratchTopCx, write_part_rows, write_stage};
+use super::flush_rows::{ScratchTopCx, give_back, write_part_rows, write_stage};
 use super::runs::{DelRun, sort_dels};
 use super::{rows_of, sift_cdi_cache_staged_changed, sift_r3_stg_host_event_try, stage_rows};
 use crate::f2::consts::SIFT_STAGE_FLUSH;
@@ -24,7 +24,7 @@ use crate::f2::storage::l0::ops::{
     CStageDel, PartLock, SIFT_L0_MOVED, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_mem_release_os,
 };
-use crate::f2::storage::l0::rows::{host_of, note_orphans};
+use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{
     CRelFileLocator, sift_r3_uniq_cur_subxid, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx,
@@ -196,7 +196,7 @@ pub(super) unsafe fn bulk_check(rel: *mut HostRel, st: *mut CTxnStage, at: usize
         }
         let written = {
             let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx(), c"sift stage bulk flush".as_ptr())?;
-            write_part_rows(rel, st, victim, None).inspect_err(|_| note_orphans(rel))?
+            write_part_rows(rel, st, victim, None).inspect_err(|_| give_back(rel, st))?
         };
         if written.done == SIFT_L0_MOVED {
             sift_r3_stage_flush_rows(rel, st, false)?;

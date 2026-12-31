@@ -13,6 +13,7 @@ use sift_f2_l0::rows::{RowHead, Rows};
 use sift_f2_l0::staged::{PartRange, StagedPart};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_sys::pg;
 use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CTxnStage;
 
@@ -318,7 +319,7 @@ unsafe fn write_values_of_refs(
                 rows_of(st).forget(at, next, rows.tids())?;
             }
             if !matches!(&written, Ok(written) if written.done != SIFT_L0_MOVED) {
-                release_wide(rel, &mut rows);
+                release_wide(rel, &mut rows, |_, _| true);
             }
             let written = written?;
             if written.done == SIFT_L0_MOVED {
@@ -493,6 +494,19 @@ unsafe fn cancel_deleted(st: *mut CTxnStage) -> Result<(), SiftError> {
     }
 }
 
+/// Frees the pages of the wide values of the running subtransaction, whose rows end with it after an error. Those of
+/// outer ones can still be written.
+pub(super) unsafe fn give_back(rel: *mut HostRel, st: *mut CTxnStage) {
+    unsafe {
+        let running = pg::GetCurrentSubTransactionId();
+        for at in 0..rows_of(st).parts().len() {
+            let rows = &mut rows_of(st).part_mut(at).rows;
+            release_wide(rel, rows, |rows, row| rows.subxids()[row] == running);
+        }
+        note_orphans(&*rel);
+    }
+}
+
 /// Writes all rows a transaction holds back of a relation.
 pub(super) unsafe fn write_stage(rel: *mut HostRel, st: *mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
@@ -509,7 +523,7 @@ pub(super) unsafe fn write_stage(rel: *mut HostRel, st: *mut CTxnStage, at_end: 
         }
         let mut flushed = Vec::new();
         let written = write_or_reroute(rel, st, at_end, &mut flushed);
-        written.inspect_err(|_| note_orphans(rel))?;
+        written.inspect_err(|_| give_back(rel, st))?;
         free_parts(rows_of(st).take());
         note_flushes(rel, &flushed)?;
         if at_end {

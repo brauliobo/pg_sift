@@ -120,6 +120,12 @@ SELECT pg_temp.state_of($$INSERT INTO r4_tbl SELECT g, g, pg_temp.big_txt(g) FRO
 SELECT pg_temp.state_of($$DELETE FROM r4_tbl WHERE id <= 5$$) = 'ok' AS tbl_delete_staged_ok;
 ERROR:  sift test: the commit fails after its hold (manifest_held)
 RESET sift.test_dsm_fail;
+SELECT used_blocks <= :tbl_base + 24 AS tbl_pages_back_before_sweep FROM sift.space('r4_tbl');
+ tbl_pages_back_before_sweep 
+-----------------------------
+ t
+(1 row)
+
 SELECT sift._test_f2_sweep('r4_tbl') >= 0 AS tbl_sweep_ok;
  tbl_sweep_ok 
 --------------
@@ -142,6 +148,34 @@ SELECT count(*) AS tbl_rows_intact FROM r4_tbl;
  tbl_rows_intact 
 -----------------
               20
+(1 row)
+
+-- the rows from before the savepoint keep their pages, those of the failed statement give theirs back
+SELECT used_blocks AS tbl_base FROM sift.space('r4_tbl') \gset
+BEGIN;
+INSERT INTO r4_tbl SELECT g, g, pg_temp.big_txt(g) FROM generate_series(401, 405) g;
+SAVEPOINT s;
+SET LOCAL sift.test_dsm_fail = 'manifest_held';
+INSERT INTO r4_tbl SELECT g, g, pg_temp.big_txt(g) FROM generate_series(501, 800) g;
+ERROR:  sift test: the commit fails after its hold (manifest_held)
+ROLLBACK TO s;
+COMMIT;
+SELECT used_blocks <= :tbl_base + 40 AS tbl_pages_back FROM sift.space('r4_tbl');
+ tbl_pages_back 
+----------------
+ t
+(1 row)
+
+SELECT count(*) AS rows_before_savepoint, count(*) FILTER (WHERE body = pg_temp.big_txt(id)) AS intact FROM r4_tbl WHERE id > 400;
+ rows_before_savepoint | intact 
+-----------------------+--------
+                     5 |      5
+(1 row)
+
+SELECT count(*) = 0 AS tbl_clean FROM sift.check('r4_tbl', true);
+ tbl_clean 
+-----------
+ t
 (1 row)
 
 -- 4. Explicit leaked extent is swept back cleanly

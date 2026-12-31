@@ -174,11 +174,6 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
     sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try,
 };
-#[inline]
-pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
-    let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
-    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc)) };
-}
 pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
     let mut sb = sift_pg_core::sys::root::range::SiftBound::default();
     unsafe {

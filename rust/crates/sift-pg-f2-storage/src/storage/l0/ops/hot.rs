@@ -4,9 +4,9 @@ use crate::f2::storage::l0::ops::slab_flush::hot_widen_bounds_impl;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE, SIFT_L0_HOT,
     SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, hot_write_shard, sift_l0_hot_claim,
-    sift_l0_hot_find, sift_l0_hot_unpin, sift_r3_l0_fsm_note_orphans, sift_r3_l0_hot_flush_body_try,
-    sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot,
-    sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
+    sift_l0_hot_find, sift_l0_hot_unpin, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
+    sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
+    sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
     sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try, sift_r3_l0_manifest_route_check_try,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk,
     sift_r3_l0_shm_heapref,
@@ -207,7 +207,7 @@ pub unsafe fn sift_r3_l0_settle(
         );
         unhold(shm);
         if let Err(error) = result {
-            sift_r3_l0_fsm_note_orphans(rel);
+            crate::f2::storage::l0::rows::note_orphans(&*rel);
             return Err(error);
         }
         Ok(SIFT_L0_HOT)
