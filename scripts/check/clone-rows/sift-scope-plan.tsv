@@ -1,5 +1,4 @@
 1	const	AGG_CMP_NE
-1	const	BOUND_UTC_ONLY
 1	const	BT_EQUAL
 1	const	BT_GREATER
 1	const	BT_GREATER_EQUAL
@@ -14,6 +13,7 @@
 1	const	COLT_INT2
 1	const	COLT_INT4
 1	const	COLT_INT8
+1	const	CSTRINGOID
 1	const	FCLAUSE_ARR_FLAG
 1	const	FCLAUSE_DIM_EQ_INT
 1	const	FCLAUSE_DIM_EQ_STR
@@ -93,9 +93,11 @@
 15	fn	build_extra_sel
 12	fn	decrement_weights
 4	fn	ensure_epoch
+10	fn	from_strategy
 11	fn	from_u8
 8	fn	i64_fits_type
 6	fn	map_val_type_ok
+1	fn	may_raise
 7	fn	pg_ymd_to_days
 7	fn	rel_sjs_isolated
 3	fn	scope_word_type

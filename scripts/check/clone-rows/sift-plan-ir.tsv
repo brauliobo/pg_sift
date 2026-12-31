@@ -72,7 +72,6 @@
 1	const	F_FLOAT8_INT4
 1	const	F_FLOAT8_INT8
 1	const	F_FLOAT8_JSONB
-1	const	F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL
 1	const	F_INT2_JSONB
 1	const	F_INT4_INT2
 1	const	F_INT4_JSONB
@@ -242,11 +241,13 @@
 1	const	TB_DATE_MIN
 1	const	UNNEST_TAG_BOOLEXPR
 1	const	UNNEST_TAG_NULLTEST
+5	enum	BoolOp
 10	enum	TimeGrain
 21	fn	adjust_cte_refs
 5	fn	barrier_expr_vars_ok
 15	fn	bq_apply_bool_mask
 11	fn	check_decor_lateral
+8	fn	children
 14	fn	collect_readers_walk
 26	fn	cte_ref_search_query
 2	fn	decor_level_eligible

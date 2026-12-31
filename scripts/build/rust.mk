@@ -1,4 +1,7 @@
 # scripts/build/rust.mk - shared Cargo build rules for PG, SQLite, and MariaDB hosts.
+# The build switches: empty is off, and any value is on.
+SIFT_SWITCHES := SANITIZE SIFT_HARDEN SIFT_LTO SIFT_TESTING SIFT_TEST_HELPERS
+$(foreach s,$(SIFT_SWITCHES),$(if $(filter 0 no off false,$($(s))),$(error $(s)=$($(s)) does not switch it off: set it to nothing ($(s)=))))
 CARGO ?= cargo
 SIFT_RUST_ROOT := $(or $(SIFT_SRCDIR),.)
 SIFT_RUST_DIR ?= $(SIFT_RUST_ROOT)/rust

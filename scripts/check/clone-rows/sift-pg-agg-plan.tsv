@@ -1,10 +1,7 @@
-12	block	arm0_period_att_idx
 11	block	bounded_real_expr
 13	block	check_layout_and_key_codes
 9	block	check_unsafe_union_scan
-17	block	compile_arm_body
-16	block	compile_inner_spec
-35	block	compile_inner_spec
+31	block	compile_arm_body
 12	block	extract_left_key
 8	block	has_extern_param
 8	block	has_param_tree
@@ -48,7 +45,6 @@
 1	const	F_FLOAT8DIV
 1	const	F_FLOAT8MI
 1	const	F_FLOAT8PL
-1	const	F_GENERATE_SERIES_TIMESTAMP
 1	const	F_GEN_SERIES_I4_2
 1	const	F_GEN_SERIES_I8_2
 1	const	F_GEN_SERIES_I8_3
@@ -76,7 +72,6 @@
 1	const	OID_FLOAT4
 1	const	OID_INT4RANGE
 1	const	OID_INT8RANGE
-1	const	OID_INTERVAL
 1	const	OID_TEXTARRAY
 1	const	OSA_RECORD_BYTES
 1	const	PATH_CNF_CLAUSES
@@ -208,12 +203,10 @@
 10	fn	column_definition
 9	fn	column_scale
 3	fn	compare_values
-4	fn	compile_periods
 2	fn	compile_scan_and_semi
 10	fn	compile_scan_fact
 6	fn	conn_keys_has
 3	fn	conn_stamp_to_c
-5	fn	const_day_int_val
 3	fn	const_info
 4	fn	const_info
 10	fn	const_text_eq
@@ -260,7 +253,6 @@
 5	fn	end_scan
 5	fn	equivalence_class
 15	fn	eval
-4	fn	eval_to_const
 4	fn	evaluate
 7	fn	evaluate
 10	fn	exec_ap_scope_exec_0_24
@@ -342,6 +334,7 @@
 2	fn	integer_operator_strategy
 6	fn	is_const_list
 9	fn	is_value_text
+11	fn	is_wrapper
 3	fn	iter_begin
 5	fn	jb_iter_init
 6	fn	jb_lit
@@ -357,7 +350,6 @@
 5	fn	json_type_inner
 3	fn	jsonb_equal
 8	fn	jt_has_var
-17	fn	key_side_out_walk
 9	fn	key_slot
 5	fn	keyed_next_finish
 15	fn	keyed_shm_find
@@ -398,6 +390,7 @@
 8	fn	mentions_rel
 6	fn	month_key_ok
 5	fn	mutate_vars_state
+4	fn	next_part
 7	fn	next_set_state
 3	fn	null_test
 2	fn	nulltest_arg_fields
@@ -434,7 +427,6 @@
 3	fn	path_keys
 10	fn	pattern_array
 12	fn	pb_slice_mut
-4	fn	periods_begin
 10	fn	pg_call_ret
 13	fn	pg_call_ret
 7	fn	pg_sqlstate
@@ -568,7 +560,7 @@
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
 10	fn	sift_agg_scope_map_each_group
-8	fn	sift_agg_scope_partial_month_periods
+9	fn	sift_agg_scope_partial_month_periods
 7	fn	sift_agg_scope_planned
 7	fn	sift_agg_scope_scan_planned
 17	fn	sift_agg_scope_try_map_each
@@ -626,7 +618,6 @@
 3	fn	special_join
 12	fn	special_varnos
 8	fn	split_machine_clause
-12	fn	srf_select_shape_ok
 11	fn	ssj_to_ir
 7	fn	star_dim
 1	fn	star_dim_lim
@@ -656,7 +647,6 @@
 5	fn	trunc_unit_back_days
 5	fn	try_expr_children_fast
 6	fn	try_index_candidate
-5	fn	try_periods
 3	fn	two_const_double
 7	fn	two_inner_raises
 5	fn	two_key_input
@@ -744,9 +734,9 @@
 7	struct	CScopeLookupJoin
 10	struct	CScopeLookupKey
 6	struct	CScopeLookupRel
-79	struct	CScopePlan
+74	struct	CScopePlan
 5	struct	CScopeRtiPool
-104	struct	CScopeSpec
+105	struct	CScopeSpec
 8	struct	CScopeTopkDim
 9	struct	CShmKeyedScope
 9	struct	CSiftAggBatchFull

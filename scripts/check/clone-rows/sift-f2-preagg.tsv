@@ -8,8 +8,8 @@
 12	block	unpack_cell
 1	const	BATCH_CD
 1	const	BATCH_DV
-1	const	DV_ALL_SETTLED
 1	const	DV_HAS_COV
+1	const	DV_HAS_XMAX
 1	const	GLOBAL_GEN
 1	const	MONTH_DAY_MAX
 1	const	MONTH_DAY_MIN
