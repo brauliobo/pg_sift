@@ -6,7 +6,9 @@ use super::prims::{
     sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try,
     sift_f2s3_tail_visit,
 };
-use crate::f2::manifest::fsm::check::{query_slab_dir, sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from};
+use crate::f2::manifest::fsm::check::{
+    query_slab_dir, sift_rs_fsm_meta_move_short_below, sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from,
+};
 use crate::f2::manifest::fsm::rehome_coalesce::move_meta_below;
 use crate::f2::manifest::fsm::rt_release::reclaim_rel;
 use crate::f2::storage::abi::base::{CExtent, pg_free};
@@ -248,11 +250,7 @@ pub(super) unsafe fn tail_collect(
         };
         let res = (|| -> Result<(), SiftError> {
             let resuming = !resume.is_null();
-            let ranges = if resuming {
-                Vec::new()
-            } else {
-                query_slab_dir(rel, |dir, root| dir.slab_ranges(root))?
-            };
+            let ranges = if resuming { Vec::new() } else { query_slab_dir(rel, |dir, root| dir.slab_ranges(root))? };
             let limit = if resuming {
                 let r = &mut *resume;
                 r.blocks = 0;
@@ -462,7 +460,7 @@ pub(super) unsafe fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key
             if any_rehomed {
                 let list_pages = if act == 1 { e.nparts.div_ceil(SIFT_PARTLIST_CAP as u32).max(1) } else { 0 };
                 let need = list_pages.saturating_add(SIFT_FSM_REHOME_SLACK * 2);
-                if sift_rs_fsm_meta_short_below(rel, lo, need, true)? > 0 {
+                if sift_rs_fsm_meta_move_short_below(rel, lo, need, true)? > 0 {
                     reclaim_rel(rel, true, true)?;
                 }
             }

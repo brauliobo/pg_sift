@@ -22,6 +22,7 @@ use sift_f2_wire::key_marks::reader::KeyMarksShape;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 /// The key marks that something keeps beside the memory they are in. Zeros are none.
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct HeldKeyMarks {
     blob: *const u8,

@@ -293,10 +293,12 @@
 8	fn	from_u8
 10	fn	from_u8
 8	fn	gcd64
+4	fn	lo
 8	fn	max_trim
 13	fn	numeric_spans
 6	fn	put
 4	fn	sub_hi
+2	fn	sub_time_bounds
 7	struct	CJrnlColRelCache
 10	struct	CJrnlXactInfo
 5	struct	CKeyPresentHdr

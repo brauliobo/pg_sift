@@ -34,7 +34,6 @@
 10	fn	new
 3	fn	overlaps
 5	fn	pg_try_eb_or
-6	fn	pg_try_out
 3	fn	read_in
 7	fn	shape
 6	fn	wide

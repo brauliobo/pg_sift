@@ -10,6 +10,5 @@
 9	struct	SiftColPred
 21	struct	SiftColPrune
 15	struct	SiftColSchema
-16	struct	SiftKeyMarks
 11	struct	SiftKeyPlan
 8	struct	SiftKeyVal

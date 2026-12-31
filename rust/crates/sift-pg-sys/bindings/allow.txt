@@ -173,7 +173,6 @@ CreateStandaloneExprContext
 CreateTemplateTupleDesc
 CreateTrigStmt
 CreateTupleDescCopy
-CreateTupleDescTruncatedCopy
 CteScan
 CurrentMemoryContext
 CurrentResourceOwner

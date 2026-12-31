@@ -125,12 +125,7 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: *const CPartDesc) -> Resu
         Ok(())
     }
 }
-fn pin_dv_ensure(
-    rel: &HostRel,
-    pin: &CSiftF2PartPin,
-    have_slen: bool,
-    cur_slen: u32,
-) -> Result<*const CDv, SiftError> {
+fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, have_slen: bool, cur_slen: u32) -> Result<*const CDv, SiftError> {
     unsafe {
         let (d, is_cur, p_gen, p_blk, p_len, d_snap) = {
             let d = &raw const pin.desc;

@@ -396,6 +396,7 @@ pub(crate) fn sift_rs_f2b_lineage_eval_lossless(
     )
 }
 fn encode_event(event: &CSiftLineageEvent, out: &mut Vec<u8>) {
+    let put_u32s = |out: &mut Vec<u8>, vals: &[u32]| vals.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     let header = event.header();
     for field in [header.seq, header.base_manifest_version, header.part_id] {
         out.extend_from_slice(&field.to_le_bytes());
@@ -405,25 +406,21 @@ fn encode_event(event: &CSiftLineageEvent, out: &mut Vec<u8>) {
     counts.iter().for_each(|count| out.extend_from_slice(&count.to_le_bytes()));
     for part in event.old_parts().iter().chain(event.new_parts()) {
         out.extend_from_slice(&part.part_gen.to_le_bytes());
-        out.extend_from_slice(&part.ngranules.to_le_bytes());
-        out.extend_from_slice(&part.pad.to_le_bytes());
+        put_u32s(out, &[part.ngranules, part.pad]);
         out.extend_from_slice(&part.nrows.to_le_bytes());
         out.extend_from_slice(&part.ndead.to_le_bytes());
     }
     for map in event.gran_map() {
         out.extend_from_slice(&map.old_gen.to_le_bytes());
-        out.extend_from_slice(&map.old_granule.to_le_bytes());
-        out.extend_from_slice(&map.ngranules.to_le_bytes());
+        put_u32s(out, &[map.old_granule, map.ngranules]);
         out.extend_from_slice(&map.new_gen.to_le_bytes());
-        out.extend_from_slice(&map.new_granule.to_le_bytes());
-        out.extend_from_slice(&map.flags.to_le_bytes());
+        put_u32s(out, &[map.new_granule, map.flags]);
     }
     for row in event.folded() {
         out.extend_from_slice(&row.old_gen.to_le_bytes());
         out.extend_from_slice(&row.tid.to_le_bytes());
         out.extend_from_slice(&row.old_granule.to_le_bytes());
-        out.extend_from_slice(&row.old_row.to_le_bytes());
-        out.extend_from_slice(&row.flags.to_le_bytes());
+        [row.old_row, row.flags].iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     }
 }
 /// The log with only the events that name one of the parts, and how many they are. No bytes when that is all or none.

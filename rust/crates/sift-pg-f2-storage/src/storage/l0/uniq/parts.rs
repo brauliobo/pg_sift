@@ -2,9 +2,9 @@
 
 use crate::f2::storage::l0::uniq::bloom::{self, Block};
 use crate::f2::storage::l0::uniq::cache::{CachedFilter, FilterKind, fits, has_room};
-use crate::f2::storage::l0::uniq::part_io::{PinnedPart, StoredFilter};
+use crate::f2::storage::l0::uniq::part_io::{PinnedKeyPart, StoredFilter};
 use crate::f2::storage::l0::uniq::persist::{uniq_persist_load, uniq_persist_store};
-use crate::f2::storage::l0::uniq::plan::{Plan, Reach};
+use crate::f2::storage::l0::uniq::plan::{KeyReach, UniquePlan};
 use crate::f2::storage::l0::uniq::row::KeyRows;
 use crate::f2::storage::l0::uniq::{
     CUniqPartId, SIFT_FIB64, SIFT_FOLD64, sift_r3_uniq_cache_limit_bytes, sift_r3_uniq_cache_used_in_xact,
@@ -25,8 +25,8 @@ const COMMON_ROWS_MAX: u64 = 16384;
 const COVERED_MAX: usize = 4096;
 /// How many keys of parts that are gone the common filter can have.
 const STALE_KEYS_MAX: u64 = 4096;
-const BITS_PER_KEY: u32 = 16;
-const BITS_PER_KEY_LARGE: u32 = 8;
+const PART_BITS_PER_KEY: u32 = 16;
+const PART_BITS_PER_KEY_LARGE: u32 = 8;
 const COMMON_PROBES: usize = 4;
 const COMMON_BLOCKS_MIN: usize = 1024;
 const COMMON_BLOCKS_MAX: usize = 262_144;
@@ -75,8 +75,12 @@ pub(super) struct PartKeys;
 
 impl FilterKind for PartKeys {
     type In<'c> = PartsFilter<'c>;
-    const PARTS: bool = true;
-    const NAME: &'static CStr = c"sift cache unique part keys";
+    fn of_parts() -> bool {
+        true
+    }
+    fn name() -> &'static CStr {
+        c"sift cache unique part keys"
+    }
 
     fn new<'c>(memory: McxtRef<'c>) -> Result<PartsFilter<'c>, SiftError> {
         Ok(PartsFilter {
@@ -138,7 +142,7 @@ impl<'c> Common<'c> {
 /// A filter for the keys of one part. `None` when the cache has no room for it and `more` bytes.
 fn bloom_of<'c>(tags: &[u32], more: usize, memory: McxtRef<'c>) -> Result<Option<PgSlice<'c, Block>>, SiftError> {
     let large = tags.len() as u64 > COMMON_ROWS_MAX * 4;
-    let count = bloom::blocks_for(tags.len() as u32, if large { BITS_PER_KEY_LARGE } else { BITS_PER_KEY });
+    let count = bloom::blocks_for(tags.len() as u32, if large { PART_BITS_PER_KEY_LARGE } else { PART_BITS_PER_KEY });
     if !has_room(count * size_of::<Block>() + more) {
         return Ok(None);
     }
@@ -191,7 +195,7 @@ impl<'c> PartsFilter<'c> {
         {
             return Ok(Some((bloom, None)));
         }
-        let pinned = PinnedPart::new(rows.index, partition_id, part)?;
+        let pinned = PinnedKeyPart::new(rows.index, partition_id, part)?;
         if stored {
             match pinned.filter(memory)? {
                 StoredFilter::Missing => {}
@@ -231,8 +235,8 @@ impl<'c> PartsFilter<'c> {
     fn refresh(
         &mut self,
         rows: &KeyRows<'_>,
-        plan: Plan<'_>,
-        reach: &Reach,
+        plan: UniquePlan<'_>,
+        reach: &KeyReach,
         cover: bool,
         memory: McxtRef<'c>,
     ) -> Result<(), SiftError> {
@@ -287,7 +291,7 @@ impl<'c> PartsFilter<'c> {
     }
 
     /// Lists the parts that have no filter.
-    fn list_others(&mut self, plan: Plan<'_>, memory: McxtRef<'c>) -> Result<(), SiftError> {
+    fn list_others(&mut self, plan: UniquePlan<'_>, memory: McxtRef<'c>) -> Result<(), SiftError> {
         let parts =
             plan.lists().iter().enumerate().flat_map(|(at, list)| list.parts().iter().map(move |part| (at, part)));
         let others: Vec<_> = parts.filter(|(_, part)| self.find(&part_id(part)).is_none()).collect();
@@ -300,7 +304,7 @@ impl<'c> PartsFilter<'c> {
     }
 
     /// The parts of the plan that can hold the key.
-    fn candidates<'p>(&'p self, plan: Plan<'p>, tag: u32) -> Vec<(usize, &'p CSiftPartDesc)> {
+    fn candidates<'p>(&'p self, plan: UniquePlan<'p>, tag: u32) -> Vec<(usize, &'p CSiftPartDesc)> {
         let mut found: Vec<_> = self.others.iter().map(|(partition, part)| (*partition, part)).collect();
         let common = self.common.as_ref().is_some_and(|common| common.can_hold(tag));
         let holds = |part: &&Covered<'_>| (common || part.tags.is_none()) && bloom::has_tag(&part.bloom, tag);
@@ -312,11 +316,11 @@ impl<'c> PartsFilter<'c> {
 
 /// The plan with only the partitions and the parts that the probe can meet.
 fn narrowed<'a>(
-    plan: Plan<'a>,
-    reach: &Reach,
+    plan: UniquePlan<'a>,
+    reach: &KeyReach,
     mut parts: Vec<(usize, &CSiftPartDesc)>,
     memory: McxtRef<'a>,
-) -> Result<Plan<'a>, SiftError> {
+) -> Result<UniquePlan<'a>, SiftError> {
     parts.retain(|(at, part)| reach.partitions.contains(at) && (!reach.bounded || reach.meets(part)));
     sort_by_key(&mut parts[..], |(at, _)| *at);
     let mut copies = PgVec::with_capacity_in(memory, parts.len())?;
@@ -337,8 +341,8 @@ fn narrowed<'a>(
 fn ready(
     filter: &mut CachedFilter<PartKeys>,
     rows: &KeyRows<'_>,
-    plan: Plan<'_>,
-    reach: &Reach,
+    plan: UniquePlan<'_>,
+    reach: &KeyReach,
     cover: bool,
 ) -> Result<bool, SiftError> {
     if filter.with(|_, filter| filter.torn) {
@@ -381,12 +385,12 @@ fn ready(
 /// With `cover` it reads the keys of parts that have no filter yet.
 pub(super) fn without_parts<'a>(
     rows: &KeyRows<'_>,
-    plan: Plan<'a>,
-    reach: &Reach,
+    plan: UniquePlan<'a>,
+    reach: &KeyReach,
     key: u64,
     cover: bool,
     memory: McxtRef<'a>,
-) -> Result<Plan<'a>, SiftError> {
+) -> Result<UniquePlan<'a>, SiftError> {
     let part_id = match reach.partitions {
         Range { start, end } if start + 1 == end => plan.partitions()[start].part_id,
         _ => 0,

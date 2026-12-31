@@ -2,11 +2,11 @@
 
 use crate::f2::storage::col_delta::CF2KeyRange;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush;
-use crate::f2::storage::l0::uniq::key::KeyValues;
+use crate::f2::storage::l0::uniq::key::UniqueKeyValues;
 use crate::f2::storage::l0::uniq::parts::without_parts;
-use crate::f2::storage::l0::uniq::plan::Plan;
+use crate::f2::storage::l0::uniq::plan::UniquePlan;
 use crate::f2::storage::l0::uniq::row::{
-    DirtySnapshot, KeyReader, KeyRows, KeyScan, RunningXact, Seen, TableFetch, Versions,
+    DirtySnapshot, KeyReader, KeyRows, RunningXact, Seen, TableFetch, UniqueKeyScan, Versions,
 };
 use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_probe};
 use crate::f2::storage::l0::uniq::slab::without_slabs;
@@ -36,13 +36,13 @@ pub(super) enum Conflict {
 /// The key of a row and what the filters and the registry keep of it.
 pub(super) struct Probed<'a> {
     pub(super) rows: KeyRows<'a>,
-    pub(super) key: KeyValues<'a>,
+    pub(super) key: UniqueKeyValues<'a>,
     pub(super) registered: CUniqKey,
 }
 
 /// The published rows that can have the key, before a look at the slabs.
 pub(super) struct Published<'m> {
-    plan: Plan<'m>,
+    plan: UniquePlan<'m>,
     range: CF2KeyRange,
     version: (u64, u64),
 }
@@ -66,7 +66,7 @@ pub(super) fn spill(index: &HostRel) -> Result<(), SiftError> {
 }
 
 impl<'a> Probed<'a> {
-    pub(super) fn new(rows: KeyRows<'a>, key: KeyValues<'a>) -> Result<Self, SiftError> {
+    pub(super) fn new(rows: KeyRows<'a>, key: UniqueKeyValues<'a>) -> Result<Self, SiftError> {
         let registered = key.registered(rows.index.locator(), key.hash()?)?;
         Ok(Self { rows, key, registered })
     }
@@ -80,12 +80,12 @@ impl<'a> Probed<'a> {
         guard(|| unsafe {
             *to = crate::host::sift_f2_scan_lead_range(rows.index.as_ptr(), keys.as_ptr().cast(), keys.len() as i32);
         })?;
-        let plan = Plan::current(rows.index, Some(&range), memory)?;
+        let plan = UniquePlan::current(rows.index, Some(&range), memory)?;
         let narrow = without_parts(rows, plan, &plan.reach(&range), self.registered.fp64, cover, memory)?;
         Ok(Published { plan: narrow, range, version: plan.version() })
     }
 
-    fn with_slabs<'m>(&self, found: &Published<'m>, memory: McxtRef<'m>) -> Result<Plan<'m>, SiftError> {
+    fn with_slabs<'m>(&self, found: &Published<'m>, memory: McxtRef<'m>) -> Result<UniquePlan<'m>, SiftError> {
         without_slabs(&self.rows, found.plan, &found.range, self.registered.fp64, memory)
     }
 
@@ -107,12 +107,12 @@ impl<'a> Probed<'a> {
         Ok(Conflict::None)
     }
 
-    fn published_conflict(&self, own: CItemPointerData, plan: Plan<'_>) -> Result<Conflict, SiftError> {
+    fn published_conflict(&self, own: CItemPointerData, plan: UniquePlan<'_>) -> Result<Conflict, SiftError> {
         if plan.is_empty() {
             return Ok(Conflict::None);
         }
         let (dirty, keys) = (DirtySnapshot::new(), self.key.scan_keys()?);
-        let mut scan = KeyScan::new(&self.rows, plan, &keys, &dirty)?;
+        let mut scan = UniqueKeyScan::new(&self.rows, plan, &keys, &dirty)?;
         while let Some(row) = scan.next()? {
             let at = row.tid();
             if at != own && self.rows.with_key(&row, |key| key.equals(&self.key))? {
@@ -149,7 +149,7 @@ impl Conflict {
 /// What a dirty scan for a whole key of a unique index has to read.
 #[derive(Debug)]
 pub struct UniqLookup<'a> {
-    pub plan: Plan<'a>,
+    pub plan: UniquePlan<'a>,
     /// The rows that are not in the index yet.
     pub hits: Vec<CUniqHit>,
 }

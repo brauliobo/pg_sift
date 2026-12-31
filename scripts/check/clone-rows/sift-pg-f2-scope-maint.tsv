@@ -351,7 +351,6 @@
 12	fn	sift_pg_call_write_at
 12	fn	sift_pg_call_write_mark
 15	fn	sift_pg_dims_finalize
-9	fn	sift_pg_fsm_move_meta_below
 12	fn	sift_pg_horizon_u64
 16	fn	sift_pg_keystore_open_refresh
 15	fn	sift_pg_manifest_read_parts
@@ -407,6 +406,7 @@
 6	fn	sift_rs_f2b_bridge_subxact_cb
 7	fn	sift_rs_f2b_cow_dead_bytes
 21	fn	sift_rs_f2b_filter_live_replaced
+4	fn	sift_rs_f2b_lineage_eval_folded
 21	fn	sift_rs_f2b_rowset_to_cache_entry
 27	fn	sift_rs_test_preagg_index_part
 14	fn	sift_scope_am_plan_impact
@@ -439,6 +439,7 @@
 6	fn	span_meets
 2	fn	span_month_local
 10	fn	spm_it_next
+7	fn	sql_output
 11	fn	src_runs
 8	fn	sub_lru_push_head
 7	fn	timed_head

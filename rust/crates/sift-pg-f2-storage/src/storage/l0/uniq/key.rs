@@ -17,7 +17,7 @@ const LOOKUP: i32 = pg::TYPECACHE_LT_OPR
     | pg::TYPECACHE_HASH_EXTENDED_PROC_FINFO;
 
 #[derive(Debug)]
-struct KeyColumn {
+struct UniqueColumn {
     /// The column of the table, or 0 for an expression.
     attno: i16,
     type_id: u32,
@@ -33,25 +33,25 @@ struct KeyColumn {
 
 #[derive(Debug)]
 pub(super) struct UniqueKey {
-    columns: Vec<KeyColumn>,
+    columns: Vec<UniqueColumn>,
     nulls_not_distinct: bool,
 }
 
 /// The key of one row.
 #[derive(Clone, Copy)]
-pub(super) struct KeyValues<'a> {
+pub(super) struct UniqueKeyValues<'a> {
     key: &'a UniqueKey,
     values: &'a [Datum],
     nulls: &'a [bool],
 }
 
 /// The conditions of an index scan for one key.
-pub(super) struct ScanKeys<'a> {
+pub(super) struct UniqueScanKeys<'a> {
     keys: Vec<MaybeUninit<ScanKeyData>>,
-    values: PhantomData<KeyValues<'a>>,
+    values: PhantomData<UniqueKeyValues<'a>>,
 }
 
-impl KeyColumn {
+impl UniqueColumn {
     /// # Safety
     /// As [`UniqueKey::new`].
     unsafe fn new(index: &HostRel, at: usize, memory: McxtRef<'_>) -> Result<Self, SiftError> {
@@ -128,7 +128,7 @@ impl UniqueKey {
         let Some(shape) = index.index() else { return Err(SiftError::invariant("a table has no unique key")) };
         // SAFETY: the caller upholds the same contract.
         let columns =
-            (0..shape.keys).map(|at| unsafe { KeyColumn::new(index, at, memory) }).collect::<Result<_, _>>()?;
+            (0..shape.keys).map(|at| unsafe { UniqueColumn::new(index, at, memory) }).collect::<Result<_, _>>()?;
         Ok(Self { columns, nulls_not_distinct: shape.nulls_not_distinct })
     }
 
@@ -148,13 +148,15 @@ impl UniqueKey {
     /// # Safety
     /// Both arrays have an entry for each column of the key. A value that is not null is of the type of its
     /// column and lives for `'a`.
-    pub(super) unsafe fn values<'a>(&'a self, values: *const Datum, nulls: *const bool) -> KeyValues<'a> {
+    pub(super) unsafe fn values<'a>(&'a self, values: *const Datum, nulls: *const bool) -> UniqueKeyValues<'a> {
         // SAFETY: the caller vouches for the arrays.
-        unsafe { KeyValues { key: self, values: opt_slice(values, self.len()), nulls: opt_slice(nulls, self.len()) } }
+        unsafe {
+            UniqueKeyValues { key: self, values: opt_slice(values, self.len()), nulls: opt_slice(nulls, self.len()) }
+        }
     }
 }
 
-impl<'a> KeyValues<'a> {
+impl<'a> UniqueKeyValues<'a> {
     pub(super) const fn values(&self) -> &'a [Datum] {
         self.values
     }
@@ -168,12 +170,12 @@ impl<'a> KeyValues<'a> {
         !self.key.nulls_not_distinct && self.nulls.contains(&true)
     }
 
-    fn columns(&self) -> impl Iterator<Item = (&'a KeyColumn, Option<&'a Datum>)> + use<'a> {
+    fn columns(&self) -> impl Iterator<Item = (&'a UniqueColumn, Option<&'a Datum>)> + use<'a> {
         let Self { key, values, nulls } = *self;
         key.columns.iter().zip(values).zip(nulls).map(|((column, value), null)| (column, (!null).then_some(value)))
     }
 
-    pub(super) fn equals(&self, other: &KeyValues<'_>) -> Result<bool, SiftError> {
+    pub(super) fn equals(&self, other: &UniqueKeyValues<'_>) -> Result<bool, SiftError> {
         if !core::ptr::eq(self.key, other.key) {
             return Err(SiftError::invariant("two rows are compared by the keys of different indexes"));
         }
@@ -234,7 +236,7 @@ impl<'a> KeyValues<'a> {
         if self.is_free() { Ok(0) } else { Ok(self.registered(CRelFileLocator::default(), 0)?.fp64) }
     }
 
-    pub(super) fn scan_keys(&self) -> Result<ScanKeys<'a>, SiftError> {
+    pub(super) fn scan_keys(&self) -> Result<UniqueScanKeys<'a>, SiftError> {
         let mut keys = vec![MaybeUninit::uninit(); self.key.len()];
         let to = &mut keys[..];
         // SAFETY: the function fills the whole entry. The equality function was looked up for this type.
@@ -249,11 +251,11 @@ impl<'a> KeyValues<'a> {
                 pg::ScanKeyEntryInitialize(to.as_mut_ptr(), flags as i32, at, strategy, kind, order, equal, value);
             }
         })?;
-        Ok(ScanKeys { keys, values: PhantomData })
+        Ok(UniqueScanKeys { keys, values: PhantomData })
     }
 }
 
-impl ScanKeys<'_> {
+impl UniqueScanKeys<'_> {
     pub(super) const fn len(&self) -> usize {
         self.keys.len()
     }

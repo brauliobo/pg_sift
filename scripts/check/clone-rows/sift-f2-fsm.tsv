@@ -14,7 +14,7 @@
 2	fn	is_root_kept
 16	fn	load
 11	fn	open_fsm_writer
-6	fn	read
+5	fn	read
 3	fn	read_list_page
 4	fn	read_root
 4	fn	read_root_via
@@ -22,17 +22,14 @@
 3	fn	set_with_free
 3	fn	slab_at
 9	fn	slab_mark_free
-7	struct	EmptyDropMutation
 12	struct	FsmStats
 11	struct	QuarantinePeek
 5	struct	RelLocator
-14	struct	RepackEnv
 17	struct	SiftFsmMetaPageData
 5	struct	SiftFsmRootV2
 5	struct	SiftFsmSlab
 8	struct	SiftFsmStructQueue
 10	struct	SiftQueueDirectory
-7	struct	SuffixTrimMutation
 8	struct	TailCoarse
 1	text	A free run disappeared while the allocator held it exclusive
 1	text	An allocator list loops.

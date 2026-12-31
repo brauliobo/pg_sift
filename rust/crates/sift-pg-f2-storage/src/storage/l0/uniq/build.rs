@@ -3,8 +3,8 @@
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::storage::abi::base::CColValue;
 use crate::f2::storage::abi::structs::CSiftF2Rel;
-use crate::f2::storage::l0::uniq::key::{KeyValues, UniqueKey};
-use crate::f2::storage::l0::uniq::row::{OwnedSlot, keep};
+use crate::f2::storage::l0::uniq::key::{UniqueKey, UniqueKeyValues};
+use crate::f2::storage::l0::uniq::row::{ExecutorSlot, keep};
 use crate::f2::storage::l0::uniq::sift_r3_uniq_key_exact;
 use crate::f2::storage::l0::uniq::violation::violation;
 use crate::f2::storage::root::stor::compact_prune::schema_of;
@@ -31,7 +31,7 @@ pub struct KeySort<'a> {
     table: &'a HostRel,
     key: UniqueKey,
     sort: NonNull<Tuplesortstate>,
-    row: OwnedSlot,
+    row: ExecutorSlot,
     columns: pg::TupleDesc,
 }
 
@@ -85,8 +85,11 @@ impl<'a> KeySort<'a> {
         // SAFETY: the arrays have an entry for each key, and the sort copies them.
         unsafe {
             let (columns, sort) = guard(|| {
-                let columns =
-                    pg::CreateTupleDescTruncatedCopy((*index.as_ptr().cast::<pg::RelationData>()).rd_att, count);
+                let described = (*index.as_ptr().cast::<pg::RelationData>()).rd_att;
+                let columns = pg::CreateTemplateTupleDesc(count);
+                for at in 1..=shape.keys as i16 {
+                    pg::TupleDescCopyEntry(columns, at, described, at);
+                }
                 let (memory, coordinate) = (budget as c_int, coordinate.cast());
                 let sort = pg::tuplesort_begin_heap(
                     columns,
@@ -101,7 +104,7 @@ impl<'a> KeySort<'a> {
                 );
                 (columns, sort)
             })?;
-            let row = OwnedSlot::new(|| pg::MakeSingleTupleTableSlot(columns, &raw const pg::TTSOpsVirtual))?;
+            let row = ExecutorSlot::new(|| pg::MakeSingleTupleTableSlot(columns, &raw const pg::TTSOpsVirtual))?;
             let sort = NonNull::new(sort).ok_or_else(|| SiftError::invariant("PostgreSQL made no sort"))?;
             Ok(Some(Self { index, table, key, sort, row, columns }))
         }
@@ -128,12 +131,12 @@ impl<'a> KeySort<'a> {
         })?)
     }
 
-    fn sorted_slot(&self) -> Result<OwnedSlot, SiftError> {
+    fn sorted_slot(&self) -> Result<ExecutorSlot, SiftError> {
         // SAFETY: the descriptor lives as long as the sort.
-        unsafe { OwnedSlot::new(|| pg::MakeSingleTupleTableSlot(self.columns, &raw const pg::TTSOpsMinimalTuple)) }
+        unsafe { ExecutorSlot::new(|| pg::MakeSingleTupleTableSlot(self.columns, &raw const pg::TTSOpsMinimalTuple)) }
     }
 
-    fn next(&self, into: &OwnedSlot) -> Result<Option<KeyValues<'_>>, SiftError> {
+    fn next(&self, into: &ExecutorSlot) -> Result<Option<UniqueKeyValues<'_>>, SiftError> {
         let (sort, slot) = (self.sort.as_ptr(), into.as_ptr());
         // SAFETY: the slot has the columns of the sort. It keeps its copy of the row until it gets another one.
         unsafe {
@@ -156,7 +159,7 @@ impl<'a> KeySort<'a> {
         if part {
             return Ok(());
         }
-        let (mut slot, mut other, mut before) = (self.sorted_slot()?, self.sorted_slot()?, None::<KeyValues<'_>>);
+        let (mut slot, mut other, mut before) = (self.sorted_slot()?, self.sorted_slot()?, None::<UniqueKeyValues<'_>>);
         while let Some(key) = self.next(&slot)? {
             if let Some(before) = before
                 && before.equals(&key)?
@@ -186,7 +189,7 @@ pub fn order_is_unique(index: &HostRel, f: &CSiftF2Rel) -> Result<bool, SiftErro
     // SAFETY: the schema lists each column of the index.
     let columns = unsafe {
         let schema = schema_of(index)?;
-        opt_slice(schema.cols, schema.ncols as usize)
+        opt_slice(schema.cols_ptr(), schema.ncols_raw() as usize)
     };
     for (at, &leaf) in f.key_cols[..shape.keys].iter().enumerate() {
         let (Some(column), Some(key)) = (index.column(at), index.index_key(at)) else { return Ok(false) };
@@ -218,7 +221,7 @@ fn decoded<R>(
     index: &HostRel,
     f: &CSiftF2Rel,
     mut encoded: &[u8],
-    read: impl FnOnce(&KeyValues<'_>) -> R,
+    read: impl FnOnce(&UniqueKeyValues<'_>) -> R,
 ) -> Result<R, SiftError> {
     let short = || SiftError::invariant("a key ends too early");
     // SAFETY: the current context outlives this call.
@@ -246,7 +249,7 @@ fn decoded<R>(
         let column = index.column(at).ok_or_else(short)?;
         // SAFETY: the cell holds a value of this column. The new value lives in the memory.
         values.push(guard(|| unsafe {
-            let (def, cell) = (schema.cols.add(usize::from(leaf)).cast(), (&raw const cell).cast());
+            let (def, cell) = (schema.cols_ptr().add(usize::from(leaf)).cast(), (&raw const cell).cast());
             let (len, by_value) = (column.len, column.by_value);
             crate::host::sift_col_values_datum(def, column.type_id, len, by_value, cell, memory.as_ptr())
         })?);

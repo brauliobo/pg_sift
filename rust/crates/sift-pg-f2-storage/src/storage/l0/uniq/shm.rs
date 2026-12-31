@@ -3,14 +3,14 @@ use crate::f2::storage::l0::uniq::{
     SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS, SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE, SIFT_UNIQ_SHM_STRIPES,
     sift_fmix64, sift_r3_uniq_gate_abort, sift_r3_uniq_step_unlink, sift_r3_uniq_test_dsm_fail_owned,
 };
-use crate::host::segment::{SharedState, attach, shortage};
+use crate::host::segment::{SegmentKind, SharedState, attach, shortage};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::lwlock::{LwLock, LwLockGuard, Tranche};
+use sift_pg_base::pg::lwlock::{LwLock, LwLockHeld, Tranche};
 use sift_pg_base::pg::{guard, xact};
 use sift_pg_sys::pg;
 const SLOTS_PER_STRIPE: usize = SIFT_UNIQ_SHM_SLOTS / SIFT_UNIQ_SHM_STRIPES;
@@ -51,9 +51,9 @@ struct Registry {
 }
 // SAFETY: only cells and locks, all of integers, which accept any bytes.
 unsafe impl SharedState for Registry {
-    const NAME: &'static CStr = c"sift_f2_uniq_registry";
-    const LOCKS: &'static CStr = c"SiftUniqReg";
-    const ZEROED: usize = offset_of!(Registry, slot);
+    fn segment() -> SegmentKind {
+        SegmentKind { name: c"sift_f2_uniq_registry", locks: c"SiftUniqReg", zeroed: offset_of!(Registry, slot) }
+    }
     fn init(&self, tranche: Tranche) {
         self.stripe.iter().chain([&self.spare]).for_each(|s| s.lock.init(tranche));
     }
@@ -188,7 +188,7 @@ impl Registry {
         Ok(())
     }
     /// The locked stripe with a slot number from 1 on, or 0 when no slot is free.
-    fn reserve_slot(&self, st_idx: usize) -> Result<(LwLockGuard<'_>, u32), SiftError> {
+    fn reserve_slot(&self, st_idx: usize) -> Result<(LwLockHeld<'_>, u32), SiftError> {
         let stripe = &self.stripe[st_idx];
         let held = stripe.lock.lock();
         let i = self.take_own(st_idx);

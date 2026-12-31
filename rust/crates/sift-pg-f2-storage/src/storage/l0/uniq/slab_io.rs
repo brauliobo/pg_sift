@@ -18,7 +18,7 @@ use sift_pg_table::rows::{layout_of, new_rows};
 use std::rc::Rc;
 
 /// The page at the head of a slab, or of one of the chains that its directory lists.
-pub(super) struct SlabHead {
+pub(super) struct ChainHead {
     pub(super) blk: u32,
     pub(super) refs: bool,
     /// Whether the chain runs from its newest page to its oldest, so the head tells when it grows.
@@ -28,7 +28,7 @@ pub(super) struct SlabHead {
     stamp: CChainStamp,
 }
 
-impl SlabHead {
+impl ChainHead {
     pub(super) fn read(index: &HostRel, part_id: u64, blk: u32) -> Result<Self, SiftError> {
         let page = SlabPage::read(index, part_id as u32, blk)?;
         page.check()?;
@@ -76,7 +76,7 @@ pub(super) struct SlabSeen {
 }
 
 impl SlabSeen {
-    pub(super) const fn nothing(head: &SlabHead) -> Self {
+    pub(super) const fn nothing(head: &ChainHead) -> Self {
         Self { blk: head.blk, generation: 0, count: 0, used: 0, last: None, stamp: head.stamp }
     }
 
@@ -85,7 +85,7 @@ impl SlabSeen {
     }
 
     /// Whether the chain has nothing new. Only the walk of a chain that runs forward can tell.
-    pub(super) fn is_at(&self, head: &SlabHead) -> bool {
+    pub(super) fn is_at(&self, head: &ChainHead) -> bool {
         self.blk == head.blk && (head.refs || head.reverse) && self.stamp == head.stamp
     }
 
@@ -122,7 +122,7 @@ fn spec(index: &HostRel) -> Result<&CSiftPartSpec, SiftError> {
 pub(super) fn added_rows(
     index: &HostRel,
     part_id: u64,
-    head: &SlabHead,
+    head: &ChainHead,
     before: Option<SlabSeen>,
 ) -> Result<Option<Added>, SiftError> {
     let spec = spec(index)?;
@@ -136,7 +136,7 @@ pub(super) fn added_rows(
 fn newer_batches(
     index: &HostRel,
     part_id: u64,
-    head: &SlabHead,
+    head: &ChainHead,
     before: Option<SlabSeen>,
     spec: &CSiftPartSpec,
 ) -> Result<Option<Added>, SiftError> {
@@ -169,7 +169,7 @@ fn newer_batches(
 fn later_rows(
     index: &HostRel,
     part_id: u64,
-    head: &SlabHead,
+    head: &ChainHead,
     before: Option<SlabSeen>,
     spec: &CSiftPartSpec,
 ) -> Result<Option<Added>, SiftError> {

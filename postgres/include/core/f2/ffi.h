@@ -599,7 +599,6 @@ typedef struct SiftQueueDirectory
 	uint32		repair_path;
 } SiftQueueDirectory;
 StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue directory fits its trailer");
-#define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
 #define SIFT_UNCOMMITTED_EXT_INLINE		8
 #define SIFT_UNCOMMITTED_PART_INLINE	4
 typedef struct SiftUncommittedPart

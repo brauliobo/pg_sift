@@ -40,6 +40,7 @@
 5	fn	bm25_v_step_heap
 4	fn	bm25_v_step_totals
 12	fn	bm25a_doctext_fetch_any_try
+16	fn	bm25a_doctext_form_datum_try
 3	fn	bm25a_doctext_get_state
 11	fn	bm25a_facet_rls_open_try
 26	fn	bm25a_fb_plan_leaf_try

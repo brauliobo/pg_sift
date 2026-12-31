@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                 if found && hdr.derived_state == SIFT_DERIVED_STALE { SIFT_SCOPE_STALE } else { SIFT_SCOPE_READY };
             return Ok(());
         }
-        let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(base))?;
+        let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(&*base))?;
         if pl_ptr.is_null() || hdr.synced_base_manifest_version == (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version {
             *st_out = SIFT_SCOPE_READY;
             return Ok(());

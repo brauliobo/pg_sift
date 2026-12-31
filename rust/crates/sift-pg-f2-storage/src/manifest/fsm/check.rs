@@ -17,7 +17,10 @@ use sift_host::{BlockNo, SiftError};
 pub(crate) fn reader(rel: &HostRel) -> FsmReader<'static, CAbiHost> {
     FsmReader::new(&CAbiHost, rel_handle(rel))
 }
-pub(crate) fn query_slab_dir<T>(rel: &HostRel, f: impl FnOnce(&SlabDirectory, &FsmRootPage) -> T) -> Result<T, SiftError> {
+pub(crate) fn query_slab_dir<T>(
+    rel: &HostRel,
+    f: impl FnOnce(&SlabDirectory, &FsmRootPage) -> T,
+) -> Result<T, SiftError> {
     let fsm = reader(rel);
     let root = fsm.read_root()?;
     Ok(f(&fsm.load_slab_dir(&root)?, &root))

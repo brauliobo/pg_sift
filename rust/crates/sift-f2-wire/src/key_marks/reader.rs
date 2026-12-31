@@ -12,6 +12,7 @@ use crate::key_marks::enc::{
 use crate::le;
 
 /// What the header of a `SEC_KEY_MARKS` section says, checked against the section.
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct KeyMarksShape {
     ngranules: u32,

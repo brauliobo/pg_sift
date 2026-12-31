@@ -103,6 +103,7 @@
 8	fn	step_3
 7	fn	step_4
 3	fn	to_le_bytes
+2	fn	unexpected_tok_err
 8	fn	wbuf_accum_recs_fields
 19	fn	wbuf_open_totals_with
 7	struct	Bm25Params
@@ -217,7 +218,6 @@
 1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	lob header is invalid
-1	text	nesting deeper than %
 1	text	offset width out of range
 1	text	offset width out of range
 1	text	oost must be a non-negative numbe

@@ -1,5 +1,4 @@
 1	const	READ_STREAM_USE_BATCHING
-2	fn	BlockIdSet
 3	fn	att_isnull
 3	fn	read_ptr
 6	fn	write_pointer

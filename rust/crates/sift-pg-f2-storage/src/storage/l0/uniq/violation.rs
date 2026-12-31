@@ -1,6 +1,6 @@
 //! The error for two rows with the same key.
 
-use crate::f2::storage::l0::uniq::key::KeyValues;
+use crate::f2::storage::l0::uniq::key::UniqueKeyValues;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
@@ -21,7 +21,7 @@ fn is_readable(table: &HostRel) -> Result<bool, PgError> {
 }
 
 /// The key as `(columns)=(values)`, in the encoding of the database.
-fn text(index: &HostRel, key: &KeyValues<'_>) -> Result<Vec<u8>, PgError> {
+fn text(index: &HostRel, key: &UniqueKeyValues<'_>) -> Result<Vec<u8>, PgError> {
     let (mut names, mut values) = (Vec::new(), Vec::new());
     for (at, (&value, &null)) in key.values().iter().zip(key.nulls()).enumerate() {
         let Some(column) = index.column(at) else {
@@ -46,7 +46,7 @@ fn text(index: &HostRel, key: &KeyValues<'_>) -> Result<Vec<u8>, PgError> {
 }
 
 /// The error for a second row with the key: one that is added, or found while the index is built.
-pub(super) fn violation(index: &HostRel, table: &HostRel, key: &KeyValues<'_>, building: bool) -> SiftError {
+pub(super) fn violation(index: &HostRel, table: &HostRel, key: &UniqueKeyValues<'_>, building: bool) -> SiftError {
     let name = index.name();
     let (message, end) = if building {
         (format!("could not create unique index \"{name}\""), " is duplicated.")

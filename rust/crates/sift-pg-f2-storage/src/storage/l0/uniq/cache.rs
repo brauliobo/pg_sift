@@ -10,7 +10,7 @@ use sift_pg_base::abi::shared_types::{SiftCacheLru, SiftCacheLruNode};
 use sift_pg_base::pg::{McxtOps as _, McxtRef, guard};
 
 #[repr(C)]
-struct FilterKey {
+struct UniqueFilterKey {
     part_id: u64,
     locator: CRelFileLocator,
 }
@@ -18,7 +18,7 @@ struct FilterKey {
 /// As `FilterEntry` in C.
 #[repr(C)]
 struct FilterEntry {
-    key: FilterKey,
+    key: UniqueFilterKey,
     filter: *mut c_void,
     node: SiftCacheLruNode,
     in_use: bool,
@@ -39,8 +39,8 @@ unsafe extern "C" {
 /// A kind of filter. `In<'c>` is one that lives in memory of `'c`.
 pub(super) trait FilterKind {
     type In<'c>;
-    const PARTS: bool;
-    const NAME: &'static CStr;
+    fn of_parts() -> bool;
+    fn name() -> &'static CStr;
     fn new<'c>(memory: McxtRef<'c>) -> Result<Self::In<'c>, SiftError>;
 }
 
@@ -67,13 +67,13 @@ pub(crate) fn sift_uniq_filters_forget(locator: &CRelFileLocator) {
 }
 
 fn list<K: FilterKind>() -> *mut SiftCacheLru {
-    sift_uniq_filters(K::PARTS)
+    sift_uniq_filters(K::of_parts())
 }
 
 fn make<K: FilterKind>() -> Result<*mut c_void, SiftError> {
     // SAFETY: the name is static, and the function sets the context or returns an error.
     let memory = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        crate::host::sift_rs_r3_cache_create_context(K::NAME.as_ptr(), out, err)
+        crate::host::sift_rs_r3_cache_create_context(K::name().as_ptr(), out, err)
     })?;
     // SAFETY: the context is new, and the filter in it is reached only through its entry.
     let made = unsafe {
@@ -90,7 +90,7 @@ fn delete(memory: *mut HostMemCtx) {
 
 impl<K: FilterKind> CachedFilter<K> {
     pub(super) fn find(locator: CRelFileLocator, part_id: u64) -> Result<Option<Self>, SiftError> {
-        let key = FilterKey { part_id, locator };
+        let key = UniqueFilterKey { part_id, locator };
         // SAFETY: the list has entries of this type and finds one by its key.
         unsafe {
             let found = crate::host::sift_cache_lru_find(list::<K>(), (&raw const key).cast()).cast::<FilterEntry>();
@@ -108,7 +108,7 @@ impl<K: FilterKind> CachedFilter<K> {
         if !has_room(8192) {
             return Ok(None);
         }
-        let (filter, key) = (make::<K>()?, FilterKey { part_id, locator });
+        let (filter, key) = (make::<K>()?, UniqueFilterKey { part_id, locator });
         let (list, by) = (list::<K>(), (&raw const key).cast());
         // SAFETY: as in `find`. A new entry gets its filter before anyone sees it.
         unsafe {

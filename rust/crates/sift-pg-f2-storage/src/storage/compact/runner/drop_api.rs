@@ -282,7 +282,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             }
             drop(_mcxt);
             sift_f2d_mcxt_reset(part_cx);
-            run_pg_call(rel, vac_delay_point);
+            run_pg_call(rel.as_ptr(), vac_delay_point);
         }
         sift_f2d_mcxt_delete(part_cx);
         pg_free(all.entries);

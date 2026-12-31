@@ -172,7 +172,6 @@
 12	fn	sift_f2as_pg_par_ref_unpack
 18	fn	sift_f2as_pg_part_key_marks
 16	fn	sift_f2as_pg_pin_exc
-6	fn	sift_f2as_pg_stride_sub_time
 4	fn	sift_f2as_pg_tupdesc_byval
 4	fn	sift_f2e_pg_card_shm_attach
 6	fn	sift_f2e_pg_cells_dist_batch_read

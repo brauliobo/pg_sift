@@ -34,12 +34,12 @@ pub(super) enum StoredFilter<'c> {
 }
 
 /// A part that stays in the cache of parts until this is dropped.
-pub(super) struct PinnedPart<'a> {
+pub(super) struct PinnedKeyPart<'a> {
     index: &'a HostRel,
     pin: NonNull<CSiftF2PartPin>,
 }
 
-impl<'a> PinnedPart<'a> {
+impl<'a> PinnedKeyPart<'a> {
     pub(super) fn new(index: &'a HostRel, part_id: u64, part: &CSiftPartDesc) -> Result<Self, SiftError> {
         // SAFETY: the index is open and the part belongs to it.
         let pin = host_out(ptr::null_mut(), |out, err| unsafe {
@@ -131,7 +131,7 @@ fn stored_blocks(section: &[u8]) -> Option<&[u8]> {
     (known && whole && !blocks.is_empty() && blocks.len() <= SIFT_UNIQ_BLOOM_MAX_BYTES).then_some(blocks)
 }
 
-impl Drop for PinnedPart<'_> {
+impl Drop for PinnedKeyPart<'_> {
     fn drop(&mut self) {
         let pin = self.pin.as_ptr().cast();
         // SAFETY: this value holds the pin.

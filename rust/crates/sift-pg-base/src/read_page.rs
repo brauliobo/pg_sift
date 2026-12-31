@@ -7,7 +7,7 @@ use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use crate::pg::pages::LockedPage as Page;
 #[cfg(not(feature = "host-pg"))]
-use host::Page;
+use host::HostPage as Page;
 
 #[cfg(not(feature = "host-pg"))]
 mod host {
@@ -27,9 +27,9 @@ mod host {
     }
 
     #[derive(Debug)]
-    pub(super) struct Page(HostBuf);
+    pub(super) struct HostPage(HostBuf);
 
-    impl Page {
+    impl HostPage {
         pub(super) fn read(rel: &HostRel, block: u32) -> Result<Self, SiftError> {
             let mut buf = HostBuf::INVALID;
             // SAFETY: the relation is open.
@@ -43,7 +43,7 @@ mod host {
         }
     }
 
-    impl Drop for Page {
+    impl Drop for HostPage {
         fn drop(&mut self) {
             // SAFETY: this value holds the buffer.
             unsafe { sift_host_buf_release(&mut self.0) }

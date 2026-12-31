@@ -23,7 +23,7 @@ use sift_pg_table::types::{CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnap
 
 /// A plan that lives in memory of `'a`.
 #[derive(Clone, Copy, Debug)]
-pub struct Plan<'a>(&'a CSiftPlanSnapshot);
+pub struct UniquePlan<'a>(&'a CSiftPlanSnapshot);
 
 /// The parts of one partition.
 #[repr(transparent)]
@@ -43,13 +43,13 @@ impl<'a> PartList<'a> {
 }
 
 /// The partitions that a range of keys meets, and the range as the parts compare it.
-pub(super) struct Reach {
+pub(super) struct KeyReach {
     pub(super) partitions: Range<usize>,
     pub(super) bounded: bool,
     keys: Box<CF2KeySet>,
 }
 
-impl Reach {
+impl KeyReach {
     pub(super) fn meets(&self, part: &CSiftPartDesc) -> bool {
         // SAFETY: both are complete, and the set lists no values.
         unsafe { sift_f2_part_overlaps(ptr::from_ref(part).cast(), &raw const *self.keys) }
@@ -62,7 +62,7 @@ const fn bounds(range: &CF2KeyRange) -> (Option<&Bound>, Option<&Bound>) {
     (if range.has_lo { Some(&range.lo) } else { None }, if range.has_hi { Some(&range.hi) } else { None })
 }
 
-impl<'a> Plan<'a> {
+impl<'a> UniquePlan<'a> {
     /// The current plan of an index, with what its partitions hold in slabs.
     ///
     /// With a range only the partitions that meet it are complete.
@@ -139,7 +139,7 @@ impl<'a> Plan<'a> {
         self.slabs().all(|slab| slab == INVALID_BLOCK_NUMBER) && self.lists().iter().all(|list| list.parts().is_empty())
     }
 
-    pub(super) fn reach(self, range: &CF2KeyRange) -> Reach {
+    pub(super) fn reach(self, range: &CF2KeyRange) -> KeyReach {
         let (partitions, (low, high)) = (self.partitions(), bounds(range));
         let of = |at: usize| (&partitions[at].key_lo, &partitions[at].key_hi);
         let first = first_reaching_partition(partitions.len(), low, of);
@@ -147,7 +147,7 @@ impl<'a> Plan<'a> {
         let mut keys: Box<CF2KeySet> = Box::new(FromZeros::new_zeroed());
         (keys.n, keys.range[0]) = (1, *range);
         let end = usize::try_from(last).map_or(first, |last| (last + 1).max(first));
-        Reach { partitions: first..end, bounded: range.has_lo || range.has_hi, keys }
+        KeyReach { partitions: first..end, bounded: range.has_lo || range.has_hi, keys }
     }
 
     /// The plan with the partitions of `at` alone, which have these parts.

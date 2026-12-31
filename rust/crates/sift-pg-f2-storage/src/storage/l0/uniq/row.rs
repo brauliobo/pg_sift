@@ -1,8 +1,8 @@
 //! The rows that a unique index refers to, and their keys.
 
 use crate::f2::storage::l0::uniq::CItemPointerData;
-use crate::f2::storage::l0::uniq::key::{KeyValues, ScanKeys, UniqueKey};
-use crate::f2::storage::l0::uniq::plan::Plan;
+use crate::f2::storage::l0::uniq::key::{UniqueKey, UniqueKeyValues, UniqueScanKeys};
+use crate::f2::storage::l0::uniq::plan::UniquePlan;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
@@ -88,9 +88,9 @@ impl Versions {
 
 /// A slot that nobody else uses. Drop frees it.
 #[derive(Debug)]
-pub(super) struct OwnedSlot(NonNull<TupleTableSlot>);
+pub(super) struct ExecutorSlot(NonNull<TupleTableSlot>);
 
-impl OwnedSlot {
+impl ExecutorSlot {
     /// # Safety
     /// `make` makes a new slot, or raises an error.
     pub(super) unsafe fn new(make: impl FnOnce() -> *mut TupleTableSlot) -> Result<Self, SiftError> {
@@ -102,7 +102,7 @@ impl OwnedSlot {
     }
 }
 
-impl Drop for OwnedSlot {
+impl Drop for ExecutorSlot {
     fn drop(&mut self) {
         let slot = self.as_ptr();
         // SAFETY: this value owns the slot.
@@ -111,20 +111,20 @@ impl Drop for OwnedSlot {
 }
 
 /// A slot for the rows of one table.
-struct RowSlot<'a> {
-    slot: OwnedSlot,
+struct SlotRow<'a> {
+    slot: ExecutorSlot,
     table: &'a HostRel,
 }
 
-impl<'a> RowSlot<'a> {
+impl<'a> SlotRow<'a> {
     fn new(table: &'a HostRel) -> Result<Self, SiftError> {
         // SAFETY: the table is open.
-        let slot = unsafe { OwnedSlot::new(|| pg::table_slot_create(table.as_ptr().cast(), ptr::null_mut()))? };
+        let slot = unsafe { ExecutorSlot::new(|| pg::table_slot_create(table.as_ptr().cast(), ptr::null_mut()))? };
         Ok(Self { slot, table })
     }
 
-    const fn row(&mut self) -> TableRow<'_> {
-        TableRow { slot: self.slot.0, table: self.table }
+    const fn row(&mut self) -> IndexedRow<'_> {
+        IndexedRow { slot: self.slot.0, table: self.table }
     }
 }
 
@@ -135,12 +135,12 @@ pub(super) fn keep(ended: Result<(), sift_pg_base::pg::PgError>) {
 }
 
 /// A row in a slot, until the slot gets the next one.
-pub(super) struct TableRow<'a> {
+pub(super) struct IndexedRow<'a> {
     slot: NonNull<TupleTableSlot>,
     table: &'a HostRel,
 }
 
-impl TableRow<'_> {
+impl IndexedRow<'_> {
     pub(super) fn tid(&self) -> CItemPointerData {
         // SAFETY: the slot is live and holds a row of a table.
         address(unsafe { (*self.slot.as_ptr()).tts_tid })
@@ -150,19 +150,19 @@ impl TableRow<'_> {
 /// Reads rows of a table by their address. Drop ends it.
 pub(super) struct TableFetch<'a> {
     fetch: NonNull<IndexFetchTableData>,
-    slot: RowSlot<'a>,
+    slot: SlotRow<'a>,
 }
 
 impl<'a> TableFetch<'a> {
     pub(super) fn new(table: &'a HostRel) -> Result<Self, SiftError> {
-        let slot = RowSlot::new(table)?;
+        let slot = SlotRow::new(table)?;
         // SAFETY: the table is open.
         let fetch = guard(|| unsafe { pg::table_index_fetch_begin(table.as_ptr().cast()) })?;
         NonNull::new(fetch).map_or_else(|| no("table fetch"), |fetch| Ok(Self { fetch, slot }))
     }
 
     /// The next version of a row that the reader sees.
-    pub(super) fn next(&mut self, row: &mut Versions, seen: Seen<'_>) -> Result<Option<TableRow<'_>>, SiftError> {
+    pub(super) fn next(&mut self, row: &mut Versions, seen: Seen<'_>) -> Result<Option<IndexedRow<'_>>, SiftError> {
         if row.ended {
             return Ok(None);
         }
@@ -253,8 +253,8 @@ impl KeyRows<'_> {
     /// Lets `read` have the key of a row.
     pub(super) fn with_key<R>(
         &self,
-        row: &TableRow<'_>,
-        read: impl FnOnce(KeyValues<'_>) -> Result<R, SiftError>,
+        row: &IndexedRow<'_>,
+        read: impl FnOnce(UniqueKeyValues<'_>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
         let KeyReader { key, info, estate, .. } = self.reader;
         if row.table.oid() != self.table.oid() {
@@ -311,20 +311,20 @@ impl KeyRows<'_> {
 }
 
 /// The rows of a plan with one key. Drop ends the scan.
-pub(super) struct KeyScan<'a> {
+pub(super) struct UniqueKeyScan<'a> {
     scan: NonNull<IndexScanDescData>,
-    slot: RowSlot<'a>,
+    slot: SlotRow<'a>,
     borrow: PhantomData<&'a DirtySnapshot>,
 }
 
-impl<'a> KeyScan<'a> {
+impl<'a> UniqueKeyScan<'a> {
     pub(super) fn new(
         rows: &KeyRows<'a>,
-        plan: Plan<'a>,
-        keys: &'a ScanKeys<'_>,
+        plan: UniquePlan<'a>,
+        keys: &'a UniqueScanKeys<'_>,
         dirty: &'a DirtySnapshot,
     ) -> Result<Self, SiftError> {
-        let slot = RowSlot::new(rows.table)?;
+        let slot = SlotRow::new(rows.table)?;
         let (table, index) = (rows.table.as_ptr().cast(), rows.index.as_ptr().cast());
         let count = keys.len() as i32;
         // SAFETY: the relations are open, and the snapshot, the keys and the plan live as long as the scan.
@@ -337,7 +337,7 @@ impl<'a> KeyScan<'a> {
         NonNull::new(scan).map_or_else(|| no("index scan"), |scan| Ok(Self { scan, slot, borrow: PhantomData }))
     }
 
-    pub(super) fn next(&mut self) -> Result<Option<TableRow<'_>>, SiftError> {
+    pub(super) fn next(&mut self) -> Result<Option<IndexedRow<'_>>, SiftError> {
         let (scan, slot) = (self.scan.as_ptr(), self.slot.slot.as_ptr());
         // SAFETY: the scan is open, and the slot belongs to its table.
         let found = guard(|| unsafe { pg::index_getnext_slot(scan, ScanDirection::ForwardScanDirection, slot) })?;
@@ -345,7 +345,7 @@ impl<'a> KeyScan<'a> {
     }
 }
 
-impl Drop for KeyScan<'_> {
+impl Drop for UniqueKeyScan<'_> {
     fn drop(&mut self) {
         let scan = self.scan.as_ptr();
         // SAFETY: this value owns the scan.

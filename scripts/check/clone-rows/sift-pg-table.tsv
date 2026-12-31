@@ -104,7 +104,6 @@
 2	fn	orphan_clear
 23	fn	ovf_hash_insert
 2	fn	ovf_total_n_add
-6	fn	part_change_held
 3	fn	part_tid_excludes
 3	fn	pdel_idx_may_hit_granule
 3	fn	perm_bytes
@@ -155,6 +154,7 @@
 6	fn	sift_rs_util_reindex_track
 3	fn	sift_rs_util_val_forget
 12	fn	sift_tbl_blob_read
+13	fn	sift_tbl_blob_release_ref
 22	fn	sift_tbl_cd_fo_prepare
 12	fn	sift_tbl_f2_fetch_filter_page
 7	fn	sift_tbl_f2_fetch_order

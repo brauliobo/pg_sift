@@ -561,7 +561,7 @@ SiftStatus sift_f2s3_pin_win_take_check_try(F2Scan *s, SiftF2PartPin *pin, const
 	SIFT_LEAF_TRY(
 		bool ok = !px && !s->cands && !s->bridge && s->sink && !s->sink_maybe && !s->heap_decide &&
 				  !s->survey && !sift_cdi_map_granule(pp->cd_map, g) &&
-				  !(pp->sub_km && pp->sub_km->has_sub && (pp->sub_plan || pp->sub_time_use)) &&
+				  !(pp->sub_km && (pp->sub_plan || pp->sub_time_use)) &&
 				  part_ok(part_arg, &pin->desc);
 		for (int k = 0; ok && k < s->npreds; k++)
 			if (!decided[k] && (!s->cf_ok[k] || (s->preds[k].op != SIFT_COLOP_KEY_EXISTS && sift_f2_exc_has(pp->exc, pp->nexc, g, s->preds[k].col))))

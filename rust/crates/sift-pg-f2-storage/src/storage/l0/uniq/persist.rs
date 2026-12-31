@@ -1,7 +1,7 @@
 use crate::f2::storage::l0::uniq::bloom::Block;
 use crate::f2::storage::l0::uniq::cache::has_room;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64};
-use crate::host::segment::{SharedState, attach};
+use crate::host::segment::{SegmentKind, SharedState, attach};
 use core::cell::Cell;
 use core::mem::size_of;
 use core::ptr;
@@ -36,9 +36,9 @@ struct UniqBloomPool {
 }
 // SAFETY: only cells, atomics and locks; zeros are valid for all of them, and the whole pool is zeroed.
 unsafe impl SharedState for UniqBloomPool {
-    const NAME: &'static CStr = c"sift_uniq_bloom_2";
-    const LOCKS: &'static CStr = c"SiftUniqBloom";
-    const ZEROED: usize = size_of::<Self>();
+    fn segment() -> SegmentKind {
+        SegmentKind { name: c"sift_uniq_bloom_2", locks: c"SiftUniqBloom", zeroed: size_of::<Self>() }
+    }
     fn init(&self, tranche: Tranche) {
         self.shard.iter().for_each(|s| s.lock.init(tranche));
     }

@@ -56,30 +56,30 @@ impl LwLock {
     }
 
     #[inline]
-    pub fn share(&self) -> LwLockGuard<'_> {
+    pub fn share(&self) -> LwLockHeld<'_> {
         self.acquire(pg::LWLockMode::LW_SHARED)
     }
 
     #[inline]
-    pub fn lock(&self) -> LwLockGuard<'_> {
+    pub fn lock(&self) -> LwLockHeld<'_> {
         self.acquire(pg::LWLockMode::LW_EXCLUSIVE)
     }
 
     #[inline]
-    fn acquire(&self, mode: pg::LWLockMode) -> LwLockGuard<'_> {
+    fn acquire(&self, mode: pg::LWLockMode) -> LwLockHeld<'_> {
         assert_backend_thread();
         // SAFETY: the cell is a whole lock. The call raises an error only in a backend that holds 200 of these locks.
         unsafe { pg::LWLockAcquire(self.0.get(), mode) };
-        LwLockGuard(self)
+        LwLockHeld(self)
     }
 }
 
 /// The lock is free again when this goes. After an error of PostgreSQL that skips it, the end of the transaction frees the lock.
 #[must_use]
 #[derive(Debug)]
-pub struct LwLockGuard<'a>(&'a LwLock);
+pub struct LwLockHeld<'a>(&'a LwLock);
 
-impl Drop for LwLockGuard<'_> {
+impl Drop for LwLockHeld<'_> {
     #[inline]
     fn drop(&mut self) {
         // SAFETY: only `acquire` makes a guard, so this backend holds the lock.

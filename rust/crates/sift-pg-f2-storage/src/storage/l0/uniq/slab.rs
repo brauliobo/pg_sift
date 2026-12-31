@@ -3,9 +3,9 @@
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use crate::f2::storage::l0::uniq::bloom::{self, Block};
 use crate::f2::storage::l0::uniq::cache::{CachedFilter, FilterKind, has_room};
-use crate::f2::storage::l0::uniq::plan::Plan;
+use crate::f2::storage::l0::uniq::plan::UniquePlan;
 use crate::f2::storage::l0::uniq::row::KeyRows;
-use crate::f2::storage::l0::uniq::slab_io::{SlabHead, SlabSeen, added_rows, page_refs};
+use crate::f2::storage::l0::uniq::slab_io::{ChainHead, SlabSeen, added_rows, page_refs};
 use crate::f2::storage::l0::uniq::{
     CF2KeyRange, CItemPointerData, INVALID_BLOCK_NUMBER, SIFT_L0_SHARD_ABS_MAX, sift_fmix64, sift_r3_uniq_phase_visit,
 };
@@ -118,8 +118,12 @@ pub(super) struct SlabKeys;
 
 impl FilterKind for SlabKeys {
     type In<'c> = SlabFilter<'c>;
-    const PARTS: bool = false;
-    const NAME: &'static CStr = c"sift cache unique slab hashes";
+    fn of_parts() -> bool {
+        false
+    }
+    fn name() -> &'static CStr {
+        c"sift cache unique slab hashes"
+    }
 
     fn new<'c>(memory: McxtRef<'c>) -> Result<SlabFilter<'c>, SiftError> {
         SlabFilter::new(memory)
@@ -207,7 +211,7 @@ impl<'c> SlabFilter<'c> {
         &mut self,
         slab: &Slab<'_, 'c>,
         chain: Chain,
-        head: &SlabHead,
+        head: &ChainHead,
         clear_on_miss: bool,
     ) -> Result<(), SiftError> {
         sift_r3_uniq_phase_visit(0);
@@ -241,7 +245,7 @@ impl<'c> SlabFilter<'c> {
         if self.is_full() && !clear_on_miss {
             return Ok(());
         }
-        let head = SlabHead::of_chain(slab.rows.index, slab.part_id, tail)?;
+        let head = ChainHead::of_chain(slab.rows.index, slab.part_id, tail)?;
         let before = *self.seen(chain);
         if before.is_some_and(|seen| seen.is_at(&head)) {
             return Ok(());
@@ -270,7 +274,7 @@ impl<'c> SlabFilter<'c> {
         if self.drained || self.is_full() {
             return Ok(());
         }
-        let head = SlabHead::read(slab.rows.index, slab.part_id, blk)?;
+        let head = ChainHead::read(slab.rows.index, slab.part_id, blk)?;
         match &head.dir {
             None => self.follow(slab, Chain::Draining(0), blk, false)?,
             Some(dir) => {
@@ -285,7 +289,7 @@ impl<'c> SlabFilter<'c> {
 
     /// Brings the filter up to date with the slab at `blk`. The first chain can clear it, so what drains comes last.
     fn refresh(&mut self, slab: &Slab<'_, 'c>, blk: u32) -> Result<(), SiftError> {
-        let Some(dir) = SlabHead::read(slab.rows.index, slab.part_id, blk)?.dir else {
+        let Some(dir) = ChainHead::read(slab.rows.index, slab.part_id, blk)?.dir else {
             if self.head.is_some() && self.is_dir {
                 self.clear(slab.memory)?;
             }
@@ -329,12 +333,12 @@ impl<'c> SlabFilter<'c> {
 /// The plan without the slabs that cannot hold the key.
 pub(super) fn without_slabs<'a>(
     rows: &KeyRows<'_>,
-    plan: Plan<'a>,
+    plan: UniquePlan<'a>,
     range: &CF2KeyRange,
     key: u64,
     memory: McxtRef<'a>,
-) -> Result<Plan<'a>, SiftError> {
-    let plan = if plan.has_slabs() { plan } else { Plan::current(rows.index, None, memory)? };
+) -> Result<UniquePlan<'a>, SiftError> {
+    let plan = if plan.has_slabs() { plan } else { UniquePlan::current(rows.index, None, memory)? };
     let mut without = Vec::new();
     let reach = plan.reach(range).partitions;
     for (at, blk) in plan.slabs().enumerate().take(reach.end).skip(reach.start) {

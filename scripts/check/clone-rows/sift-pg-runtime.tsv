@@ -5,7 +5,6 @@
 1	const	INETOID
 1	const	INT4_LESS_OPERATOR
 1	const	PG_PD_LOWER_OFF
-1	const	POOL_PTR
 1	const	RUN_BIG
 1	const	RUN_MAX
 1	const	RUN_MIN
@@ -56,6 +55,7 @@
 6	fn	job_prepare
 1	fn	keep_datum_result
 1	fn	lease_pages_take
+3	fn	locator
 33	fn	mutate_impl
 9	fn	par_cv_prep
 3	fn	prog_xact_cb

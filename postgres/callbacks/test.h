@@ -109,8 +109,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f2_scan_plan_get ((const struct SiftPlanSnapshot * (*)(Relation rel, const F2Scan *s)) sift_vtbl_f2_storage_host_pg[142])
 #define sift_f2_step_budget ((uint64 (*)(void)) sift_vtbl_runtime_maint[14])
 #define sift_f2_tail_relocate ((void (*)(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)) sift_vtbl_f2_storage_host_pg[160])
-#define sift_fsm_ctx_horizon ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[27])
-#define sift_fsm_reclaim_batch ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[28])
 #define sift_fsm_release_unpublished ((void (*)(Relation rel, SiftExtent *ext, int *n)) sift_vtbl_f2_storage_manifest[28])
 #define sift_horizon ((FullTransactionId (*)(Relation index)) sift_vtbl_runtime_crt_host[42])
 #define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[74])

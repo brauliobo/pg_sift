@@ -9,8 +9,8 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::fm::AccessExclusive;
 use crate::f2::manifest::fsm::check::{
-    sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from, sift_rs_fsm_rehome_cut, sift_rs_fsm_rehome_ready,
-    sift_rs_fsm_slab_rehome_start,
+    sift_rs_fsm_meta_move_short_below, sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from,
+    sift_rs_fsm_rehome_cut, sift_rs_fsm_rehome_ready, sift_rs_fsm_slab_rehome_start,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::{rehome_lists, sift_fsm_meta_move_set, slab_room_below};
 use crate::f2::manifest::fsm::rt_release::{meta_pool_drain, reclaim_rel};
@@ -266,7 +266,7 @@ impl Host for RehomeHost<'_> {
                         if any_moved {
                             let need = (u32::try_from(part.nstream).unwrap_or(0) / 512)
                                 .saturating_add(2 + SIFT_FSM_REHOME_SLACK * 2);
-                            if sift_rs_fsm_meta_short_below(self.rel, cut, need, true)? > 0 {
+                            if sift_rs_fsm_meta_move_short_below(self.rel, cut, need, true)? > 0 {
                                 reclaim_rel(self.rel, true, true)?;
                                 any_moved = false;
                             }

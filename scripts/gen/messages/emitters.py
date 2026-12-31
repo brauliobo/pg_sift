@@ -112,7 +112,7 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_table "%s": %.0f%% of its rows are out of its key_order (%s)', '?', '?'),
     ('rust/crates/sift-pg-f2-storage/src/manifest/prog_vm_rt.rs', 'background maintenance is unavailable',
      'NOTICE', 'sift_col index "%s": background maintenance is unavailable', '', ''),
-    ('rust/crates/sift-pg-f2-storage/src/manifest/prog_vm_rt.rs', 'Chosen from the data: {cs}.',
+    ('rust/crates/sift-pg-f2-storage/src/manifest/prog_vm_rt.rs', 'Chosen from the data: {}.',
      'NOTICE', '?', '?', '?'),
     ('rust/crates/sift-pg-runtime/src/crt/catalog_callbacks.rs', 'is the older name of',
      'NOTICE', 'reloption "%s" is the older name of "%s"', '', '?'),

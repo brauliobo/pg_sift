@@ -6,5 +6,3 @@ rust/crates/sift-pg-f2-agg/src/leaf/ops/map_expressions.rs	22
 rust/crates/sift-pg-f2-scope-maint/src/cube/build/mod.rs	14
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_overlay_scan.rs	11
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_rt.rs	11
-rust/crates/sift-pg-f2-storage/src/storage/meta/daymask.rs	21
-rust/crates/sift-pg-f2-storage/src/storage/meta/key_marks.rs	31

@@ -22,14 +22,11 @@
 13	struct	SiftTierPgOp
 8	struct	WideBlkKey
 1	text	Index a heap table, or copy the rows into one with CREATE TA
-1	text	Key % already exists.
 1	text	List dimension lookup
 1	text	Raise maintenance_work_mem.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	The heap tuple (%,%) is visible to the snapshot and is not i
-1	text	duplicate key value violates unique constraint \"%\
 1	text	eturn type must be a row type
 1	text	hange its track_changes triggers
 1	text	heap-only tuple (%,%) has no root in table \"%\
-1	text	ould not create unique index \"%\
 1	text	scope journal validation

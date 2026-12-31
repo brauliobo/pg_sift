@@ -66,9 +66,6 @@
 16	fn	validate_partdir_page_buf
 26	fn	visit_range_rec
 3	fn	vm_page_clear_block
-8	struct	CRsEmptyVictim
-5	struct	CRsHostMovePlan
-7	struct	CRsSuffixVictim
 9	struct	CSiftFsmPageHdr
 21	struct	CSiftOwnerStats
 10	struct	CSiftRouteStats
