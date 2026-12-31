@@ -1,5 +1,3 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound};
-use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::part_pack::{
     CScopeOptSubEntry, sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark, sift_rs_f2b_opt_read_old_ents,
 };
@@ -17,6 +15,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 pub(crate) fn push_opt_blocks(ents: &mut Vec<CScopeOptSubEntry>, start: u64, end: u64, blk_sz: u64) {
     for off in (start..end).step_by(blk_sz as usize) {
         let len = (end - off).min(blk_sz) as u32;
@@ -313,9 +312,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
         crate::scope::store::scope_write_bytes(out, &SIFT_SCOPE_OPT_VAR_BIT.to_le_bytes())?;
         let mut ents = vec![CScopeOptSubEntry::default(); nblk as usize];
         let mut raw_buf = vec![0u8; SIFT_SCOPE_OPT_DIR_BLK];
-        let has_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let has_lz4 = colz::available(SIFT_CC_ALG_LZ4);
         let lz4_cap = if has_lz4 {
-            sift_host_colz_bound(SIFT_CC_ALG_LZ4, SIFT_SCOPE_OPT_DIR_BLK).max(SIFT_SCOPE_OPT_DIR_BLK)
+            colz::bound(SIFT_CC_ALG_LZ4, SIFT_SCOPE_OPT_DIR_BLK).max(SIFT_SCOPE_OPT_DIR_BLK)
         } else {
             SIFT_SCOPE_OPT_DIR_BLK
         };
@@ -352,19 +351,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
                 )?;
             }
             if !reused {
-                let clen = if has_lz4 {
-                    sift_colz_compress(
-                        i32::from(SIFT_CC_ALG_LZ4),
-                        9,
-                        raw_buf.as_ptr().cast(),
-                        rlen as usize,
-                        comp_buf.as_mut_ptr().cast(),
-                        comp_buf.len(),
-                    )
-                } else {
-                    0
-                };
-                let comp = (clen > 0).then_some(&comp_buf[..clen]);
+                let raw = &raw_buf[..rlen as usize];
+                let clen = has_lz4.then(|| colz::compress(SIFT_CC_ALG_LZ4, 9, raw, &mut comp_buf).ok()).flatten();
+                let comp = clen.map(|len| &comp_buf[..len]);
                 write_opt_block_payload(out, &raw_buf[..rlen as usize], comp, ent)?;
             }
             mark_opt_sub_range(out, base_off, ent.blob_off)?;

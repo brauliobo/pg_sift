@@ -1,4 +1,4 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get};
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{
     CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
@@ -20,6 +20,7 @@ use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 const SIFT_CODEC_SAMPLE_STRS: usize = 2048;
 const SIFT_CODEC_SAMPLE_BYTES: u64 = 32768;
 const SIFT_CODEC_MIN_BYTES: u64 = 4096;
@@ -120,8 +121,8 @@ fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
         let mut best = 0usize;
         if alg >= 0 {
             for &a in &algs {
-                if a > 0 && sift_host_colz_available(a as u8) {
-                    let cap = sift_host_colz_bound(a as u8, raw.len());
+                if a > 0 && colz::available(a as u8) {
+                    let cap = colz::bound(a as u8, raw.len());
                     let mut out = vec![0u8; cap.max(1)];
                     let z = host_colz_compress(a, 0, raw.as_ptr().cast(), raw.len(), out.as_mut_ptr().cast(), cap);
                     if z > 0 && (best == 0 || z < best) {
@@ -211,7 +212,7 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: *const sift_abi::handles::ZstdCDict
                 }
             }
         }
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, buf.len());
+        let cap = colz::bound(SIFT_CC_ALG_ZSTD, buf.len());
         let mut out = vec![0u8; cap.max(1)];
         let with_dict =
             sift_r3_p1_zstd_compress_zdict(cdict, buf.as_ptr().cast(), buf.len(), out.as_mut_ptr().cast(), cap) as u64;
@@ -385,7 +386,7 @@ fn part_codecs_train_impl(
                     && rows.ncol_ids == 0
                     && rows.compress_alg >= 0
                     && rows.compress_alg != i32::from(SIFT_CC_ALG_LZ4)
-                    && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
+                    && colz::available(SIFT_CC_ALG_ZSTD)
                     && ng >= 2
                     && sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES
                 {

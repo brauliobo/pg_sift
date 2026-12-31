@@ -101,7 +101,6 @@ opaque_handle!(
     HostIndexOptInfo,
     HostMemCtx,
     HostMemTracker,
-    HostXlog,
     HostBufFile,
     HostSnap,
     HostReadStream,
@@ -445,24 +444,4 @@ pub struct SiftRsCpu {
     pub flags: u32,
     pub detected: u32,
     pub active: u32,
-}
-
-/// Batched block read request matching `SiftHostBlockRead` in `src/core/span.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftHostBlockRead {
-    pub blkno: u32,
-    pub lock_mode: u8,
-    pub _pad: [u8; 3],
-}
-
-/// Batched slice copy descriptor matching `SiftHostSliceCopy` in `src/core/span.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftHostSliceCopy {
-    pub blkno: u32,
-    pub page_off: u16,
-    pub len: u16,
-    pub dst_off: u32,
-    pub _pad: u32,
 }

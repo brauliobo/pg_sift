@@ -41,7 +41,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
-use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;

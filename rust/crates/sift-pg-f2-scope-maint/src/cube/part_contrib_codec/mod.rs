@@ -23,6 +23,8 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::l1_dayindex::{SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod decode;
 pub(crate) use decode::*;
@@ -64,7 +66,7 @@ fn fill_bounds(
     };
     if !months.is_null() {
         let mr = unsafe { &*months };
-        for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
+        for me in unsafe { opt_slice(mr.e, mr.n.max(0) as usize) } {
             if me.cube.row_count > 0 {
                 note_bound(&mut have_m, &mut b.min_month, &mut b.max_month, me.month_id);
             }
@@ -72,7 +74,7 @@ fn fill_bounds(
     }
     if !days.is_null() {
         let dr = unsafe { &*days };
-        for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) } {
+        for de in unsafe { opt_slice(dr.e, dr.n.max(0) as usize) } {
             if de.row_count > 0 {
                 note_bound(&mut have_d, &mut b.min_day, &mut b.max_day, de.day_id);
             }
@@ -163,7 +165,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         let has_days = if days.is_null() { false } else { (&*days).n > 0 };
         let day_mask = if has_days && has_bounds && bounds.min_day <= bounds.max_day {
             let dr = &*days;
-            let slice = sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize);
+            let slice = opt_slice(dr.e, dr.n.max(0) as usize);
             Some(pcontrib_day_mask_from_days(
                 bounds.min_day,
                 slice.iter().filter(|de| de.row_count > 0).map(|de| de.day_id),
@@ -189,7 +191,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
                 if !months.is_null() {
                     let mr = &*months;
                     mn = mr.n;
-                    let e_s = sift_pg_base::guard::opt_slice(mr.e, (mr.n) as usize);
+                    let e_s = opt_slice(mr.e, (mr.n) as usize);
                     for i in 0..mr.n {
                         mrows += e_s[i as usize].cube.row_count;
                     }
@@ -205,7 +207,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             let mr = &*months;
             if mr.n > 0 {
                 let mark = buf.len();
-                for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
+                for me in opt_slice(mr.e, mr.n.max(0) as usize) {
                     if me.cube.row_count == 0 {
                         continue;
                     }
@@ -221,21 +223,21 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             }
         }
         let has_excl = if excl_all.is_null() { false } else { (&*excl_all).row_count > 0 };
-        let hdr_pos = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
+        let hdr_pos = string_info::len(out.cast()) as usize;
         si_append(out, &buf)?;
         if has_days {
-            let mark = crate::c::sift_host_stringinfo_len(out.cast());
+            let mark = string_info::len(out.cast());
             sift_rs_f2a_l1_days_write(days, out)?;
-            let end = crate::c::sift_host_stringinfo_len(out.cast());
+            let end = string_info::len(out.cast());
             hdr.days_len = (end - mark) as u32;
         }
         if has_excl {
             let empty_days: SiftScopeDayTableC = FromZeros::new_zeroed();
             let empty_days = &empty_days;
             let ed = if excl_days.is_null() { empty_days as *const SiftScopeDayTableC } else { excl_days };
-            let mark = crate::c::sift_host_stringinfo_len(out.cast());
+            let mark = string_info::len(out.cast());
             sift_rs_f2a_l1_excl_write(excl_all, excl_months, ed, out)?;
-            let end = crate::c::sift_host_stringinfo_len(out.cast());
+            let end = string_info::len(out.cast());
             hdr.excl_len = (end - mark) as u32;
         }
         let si = &*(out.cast::<crate::f2::cube::abi::StringInfoDataC>());

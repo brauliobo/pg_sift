@@ -1,7 +1,5 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::f2::consts::{L2_ROOT_SIZE, SIFT_L1_HAS_BLOOM};
-use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::cow::sift_scope_cow_has_range;
 use crate::scope::store::chunk::part::sift_rs_f2b_chunk_key_bound;
 use crate::scope::store::chunk::part_plan::{CScopeKeyLayout, CScopeStreamSeg, sift_f2b_hook_preserve_check};
@@ -17,6 +15,7 @@ use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_VAR_BIT};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeOptSubEntry {
@@ -141,21 +140,15 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
             ));
         }
         let len_usize = len as usize;
-        let has_lz4 = len_usize > 0 && sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let has_lz4 = len_usize > 0 && colz::available(SIFT_CC_ALG_LZ4);
         let mut packed: Vec<u8> = Vec::new();
         let mut clen = 0usize;
         if has_lz4 {
-            let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, len_usize);
+            let cap = colz::bound(SIFT_CC_ALG_LZ4, len_usize);
             if cap > 0 && cap <= MAX_ALLOC_SIZE {
                 packed.resize(cap, 0);
-                clen = sift_colz_compress(
-                    i32::from(SIFT_CC_ALG_LZ4),
-                    9,
-                    raw.cast(),
-                    len_usize,
-                    packed.as_mut_ptr().cast(),
-                    cap,
-                );
+                clen = colz::compress(SIFT_CC_ALG_LZ4, 9, sift_pg_base::guard::opt_slice(raw, len_usize), &mut packed)
+                    .unwrap_or(0);
             }
         }
         let (src_ptr, src_len) =

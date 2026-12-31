@@ -17,7 +17,8 @@ use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
-use sift_pg_base::c::sift_host_hash_bytes_ext;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 /// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/journal.h`).
@@ -346,7 +347,7 @@ pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> 
             u64::from(spec.need_fact),
             u64::from(spec.bound_mask),
         ];
-        let mut h = sift_host_hash_bytes_ext(proj.as_ptr().cast::<u8>(), size_of::<[u64; 7]>(), 0);
+        let mut h = hash_bytes_seeded(opt_slice(proj.as_ptr().cast::<u8>(), size_of::<[u64; 7]>()), 0);
         for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
             if (spec.bound_mask & (1u16 << d)) == 0 {
                 continue;
@@ -361,12 +362,12 @@ pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> 
                 i64::from(b.require_null),
                 i64::from(b.nspans),
             ];
-            h = sift_host_hash_bytes_ext(head.as_ptr().cast::<u8>(), size_of::<[i64; 7]>(), h);
+            h = hash_bytes_seeded(opt_slice(head.as_ptr().cast::<u8>(), size_of::<[i64; 7]>()), h);
             if b.nspans > 0 && !b.span_lo.is_null() {
                 let nbytes = usize::from(b.nspans) * size_of::<i64>();
-                h = sift_host_hash_bytes_ext(b.span_lo.cast::<u8>(), nbytes, h);
+                h = hash_bytes_seeded(opt_slice(b.span_lo.cast::<u8>(), nbytes), h);
                 if !b.span_hi.is_null() && b.span_hi != b.span_lo {
-                    h = sift_host_hash_bytes_ext(b.span_hi.cast::<u8>(), nbytes, h);
+                    h = hash_bytes_seeded(opt_slice(b.span_hi.cast::<u8>(), nbytes), h);
                 }
             }
         }
@@ -394,7 +395,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
             let mut sv = CTwoStarReadView { pred: ptr::null(), npred: 0, pred_dim: ptr::null(), dict: ptr::null() };
             sift_f2e_pg_two_star_read_view(ctx, &mut sv);
             if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
-                let preds = sift_pg_base::guard::opt_slice(sv.pred, sv.npred as usize);
+                let preds = opt_slice(sv.pred, sv.npred as usize);
                 for (k, p) in preds.iter().enumerate() {
                     let d = *sv.pred_dim.add(k);
                     if d < 0 {

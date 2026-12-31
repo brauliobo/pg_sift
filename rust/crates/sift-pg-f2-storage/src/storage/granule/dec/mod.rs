@@ -54,6 +54,7 @@ pub use exports::*;
 use sift_abi::agg::SiftStrView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 #[inline]
 pub(crate) fn chunk_framed(c: &CChunk) -> bool {
     let rf = unsafe { &*c.ref_ };
@@ -380,7 +381,7 @@ pub(crate) fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> R
                 if raw_len > SIFT_CHUNK_RAW_MAX {
                     return Err(corrupt_err(format!("sift: a wrapped chunk claims {raw_len} bytes")));
                 }
-                if !crate::c::sift_host_colz_available(alg as u8) {
+                if !colz::available(alg as u8) {
                     return Err(unsupported_err(
                         format!("sift: chunk compression {alg} is not available in this build"),
                         "Install a pg_sift built with the library, or REINDEX with this version.",

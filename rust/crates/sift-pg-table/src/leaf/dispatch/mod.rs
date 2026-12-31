@@ -46,7 +46,9 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGE_DATA_OFFSET};
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
-use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes, sift_host_hash_bytes_ext};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::sys::pg_layout;
 unsafe extern "C" {
     pub static sift_tbl_v2_ops: c_void;
@@ -226,7 +228,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             31 => {
-                io.a = sift_host_hash_bytes(io.cp0.cast(), io.u0 as usize);
+                io.a = hash_bytes(opt_slice(io.cp0.cast(), io.u0 as usize));
                 Ok(())
             }
             33 => {

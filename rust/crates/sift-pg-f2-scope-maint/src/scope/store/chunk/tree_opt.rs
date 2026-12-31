@@ -1,4 +1,3 @@
-use crate::c::{sift_host_lz4_decompress, sift_host_zstd_decompress};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::chunk::tree_read::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read, part_gen_of, read_em_ranges, reader_cached,
@@ -17,12 +16,12 @@ use crate::scope::store::{
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 #[inline]
 fn opt_blob_has(b: CScopePackedRange, off: u64) -> bool {
     b.raw_len > 0 && off >= b.raw_off && off < b.raw_off + b.raw_len
@@ -167,14 +166,9 @@ fn opt_lru_read_sub(
         } else {
             let mut cbuf = vec![0u8; (clen as usize).max(1)];
             packed_read(r, b.blob_off + e.blob_off, &mut cbuf[..clen as usize])?;
-            let mut eb = SiftErrBuf::default();
             sift_f2b_hook_colz_require(alg, what.as_ptr())?;
-            let st_dec = if alg == i32::from(SIFT_CC_ALG_ZSTD) {
-                sift_host_zstd_decompress(cbuf.as_ptr(), clen as usize, raw_ptr, e.raw_len as usize, &mut eb)
-            } else {
-                sift_host_lz4_decompress(cbuf.as_ptr(), clen as usize, raw_ptr, e.raw_len as usize, &mut eb)
-            };
-            if st_dec != sift_abi::SiftStatus::Ok {
+            let raw = crate::guard::opt_slice_mut(raw_ptr, e.raw_len as usize);
+            if colz::decompress(alg as u8, &cbuf[..clen as usize], raw).is_err() {
                 return seg_corrupt(r, c"Damaged scope opt sub-chunk.");
             }
             #[cfg(feature = "testing")]

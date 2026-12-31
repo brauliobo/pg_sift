@@ -1,8 +1,3 @@
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_decompress, sift_host_zstd_compress,
-    sift_host_zstd_decompress,
-};
-use crate::host::sift_colz_compress;
 use crate::scope::store::dj_rt::{
     sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec, sift_f2b_hook_dj_sec_info,
     sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info, sift_f2b_hook_dj_write_commit,
@@ -11,9 +6,9 @@ use crate::scope::store::{CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
     SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_KNOWN_FLAGS, SIFT_SCOPE_DJ_LZ4,
     SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD, dj_needs_out_of_line,
@@ -21,6 +16,7 @@ use sift_f2_scope_store::delta_journal::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 fn read_dj_hdr_inner(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -62,7 +58,6 @@ fn decode_dj_payload_palloc(
         let raw_len = hdr.raw_len as usize;
         let raw_ptr = host_palloc(raw_len, false)?.cast::<u8>();
         let hdr_sz = size_of::<CScopeDeltaJournalHdr>() as u64;
-        let mut eb = SiftErrBuf::default();
         if (hdr.flags & (SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
             let is_zstd = (hdr.flags & SIFT_SCOPE_DJ_ZSTD) != 0;
             let alg = if is_zstd { i32::from(SIFT_CC_ALG_ZSTD) } else { i32::from(SIFT_CC_ALG_LZ4) };
@@ -79,12 +74,8 @@ fn decode_dj_payload_palloc(
                 host_pfree(raw_ptr);
                 return Err(e);
             }
-            let dst_st = if is_zstd {
-                sift_host_zstd_decompress(comp.as_ptr(), hdr.comp_len as usize, raw_ptr, raw_len, &mut eb)
-            } else {
-                sift_host_lz4_decompress(comp.as_ptr(), hdr.comp_len as usize, raw_ptr, raw_len, &mut eb)
-            };
-            if dst_st != SiftStatus::Ok {
+            let raw = crate::guard::opt_slice_mut(raw_ptr, raw_len);
+            if colz::decompress(alg as u8, &comp[..hdr.comp_len as usize], raw).is_err() {
                 host_pfree(raw_ptr);
                 return Ok(ptr::null_mut());
             }
@@ -185,38 +176,15 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let raw_slice = sift_pg_base::guard::opt_slice(raw, raw_len as usize);
         let mut comp_vec: Vec<u8> = Vec::new();
         let mut comp_flag = 0u16;
-        let mut eb = SiftErrBuf::default();
-        let has_zstd = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
-        let has_lz4 = !has_zstd && sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let has_zstd = colz::available(SIFT_CC_ALG_ZSTD);
+        let has_lz4 = !has_zstd && colz::available(SIFT_CC_ALG_LZ4);
         if has_zstd || has_lz4 {
             let (alg, flag) =
                 if has_zstd { (SIFT_CC_ALG_ZSTD, SIFT_SCOPE_DJ_ZSTD) } else { (SIFT_CC_ALG_LZ4, SIFT_SCOPE_DJ_LZ4) };
-            let cap = sift_host_colz_bound(alg, raw_slice.len());
+            let cap = colz::bound(alg, raw_slice.len());
             let mut tmp = vec![0u8; cap.max(1)];
-            let mut clen = 0usize;
-            let ok = if has_zstd {
-                sift_host_zstd_compress(
-                    raw_slice.as_ptr(),
-                    raw_slice.len(),
-                    3,
-                    tmp.as_mut_ptr(),
-                    tmp.len(),
-                    &mut clen,
-                    &mut eb,
-                ) == SiftStatus::Ok
-            } else {
-                clen = sift_colz_compress(
-                    i32::from(SIFT_CC_ALG_LZ4),
-                    9,
-                    raw_slice.as_ptr().cast(),
-                    raw_slice.len(),
-                    tmp.as_mut_ptr().cast(),
-                    tmp.len(),
-                );
-                clen > 0
-            };
-            if ok && clen > 0 && clen < raw_slice.len() {
-                tmp.truncate(clen);
+            if let Some(len) = colz::shrink(alg, if has_zstd { 3 } else { 9 }, raw_slice, &mut tmp) {
+                tmp.truncate(len);
                 comp_vec = tmp;
                 comp_flag = flag;
             }

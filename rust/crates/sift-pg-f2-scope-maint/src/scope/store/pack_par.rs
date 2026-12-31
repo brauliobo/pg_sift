@@ -1,5 +1,5 @@
 use super::{CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc};
-use crate::c::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd_compress};
+use crate::c::sift_host_interrupt_pending;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
@@ -9,10 +9,10 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
 pub(crate) use super::pg_leaf::{
@@ -186,18 +186,9 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
             )
         };
         let src_ptr = if transposed { planes_ptr.cast_const() } else { raw_ptr };
-        let mut clen = 0usize;
-        let mut eb = SiftErrBuf::default();
-        let zst = sift_host_zstd_compress(
-            src_ptr,
-            len as usize,
-            w.level,
-            w.slots.add((i as usize) * w.cap),
-            w.cap,
-            &mut clen,
-            &mut eb,
-        );
-        let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < len as usize { clen as u32 } else { 0 };
+        let (src, slot) = (crate::guard::opt_slice(src_ptr, len as usize), w.slots.add(i as usize * w.cap));
+        let slot = crate::guard::opt_slice_mut(slot, w.cap);
+        let out_clen = colz::shrink(SIFT_CC_ALG_ZSTD, w.level, src, slot).map_or(0, |len| len as u32);
         *w.subs.add(i as usize) = PackedSub { len, clen: out_clen, crc, planes: transposed, reused: false };
     }
 }
@@ -299,7 +290,7 @@ pub(crate) fn pack_subs_core_with_scratch(
             ));
         }
         let nsub = nsub64 as u32;
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
+        let cap = colz::bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub.max(1), cap, nspans > 0);
         let nthreads = sift_f2b_hook_pack_threads(wsubs);
         let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
@@ -545,7 +536,7 @@ pub(crate) struct OptPackBatch {
 
 impl OptPackBatch {
     pub(crate) fn new(total_ents: u32, max_block_bytes: usize) -> Self {
-        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }.max(max_block_bytes);
+        let cap = colz::bound(SIFT_CC_ALG_ZSTD, max_block_bytes).max(max_block_bytes);
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let meta = size_of::<PackedOptSub>() + size_of::<OptPackItem>();
         let wsubs = sift_f2_scope_store::chunk_wire::opt_pack_window_slots(
@@ -625,10 +616,9 @@ impl OptPackBatch {
                     *subs_ptr.add(ku) = PackedOptSub { crc, clen: 0, compressed: false };
                     return;
                 }
-                let mut clen = 0usize;
-                let mut eb = SiftErrBuf::default();
-                let zst = sift_host_zstd_compress(rptr, rlen, level, slots_ptr.add(ku * cap), cap, &mut clen, &mut eb);
-                let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < rlen { clen as u32 } else { 0 };
+                let slot = crate::guard::opt_slice_mut(slots_ptr.add(ku * cap), cap);
+                let raw = crate::guard::opt_slice(rptr, rlen);
+                let out_clen = colz::shrink(SIFT_CC_ALG_ZSTD, level, raw, slot).map_or(0, |len| len as u32);
                 *subs_ptr.add(ku) = PackedOptSub { crc, clen: out_clen, compressed: true };
             })?;
         }
@@ -646,13 +636,9 @@ impl OptPackBatch {
 }
 
 pub(crate) fn compress_opt_block_zstd<'a>(raw: &[u8], level: i32, buf: &'a mut Vec<u8>) -> Option<&'a [u8]> {
-    let bound = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw.len()) }.max(raw.len());
+    let bound = colz::bound(SIFT_CC_ALG_ZSTD, raw.len()).max(raw.len());
     if buf.len() < bound {
         buf.resize(bound, 0);
     }
-    let mut clen = 0usize;
-    let mut eb = SiftErrBuf::default();
-    let zst =
-        unsafe { sift_host_zstd_compress(raw.as_ptr(), raw.len(), level, buf.as_mut_ptr(), bound, &mut clen, &mut eb) };
-    (zst == SiftStatus::Ok && clen > 0 && clen < raw.len()).then_some(&buf[..clen])
+    colz::shrink(SIFT_CC_ALG_ZSTD, level, raw, &mut buf[..bound]).map(|len| &buf[..len])
 }

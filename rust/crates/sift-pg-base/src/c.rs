@@ -1,17 +1,9 @@
-use sift_abi::{
-    HostBuf, HostBufFile, HostMemCtx, HostMemTracker, HostRel, HostXlog, SIFT_BUF_LOCK_EXCLUSIVE, SIFT_BUF_LOCK_SHARE,
-    SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus,
-};
+use crate::colz;
+use crate::read_page::ReadPage;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_alloc::{BudgetClass, MemPressure};
-use sift_host::{
-    BlockNo, Host, MAX_GENERIC_XLOG_PAGES, RelHandle, SiftError, TrackerHandle, XlogHandle, XlogImageMode,
-};
-const GENERIC_XLOG_FULL_IMAGE_FLAG: u32 = 1;
-struct CAbiXlogTx {
-    xlog: *mut HostXlog,
-    bufs: [HostBuf; MAX_GENERIC_XLOG_PAGES],
-    len: usize,
-}
+use sift_host::{Host, RelHandle, SiftError, TrackerHandle};
 #[inline]
 pub unsafe fn sift_host_free<T>(ptr: *mut T) {
     unsafe extern "C" {
@@ -39,25 +31,6 @@ unsafe extern "C" {
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
     pub fn sift_host_pin_heap();
-    pub fn sift_host_buf_read(
-        rel: *mut HostRel,
-        blkno: u32,
-        lock_mode: u8,
-        out: *mut HostBuf,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_buf_release(buf: *mut HostBuf);
-    pub fn sift_host_buf_release_batch(bufs: *mut HostBuf, nbufs: u32);
-    pub fn sift_host_xlog_start(rel: *mut HostRel, out: *mut *mut HostXlog, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_xlog_register(
-        xlog: *mut HostXlog,
-        buf: *mut HostBuf,
-        flags: u32,
-        page_out: *mut *mut u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_xlog_finish(xlog: *mut HostXlog, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_xlog_abort(xlog: *mut HostXlog);
     pub fn sift_host_buffile_create_temp(
         inter_xact: bool,
         out: *mut *mut HostBufFile,
@@ -83,51 +56,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_host_buffile_close(f: *mut HostBufFile);
-    pub fn sift_host_hash_bytes(data: *const u8, len: usize) -> u32;
-    pub fn sift_host_hash_bytes_ext(data: *const u8, len: usize, seed: u64) -> u64;
-    pub safe fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64;
-    pub fn sift_host_colz_available(alg: u8) -> bool;
-    pub fn sift_host_colz_bound(alg: u8, len: usize) -> usize;
-    pub fn sift_host_stringinfo_append(
-        si: *mut sift_abi::ffi::CStringInfoData,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_stringinfo_reset(si: *mut sift_abi::ffi::CStringInfoData);
-    pub fn sift_host_stringinfo_len(si: *const sift_abi::ffi::CStringInfoData) -> i32;
     pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
-    pub fn sift_host_lz4_compress(
-        src: *const u8,
-        src_len: usize,
-        dst: *mut u8,
-        dst_cap: usize,
-        out_len: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_lz4_decompress(
-        src: *const u8,
-        src_len: usize,
-        dst: *mut u8,
-        dst_len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_zstd_compress(
-        src: *const u8,
-        src_len: usize,
-        level: i32,
-        dst: *mut u8,
-        dst_cap: usize,
-        out_len: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_zstd_decompress(
-        src: *const u8,
-        src_len: usize,
-        dst: *mut u8,
-        dst_len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
 }
 #[inline]
@@ -135,14 +64,6 @@ fn c_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError>
     let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     if st.is_ok() { Ok(()) } else { Err(crate::guard::err_from_buf(st, &eb)) }
-}
-#[inline]
-fn c_decompress(
-    src: &[u8],
-    dst: &mut [u8],
-    f: unsafe extern "C" fn(*const u8, usize, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus,
-) -> Result<(), SiftError> {
-    c_try(|eb| unsafe { f(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), eb) })
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CAbiHost;
@@ -166,133 +87,34 @@ impl Host for CAbiHost {
         unsafe { sift_host_pin_heap() }
     }
     fn read_page(&self, rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
-        unsafe {
-            let mut buf = HostBuf::INVALID;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
-            if !st.is_ok() {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-            if !buf.is_valid() {
-                return Err(SiftError::invariant("sift_host_buf_read returned OK with null page"));
-            }
-            crate::guard::copy_opt(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
-            sift_host_buf_release(&mut buf);
-            Ok(())
-        }
+        // SAFETY: whoever made the handle keeps the relation open while it is used.
+        let rel = unsafe { rel.as_raw().as_ref() }
+            .ok_or_else(|| SiftError::invariant(format!("block {blkno} is read from no relation")))?;
+        *dst = *ReadPage::read(rel, blkno)?;
+        Ok(())
     }
     #[inline]
     fn hash_bytes_ext(&self, data: &[u8], seed: u64) -> u64 {
-        unsafe { sift_host_hash_bytes_ext(data.as_ptr(), data.len(), seed) }
+        crate::hash::hash_bytes_seeded(data, seed)
     }
     #[inline]
     fn hash_u32_ext(&self, k: u32, seed: u64) -> u64 {
-        sift_host_hash_u32_ext(k, seed)
+        crate::hash::hash_u32_seeded(k, seed)
     }
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
-        let mut out_len = 0usize;
-        c_try(|eb| unsafe {
-            sift_host_lz4_compress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut out_len, eb)
-        })
-        .map(|()| out_len)
+        colz::compress(SIFT_CC_ALG_LZ4, 0, src, dst)
     }
     fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-        c_decompress(src, dst, sift_host_lz4_decompress)
+        colz::decompress(SIFT_CC_ALG_LZ4, src, dst)
     }
     fn zstd_compress(&self, src: &[u8], level: i32, dst: &mut [u8]) -> Result<usize, SiftError> {
-        let mut out_len = 0usize;
-        c_try(|eb| unsafe {
-            sift_host_zstd_compress(src.as_ptr(), src.len(), level, dst.as_mut_ptr(), dst.len(), &mut out_len, eb)
-        })
-        .map(|()| out_len)
+        colz::compress(SIFT_CC_ALG_ZSTD, level, src, dst)
     }
     fn zstd_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-        c_decompress(src, dst, sift_host_zstd_decompress)
+        colz::decompress(SIFT_CC_ALG_ZSTD, src, dst)
     }
     fn log(&self, level: u8, msg: &str) {
         unsafe { sift_host_log(level, msg.as_ptr(), msg.len()) }
-    }
-    fn xlog_start(&self, rel: RelHandle) -> Result<XlogHandle, SiftError> {
-        let mut hx: *mut HostXlog = core::ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_host_xlog_start(rel.as_raw(), &mut hx, &mut eb) };
-        if !st.is_ok() {
-            return Err(crate::guard::err_from_buf(st, &eb));
-        }
-        if hx.is_null() {
-            return Err(SiftError::invariant("sift_host_xlog_start returned OK with null HostXlog"));
-        }
-        let tx = Box::new(CAbiXlogTx { xlog: hx, bufs: [HostBuf::INVALID; MAX_GENERIC_XLOG_PAGES], len: 0 });
-        Ok(XlogHandle(Box::into_raw(tx) as usize as u64))
-    }
-    fn xlog_stage_page(
-        &self,
-        xlog: XlogHandle,
-        rel: RelHandle,
-        blkno: BlockNo,
-        mode: XlogImageMode,
-        page: &[u8; SIFT_RS_BLCKSZ],
-    ) -> Result<(), SiftError> {
-        unsafe {
-            if xlog.0 == 0 {
-                return Err(SiftError::invariant("xlog_stage_page called with null XlogHandle"));
-            }
-            let tx = &mut *(core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize));
-            if tx.len >= MAX_GENERIC_XLOG_PAGES {
-                return Err(SiftError::limit(
-                    "generic WAL record exceeds 4-page limit",
-                    "Split the update across multiple transactions.",
-                ));
-            }
-            let mut buf = HostBuf::INVALID;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_host_buf_read(rel.as_raw(), blkno.as_u32(), SIFT_BUF_LOCK_EXCLUSIVE, &mut buf, &mut eb);
-            if !st.is_ok() {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-            let flags = match mode {
-                XlogImageMode::FullImage => GENERIC_XLOG_FULL_IMAGE_FLAG,
-                XlogImageMode::Delta => 0,
-            };
-            let mut dst_page: *mut u8 = core::ptr::null_mut();
-            let st = sift_host_xlog_register(tx.xlog, &mut buf, flags, &mut dst_page, &mut eb);
-            if !st.is_ok() {
-                sift_host_buf_release(&mut buf);
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-            if dst_page.is_null() {
-                sift_host_buf_release(&mut buf);
-                return Err(SiftError::invariant("sift_host_xlog_register returned OK with null page"));
-            }
-            crate::guard::copy_opt(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
-            tx.bufs[tx.len] = buf;
-            tx.len += 1;
-            Ok(())
-        }
-    }
-    fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
-        unsafe {
-            let Some(mut tx) =
-                crate::guard::take_raw_box(core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize))
-            else {
-                return Err(SiftError::invariant("xlog_finish called with null XlogHandle"));
-            };
-            let mut eb = SiftErrBuf::default();
-            let st = sift_host_xlog_finish(tx.xlog, &mut eb);
-            sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
-            if st.is_ok() { Ok(1) } else { Err(crate::guard::err_from_buf(st, &eb)) }
-        }
-    }
-    fn xlog_abort(&self, xlog: XlogHandle) {
-        unsafe {
-            let Some(mut tx) =
-                crate::guard::take_raw_box(core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize))
-            else {
-                return;
-            };
-            sift_host_xlog_abort(tx.xlog);
-            sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
-        }
     }
 }
 pub unsafe fn buffile_write(file: *mut HostBufFile, data: *const u8, len: usize) -> Result<(), SiftError> {

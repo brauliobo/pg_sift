@@ -1,4 +1,3 @@
-use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
 use crate::scope::store::chunk::cow::sift_scope_cow_has_range;
 use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
 use crate::scope::store::chunk::part_plan::CScopeStreamSeg;
@@ -16,13 +15,13 @@ use crate::scope::store::{
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS,
     SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 pub(crate) const SIFT_SCOPE_DERIVED_LEVEL: i32 = 9;
 pub(crate) use crate::scope::store::pg_leaf::{
     sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped, sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set,
@@ -152,7 +151,6 @@ pub(crate) fn pack_single_blob(
     unsafe {
         let rlen_u = rlen as usize;
         let mut raw = vec![0u8; rlen_u];
-        let mut eb = SiftErrBuf::default();
         crate::scope::store::read_section_into(raw_obj, start, u64::from(rlen), raw.as_mut_ptr().cast())?;
         let crc = crc32c(&raw);
         let mut work: Vec<u8> = Vec::new();
@@ -186,14 +184,12 @@ pub(crate) fn pack_single_blob(
         } else {
             &raw
         };
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
+        let cap = colz::bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
         let mut packed = vec![0u8; cap];
         let eff_level = if transposed && start < cold_end { SIFT_SCOPE_PACK_LEVEL } else { level };
-        let mut clen = 0usize;
-        let zst =
-            sift_host_zstd_compress(zsrc.as_ptr(), rlen_u, eff_level, packed.as_mut_ptr(), cap, &mut clen, &mut eb);
-        let compressed = zst == SiftStatus::Ok && clen > 0 && clen < rlen_u;
-        let take = if compressed { clen as u32 } else { rlen };
+        let clen = colz::shrink(SIFT_CC_ALG_ZSTD, eff_level, &zsrc[..rlen_u], &mut packed);
+        let compressed = clen.is_some();
+        let take = clen.map_or(rlen, |len| len as u32);
         let nsub = 1u32;
         let sub = CScopeSubChunk {
             off: (4 + size_of::<CScopeSubChunk>()) as u64,

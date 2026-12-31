@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 unsafe fn l0_read_checked_batch(
     emr: &SiftEmitC,
     pos: u32,
@@ -279,9 +281,8 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                 }
                 cur = off + u64::from(entry.cube_len);
                 if cfg!(feature = "testing") {
-                    entry_hash = sift_host_hash_bytes_ext(
-                        ptr::from_ref(&entry).cast::<u8>(),
-                        size_of::<SiftScopeL0SliceEntryC>(),
+                    entry_hash = hash_bytes_seeded(
+                        opt_slice(ptr::from_ref(&entry).cast::<u8>(), size_of::<SiftScopeL0SliceEntryC>()),
                         entry_hash,
                     );
                     memberships += u64::from(entry.row_count);
@@ -338,7 +339,7 @@ pub unsafe fn sift_emit_parts(em: &mut SiftEmitC, source: *const c_void, parts: 
             emr.hdr.nparts = n;
             emr.hdr.max_part_gen = 0;
         }
-        let parts_s = sift_pg_base::guard::opt_slice(parts, (n) as usize);
+        let parts_s = opt_slice(parts, (n) as usize);
         for i in 0..n {
             let pg = parts_s[i as usize].part_gen;
             if pg > emr.hdr.max_part_gen {

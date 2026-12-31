@@ -3,7 +3,6 @@ pub(crate) use self::observe::{
     rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf,
     sift_r3_p1_summary_serialize,
 };
-use crate::c::sift_host_hash_bytes;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,
@@ -28,6 +27,8 @@ use sift_f2_l0::p1_observe::{
     tags_have_exc, xorshift64,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {
     if hll.is_null() {
         return 0;
@@ -61,12 +62,12 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
         let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
         sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (new_slot_cap as usize) * 4).fill(0xFF);
         let table = sift_pg_base::guard::opt_slice_mut(slots, new_slot_cap as usize);
-        let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
-        let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
+        let offsets = opt_slice(cs.dict_off, cs.dict_n as usize);
+        let lengths = opt_slice(cs.dict_len, cs.dict_n as usize);
         let mask = new_slot_cap - 1;
         for id in 0..cs.dict_n as usize {
             let (p, len) = (cs.dict_bytes.data.add(offsets[id] as usize), lengths[id]);
-            let h = sift_host_hash_bytes(p.cast::<u8>(), len as usize);
+            let h = hash_bytes(opt_slice(p.cast::<u8>(), len as usize));
             let mut at = h & mask;
             while table[at as usize] >= 0 {
                 at = (at + 1) & mask;
@@ -116,18 +117,15 @@ pub(crate) fn dict_set_insert_id(
         }
         let mask = cs.dict_slot_cap - 1;
         let mut at = hash & mask;
-        let target = if len == 0 { &[] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) };
-        let slots = sift_pg_base::guard::opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
-        let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
-        let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
+        let target = if len == 0 { &[] } else { opt_slice(s.cast::<u8>(), len as usize) };
+        let slots = opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
+        let offsets = opt_slice(cs.dict_off, cs.dict_n as usize);
+        let lengths = opt_slice(cs.dict_len, cs.dict_n as usize);
         while slots[at as usize] >= 0 {
             let id = slots[at as usize] as usize;
             if lengths[id] == len {
                 let eq = len == 0 || {
-                    let cand = sift_pg_base::guard::opt_slice(
-                        cs.dict_bytes.data.add(offsets[id] as usize).cast::<u8>(),
-                        len as usize,
-                    );
+                    let cand = opt_slice(cs.dict_bytes.data.add(offsets[id] as usize).cast::<u8>(), len as usize);
                     cand == target
                 };
                 if eq {

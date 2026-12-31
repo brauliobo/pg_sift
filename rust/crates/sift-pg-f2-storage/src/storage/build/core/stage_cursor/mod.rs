@@ -3,7 +3,7 @@ mod io;
 use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl};
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::c::{sift_host_buffile_seek, sift_host_stringinfo_reset};
+use crate::c::sift_host_buffile_seek;
 use crate::f2::storage::abi::base::sift_f2d_repalloc_huge;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress};
@@ -24,6 +24,8 @@ pub use crate::storage::build::core::stage_cursor::exports::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
     sift_bound_push_tid,
@@ -47,7 +49,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
         let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
         let is_grp = p.cast::<bool>();
         if !spec.parent.is_null() {
-            for &par in sift_pg_base::guard::opt_slice(spec.parent, spec.ncols.max(0) as usize) {
+            for &par in opt_slice(spec.parent, spec.ncols.max(0) as usize) {
                 if par >= 0 {
                     *is_grp.add(par as usize) = true;
                 }
@@ -304,7 +306,7 @@ unsafe fn decode_col_view(
             let xlens = cursor_arena_alloc(cur, nv * 4)?.cast::<u32>();
             let xp = cursor_arena_alloc(cur, nv * 8)?.cast::<*const c_char>();
             sift_pg_base::guard::copy_opt(xraw, xlens.cast::<u8>(), nv * 4);
-            for (i, &xl) in sift_pg_base::guard::opt_slice(xlens, nv).iter().enumerate() {
+            for (i, &xl) in opt_slice(xlens, nv).iter().enumerate() {
                 *xp.add(i) = if xl > 0 { take_bytes(p, end, xl as usize)?.cast() } else { ptr::null() };
             }
             (*cur.cols.add(c)).xpay = xp;
@@ -342,7 +344,7 @@ fn cursor_ensure_raw(cur: &mut CStageSliceCursor, need: u32) -> Result<(), SiftE
 fn cursor_ensure_comp(cur: &mut CStageSliceCursor, need: u32) -> Result<*mut c_char, SiftError> {
     unsafe {
         if !cur.comp_scratch.is_null() {
-            sift_host_stringinfo_reset(cur.comp_scratch.cast());
+            string_info::reset(cur.comp_scratch.cast());
             sift_r3_st_sb_enlarge_try(cur.comp_scratch, need as i32)?;
             return Ok((*cur.comp_scratch).data);
         }

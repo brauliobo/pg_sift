@@ -17,6 +17,7 @@ use crate::f2::storage::part::base::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 struct WideSpool {
     file: *mut sift_abi::HostBufFile,
     mem: Vec<u8>,
@@ -100,7 +101,7 @@ impl WideStreamWriter {
             let raw_len = self.raw_buf.len() as u32;
             let mut alg = SIFT_CC_ALG_NONE;
             let mut comp_used: Option<usize> = None;
-            if self.compress_block && raw_len >= 128 && crate::c::sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+            if self.compress_block && raw_len >= 128 && colz::available(SIFT_CC_ALG_LZ4) {
                 let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
                     i32::from(SIFT_CC_ALG_LZ4),
                     1,

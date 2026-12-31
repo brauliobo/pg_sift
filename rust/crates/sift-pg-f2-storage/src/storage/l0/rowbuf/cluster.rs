@@ -1,5 +1,4 @@
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::c::{sift_host_hash_bytes, sift_host_hash_u32_ext};
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::{
@@ -27,6 +26,7 @@ pub(super) use sift_f2_l0::cluster_order::{
 use sift_f2_l0::rowbuf::cmp_f8;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::{hash_bytes, hash_u32_seeded};
 
 pub(super) struct ClusterPlan<'a> {
     pub(super) rb: &'a CRowBuf,
@@ -151,15 +151,15 @@ fn cell_hash(rb: &CRowBuf, c: usize, r: usize) -> u64 {
         if kind == SIFT_CELL_INT as i32 {
             let v = column(rb, rb.i, c)[r];
             let seed = (v >> 32) as u64;
-            return sift_host_hash_u32_ext(v as u32, seed) | 1;
+            return hash_u32_seeded(v as u32, seed) | 1;
         }
         if kind == SIFT_CELL_F8 as i32 {
             let v = (column(rb, rb.f, c)[r]).to_bits();
-            return sift_host_hash_u32_ext(v as u32, v >> 32) | 1;
+            return hash_u32_seeded(v as u32, v >> 32) | 1;
         }
         let s = column(rb, rb.s, c)[r];
         let sl = (column(rb, rb.slen, c)[r]) as usize;
-        ((sift_host_hash_bytes(s.cast::<u8>(), sl) as u64) << 1) | 1
+        ((hash_bytes(opt_slice(s.cast::<u8>(), sl)) as u64) << 1) | 1
     }
 }
 

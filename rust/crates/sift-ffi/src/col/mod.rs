@@ -25,7 +25,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
     f2_store: f2::F2_STORE,
     sys: sift_pg_col::host::sys::SysHost {
         #[cfg(feature = "host-pg")]
-        decode_zstd_block: sift_pg_runtime::root::cache::blocks::decode_zstd_block,
         #[cfg(feature = "host-pg")]
         sift_cache_kind_at: sift_pg_runtime::crt::cachebudget_evict::sift_cache_kind_at,
         #[cfg(feature = "host-pg")]

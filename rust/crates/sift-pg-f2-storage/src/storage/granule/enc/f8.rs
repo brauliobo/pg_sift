@@ -1,8 +1,10 @@
 use super::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::enc::{F8Pick, choose_f8_picks};
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::string_info;
 struct F8Plan {
     primary: F8Pick,
     fallback: F8Pick,
@@ -10,23 +12,21 @@ struct F8Plan {
     raw_cap: u64,
 }
 pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
-    unsafe {
-        if opt.alg < 0 {
-            return 0;
-        }
-        if !tier_is_cold(opt.tier) {
-            return if sift_host_colz_available(SIFT_CC_ALG_LZ4) { i32::from(SIFT_CC_ALG_LZ4) } else { 0 };
-        }
-        if opt.alg > 0 {
-            return opt.alg;
-        }
-        if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
-            i32::from(SIFT_CC_ALG_ZSTD)
-        } else if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-            i32::from(SIFT_CC_ALG_LZ4)
-        } else {
-            0
-        }
+    if opt.alg < 0 {
+        return 0;
+    }
+    if !tier_is_cold(opt.tier) {
+        return if colz::available(SIFT_CC_ALG_LZ4) { i32::from(SIFT_CC_ALG_LZ4) } else { 0 };
+    }
+    if opt.alg > 0 {
+        return opt.alg;
+    }
+    if colz::available(SIFT_CC_ALG_ZSTD) {
+        i32::from(SIFT_CC_ALG_ZSTD)
+    } else if colz::available(SIFT_CC_ALG_LZ4) {
+        i32::from(SIFT_CC_ALG_LZ4)
+    } else {
+        0
     }
 }
 fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u32 {
@@ -35,7 +35,7 @@ fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u3
 }
 fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
     unsafe {
-        if alg <= 0 || !sift_host_colz_available(alg as u8) {
+        if alg <= 0 || !colz::available(alg as u8) {
             return u64::MAX;
         }
         let mut samp = [0.0f64; SIFT_F8_BSS_SAMPLE];
@@ -54,7 +54,7 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
 }
 fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F8Plan {
     unsafe {
-        let tz = sift_codec::alprd_trailing_zeros(sift_pg_base::guard::opt_slice(vals, nn as usize));
+        let tz = sift_codec::alprd_trailing_zeros(opt_slice(vals, nn as usize));
         let raw_cap = (nn as u64) * 8 * 95 / 100;
         let mut samp = [0.0f64; SIFT_F8_SAMPLE];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);
@@ -202,14 +202,10 @@ pub(super) fn wrap_chunk(
 ) -> Result<(), SiftError> {
     unsafe {
         let min_len = if probe { SIFT_WRAP_HOT_MIN } else { SIFT_WRAP_MIN };
-        if alg <= 0
-            || body.len < min_len
-            || (body.len as u32) > SIFT_CHUNK_RAW_MAX
-            || !sift_host_colz_available(alg as u8)
-        {
+        if alg <= 0 || body.len < min_len || (body.len as u32) > SIFT_CHUNK_RAW_MAX || !colz::available(alg as u8) {
             return Ok(());
         }
-        let cap = sift_host_colz_bound(alg as u8, body.len as usize);
+        let cap = colz::bound(alg as u8, body.len as usize);
         if cap == 0 || cap > MAX_ALLOC_SIZE {
             return Ok(());
         }
@@ -230,7 +226,7 @@ pub(super) fn wrap_chunk(
             let thresh = blen - if deep { blen * 2 / 25 } else { blen / 8 };
             if clen != 0 && 8 + clen <= thresh {
                 let hdr: [u32; 2] = [alg as u32, blen as u32];
-                sift_host_stringinfo_reset(core::ptr::from_mut(body).cast());
+                string_info::reset(core::ptr::from_mut(body).cast());
                 sb_append_raw(body, hdr.as_ptr().cast::<u8>(), 8)?;
                 sb_append_raw(body, buf, clen)?;
                 rf.flags |= SIFT_CHUNK_COMPRESSED;

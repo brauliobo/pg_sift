@@ -1,4 +1,3 @@
-use crate::c::sift_host_colz_available;
 use crate::f2::cube::abi::{
     SIFT_L2_HAS_TOPK, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_LZ4_MIN_PCT, SIFT_SEC_LZ4,
     SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SiftKeyRecC, SiftScopeNewestC, SiftScopeSectionC,

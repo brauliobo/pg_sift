@@ -1,4 +1,3 @@
-use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule::CChunkRef;
@@ -23,6 +22,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
@@ -166,7 +166,7 @@ pub(super) fn read_zstd_dict(
         }
         if ddict.is_null() {
             scope_free(zbytes);
-            if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+            if colz::available(SIFT_CC_ALG_ZSTD) {
                 return Err(corrupt_err("The zstd dictionary of a column of the part does not load.".to_string()));
             }
             return Err(unsupported_err(

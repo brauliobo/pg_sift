@@ -8,7 +8,7 @@ pub mod admin;
 pub mod am;
 pub mod common;
 pub use crate as compat;
-pub mod compress;
+pub use sift_pg_base::colz as compress;
 #[cfg(feature = "host-pg")]
 pub mod datum_cache;
 #[cfg(feature = "host-pg")]

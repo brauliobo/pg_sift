@@ -7,7 +7,6 @@
 
 pub mod agg_join;
 pub mod card_abi_types;
-pub mod compress_records;
 pub mod f1_abi_types;
 pub mod f1_store_abi_types;
 pub mod format;

@@ -1,5 +1,4 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c::sift_host_hash_bytes_ext;
 use crate::host::{sift_bsort_bytes_cmp, sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_bytes};
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_consts::SIFT_AMEM_COUNT;
@@ -13,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::hash::fmix64;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 const FS_MIN_BUDGET: u64 = 32 * 1024;
 const SIFT_AMEM_SPILL: usize = 5;
@@ -125,11 +125,7 @@ impl RsFusedSpill {
         if gkey.is_empty() {
             return 0;
         }
-        if !self.key_set.is_null() {
-            unsafe { group_dist_key_hash(gkey.as_ptr()) }
-        } else {
-            unsafe { sift_host_hash_bytes_ext(gkey.as_ptr(), gkey.len(), 0) }
-        }
+        if !self.key_set.is_null() { unsafe { group_dist_key_hash(gkey.as_ptr()) } } else { hash_bytes_seeded(gkey, 0) }
     }
     #[inline]
     fn pair_hash(&self, gkey: &[u8], val: u64) -> u64 {

@@ -1,5 +1,4 @@
 use crate::abi::bm::sift_r3_si_init;
-use crate::c::sift_host_stringinfo_reset;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::wbuf::arena::{wbuf_arena_read_impl, wbuf_arena_rebuild_enter_impl, wbuf_arena_rebuild_exit_impl};
 use crate::wbuf::core_wbuf::corrupt_index;
@@ -12,6 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_current_mcxt;
+use sift_pg_base::string_info;
 fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         let mut c = PageCursorC { index: r.cur.index, page: ptr::null_mut(), hs: r.hs, pos: 0, used: 0 };
@@ -69,7 +69,7 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
             let cx = if r.mcxt.is_null() { sift_host_current_mcxt() } else { r.mcxt };
             sift_r3_si_init(cx, (&raw mut r.refpay))?;
         }
-        sift_host_stringinfo_reset((&raw mut r.refpay).cast());
+        string_info::reset((&raw mut r.refpay).cast());
         ref_collect(r, from)?;
         let index = r.cur.index;
         wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;

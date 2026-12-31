@@ -1,4 +1,3 @@
-use crate::c::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_free_ptr, sift_deps_pool_parse};
 use crate::preagg::{
@@ -15,6 +14,8 @@ use sift_f2_derived::lookup::{
     SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
     make_lookup_spec,
 };
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
 use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
 pub use sift_pg_f2_storage::host::SiftLookupDepsHdr;
@@ -111,7 +112,7 @@ pub fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
     buf[0..2].copy_from_slice(&lk_attr.to_le_bytes());
     buf[2..4].copy_from_slice(&key0.to_le_bytes());
     buf[4..6].copy_from_slice(&key1.to_le_bytes());
-    let mut sig = unsafe { sift_host_hash_bytes(buf.as_ptr(), buf.len()) } & SIFT_KJ_SPEC_MASK;
+    let mut sig = hash_bytes(&buf) & SIFT_KJ_SPEC_MASK;
     if sig == 0 || sig == SIFT_KJ_MULTI_SPEC {
         sig = 1;
     }
@@ -129,14 +130,14 @@ pub unsafe fn sift_map_key_hash(
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_MAP_HASH);
         let sig_b = spec_sig.to_le_bytes();
-        let mut h = sift_host_hash_bytes_ext(sig_b.as_ptr(), sig_b.len(), 0x9e37_79b9_7f4a_7c15);
+        let mut h = hash_bytes_seeded(&sig_b, 0x9e37_79b9_7f4a_7c15);
         let parts = [(p0, len0), (p1, len1), (p2, len2)];
         for (p, len) in parts {
             let tag = if p.is_null() { u32::MAX } else { len };
             let tb = tag.to_le_bytes();
-            h = sift_host_hash_bytes_ext(tb.as_ptr(), tb.len(), h);
+            h = hash_bytes_seeded(&tb, h);
             if !p.is_null() && len > 0 {
-                h = sift_host_hash_bytes_ext(p.cast::<u8>(), len as usize, h);
+                h = hash_bytes_seeded(opt_slice(p.cast::<u8>(), len as usize), h);
             }
         }
         h
@@ -221,10 +222,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                     return false;
                 }
             }
-            let (sec_slice, s) = (
-                sift_pg_base::guard::opt_slice(p.deps_v2_data, p.deps_v2_len as usize),
-                &*p.deps_v2_slots.add(g as usize),
-            );
+            let (sec_slice, s) = (opt_slice(p.deps_v2_data, p.deps_v2_len as usize), &*p.deps_v2_slots.add(g as usize));
             if deps_slot_validate(sec_slice, s, dh.version, dh.flags, dir_end, payload_end).is_some() {
                 *corrupt = true;
                 return false;
@@ -304,7 +302,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             *corrupt = true;
             return false;
         }
-        let span_bytes = sift_pg_base::guard::opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
+        let span_bytes = opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
         let mut deps = SiftDerivedGranDeps::default();
         sift_pg_base::guard::copy_opt(
             span_bytes.as_ptr(),
@@ -390,7 +388,7 @@ pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *
         h.n_fks = b.n_fks;
         h.n_maps = b.n_maps;
         if b.n_fks > 0 && !b.fks.is_null() {
-            let s = sift_pg_base::guard::opt_slice(b.fks, b.n_fks as usize);
+            let s = opt_slice(b.fks, b.n_fks as usize);
             h.fk_min = s[0];
             h.fk_max = s[s.len() - 1];
             for &v in s {
@@ -398,7 +396,7 @@ pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *
             }
         }
         if b.n_maps > 0 && !b.maps.is_null() {
-            let s = sift_pg_base::guard::opt_slice(b.maps, b.n_maps as usize);
+            let s = opt_slice(b.maps, b.n_maps as usize);
             for &v in s {
                 h.map_bloom |= sift_lookup_bloom_mask(v as u64);
             }
@@ -413,7 +411,7 @@ pub(crate) unsafe fn sift_lookup_deps_has_map(p: &SiftDerivedListPart, g: u32, m
             if s.nmaps == 0 || s.map_codec != SIFT_LDEP_CODEC_FIXED64 || p.deps_v2_data.is_null() {
                 return false;
             }
-            let m = sift_pg_base::guard::opt_slice(p.deps_v2_data.add(s.map_off as usize), (s.nmaps as usize) * 8);
+            let m = opt_slice(p.deps_v2_data.add(s.map_off as usize), (s.nmaps as usize) * 8);
             return sorted_i64_contains(m, s.nmaps, map_hash);
         }
         if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 && !p.refs.is_null() && !p.ref_data.is_null() {
@@ -421,7 +419,7 @@ pub(crate) unsafe fn sift_lookup_deps_has_map(p: &SiftDerivedListPart, g: u32, m
             if (rs.len as usize) < size_of::<SiftDerivedGranDeps>() {
                 return false;
             }
-            let sb = sift_pg_base::guard::opt_slice(p.ref_data.add(rs.off as usize), rs.len as usize);
+            let sb = opt_slice(p.ref_data.add(rs.off as usize), rs.len as usize);
             let deps: SiftDerivedGranDeps = crate::preagg::read_pod(sb.as_ptr());
             if deps.n_maps == 0 {
                 return false;

@@ -2,7 +2,7 @@ use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, write_opt};
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabWalk, slab_stamp};
-use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab};
+use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::rows::SlabGranules;
 use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
 use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
@@ -15,6 +15,7 @@ use sift_f2_l0::l0_wire::{
 use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_f2_wire::page::{PageReader, SiftPageType};
 use sift_f2_wire::page::{SiftPageOpaque, page_used};
+use sift_pg_base::read_page::ReadPage;
 use sift_pg_table::rows::{layout_of, new_rows};
 use std::rc::Rc;
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
@@ -29,8 +30,8 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let bg = BufGuard::read_share(&*index, tail)?;
-        let page = bg.page();
+        let page = ReadPage::read(&*index, tail)?;
+        let page = &*page;
         let pr = PageReader::open(page)?;
         pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
         let pay = pr.payload();
@@ -71,8 +72,9 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     prev_out: &mut u32,
     refs_out: *mut CL0HeapRef,
 ) -> Result<(), sift_host::SiftError> {
-    let bg = BufGuard::read_share(unsafe { &*index }, blk)?;
-    let page = bg.page();
+    // SAFETY: the caller passes an open index.
+    let page = ReadPage::read(unsafe { &*index }, blk)?;
+    let page = &*page;
     let pr = PageReader::open(page)?;
     pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
     let hdr = L0SlabPageHeader::of(page);

@@ -1,4 +1,3 @@
-use crate::c::sift_host_hash_bytes;
 use crate::plan::group::generic_keys::genkey_ref_inner;
 use crate::plan::node::ca;
 use crate::plan::node::{
@@ -21,6 +20,8 @@ use sift_ht::distinct::genkey::GenKeyTable;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 /* ---- 2. SiftGenKey (offset 0 MUST stay `*mut GenKeyTable` for ht_generic direct exports) ---- */
 #[repr(C)]
 pub(crate) struct RsGenKey {
@@ -71,7 +72,7 @@ pub fn genkey_new_res(cx: *mut HostMemCtx, typid: u32, collid: u32) -> Result<*m
 pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u32, SiftError> {
     let k = unsafe { &*k_ptr };
     if k.by_image && k.typbyval {
-        return Ok(unsafe { sift_host_hash_bytes((&raw const value).cast::<u8>(), k.typlen as usize) });
+        return Ok(unsafe { hash_bytes(opt_slice((&raw const value).cast::<u8>(), k.typlen as usize)) });
     }
     if k.by_image {
         let p = value as *const u8;
@@ -82,7 +83,7 @@ pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Resul
             let hdr = unsafe { ptr::read_unaligned(p.cast::<u32>()) };
             (unsafe { p.add(4) }, ((hdr >> 2) as usize) - 4)
         };
-        return Ok(unsafe { sift_host_hash_bytes(data, len) });
+        return Ok(unsafe { hash_bytes(opt_slice(data, len)) });
     }
     crate::plan::node::direct::fn_call1_coll(k.finfos.cast(), k.collid, value as u64)
 }

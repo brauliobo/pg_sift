@@ -3,7 +3,7 @@ use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
 use super::map_cells::{CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells};
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use super::structs::{CScopeDv, CScopeParts, CScopeRowSet, CScopeSlot, CScopeSpanMask, ScopeHandle};
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::{sift_rs_f2a_scube_add_row, sift_scube_free};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use std::ffi::CString;
 /// Prefix of `SiftScopeMapMeasures` (`uint16 n; uint16 built_n; SiftScopeMapMeasure entry[...]`).
@@ -151,7 +152,7 @@ pub(crate) unsafe fn sift_f2b_hook_slot_bridge_dead(s: *const CScopeSlot) -> *co
     unsafe { (*s).bridge_dead.cast() }
 }
 pub(crate) unsafe fn sift_f2b_hook_string_bucket(key: *const c_char, len: u32) -> u32 {
-    unsafe { sift_host_hash_bytes(key.cast(), len as usize) % (2 * (SIFT_SCOPE_MEAS_CAP as u32)) }
+    unsafe { hash_bytes(opt_slice(key.cast(), len as usize)) % (2 * (SIFT_SCOPE_MEAS_CAP as u32)) }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(p: &crate::scope::store::structs::CScopeParts) -> bool {
     unsafe { p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p) }

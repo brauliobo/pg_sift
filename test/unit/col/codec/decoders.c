@@ -132,20 +132,20 @@ test_zstd_large_high_level_density_and_cctx_bound(void)
 			}
 		}
 	}
-	sift_colz_cctx_release();
+	sift_colz_thread_fini();
 	clen3 = sift_colz_compress(SIFT_CC_ALG_ZSTD, 3, raw, raw_len, comp, cap);
 	SIFT_CHECK(clen3 > 0 && clen3 < raw_len);
 	SIFT_CHECK(sift_colz_decompress(SIFT_CC_ALG_ZSTD, comp, clen3, out, raw_len));
 	SIFT_CHECK(memcmp(raw, out, raw_len) == 0);
 
-	sift_colz_cctx_release();
+	sift_colz_thread_fini();
 	clen19 = sift_colz_compress(SIFT_CC_ALG_ZSTD, 19, raw, raw_len, comp, cap);
 	SIFT_CHECK(clen19 > 0 && clen19 < clen3);
 	SIFT_CHECK(clen19 * 100 <= clen3 * 95);
 	SIFT_CHECK(sift_colz_cctx_bytes() > 0 && sift_colz_cctx_bytes() <= (Size) (1800u * 1024u));
 	SIFT_CHECK(sift_colz_decompress(SIFT_CC_ALG_ZSTD, comp, clen19, out, raw_len));
 	SIFT_CHECK(memcmp(raw, out, raw_len) == 0);
-	sift_colz_cctx_release();
+	sift_colz_thread_fini();
 	free(raw);
 	free(comp);
 	free(out);

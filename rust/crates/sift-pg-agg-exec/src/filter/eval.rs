@@ -1,5 +1,4 @@
 use crate::abi::vec::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in};
-use crate::c::sift_host_hash_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
@@ -11,6 +10,8 @@ use sift_agg_exec::filter::{
     intersect_mask_live, mark_all_valid_rows, op_holds,
 };
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_shape_holds};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -141,14 +142,14 @@ fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
         match kind {
             SPK_INT => {
                 let b = v.i.to_ne_bytes();
-                sift_host_hash_bytes(b.as_ptr(), 8)
+                hash_bytes(&b)
             }
             SPK_WIDE => {
                 let raw = v.wide_raw;
                 let mut b = [0u8; 16];
                 b[0..8].copy_from_slice(&raw[0].to_ne_bytes());
                 b[8..16].copy_from_slice(&raw[1].to_ne_bytes());
-                sift_host_hash_bytes(b.as_ptr(), 16)
+                hash_bytes(&b)
             }
             SPK_NUM => sift_host_numeric_hash(v.num),
             SPK_F64 => {
@@ -160,11 +161,11 @@ fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
                     f = 0.0;
                 }
                 let b = f.to_ne_bytes();
-                sift_host_hash_bytes(b.as_ptr(), 8)
+                hash_bytes(&b)
             }
             _ => {
                 let s = v.s;
-                sift_host_hash_bytes(s.bytes, s.len as usize)
+                hash_bytes(opt_slice(s.bytes, s.len as usize))
             }
         }
     }

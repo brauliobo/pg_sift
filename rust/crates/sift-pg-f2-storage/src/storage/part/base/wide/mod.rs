@@ -4,7 +4,6 @@ pub use self::read::{
     SiftR3WidePrefetchPagesArgs, sift_r3_wide_check, sift_r3_wide_open, sift_r3_wide_prefetch_pages,
     sift_r3_wide_read_bytes, sift_wide_disk_bytes,
 };
-use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
@@ -24,6 +23,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 #[repr(C)]
 struct WideStreamDir {
     loaded: bool,
@@ -154,7 +154,7 @@ fn wide_block_load_inner(
                 c.block_idx, bd.alg
             )));
         }
-        if !sift_host_colz_available(bd.alg as u8) {
+        if !colz::available(bd.alg as u8) {
             sift_r3_wide_colz_require_try(i32::from(bd.alg))?;
         }
         if !sift_colz_decompress(

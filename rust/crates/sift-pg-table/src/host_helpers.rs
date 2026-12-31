@@ -3,11 +3,8 @@ use core::ptr;
 use sift_abi::bytes::u64_at;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c::{
-    sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc, sift_host_stringinfo_append,
-    sift_host_stringinfo_len, sift_host_stringinfo_reset,
-};
-use sift_pg_base::guard::call_host;
+use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc};
+use sift_pg_base::string_info;
 #[inline]
 pub unsafe fn host_alloc(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
@@ -39,23 +36,16 @@ pub unsafe fn si_append(si: *mut sift_pg_sys::pg::StringInfoData, data: &[u8]) -
     if si.is_null() || data.is_empty() {
         return Ok(());
     }
-    call_host(|err| unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) })
+    unsafe { string_info::append(si.cast(), data) }
 }
 #[inline]
 pub unsafe fn si_pad(si: *mut c_void, start: i32, align: usize) -> Result<(), SiftError> {
     unsafe {
-        let used = (sift_host_stringinfo_len(si.cast()) - start).max(0) as usize;
+        let used = (string_info::len(si.cast()) - start).max(0) as usize;
         si_append(si.cast(), &[0u8; 16][..used.next_multiple_of(align) - used])
     }
 }
-#[inline]
-pub unsafe fn si_reset(si: *mut c_void) {
-    unsafe { sift_host_stringinfo_reset(si.cast()) };
-}
-#[inline]
-pub unsafe fn si_len(si: *const c_void) -> i32 {
-    unsafe { sift_host_stringinfo_len(si.cast()) }
-}
+pub use sift_pg_base::string_info::{len as si_len, reset as si_reset};
 #[inline]
 pub fn host_limit(name: &CStr, default_val: i64) -> i64 {
     unsafe { sift_host_limit_get(name.as_ptr(), default_val) }

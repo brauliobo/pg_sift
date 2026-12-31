@@ -323,18 +323,6 @@ pub unsafe fn sift_f2d_limit_point_comp() -> c_int {
 pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
     unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as c_int }
 }
-pub unsafe fn sift_f2d_strinfo_append_zeros_try(out: *mut c_void, n: c_int) -> Result<(), sift_host::SiftError> {
-    static ZEROS: [u8; 256] = [0u8; 256];
-    let mut rem = n.max(0) as usize;
-    while rem > 0 {
-        let take = rem.min(ZEROS.len());
-        unsafe {
-            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), take,))
-        }?;
-        rem -= take;
-    }
-    Ok(())
-}
 #[inline]
 pub unsafe fn sift_f2d_granule_point_ints_try(
     v: *const c_void,

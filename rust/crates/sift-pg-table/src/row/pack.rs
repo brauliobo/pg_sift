@@ -7,7 +7,8 @@ use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::{Host, SiftError};
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_colz_bound};
+use sift_pg_base::c::CAbiHost;
+use sift_pg_base::colz;
 use sift_simd::agg::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
@@ -190,7 +191,7 @@ unsafe fn row_pack_build_inner(
         let mut raw = Vec::new();
         let mut null_bm = vec![0u8; null_bytes(ncols)];
         let (mut has_wide, mut sampled, mut built) = (false, 0u64, true);
-        let lz4_avail = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let lz4_avail = colz::available(SIFT_CC_ALG_LZ4);
         let share_pct = if cfg!(feature = "testing") {
             SHARE_PERCENT.load(Ordering::Relaxed)
         } else {
@@ -266,7 +267,7 @@ unsafe fn row_pack_build_inner(
             };
             let (mut comp_buf, mut use_comp) = (Vec::new(), false);
             if lz4_avail {
-                let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, raw.len());
+                let cap = colz::bound(SIFT_CC_ALG_LZ4, raw.len());
                 comp_buf.resize(cap, 0);
                 if let Ok(clen) = CAbiHost.lz4_compress(&raw, &mut comp_buf)
                     && clen > 0

@@ -1,4 +1,3 @@
-use crate::c::sift_host_hash_bytes_ext;
 use crate::hooks::{
     caches_sift_cache_commit as sift_cache_commit, caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
     caches_sift_cache_room as sift_cache_room, sift_cache_cx_bytes,
@@ -22,6 +21,8 @@ use sift_agg_vexpr::dim_cache_keyed::{
     KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
@@ -174,7 +175,7 @@ pub fn keyed_shm_find(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let ways_ptr = shm_lock(a.u32_a, false)?;
-            let ways_c = sift_pg_base::guard::opt_slice(ways_ptr, KEYED_SCOPE_WAYS);
+            let ways_c = opt_slice(ways_ptr, KEYED_SCOPE_WAYS);
             if ways_c.len() < KEYED_SCOPE_WAYS {
                 sift_keyed_scope_unlock();
                 a.flag_b = false;
@@ -272,8 +273,8 @@ pub fn keyed_close_fallback(a: &mut CDkArgs) -> Result<(), SiftError> {
 }
 pub fn keyed_hash_key(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
-        a.u64_a = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, 0);
-        a.u64_b = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, SIFT_FIB64);
+        a.u64_a = hash_bytes_seeded(opt_slice(a.bytes_a, a.u32_a as usize), 0);
+        a.u64_b = hash_bytes_seeded(opt_slice(a.bytes_a, a.u32_a as usize), SIFT_FIB64);
         Ok(())
     }
 }

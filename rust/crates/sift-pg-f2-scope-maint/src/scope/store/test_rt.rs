@@ -40,7 +40,7 @@ use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
 use crate::scope::store::pg::{
     sift_pg_manifest_read_range, sift_pg_plan_cache_get, sift_pg_rel_locator, sift_pg_w6a_md5_hex,
-    sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_si_append,
+    sift_pg_w6a_plan_ensure_hydrated,
 };
 use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
 use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
@@ -82,7 +82,7 @@ fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
     if !bytes.is_empty() {
         unsafe {
             crate::pg_try_fn(core::ptr::null_mut(), || {
-                sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32)
+                sift_pg_base::string_info::append(core::ptr::from_mut(d).cast(), bytes)
             })
         };
     }

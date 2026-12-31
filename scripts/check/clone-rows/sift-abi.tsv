@@ -106,7 +106,6 @@
 5	struct	SiftBound
 12	struct	SiftErrBuf
 12	struct	SiftErrBufUninit
-7	struct	SiftHostSliceCopy
 5	struct	SiftRsCpu
 7	struct	SiftTidBridgePage
 9	struct	SiftTidBridgeSB

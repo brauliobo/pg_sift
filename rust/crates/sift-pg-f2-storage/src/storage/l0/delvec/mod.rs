@@ -30,6 +30,7 @@ use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
 pub use dv_exports::*;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::read_page::ReadPage;
 pub use v2_append::*;
 pub use write::*;
 pub const SIFT_DV_VERSION: u16 = 1;
@@ -292,22 +293,16 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     out_used: &mut u32,
     out_lsn: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: the caller passes an open relation, and room for the payload of a page.
     unsafe {
-        let mut buf = sift_abi::HostBuf::INVALID;
-        sift_pg_base::host_result!(crate::c::sift_host_buf_read(rel, blk, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf))?;
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            let pr = sift_f2_wire::page::PageReader::open(page)?;
-            pr.check_header(sift_f2_wire::page::SiftPageType::Delvec, dv_gen, sift_f2_wire::page::SIFT_PART_ID_ANY)?;
-            let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
-            let used = pr.payload().len() as u32;
-            sift_pg_base::guard::copy_opt(page.as_ptr().add(24), out_data, 8152);
-            *out_used = used;
-            *out_lsn = lsn;
-            Ok(())
-        })();
-        crate::c::sift_host_buf_release(&mut buf);
-        res
+        let page = ReadPage::read(&*rel, blk)?;
+        let page = &*page;
+        let pr = sift_f2_wire::page::PageReader::open(page)?;
+        pr.check_header(sift_f2_wire::page::SiftPageType::Delvec, dv_gen, sift_f2_wire::page::SIFT_PART_ID_ANY)?;
+        sift_pg_base::guard::copy_opt(page.as_ptr().add(24), out_data, 8152);
+        *out_used = pr.payload().len() as u32;
+        *out_lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_r3_dv_read_page_try(
@@ -326,9 +321,10 @@ pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     len_out: *mut u32,
     untailed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(unsafe { &*rel }, dv_blk)?;
+    // SAFETY: the caller passes an open relation, and the page starts with the header.
     unsafe {
-        let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();
+        let page = ReadPage::read(&*rel, dv_blk)?;
+        let h = &*page.as_ptr().add(24).cast::<CDvHeaderData>();
         *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
         *len_out = h.stream_len;
     }

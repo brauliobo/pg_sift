@@ -4,7 +4,6 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::SiftStrView;
 pub use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32,
@@ -20,6 +19,7 @@ pub use sift_abi::col::{
 };
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
 pub use sift_f2_part::granule_gp_consts::*;
+use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{
     CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle, CFsstPredCache,
@@ -336,23 +336,8 @@ pub unsafe fn host_colz_compress(
     dst_cap: usize,
 ) -> usize {
     unsafe {
-        let mut out_len = 0usize;
-        let mut eb = SiftErrBuf::default();
-        let st = match alg as u8 {
-            SIFT_CC_ALG_LZ4 => {
-                crate::c::sift_host_lz4_compress(src.cast(), src_len, dst.cast(), dst_cap, &mut out_len, &mut eb)
-            }
-            SIFT_CC_ALG_ZSTD => crate::c::sift_host_zstd_compress(
-                src.cast(),
-                src_len,
-                level,
-                dst.cast(),
-                dst_cap,
-                &mut out_len,
-                &mut eb,
-            ),
-            _ => return 0,
-        };
-        if st.is_ok() { out_len } else { 0 }
+        let (src, dst) =
+            (crate::guard::opt_slice(src.cast(), src_len), crate::guard::opt_slice_mut(dst.cast(), dst_cap));
+        colz::compress(alg as u8, level, src, dst).unwrap_or(0)
     }
 }

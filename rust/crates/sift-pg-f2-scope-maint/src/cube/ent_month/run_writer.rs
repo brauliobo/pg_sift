@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
@@ -196,7 +197,7 @@ pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
 }
 #[inline]
 fn em_spill_codec() -> u8 {
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 }
+    if colz::available(SIFT_CC_ALG_ZSTD) { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 }
 }
 pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut HostBufFile,
@@ -214,18 +215,13 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
         let mut packed = Vec::new();
         let mut body: *const u8 = fb.data.cast::<u8>();
         let mut wlen = raw_len;
-        if sift_host_colz_available(codec) {
-            let cap = sift_host_colz_bound(codec, raw_len);
+        if colz::available(codec) {
+            let cap = colz::bound(codec, raw_len);
             packed.resize(cap, 0);
-            let mut clen = 0usize;
-            crate::call_host_ptr(|err| {
-                if codec == SIFT_CC_ALG_ZSTD {
-                    sift_host_zstd_compress(fb.data.cast::<u8>(), raw_len, 5, packed.as_mut_ptr(), cap, &mut clen, err)
-                } else {
-                    sift_host_lz4_compress(fb.data.cast::<u8>(), raw_len, packed.as_mut_ptr(), cap, &mut clen, err)
-                }
-            })?;
-            if clen > 0 && clen < raw_len {
+            let level = if codec == SIFT_CC_ALG_ZSTD { 5 } else { 0 };
+            let clen =
+                colz::compress(codec, level, crate::guard::opt_slice(fb.data.cast::<u8>(), raw_len), &mut packed)?;
+            if clen < raw_len {
                 fh.comp_len = clen as u32;
                 body = packed.as_ptr();
                 wlen = clen;
@@ -263,28 +259,8 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
             crate::call_host_ptr(|err| {
                 sift_host_buffile_read_exact(f, packed.as_mut_ptr(), fh.comp_len as usize, err)
             })?;
-            let codec = em_spill_codec();
-            if crate::call_host_ptr(|err| {
-                if codec == SIFT_CC_ALG_ZSTD {
-                    sift_host_zstd_decompress(
-                        packed.as_ptr(),
-                        fh.comp_len as usize,
-                        inf.buf.cast::<u8>(),
-                        fh.raw_len as usize,
-                        err,
-                    )
-                } else {
-                    sift_host_lz4_decompress(
-                        packed.as_ptr(),
-                        fh.comp_len as usize,
-                        inf.buf.cast::<u8>(),
-                        fh.raw_len as usize,
-                        err,
-                    )
-                }
-            })
-            .is_err()
-            {
+            let raw = crate::guard::opt_slice_mut(inf.buf.cast::<u8>(), fh.raw_len as usize);
+            if colz::decompress(em_spill_codec(), &packed[..fh.comp_len as usize], raw).is_err() {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged compressed spill frame"));
             }
         } else {

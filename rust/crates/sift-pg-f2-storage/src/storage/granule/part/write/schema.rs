@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 
 pub(crate) fn part_encode_schema_impl(
     out: *mut CStringInfoData,
@@ -29,11 +31,9 @@ pub(crate) fn part_encode_schema_impl(
                 | if ncol_ids > 0 { SIFT_SCHEMA_EXT_ATTNUM } else { 0 }
                 | if has_defaults { SIFT_SCHEMA_EXT_DEFAULTS } else { 0 },
         ];
-        let append = |buf: *const u8, len: c_int| {
-            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(out.cast(), buf, len as usize))
-        };
+        let append = |buf: *const u8, len: c_int| string_info::append(out.cast(), opt_slice(buf, len as usize));
         let pad8 = || {
-            let rem = crate::c::sift_host_stringinfo_len(out.cast()) & 7;
+            let rem = string_info::len(out.cast()) & 7;
             if rem == 0 {
                 return Ok(());
             }
@@ -46,7 +46,7 @@ pub(crate) fn part_encode_schema_impl(
             let k = if kinds.is_empty() { cols[c].kind as u8 } else { kinds[c] as u8 };
             append(&k, 1)?;
         }
-        if crate::c::sift_host_stringinfo_len(out.cast()) % 2 != 0 {
+        if string_info::len(out.cast()) % 2 != 0 {
             let z = 0u8;
             append(&z, 1)?;
         }

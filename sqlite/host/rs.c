@@ -177,7 +177,7 @@ sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops)
 }
 
 /* -------------------------------------------------------------------------
- * Page / Buffer I/O & XLog (overridden by mariadb/host/rs_store.c on MariaDB)
+ * Page / Buffer I/O (overridden by mariadb/host/rs_store.c on MariaDB)
  * ------------------------------------------------------------------------- */
 #ifndef SIFT_RS_EXTERNAL_STORE
 
@@ -210,47 +210,6 @@ sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out
 	return st;
 }
 
-SiftStatus
-sift_host_buf_read_batch(HostRel *rel, const SiftHostBlockRead *reqs,
-						 uint32_t nreqs, HostBuf *outs, SiftErrBuf *err)
-{
-	SiftStatus volatile st = SIFT_STATUS_OK;
-	uint32_t volatile done = 0;
-
-	for (uint32_t i = 0; i < nreqs; i++)
-	{
-		outs[i].id = 0;
-		outs[i].page = NULL;
-		outs[i].blkno = 0;
-		outs[i].lock_mode = SIFT_BUF_LOCK_NONE;
-		outs[i].flags = 0;
-		outs[i]._pad = 0;
-	}
-
-	SQ_TRY();
-	{
-		for (uint32_t i = 0; i < nreqs; i++)
-		{
-			Buffer		b = ReadBuffer((Relation) rel, (BlockNumber) reqs[i].blkno);
-
-			outs[i].id = (uint64_t) (uintptr_t) b;
-			outs[i].page = (uint8_t *) BufferGetPage(b);
-			outs[i].blkno = reqs[i].blkno;
-			outs[i].lock_mode = reqs[i].lock_mode;
-			done = i + 1;
-		}
-	}
-	SQ_CATCH();
-	{
-		st = rs_capture_sq_error(err);
-	}
-	SQ_END();
-
-	if (st != SIFT_STATUS_OK)
-		sift_host_buf_release_batch(outs, done);
-	return st;
-}
-
 void
 sift_host_buf_release(HostBuf *buf)
 {
@@ -264,110 +223,6 @@ sift_host_buf_release(HostBuf *buf)
 	buf->lock_mode = SIFT_BUF_LOCK_NONE;
 	buf->flags = 0;
 	ReleaseBuffer(b);
-}
-
-void
-sift_host_buf_release_batch(HostBuf *bufs, uint32_t nbufs)
-{
-	for (uint32_t i = nbufs; i > 0; i--)
-		sift_host_buf_release(&bufs[i - 1]);
-}
-
-SiftStatus
-sift_host_buf_read_slices(HostRel *rel, const SiftHostSliceCopy *copies,
-						  uint32_t ncopies, uint8_t *dst_base, size_t dst_cap,
-						  uint8_t expect_type, uint64_t expect_gen,
-						  uint32_t expect_part_id, uint8_t io_mode, SiftErrBuf *err)
-{
-	SiftStatus volatile st = SIFT_STATUS_OK;
-
-	(void) expect_part_id;
-	(void) io_mode;
-
-	for (uint32_t i = 0; i < ncopies; i++)
-	{
-		if ((size_t) copies[i].dst_off > dst_cap ||
-			(size_t) copies[i].len > dst_cap - (size_t) copies[i].dst_off ||
-			(size_t) copies[i].page_off + (size_t) copies[i].len > SIFT_PAGE_PAYLOAD)
-		{
-			rs_errbuf_set(err, SIFT_STATUS_ERR_RANGE,
-						  "sift_host_buf_read_slices: slice out of bounds", NULL, NULL);
-			return SIFT_STATUS_ERR_RANGE;
-		}
-	}
-
-	SQ_TRY();
-	{
-		for (uint32_t i = 0; i < ncopies; i++)
-		{
-			Buffer		b = ReadBuffer((Relation) rel, (BlockNumber) copies[i].blkno);
-
-			sift_store_check_page((Relation) rel, b, (SiftPageType) expect_type, expect_gen);
-			memcpy(dst_base + copies[i].dst_off,
-				   SiftPageGetData(BufferGetPage(b)) + copies[i].page_off,
-				   copies[i].len);
-			ReleaseBuffer(b);
-		}
-	}
-	SQ_CATCH();
-	{
-		st = rs_capture_sq_error(err);
-	}
-	SQ_END();
-	return st;
-}
-
-SiftStatus
-sift_host_page_check(HostRel *rel, const HostBuf *buf,
-					 uint8_t expect_type, uint64_t expect_gen, SiftErrBuf *err)
-{
-	SiftStatus volatile st = SIFT_STATUS_OK;
-
-	SQ_TRY();
-	{
-		sift_store_check_page((Relation) rel, (Buffer) (uintptr_t) buf->id,
-							  (SiftPageType) expect_type, expect_gen);
-	}
-	SQ_CATCH();
-	{
-		st = rs_capture_sq_error(err);
-	}
-	SQ_END();
-	return st;
-}
-
-SiftStatus
-sift_host_xlog_start(HostRel *rel, HostXlog **out, SiftErrBuf *err)
-{
-	(void) err;
-	*out = (HostXlog *) GenericXLogStart((Relation) rel);
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
-sift_host_xlog_register(HostXlog *xlog, HostBuf *buf, uint32_t flags,
-						uint8_t **page_out, SiftErrBuf *err)
-{
-	(void) err;
-	*page_out = (uint8_t *) GenericXLogRegisterBuffer((GenericXLogState *) xlog,
-													  (Buffer) (uintptr_t) buf->id,
-													  (int) flags);
-	buf->flags |= 1U;
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
-sift_host_xlog_finish(HostXlog *xlog, SiftErrBuf *err)
-{
-	(void) err;
-	GenericXLogFinish((GenericXLogState *) xlog);
-	return SIFT_STATUS_OK;
-}
-
-void
-sift_host_xlog_abort(HostXlog *xlog)
-{
-	GenericXLogAbort((GenericXLogState *) xlog);
 }
 
 #endif							/* !SIFT_RS_EXTERNAL_STORE */
@@ -487,79 +342,6 @@ sift_host_hash_u32_ext(uint32_t k, uint64_t seed)
 	buf[2] = (uint8_t) ((k >> 16) & 0xFFU);
 	buf[3] = (uint8_t) ((k >> 24) & 0xFFU);
 	return sift_host_hash_bytes_ext(buf, sizeof(buf), seed);
-}
-
-bool
-sift_host_colz_available(uint8_t alg)
-{
-	(void) alg;
-	return false;
-}
-
-size_t
-sift_host_colz_bound(uint8_t alg, size_t len)
-{
-	(void) alg;
-	return len + 64;
-}
-
-SiftStatus
-sift_host_lz4_compress(const uint8_t *src, size_t src_len,
-					   uint8_t *dst, size_t dst_cap, size_t *out_len, SiftErrBuf *err)
-{
-	(void) src;
-	(void) src_len;
-	(void) dst;
-	(void) dst_cap;
-	*out_len = 0;
-	rs_errbuf_set(err, SIFT_STATUS_ERR_UNSUPPORTED,
-				  "LZ4 compression is not available in the embedded host",
-				  NULL, "Use PostgreSQL host for compressed column chunks.");
-	return SIFT_STATUS_ERR_UNSUPPORTED;
-}
-
-SiftStatus
-sift_host_lz4_decompress(const uint8_t *src, size_t src_len,
-						 uint8_t *dst, size_t dst_len, SiftErrBuf *err)
-{
-	(void) src;
-	(void) src_len;
-	(void) dst;
-	(void) dst_len;
-	rs_errbuf_set(err, SIFT_STATUS_ERR_UNSUPPORTED,
-				  "LZ4 decompression is not available in the embedded host",
-				  NULL, "Use PostgreSQL host for compressed column chunks.");
-	return SIFT_STATUS_ERR_UNSUPPORTED;
-}
-
-SiftStatus
-sift_host_zstd_compress(const uint8_t *src, size_t src_len, int32_t level,
-						uint8_t *dst, size_t dst_cap, size_t *out_len, SiftErrBuf *err)
-{
-	(void) src;
-	(void) src_len;
-	(void) level;
-	(void) dst;
-	(void) dst_cap;
-	*out_len = 0;
-	rs_errbuf_set(err, SIFT_STATUS_ERR_UNSUPPORTED,
-				  "zstd compression is not available in the embedded host",
-				  NULL, "Use PostgreSQL host for compressed column chunks.");
-	return SIFT_STATUS_ERR_UNSUPPORTED;
-}
-
-SiftStatus
-sift_host_zstd_decompress(const uint8_t *src, size_t src_len,
-						  uint8_t *dst, size_t dst_len, SiftErrBuf *err)
-{
-	(void) src;
-	(void) src_len;
-	(void) dst;
-	(void) dst_len;
-	rs_errbuf_set(err, SIFT_STATUS_ERR_UNSUPPORTED,
-				  "zstd decompression is not available in the embedded host",
-				  NULL, "Use PostgreSQL host for compressed column chunks.");
-	return SIFT_STATUS_ERR_UNSUPPORTED;
 }
 
 /* -------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::colz;
 unsafe fn topk_ensure_loaded(b: &mut TopKBlocks) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if b.loaded {
@@ -274,7 +275,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             }
         }
         topk_copy_all(pat_topk, None, raw.as_mut_ptr().add(last_raw as usize))?;
-        let have_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let have_lz4 = colz::available(SIFT_CC_ALG_LZ4);
         let comp = if last_stored < last_raw && new_raw > 0 && have_lz4 {
             lz4_try_compress(&raw).filter(|c| new_raw <= (c.len() as u64).saturating_mul(255))
         } else {

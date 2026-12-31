@@ -1,5 +1,7 @@
 use super::*;
 use core::ffi::c_void;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 /* ---- Fast-intent host hooks ---- */
 fn fi_gucs() -> CSiftF2PgIo {
     crate::leaf::lock_rowlock_gucs()
@@ -337,8 +339,8 @@ pub fn ovf_point_spare_taken() {
 }
 /* ---- Tier-1 settle helpers ---- */
 pub fn t1_stripe_of(k: &RowLockKey) -> c_int {
-    (unsafe { sift_host_hash_bytes(ptr::from_ref(k).cast::<u8>(), size_of::<RowLockKey>()) }
-        % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
+    let key = unsafe { opt_slice(ptr::from_ref(k).cast::<u8>(), size_of::<RowLockKey>()) };
+    (hash_bytes(key) % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
 }
 pub unsafe fn t1_stripe_empty(t: *mut CSiftRowLockTable, si: c_int) -> bool {
     let tbl = unsafe { &*t };

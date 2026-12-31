@@ -329,22 +329,22 @@ typedef struct SiftShred
 	const char *(*pay_fn) (const void *ev, uint32 *len);	/* the bytes of that value in a palloc'd buffer the shredder frees, called only for the slot it makes OVERFLOW */
 } SiftShred;
 extern SiftShred *sift_shred_create(const SiftShredSpec *spec, const SiftShredLimits *limits, bool cached);
-#define sift_shred_reset_keys ((void (*)(SiftShred *sh)) sift_vtbl_col_host[12])
-#define sift_shred_free ((void (*)(SiftShred *sh)) sift_vtbl_col_host[7])
+#define sift_shred_reset_keys ((void (*)(SiftShred *sh)) sift_vtbl_col_host[6])
+#define sift_shred_free ((void (*)(SiftShred *sh)) sift_vtbl_col_host[1])
 extern void sift_shred_begin(SiftShred *sh);
 extern SiftShredKey sift_shred_key(SiftShred *sh, const char *key, int len);
 extern bool sift_shred_enter(SiftShred *sh, bool is_array);
-#define sift_shred_leave ((void (*)(SiftShred *sh)) sift_vtbl_col_host[9])
-#define sift_shred_full ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[8])
-#define sift_shred_object_keys ((int (*)(const SiftShred *sh)) sift_vtbl_col_host[11])
-#define sift_shred_object_key ((const char *(*)(const SiftShred *sh, int i, int *len)) sift_vtbl_col_host[10])
-#define sift_shred_wants_number ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[13])
+#define sift_shred_leave ((void (*)(SiftShred *sh)) sift_vtbl_col_host[3])
+#define sift_shred_full ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[2])
+#define sift_shred_object_keys ((int (*)(const SiftShred *sh)) sift_vtbl_col_host[5])
+#define sift_shred_object_key ((const char *(*)(const SiftShred *sh, int i, int *len)) sift_vtbl_col_host[4])
+#define sift_shred_wants_number ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[7])
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
-#define sift_shred_expand_parents ((void (*)(const SiftShredDoc *doc, int g, uint32 *parent)) sift_vtbl_col_host[6])
+#define sift_shred_expand_parents ((void (*)(const SiftShredDoc *doc, int g, uint32 *parent)) sift_vtbl_col_host[0])
 #define SIFT_COL_PAD			64
 #define SIFT_COL_SELWORDS		8	/* bit vectors are padded to 512 bits */
 #define SIFT_COL_IDXPAD			16	/* entries of room bits_to_idx needs after the last position it returns */

@@ -2,7 +2,7 @@ use core::mem::{align_of, offset_of, size_of};
 
 use sift_abi::{
     HostBuf, SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftErrBufUninit,
-    SiftHostBlockRead, SiftHostSliceCopy, SiftRsCpu, SiftStatus,
+    SiftRsCpu, SiftStatus,
 };
 
 #[test]
@@ -17,8 +17,6 @@ fn abi_layouts_match_c_header() {
     assert_eq!(offset_of!(HostBuf, flags), 21);
 
     assert_eq!(size_of::<SiftRsCpu>(), 12);
-    assert_eq!(size_of::<SiftHostBlockRead>(), 8);
-    assert_eq!(size_of::<SiftHostSliceCopy>(), 16);
 
     assert_eq!(
         size_of::<SiftErrBuf>(),

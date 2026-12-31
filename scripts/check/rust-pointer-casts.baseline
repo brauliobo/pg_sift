@@ -205,7 +205,6 @@ rust/crates/sift-pg-agg-plan/src/plan/unnest/late.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/unnest/path.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/unnest/path_filter.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/unnest/recordset.rs	2
-rust/crates/sift-pg-base/src/c.rs	1
 rust/crates/sift-pg-bm25/src/entry/cache_api.rs	2
 rust/crates/sift-pg-bm25/src/planner_maintenance/hook_dispatch.rs	1
 rust/crates/sift-pg-bm25/src/planner_maintenance/seg_sql.rs	5

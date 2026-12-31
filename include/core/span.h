@@ -14,7 +14,6 @@ extern "C" {
 typedef struct HostRel HostRel;
 typedef struct HostMemCtx HostMemCtx;
 typedef struct HostMemTracker HostMemTracker;
-typedef struct HostXlog HostXlog;
 typedef struct HostBufFile HostBufFile;
 typedef struct HostBuf
 {
@@ -72,20 +71,6 @@ typedef struct SiftRsCpu
 	uint32_t	detected;
 	uint32_t	active;
 } SiftRsCpu;
-typedef struct SiftHostBlockRead
-{
-	uint32_t	blkno;
-	uint8_t		lock_mode;
-	uint8_t		_pad[3];
-} SiftHostBlockRead;
-typedef struct SiftHostSliceCopy
-{
-	uint32_t	blkno;
-	uint16_t	page_off;
-	uint16_t	len;
-	uint32_t	dst_off;
-	uint32_t	_pad;
-} SiftHostSliceCopy;
 bool		sift_host_interrupt_pending(void);
 SiftStatus	sift_host_check_interrupts(SiftErrBuf *err);
 void	   *sift_host_alloc(HostMemCtx *cx, HostMemTracker *tracker,
@@ -97,18 +82,7 @@ uint8_t		sift_host_mem_pressure(HostMemTracker *tracker, bool exact);
 size_t		sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops);
 void		sift_host_pin_heap(void);
 SiftStatus sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err);
-SiftStatus sift_host_buf_read_batch(HostRel *rel, const SiftHostBlockRead *reqs, uint32_t nreqs, HostBuf *outs, SiftErrBuf *err);
 void		sift_host_buf_release(HostBuf *buf);
-void		sift_host_buf_release_batch(HostBuf *bufs, uint32_t nbufs);
-SiftStatus	sift_host_buf_read_slices(HostRel *rel, const SiftHostSliceCopy *copies,
-									  uint32_t ncopies, uint8_t *dst_base, size_t dst_cap,
-									  uint8_t expect_type, uint64_t expect_gen,
-									  uint32_t expect_part_id, uint8_t io_mode, SiftErrBuf *err);
-SiftStatus sift_host_page_check(HostRel *rel, const HostBuf *buf, uint8_t expect_type, uint64_t expect_gen, SiftErrBuf *err);
-SiftStatus	sift_host_xlog_start(HostRel *rel, HostXlog **out, SiftErrBuf *err);
-SiftStatus sift_host_xlog_register(HostXlog *xlog, HostBuf *buf, uint32_t flags, uint8_t **page_out, SiftErrBuf *err);
-SiftStatus	sift_host_xlog_finish(HostXlog *xlog, SiftErrBuf *err);
-void		sift_host_xlog_abort(HostXlog *xlog);
 SiftStatus	sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err);
 SiftStatus	sift_host_buffile_write(HostBufFile *f, const uint8_t *data, size_t len, SiftErrBuf *err);
 SiftStatus	sift_host_buffile_read_exact(HostBufFile *f, uint8_t *dst, size_t len, SiftErrBuf *err);
@@ -117,12 +91,6 @@ void		sift_host_buffile_close(HostBufFile *f);
 uint32_t	sift_host_hash_bytes(const uint8_t *data, size_t len);
 uint64_t	sift_host_hash_bytes_ext(const uint8_t *data, size_t len, uint64_t seed);
 uint64_t	sift_host_hash_u32_ext(uint32_t k, uint64_t seed);
-bool		sift_host_colz_available(uint8_t alg);
-size_t		sift_host_colz_bound(uint8_t alg, size_t len);
-SiftStatus sift_host_lz4_compress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_cap, size_t *out_len, SiftErrBuf *err);
-SiftStatus sift_host_lz4_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len, SiftErrBuf *err);
-SiftStatus sift_host_zstd_compress(const uint8_t *src, size_t src_len, int32_t level, uint8_t *dst, size_t dst_cap, size_t *out_len, SiftErrBuf *err);
-SiftStatus sift_host_zstd_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len, SiftErrBuf *err);
 SiftStatus	sift_host_stringinfo_append(void *si, const uint8_t *data, size_t len, SiftErrBuf *err);
 void		sift_host_stringinfo_reset(void *si);
 int32_t		sift_host_stringinfo_len(const void *si);

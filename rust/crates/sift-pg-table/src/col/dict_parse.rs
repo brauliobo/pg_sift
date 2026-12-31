@@ -10,7 +10,8 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::decode_strs;
 use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
-use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_lz4_decompress, sift_host_zstd_decompress};
+use sift_pg_base::c::CAbiHost;
+use sift_pg_base::colz;
 unsafe fn adopt_dict(mcxt: *mut HostMemCtx, n: u32, off: *mut u32, bytes: *mut u8, nbytes: usize) -> *mut SiftCDictC {
     unsafe {
         if off.is_null() || bytes.is_null() {
@@ -128,7 +129,7 @@ unsafe fn parse_blocks(
                 ok = clen == rawlen;
                 src_slice = src_comp;
             } else if alg == SIFT_CC_ALG_ZSTD || alg == SIFT_CC_ALG_LZ4 {
-                if !sift_host_colz_available(alg) {
+                if !colz::available(alg) {
                     let msg = if alg == SIFT_CC_ALG_ZSTD {
                         "dictionary block requires zstd compression"
                     } else {
@@ -138,13 +139,7 @@ unsafe fn parse_blocks(
                     host_free(bytes);
                     return Err(msg);
                 }
-                let mut de_eb = SiftErrBuf::default();
-                let st = if alg == SIFT_CC_ALG_ZSTD {
-                    sift_host_zstd_decompress(src_comp.as_ptr(), clen, raw.as_mut_ptr(), rawlen, &mut de_eb)
-                } else {
-                    sift_host_lz4_decompress(src_comp.as_ptr(), clen, raw.as_mut_ptr(), rawlen, &mut de_eb)
-                };
-                ok = st.is_ok();
+                ok = colz::decompress(alg, &src_comp[..clen], &mut raw[..rawlen]).is_ok();
                 src_slice = &raw[..rawlen];
             } else {
                 ok = false;

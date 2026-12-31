@@ -100,6 +100,35 @@ impl PinnedPage for BufferPin {
     }
 }
 
+/// A page that this value pins and share-locks.
+#[derive(Debug)]
+pub struct LockedPage(BufferPin);
+
+impl LockedPage {
+    pub(crate) fn read(rel: &sift_abi::HostRel, block: u32) -> Result<Self, SiftError> {
+        let mut buffer = INVALID_BUFFER;
+        // SAFETY: the relation is open, and the lock is taken on the buffer that was just pinned.
+        let locked = guard(|| unsafe {
+            buffer = pg::ReadBuffer(rel.as_ptr().cast(), block);
+            pg::LockBuffer(buffer, BufferLockMode::BUFFER_LOCK_SHARE);
+        });
+        let pin = (buffer != INVALID_BUFFER).then(|| BufferPin::new(buffer));
+        locked?;
+        pin.map(Self).ok_or_else(|| SiftError::invariant(format!("block {block} was read into no buffer")))
+    }
+
+    pub(crate) fn bytes(&self) -> *const PageBytes {
+        // SAFETY: this value holds a pin.
+        unsafe { pg::BufferGetPage(self.0.0) }.cast()
+    }
+}
+
+impl Drop for LockedPage {
+    fn drop(&mut self) {
+        self.0.unlock();
+    }
+}
+
 /// Names the error for a page that is not what its reader expects, or for a link to no page, which has no expected one.
 pub type Refuse = fn(&PgPages<'_>, PageAt, Option<PageId>, SiftError) -> SiftError;
 

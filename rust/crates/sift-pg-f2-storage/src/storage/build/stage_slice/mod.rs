@@ -1,5 +1,4 @@
 pub mod exports;
-use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -26,6 +25,7 @@ pub use sift_f2_l0::stage_slice::{
     STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC,
 };
 use sift_host::SiftError;
+use sift_pg_base::colz;
 /// C-ABI mirror of `StageSliceHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -271,7 +271,7 @@ fn write_child_slice_perm(
 }
 fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
     unsafe {
-        let bound = sift_host_colz_bound(alg as u8, raw.len());
+        let bound = colz::bound(alg as u8, raw.len());
         if bound == 0 || bound > MAX_ALLOC_SIZE {
             return 0;
         }
@@ -345,7 +345,7 @@ fn encode_chunk(
             alg: SIFT_CC_ALG_NONE,
             _pad: [0; 3],
         };
-        if raw.len() >= 64 && sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+        if raw.len() >= 64 && colz::available(SIFT_CC_ALG_LZ4) {
             let clen = compress_stage(i32::from(SIFT_CC_ALG_LZ4), raw, comp_tmp);
             if clen > 0 && clen * 20 < raw.len() * 19 {
                 hdr.alg = SIFT_CC_ALG_LZ4;
@@ -353,7 +353,7 @@ fn encode_chunk(
                 payloads.extend_from_slice(&comp_tmp[..clen]);
             }
         }
-        if raw.len() >= 64 && hdr.comp_len > (raw.len() as u32) / 4 && sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+        if raw.len() >= 64 && hdr.comp_len > (raw.len() as u32) / 4 && colz::available(SIFT_CC_ALG_ZSTD) {
             let clen = compress_stage(i32::from(SIFT_CC_ALG_ZSTD), raw, comp_tmp);
             if clen > 0 && clen * 20 < (hdr.comp_len as usize) * 19 {
                 hdr.alg = SIFT_CC_ALG_ZSTD;

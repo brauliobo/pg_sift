@@ -148,7 +148,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                         }
                     }
                 })();
-                let work = work.on_relation(&*index.cast());
+                let work = work.on_relation(&*index.cast::<sift_abi::HostRel>());
                 crate::pg_prim::sift_cpg_index_close(index.cast(), lock as i32);
                 work?;
                 Ok(out)

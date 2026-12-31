@@ -1,5 +1,4 @@
 use crate::abi::ws::{sift_host_current_mcxt, sift_r3_mcxt_delete};
-use crate::c::sift_host_hash_bytes_ext;
 use crate::common::{alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, palloc0_typed, pg_free};
 use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
@@ -18,6 +17,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const GKEPT_N: usize = 8;
 const GKEPT_BYTES: usize = 16 << 20;
@@ -465,7 +465,7 @@ unsafe fn gkept_extend_in(
                 *nbdone.add(b) = true;
             }
         }
-        for &p in sift_pg_base::guard::opt_slice(pv, nv as usize) {
+        for &p in opt_slice(pv, nv as usize) {
             let d = (((p.key as u64).wrapping_sub((*g).kmin as u64)) >> (*g).shift) as usize;
             let dst = *pos.add(d) as usize;
             *pos.add(d) += 1;

@@ -2,7 +2,6 @@ pub mod append;
 pub mod read;
 pub(crate) use self::append::*;
 pub use self::read::*;
-use crate::c::{sift_host_buf_read, sift_host_buf_release};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::delvec::CChainStamp;
@@ -20,9 +19,8 @@ use crate::f2::storage::l0::ops::{
     SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ};
+use core::ffi::c_int;
+use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
     SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, slab_chain_has_room, slab_watchdog_due,
 };
@@ -33,28 +31,6 @@ use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 pub mod hooks;
 pub use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_slab_dropped_refs_conflict_try;
 pub(crate) use hooks::slab_publish;
-pub(crate) struct BufGuard(pub(crate) HostBuf);
-impl BufGuard {
-    pub(crate) fn read_share(rel: &HostRel, blk: u32) -> Result<Self, SiftError> {
-        let buf = sift_pg_base::guard::host_out(HostBuf::INVALID, |output, eb| unsafe {
-            sift_host_buf_read(ptr::from_ref(rel).cast_mut(), blk, SIFT_BUF_LOCK_SHARE, output, eb)
-        })?;
-        Ok(Self(buf))
-    }
-    pub(crate) fn page(&self) -> &[u8; SIFT_RS_BLCKSZ] {
-        unsafe { &*self.0.page.cast::<[u8; SIFT_RS_BLCKSZ]>() }
-    }
-    pub(crate) fn page_ptr(&self) -> *const c_char {
-        self.0.page.cast::<c_char>()
-    }
-}
-impl Drop for BufGuard {
-    fn drop(&mut self) {
-        if !self.0.page.is_null() {
-            unsafe { sift_host_buf_release(&mut self.0) };
-        }
-    }
-}
 /// The chain at `head` as the next batch finds it; one that holds something else than batches is `live`.
 pub(crate) fn chain_to_append(rel: &HostRel, part_id: u32, head: u32) -> Result<SlabChain, SiftError> {
     let mut chain = SlabChain { reverse: true, ..SlabChain::EMPTY };

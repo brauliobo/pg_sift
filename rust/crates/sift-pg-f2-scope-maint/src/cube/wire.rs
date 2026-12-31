@@ -1,7 +1,3 @@
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,
-    sift_host_stringinfo_append,
-};
 pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 use crate::f2::cube::abi::{SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
 pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
@@ -11,8 +7,8 @@ use crate::f2::cube::extrema::{
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::SiftStatus;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f2_cube::wire_codec::{
     SIFT_EXT_TOP2_DELTA_MAX, SIFT_EXT_TOP2_MAX_CNT, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,
     SIFT_SCUBE_COLUMNS, SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS, SIFT_SCUBE_DSET_FRAME, SIFT_SCUBE_EXTERNAL_DSETS,
@@ -22,6 +18,9 @@ pub use sift_f2_cube::wire_codec::{
     ext_pack_cnt, ext_pack_delta, ext_pack_make, ext_want_top2_bound, ext_wire_mode, put_u8, put_var, put_var128,
     varint_len, wire_unzig, wire_unzig128, wire_zig, wire_zig128,
 };
+use sift_pg_base::colz;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct WireCurC {
@@ -89,7 +88,7 @@ impl WireCurC {
             return;
         }
         unsafe {
-            dst.copy_from_slice(sift_pg_base::guard::opt_slice(self.p.cast(), dst.len()));
+            dst.copy_from_slice(opt_slice(self.p.cast(), dst.len()));
             self.p = self.p.add(dst.len());
         }
     }
@@ -154,7 +153,7 @@ pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
 }
 #[inline]
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
+    let bytes = unsafe { opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
 }
 #[inline]
@@ -162,49 +161,35 @@ pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> Result<(), sift_host::S
     if data.is_empty() {
         return Ok(());
     }
-    crate::call_host_ptr(|err| unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) })
+    unsafe { string_info::append(si.cast(), data) }
 }
 #[inline]
 pub fn scope_inner_lz4() -> bool {
-    unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) && !sift_host_colz_available(SIFT_CC_ALG_ZSTD) }
+    colz::available(SIFT_CC_ALG_LZ4) && !colz::available(SIFT_CC_ALG_ZSTD)
 }
 #[inline]
 pub fn require_lz4() -> Result<(), sift_host::SiftError> {
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
+    if colz::available(SIFT_CC_ALG_LZ4) {
         Ok(())
     } else {
         Err(crate::err_of(SiftStatus::ErrUnsupported, "pg_sift was built without lz4 support"))
     }
 }
 pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
-    unsafe {
-        if src.is_empty() {
-            return None;
-        }
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, src.len());
-        if cap == 0 {
-            return None;
-        }
-        let mut dst = vec![0u8; cap];
-        let mut out_len = 0usize;
-        let mut eb = SiftErrBuf::uninit_header();
-        let st =
-            sift_host_lz4_compress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut out_len, eb.as_mut_ptr());
-        if st.is_ok() && out_len > 0 && out_len < src.len() {
-            dst.truncate(out_len);
-            Some(dst)
-        } else {
-            None
-        }
+    if src.is_empty() {
+        return None;
     }
+    let cap = colz::bound(SIFT_CC_ALG_LZ4, src.len());
+    if cap == 0 {
+        return None;
+    }
+    let mut dst = vec![0u8; cap];
+    let len = colz::shrink(SIFT_CC_ALG_LZ4, 0, src, &mut dst)?;
+    dst.truncate(len);
+    Some(dst)
 }
 pub fn lz4_decompress_exact(src: &[u8], dst: &mut [u8]) -> bool {
-    if dst.is_empty() {
-        return true;
-    }
-    let mut eb = SiftErrBuf::uninit_header();
-    let st = unsafe { sift_host_lz4_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), eb.as_mut_ptr()) };
-    st.is_ok()
+    dst.is_empty() || colz::decompress(SIFT_CC_ALG_LZ4, src, dst).is_ok()
 }
 /* ---- extrema_wire.h helpers ---- */
 #[inline]
@@ -225,8 +210,8 @@ fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> 
                 let rec = dim_rec(&a.shape, d, g);
                 let gm = rec_m_mut(rec, nk);
                 let ge = rec_ext_mut(&a.shape, rec, nk);
-                let gm_s = sift_pg_base::guard::opt_slice(gm, usize::from(a.shape.nmeas));
-                let ge_s = sift_pg_base::guard::opt_slice(ge, usize::from(a.shape.nmeas));
+                let gm_s = opt_slice(gm, usize::from(a.shape.nmeas));
+                let ge_s = opt_slice(ge, usize::from(a.shape.nmeas));
                 for m in 0..usize::from(a.shape.nmeas) {
                     let (nn, ext) = (gm_s[m].nn, ge_s[m]);
                     let hit = if check_top2 {
@@ -399,7 +384,7 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
                 }
             }
         }
-        let leaf_s = sift_pg_base::guard::opt_slice(a.leaf, (nmeas) as usize);
+        let leaf_s = opt_slice(a.leaf, (nmeas) as usize);
         for m in 0..nmeas {
             if c.bad {
                 break;
@@ -607,7 +592,7 @@ pub fn skip_dim_ext_counts(c: &mut WireCurC, nnc: u32) {
         c.p = c.end;
         return;
     }
-    let sl = unsafe { sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), nbytes) };
+    let sl = unsafe { opt_slice(c.p.cast::<u8>(), nbytes) };
     let mut nvars = 0u64;
     let full = nbits >> 3;
     for &b in &sl[..full] {

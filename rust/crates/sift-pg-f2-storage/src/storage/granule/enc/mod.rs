@@ -1,5 +1,4 @@
 pub mod f8;
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{

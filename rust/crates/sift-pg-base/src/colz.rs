@@ -1,7 +1,10 @@
+//! Block compression with lz4 and zstd. Without them, as in the embedded hosts, no codec is available.
 #[cfg(feature = "host-pg")]
 use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 #[cfg(feature = "host-pg")]
 use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
+#[cfg(feature = "host-pg")]
+use crate::c::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
 use core::cell::RefCell;
 use core::ffi::{c_int, c_uint};
@@ -10,13 +13,29 @@ use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
-use sift_col_api::compress_records::{
-    LZ4_MAX_INPUT_SIZE, SIFT_ZSTD_DICT_MIN_SAMPLES, ZSTD_DCT_AUTO, ZSTD_DLM_BY_REF, ZSTD_RESET_SESSION_AND_PARAMETERS,
-    ZstdCompressionParameters,
-};
+const LZ4_MAX_INPUT_SIZE: usize = 0x7E00_0000;
 #[cfg(feature = "host-pg")]
-use sift_pg_core::c::{sift_host_alloc, sift_host_free};
+const SIFT_ZSTD_DICT_MIN_SAMPLES: c_uint = 64;
+#[cfg(feature = "host-pg")]
+const ZSTD_RESET_SESSION_AND_PARAMETERS: c_int = 3;
+#[cfg(feature = "host-pg")]
+const ZSTD_DLM_BY_REF: c_int = 1;
+#[cfg(feature = "host-pg")]
+const ZSTD_DCT_AUTO: c_int = 0;
+#[cfg(feature = "host-pg")]
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct ZstdCompressionParameters {
+    window_log: c_uint,
+    chain_log: c_uint,
+    hash_log: c_uint,
+    search_log: c_uint,
+    min_match: c_uint,
+    target_length: c_uint,
+    strategy: c_int,
+}
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -348,7 +367,7 @@ pub fn sift_colz_thread_init() {
         cell.borrow_mut().pool_thread = true;
     });
 }
-pub extern "C" fn sift_colz_cctx_release() {
+pub fn sift_colz_cctx_release() {
     #[cfg(feature = "host-pg")]
     {
         let (cctx, cctx_work, dctx_work) = ZSTD_TLS.with(|cell| {
@@ -459,7 +478,7 @@ pub unsafe extern "C" fn sift_colz_compress(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn decode_zstd(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, rawlen: usize) -> bool {
+unsafe fn decode_zstd(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, rawlen: usize) -> bool {
     // SAFETY: the context and both buffers are live for the call.
     unsafe { ZSTD_decompressDCtx(dctx, dst, rawlen, src.as_ptr(), src.len()) == rawlen }
 }
@@ -485,12 +504,8 @@ pub unsafe extern "C" fn sift_colz_decompress(
                 if dctx.is_null() || clen == 0 {
                     return ZSTD_decompress(dst.cast(), rawlen, src.cast(), clen) == rawlen;
                 }
-                let bytes = sift_pg_base::guard::opt_slice(src.cast::<u8>(), clen);
-                return if ZSTD_TLS.with(|cell| cell.borrow().dctx_work.is_null()) {
-                    decode_zstd(dctx, bytes, dst.cast(), rawlen)
-                } else {
-                    crate::host::sys::decode_zstd_block(dctx, bytes, dst.cast(), rawlen)
-                };
+                let bytes = crate::guard::opt_slice(src.cast::<u8>(), clen);
+                return decode_zstd(dctx, bytes, dst.cast(), rawlen);
             }
         }
         false
@@ -659,3 +674,60 @@ pub unsafe extern "C" fn sift_colz_decompress_zdict(
         false
     }
 }
+
+const MISSING_HINT: &str = if cfg!(feature = "host-pg") {
+    "Rebuild pg_sift with liblz4/libzstd support."
+} else {
+    "Use PostgreSQL host for compressed column chunks."
+};
+
+fn require(alg: u8) -> Result<(), SiftError> {
+    if available(alg) {
+        return Ok(());
+    }
+    Err(SiftError::unsupported("compression algorithm is not available in this build", MISSING_HINT))
+}
+/// Whether this build can compress with `alg`, a `SIFT_CC_ALG_*` code.
+#[inline]
+pub fn available(alg: u8) -> bool {
+    sift_colz_available(alg.into())
+}
+/// The bytes that `len` bytes need at most when compressed with `alg`; 0 when it cannot take them.
+#[inline]
+pub fn bound(alg: u8, len: usize) -> usize {
+    sift_colz_bound(alg.into(), len)
+}
+/// The number of bytes written to `dst`. Level 0 is the default of the codec.
+pub fn compress(alg: u8, level: i32, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
+    require(alg)?;
+    // SAFETY: both pointers come from slices of the given lengths.
+    match unsafe { sift_colz_compress(alg.into(), level, src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len()) } {
+        0 => Err(SiftError::limit(
+            "compressed output did not fit destination buffer",
+            "Provide a buffer sized with sift_colz_bound().",
+        )),
+        len => Ok(len),
+    }
+}
+/// The compressed length, when `src` fits in `dst` and gets smaller.
+pub fn shrink(alg: u8, level: i32, src: &[u8], dst: &mut [u8]) -> Option<usize> {
+    compress(alg, level, src, dst).ok().filter(|&len| len < src.len())
+}
+/// Fills `dst`, whose length is the one before compression.
+pub fn decompress(alg: u8, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
+    require(alg)?;
+    // SAFETY: both pointers come from slices of the given lengths.
+    if unsafe { sift_colz_decompress(alg.into(), src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len()) } {
+        return Ok(());
+    }
+    Err(SiftError::corrupt_data("compressed stream failed decompression"))
+}
+
+#[unsafe(no_mangle)]
+pub static sift_vtbl_colz: crate::FnTable<5> = crate::FnTable([
+    sift_colz_cctx_bytes as *const (),
+    sift_colz_zstd_create_ddict as *const (),
+    sift_colz_decompress as *const (),
+    sift_colz_decompress_zdict as *const (),
+    sift_colz_thread_fini as *const (),
+]);

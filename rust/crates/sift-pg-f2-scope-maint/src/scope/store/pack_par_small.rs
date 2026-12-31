@@ -4,7 +4,6 @@ use super::pack_par::{
     sift_f2b_hook_pack_threads,
 };
 use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
-use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
@@ -12,9 +11,9 @@ use crate::scope::store::chunk::planes_io::{sift_rs_f2b_align_chunk_out, sift_rs
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 struct SmallPackJob {
     start: u64,
@@ -54,21 +53,12 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
             )
         };
         let eff_level = if jb.cold && transposed { SIFT_SCOPE_PACK_LEVEL } else { w.level };
-        let mut clen = 0usize;
-        let mut eb = SiftErrBuf::default();
-        let zst = sift_host_zstd_compress(
-            if transposed { jb.scratch.cast_const() } else { zsrc },
-            jb.rlen as usize,
-            eff_level,
-            jb.slot,
-            w.cap,
-            &mut clen,
-            &mut eb,
-        );
+        let src = opt_slice(if transposed { jb.scratch.cast_const() } else { zsrc }, jb.rlen as usize);
+        let packed = colz::shrink(SIFT_CC_ALG_ZSTD, eff_level, src, sift_pg_base::guard::opt_slice_mut(jb.slot, w.cap));
         if !jb.have_crc {
             jb.crc = crc32c(sift_pg_base::guard::opt_slice(jb.raw, jb.rlen as usize));
         }
-        jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize { clen as u32 } else { 0 };
+        jb.clen = packed.map_or(0, |len| len as u32);
         jb.planes = transposed;
     }
 }
@@ -109,7 +99,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
         let raw_mem = (*raw_obj).p;
         let staged = raw_mem.is_null();
         let max_raw = plan.iter().filter(|p| p.rlen > 0 && !p.borrowed).map(|p| p.rlen).max().unwrap_or(0);
-        let cap = (sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_raw as usize).max(max_raw as usize) + 7) & !7;
+        let cap = (colz::bound(SIFT_CC_ALG_ZSTD, max_raw as usize).max(max_raw as usize) + 7) & !7;
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let mut c0 = 0usize;
         let np = usize::from(nplan);

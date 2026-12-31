@@ -1,8 +1,8 @@
-use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
 use core::ffi::{CStr, c_char};
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
+use sift_pg_base::colz;
+use sift_pg_base::string_info;
 const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
     match msg.as_bytes() {
         b"a blob of a chunk is shorter than its header" => c"a blob of a chunk is shorter than its header",
@@ -45,22 +45,15 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     unsafe {
         let bytes = if blen == 0 || blob.is_null() { &[] } else { crate::guard::opt_slice(blob, blen as usize) };
         let res = unwrap_codec_blob(bytes, |src, dst| {
-            if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+            if !colz::available(SIFT_CC_ALG_ZSTD) {
                 return Err("a chunk is wrapped in zstd and this build has no zstd");
             }
-            let mut eb = SiftErrBuf::default();
-            let st = sift_host_zstd_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut eb);
-            if !st.is_ok() {
-                return Err("a zstd wrapper of a chunk does not unwrap");
-            }
-            Ok(())
+            colz::decompress(SIFT_CC_ALG_ZSTD, src, dst).map_err(|_| "a zstd wrapper of a chunk does not unwrap")
         });
         match res {
             Ok(BlobUnwrapOutcome::Unchanged) => true,
             Ok(BlobUnwrapOutcome::Rewritten(tmp)) => {
-                let mut eb = SiftErrBuf::default();
-                let st = sift_host_stringinfo_append(out.cast(), tmp.as_ptr(), tmp.len(), &mut eb);
-                if !st.is_ok() {
+                if string_info::append(out.cast(), &tmp).is_err() {
                     if !why.is_null() {
                         *why = c"out of memory unwrapping GPU blob".as_ptr();
                     }

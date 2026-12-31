@@ -1,4 +1,3 @@
-use crate::c::sift_host_colz_available;
 use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_handle_err, sift_derived_guard_in_parallel, sift_derived_read_root_branches_raw,
 };
@@ -12,6 +11,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::colz;
 const DERIVED_DIR_V4_MAGIC: u32 = 0x5047_4434;
 const DERIVED_ROOT_V4_SIZE: usize = 112;
 use crate::f2::consts::V4_BRANCH_CAP;
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
     unsafe {
         let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard.cast());
-        let allow_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let allow_lz4 = colz::available(SIFT_CC_ALG_LZ4);
         let (mut root, mut reused) = (INVALID_BLOCK_NUMBER, 0u64);
         let led = &*ledger;
         let out_p = led.output.cast::<DerivedOutputPrefix>();

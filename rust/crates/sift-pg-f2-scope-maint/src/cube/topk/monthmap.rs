@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 pub unsafe fn sift_rs_f2a_mmap_write(
     a: *mut SiftMonthMapAccC,
     ngranules: u32,
@@ -45,7 +47,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
             buckets[i].month_id = e.month_id;
             buckets[i].count = e.n.min(65535) as u16;
             buckets[i].data_off = data as u32;
-            let ords = if en == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(e.ord, en) };
+            let ords = if en == 0 { &[][..] } else { opt_slice(e.ord, en) };
             if ngranules <= 65535 && en * 2 < bitset_bytes {
                 buckets[i].flags = SIFT_MMAP_LIST16;
                 for &o in ords {
@@ -77,7 +79,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         }
         full.extend_from_slice(&payload);
         si_append(out, &full)?;
-        let cur_len = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
+        let cur_len = string_info::len(out.cast()) as usize;
         let pad = (8 - (cur_len & 7)) & 7;
         if pad > 0 {
             let zeros = [0u8; 8];
@@ -142,8 +144,7 @@ unsafe fn monthmap_implicit_months(
                 };
                 c_mid = c.month_id;
             }
-            let ex_mid =
-                if j > 0 { sift_pg_base::guard::opt_slice(excl, ne as usize)[(j - 1) as usize] } else { i32::MIN };
+            let ex_mid = if j > 0 { opt_slice(excl, ne as usize)[(j - 1) as usize] } else { i32::MIN };
             let next = if j > 0 && (i == 0 || ex_mid > c_mid) { ex_mid } else { c_mid };
             if i > 0 && c_mid == next {
                 i -= 1;
@@ -257,7 +258,7 @@ unsafe fn bucket_granules(
         if (b.flags & SIFT_MMAP_BITSET) != 0 {
             let nbytes = h.ngranules.div_ceil(8) as usize;
             let (owned, data) = crate::f2::cube::bytes_view(s, off, nbytes as u64)?;
-            let dsl = if nbytes == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(data.cast::<u8>(), nbytes) };
+            let dsl = if nbytes == 0 { &[][..] } else { opt_slice(data.cast::<u8>(), nbytes) };
             let mut n = 0u32;
             for (chunk_idx, chunk) in dsl.chunks(8).enumerate() {
                 if n >= max {
@@ -279,8 +280,7 @@ unsafe fn bucket_granules(
         let n = u32::from(b.count).min(max);
         if (b.flags & SIFT_MMAP_LIST16) != 0 {
             let (owned, data) = crate::f2::cube::bytes_view(s, off, u64::from(n) * 2)?;
-            let dsl =
-                if n == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(data.cast::<u8>(), (n as usize) * 2) };
+            let dsl = if n == 0 { &[][..] } else { opt_slice(data.cast::<u8>(), (n as usize) * 2) };
             for j in 0..(n as usize) {
                 let v = u16::from_ne_bytes([dsl[j * 2], dsl[j * 2 + 1]]);
                 out[j].write(u32::from(v));

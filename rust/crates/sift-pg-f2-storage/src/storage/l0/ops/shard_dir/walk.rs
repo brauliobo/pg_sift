@@ -16,9 +16,9 @@ use sift_host::SiftError;
 use crate::abi::consts::SIFT_PT_L0_SLAB;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::f2::storage::l0::ops::slab::BufGuard;
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try;
+use sift_pg_base::read_page::ReadPage;
 
 impl From<L0HeapRef> for CL0HeapRef {
     fn from(L0HeapRef { block, offset, flags, xmin }: L0HeapRef) -> Self {
@@ -31,20 +31,20 @@ pub(crate) struct SlabPage {
     pub(crate) blk: u32,
     pub(crate) header: L0SlabPageHeader,
     part_id: u32,
-    buf: BufGuard,
+    page: ReadPage,
 }
 
 impl SlabPage {
     pub(crate) fn read(rel: &HostRel, part_id: u32, blk: u32) -> Result<Self, SiftError> {
-        let buf = BufGuard::read_share(rel, blk)?;
+        let page = ReadPage::read(rel, blk)?;
         let host_rel = ptr::from_ref(rel).cast_mut();
         // SAFETY: the relation is open and the page locked.
-        unsafe { sift_r3_pf_page_expect_try(host_rel, buf.page_ptr(), blk, SIFT_PT_L0_SLAB, 0, part_id) }?;
-        Ok(Self { blk, header: L0SlabPageHeader::of(buf.page()), part_id, buf })
+        unsafe { sift_r3_pf_page_expect_try(host_rel, page.as_ptr().cast(), blk, SIFT_PT_L0_SLAB, 0, part_id) }?;
+        Ok(Self { blk, header: L0SlabPageHeader::of(&page), part_id, page })
     }
 
     pub(crate) fn bytes(&self) -> &[u8; SIFT_RS_BLCKSZ] {
-        self.buf.page()
+        &self.page
     }
 
     pub(crate) fn directory(&self) -> Result<L0ShardDirData, SiftError> {

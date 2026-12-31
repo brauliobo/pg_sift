@@ -16,8 +16,9 @@ use sift_pg_base::abi::consts::{SIFT_CDCOL_IS_NULL, SIFT_CDENT_FLAG_LEAF_ADDR};
 use sift_pg_base::abi::consts_shared::{SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK};
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
-use sift_pg_base::c::sift_host_hash_bytes_ext;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_table_f2::col_delta::watch_exec::{cd_cell_digest, cd_record_cut};
 use sift_table_f2::col_delta::{FoldIdxState, FoldWinProbe, finalize_gran_col_digests};
 /// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
@@ -50,9 +51,8 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
         }
         let kind = (patch.flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT;
         if u32::from(kind) == SIFT_CELL_STR {
-            sift_host_hash_bytes_ext(
-                core::ptr::with_exposed_provenance::<u8>(patch.val_bits as usize),
-                patch.vlen as usize,
+            hash_bytes_seeded(
+                opt_slice(core::ptr::with_exposed_provenance::<u8>(patch.val_bits as usize), patch.vlen as usize),
                 0,
             ) as i64
         } else {

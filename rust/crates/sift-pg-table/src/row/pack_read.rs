@@ -11,7 +11,7 @@ use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c::{sift_host_colz_available, sift_host_lz4_decompress};
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 use sift_simd::agg::crc32c;
 use sift_table_f2::row::{
@@ -118,14 +118,14 @@ pub unsafe fn sift_rs_row_pack_decode_block(
         if codec == SIFT_RPACK_CODEC_RAW {
             sift_pg_base::guard::write_slice(dst_bytes, comp);
         } else {
-            if !sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+            if !colz::available(SIFT_CC_ALG_LZ4) {
                 return Err(SiftError::unsupported(
                     "row pack block requires LZ4 compression",
                     "Rebuild pg_sift with liblz4 support.",
                 ));
             }
-            let mut de_eb = SiftErrBuf::default();
-            if !sift_host_lz4_decompress(comp.as_ptr(), comp.len(), dst_bytes, e.raw_len as usize, &mut de_eb).is_ok() {
+            let block = sift_pg_base::guard::opt_slice_mut(dst_bytes, e.raw_len as usize);
+            if colz::decompress(SIFT_CC_ALG_LZ4, comp, block).is_err() {
                 return Err(SiftError::corrupt_data("sift: a row pack block does not decompress"));
             }
         }

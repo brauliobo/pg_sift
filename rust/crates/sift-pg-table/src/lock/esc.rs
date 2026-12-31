@@ -16,7 +16,8 @@ pub use sift_pg_base::abi::consts::NO_LOCK;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
-use sift_pg_base::c::sift_host_hash_bytes;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::externs::IsInParallelMode;
 pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
 use sift_pg_sys::pg::GetCurrentTransactionNestLevel;
@@ -130,7 +131,7 @@ pub fn sift_lock_shm_find() -> Result<RowLockShm, SiftError> {
     attach_shm_impl(false)
 }
 pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
-    let h = unsafe { sift_host_hash_bytes(loc.cast(), core::mem::size_of::<RelFileLocator>()) };
+    let h = unsafe { hash_bytes(opt_slice(loc.cast(), core::mem::size_of::<RelFileLocator>())) };
     pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES as u32
 }
 pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {

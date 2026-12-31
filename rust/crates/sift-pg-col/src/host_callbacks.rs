@@ -1,11 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_host: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
-    crate::compress::sift_colz_cctx_bytes as *const (),
-    crate::compress::sift_colz_cctx_release as *const (),
-    crate::compress::sift_colz_decompress as *const (),
-    crate::compress::sift_colz_decompress_zdict as *const (),
-    crate::compress::sift_colz_thread_fini as *const (),
-    crate::compress::sift_colz_zstd_create_ddict as *const (),
+pub static sift_vtbl_col_host: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
     crate::shred::exports::sift_shred_expand_parents as *const (),
     crate::shred::exports::sift_shred_free as *const (),
     crate::shred::exports::sift_shred_full as *const (),

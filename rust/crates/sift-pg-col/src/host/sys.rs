@@ -6,8 +6,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
-    raw decode_zstd_block(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, raw: usize) -> bool;
-    #[cfg(feature = "host-pg")]
     raw sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const crate::host::types::CCacheKind;
     #[cfg(feature = "host-pg")]
     safe_c sift_cache_limit_bytes() -> usize;

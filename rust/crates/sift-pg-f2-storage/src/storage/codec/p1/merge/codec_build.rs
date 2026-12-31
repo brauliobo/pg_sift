@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn build_str_codec(
     sc: &mut CBuildSharedCodecs,
@@ -49,7 +50,7 @@ pub(super) fn build_str_codec(
             && !framed
             && compress_alg >= 0
             && compress_alg != i32::from(SIFT_CC_ALG_LZ4)
-            && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
+            && colz::available(SIFT_CC_ALG_ZSTD)
             && m.total_str_bytes >= 32768
         {
             let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
@@ -83,7 +84,7 @@ pub(super) fn build_str_codec(
                             raw.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize));
                         }
                     }
-                    let bcap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, sample_bytes as usize);
+                    let bcap = colz::bound(SIFT_CC_ALG_ZSTD, sample_bytes as usize);
                     let mut bout = vec![0u8; bcap.max(1)];
                     let with_d = sift_r3_p1_zstd_compress_zdict(
                         cdict,

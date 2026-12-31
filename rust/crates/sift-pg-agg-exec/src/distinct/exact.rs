@@ -2,7 +2,6 @@ use crate::abi::agg::CSiftDistinctStats;
 pub use crate::abi::par::SIFT_DIST_CACHE_SLOTS;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c::sift_host_hash_bytes_ext;
 pub use crate::consts::SIFT_DIST_CACHE_BYTES;
 use crate::distinct::exports::dist_packed_cmp;
 use crate::group::abi::CAggSet;
@@ -25,6 +24,8 @@ pub use sift_agg_exec::distinct_pack::{
     DistinctFullStats as CSiftDistinctFullStats, SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes, dist_pack, dist_unpack,
     plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
 };
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 #[derive(Copy, Clone, Debug)]
 pub struct DistEntry {
@@ -129,7 +130,7 @@ impl RsDistinct {
             seed ^= unsafe { group_dist_key_hash(key.as_ptr()) };
         }
         let tail = &key[prefix..];
-        let mut h = unsafe { sift_host_hash_bytes_ext(tail.as_ptr(), tail.len(), seed) };
+        let mut h = hash_bytes_seeded(tail, seed);
         h ^= (u64::from(slot) + 1).wrapping_mul(SIFT_FIB64);
         h = h.wrapping_mul(0xd6e8_feb8_6659_fd93);
         h ^ (h >> 32)
@@ -141,7 +142,7 @@ impl RsDistinct {
                 fmix64(g.wrapping_add(u64::from(self.level).wrapping_mul(SIFT_FIB64)))
             } else {
                 let gb = dist_group_bytes(key);
-                sift_host_hash_bytes_ext(key.as_ptr(), gb, u64::from(self.level))
+                hash_bytes_seeded(opt_slice(key.as_ptr(), gb), u64::from(self.level))
             };
             let np = sift_rs_spill_nparts_of(self.spill);
             spill_part_of(h, np)
@@ -379,7 +380,7 @@ impl RsDistinct {
                 let plen = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]) as usize;
                 let poff = (e.off as usize) + 4;
                 let pfx = &self.arena[poff..poff + plen];
-                let gh = unsafe { sift_host_hash_bytes_ext(pfx.as_ptr(), plen, u64::from(e.slot)) };
+                let gh = unsafe { hash_bytes_seeded(opt_slice(pfx.as_ptr(), plen), u64::from(e.slot)) };
                 if (gmap.len() + 1) * 10 > cap * 7 {
                     cap *= 2;
                     idx_tab = vec![usize::MAX; cap];
@@ -423,11 +424,7 @@ impl RsDistinct {
         Ok(())
     }
     pub fn group_hash_of(&self, g: &[u8]) -> u64 {
-        if !self.key_set.is_null() {
-            unsafe { group_dist_key_hash(g.as_ptr()) }
-        } else {
-            unsafe { sift_host_hash_bytes_ext(g.as_ptr(), g.len(), 0) }
-        }
+        if !self.key_set.is_null() { unsafe { group_dist_key_hash(g.as_ptr()) } } else { hash_bytes_seeded(g, 0) }
     }
     fn flush_sorted_block<FG>(
         &mut self,

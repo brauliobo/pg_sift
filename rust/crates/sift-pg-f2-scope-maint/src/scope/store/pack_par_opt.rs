@@ -6,7 +6,7 @@ use super::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT, host_palloc,
     host_pfree, status_to_err,
 };
-use crate::c::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_realloc};
 use crate::f2::consts::{SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2};
 use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, sift_rs_f2b_opt_read_old_ents};
 use crate::scope::store::chunk::planes_io::{
@@ -23,6 +23,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 fn spans_match_range(
     a: &[CScopePlaneSpan],
     a_base: u64,
@@ -170,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
         let idx_off = base_off + 4;
         super::write_scope_data(out, new_idx_ptr.cast(), idx_bytes as u64)?;
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
+        let cap = colz::bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub, cap, false);
         let nthreads = sift_f2b_hook_pack_threads(wsubs);
         let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];

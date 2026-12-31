@@ -6,8 +6,9 @@ use crate::common::{
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::c::{sift_host_free, sift_host_hash_bytes, sift_host_limit_get};
+use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts, pg_hash_combine,
@@ -71,7 +72,7 @@ pub fn compute_path_hash(meta: &CR3PathDefMeta) -> u32 {
         let (path, name) = (cstr_bytes(meta.path), cstr_bytes(meta.name));
         let (below, tag) =
             path_identity_parts(path, name, meta.kind, meta.store, meta.col_type, meta.flags, meta.parent);
-        let h = sift_host_hash_bytes(below.as_ptr(), below.len());
+        let h = hash_bytes(&below);
         pg_hash_combine(h, tag) & 0x00FF_FFFF
     }
 }

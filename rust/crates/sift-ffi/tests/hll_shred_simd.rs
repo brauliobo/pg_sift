@@ -66,13 +66,13 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
 }
 
 /// # Safety
-/// Test-only well-distributed byte hash stub matching `sift_host_hash_bytes_ext`.
+/// Test-only well-distributed byte hash stub matching `hash_bytes_extended`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_hash_bytes_ext(data: *const u8, len: usize, seed: u64) -> u64 {
+pub unsafe extern "C" fn hash_bytes_extended(data: *const u8, len: i32, seed: u64) -> u64 {
     let mut h = seed ^ 0xcbf2_9ce4_8422_2325u64;
     if !data.is_null() && len > 0 {
         // SAFETY: caller guarantees `data[..len]`.
-        let slice = unsafe { core::slice::from_raw_parts(data, len) };
+        let slice = unsafe { core::slice::from_raw_parts(data, len as usize) };
         for &b in slice {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
@@ -86,10 +86,10 @@ pub unsafe extern "C" fn sift_host_hash_bytes_ext(data: *const u8, len: usize, s
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64 {
+pub extern "C" fn hash_bytes_uint32_extended(k: u32, seed: u64) -> u64 {
     let b = k.to_le_bytes();
     // SAFETY: stack buffer `b` is valid for 4 bytes.
-    unsafe { sift_host_hash_bytes_ext(b.as_ptr(), 4, seed) }
+    unsafe { hash_bytes_extended(b.as_ptr(), 4, seed) }
 }
 
 fn init_cpu() {

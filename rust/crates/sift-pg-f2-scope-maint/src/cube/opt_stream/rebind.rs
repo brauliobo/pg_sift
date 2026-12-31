@@ -1,5 +1,7 @@
 use super::frames::read_sub_lens;
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 use sift_pg_base::zero::FromZeros;
 pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     if float_bits {
@@ -197,7 +199,7 @@ pub(crate) unsafe fn skip_dim_measures_sparse(
                 cr.bad = true;
                 return;
             }
-            let bits = unsafe { sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), mask_bytes) };
+            let bits = unsafe { opt_slice(cr.p.cast::<u8>(), mask_bytes) };
             let cnt = count_nn_bits(bits, ng32);
             cr.p = unsafe { cr.p.add(mask_bytes) };
             cnt
@@ -541,7 +543,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         let all_need = crate::f2::cube::delta::need_all_mask();
         if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
             if dst_opt.is_null() {
-                let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
+                let sl = opt_slice(bytes.cast::<u8>(), len as usize);
                 out.extend_from_slice(sl);
             } else {
                 let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
@@ -583,7 +585,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             } else if let Some((dmask, gmask, dord, gord)) =
                 crate::f2::cube::cubewire::read::decode_ext_tail(bytes.add(body_end as usize), len - body_end, h.flags)
             {
-                let body = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), body_end as usize);
+                let body = opt_slice(bytes.cast::<u8>(), body_end as usize);
                 out.extend_from_slice(body);
                 put_u8(out, dmask);
                 out.extend_from_slice(&gmask.to_ne_bytes());
@@ -633,8 +635,7 @@ unsafe fn rebind_one_opt_frame(
         let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
         match opt_stream_read_frame_inner(src, magic, ord, is_dset, false, &mut fbuf, &mut flen) {
             Ok(true) => {
-                let fsl =
-                    if flen == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(fbuf.cast::<u8>(), flen as usize) };
+                let fsl = if flen == 0 { &[][..] } else { opt_slice(fbuf.cast::<u8>(), flen as usize) };
                 let app = opt_stream_append_inner(dst_stream, fsl);
                 pfree(fbuf);
                 match app {
@@ -688,7 +689,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
                 cells.as_mut_ptr().cast(),
             )?;
         }
-        let mut cur_len = crate::c::sift_host_stringinfo_len(blk.cast()) as u32;
+        let mut cur_len = string_info::len(blk.cast()) as u32;
         let mut out_buf = Vec::new();
         for cell in &mut cells {
             if cell.cube_len == orig_all_len && orig_all_len > 0 && cbase + u64::from(cell.cube_off) == orig_all_abs {
@@ -708,10 +709,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
         }
         let mdir_rel = cur_len;
         if !cells.is_empty() {
-            let cbytes = sift_pg_base::guard::opt_slice(
-                cells.as_ptr().cast::<u8>(),
-                cells.len() * size_of::<SiftScopeMonthCellC>(),
-            );
+            let cbytes = opt_slice(cells.as_ptr().cast::<u8>(), cells.len() * size_of::<SiftScopeMonthCellC>());
             out_buf.extend_from_slice(cbytes);
         }
         let st = si_append(blk, &out_buf);

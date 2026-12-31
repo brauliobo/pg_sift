@@ -118,18 +118,18 @@ pub unsafe extern "C" fn sift_host_free(ptr_in: *mut c_void) {
     }
 }
 
-/// Test-only FNV-1a 32-bit hash stub matching `sift_host_hash_bytes`.
+/// Test-only FNV-1a 32-bit hash stub of `hash_bytes`.
 ///
 /// # Safety
 /// `data` must be readable for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_hash_bytes(data: *const u8, len: usize) -> u32 {
+pub unsafe extern "C" fn hash_bytes(data: *const u8, len: i32) -> u32 {
     let mut h: u32 = 2_166_136_261;
     if len == 0 || data.is_null() {
         return h;
     }
     // SAFETY: caller guarantees `data` readable for `len` bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(data, len) };
+    let bytes = unsafe { core::slice::from_raw_parts(data, len as usize) };
     for &b in bytes {
         h ^= u32::from(b);
         h = h.wrapping_mul(16_777_619);
@@ -140,28 +140,6 @@ pub unsafe extern "C" fn sift_host_hash_bytes(data: *const u8, len: usize) -> u3
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
     def
-}
-
-/// Test-only `StringInfo` append stub treating `si` as `*mut Vec<u8>`.
-///
-/// # Safety
-/// `si` must be null or `*mut Vec<u8>`; `data` must be readable for `len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_stringinfo_append(
-    si: *mut c_void,
-    data: *const u8,
-    len: usize,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if si.is_null() || len == 0 || data.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: test passes `*mut Vec<u8>` as `StringInfo`.
-    let vec = unsafe { &mut *si.cast::<Vec<u8>>() };
-    // SAFETY: `data` is readable for `len` bytes.
-    let slice = unsafe { core::slice::from_raw_parts(data, len) };
-    vec.extend_from_slice(slice);
-    SiftStatus::Ok
 }
 
 #[test]

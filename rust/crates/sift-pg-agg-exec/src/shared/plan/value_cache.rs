@@ -5,8 +5,9 @@ use sift_abi::HostMemCtx;
 use sift_agg_vexpr::ext::{murmurhash64, val_cache_must_freeze, val_cache_should_disable};
 use sift_agg_vexpr::{VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES};
 use sift_host::SiftError;
-use sift_pg_base::c::{sift_host_free, sift_host_hash_bytes_ext};
+use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 #[derive(Copy, Clone, Debug)]
@@ -18,8 +19,7 @@ impl ValueKey<'_> {
     fn hash(&self) -> u64 {
         match self {
             Self::Int(v) => murmurhash64(*v as u64) | 1,
-            // SAFETY: the pointer and the length come from one slice.
-            Self::Text(b) => unsafe { sift_host_hash_bytes_ext(b.as_ptr(), b.len(), 0) | 1 },
+            Self::Text(b) => hash_bytes_seeded(b, 0) | 1,
         }
     }
 }

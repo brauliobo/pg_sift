@@ -8,8 +8,8 @@ use core::ptr;
 use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_api::format::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_MAX_VALUE};
-use sift_pg_base::c::sift_host_hash_bytes;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 pub const DICT_MINCAP: u32 = 16;
 const DICT_HASH_AFTER: u32 = 8;
 const DICT_HASH_AFTER_SHARED: u32 = 1;
@@ -53,7 +53,7 @@ fn mix4_block(h: &mut [u64; 4], block: &[u8]) {
 }
 fn cdict_hash(s: &[u8]) -> u32 {
     if s.len() < 64 {
-        return unsafe { sift_host_hash_bytes(s.as_ptr(), s.len()) };
+        return hash_bytes(s);
     }
     let mut h = [(s.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15), SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5];
     let mut p = 0usize;

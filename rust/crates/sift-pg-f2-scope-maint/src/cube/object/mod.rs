@@ -1,4 +1,3 @@
-use crate::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_DICT,
     SEC_SCOPE_DIMS_META, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_EXCL,
@@ -42,7 +41,8 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
+use sift_pg_base::colz;
 pub(crate) mod gidx;
 pub mod meta;
 pub mod query;
@@ -368,7 +368,7 @@ unsafe fn topk_unpack(m: &mut SiftScopeMetaC, lz4: bool) -> Result<bool, sift_ho
         if !lz4 {
             return Ok(true);
         }
-        if m.topk.len <= 4 || !sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+        if m.topk.len <= 4 || !colz::available(SIFT_CC_ALG_LZ4) {
             return Ok(false);
         }
         let mut raw_len = 0u32;
@@ -388,11 +388,11 @@ unsafe fn topk_unpack(m: &mut SiftScopeMetaC, lz4: bool) -> Result<bool, sift_ho
             pfree(raw);
             return Err(e);
         }
-        let mut dec_eb = SiftErrBuf::default();
-        let dec_st =
-            sift_host_lz4_decompress(view.cast::<u8>(), clen as usize, raw.cast::<u8>(), raw_len as usize, &mut dec_eb);
+        let packed = crate::guard::opt_slice(view.cast::<u8>(), clen as usize);
+        let unpacked = crate::guard::opt_slice_mut(raw.cast::<u8>(), raw_len as usize);
+        let unpacks = colz::decompress(SIFT_CC_ALG_LZ4, packed, unpacked).is_ok();
         pfree(owned);
-        if !dec_st.is_ok() {
+        if !unpacks {
             pfree(raw);
             return Ok(false);
         }

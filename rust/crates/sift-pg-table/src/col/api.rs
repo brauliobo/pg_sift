@@ -19,8 +19,8 @@ use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE, SIFT_CONN_MAX
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::{SCHEMA_MAGIC, SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_SCOPE};
 pub use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::c::sift_host_hash_bytes;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 pub use sift_pg_col::host::types::SiftColSchema;
 /// C-ABI mirror of `SiftArrImg` in `src/col/arr_img.h`.
 #[repr(C)]
@@ -252,7 +252,7 @@ fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
     for d in defs {
         push_disk_def(&mut buf, d, false);
     }
-    unsafe { sift_host_hash_bytes(buf.as_ptr(), buf.len()) }
+    hash_bytes(&buf)
 }
 unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut SiftColSchema {
     unsafe {

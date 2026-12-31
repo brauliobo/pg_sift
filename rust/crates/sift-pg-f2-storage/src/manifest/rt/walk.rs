@@ -1,6 +1,5 @@
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc};
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
-use crate::f2::storage::l0::ops::slab::BufGuard;
 use crate::f2::storage::l0::rows::slab_wide_extents;
 use crate::manifest::core_io::{sift_rs_block_walk_dedup, sift_rs_block_walk_lost_pool, sift_rs_block_walk_mark_pool};
 use crate::manifest::core_walk_meta::{
@@ -33,6 +32,7 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftPageType};
 use sift_host::SiftError;
+use sift_pg_base::read_page::ReadPage;
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
 const SIFT_BLK_LIST: u32 = 2;
@@ -299,8 +299,8 @@ fn walk_slab(w: &mut CSiftF2BlockWalk, e: &SiftPartitionEntry, l0_head: u32) -> 
 
 /// Whether the slab page at `blk` is a directory; `None` when it is no page of a slab.
 fn slab_head_kind(rel: &HostRel, blk: u32) -> Result<Option<bool>, SiftError> {
-    let buf = BufGuard::read_share(rel, blk)?;
-    let page = buf.page();
+    let page = ReadPage::read(rel, blk)?;
+    let page = &*page;
     let half = |at: usize| u16::from_ne_bytes([page[at], page[at + 1]]);
     let (lower, upper, special) = (half(12), half(14), half(16));
     let header = L0SlabPageHeader::of(page);

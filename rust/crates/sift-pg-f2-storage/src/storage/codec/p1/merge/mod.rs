@@ -1,6 +1,6 @@
 mod codec_build;
 pub use self::codec_build::sift_r3_p1_build_shared_codecs;
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get};
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
 use crate::f2::storage::abi::granule_gp::{
@@ -27,6 +27,8 @@ use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_row
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 struct MergeColState {
     kind: u8,
     hint: u8,
@@ -127,15 +129,13 @@ fn merge_from_local(
                     }
                     let p = cs.dict_bytes.data.add(*cs.dict_off.add(i) as usize);
                     let (len, freq) = (*cs.dict_len.add(i), *cs.dict_freq.add(i));
-                    let h = sift_host_hash_bytes(p.cast::<u8>(), len as usize);
+                    let h = hash_bytes(opt_slice(p.cast::<u8>(), len as usize));
                     let _ = dict_set_insert_id(&mut m.dict_acc, p, len, h, freq, None)?;
                 }
                 m.dict_overflow = m.dict_acc.dict_overflow;
             }
             if cs.kind == (SIFT_CELL_STR as u8) {
-                for (i, &len) in
-                    sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate()
-                {
+                for (i, &len) in opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate() {
                     if m.str_p.len() >= str_cap || m.str_bytes + (len as u64) > SIFT_P1_STR_SAMPLE_BYTES as u64 {
                         break;
                     }
@@ -231,7 +231,7 @@ fn merge_from_blob(
                     let li = u32::from_ne_bytes(lb);
                     let fi = u64::from_ne_bytes(fb);
                     let sp = ddata.add(oi).cast::<c_char>();
-                    let h = sift_host_hash_bytes(sp.cast::<u8>(), li as usize);
+                    let h = hash_bytes(opt_slice(sp.cast::<u8>(), li as usize));
                     let _ = dict_set_insert_id(&mut m.dict_acc, sp, li, h, fi, None)?;
                 }
                 m.dict_overflow = m.dict_acc.dict_overflow;
@@ -276,9 +276,9 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         let mask = cap - 1;
         let slots = scope_alloc((cap as usize) * 4, false)?.cast::<i32>();
         sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (cap as usize) * 4).fill(0xFF);
-        for (i, &sp) in sift_pg_base::guard::opt_slice(d.p, d.n as usize).iter().enumerate() {
+        for (i, &sp) in opt_slice(d.p, d.n as usize).iter().enumerate() {
             let sl = *d.len.add(i);
-            let mut at = sift_host_hash_bytes(sp.cast::<u8>(), sl as usize) & mask;
+            let mut at = hash_bytes(opt_slice(sp.cast::<u8>(), sl as usize)) & mask;
             while *slots.add(at as usize) >= 0 {
                 at = (at + 1) & mask;
             }
@@ -306,7 +306,7 @@ fn build_shared_dict(m: &MergeColState, scol: &mut CP1ScopeCol) -> Result<*mut C
             if l == 0 {
                 &[]
             } else {
-                sift_pg_base::guard::opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(idx) as usize).cast::<u8>(), l)
+                opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(idx) as usize).cast::<u8>(), l)
             }
         };
         sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| entry_bytes(a).cmp(entry_bytes(b)));

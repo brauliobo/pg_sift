@@ -1,4 +1,3 @@
-use crate::c::sift_host_hash_bytes;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
@@ -23,6 +22,8 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::host_result;
 pub(crate) fn shared_dict_code_impl(
     sc: &CBuildSharedCodecs,
@@ -34,7 +35,7 @@ pub(crate) fn shared_dict_code_impl(
         let (d, lk) = (&**sc.dicts.add(col), &*sc.dict_hash.add(col));
         if !lk.slots.is_null() {
             let (h, slots, target, dlens, dptrs) = (
-                sift_host_hash_bytes(s.cast::<u8>(), len as usize),
+                hash_bytes(opt_slice(s.cast::<u8>(), len as usize)),
                 raw_slice(lk.slots, (lk.mask as usize) + 1),
                 raw_slice(s.cast::<u8>(), len as usize),
                 raw_slice(d.len, d.n as usize),
@@ -68,17 +69,17 @@ fn shared_codecs_serialize_impl(sc: &CBuildSharedCodecs) -> Result<(*mut u8, usi
                 sb_append(&mut buf, &sc.preagg_plan)?;
             }
             let nc = sc.ncols as usize;
-            let fsst = sift_pg_base::guard::opt_slice(pc.fsst, nc);
-            let cdict = sift_pg_base::guard::opt_slice(pc.cdict, nc);
-            let lengths = sift_pg_base::guard::opt_slice(pc.rawlen, nc);
-            let raw = sift_pg_base::guard::opt_slice(pc.raw, nc);
-            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, nc).iter().enumerate() {
+            let fsst = opt_slice(pc.fsst, nc);
+            let cdict = opt_slice(pc.cdict, nc);
+            let lengths = opt_slice(pc.rawlen, nc);
+            let raw = opt_slice(pc.raw, nc);
+            for (c, &d) in opt_slice(sc.dicts, nc).iter().enumerate() {
                 let dict = d.as_ref();
                 let dn = dict.map_or(0, |d| d.n);
                 sb_append(&mut buf, &dn.to_ne_bytes())?;
                 if let Some(dict) = dict {
-                    let pointers = sift_pg_base::guard::opt_slice(dict.p, dn as usize);
-                    let sizes = sift_pg_base::guard::opt_slice(dict.len, dn as usize);
+                    let pointers = opt_slice(dict.p, dn as usize);
+                    let sizes = opt_slice(dict.len, dn as usize);
                     for (&sp, &sl) in pointers.iter().zip(sizes) {
                         sb_append(&mut buf, &sl.to_ne_bytes())?;
                         if sl > 0 {
@@ -314,7 +315,7 @@ fn encode_str_dict_sec(
                 let sl = (*d.len.add(idx)) as usize;
                 if sl > 0 {
                     let sp = *d.p.add(idx);
-                    bytes.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl));
+                    bytes.extend_from_slice(opt_slice(sp.cast::<u8>(), sl));
                 }
                 off[i + 1] = bytes.len() as u32;
             }
@@ -373,7 +374,7 @@ pub(super) fn build_dictsec(sc: &mut CBuildSharedCodecs, f: &CF2Rel, tier: c_int
         sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8)?;
         host_result!(sift_f2d_gran_part_buf_zero(&mut sc.dictsec, (nd * core::mem::size_of::<CDictsEntry>()) as u64))?;
         let mut k = 0usize;
-        for (c, &dp) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols.max(0) as usize).iter().enumerate() {
+        for (c, &dp) in opt_slice(sc.dicts, sc.ncols.max(0) as usize).iter().enumerate() {
             if !dp.is_null() {
                 ent[k] = encode_str_dict_sec(&mut sc.dictsec, c, &*dp, &pol)?;
                 k += 1;

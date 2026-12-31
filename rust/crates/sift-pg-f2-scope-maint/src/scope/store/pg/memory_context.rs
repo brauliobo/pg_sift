@@ -1,6 +1,5 @@
 use super::{access, call_host_out};
-use crate::c::{sift_host_stringinfo_append, sift_host_zstd_decompress};
-use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
+use crate::f2::cube::abi::SiftScopeSectionC;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::types::{CManifestRead, CSecInput};
@@ -8,8 +7,12 @@ use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::colz;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 #[inline]
 pub(crate) unsafe fn sift_pg_mcxt_create(
     parent: *mut sift_abi::HostMemCtx,
@@ -101,11 +104,10 @@ pub(crate) unsafe fn sift_pg_stringinfo_init_set(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_stringinfo_init(si)?;
-        crate::call_host_ptr(|err| sift_host_stringinfo_append(si.cast(), data, len as usize, err))
+        string_info::append(si.cast(), opt_slice(data, len as usize))
     }
 }
 sift_pg_base::pg_plain_fns! {
-    #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_w6a_si_append(d: *mut StringInfoDataC, data: *const c_void, len: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { sift_host_stringinfo_append(d.cast(), data.cast(), len as usize, err) });
     pub(crate) sift_pg_xs_prop_u64(es: *mut c_void, name: *const c_char, val: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_explain_property_uinteger(es.cast(), name.cast(), val, err) });
     pub(crate) sift_pg_xs_prop_text(es: *mut c_void, name: *const c_char, val: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_explain_property_text(es.cast(), name.cast(), val.cast(), err,) });
 }
@@ -227,9 +229,8 @@ pub(crate) unsafe fn sift_pg_w5b_colz_zstd_decomp(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_colz_require(2, c"scope route chunk".as_ptr())? };
-    let mut eb = SiftErrBuf::default();
-    let st2 = unsafe { sift_host_zstd_decompress(src, clen, dst, rawlen, &mut eb) };
-    unsafe { *ok_out = st2 == SiftStatus::Ok };
+    let (src, dst) = unsafe { (crate::guard::opt_slice(src, clen), crate::guard::opt_slice_mut(dst, rawlen)) };
+    unsafe { *ok_out = colz::decompress(SIFT_CC_ALG_ZSTD, src, dst).is_ok() };
     Ok(())
 }
 #[inline]

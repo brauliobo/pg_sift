@@ -1,5 +1,5 @@
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::c::{sift_host_buffile_create_temp, sift_host_stringinfo_reset};
+use crate::c::sift_host_buffile_create_temp;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -35,6 +35,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_host::SiftError;
+use sift_pg_base::string_info;
 use sift_pg_base::zero::FromZeros;
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
     if direct_spill {
@@ -390,7 +391,7 @@ unsafe fn store_run(
             ..CStageSlice::default()
         };
         slice.ndels = run_deletes(st, rb, dh, payload, n)? as u32;
-        sift_host_stringinfo_reset((&raw mut st.slice_buf).cast());
+        string_info::reset((&raw mut st.slice_buf).cast());
         let mut raw_len = 0usize;
         sift_r3_stage_append_slice_perm(
             rb,

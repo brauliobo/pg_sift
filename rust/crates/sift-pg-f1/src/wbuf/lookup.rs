@@ -1,5 +1,4 @@
 use crate::abi::ws::sift_r3_mcxt_delete;
-use crate::c::sift_host_hash_bytes_ext;
 use crate::common::invariant_err;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::core::batch::SiftColRowC;
@@ -27,6 +26,8 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 const WBUF_CACHE_LEAVES: usize = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -111,7 +112,7 @@ pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
 #[inline]
 fn leaf_hash(is_str: bool, v: &SiftColValueC) -> u64 {
     if is_str {
-        unsafe { sift_host_hash_bytes_ext(v.v as *const u8, v.len as usize, 0) }
+        unsafe { hash_bytes_seeded(opt_slice(v.v as *const u8, v.len as usize), 0) }
     } else {
         crate::table::col::point::sift_cpoint_hash(v.v as i64)
     }

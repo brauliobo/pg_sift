@@ -4,6 +4,8 @@ use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSc
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 /// C-ABI mirror of `RowHash` in `src/col/f1/verify.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -77,7 +79,7 @@ fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, row: *const SiftColRowC, 
     } else if isnull {
         1
     } else if def.store == SIFT_COLS_STR {
-        unsafe { crate::c::sift_host_hash_bytes_ext(sp, slen as usize, 3) }
+        unsafe { hash_bytes_seeded(opt_slice(sp, slen as usize), 3) }
     } else if def.store == SIFT_COLS_INT {
         iv as u64
     } else {
@@ -106,7 +108,7 @@ pub(crate) unsafe fn vfy_row_hash_impl(
         let sc = &*sc_ptr;
         let ncols = sc.ncols as usize;
         let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
-        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !*kept.add(c)) {
                 continue;
             }
@@ -137,7 +139,7 @@ pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: *cons
         let word = (r >> 6) as usize;
         let bit = 1u64 << (r & 63);
         let mut leaf: c_int = -1;
-        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols).iter().enumerate() {
+        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             if (def.flags & SIFT_COLD_SCOPE) == 0 {
                 continue;
             }

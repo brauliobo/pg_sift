@@ -1,6 +1,5 @@
 use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::col_ovf_bit;
-use crate::c::sift_host_stringinfo_append;
 use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -25,6 +24,8 @@ use sift_abi::varint::{put_varint, zigzag};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_page::page::{page_set_used, page_used};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
@@ -118,13 +119,13 @@ pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &Si
                 }
             }
         }
-        for (id, def) in sift_pg_base::guard::opt_slice(schema.cols, ncols).iter().enumerate() {
+        for (id, def) in opt_slice(schema.cols, ncols).iter().enumerate() {
             if def.parent >= 0 {
                 let pv = &*row.val.add(def.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
                 if n > 0 {
                     let elems = *row.elem.add(id);
-                    for ev in sift_pg_base::guard::opt_slice(elems, n) {
+                    for ev in opt_slice(elems, n) {
                         put_value(out, def, ev);
                         if ev.overflow {
                             ovf |= col_ovf_bit(id as i32);
@@ -149,7 +150,7 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     unsafe {
         let mut tmp = Vec::<u8>::with_capacity(128);
         let (ovf, jn) = encode_row_vec(&mut tmp, schema, row);
-        sift_pg_base::host_result!(sift_host_stringinfo_append(buf.cast(), tmp.as_ptr(), tmp.len()))?;
+        string_info::append(buf.cast(), &tmp)?;
         *jnull = jn;
         *out = ovf;
         Ok(())
@@ -246,7 +247,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
 unsafe fn wbuf_mask(dir: *const c_void, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
     unsafe {
         let dir = &*dir.cast::<SiftDirSnapshotC>();
-        let entries = sift_pg_base::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize);
+        let entries = opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize);
         entries
             .iter()
             .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
@@ -343,7 +344,7 @@ pub unsafe fn wbuf_payload_key(
         let end = payload.cast::<u8>().add(len);
         let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 { size_of::<u32>() } else { 0 });
         let cols = (*schema).cols;
-        for def in sift_pg_base::guard::opt_slice(cols, leaf.max(0) as usize) {
+        for def in opt_slice(cols, leaf.max(0) as usize) {
             if def.parent < 0 {
                 p = skip_value(def, p, end);
             }

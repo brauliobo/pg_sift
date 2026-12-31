@@ -1,4 +1,3 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress, sift_host_zstd_decompress};
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::{
     CRelFileLocator, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc, host_pfree,
@@ -7,10 +6,11 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
 pub use sift_f2_scope_store::store_chunk_cow_wire_types::{CScopeCowDir, CScopeCowSpan};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeHotSubKey {
@@ -75,29 +75,15 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
             let hdr = size_of::<CScopeCowDir>();
             let n = (*dir).n;
             let raw = (sift_scope_cow_size(n) as usize) - hdr;
-            let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw);
+            let bound = colz::bound(SIFT_CC_ALG_ZSTD, raw);
             let cap = if bound <= MAX_ALLOC_SIZE - hdr { bound } else { 0 };
             let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
             sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
-            let mut clen = 0usize;
-            let mut eb = SiftErrBuf::default();
-            let compressed = if cap > 0 && raw > 0 {
-                sift_host_zstd_compress(
-                    dir.add(1).cast::<u8>(),
-                    raw,
-                    SIFT_SCOPE_PACK_LEVEL,
-                    bytes.add(hdr),
-                    cap,
-                    &mut clen,
-                    &mut eb,
-                ) == SiftStatus::Ok
-                    && clen > 0
-                    && clen < raw
-            } else {
-                false
-            };
-            let body_len = if compressed {
-                clen
+            let src = sift_pg_base::guard::opt_slice(dir.add(1).cast::<u8>(), raw);
+            let dst = sift_pg_base::guard::opt_slice_mut(bytes.add(hdr), cap);
+            let packed = colz::shrink(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, src, dst);
+            let body_len = if let Some(len) = packed {
+                len
             } else {
                 if raw > 0 {
                     sift_pg_base::guard::copy_opt(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
@@ -153,7 +139,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
             }
             if sec_len < full_sz {
-                if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+                if !colz::available(SIFT_CC_ALG_ZSTD) {
                     return Err(SiftError::unsupported(
                         "sift index has a scope chunk directory compressed with Zstandard".to_owned(),
                         "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD.".to_owned(),
@@ -161,18 +147,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 }
                 let hdr_sz = size_of::<CScopeCowDir>();
                 let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
-                let mut eb = SiftErrBuf::uninit_header();
-                let dst_st = {
-                    sift_pg_base::guard::copy_opt(raw_ptr, unpacked, hdr_sz);
-                    sift_host_zstd_decompress(
-                        raw_ptr.add(hdr_sz),
-                        (sec_len as usize) - hdr_sz,
-                        unpacked.add(hdr_sz),
-                        (full_sz as usize) - hdr_sz,
-                        eb.as_mut_ptr(),
-                    )
-                };
-                if dst_st != SiftStatus::Ok {
+                sift_pg_base::guard::copy_opt(raw_ptr, unpacked, hdr_sz);
+                let packed = sift_pg_base::guard::opt_slice(raw_ptr.add(hdr_sz), sec_len as usize - hdr_sz);
+                let body = sift_pg_base::guard::opt_slice_mut(unpacked.add(hdr_sz), full_sz as usize - hdr_sz);
+                if colz::decompress(SIFT_CC_ALG_ZSTD, packed, body).is_err() {
                     return cow_corrupt(rel, root_gen, c"Invalid compressed scope chunk directory.");
                 }
                 host_pfree(raw_ptr);

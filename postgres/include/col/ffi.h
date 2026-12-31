@@ -1,7 +1,7 @@
 #ifndef SIFT_COL_FFI_H
 #define SIFT_COL_FFI_H
 extern void (*const sift_vtbl_col_am[])(void);
-extern void (*const sift_vtbl_col_host[])(void);
+extern void (*const sift_vtbl_colz[])(void);
 extern void (*const sift_vtbl_col_host_pg[])(void);
 extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_table_am[])(void);
@@ -275,17 +275,16 @@ sift_colz_require(int alg, const char *what)
 }
 extern Size sift_colz_bound(int alg, Size n);
 extern Size sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size cap);
-#define sift_colz_decompress ((bool (*)(int alg, const void *src, Size clen, void *dst, Size rawlen)) sift_vtbl_col_host[2])
-#define sift_colz_cctx_release ((void (*)(void)) sift_vtbl_col_host[1])
-#define sift_colz_cctx_bytes ((Size (*)(void)) sift_vtbl_col_host[0])
-#define sift_colz_thread_fini ((void (*)(void)) sift_vtbl_col_host[4])
+#define sift_colz_decompress ((bool (*)(int alg, const void *src, Size clen, void *dst, Size rawlen)) sift_vtbl_colz[2])
+#define sift_colz_cctx_bytes ((Size (*)(void)) sift_vtbl_colz[0])
+#define sift_colz_thread_fini ((void (*)(void)) sift_vtbl_colz[4])
 #define SIFT_ZSTD_DICT_MAX_BYTES	16384u
 extern Size sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Size *sample_sizes, unsigned nsamples);
 extern void *sift_colz_zstd_create_cdict(const void *dict, Size dict_len);
 extern void sift_colz_zstd_free_cdict(void *cdict);
-#define sift_colz_zstd_create_ddict ((const void *(*)(MemoryContext cx, const void *dict, Size dict_len)) sift_vtbl_col_host[5])
+#define sift_colz_zstd_create_ddict ((const void *(*)(MemoryContext cx, const void *dict, Size dict_len)) sift_vtbl_colz[1])
 extern Size sift_colz_compress_zdict(const void *cdict, const void *src, Size slen, void *dst, Size dcap);
-#define sift_colz_decompress_zdict ((bool (*)(const void *ddict, const void *src, Size slen, void *dst, Size dlen)) sift_vtbl_col_host[3])
+#define sift_colz_decompress_zdict ((bool (*)(const void *ddict, const void *src, Size slen, void *dst, Size dlen)) sift_vtbl_colz[3])
 typedef struct SiftClusterZone SiftClusterZone;
 typedef struct SiftLeafClust
 {

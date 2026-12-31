@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CRowBuf) -> Result<(), SiftError> {
     unsafe {
         if rb.n == 0 {
@@ -122,7 +124,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                                         last_len = len;
                                         last_off = *cs.dict_off.add(fid as usize);
                                     } else {
-                                        let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
+                                        let h = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
                                         let mut is_new = false;
                                         let id = dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
                                         if is_new || cs.dict_overflow {
@@ -146,7 +148,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                                     }
                                 }
                             } else {
-                                let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
+                                let h = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
                                 hll_add(&mut cs.distinct_est_hll, fmix64(((h as u64) << 32) | (len as u64)));
                             }
                             if cs.sample_cap > 0 && (step > 1 || (i & samp_mask) == 0) {
@@ -186,7 +188,7 @@ pub(super) fn p1_summary_serialize_impl(sum: &CP1WorkerSummary) -> Result<(*mut 
         sb_append(&mut buf, &P1_SUM_MAGIC.to_ne_bytes())?;
         sb_append(&mut buf, &(sum.ncols as u32).to_ne_bytes())?;
         sb_append(&mut buf, &sum.total_rows.to_ne_bytes())?;
-        for cs in unsafe { sift_pg_base::guard::opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
+        for cs in unsafe { opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
             let flags = [
                 cs.kind,
                 u8::from(cs.dict_overflow),
@@ -220,9 +222,7 @@ pub(super) fn p1_summary_serialize_impl(sum: &CP1WorkerSummary) -> Result<(*mut 
             }
             sb_append(&mut buf, &cs.nsamples.to_ne_bytes())?;
             if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
-                for (i, &sl) in
-                    unsafe { sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate()
-                {
+                for (i, &sl) in unsafe { opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate() {
                     let tg = unsafe { *cs.str_samp_tag.add(i) };
                     sb_append(&mut buf, &sl.to_ne_bytes())?;
                     sb_append(&mut buf, &[tg])?;

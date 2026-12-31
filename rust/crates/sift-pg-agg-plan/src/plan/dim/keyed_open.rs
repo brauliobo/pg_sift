@@ -1,4 +1,3 @@
-use crate::c::sift_host_hash_bytes_ext;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
@@ -19,6 +18,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -237,8 +237,8 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
                     attidentity: aa.oid4 as u8,
                 });
             }
-            let h1 = sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), 0);
-            let h2 = sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), SIFT_FIB64);
+            let h1 = hash_bytes_seeded(sig.as_bytes(), 0);
+            let h2 = hash_bytes_seeded(sig.as_bytes(), SIFT_FIB64);
             let (skey, set) = build_scope_key(sift_agg_vexpr::dim_cache_keyed::BuildScopeKeyArgs {
                 h1,
                 h2,

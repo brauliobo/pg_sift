@@ -6,8 +6,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::c::sift_host_stringinfo_len;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::string_info;
 use sift_table_f2::col_delta::dir_cov;
 use sift_table_f2::col_delta::dir_cov::DIR_ENTRY_SIZE;
 pub use sift_table_f2::col_delta_abi::CSiftParCdViewHdr;
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_par_cdview_append(
     let hdr_bytes = dir_cov::par_cdview_encode_hdr(nentries as u32, ncov, cov_complete);
     unsafe {
         si_pad(shared, 0, 8)?;
-        let off = sift_host_stringinfo_len(shared.cast()).max(0) as u32;
+        let off = string_info::len(shared.cast()).max(0) as u32;
         si_append(shared.cast(), &hdr_bytes)?;
         let ent_bytes = opt_slice(entries.cast::<u8>(), (nentries.max(0) as usize) * DIR_ENTRY_SIZE);
         si_append(shared.cast(), ent_bytes)?;

@@ -4,7 +4,7 @@ use super::{
     pg_mcxt_create,
 };
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-use crate::c::{sift_host_hash_bytes_ext, sift_host_limit_get};
+use crate::c::sift_host_limit_get;
 use crate::hooks::{sift_agg_rows_end, sift_agg_rows_source};
 use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
@@ -22,6 +22,8 @@ use sift_pg_agg_abi::externs::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
 };
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 pub fn agg_parallel(st: *mut sift_abi::PgNode, par: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if par.is_null() {
         return Ok(false);
@@ -454,7 +456,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         let text_ptr = ca::rewrite(false, false, false, true, quals.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0)?
             .cast::<c_char>();
         let text_len = sift_pg_base::cstr::cstr_bytes(text_ptr).len();
-        let sig = sift_host_hash_bytes_ext(text_ptr.cast::<u8>(), text_len, 0);
+        let sig = hash_bytes_seeded(opt_slice(text_ptr.cast::<u8>(), text_len), 0);
         pg_list_free(quals)?;
         pg_free(text_ptr.cast());
         let ps = crate::plan::node::snapshot::parts_signature(st.cast())?;

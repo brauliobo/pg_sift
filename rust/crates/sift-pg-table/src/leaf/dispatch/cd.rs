@@ -1,5 +1,7 @@
 use crate::leaf::dispatch::*;
 use sift_f2_wire::page::{PgPageHeader, SiftPageOpaque, page_layout_ok, page_sum_ok, page_used};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 
 pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta};
 
@@ -280,7 +282,7 @@ pub fn cd_epq_arm_xact() {
 
 #[inline]
 pub unsafe fn cd_hash_bytes(p: *const u8, len: usize) -> u64 {
-    unsafe { sift_host_hash_bytes_ext(p.cast(), len, 0) }
+    unsafe { hash_bytes_seeded(opt_slice(p.cast(), len), 0) }
 }
 
 #[inline]
@@ -419,7 +421,7 @@ pub unsafe fn cd_flush_bag_flush_indexes(fb_ctx: *mut u8) -> Result<(), SiftErro
     let mut info = CSiftF2PgIo { a: 4, p1: fb_ctx.cast(), ..Default::default() };
     pg_call(236, &mut info)?;
     let idxs = info.p2.cast::<*mut u8>();
-    for &idx in unsafe { sift_pg_base::guard::opt_slice(idxs, info.b as usize) } {
+    for &idx in unsafe { opt_slice(idxs, info.b as usize) } {
         if unsafe { sift_stage_has_pending(idx.cast()) } {
             unsafe { sift_r3_stage_flush_with_deletes(idx.cast())? };
         }

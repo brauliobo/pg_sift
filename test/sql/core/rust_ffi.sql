@@ -63,7 +63,7 @@ COMMIT;
 SELECT count(*) AS kept_rows, pg_backend_pid() = :pid AS same_backend FROM rust_ffi_kept;
 DROP TABLE rust_ffi_kept;
 
--- 3. PG error inside sift_host_buf_read caught by SIFT_HOST_TRY, unwound through Rust,
+-- 3. PG error of a page read caught by its guard, unwound through Rust,
 --    and rethrown with exact original PG ErrorData
 CREATE TABLE rust_ffi_tbl (id int);
 INSERT INTO rust_ffi_tbl VALUES (1);

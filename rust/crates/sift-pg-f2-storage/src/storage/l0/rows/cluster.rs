@@ -1,4 +1,5 @@
 use core::ptr;
+use sift_pg_base::hash::{hash_bytes, hash_u32_seeded};
 
 use sift_f2_l0::rows::{Cell, ClusterGate, ClusterHost, ClusterPolicy, Clustered, Rows, Value};
 use sift_host::SiftError;
@@ -8,7 +9,6 @@ use sift_pg_table::rows::kind_code;
 
 use super::lend::{TextArrays, describe};
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::c::{sift_host_hash_bytes, sift_host_hash_u32_ext};
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_STR, SIFT_CHINT_UUID, SIFT_TIER_WARM_L1, tier_is_cold};
 use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
@@ -51,11 +51,11 @@ impl PartEncoder<'_> {
 impl ClusterHost for PartEncoder<'_> {
     fn hash_text(&self, text: &[u8]) -> u32 {
         // SAFETY: the bytes are those of `text`.
-        unsafe { sift_host_hash_bytes(text.as_ptr(), text.len()) }
+        hash_bytes(&text)
     }
 
     fn hash_number(&self, low: u32, high: u64) -> u64 {
-        sift_host_hash_u32_ext(low, high)
+        hash_u32_seeded(low, high)
     }
 
     fn encoded_bytes(&self, rows: &Rows, cols: &[usize], picks: &[usize]) -> Result<u64, SiftError> {

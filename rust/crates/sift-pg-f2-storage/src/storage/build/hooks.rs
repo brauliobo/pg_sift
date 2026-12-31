@@ -1,5 +1,7 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CSecDirEntry};
 pub use crate::pg::externs::sift_r3_host_read_next_fxid;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
 #[inline]
 pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
     unsafe { sift_r3_host_read_next_fxid() }
@@ -9,7 +11,7 @@ use core::ptr;
 use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
-    unsafe { crate::c::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
+    unsafe { hash_bytes_seeded(opt_slice(data, len.max(0) as usize), seed) }
 }
 pub use crate::f2::storage::part::base::read::sift_part_section as sift_f2d_part_section;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
@@ -266,7 +268,7 @@ pub unsafe fn sift_f2d_granule_rows() -> u64 {
 }
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_u32(data: *const u8, len: c_int) -> u32 {
-    unsafe { crate::c::sift_host_hash_bytes(data, len.max(0) as usize) }
+    unsafe { hash_bytes(opt_slice(data, len.max(0) as usize)) }
 }
 #[inline]
 pub unsafe fn sift_f2d_pend_del_read_live_try(
@@ -327,22 +329,8 @@ pub unsafe fn sift_f2d_main_nblocks_try(rel: *mut HostRel, out_n: &mut u32) -> R
     unsafe { *out_n = crate::f2::storage::abi::base::sift_f2d_rel_nblocks(rel) };
     Ok(())
 }
-pub use crate::c::sift_host_stringinfo_len as sift_f2d_strinfo_len;
-#[inline]
-pub unsafe fn sift_f2d_strinfo_data(out: *mut c_void) -> *mut u8 {
-    unsafe { *out.cast::<*mut u8>() }
-}
-#[inline]
-pub unsafe fn sift_f2d_strinfo_append_try(
-    out: *mut c_void,
-    data: *const u8,
-    len: c_int,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::c::sift_host_stringinfo_append(out.cast(), data, len.max(0) as usize, err)
-    })
-}
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
+pub use sift_pg_base::string_info::len as sift_f2d_strinfo_len;
 #[inline]
 pub unsafe fn sift_f2d_key_plan_overlaps(
     plan: *const sift_pg_sys::pg::Plan,

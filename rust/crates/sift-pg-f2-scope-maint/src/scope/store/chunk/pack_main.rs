@@ -1,11 +1,9 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::f2::consts::{
     SEC_SCOPE_DICT, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_KEY_PART_ROUTE, SEC_SCOPE_KEYDIR,
     SEC_SCOPE_LAZY_GROUPS, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_OPT_DIR, SEC_SCOPE_PAIR_CKPT_V2,
     SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_PART_CUBES,
 };
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
-use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::pack::{
     SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks, pack_single_blob, pack_stream_chunks,
     sift_f2b_hook_write_stopped, stream_level, write_chunk,
@@ -34,6 +32,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 const SIFT_SCOPE_COW_SAMPLE_MIN: u64 = 16 * SIFT_SCOPE_COW_TARGET_PACKED;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
@@ -459,18 +458,12 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let hot_hdr_crc = crc32c(&hot_hdr_buf[..hot_hdr_raw_len as usize]);
         let mut hot_lz4: Vec<u8> = Vec::new();
         let mut lz4_len = 0usize;
-        if hot_hdr_raw_len > 0 && sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-            let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, hot_hdr_raw_len as usize);
+        if hot_hdr_raw_len > 0 && colz::available(SIFT_CC_ALG_LZ4) {
+            let cap = colz::bound(SIFT_CC_ALG_LZ4, hot_hdr_raw_len as usize);
             if cap > 0 && cap <= MAX_ALLOC_SIZE {
                 hot_lz4.resize(cap, 0);
-                lz4_len = sift_colz_compress(
-                    i32::from(SIFT_CC_ALG_LZ4),
-                    9,
-                    hot_hdr_buf.as_ptr().cast(),
-                    hot_hdr_raw_len as usize,
-                    hot_lz4.as_mut_ptr().cast(),
-                    cap,
-                );
+                lz4_len = colz::compress(SIFT_CC_ALG_LZ4, 9, &hot_hdr_buf[..hot_hdr_raw_len as usize], &mut hot_lz4)
+                    .unwrap_or(0);
             }
         }
         let hdr_payload = if lz4_len > 0 && lz4_len < hot_hdr_raw_len as usize {

@@ -536,8 +536,6 @@ sift_flip7_types_is_array
 sift_host_approx_ensure_acc
 sift_host_buffile_close
 sift_host_codec_context
-sift_host_colz_available
-sift_host_colz_bound
 sift_host_limit_get
 sift_host_log
 sift_host_mem_budget_bytes

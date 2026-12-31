@@ -1,7 +1,5 @@
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write,
-    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,
-    sift_host_zstd_compress, sift_host_zstd_decompress,
 };
 use crate::f2::cube::abi::{
     EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmFrameInC, EmKeyC, EmLeafC, EmOutC, EmSlotHdrC, EmSpillRunC,

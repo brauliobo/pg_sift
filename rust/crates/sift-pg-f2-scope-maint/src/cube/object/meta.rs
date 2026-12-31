@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::SiftErrBuf;
 pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
     m: *mut SiftScopeMetaC,
     ok_out: *mut bool,

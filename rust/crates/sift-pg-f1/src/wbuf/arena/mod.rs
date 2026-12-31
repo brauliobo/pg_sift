@@ -1,4 +1,3 @@
-use crate::c::sift_host_stringinfo_append;
 use crate::wbuf::{
     ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN, ARENA_REBUILD_WAITED,
     ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,

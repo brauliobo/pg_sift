@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 unsafe fn emit_stream_alloc_init(
     parent: *mut HostMemCtx,
@@ -135,7 +136,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         s.local_out.arg = flat.cast();
         s.local_out.len = if !flat.is_null() { (&*flat).len as u64 } else { 0 };
         s.out = if stream.is_null() { &mut s.local_out } else { stream };
-        s.raw_topk = (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_host_colz_available(SIFT_CC_ALG_ZSTD);
+        s.raw_topk = (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && colz::available(SIFT_CC_ALG_ZSTD);
         let bsrc = (&*s.out).borrow_source;
         let bfn = sift_f2a_scpool_borrow_fn();
         s.topk_pool.borrow_source = bsrc;
@@ -237,19 +238,10 @@ pub(super) unsafe fn stream_pack_topk_block(
         }
         let raw32 = raw_len as u32;
         if raw_len > 0 && (!legacy || raw_len <= 64 * 1024) && scope_inner_lz4() {
-            let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, raw_len as usize);
+            let cap = colz::bound(SIFT_CC_ALG_LZ4, raw_len as usize);
             let mut packed = vec![0u8; cap];
-            let mut clen = 0usize;
-            crate::call_host_ptr(|_eb| {
-                sift_host_lz4_compress(
-                    or.data.add(start as usize).cast::<u8>(),
-                    raw_len as usize,
-                    packed.as_mut_ptr(),
-                    cap,
-                    &mut clen,
-                    _eb,
-                )
-            })?;
+            let raw = crate::guard::opt_slice(or.data.add(start as usize).cast::<u8>(), raw_len as usize);
+            let clen = colz::compress(SIFT_CC_ALG_LZ4, 0, raw, &mut packed)?;
             let extra = if legacy { 4usize } else { 0usize };
             if clen > 0 && (clen + extra) * 100 <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT as usize) {
                 or.len = start as i32;

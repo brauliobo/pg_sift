@@ -1,4 +1,4 @@
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_stringinfo_append};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::codec_policy::SiftCcPolicy;
 use crate::runtime::arena::{
     SIFT_ARENA_ALIGN, SIFT_ERR_CORRUPT, SIFT_ERR_INVALID_PARAM, SIFT_ERR_LIMIT, SIFT_ERR_RANGE, SIFT_ERR_UNSUPPORTED,
@@ -10,6 +10,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 use sift_pg_f2_storage::storage::codec::blob::{
     CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
     sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
@@ -123,7 +125,7 @@ unsafe fn sb_append_try(out: *mut CStringInfoData, src: *const u8, len: usize) -
         }
         let sc = sift_util_scope_get();
         if sc.is_null() {
-            return sift_pg_base::host_result!(sift_host_stringinfo_append(out, src, len));
+            return string_info::append(out, opt_slice(src, len));
         }
         {
             let scope = &*sc;

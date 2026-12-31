@@ -34,5 +34,4 @@
 1	text	sift: no shared file sets in this host
 1	text	sift: no shared file sets in this host
 1	text	sift: the documents of one block group span more than % LIVE
-1	text	sift_host_buf_read_slices: slice out of bounds
 1	text	unknown sift stemmer \"%\

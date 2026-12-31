@@ -1,4 +1,3 @@
-use crate::c::sift_host_hash_bytes;
 use crate::f2::cube::abi::{
     SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info, sift_f2a_section_len,
 };
@@ -11,6 +10,7 @@ use sift_f2_cube::read_mask::{
     DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into, sdict_validate_entry,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     if d.is_null() {
@@ -29,7 +29,7 @@ fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
         let strs = opt_slice(d.str_arr, d.n as usize);
         let lens = opt_slice(d.len, d.n as usize);
         sdict_rehash_into(new_slots, d.n, |c| {
-            sift_host_hash_bytes(strs[c as usize].cast::<u8>(), lens[c as usize] as usize)
+            hash_bytes(opt_slice(strs[c as usize].cast::<u8>(), lens[c as usize] as usize))
         });
         if !d.slot.is_null() {
             pfree(d.slot);
@@ -44,7 +44,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         if dr.nslot == 0 {
             sdict_rehash(dr, 64);
         }
-        let hash = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
+        let hash = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
         let s_bytes = opt_slice(s.cast::<u8>(), len as usize);
         let slots = opt_slice(dr.slot, dr.nslot as usize);
         let strs = opt_slice(dr.str_arr, dr.n as usize);
@@ -71,7 +71,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         }
         if (dr.n + 1) * 2 > dr.nslot {
             sdict_rehash(dr, dr.nslot * 2);
-            let slots_after = sift_pg_base::guard::opt_slice(dr.slot, dr.nslot as usize);
+            let slots_after = opt_slice(dr.slot, dr.nslot as usize);
             slot_idx = sdict_find_empty_slot(slots_after, hash);
         }
         let dst = palloc_in(dr.mcxt, (len as usize) + 1, false).cast::<c_char>();
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     let mut n = 0u32;
     let target = unsafe {
         sift_rs_f2a_scope_dict_count(m, &mut n)?;
-        if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) }
+        if len == 0 { &[][..] } else { opt_slice(s.cast::<u8>(), len as usize) }
     };
     for code in 0..n {
         let mut owned = ptr::null_mut();
@@ -165,9 +165,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
                 pfree(owned);
                 return st2;
             }
-            let eq = !p.is_null()
-                && clen == len
-                && (len == 0 || sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) == target);
+            let eq = !p.is_null() && clen == len && (len == 0 || opt_slice(p.cast::<u8>(), len as usize) == target);
             if !owned.is_null() {
                 pfree(owned);
             }

@@ -1,4 +1,4 @@
-use crate::c::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_decompress};
+use crate::c::sift_host_alloc;
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
 use crate::scope::store::chunk::em::sift_scope_em_decode;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
@@ -21,6 +21,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
@@ -129,11 +130,8 @@ pub(crate) fn reader_hot_hdr_read(
         } else {
             let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
             packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
-            let mut eb = SiftErrBuf::default();
             sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_LZ4), c"scope hot header".as_ptr())?;
-            if sift_host_lz4_decompress(packed.as_ptr(), packed.len(), raw.as_mut_ptr(), raw_len as usize, &mut eb)
-                != SiftStatus::Ok
-            {
+            if colz::decompress(SIFT_CC_ALG_LZ4, &packed, &mut raw[..raw_len as usize]).is_err() {
                 return seg_corrupt(r, c"Invalid compressed scope hot header.");
             }
             #[cfg(feature = "testing")]
@@ -304,9 +302,7 @@ fn decode_sub_raw(
             let mut packed = vec![0u8; packed_len as usize];
             packed_read(r, blob_off + sub.off, &mut packed)?;
             sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr())?;
-            let mut eb = SiftErrBuf::default();
-            let dst_st = sift_host_zstd_decompress(packed.as_ptr(), packed.len(), raw.as_mut_ptr(), raw.len(), &mut eb);
-            if dst_st != SiftStatus::Ok {
+            if colz::decompress(SIFT_CC_ALG_ZSTD, &packed, &mut raw).is_err() {
                 seg_corrupt(r, corrupt_comp)?;
                 return Ok(Vec::new());
             }

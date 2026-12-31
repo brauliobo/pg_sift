@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::colz;
 
 pub(crate) fn wide_write_impl(
     rel: *mut sift_abi::HostRel,
@@ -30,8 +31,7 @@ pub(crate) fn wide_write_impl(
         if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
             sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file)))?;
         }
-        let comp_cap =
-            (SIFT_WIDE_BLOCK_SIZE + 1024).max(crate::c::sift_host_colz_bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE));
+        let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(colz::bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE));
         let mut comp_buf = vec![0u8; comp_cap];
         let holdoff = sift_r3_pf_holdoff_count();
         let mut bw = core::ptr::null_mut();

@@ -1,5 +1,7 @@
 use super::*;
 use sift_abi::ffi::CRelFileLocator;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes_seeded;
 unsafe fn gkept_current(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -187,7 +189,7 @@ unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     unsafe {
         let nwtok: c_int = (*src).nwtok;
         let wtok: *const SiftCWbufTokenC = (*src).wtok;
-        sift_host_hash_bytes_ext(wtok as *const u8, (nwtok as usize) * size_of::<SiftCWbufTokenC>(), nwtok as u64)
+        hash_bytes_seeded(opt_slice(wtok as *const u8, (nwtok as usize) * size_of::<SiftCWbufTokenC>()), nwtok as u64)
     }
 }
 unsafe fn gdirect_same(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {

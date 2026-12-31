@@ -1,5 +1,6 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_ORDER_MAX};
+use sift_pg_base::string_info;
 pub mod api;
 pub mod buf;
 pub mod buf_granule;
@@ -247,11 +248,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
             &mut cap,
         )?;
         *rf = CChunkRef { off: cref.off, len: cref.len, enc: cref.enc, flags: cref.flags, nnonnull: cref.nnonnull };
-        let res = if len > 0 {
-            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(s.cast(), ptr, len))
-        } else {
-            Ok(())
-        };
+        let res = if len > 0 { string_info::append(s.cast(), opt_slice(ptr, len)) } else { Ok(()) };
         sift_rs_cc_buf_free(ptr, len, cap);
         res
     }

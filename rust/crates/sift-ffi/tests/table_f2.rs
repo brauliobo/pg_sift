@@ -115,36 +115,17 @@ extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
 /// # Safety
 /// Test stub hash helper; `data` must be valid for `len` bytes when non-null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_hash_bytes_ext(data: *const u8, len: usize, seed: u64) -> u64 {
+pub unsafe extern "C" fn hash_bytes_extended(data: *const u8, len: i32, seed: u64) -> u64 {
     if data.is_null() || len == 0 {
         return seed;
     }
     // SAFETY: test passes valid slice pointer and length.
-    let bytes = unsafe { core::slice::from_raw_parts(data, len) };
+    let bytes = unsafe { core::slice::from_raw_parts(data, len as usize) };
     let mut h = seed ^ 0x9E37_79B9_7F4A_7C15;
     for &b in bytes {
         h = h.wrapping_mul(0x100000001b3) ^ (b as u64);
     }
     h
-}
-
-/// # Safety
-/// Test stub StringInfo append.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_stringinfo_append(
-    _si: *mut c_void,
-    _data: *const u8,
-    _len: usize,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test stub StringInfo length.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_stringinfo_len(_si: *const c_void) -> c_int {
-    0
 }
 
 unsafe extern "C" fn cur_xid_is_100(xid: u32) -> bool {

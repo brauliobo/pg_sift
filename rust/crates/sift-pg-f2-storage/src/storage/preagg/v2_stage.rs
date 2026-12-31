@@ -1,7 +1,4 @@
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress, sift_host_lz4_decompress,
-    sift_host_zstd_compress, sift_host_zstd_decompress,
-};
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
@@ -17,12 +14,12 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
 use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::merge_plan::{choose_stage_alg, should_seal_unsealed};
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, WireLayout};
 use sift_host::SiftError;
+use sift_pg_base::colz;
 /// C-ABI mirror of `SiftPreaggBudget` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -85,32 +82,14 @@ fn tail_cells(b: &CPreaggBuild, k: usize, i: u32) -> *mut u8 {
     }
 }
 fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
-    unsafe {
-        let bound = sift_host_colz_bound(alg as u8, src.len());
-        let mut dst = vec![0u8; bound.max(1)];
-        let mut out_len = 0usize;
-        let mut eb = SiftErrBuf::default();
-        let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            sift_host_zstd_compress(src.as_ptr(), src.len(), 1, dst.as_mut_ptr(), dst.len(), &mut out_len, &mut eb)
-        } else {
-            sift_host_lz4_compress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut out_len, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        dst.truncate(out_len);
-        Ok(dst)
-    }
+    let level = i32::from(alg == c_int::from(SIFT_CC_ALG_ZSTD));
+    let mut dst = vec![0u8; colz::bound(alg as u8, src.len()).max(1)];
+    let len = colz::compress(alg as u8, level, src, &mut dst)?;
+    dst.truncate(len);
+    Ok(dst)
 }
 fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            sift_host_zstd_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut eb)
-        } else {
-            sift_host_lz4_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
-    }
+    colz::decompress(alg as u8, src, dst)
 }
 fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftError> {
     unsafe {
@@ -291,10 +270,8 @@ fn compact_gran_pack(
 /* ---- Direct & SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_preagg_v2_stage_granules(b: *mut CPreaggBuild) {
     unsafe {
-        (*b).stage_alg = c_int::from(choose_stage_alg(
-            sift_host_colz_available(SIFT_CC_ALG_LZ4),
-            sift_host_colz_available(SIFT_CC_ALG_ZSTD),
-        ));
+        (*b).stage_alg =
+            c_int::from(choose_stage_alg(colz::available(SIFT_CC_ALG_LZ4), colz::available(SIFT_CC_ALG_ZSTD)));
     }
 }
 pub(crate) unsafe fn sift_preagg_v2_rank_leaves(

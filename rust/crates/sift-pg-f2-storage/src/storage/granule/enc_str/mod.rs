@@ -27,6 +27,7 @@ use core::ptr;
 pub use dict::*;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::host_result;
 const SIFT_FSST_MIN_BYTES: u64 = 4096;
 const SIFT_FSST_AVG_MAX: u64 = 64;
@@ -45,7 +46,7 @@ pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
 }
 #[inline]
 unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
-    if len == 0 || p.is_null() { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) } }
+    if len == 0 || p.is_null() { &[] } else { unsafe { opt_slice(p.cast::<u8>(), len as usize) } }
 }
 fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
@@ -99,7 +100,7 @@ pub(crate) fn dict_codes(
             }
             let (pi, li) = (p[i], len[i]);
             let si = slice_of(pi, li);
-            let h = crate::c::sift_host_hash_bytes(pi.cast::<u8>(), li as usize) as usize;
+            let h = hash_bytes(opt_slice(pi.cast::<u8>(), li as usize)) as usize;
             let mut at = h & (cap - 1);
             while slot[at] >= 0 {
                 let f = first[slot[at] as usize] as usize;

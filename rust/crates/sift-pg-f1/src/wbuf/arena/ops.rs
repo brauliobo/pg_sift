@@ -1,7 +1,8 @@
 use super::*;
 use sift_abi::align::align8;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-use sift_pg_base::host_result;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::string_info;
 pub(crate) unsafe fn wbuf_arena_put_impl(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
@@ -245,7 +246,7 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
                 if !rr.got {
                     continue;
                 }
-                host_result!(sift_host_stringinfo_append(pay.cast(), sp, rr.len))?;
+                string_info::append(pay.cast(), opt_slice(sp, rr.len))?;
                 rr.off = ((*pay).len as usize) - rr.len;
             }
             let stable = {
