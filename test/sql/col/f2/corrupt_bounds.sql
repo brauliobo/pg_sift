@@ -31,6 +31,14 @@ SELECT sift._test_f2_sweep('dg_c') AS sweep_frees_nothing_named;
 SELECT sift._test_poke('dg_c', pg_temp.last_page('dg_c', 36), 24 + 12, 7, 4);
 SELECT pg_temp.fails('SELECT count(*), sum(amount) FROM dg') AS dv_granules;
 
+-- a part header whose page is sound names a section directory at byte 0 (SiftPartHeaderData.secdir_off: 92 bytes into the page data)
+CREATE TABLE hd (LIKE ib) WITH (autovacuum_enabled = false);
+INSERT INTO hd SELECT i, i FROM generate_series(1, 2000) i;
+CREATE INDEX hd_c ON hd USING sift_col (id, amount);
+VACUUM (FREEZE) hd;
+SELECT sift._test_f2_poke_sealed('hd_c', pg_temp.last_page('hd_c', 34), 24 + 92, 0, 4);
+SELECT pg_temp.fails('SELECT count(*), sum(amount) FROM hd') AS part_header;
+
 -- the last page of the pending deletes of a sift_table links to itself (SiftPendDelPageData.next_blk: 12 bytes into the page data)
 CREATE TABLE pl (id int, v int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO pl SELECT g, g FROM generate_series(1, 5) g;
@@ -62,6 +70,6 @@ SELECT count(*) AS live, sum(id) AS ids FROM tg;
 SET sift.enable_agg = off;
 SELECT count(*) AS live, sum(id) AS ids FROM tg;
 
-DROP TABLE ib, dg, pl, tg;
+DROP TABLE ib, dg, hd, pl, tg;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

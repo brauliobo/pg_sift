@@ -64,6 +64,23 @@ SELECT pg_temp.fails('SELECT count(*), sum(amount) FROM dg') AS dv_granules;
  XX002: The deletion vector at block N covers N granules, its part has N.
 (1 row)
 
+-- a part header whose page is sound names a section directory at byte 0 (SiftPartHeaderData.secdir_off: 92 bytes into the page data)
+CREATE TABLE hd (LIKE ib) WITH (autovacuum_enabled = false);
+INSERT INTO hd SELECT i, i FROM generate_series(1, 2000) i;
+CREATE INDEX hd_c ON hd USING sift_col (id, amount);
+VACUUM (FREEZE) hd;
+SELECT sift._test_f2_poke_sealed('hd_c', pg_temp.last_page('hd_c', 34), 24 + 92, 0, 4);
+ _test_f2_poke_sealed 
+----------------------
+ 
+(1 row)
+
+SELECT pg_temp.fails('SELECT count(*), sum(amount) FROM hd') AS part_header;
+                       part_header                       
+---------------------------------------------------------
+ XX002: Block N: the header of the part is inconsistent.
+(1 row)
+
 -- the last page of the pending deletes of a sift_table links to itself (SiftPendDelPageData.next_blk: 12 bytes into the page data)
 CREATE TABLE pl (id int, v int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO pl SELECT g, g FROM generate_series(1, 5) g;
@@ -124,6 +141,6 @@ SELECT count(*) AS live, sum(id) AS ids FROM tg;
  60000 | 4200030000
 (1 row)
 
-DROP TABLE ib, dg, pl, tg;
+DROP TABLE ib, dg, hd, pl, tg;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

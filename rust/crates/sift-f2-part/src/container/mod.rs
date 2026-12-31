@@ -194,10 +194,11 @@ impl PartHeader {
             Ok((page.payload().to_vec(), page.opaque().part_id, None))
         })?;
         let part_id = if at.part_id == SIFT_PART_ID_ANY { part_id } else { at.part_id };
-        let mut header = Self::parse(payload, PartAt { part_id, slot, ..at })?;
+        let refuse = |found| source.refuse(Some(PageAt::main(at.block)), id, found);
+        let mut header = Self::parse(payload, PartAt { part_id, slot, ..at }).map_err(refuse)?;
         let h = &header.hdr;
         if h.fmt21_flags & SIFT_PART_F21_WIDE != 0 && h.total_extents == 0 {
-            return Err(inconsistent(at.block));
+            return Err(refuse(inconsistent(at.block)));
         }
         let missing = h.total_extents as usize - header.extents.len();
         if missing > 0 {
@@ -207,10 +208,10 @@ impl PartHeader {
         }
         let pages: u64 = header.extents.iter().map(|run| u64::from(run.nblocks)).sum();
         if h.fmt21_flags & SIFT_PART_F21_WIDE == 0 && pages * (SIFT_PAGE_PAYLOAD as u64) < h.stream_bytes {
-            return Err(corrupt(format!(
+            return Err(refuse(corrupt(format!(
                 "The extents of the part hold {pages} pages, its stream needs {} bytes.",
                 h.stream_bytes
-            )));
+            ))));
         }
         Ok(header)
     }

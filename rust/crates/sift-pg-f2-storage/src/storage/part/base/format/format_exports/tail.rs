@@ -1,5 +1,5 @@
 use super::*;
-use crate::f2::manifest::rt::io_meta::f2_pages;
+use crate::f2::manifest::rt::io_meta::{f2_pages, report_damage};
 use sift_page::{PageAt, PageSource, PinnedPage};
 pub unsafe fn sift_r3_part_in_memory(
     rel: *mut sift_abi::HostRel,
@@ -95,7 +95,8 @@ pub unsafe fn sift_r3_part_open_desc(
                 let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, d)?;
                 let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
                 let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
-                let header = PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, found))?;
+                let header =
+                    PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
                 *out = keep_part(rel, &header, remote)?;
                 return Ok(());
             }
