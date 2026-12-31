@@ -63,9 +63,9 @@ pub(super) unsafe fn verify_set(
                 "Leaf {c} has a small-set summary in unit {u}, whose chunk has no codes."
             )));
         }
-        let mut keys = vec![0i64; (col.n as usize).max(1)];
-        let nd = sift_cset_keys(col, keys.as_mut_ptr());
-        if !sift_cset_matches(&s, keys.as_ptr(), nd) {
+        let mut keys = Vec::new();
+        sift_cset_keys(col, &mut keys);
+        if !sift_cset_matches(&s, keys.as_ptr(), keys.len() as u32) {
             return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())

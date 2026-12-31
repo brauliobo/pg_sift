@@ -27,6 +27,7 @@ use crate::leaf::cd_fold::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftPartTailView, SiftPartitionEntry};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -283,21 +284,24 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         cd_page_init_seal(p, 0, 0, true);
     }
 }
-pub unsafe extern "C" fn sift_par_cdview_append(
+pub unsafe extern "C" fn sift_rs_cdview_append(
     s: *mut sift_abi::ffi::CStringInfoData,
     tv: *const SiftPartTailView,
-) -> u32 {
-    if tv.is_null() {
-        return 0;
-    }
-    let (mut e, mut ne, mut c, mut nc) = (ptr::null(), 0, ptr::null(), 0);
-    let mut comp = false;
+    off: *mut u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        cd_par_cdview_read(tv.cast(), &mut e, &mut ne, &mut c, &mut nc, &mut comp);
-        if ne <= 0 || e.is_null() {
-            return 0;
-        }
-        sift_rs_par_cdview_append(s.cast(), e, ne, c, nc, comp)
+        let append = || {
+            let mut at = 0;
+            if !tv.is_null() {
+                let (mut e, mut ne, mut c, mut nc, mut comp) = (ptr::null(), 0, ptr::null(), 0, false);
+                cd_par_cdview_read(tv.cast(), &mut e, &mut ne, &mut c, &mut nc, &mut comp);
+                at = sift_rs_par_cdview_append(s.cast(), e, ne, c, nc, comp)?;
+            }
+            sift_pg_base::guard::write_opt(off, at);
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, append)
     }
 }
 pub unsafe fn sift_par_cdview_attach(base: *const u8, off: u32, tv: *mut c_void) {

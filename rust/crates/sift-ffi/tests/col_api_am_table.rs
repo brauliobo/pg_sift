@@ -12,8 +12,8 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_bm25::bmw128::sift_live2_bounds_checksum;
 use sift_pg_table::col::api::{
-    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4, SiftArrImg, SiftArrStep, SiftColDef, sift_arr_img_next,
-    sift_arr_img_open, sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse, sift_cschema_serialize,
+    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4, SiftArrImg, SiftArrStep, SiftColDef, cschema_serialize_vec,
+    sift_arr_img_next, sift_arr_img_open, sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse,
     sift_rs_cschema_create, sift_rs_ident_take,
 };
 use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
@@ -206,9 +206,8 @@ fn ident_schema_and_arr_img_roundtrip() {
     // SAFETY: valid schema.
     assert_eq!(unsafe { sift_cschema_nscope(schema) }, 0);
 
-    let mut wire: Vec<u8> = Vec::new();
-    // SAFETY: valid schema and Vec-as-StringInfo.
-    unsafe { sift_cschema_serialize(schema, (&raw mut wire).cast()) };
+    // SAFETY: valid schema.
+    let wire = unsafe { cschema_serialize_vec(schema) };
     // SAFETY: valid wire buffer.
     let parsed = unsafe { sift_cschema_parse(ptr::null_mut(), wire.as_ptr().cast(), wire.len()) };
     assert!(!parsed.is_null());
@@ -365,8 +364,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     // 1. gquant roundtrip
     let keys: Vec<i64> = (0..64).map(|i| 1000 + i * 7).collect();
     let mut gq_blob: Vec<u8> = Vec::new();
-    // SAFETY: valid key slice and Vec-as-StringInfo.
-    let gq_len = unsafe { sift_gq_encode(keys.as_ptr(), keys.len() as u32, 4, (&raw mut gq_blob).cast()) };
+    let gq_len = sift_gq_encode(&keys, 4, &mut gq_blob);
     assert_eq!(gq_len as usize, gq_blob.len());
     gq_blob.resize(gq_blob.len() + 16, 0);
     let mut kmin = vec![0i64; 64];
@@ -407,7 +405,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     };
     let mut run_blob: Vec<u8> = Vec::new();
     // SAFETY: valid def, col, and Vec-as-StringInfo.
-    assert!(unsafe { sift_crun_build(&def, &rcol, ptr::null(), false, (&raw mut run_blob).cast()) });
+    assert!(unsafe { sift_crun_build(&def, &rcol, ptr::null(), false, (&raw mut run_blob).cast()) }.unwrap());
     let mut run = SiftCRunC::default();
     // SAFETY: valid blob.
     assert!(unsafe { sift_crun_head(run_blob.as_ptr(), run_blob.len() as u32, 4, &mut run) });
@@ -422,9 +420,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
 
     // 3. setsum roundtrip
     let skeys = [10i64, 20, 50, 100];
-    let mut set_blob: Vec<u8> = Vec::new();
-    // SAFETY: valid keys and Vec-as-StringInfo.
-    assert!(unsafe { sift_cset_build(skeys.as_ptr(), 4, 32, (&raw mut set_blob).cast()) });
+    let set_blob = sift_cset_build(&skeys, 32).unwrap();
     let mut cset = MaybeUninit::<SiftCSetC>::zeroed();
     // SAFETY: valid blob.
     assert!(unsafe { sift_cset_open(set_blob.as_ptr(), set_blob.len() as u32, cset.as_mut_ptr()) });

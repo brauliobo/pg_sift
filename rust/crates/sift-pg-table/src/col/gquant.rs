@@ -2,43 +2,38 @@ use crate::host_helpers::si_append;
 use core::ffi::c_int;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::SIFT_SIMD_AVX2;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_col_am::gquant_enc::encode_gq_sh_to_vec;
 use sift_col_am::gquant_enc::{SIFT_GQ_MB, gq_mb};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 const GQ_WSIMD: usize = 14;
 pub type SiftGqDecode =
     unsafe extern "C" fn(b: *const u8, len: u32, m: u32, first: i64, kmin: *mut i64, sh: *mut u32) -> bool;
-pub unsafe fn sift_gq_encode_sh(key: *const i64, m: u32, sh: u32, out: *mut sift_abi::handles::StringInfoData) -> u32 {
-    unsafe {
-        if key.is_null() || m == 0 || out.is_null() {
-            return 0;
-        }
-        let keys = sift_pg_base::guard::opt_slice(key, m as usize);
-        let mut buf = Vec::new();
-        let len = encode_gq_sh_to_vec(&mut buf, keys, sh);
-        let _ = si_append(out.cast(), &buf);
-        len
-    }
-}
-pub unsafe extern "C" fn sift_gq_encode(
+pub unsafe extern "C" fn sift_rs_gq_encode(
     key: *const i64,
     m: u32,
     q: u32,
     out: *mut sift_abi::ffi::CStringInfoData,
-) -> u32 {
+    len: *mut u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        if key.is_null() || m == 0 || q == 0 {
-            return 0;
-        }
-        let keys = sift_pg_base::guard::opt_slice(key, m as usize);
-        let tgt = if m > 1 {
-            (keys[m as usize - 1] as u64).wrapping_sub(keys[0] as u64) / u64::from(m - 1) / u64::from(q)
-        } else {
-            0
+        let run = || {
+            let mut buf = Vec::new();
+            let written = sift_gq_encode(sift_pg_base::guard::opt_slice(key, m as usize), q, &mut buf);
+            si_append(out.cast(), &buf)?;
+            sift_pg_base::guard::write_opt(len, written);
+            Ok(())
         };
-        let sh = if tgt >= 2 { 63 - tgt.leading_zeros() } else { 0 };
-        sift_gq_encode_sh(key, m, sh, out.cast())
+        sift_pg_base::guard::run_ffi(err, run)
     }
+}
+pub fn sift_gq_encode(keys: &[i64], q: u32, buf: &mut Vec<u8>) -> u32 {
+    let ([first, .., last], true) = (keys, q != 0) else {
+        return if keys.is_empty() || q == 0 { 0 } else { encode_gq_sh_to_vec(buf, keys, 0) };
+    };
+    let tgt = (*last as u64).wrapping_sub(*first as u64) / (keys.len() as u64 - 1) / u64::from(q);
+    encode_gq_sh_to_vec(buf, keys, if tgt >= 2 { 63 - tgt.leading_zeros() } else { 0 })
 }
 #[inline]
 unsafe fn gq_bits(b: *const u8, pos: u32, w: u32) -> u32 {

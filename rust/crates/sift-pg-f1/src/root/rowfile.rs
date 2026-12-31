@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_rowfile_put(
         }
         s.len = 0;
         s.cursor = 0;
-        sift_colrow_pack(f.scratch.cast(), f.sc, row);
+        sift_colrow_pack(f.scratch.cast(), f.sc, row)?;
         let bytes = opt_slice(s.data.cast::<u8>(), s.len.max(0) as usize);
         let mut host = PgRowFileHost { file: f.file };
         f.driver.put_row(&mut host, bytes, xmin, cmin)

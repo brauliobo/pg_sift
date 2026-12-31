@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_cseg_net_build(
             crate::guard::opt_slice(aggs.as_ptr().cast(), size_of_val(aggs.as_slice())),
             &blobs,
         ] {
-            let _ = si_append(res_si.cast(), bytes);
+            si_append(res_si.cast(), bytes)?;
         }
         *out = res_si;
         Ok(())
@@ -252,19 +252,11 @@ pub unsafe fn sift_rs_cseg_net_finish(net: *mut StringInfoDataC, at: u64, err: &
             let cur_len = (*net).len as u64;
             let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
             let pad = (total - (cur_len + NET_TRAILER)) as usize;
-            if pad > 0 {
-                let zeros = vec![0u8; pad];
-                {
-                    let _ = si_append(net.cast(), &zeros);
-                }
-            }
+            si_append(net.cast(), &vec![0u8; pad])?;
             let mut trailer = [0u8; 16];
             trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
             trailer[8..16].copy_from_slice(&at.to_ne_bytes());
-            {
-                let _ = si_append(net.cast(), &trailer);
-            }
-            Ok(())
+            si_append(net.cast(), &trailer)
         };
         crate::guard::run_ffi(err, _f)
     }

@@ -20,6 +20,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
+use sift_host::SiftError;
 pub unsafe fn sift_cpagg_leaf_in(c: *const SiftCPaggColC, _lo: i64, _hi: i64, a: *mut SiftCLeafAggC) {
     unsafe {
         if c.is_null() || a.is_null() {
@@ -506,23 +507,19 @@ pub unsafe fn sift_cpagg_cube(
     unit_bytes: usize,
     out: *mut sift_abi::handles::StringInfoData,
     eout: *mut sift_abi::handles::StringInfoData,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let Some(sr) = F1SchemaView::from_ptr(s) else {
-            return;
+            return Ok(());
         };
         if spec.is_null() || cols.is_null() || out.is_null() {
-            return;
+            return Ok(());
         }
         let sp = &*spec;
         let cslice = crate::guard::opt_slice(cols, sr.ncols());
         let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, !eout.is_null());
-        if !cube.is_empty() {
-            let _ = si_append(out.cast(), &cube);
-        }
-        if !eout.is_null() && !elem.is_empty() {
-            let _ = si_append(eout.cast(), &elem);
-        }
+        si_append(out, &cube)?;
+        si_append(eout, &elem)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -658,22 +655,22 @@ pub unsafe fn sift_cpagg_excepts(
     elen: u32,
     xcube: *mut sift_abi::handles::StringInfoData,
     xecube: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if cols.is_null() || xcube.is_null() || xecube.is_null() {
-            return false;
+            return Ok(false);
         }
         let (Some(sr), Some(sp)) = (F1SchemaView::from_ptr(s), spec.as_ref()) else {
-            return false;
+            return Ok(false);
         };
         let cslice = crate::guard::opt_slice(cols, sr.ncols());
         let (cbytes, ebytes) =
             (crate::guard::opt_slice(cube, clen as usize), crate::guard::opt_slice(ecube, elen as usize));
         let Some((xb, xe)) = build_excepts_vecs(sr, sp, cslice, eoff, nrows, leaf, cbytes, ebytes) else {
-            return false;
+            return Ok(false);
         };
-        let _ = si_append(xcube.cast(), &xb);
-        let _ = si_append(xecube.cast(), &xe);
-        true
+        si_append(xcube, &xb)?;
+        si_append(xecube, &xe)?;
+        Ok(true)
     }
 }

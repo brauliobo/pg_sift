@@ -16,7 +16,7 @@ use crate::seg_write::ColSegWriter;
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
-use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_pad, si_reset};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -239,7 +239,7 @@ fn kg_reset(g: &mut KeyGroups) {
     g.nunits = 0;
     g.rows = 0;
 }
-fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) {
+fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
         let mut blobs = vec![ptr::null::<u8>(); nu];
@@ -254,10 +254,11 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
             lens[i] = blen;
             anycube |= blen > 0;
         }
-        let ok = anycube && sift_cpagg_super_cube(w.schema, &blobs, &lens, n, ptr::from_mut(merged).cast());
+        let ok = anycube && sift_cpagg_super_cube(w.schema, &blobs, &lens, n, ptr::from_mut(merged).cast())?;
         if !ok {
             si_reset(ptr::from_mut(merged).cast());
         }
+        Ok(())
     }
 }
 fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
@@ -330,7 +331,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             unit_bytes,
             (&raw mut days).cast(),
             (&raw mut none).cast(),
-        );
+        )?;
         let mut mask = 0u32;
         if days.len > 0 {
             let mut h: SiftCHistC = FromZeros::new_zeroed();
@@ -353,7 +354,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                     leaf.as_ptr(),
                     n as i32,
                     (&raw mut sets).cast(),
-                );
+                )?;
             }
         }
         if sets.len > 0 {
@@ -364,15 +365,11 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                 mask |= 1u32 << ord;
             }
             let dlen = days.len as u64;
-            let p_ptr = core::ptr::from_mut(part).cast::<u8>();
-            let _ = si_append(p_ptr.cast(), &dlen.to_ne_bytes());
-            let _ = si_append(p_ptr.cast(), crate::guard::opt_slice(days.data.cast::<u8>(), days.len.max(0) as usize));
-            let rem = (part.len as usize) % size_of::<u64>();
-            if rem != 0 {
-                let zeros = [0u8; 8];
-                let _ = si_append(p_ptr.cast(), &zeros[..(size_of::<u64>() - rem)]);
-            }
-            let _ = si_append(p_ptr.cast(), crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len.max(0) as usize));
+            let p_ptr = core::ptr::from_mut(part);
+            si_append(p_ptr.cast(), &dlen.to_ne_bytes())?;
+            si_append(p_ptr.cast(), crate::guard::opt_slice(days.data.cast::<u8>(), days.len.max(0) as usize))?;
+            si_pad(p_ptr.cast(), 0, size_of::<u64>())?;
+            si_append(p_ptr.cast(), crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len.max(0) as usize))?;
         }
         host_free(days.data);
         host_free(none.data);
@@ -386,7 +383,7 @@ fn kg_extra(
     merged: &StringInfoDataC,
     extra: &mut StringInfoDataC,
     rollup: &mut StringInfoDataC,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut h: SiftCHistC = FromZeros::new_zeroed();
         let cur = sift_r3_mcxt_current();
@@ -423,7 +420,7 @@ fn kg_extra(
             unit_bytes,
             core::ptr::from_mut(extra).cast(),
             core::ptr::from_mut(rollup).cast(),
-        );
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -436,7 +433,7 @@ fn kg_push(
     sets: &StringInfoDataC,
     setmask: u32,
     rollup: &StringInfoDataC,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if g.ng == g.cap {
             g.cap *= 2;
@@ -449,17 +446,15 @@ fn kg_push(
         }
         {
             let append_si = |dst: &mut StringInfoDataC, src: &StringInfoDataC| {
-                if src.len > 0 {
-                    let _ = si_append(
-                        core::ptr::from_mut(dst).cast(),
-                        crate::guard::opt_slice(src.data.cast::<u8>(), src.len.max(0) as usize),
-                    );
-                }
+                si_append(
+                    core::ptr::from_mut(dst).cast(),
+                    crate::guard::opt_slice(src.data.cast::<u8>(), src.len.max(0) as usize),
+                )
             };
-            append_si(&mut g.cube, merged);
-            append_si(&mut g.cube, extra);
-            append_si(&mut g.cube, rollup);
-            append_si(&mut g.sets, sets);
+            append_si(&mut g.cube, merged)?;
+            append_si(&mut g.cube, extra)?;
+            append_si(&mut g.cube, rollup)?;
+            append_si(&mut g.sets, sets)?;
             let ng = g.ng as usize;
             let cap = g.cap as usize;
             opt_slice_mut(g.gfirst, cap)[ng] = first;
@@ -474,6 +469,7 @@ fn kg_push(
             g.ng += 1;
             opt_slice_mut(g.cubeoff, cap + 1)[g.ng as usize] = g.cube.len as u64;
         }
+        Ok(())
     }
 }
 pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
@@ -492,17 +488,17 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     let mut sis = [zero_si(); 5];
                     super::init_si_array(g.cx, &mut sis)?;
                     let [mut merged, mut extra, mut rollup, mut sets, none] = sis;
-                    kg_merged(w, g.first, g.nunits, &mut merged);
-                    kg_extra(w, &g, &merged, &mut extra, &mut rollup);
+                    kg_merged(w, g.first, g.nunits, &mut merged)?;
+                    kg_extra(w, &g, &merged, &mut extra, &mut rollup)?;
                     let setmask = kg_sets(w, &g, &mut sets)?;
                     let (g_first, g_nunits) = (g.first, g.nunits);
-                    kg_push(&mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup);
+                    kg_push(&mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup)?;
                     let (fan, mut at) = (u32::from(w.pagg.super_fan), 0u32);
                     while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                         let n = fan.min(g_nunits - at);
                         si_reset((&raw mut merged).cast());
-                        kg_merged(w, g_first + at, n, &mut merged);
-                        kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none);
+                        kg_merged(w, g_first + at, n, &mut merged)?;
+                        kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none)?;
                         at += fan;
                     }
                     Ok(())

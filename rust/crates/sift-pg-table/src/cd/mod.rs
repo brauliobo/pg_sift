@@ -35,7 +35,7 @@ pub static sift_vtbl_table_cd: sift_pg_base::FnTable<13> = sift_pg_base::FnTable
     api::sift_cddir_xlog_append_redo as *const (),
     api::sift_col_delta_append_redo as *const (),
     api::sift_partition_check as *const (),
-    api::sift_par_cdview_append as *const (),
+    api::sift_rs_cdview_append as *const (),
     api_io::sift_col_delta_data_head as *const (),
     api_io::sift_col_delta_head_mask as *const (),
     api_io::sift_col_delta_load_map_pruned as *const (),

@@ -61,15 +61,15 @@ fn serialize_dict(
                 let mut alt = zero_si();
                 let cur = sift_r3_mcxt_current();
                 sift_r3_si_init(cur, &mut alt)?;
-                sift_cdict_serialize(d, pol, 0, core::ptr::from_mut(one).cast());
-                sift_cdict_serialize(d, pol, DICT_BLOCKS, (&raw mut alt).cast());
+                sift_cdict_serialize(d, pol, 0, core::ptr::from_mut(one).cast())?;
+                sift_cdict_serialize(d, pol, DICT_BLOCKS, (&raw mut alt).cast())?;
                 if (alt.len as usize) <= (one.len as usize) + plan.budget {
                     plan.budget -= (alt.len as usize).max(one.len as usize) - (one.len as usize);
                     si_reset(core::ptr::from_mut(one).cast());
-                    let _ = si_append(
+                    si_append(
                         core::ptr::from_mut(one).cast(),
                         crate::guard::opt_slice(alt.data.cast::<u8>(), alt.len.max(0) as usize),
-                    );
+                    )?;
                     let fmt = if d.lz4_blocks { SIFT_COL_FORMAT_TSIG } else { SIFT_COL_FORMAT_DICTIDX };
                     w.format = w.format.max(fmt);
                 }
@@ -94,7 +94,7 @@ fn serialize_dict(
         if d.tsig {
             w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
         }
-        sift_cdict_serialize(d, pol, form, core::ptr::from_mut(one).cast());
+        sift_cdict_serialize(d, pol, form, core::ptr::from_mut(one).cast())?;
         if d.lz4_blocks {
             w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
         }

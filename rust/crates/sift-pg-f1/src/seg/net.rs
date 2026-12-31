@@ -396,6 +396,6 @@ pub(crate) unsafe fn net_unit(
         );
         drop(val_vecs);
         drop(null_vecs);
-        Ok(built)
+        built
     }
 }

@@ -78,7 +78,7 @@ unsafe fn verify_merged_cube_matches(
                 opt_slice(lens.as_ptr(), n as usize),
                 n,
                 (&raw mut want).cast(),
-            )
+            )?
         {
             want.len = 0;
         }
@@ -249,7 +249,7 @@ unsafe fn verify_key_cube(
         if ns > 0 {
             let mut built = zero_si();
             sift_r3_si_init(cur, &mut built)?;
-            sift_cdsets_build(s.schema, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast());
+            sift_cdsets_build(s.schema, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
                 && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds.as_slice();
             if !same_ds {

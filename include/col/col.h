@@ -795,6 +795,16 @@ typedef struct SiftColSchema
 	int16	   *children;		/* [ncols - ngroups] */
 	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
 } SiftColSchema;
+struct SiftFfiFrame;
+extern void __attribute__((noreturn)) sift_pg_raise_status(struct SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err);
+/* Runs a call into Rust that reports to &eb, and raises its error with every field. */
+#define SIFT_RS_CHECKED(call_expr) \
+	do { \
+		SiftErrBuf	eb = {0}; \
+		SiftStatus	_st = (call_expr); \
+		if (unlikely(_st != SIFT_STATUS_OK)) \
+			sift_pg_raise_status(NULL, _st, &eb); \
+	} while (0)
 #define sift_rs_cschema_create ((SiftColSchema *(*)(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err)) sift_vtbl_table_host[11])
 static inline SiftColSchema *
 sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
@@ -805,7 +815,12 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return s;
 }
-#define sift_cschema_serialize ((void (*)(const SiftColSchema *s, StringInfo out)) sift_vtbl_table_host[4])
+#define sift_rs_cschema_serialize ((SiftStatus (*)(const SiftColSchema *s, StringInfo out, SiftErrBuf *err)) sift_vtbl_table_host[4])
+static inline void
+sift_cschema_serialize(const SiftColSchema *s, StringInfo out)
+{
+	SIFT_RS_CHECKED(sift_rs_cschema_serialize(s, out, &eb));
+}
 #define sift_cschema_parse ((SiftColSchema *(*)(MemoryContext mcxt, const void *data, Size len)) sift_vtbl_table_host[3])
 #define sift_rs_ident_take ((char *(*)(const char **pp, const char *stops, SiftErrBuf *err)) sift_vtbl_table_host[12])
 static inline char *

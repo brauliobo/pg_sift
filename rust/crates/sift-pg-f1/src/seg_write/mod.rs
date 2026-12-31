@@ -326,7 +326,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         } else {
             sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), SIFT_PAGEMASK_WORDS * size_of::<u64>());
         }
-        segw_add_vers(w, b);
+        segw_add_vers(w, b)?;
         segw_sw_pad8(w.sw)?;
         let off = sift_sw_tell(w.sw.cast());
         sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;

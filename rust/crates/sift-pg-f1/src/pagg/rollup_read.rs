@@ -18,6 +18,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 struct OwnedRollupHead {
     list: i32,
@@ -691,23 +692,18 @@ pub unsafe fn sift_cpagg_cube_like(
     format: c_int,
     out: *mut sift_abi::handles::StringInfoData,
     eout: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if s.is_null() || cols.is_null() || out.is_null() {
-            return false;
+            return Ok(false);
         }
-        let Some((sr, cslice, cb, eb, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
-            return false;
+        let Some((sr, cslice, _, _, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
+            return Ok(false);
         };
         let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
-        if !again.is_empty() {
-            let _ = si_append(out.cast(), &again);
-        }
-        if elen > 0 && !eout.is_null() && !eagain.is_empty() {
-            let _ = si_append(eout.cast(), &eagain);
-        }
-        let _ = (cb, eb);
-        true
+        si_append(out, &again)?;
+        si_append(eout, &eagain)?;
+        Ok(true)
     }
 }
 #[allow(clippy::too_many_arguments)]

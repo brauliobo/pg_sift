@@ -300,7 +300,6 @@ typedef struct SiftParCdViewHdr
 StaticAssertDecl(sizeof(SiftParCdViewHdr) == 16, "SiftParCdViewHdr must be 16 bytes");
 struct SiftColDeltaDirEntry;
 struct SiftPartTailView;
-extern uint32 sift_par_cdview_append(StringInfo shared, const struct SiftPartTailView *tv);
 extern const char *sift_cddir_chain_entries_cov(const SiftColDeltaAnchor *anchor,
 												const SiftColDeltaPageReader *reader,
 												struct SiftColDeltaDirEntry **entries,

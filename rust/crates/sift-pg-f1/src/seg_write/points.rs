@@ -432,7 +432,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                         nslots: &mut a.nslots,
                         nkeys: &mut a.nkeys,
                         words: &mut a.words,
-                    });
+                    })?;
                     w.anytids = true;
                 } else {
                     let is_elem = segw_elem_point(w, c);
@@ -451,7 +451,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                         nkeys: &mut a.nkeys,
                         words: &mut a.words,
                         nrows: &mut a.n,
-                    });
+                    })?;
                     w.anytids |= a.nslots > 0 && is_elem;
                 }
                 w.anypoints |= a.nslots > 0;

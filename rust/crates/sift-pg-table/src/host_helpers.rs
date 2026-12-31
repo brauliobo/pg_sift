@@ -42,14 +42,10 @@ pub unsafe fn si_append(si: *mut sift_abi::handles::StringInfoData, data: &[u8])
     call_host(|err| unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) })
 }
 #[inline]
-pub unsafe fn si_pad(si: *mut c_void, start: i32, align: usize) {
-    let len = unsafe { sift_host_stringinfo_len(si.cast()) };
-    let used = (len - start).max(0) as usize;
-    let rem = used % align;
-    if rem != 0 {
-        let zeros = [0u8; 16];
-        let need = align - rem;
-        let _ = unsafe { si_append(si.cast(), &zeros[..need]) };
+pub unsafe fn si_pad(si: *mut c_void, start: i32, align: usize) -> Result<(), SiftError> {
+    unsafe {
+        let used = (sift_host_stringinfo_len(si.cast()) - start).max(0) as usize;
+        si_append(si.cast(), &[0u8; 16][..used.next_multiple_of(align) - used])
     }
 }
 #[inline]

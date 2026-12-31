@@ -1,4 +1,4 @@
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_strinfo_init, sift_host_pg_mcxt_reset};
+use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_host_pg_mcxt_reset};
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
@@ -13,8 +13,7 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_unit_impl;
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::pagg::{sift_rs_cseg_ecube, sift_rs_cseg_rollup};
-use crate::table::col::api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
-use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -419,12 +418,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {
             if section == 2 {
-                let mut buf = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-                host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
-                sift_cschema_serialize(sc, (&raw mut buf).cast());
-                let slice = crate::guard::opt_slice(buf.data.cast::<u8>(), buf.len.max(0) as usize);
-                damage_object(&mut d, slice, sc, &mut t);
-                sift_cpg_pfree(buf.data.cast());
+                damage_object(&mut d, &cschema_serialize_vec(sc), sc, &mut t);
             } else {
                 let mut rlen = 0u32;
                 let rec = cseg_unit_impl(seg, u, &mut rlen)?;

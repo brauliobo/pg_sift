@@ -6,6 +6,7 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::hash::fmix64;
 use sift_abi::varint::put_varint;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 pub const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
 pub const SIFT_CPOINT_EMPTY: u64 = u64::MAX;
@@ -320,7 +321,7 @@ pub unsafe fn sift_cpoint_build(
         words,
         nrows,
     }: SiftCpointBuildArgs<'_, '_, '_, '_, '_>,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let (st, params, bytes) = point_build(
             opt_slice(key, n as usize),
@@ -330,12 +331,13 @@ pub unsafe fn sift_cpoint_build(
         );
         sift_pg_base::guard::write_opt(par, params);
         if let Some(buf) = bytes {
-            let _ = si_append(out, &buf);
+            si_append(out, &buf)?;
         }
         *nslots = st.nslots;
         *nkeys = st.nkeys;
         *words = st.words;
         *nrows = st.nrows;
+        Ok(())
     }
 }
 #[derive(Debug)]
@@ -353,7 +355,7 @@ pub struct SiftCpointBuildTidsArgs {
 }
 pub unsafe fn sift_cpoint_build_tids(
     SiftCpointBuildTidsArgs { key, tid, n, exact, packed, par, out, nslots, nkeys, words }: SiftCpointBuildTidsArgs,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let (st, params, bytes) = point_build(
             opt_slice(key, n as usize),
@@ -363,10 +365,11 @@ pub unsafe fn sift_cpoint_build_tids(
         );
         sift_pg_base::guard::write_opt(par, params);
         if let Some(buf) = bytes {
-            let _ = si_append(out, &buf);
+            si_append(out, &buf)?;
         }
         *nslots = st.nslots;
         *nkeys = st.nkeys;
         *words = st.words;
+        Ok(())
     }
 }

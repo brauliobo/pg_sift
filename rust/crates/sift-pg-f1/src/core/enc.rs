@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     zones_sl[col] = zone;
                 }
             }
-            si_pad(out.cast(), 0, 8);
+            si_pad(out.cast(), 0, 8)?;
             let s_off = si_len(out.cast()).max(0) as usize;
             *start = s_off;
             si_append(out, &buf)

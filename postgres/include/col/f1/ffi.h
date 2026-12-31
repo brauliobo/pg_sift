@@ -183,8 +183,22 @@ typedef struct SiftCSet
 	const uint8 *data;			/* PRES: little endian words, not aligned */
 	uint32		dlen;			/* RUNS: bytes of data */
 } SiftCSet;
-#define sift_cset_build ((bool (*)(const int64 *keys, uint32 nd, uint32 limit, StringInfo out)) sift_vtbl_table_host[5])
-#define sift_cset_build_pres ((bool (*)(const SiftCPaggCol *c, Size max_bytes, StringInfo out)) sift_vtbl_table_host[6])
+#define sift_rs_cset_build ((SiftStatus (*)(const int64 *keys, uint32 nd, uint32 limit, StringInfo out, bool *built, SiftErrBuf *err)) sift_vtbl_table_host[5])
+static inline bool
+sift_cset_build(const int64 *keys, uint32 nd, uint32 limit, StringInfo out)
+{
+	bool		built = false;
+	SIFT_RS_CHECKED(sift_rs_cset_build(keys, nd, limit, out, &built, &eb));
+	return built;
+}
+#define sift_rs_cset_build_pres ((SiftStatus (*)(const SiftCPaggCol *c, Size max_bytes, StringInfo out, bool *built, SiftErrBuf *err)) sift_vtbl_table_host[6])
+static inline bool
+sift_cset_build_pres(const SiftCPaggCol *c, Size max_bytes, StringInfo out)
+{
+	bool		built = false;
+	SIFT_RS_CHECKED(sift_rs_cset_build_pres(c, max_bytes, out, &built, &eb));
+	return built;
+}
 #define sift_cset_open ((bool (*)(const uint8 *blob, uint32 len, SiftCSet *s)) sift_vtbl_table_host[8])
 #define sift_cset_matches ((bool (*)(const SiftCSet *s, const int64 *keys, uint32 nd)) sift_vtbl_table_host[7])
 typedef struct SiftColRange SiftColRange;

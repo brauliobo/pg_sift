@@ -231,13 +231,15 @@ main(int argc, char **argv)
 						rows = (m + SIFT_GQ_MB - 1) / SIFT_GQ_MB * SIFT_GQ_MB;
 			StringInfoData out;
 			uint8	   *blob;
-			uint32		len;
+			uint32		len = 0;
+			SiftErrBuf	eb;
 			int64	   *kmin = aligned_alloc(64, (rows + 8) * 8);
 			uint32		sh;
 
 			gen(shape, m, key);
 			initStringInfo(&out);
-			len = sift_gq_encode(key, m, q, &out);
+			if (sift_rs_gq_encode(key, m, q, &out, &len, &eb) != SIFT_STATUS_OK)
+				fail("not encoded", shape, m, q);
 			blob = calloc(1, len + PAD);
 			memcpy(blob, out.data, len);
 			free(out.data);

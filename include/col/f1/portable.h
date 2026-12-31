@@ -16,7 +16,12 @@ extern void (*sift_cenc_scan_hook) (int leaf, int kind, const SiftCcScanSum *cho
 #define DICT_BLOCK		64			/* strings in a block of the blocks forms: the unit of compression and of a read in place; 32 compress a dictionary of 20,000 titles 13% worse than the compact form, 64 as well */
 #define DICT_BLOCK_RAW_MAX	(DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1))	/* the most bytes of a block before compression: a length and the string of each */
 #define DICT_BLOCK_HEAD		4			/* u8 algorithm (0: raw, else SIFT_CC_ALG_*), u8 0, u16 raw bytes */
-#define sift_cdict_serialize ((void (*)(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out)) sift_vtbl_table_host[0])
+#define sift_rs_cdict_serialize ((SiftStatus (*)(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out, SiftErrBuf *err)) sift_vtbl_table_host[0])
+static inline void
+sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out)
+{
+	SIFT_RS_CHECKED(sift_rs_cdict_serialize(d, pol, form, out, &eb));
+}
 #define sift_rs_cdict_parse ((SiftCDict *(*)(MemoryContext mcxt, const void *data, Size len, Size *used, SiftErrBuf *err)) sift_vtbl_table_host[10])
 static inline SiftCDict *
 sift_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used)
@@ -484,12 +489,24 @@ StaticAssertDecl(sizeof(SiftCSuperLeaf) == 64, "a superunit leaf record is 64 by
 typedef struct SiftCHistDim SiftCHistDim;
 #include "core/cpu.h"
 #define SIFT_GQ_MB		32			/* entries of a mini-block */
-#define sift_gq_encode ((uint32 (*)(const int64 *key, uint32 m, uint32 q, StringInfo out)) sift_vtbl_table_gquant[1])
+#define sift_rs_gq_encode ((SiftStatus (*)(const int64 *key, uint32 m, uint32 q, StringInfo out, uint32 *len, SiftErrBuf *err)) sift_vtbl_table_gquant[1])
+static inline uint32
+sift_gq_encode(const int64 *key, uint32 m, uint32 q, StringInfo out)
+{
+	uint32		len = 0;
+	SIFT_RS_CHECKED(sift_rs_gq_encode(key, m, q, out, &len, &eb));
+	return len;
+}
 typedef bool (*SiftGqDecode) (const uint8 *b, uint32 len, uint32 m, int64 first, int64 *kmin, uint32 *sh);
 #define sift_gq_decode_for ((SiftGqDecode (*)(SiftSimdLevel level)) sift_vtbl_table_gquant[0])
 #define sift_gq_kmax ((int64 (*)(int64 kmin, uint32 sh)) sift_vtbl_table_gquant[2])
 #define SIFT_ESET_ROWS		16384		/* the entries a set holds in memory before it writes a run (256 kB) */
-#define sift_cver_encode ((void (*)(const uint32 *v, uint32 n, StringInfo out)) sift_vtbl_f1_host[20])
+#define sift_rs_cver_encode ((SiftStatus (*)(const uint32 *v, uint32 n, StringInfo out, SiftErrBuf *err)) sift_vtbl_f1_host[20])
+static inline void
+sift_cver_encode(const uint32 *v, uint32 n, StringInfo out)
+{
+	SIFT_RS_CHECKED(sift_rs_cver_encode(v, n, out, &eb));
+}
 #define sift_cver_decode ((bool (*)(const uint8 *p, Size len, uint32 n, uint32 *out)) sift_vtbl_f1_host[19])
 typedef struct SiftCRun
 {

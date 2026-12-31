@@ -1,18 +1,18 @@
 #[unsafe(no_mangle)]
 pub static sift_vtbl_table_gquant: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
     crate::col::gquant::sift_gq_decode_for as *const (),
-    crate::col::gquant::sift_gq_encode as *const (),
+    crate::col::gquant::sift_rs_gq_encode as *const (),
     crate::col::gquant::sift_gq_kmax as *const (),
 ]);
 #[unsafe(no_mangle)]
 pub static sift_vtbl_table_host: sift_pg_base::FnTable<13> = sift_pg_base::FnTable([
-    crate::col::dict_ser::sift_cdict_serialize as *const (),
+    crate::col::dict_ser::sift_rs_cdict_serialize as *const (),
     crate::col::dict_order::sift_cdict_str as *const (),
     crate::col::dict::sift_cdict_view as *const (),
     crate::col::api::sift_cschema_parse as *const (),
-    crate::col::api::sift_cschema_serialize as *const (),
-    crate::col::setsum::sift_cset_build as *const (),
-    crate::col::setsum::sift_cset_build_pres as *const (),
+    crate::col::api::sift_rs_cschema_serialize as *const (),
+    crate::col::setsum::sift_rs_cset_build as *const (),
+    crate::col::setsum::sift_rs_cset_build_pres as *const (),
     crate::col::setsum_query::sift_cset_matches as *const (),
     crate::col::setsum_query::sift_cset_open as *const (),
     crate::col::dict_order::sift_cstr_cmp as *const (),

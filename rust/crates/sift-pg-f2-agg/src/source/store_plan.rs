@@ -314,9 +314,9 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                     if sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) {
                         if cd_view_off == 0 && ncd > 0 {
                             let mut cr_oid0: u32 = Default::default();
-                            if scan::sift_pg_f2scan_par_cdview_append(
+                            if sift_pg_table::cd::api::sift_rs_cdview_append(
                                 (&raw mut shared).cast(),
-                                crate::common::host_arg(tv),
+                                tv.cast(),
                                 &raw mut cr_oid0,
                                 err,
                             ) != SiftStatus::Ok

@@ -11,6 +11,7 @@ use sift_abi::col::{
     SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
+use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_COLS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -425,10 +426,14 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
         }
     }
 }
-pub unsafe fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut sift_abi::handles::StringInfoData) {
+pub unsafe fn sift_ktab_finish(
+    t: *mut SiftCKtab,
+    bytes: usize,
+    out: *mut sift_abi::handles::StringInfoData,
+) -> Result<(), SiftError> {
     unsafe {
         if t.is_null() || out.is_null() {
-            return;
+            return Ok(());
         }
         let tr = &*t;
         let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
@@ -446,8 +451,9 @@ pub unsafe fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut sift_a
             }
             budget -= sz;
             let blob = encode_leaf_blob(l, nm);
-            let _ = si_append(out.cast(), &blob);
+            si_append(out.cast(), &blob)?;
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_ktab_decode(

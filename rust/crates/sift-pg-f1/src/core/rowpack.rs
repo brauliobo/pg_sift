@@ -9,6 +9,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::varint::{put_varint, unzigzag};
+use sift_host::SiftError;
 const PK_NULL: u8 = 1;
 const PK_OVERFLOW: u8 = 2;
 const PK_LO: u8 = 4;
@@ -125,10 +126,10 @@ pub unsafe fn sift_colrow_pack(
     out: *mut sift_abi::handles::StringInfoData,
     sc: *const SiftColSchema,
     row: *const SiftColRowC,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() || sc.is_null() || row.is_null() {
-            return;
+            return Ok(());
         }
         let (sr, rr) = (&*sc, &*row);
         let ncols = sr.ncols.max(0) as usize;
@@ -173,7 +174,7 @@ pub unsafe fn sift_colrow_pack(
             }
             child += 1;
         }
-        let _ = si_append(out.cast(), &buf);
+        si_append(out.cast(), &buf)
     }
 }
 pub unsafe fn sift_colrow_unpack(p: *const c_char, sc: *const SiftColSchema, row: *mut SiftColRowC) -> *const c_char {

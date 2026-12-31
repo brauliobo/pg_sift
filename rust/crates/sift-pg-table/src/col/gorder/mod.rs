@@ -312,7 +312,7 @@ unsafe fn build_block(
         }
         let out = blob.as_ptr();
         let head_si: *mut u8 = (&raw mut (*out).head).cast();
-        let _ = si_append(head_si.cast(), &head_bytes);
+        si_append(head_si.cast(), &head_bytes)?;
         let last_si = if !sink_file.is_null() {
             if !sink_mem.is_empty() {
                 host_result!(sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(),))?;
@@ -322,7 +322,7 @@ unsafe fn build_block(
             output.flen = sink_len;
             (&raw mut output.tail).cast()
         } else {
-            let _ = si_append(head_si.cast(), &sink_mem);
+            si_append(head_si.cast(), &sink_mem)?;
             head_si
         };
         let out_ref = blob.as_ref();
@@ -330,14 +330,14 @@ unsafe fn build_block(
         let rem = (total_so_far % 8) as usize;
         if rem != 0 {
             let zeros = [0u8; 8];
-            let _ = si_append(last_si.cast(), &zeros[..8 - rem]);
+            si_append(last_si.cast(), &zeros[..8 - rem])?;
         }
         if let Some(sb) = strs {
-            let _ = si_append(last_si.cast(), sb);
+            si_append(last_si.cast(), sb)?;
         }
         if grouped {
             if !gtab.is_empty() {
-                let _ = si_append(last_si.cast(), &gtab);
+                si_append(last_si.cast(), &gtab)?;
             } else {
                 let mut gbytes = Vec::with_capacity(gs.len() * 24);
                 for g in &gs {
@@ -347,7 +347,7 @@ unsafe fn build_block(
                     gbytes.extend_from_slice(&g.nstart.to_le_bytes());
                     gbytes.extend_from_slice(&g.ncount.to_le_bytes());
                 }
-                let _ = si_append(last_si.cast(), &gbytes);
+                si_append(last_si.cast(), &gbytes)?;
             }
         }
         Ok(())

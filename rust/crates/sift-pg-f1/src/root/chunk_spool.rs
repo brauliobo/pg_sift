@@ -284,7 +284,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 }
                 let mut one = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
                 sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut one).cast()))?;
-                sift_cdict_serialize(d, p.pol.as_ptr().add(c).cast(), 0, (&raw mut one).cast());
+                sift_cdict_serialize(d, p.pol.as_ptr().add(c).cast(), 0, (&raw mut one).cast())?;
                 let put_res = put_chunk(self.0.file, one.data.cast(), one.len as u32);
                 sift_cpg_pfree(one.data.cast());
                 put_res?;

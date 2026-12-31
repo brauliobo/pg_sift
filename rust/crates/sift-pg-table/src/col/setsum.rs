@@ -9,6 +9,7 @@ use sift_abi::col::{
     SIFT_COLT_UUID,
 };
 use sift_abi::hash::fmix64;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shred::hash::sift_fib64;
 pub const SIFT_CSET_EXACT: u8 = 1;
 pub const SIFT_CSET_BLOOM: u8 = 2;
@@ -214,115 +215,96 @@ pub unsafe fn sift_cset_keys_parse(
         err
     }
 }
-pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
+pub unsafe fn sift_cset_keys(col: &SiftCPaggColC, keys: &mut Vec<i64>) {
+    keys.clear();
     unsafe {
-        if c.is_null() || out.is_null() {
-            return 0;
-        }
-        let (cr, mut m) = (&*c, 0usize);
-        let keys = sift_pg_base::guard::opt_slice(cr.key, cr.n as usize);
-        let dst = sift_pg_base::guard::opt_slice_mut(out, cr.n as usize);
-        for (i, &k) in keys.iter().enumerate() {
-            if bit_test(cr.nulls, i as u32) || bit_test(cr.ovf, i as u32) {
-                continue;
-            }
-            dst[m] = k;
-            m += 1;
-        }
-        if m > 1 {
-            let sl = &mut dst[..m];
-            sl.sort_unstable();
-            let mut d = 1usize;
-            for i in 1..m {
-                if sl[i] != sl[d - 1] {
-                    sl[d] = sl[i];
-                    d += 1;
-                }
-            }
-            m = d;
-        }
-        m as u32
+        let all = sift_pg_base::guard::opt_slice(col.key, col.n as usize).iter().zip(0..);
+        keys.extend(all.filter(|&(_, i)| !bit_test(col.nulls, i) && !bit_test(col.ovf, i)).map(|(&k, _)| k));
     }
+    keys.sort_unstable();
+    keys.dedup();
 }
-pub unsafe extern "C" fn sift_cset_build(
+pub unsafe extern "C" fn sift_rs_cset_build(
     keys: *const i64,
     nd: u32,
     limit: u32,
     out: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+    built: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        if keys.is_null() || out.is_null() || nd < 2 {
-            return false;
-        }
-        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
-        let span = (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64);
-        if span == u64::from(nd - 1) {
-            return false;
-        }
-        let lim_max = host_limit(c"set_keys_max", SIFT_CSET_LIMIT_MAX).max(0) as u32;
-        let mut buf = Vec::new();
-        if nd <= limit.min(lim_max) {
-            let w = offset_width(span);
-            buf.reserve(SIFT_CSET_HDR + (nd as usize) * usize::from(w));
-            push_head(&mut buf, SIFT_CSET_EXACT, w, nd, ks[0] as u64);
-            for &k in ks {
-                let d = (k as u64).wrapping_sub(ks[0] as u64).to_le_bytes();
-                buf.extend_from_slice(&d[..usize::from(w)]);
-            }
-        } else {
-            let mut nbits = (u64::from(nd) * SIFT_CSET_BLOOM_BITS).div_ceil(8) * 8;
-            if nbits < 64 {
-                nbits = 64;
-            }
-            if nbits >= (1u64 << 32) {
-                return false;
-            }
-            let mut bits = vec![0u8; (nbits / 8) as usize];
-            for &k in ks {
-                bloom_add(&mut bits, nbits, SIFT_CSET_BLOOM_K, k);
-            }
-            buf.reserve(SIFT_CSET_HDR + bits.len());
-            push_head(&mut buf, SIFT_CSET_BLOOM, SIFT_CSET_BLOOM_K as u8, nd, nbits);
-            buf.extend_from_slice(&bits);
-        }
-        let _ = si_append(out, &buf);
-        true
+        let run = || {
+            let set = sift_cset_build(sift_pg_base::guard::opt_slice(keys, nd as usize), limit);
+            si_append(out, set.as_deref().unwrap_or_default())?;
+            sift_pg_base::guard::write_opt(built, set.is_some());
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, run)
     }
 }
-pub unsafe fn sift_cset_build_filter(
-    keys: *const i64,
-    nd: u32,
-    max_bytes: usize,
-    out: *mut sift_abi::handles::StringInfoData,
-) -> bool {
-    unsafe {
-        if keys.is_null() || out.is_null() || nd < 2 || max_bytes <= SIFT_CSET_HDR {
-            return false;
-        }
-        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
-        if (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64) == u64::from(nd - 1) {
-            return false;
-        }
-        let mut bits = (((max_bytes - SIFT_CSET_HDR) as u64) * 8 / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
-        if bits < SIFT_CSET_BLOOM_MIN_BITS {
-            return false;
-        }
-        let nbits = 64u64.max((u64::from(nd) * bits).div_ceil(8) * 8);
-        if SIFT_CSET_HDR + (nbits / 8) as usize > max_bytes {
-            return false;
-        }
-        bits = (nbits / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
-        let k = ((bits * 7 + 5) / 10) as u32;
-        let mut filter = vec![0u8; (nbits / 8) as usize];
-        for &key in ks {
-            bloom_add(&mut filter, nbits, k, key);
-        }
-        let mut buf = Vec::with_capacity(SIFT_CSET_HDR + filter.len());
-        push_head(&mut buf, SIFT_CSET_BLOOM, k as u8, nd, nbits);
-        buf.extend_from_slice(&filter);
-        let _ = si_append(out.cast(), &buf);
-        true
+pub fn sift_cset_build(ks: &[i64], limit: u32) -> Option<Vec<u8>> {
+    let nd = ks.len() as u32;
+    if nd < 2 {
+        return None;
     }
+    let span = (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64);
+    if span == u64::from(nd - 1) {
+        return None;
+    }
+    let lim_max = host_limit(c"set_keys_max", SIFT_CSET_LIMIT_MAX).max(0) as u32;
+    let mut buf = Vec::new();
+    if nd <= limit.min(lim_max) {
+        let w = offset_width(span);
+        buf.reserve(SIFT_CSET_HDR + (nd as usize) * usize::from(w));
+        push_head(&mut buf, SIFT_CSET_EXACT, w, nd, ks[0] as u64);
+        for &k in ks {
+            let d = (k as u64).wrapping_sub(ks[0] as u64).to_le_bytes();
+            buf.extend_from_slice(&d[..usize::from(w)]);
+        }
+    } else {
+        let mut nbits = (u64::from(nd) * SIFT_CSET_BLOOM_BITS).div_ceil(8) * 8;
+        if nbits < 64 {
+            nbits = 64;
+        }
+        if nbits >= (1u64 << 32) {
+            return None;
+        }
+        let mut bits = vec![0u8; (nbits / 8) as usize];
+        for &k in ks {
+            bloom_add(&mut bits, nbits, SIFT_CSET_BLOOM_K, k);
+        }
+        buf.reserve(SIFT_CSET_HDR + bits.len());
+        push_head(&mut buf, SIFT_CSET_BLOOM, SIFT_CSET_BLOOM_K as u8, nd, nbits);
+        buf.extend_from_slice(&bits);
+    }
+    Some(buf)
+}
+pub fn sift_cset_build_filter(ks: &[i64], max_bytes: usize) -> Option<Vec<u8>> {
+    let nd = ks.len() as u32;
+    if nd < 2 || max_bytes <= SIFT_CSET_HDR {
+        return None;
+    }
+    if (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64) == u64::from(nd - 1) {
+        return None;
+    }
+    let mut bits = (((max_bytes - SIFT_CSET_HDR) as u64) * 8 / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
+    if bits < SIFT_CSET_BLOOM_MIN_BITS {
+        return None;
+    }
+    let nbits = 64u64.max((u64::from(nd) * bits).div_ceil(8) * 8);
+    if SIFT_CSET_HDR + (nbits / 8) as usize > max_bytes {
+        return None;
+    }
+    bits = (nbits / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
+    let k = ((bits * 7 + 5) / 10) as u32;
+    let mut filter = vec![0u8; (nbits / 8) as usize];
+    for &key in ks {
+        bloom_add(&mut filter, nbits, k, key);
+    }
+    let mut buf = Vec::with_capacity(SIFT_CSET_HDR + filter.len());
+    push_head(&mut buf, SIFT_CSET_BLOOM, k as u8, nd, nbits);
+    buf.extend_from_slice(&filter);
+    Some(buf)
 }
 fn distinct_offsets(c: &SiftCPaggColC, lo: i64, cap: u64) -> Option<Vec<u64>> {
     unsafe {
@@ -404,16 +386,25 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
     }
     Some(buf)
 }
-pub unsafe extern "C" fn sift_cset_build_pres(
+pub unsafe extern "C" fn sift_rs_cset_build_pres(
     c: *const SiftCPaggColC,
     max_bytes: usize,
     out: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+    built: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        if c.is_null() || out.is_null() {
-            return false;
-        }
-        let cr = &*c;
+        let run = || {
+            let set = c.as_ref().and_then(|col| sift_cset_build_pres(col, max_bytes));
+            si_append(out, set.as_deref().unwrap_or_default())?;
+            sift_pg_base::guard::write_opt(built, set.is_some());
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, run)
+    }
+}
+pub unsafe fn sift_cset_build_pres(cr: &SiftCPaggColC, max_bytes: usize) -> Option<Vec<u8>> {
+    unsafe {
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
         let mut nd = 0u64;
@@ -427,7 +418,7 @@ pub unsafe extern "C" fn sift_cset_build_pres(
             nd += 1;
         }
         if nd == 0 {
-            return false;
+            return None;
         }
         let base = lo & !63i64;
         let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
@@ -437,20 +428,17 @@ pub unsafe extern "C" fn sift_cset_build_pres(
             let cap = if max_bytes > SIFT_CSET_HDR { ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64 } else { 0 };
             if cap > 0 {
                 if let Some(off) = distinct_offsets(cr, lo, cap) {
-                    let buf = encode_list(w, lo, &off);
-                    let _ = si_append(out, &buf);
-                    return true;
+                    return Some(encode_list(w, lo, &off));
                 }
             }
             if max_bytes > SIFT_CSET_HDR {
                 if let Some(off) = distinct_offsets(cr, lo, u64::from(cr.n))
                     && let Some(buf) = encode_runs(lo, &off, max_bytes)
                 {
-                    let _ = si_append(out, &buf);
-                    return true;
+                    return Some(buf);
                 }
             }
-            return false;
+            return None;
         }
         let mut bits = vec![0u64; nwords as usize];
         for i in 0..cr.n {
@@ -476,16 +464,14 @@ pub unsafe extern "C" fn sift_cset_build_pres(
                     m &= m - 1;
                 }
             }
-            let buf = encode_list(w, lo, &off);
-            let _ = si_append(out, &buf);
+            Some(encode_list(w, lo, &off))
         } else {
             let mut buf = Vec::with_capacity(SIFT_CSET_HDR + bits.len() * 8);
             push_head(&mut buf, SIFT_CSET_PRES, 0, pop as u32, base as u64);
             for &word in &bits {
                 buf.extend_from_slice(&word.to_le_bytes());
             }
-            let _ = si_append(out, &buf);
+            Some(buf)
         }
-        true
     }
 }

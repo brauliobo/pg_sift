@@ -10,6 +10,7 @@ use sift_abi::col::{
 };
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::SIFT_COLD_LOSSY;
+use sift_host::SiftError;
 pub const SIFT_CRUN_HDR: u32 = 16;
 pub const SIFT_CRUN_ORD: u8 = 1;
 pub const SIFT_CRUN_IDENT: u8 = 2;
@@ -328,16 +329,16 @@ pub unsafe fn sift_crun_build(
     addr: *const u64,
     heads: bool,
     out: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if def.is_null() || c.is_null() || out.is_null() {
-            return false;
+            return Ok(false);
         }
         let Some(buf) = build_run_vec(&*def, &*c, addr, heads) else {
-            return false;
+            return Ok(false);
         };
-        let _ = si_append(out.cast(), &buf);
-        true
+        si_append(out.cast(), &buf)?;
+        Ok(true)
     }
 }
 pub unsafe fn sift_crun_head(blob: *const u8, len: u32, nrows: u32, r: *mut SiftCRunC) -> bool {

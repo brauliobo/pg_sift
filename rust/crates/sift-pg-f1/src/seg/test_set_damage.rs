@@ -84,8 +84,8 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                     lo: 0,
                     hi: 0,
                 };
-                let mut keys = vec![0i64; (ch.n as usize).max(1)];
-                let nd = sift_cset_keys(&pcol, keys.as_mut_ptr());
+                let mut keys = Vec::new();
+                sift_cset_keys(&pcol, &mut keys);
                 let mut s = SiftCSetC::default();
                 if sift_cset_open(orig.as_ptr(), len, &raw mut s) {
                     let sv = s;
@@ -96,7 +96,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                     if sv.kind == SIFT_CSET_BLOOM {
                         d.kinds[1] += 1;
                     }
-                    if sift_cset_matches(&sv, keys.as_ptr(), nd) {
+                    if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
                         d.matching += 1;
                     }
                 }
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                         if sift_cset_open(copy.as_ptr(), len, &raw mut s) {
                             d.accepted += 1;
                             let sv = s;
-                            if sift_cset_matches(&sv, keys.as_ptr(), nd) {
+                            if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
                                 d.missed += 1;
                             }
                         }

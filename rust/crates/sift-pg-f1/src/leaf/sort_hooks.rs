@@ -42,7 +42,7 @@ unsafe fn pack_sort_row(
     row: *const SiftColRowC,
     k: &SortKeysC,
     buf: &mut StringInfoDataC,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         buf.len = 0;
         if !buf.data.is_null() {
@@ -50,9 +50,10 @@ unsafe fn pack_sort_row(
         }
         appendStringInfoSpaces(buf, 4);
         crate::pg::externs::appendBinaryStringInfo(ptr::from_mut(buf).cast(), k.ver.as_ptr().cast(), 8);
-        sift_colrow_pack(ptr::from_mut(buf).cast(), schema, row);
+        sift_colrow_pack(ptr::from_mut(buf).cast(), schema, row)?;
         let sz = (buf.len as u32) << 2;
         ptr::write_unaligned(buf.data.cast::<u32>(), sz);
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
@@ -63,7 +64,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     buf: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        pack_sort_row(schema, row, &*(k), buf);
+        pack_sort_row(schema, row, &*(k), buf)?;
         pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast(), buf.data.cast(), err))
     }
 }
@@ -72,10 +73,10 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     row: &SiftColRowC,
     k: &SortKeysC,
     buf: &mut StringInfoDataC,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
-        pack_sort_row(schema, row, k, buf);
-        buf.len as u32
+        pack_sort_row(schema, row, k, buf)?;
+        Ok(buf.len as u32)
     }
 }
 pub(crate) use pg::sort_perform as sift_r3_sort_pg_perform;

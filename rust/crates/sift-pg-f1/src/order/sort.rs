@@ -327,9 +327,9 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         let k = build_row(s, b, r, scope_leaf, key, kept);
-        let blen = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf);
+        let packed = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf);
         sift_cbatch_row_free(&mut s.row);
-        s.sample_bytes += next_pow2_u64(u64::from(blen) + TUPLE_OVERHEAD) + SORT_ENTRY;
+        s.sample_bytes += next_pow2_u64(u64::from(packed?) + TUPLE_OVERHEAD) + SORT_ENTRY;
         if s.sample.len() < RANGE_SAMPLE_KEYS && !k.isnull[0] {
             s.sample.push(k.key[0]);
         }

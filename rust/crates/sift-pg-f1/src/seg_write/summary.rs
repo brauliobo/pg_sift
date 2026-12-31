@@ -196,7 +196,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                         &lens[..n as usize],
                         n,
                         (&raw mut cubes).cast(),
-                    )
+                    )?
                 {
                     cubes.len = before;
                 }

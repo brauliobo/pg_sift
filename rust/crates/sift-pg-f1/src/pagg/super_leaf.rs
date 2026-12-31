@@ -7,6 +7,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
 use sift_abi::varint::put_varint;
 use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
+use sift_host::SiftError;
 pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftCSuperLeafC) -> bool {
     unsafe {
         if out.is_null() {
@@ -50,23 +51,23 @@ pub unsafe fn sift_cpagg_super_cube(
     len: &[u32],
     n: u32,
     out: *mut sift_abi::handles::StringInfoData,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
-            return false;
+            return Ok(false);
         };
         if blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
-            return false;
+            return Ok(false);
         }
         let (blobs, lens) = (blob, len);
         let mut units = Vec::with_capacity(n as usize);
         for i in 0..(n as usize) {
             if lens[i] == 0 {
-                return true;
+                return Ok(true);
             }
             let bytes = crate::guard::opt_slice(blobs[i], lens[i] as usize);
             let Some(h) = decode_cube_owned(sv, bytes) else {
-                return false;
+                return Ok(false);
             };
             units.push(h);
         }
@@ -217,8 +218,8 @@ pub unsafe fn sift_cpagg_super_cube(
             for b in &kept_bodies {
                 encoded.extend_from_slice(b);
             }
-            let _ = si_append(out.cast(), &encoded);
+            si_append(out, &encoded)?;
         }
-        true
+        Ok(true)
     }
 }

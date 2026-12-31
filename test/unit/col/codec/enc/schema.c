@@ -53,6 +53,77 @@ intern_oversized(void *arg)
 	(void) sift_cdict_intern(in->dict, in->value, SIFT_COL_MAX_VALUE + 1);
 }
 
+/* A buffer with room for less than one more value. */
+static StringInfoData
+full_buffer(void)
+{
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+	buf.len = MaxAllocSize - 1;
+	return buf;
+}
+
+static void
+full_schema(void *arg)
+{
+	StringInfoData buf = full_buffer();
+
+	sift_cschema_serialize(arg, &buf);
+}
+
+static void
+full_dict(void *arg)
+{
+	StringInfoData buf = full_buffer();
+
+	sift_cdict_serialize(arg, NULL, 0, &buf);
+}
+
+static void
+full_dict_blocks(void *arg)
+{
+	StringInfoData buf = full_buffer();
+
+	sift_cdict_serialize(arg, NULL, DICT_BLOCKS, &buf);
+}
+
+static void
+full_versions(void *arg)
+{
+	StringInfoData buf = full_buffer();
+
+	sift_cver_encode(arg, 2, &buf);
+}
+
+static void
+full_quantized_keys(void *arg)
+{
+	StringInfoData buf = full_buffer();
+
+	(void) sift_gq_encode(arg, 2, 4, &buf);
+}
+
+static void
+check_full_buffers(TCtx *t, const SiftColSchema *s, SiftCDict *d)
+{
+	struct
+	{
+		const char *what;
+		void		(*write) (void *);
+		void	   *arg;
+	}			writers[] = {
+		{"a schema", full_schema, (void *) s},
+		{"a dictionary", full_dict, d},
+		{"a dictionary in blocks", full_dict_blocks, d},
+		{"row versions", full_versions, (uint32[2]) {1, 2}},
+		{"quantized keys", full_quantized_keys, (int64[2]) {1, 900}},
+	};
+
+	for (int i = 0; i < lengthof(writers); i++)
+		CHECK(t, error_code(writers[i].write, writers[i].arg) == ERRCODE_PROGRAM_LIMIT_EXCEEDED, "%s written to a full buffer without an error", writers[i].what);
+}
+
 void
 check_schema(TCtx *t, const Case *c)
 {
@@ -288,6 +359,8 @@ check_dict(TCtx *t)
 		CHECK(t, sift_cdict_find(d, absent, sizeof(absent)) == -1, "find of an absent value");
 	}
 	CHECK(t, error_code(intern_oversized, &(DictValue) {d, str[0]}) == ERRCODE_PROGRAM_LIMIT_EXCEEDED, "a value over 1 GB accepted");
+
+	check_full_buffers(t, sift_cschema_create(CurrentMemoryContext, &(SiftColDef) {0, -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, 0, 1, SIFT_COLT_INT8, "k"}, 1), d);
 
 	initStringInfo(&buf);
 	appendStringInfoString(&buf, "pad");

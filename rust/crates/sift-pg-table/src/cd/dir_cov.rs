@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SIFT_RS_BLCKSZ;
+use sift_host::SiftError;
 use sift_pg_base::c::sift_host_stringinfo_len;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::dir_cov;
@@ -126,22 +127,22 @@ pub unsafe fn sift_rs_par_cdview_append(
     cov: *const CSiftCdCoverage,
     ncov: u32,
     cov_complete: bool,
-) -> u32 {
+) -> Result<u32, SiftError> {
     if shared.is_null() || entries.is_null() || nentries <= 0 {
-        return 0;
+        return Ok(0);
     }
     let hdr_bytes = dir_cov::par_cdview_encode_hdr(nentries as u32, ncov, cov_complete);
     unsafe {
-        si_pad(shared, 0, 8);
+        si_pad(shared, 0, 8)?;
         let off = sift_host_stringinfo_len(shared.cast()).max(0) as u32;
-        let _ = si_append(shared.cast(), &hdr_bytes);
+        si_append(shared.cast(), &hdr_bytes)?;
         let ent_bytes = opt_slice(entries.cast::<u8>(), (nentries.max(0) as usize) * DIR_ENTRY_SIZE);
-        let _ = si_append(shared.cast(), ent_bytes);
+        si_append(shared.cast(), ent_bytes)?;
         if ncov > 0 && !cov.is_null() {
             let cov_bytes = opt_slice(cov.cast::<u8>(), (ncov as usize) * size_of::<CSiftCdCoverage>());
-            let _ = si_append(shared.cast(), cov_bytes);
+            si_append(shared.cast(), cov_bytes)?;
         }
-        off
+        Ok(off)
     }
 }
 #[derive(Copy, Clone, Debug)]

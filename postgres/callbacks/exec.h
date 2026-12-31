@@ -521,7 +521,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_meta_peek_format ((SiftMetaPeek (*)(Relation rel)) sift_vtbl_runtime_crt_host[5])
 #define sift_meta_plan_cache_begin ((void (*)(void)) sift_vtbl_f2_storage_host_pg[225])
 #define sift_meta_plan_cache_end ((void (*)(void)) sift_vtbl_f2_storage_host_pg[227])
-#define sift_par_cdview_append ((uint32 (*)(StringInfo shared, const struct SiftPartTailView *tv)) sift_vtbl_table_cd[4])
+#define sift_rs_cdview_append ((SiftStatus (*)(StringInfo shared, const struct SiftPartTailView *tv, uint32 *off, SiftErrBuf *err)) sift_vtbl_table_cd[4])
 #define sift_par_coord_init_custom ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[136])
 #define sift_par_coord_reset ((void (*)(SiftParCoord *c)) sift_vtbl_agg_exec_host_pg[137])
 #define sift_par_end ((void (*)(SiftParLeader *ldr)) sift_vtbl_runtime_crt_host[101])

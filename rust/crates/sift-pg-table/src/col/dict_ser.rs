@@ -3,9 +3,10 @@ use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::si_append;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
+use sift_host::SiftError;
 use sift_pg_base::c::{
     CAbiHost, sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes_ext, sift_host_lz4_compress,
     sift_host_zstd_compress,
@@ -500,21 +501,29 @@ pub unsafe fn sift_cdict_blocks_extra(
         blocks_est.saturating_sub(compact_est)
     }
 }
-pub unsafe extern "C" fn sift_cdict_serialize(
+pub unsafe extern "C" fn sift_rs_cdict_serialize(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     blocks: u32,
     out: *mut sift_abi::handles::StringInfoData,
-) {
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_cdict_serialize(d, pol, blocks, out)) }
+}
+pub unsafe fn sift_cdict_serialize(
+    d: *mut SiftCDictC,
+    pol: *const SiftCcPolicyC,
+    blocks: u32,
+    out: *mut sift_abi::handles::StringInfoData,
+) -> Result<(), SiftError> {
     unsafe {
         if d.is_null() || out.is_null() {
-            return;
+            return Ok(());
         }
         let dr = &mut *d;
         if blocks != 0 && dr.n > 0 {
             let buf = serialize_blocks(dr, pol, blocks);
-            let _ = si_append(out, &buf);
-            return;
+            return si_append(out, &buf);
         }
         let n = dr.n as usize;
         let plain = 4 * (n + 1) + dr.nbytes;
@@ -548,16 +557,13 @@ pub unsafe extern "C" fn sift_cdict_serialize(
         let mut hdr = [0u8; 8];
         hdr[0..4].copy_from_slice(&form.to_le_bytes());
         hdr[4..8].copy_from_slice(&dr.n.to_le_bytes());
-        let _ = si_append(out, &hdr);
+        si_append(out, &hdr)?;
         if form == DICT_STRS {
-            let _ = si_append(out, &encoded);
+            si_append(out, &encoded)
         } else {
             let off_bytes = sift_pg_base::guard::opt_slice(dr.off.cast::<u8>(), (n + 1) * 4);
-            let _ = si_append(out, off_bytes);
-            if dr.nbytes > 0 && !dr.bytes.is_null() {
-                let b = sift_pg_base::guard::opt_slice(dr.bytes, dr.nbytes);
-                let _ = si_append(out, b);
-            }
+            si_append(out, off_bytes)?;
+            si_append(out, opt_slice(dr.bytes, dr.nbytes))
         }
     }
 }

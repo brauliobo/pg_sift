@@ -15,17 +15,17 @@ use crate::abi::bm::{
     sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
-use crate::common::{align8, corrupt_err, host_out, zero_si};
+use crate::common::{align8, corrupt_err, host_out};
 use crate::core::f1_limit;
 use crate::core::mirror::seg_mirror_sum;
 use crate::seg_write::dict::segw_write_dicts;
 use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, segw_rooted_ok};
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
 use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, MirrorPiece, MirrorPrio, segw_sw_pad8};
-use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_serialize};
+use crate::table::col::api::{cschema_serialize_vec, sift_cschema_nconn, sift_cschema_nscope};
 use crate::table::col::gorder::meta::sift_cgord_rows;
 use crate::table::col::ktab::sift_ktab_finish;
-use crate::table::host_helpers::{host_alloc, host_free};
+use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -403,21 +403,13 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         sift_r3_si_init(cur, &mut w.ktab)?;
         if !w.kt.is_null() {
             let bytes = sift_sw_tell(w.sw.cast()) as usize;
-            sift_ktab_finish(w.kt, bytes, (&raw mut w.ktab).cast());
+            sift_ktab_finish(w.kt, bytes, (&raw mut w.ktab).cast())?;
         }
         if w.ktab.len > 0 {
             w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
         }
         segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX])?;
-        let mut schema_si = zero_si();
-        sift_r3_si_init(cur, &mut schema_si)?;
-        sift_cschema_serialize(w.schema, (&raw mut schema_si).cast());
-        let mut schema_bytes = if schema_si.len > 0 {
-            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len.max(0) as usize).to_vec()
-        } else {
-            Vec::new()
-        };
-        host_free(schema_si.data);
+        let mut schema_bytes = cschema_serialize_vec(w.schema);
         segw_sw_pad8(w.sw)?;
         if w.ncut > 0 && cut_record_enabled() && !w.arrival {
             segw_put_cut(w, &mut schema_bytes);

@@ -245,10 +245,10 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
         Ok(())
     }
 }
-fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
+fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) -> Result<(), SiftError> {
     unsafe {
         if w.set.is_null() {
-            return;
+            return Ok(());
         }
         let ncols = (*w.schema).ncols as usize;
         let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
@@ -262,17 +262,18 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
                 continue;
             }
             let offs = opt_slice_mut(a.off, nsb + 2);
-            let had = a.blobs.len as usize;
-            offs[nsb] = had as u64;
+            offs[nsb] = a.blobs.len as u64;
             if col.ready && col.n > 1 {
-                if w.pagg.pres[c] && sift_cset_build_pres(col, left, (&raw mut a.blobs).cast()) {
-                    let added = (a.blobs.len as usize) - had;
-                    left -= added;
+                if w.pagg.pres[c]
+                    && let Some(set) = sift_cset_build_pres(col, left)
+                {
+                    si_append((&raw mut a.blobs).cast(), &set)?;
+                    left -= set.len();
                     a.any = true;
                     w.anysets = true;
                     w.anypres = true;
                     a.kinds |= SETS_PRES;
-                    if opt_slice(a.blobs.data.cast::<u8>(), had + 1)[had] == SIFT_CSET_RUNS {
+                    if set[0] == SIFT_CSET_RUNS {
                         w.anyrunl = true;
                     }
                 } else if w.pagg.pres[c] && w.pagg.keyauto {
@@ -281,16 +282,13 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
                     }
                     filter[c] = true;
                 } else if w.pagg.set[c] && !w.pagg.keyauto {
-                    if keys.len() < col.n as usize {
-                        keys.resize(col.n as usize, 0);
-                    }
-                    let nd = sift_cset_keys(col, keys.as_mut_ptr());
+                    sift_cset_keys(col, &mut keys);
                     let lim = f1_limit(c"set_keys", SIFT_CSET_LIMIT) as u32;
-                    if sift_cset_build(keys.as_ptr(), nd, lim, (&raw mut a.blobs).cast()) {
+                    if let Some(set) = sift_cset_build(&keys, lim) {
+                        si_append((&raw mut a.blobs).cast(), &set)?;
                         a.any = true;
                         w.anysets = true;
-                        let tag = opt_slice(a.blobs.data.cast::<u8>(), had + 1)[had];
-                        a.kinds |= if tag == SIFT_CSET_EXACT { SETS_EXACT } else { SETS_BLOOM };
+                        a.kinds |= if set[0] == SIFT_CSET_EXACT { SETS_EXACT } else { SETS_BLOOM };
                     }
                 }
             }
@@ -301,25 +299,28 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
             if filter.get(c).copied() != Some(true) {
                 continue;
             }
-            let had = a.blobs.len as usize;
-            if keys.len() < col.n as usize {
-                keys.resize(col.n as usize, 0);
-            }
-            let nd = sift_cset_keys(col, keys.as_mut_ptr());
-            if sift_cset_build_filter(keys.as_ptr(), nd, left, (&raw mut a.blobs).cast()) {
-                left -= (a.blobs.len as usize) - had;
+            sift_cset_keys(col, &mut keys);
+            if let Some(set) = sift_cset_build_filter(&keys, left) {
+                si_append((&raw mut a.blobs).cast(), &set)?;
+                left -= set.len();
                 a.any = true;
                 w.anysets = true;
                 a.kinds |= SETS_BLOOM;
                 opt_slice_mut(a.off, nsb + 2)[nsb + 1] = a.blobs.len as u64;
             }
         }
+        Ok(())
     }
 }
-unsafe fn add_runs(w: &mut ColSegWriter, cols: &[SiftCPaggColC], addr: *const u64, unit_bytes: usize) {
+unsafe fn add_runs(
+    w: &mut ColSegWriter,
+    cols: &[SiftCPaggColC],
+    addr: *const u64,
+    unit_bytes: usize,
+) -> Result<(), SiftError> {
     unsafe {
         if w.run.is_null() {
-            return;
+            return Ok(());
         }
         let ncols = (*w.schema).ncols as usize;
         let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
@@ -335,7 +336,7 @@ unsafe fn add_runs(w: &mut ColSegWriter, cols: &[SiftCPaggColC], addr: *const u6
             let offs = opt_slice_mut(a.off, nsb + 2);
             let had = a.blobs.len as usize;
             offs[nsb] = had as u64;
-            if sift_crun_build(sdef, col, addr, heads, (&raw mut a.blobs).cast()) {
+            if sift_crun_build(sdef, col, addr, heads, (&raw mut a.blobs).cast())? {
                 let len = (a.blobs.len as usize) - had;
                 if w.pagg.table && len > left {
                     a.blobs.len = had as i32;
@@ -350,12 +351,13 @@ unsafe fn add_runs(w: &mut ColSegWriter, cols: &[SiftCPaggColC], addr: *const u6
             }
             offs[nsb + 1] = a.blobs.len as u64;
         }
+        Ok(())
     }
 }
-fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
+fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {
     unsafe {
         if w.hll.is_null() {
-            return;
+            return Ok(());
         }
         let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
         let scols = opt_slice((*w.schema).cols, ncols);
@@ -376,16 +378,23 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
                 SIFT_HLL_MAX_BYTES as u32,
             );
             if n > 0 {
-                let _ = si_append((&raw mut a.blobs).cast(), &tmp[..(n as usize)]);
+                si_append((&raw mut a.blobs).cast(), &tmp[..(n as usize)])?;
                 a.any = true;
                 w.anyhll = true;
                 a.kinds |= u32::from(tmp[0]);
             }
             offs[nsb + 1] = a.blobs.len as u64;
         }
+        Ok(())
     }
 }
-fn add_excepts(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC], cubeat: usize, ecubeat: usize) {
+fn add_excepts(
+    w: &mut ColSegWriter,
+    b: &SiftColBatchC,
+    cols: &[SiftCPaggColC],
+    cubeat: usize,
+    ecubeat: usize,
+) -> Result<(), SiftError> {
     unsafe {
         let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
         let scols = opt_slice((*w.schema).cols, ncols);
@@ -414,13 +423,14 @@ fn add_excepts(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC], 
                 ((w.ecube.len as usize) - ecubeat) as u32,
                 (&raw mut w.xcube).cast(),
                 (&raw mut w.xecube).cast(),
-            );
+            )?;
             if got {
                 w.anyexc = true;
             }
         }
         xcubeoff[nsb + 1] = w.xcube.len as u64;
         xecubeoff[nsb + 1] = w.xecube.len as u64;
+        Ok(())
     }
 }
 pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_bytes: usize) -> Result<(), SiftError> {
@@ -497,14 +507,14 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
             unit_bytes
         };
         let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 { (&raw mut w.ecube).cast() } else { ptr::null_mut() };
-        sift_cpagg_cube(w.schema, &w.pagg, cols.as_ptr(), b.nrows, scaled_bytes, (&raw mut w.cube).cast(), ecube_ptr);
+        sift_cpagg_cube(w.schema, &w.pagg, cols.as_ptr(), b.nrows, scaled_bytes, (&raw mut w.cube).cast(), ecube_ptr)?;
         opt_slice_mut(w.cubeoff, nsb + 2)[nsb + 1] = w.cube.len as u64;
         opt_slice_mut(w.ecubeoff, nsb + 2)[nsb + 1] = w.ecube.len as u64;
         w.anymeaslen |= w.pagg.measlen && (w.ecube.len as usize) > ecubeat;
-        add_excepts(w, b, &cols, cubeat, ecubeat);
-        add_sets(w, &cols, unit_bytes);
-        add_runs(w, &cols, b.keys, unit_bytes);
-        add_hll(w, &cols);
+        add_excepts(w, b, &cols, cubeat, ecubeat)?;
+        add_sets(w, &cols, unit_bytes)?;
+        add_runs(w, &cols, b.keys, unit_bytes)?;
+        add_hll(w, &cols)?;
         if !w.kt.is_null() {
             sift_ktab_add(w.kt, cols.as_ptr(), b.nrows);
         }
@@ -514,10 +524,10 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         Ok(())
     }
 }
-pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
+pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         if !b.hasver {
-            return;
+            return Ok(());
         }
         let nsb = w.nsb as usize;
         let vu = &mut opt_slice_mut(w.vunit, nsb + 1)[nsb];
@@ -540,13 +550,13 @@ pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
             first = false;
         }
         if first {
-            return;
+            return Ok(());
         }
         vu.flags |= VU_VEC;
         vu.off = w.vblob.len as u64;
-        sift_cver_encode(b.xmin, b.nrows, (&raw mut w.vblob).cast());
+        si_append((&raw mut w.vblob).cast(), &sift_cver_encode(opt_slice(b.xmin, nr)))?;
         vu.xlen = ((w.vblob.len as u64) - vu.off) as u32;
-        sift_cver_encode(b.cmin, b.nrows, (&raw mut w.vblob).cast());
+        si_append((&raw mut w.vblob).cast(), &sift_cver_encode(opt_slice(b.cmin, nr)))?;
         vu.clen = ((w.vblob.len as u64) - vu.off - u64::from(vu.xlen)) as u32;
         if !w.anyver || xid_precedes(vu.xmin_lo, w.vmin) {
             w.vmin = vu.xmin_lo;
@@ -555,5 +565,6 @@ pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
             w.vmax = vu.xmin_hi;
         }
         w.anyver = true;
+        Ok(())
     }
 }

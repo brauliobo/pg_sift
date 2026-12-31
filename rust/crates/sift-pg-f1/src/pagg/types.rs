@@ -23,6 +23,7 @@ pub(crate) use sift_f1_store::pagg_records::{
     SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SIFT_PAGG_SPEC_DIMS,
 };
 pub use sift_f1_store::pagg_records::{SIFT_PAGG_CAL_GROUPS, SiftCRollupNeedMeasC};
+use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_SUPER_LEAF_OK: u32 = sift_f1_store::super_leaf::SUPER_LEAF_OK;
 /// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/portable.h`.
@@ -386,23 +387,23 @@ pub unsafe fn sift_cdsets_build(
     leaf: *const c_int,
     nleaf: c_int,
     out: *mut sift_abi::handles::StringInfoData,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() {
-            return;
+            return Ok(());
         }
         si_reset(out.cast());
         if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
-            return;
+            return Ok(());
         }
         let date = &*cols.add(cal as usize);
         if !date.ready || date.key.is_null() {
-            return;
+            return Ok(());
         }
         let nr = nrows as usize;
         let mut cell = vec![0i64; nr.max(1)];
         if !sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, cell.as_mut_ptr()) {
-            return;
+            return Ok(());
         }
         let mut months: Vec<i64> = Vec::with_capacity(nr);
         for (i, &cval) in cell.iter().take(nr).enumerate() {
@@ -413,7 +414,7 @@ pub unsafe fn sift_cdsets_build(
         months.sort_unstable();
         months.dedup();
         if months.is_empty() {
-            return;
+            return Ok(());
         }
         let (nmonths, mut buf) = (months.len() as u32, Vec::new());
         buf.extend_from_slice(&0u32.to_le_bytes());
@@ -473,8 +474,9 @@ pub unsafe fn sift_cdsets_build(
         }
         if built_leaves > 0 {
             buf[0..4].copy_from_slice(&built_leaves.to_le_bytes());
-            let _ = si_append(out.cast(), &buf);
+            si_append(out, &buf)?;
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_cdsets_leaves(

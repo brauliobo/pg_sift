@@ -372,7 +372,7 @@ SiftStatus f2e_stream_delta(Relation rel, const SiftPartTailView *tail, uint32 p
 			StringInfoData cb;
 			tv.ncd_entries = tv.col_delta.npages;
 			initStringInfo(&cb);
-			sift_par_cdview_append(&cb, &tv);
+			SIFT_RS_CALL(rel, sift_rs_cdview_append(&cb, &tv, &(uint32) {0}, &_sift_eb));
 			if (cb.len > 0) {
 				*data = cb.data;
 				*length = cb.len;
@@ -460,7 +460,7 @@ SiftStatus f2e_parallel_wanted(Relation rel, F2Scan *scan, const SiftPartitionEn
 		*wanted = desc ? sift_f2_part_wanted(scan, tail, desc)
 					   : sift_f2_slab_wanted(rel, scan, entry, tail);
 	); }
-SiftStatus f2e_parallel_append(StringInfo shared, const SiftPartTailView *tail, uint32 *offset, SiftErrBuf *err) { SIFT_LEAF_TRY(*offset = sift_par_cdview_append(shared, tail)); }
+SiftStatus f2e_parallel_append(StringInfo shared, const SiftPartTailView *tail, uint32 *offset, SiftErrBuf *err) { return sift_rs_cdview_append(shared, tail, offset, err); }
 SiftStatus f2e_parallel_finish(StringInfo shared, char **data, uint32 *words, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_sb_pad8(shared);
 		*data = shared->data;

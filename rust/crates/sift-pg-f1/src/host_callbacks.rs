@@ -33,7 +33,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable(
     crate::core::unit_read::sift_cunit_parse as *const (),
     crate::core::unit_read::sift_cunit_parse_head as *const (),
     crate::core::ver::sift_cver_decode as *const (),
-    crate::core::ver::sift_cver_encode as *const (),
+    crate::core::ver::sift_rs_cver_encode as *const (),
     crate::core::dirpart::sift_dir_part_replace as *const (),
     crate::core::dirpart::sift_dirpart_leave as *const (),
     crate::dml::tomb_dv::sift_dv_decode as *const (),
