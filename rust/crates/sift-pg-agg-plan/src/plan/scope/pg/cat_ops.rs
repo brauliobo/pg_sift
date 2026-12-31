@@ -2,23 +2,23 @@
 use super::u2p;
 use crate::hooks::sift_col_plan_cache_memo;
 use crate::hooks::{
-    sift_agg_par_shareable, sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan,
-    sift_agg_part_prune_start_share, sift_col_rel,
+    sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan, sift_agg_part_prune_start_share,
 };
-use crate::ile::keys_src::{source_enter_impl, table_spec_cost_impl};
+use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_card_view;
+use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
 use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
-use crate::plan::host::{inlines, snapshot};
+use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
-use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost};
+use crate::plan::pb::exports::card::sift_agg_index_parts;
+use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::{FreeExprContext, compute_parallel_worker, try_index_open};
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_agg_abi::externs::{FreeExprContext, RelationGetNumberOfBlocksInFork, try_index_open};
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
 unsafe extern "C" {
     fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;
@@ -27,7 +27,7 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     let et = pg::expression_info(u2p(p1))?;
     let (ty, tm, col) = (et.ty, et.typmod, et.collation);
     pg::ast_set_op(p0)?;
-    let ec = unsafe { pg_try_call(|| CreateStandaloneExprContext()) }?.cast::<sift_abi::PgNode>();
+    let ec = invoke::ptr(CreateStandaloneExprContext as *mut sift_abi::PgNode)?;
     let ei = pg::init_expr(p0, ptr::null_mut())?;
     let ev = pg::eval_expr(ei, ec)?;
     let (mut res, nl) = (ev.value, ev.is_null != 0);
@@ -36,7 +36,7 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     if !nl && !bv {
         res = pg::copy_datum(res, 0, tl)?;
     }
-    unsafe { pg_try_call(|| FreeExprContext(ec.cast(), true)) }?;
+    invoke::void_ptr_bool(FreeExprContext as *mut sift_abi::PgNode, ec, 1)?;
     Ok((pg::make_const(ty, tm, col, tl, res, u64::from(nl), u64::from(bv))?) as usize as u64)
 }
 pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
@@ -47,45 +47,6 @@ pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError>
     let k0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
     let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
-}
-pub fn schema_col(sp: *const sift_abi::PgNode, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
-    let ix = fd_ptr(sp, FD_SCOPEPLAN_INDEX);
-    let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
-    let ops = fd_ptr(sp, FD_SCOPEPLAN_OPS);
-    let relid = fd_get(sp, FD_SCOPEPLAN_SPEC_RELID);
-    let mut sch = [0u64; 32];
-    let cs = if !ix.is_null() {
-        let cr = unsafe { pg_try_call(|| sift_col_rel(irel.cast())) }?.cast::<sift_abi::PgNode>();
-        field_pointer(cr, FD_SIFTCOLREL_SCHEMA)
-    } else if !ops.is_null()
-        && invoke::bool_u32_bool_ptr(field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA), relid, 1, sch.as_mut_ptr().cast())?
-            != 0
-    {
-        field_pointer(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_LEAVES)
-    } else {
-        ptr::null_mut()
-    };
-    if cs.is_null() {
-        return Ok([0; 4]);
-    }
-    let nc = fd_get(cs, FD_SIFTCOLSCHEMA_NCOLS);
-    let cols = fd_get(cs, FD_SIFTCOLSCHEMA_COLS);
-    let cd = u2p(cols + (idx as u64) * struct_size(SZ_SIFTCOLDEF));
-    if v1 == 1 {
-        return Ok([fd_get(cd, FD_SIFTCOLDEF_NAME), 0, 0, 0]);
-    }
-    let mut out = [nc, 0, 0, 0];
-    if idx >= 0 && idx < nc as i64 {
-        let att = fd_get(cd, FD_SIFTCOLDEF_ATTNO);
-        let kd = fd_get(cd, FD_SIFTCOLDEF_KIND);
-        let ty = fd_get(cd, FD_SIFTCOLDEF_TYPE);
-        let path = fd_get(cd, FD_SIFTCOLDEF_PATH);
-        let par = fd_get(cd, FD_SIFTCOLDEF_PARENT);
-        out[1] = (att as u32 as u64) | ((kd as u32 as u64) << 16) | ((ty as u32 as u64) << 32);
-        out[2] = path;
-        out[3] = par;
-    }
-    Ok(out)
 }
 pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
@@ -107,110 +68,42 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         }
         return Ok([0; 4]);
     }
-    if b == 3 {
-        return match g(0) {
-            0 => {
-                unsafe {
-                    pg_try_call(|| {
-                        sift_agg_part_prune_plan(
-                            crate::pg::node_ptr(g(1)).cast(),
-                            crate::pg::node_ptr(g(2)).cast(),
-                            crate::pg::node_ptr(g(3)).cast(),
-                            a.cast(),
-                        )
-                    })
-                }?;
-                Ok([0; 4])
-            }
-            1 => Ok([
-                unsafe {
-                    pg_try_call(|| {
-                        sift_agg_part_prune_start_share(crate::pg::node_ptr(g(1)).cast(), a.cast(), (g(2)) as i32)
-                    })
-                }?
-                .to_bits(),
-                0,
-                0,
-                0,
-            ]),
-            2 => Ok([
-                (unsafe { pg_try_call(|| sift_agg_part_prune_pack(a.cast())) }?.cast::<sift_abi::PgNode>()) as usize
-                    as u64,
-                0,
-                0,
-                0,
-            ]),
-            _ => {
-                let mut kept = ptr::null_mut::<sift_abi::PgNode>();
-                let ok = u64::from(unsafe {
-                    pg_try_call(|| {
-                        sift_agg_part_prune_packed(
-                            crate::pg::node_ptr(g(1)).cast(),
-                            (g(2)) as i32,
-                            crate::pg::node_ptr(g(3)).cast(),
-                            (g(4)) as i32,
-                            (&raw mut kept).cast(),
-                        )
-                    })
-                }?);
-                Ok([ok, if ok != 0 { (kept) as usize as u64 } else { 0 }, 0, 0])
-            }
-        };
+    match g(0) {
+        0 => {
+            invoke::void_ptr_ptr_ptr_ptr(
+                sift_agg_part_prune_plan as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(g(1)),
+                crate::pg::node_ptr(g(2)),
+                crate::pg::node_ptr(g(3)),
+                a,
+            )?;
+            Ok([0; 4])
+        }
+        1 => Ok([
+            invoke::f64_ptr_ptr_int(
+                sift_agg_part_prune_start_share as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(g(1)),
+                a,
+                g(2),
+            )?,
+            0,
+            0,
+            0,
+        ]),
+        2 => Ok([(invoke::ptr_ptr(sift_agg_part_prune_pack as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0]),
+        _ => {
+            let mut kept = ptr::null_mut::<sift_abi::PgNode>();
+            let ok = invoke::bool_ptr_int_ptr_int_ptr(
+                sift_agg_part_prune_packed as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(g(1)),
+                g(2),
+                crate::pg::node_ptr(g(3)),
+                g(4),
+                (&raw mut kept).cast(),
+            )?;
+            Ok([ok, if ok != 0 { (kept) as usize as u64 } else { 0 }, 0, 0])
+        }
     }
-    let rt = fd_ptr(a, FD_SCOPEPLAN_ROOT);
-    let fact = fd_ptr(a, FD_SCOPEPLAN_FACT);
-    let lf = fd_ptr(a, FD_SCOPEPLAN_LEAF);
-    let ix = fd_ptr(a, FD_SCOPEPLAN_LEAF_INDEX);
-    let relid = fd_get(a, FD_SCOPEPLAN_SPEC_RELID);
-    let is_tbl = fd_get(a, FD_SCOPEPLAN_SPEC_IS_TABLE);
-    let rel = if lf.is_null() { fact } else { lf };
-    let ss = fd_addr(a, FD_SCOPEPLAN_SCAN_SPEC);
-    if b == 1 {
-        let (bo, bs) = if !ix.is_null() {
-            let vq = fd_ptr(ss, FD_SIFTAGGSPEC_VQUAL);
-            crate::plan::pb::price_bytes::scan_price_rs(rt.cast(), rel.cast(), ix.cast(), 0, vq)?
-        } else {
-            unsafe { table_spec_cost_impl(rt.cast(), rel.cast(), relid as u32, ss.cast(), f64::from_bits(g(0)))? }
-        };
-        let mut nd = 0.0f64;
-        let agg_c = if g(2) != 0 {
-            f64::from_bits(unsafe { sift_agg_aggs_row_cost((rt).cast(), (ss).cast()) }?.to_bits())
-                * f64::from_bits(g(1))
-                + crate::plan::pb::cost_share::export_group_spill_cost(
-                    ss.cast(),
-                    (&raw mut nd).cast(),
-                    f64::from_bits(g(0)),
-                    f64::from_bits(g(1)),
-                )?
-        } else {
-            0.0
-        };
-        let ip = if !ix.is_null() { unsafe { sift_agg_index_parts((ix).cast()) }?.to_bits() } else { 0.0f64.to_bits() };
-        return Ok([bo.to_bits(), bs.to_bits(), agg_c.to_bits(), ip]);
-    }
-    // SAFETY: `ss` is a live `CSiftAggSpec` from the scope state.
-    let ser_ok = fd_ptr(ss, FD_SIFTAGGSPEC_EXT).is_null()
-        && unsafe { crate::plan::expr::compile::spec_serial_why(rt.cast(), &*ss.cast()) }?.is_null();
-    let pmok = fd_get(field_pointer(rt, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0;
-    let cpar = fd_get(fact, FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
-    let ps = pmok && cpar && ser_ok;
-    let settings = snapshot::planner_settings();
-    let maxw = settings.max_workers as i32;
-    let spar = (settings.flags & (1 << 4)) != 0;
-    let pw = if ps && is_tbl == 0 && maxw > 0 && spar && unsafe { pg_try_call(|| sift_agg_par_shareable(ss.cast())) }? {
-        let pgs = (fd_get(rel, FD_RELOPTINFO_PAGES) as u32).max(1) as f64;
-        (unsafe { pg_try_call(|| compute_parallel_worker(rel.cast(), pgs, -1.0, maxw as i32)) }? as i64 as u64) as u32
-            as u64
-    } else {
-        0
-    };
-    let oc = if !ix.is_null() {
-        unsafe { sift_agg_parts_open_cost(0.0, (rel).cast(), (ix).cast(), f64::from_bits(g(0))) }?.to_bits()
-    } else {
-        0.0f64.to_bits()
-    };
-    let cs = crate::plan::pb::core::sift_agg_cold_share(g(1) as f64).to_bits();
-    Ok([oc, cs, u64::from(ps) | (pw << 1), u64::from(ser_ok)])
 }
 pub fn scope_pack_sjs(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
@@ -254,11 +147,29 @@ pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) ->
 }
 pub fn col_plan_memo() -> Result<[u64; 4], SiftError> {
     let (mut pl, mut ep) = (0u64, 0u64);
-    let ok = !unsafe { pg_try_call(|| sift_col_plan_memo((&raw mut pl).cast())) }?.is_null();
+    let ok = !invoke::ptr_ptr(sift_col_plan_memo as *mut sift_abi::PgNode, (&raw mut pl).cast())?.is_null();
     if ok {
-        unsafe { pg_try_call(|| sift_col_plan_cache_memo((&raw mut ep).cast())) }?.cast::<sift_abi::PgNode>();
+        invoke::ptr_ptr(sift_col_plan_cache_memo as *mut sift_abi::PgNode, (&raw mut ep).cast())?;
     }
     Ok([u64::from(ok), if ok { pl } else { 0 }, if ok { ep } else { 0 }, 0])
+}
+pub fn card_scope_rows(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| in_u64[i];
+    {
+        let mut ex = false;
+        Ok([
+            invoke::f64_ptr_ptr_u32_ptr(
+                sift_card_scope_rows as *mut sift_abi::PgNode,
+                a,
+                g(0),
+                (g(1)) as usize as u64,
+                (&raw mut ex).cast(),
+            )?,
+            0,
+            0,
+            0,
+        ])
+    }
 }
 pub fn set_aggplan_spec_fields(
     a: *mut sift_abi::PgNode,
@@ -300,6 +211,22 @@ pub fn set_aggscansrc_router_fields(
         }
     }
 }
+pub fn star_dim_try(a: *mut sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| in_u64[i];
+    {
+        let d = invoke::ptr_ptr_int(sift_agg_star_dim_try as *mut sift_abi::PgNode, a, g(0))?;
+        if d.is_null() {
+            return Ok([0; 4]);
+        }
+        let ns = fd_get(d, FD_SIFTSTARDIM_SHAPE_NULL_SAFE);
+        let dts = fd_get(d, FD_SIFTSTARDIM_SHAPE_DATE_TO_TS_MASK);
+        let ddts = fd_get(d, FD_SIFTSTARDIM_SHAPE_DIM_DATE_TO_TS_MASK);
+        let ex = fd_get(d, FD_SIFTSTARDIM_EXACT);
+        let nex = fd_get(d, FD_SIFTSTARDIM_NEXACT);
+        let kc0 = arr_rw(fd_addr(d, FD_SIFTSTARDIM_SHAPE_KCLS), 4, 0, false, 0);
+        Ok([u64::from(kc0 == 0 && ns == 0 && dts == 0 && ddts == 0 && ex != 0), ex, nex, 0])
+    }
+}
 pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     {
@@ -338,17 +265,16 @@ pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Res
         }
     }
 }
+pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+    Ok([invoke::u32_ptr_int(RelationGetNumberOfBlocksInFork as *mut sift_abi::PgNode, a, 0)?, 0, 0, 0])
+}
 pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0])
 }
 pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
-    Ok([
-        (unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<sift_abi::PgNode>()) as usize as u64,
-        0,
-        0,
-        0,
-    ])
+    Ok([(invoke::ptr_u32_u32(try_index_open as *mut sift_abi::PgNode, a, g0)?) as usize as u64, 0, 0, 0])
 }
 pub fn source_enter(a: *mut sift_abi::PgNode, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    source_enter_impl(a.cast(), g0 != 0, g1.cast())
+    invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut sift_abi::PgNode, a, u64::from(g0 != 0), g1)?;
+    Ok(())
 }

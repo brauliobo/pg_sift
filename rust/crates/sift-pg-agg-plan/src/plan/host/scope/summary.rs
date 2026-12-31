@@ -12,9 +12,8 @@ use crate::plan::pb::exports::card::{
     sift_agg_card_group_estimate, sift_agg_scope_index_advice, sift_agg_scope_join_cost,
 };
 use crate::plan::pb::exports::join::{
-    sift_agg_scope_candidate, sift_agg_scope_close, sift_agg_scope_compile_member_rollup, sift_agg_scope_count,
-    sift_agg_scope_index_usable, sift_agg_scope_open, sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_spec_pack,
-    sift_agg_scope_union_key_col, sift_scope_read_indexes,
+    sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_spec_pack, sift_agg_scope_union_key_col,
+    sift_scope_read_indexes,
 };
 use crate::plan::pb::exports::{sift_agg_arm_priced, sift_agg_group_exprs_of};
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
@@ -65,35 +64,8 @@ pub fn why_subselect() -> Result<*mut sift_abi::PgNode, SiftError> {
 pub fn store_ops_require(target: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { pg_try_call(|| sift_store_ops_require(target as u32, value0 != 0) as *mut sift_abi::PgNode) }
 }
-pub fn scope_compile_member_rollup(
-    target: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_compile_member_rollup(target.cast(), value0.cast()) }.map(u64::from)
-}
 pub fn scope_legs(target: *mut sift_abi::PgNode, value0: u64, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(crate::plan::pb::core::scope_legs_rs(target.cast(), value0 as i32, value1.cast())? as i64 as u64)
-}
-pub fn scope_open(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { sift_agg_scope_open(target.cast()) }?;
-    Ok(())
-}
-pub fn scope_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_count(target.cast()) }.map(|v| v as i64 as u64)
-}
-pub fn scope_close(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { sift_agg_scope_close(target.cast()) }?;
-    Ok(())
-}
-pub fn scope_index_usable(target: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_index_usable(target.cast(), value0.cast()) }.map(u64::from)
-}
-pub fn scope_candidate(
-    target: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_candidate(target.cast(), value0.cast(), value1.cast()) }.map(u64::from)
 }
 pub fn dim_cost(
     target: *mut sift_abi::PgNode,

@@ -45,7 +45,7 @@ group_sum_narrow(const SiftVec *v)
 
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 
-#define sift_rs_scope_route_cx_gone ((void (*)(void *cx)) sift_vtbl_agg_plan_host_pg[364])
+#define sift_rs_scope_route_cx_gone ((void (*)(void *cx)) sift_vtbl_agg_plan_host_pg[360])
 #define AP_UNION_MEMO_N 8
 typedef struct ApUnionMemberMemo
 {

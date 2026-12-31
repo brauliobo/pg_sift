@@ -47,15 +47,15 @@ typedef struct FuseRegSlot {
 	SiftAggFuseReg reg;
 } FuseRegSlot;
 planner_hook_type cte_prev_planner_hook;
-#define sift_rs_plan_statement ((void *(*)(void *parse, void *pctx)) sift_vtbl_agg_plan_host_pg[361])
-#define sift_rs_plan_length_vars_node ((void *(*)(void *node, void *plan)) sift_vtbl_agg_plan_host_pg[360])
-#define sift_rs_plan_grain_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[358])
-#define sift_rs_plan_distinct_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[355])
-#define sift_rs_plan_fuse_visit_deps_node ((bool (*)(void *ps, void *ctx)) sift_vtbl_agg_plan_host_pg[357])
-#define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[356])
-#define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[359])
+#define sift_rs_plan_statement ((void *(*)(void *parse, void *pctx)) sift_vtbl_agg_plan_host_pg[357])
+#define sift_rs_plan_length_vars_node ((void *(*)(void *node, void *plan)) sift_vtbl_agg_plan_host_pg[356])
+#define sift_rs_plan_grain_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[354])
+#define sift_rs_plan_distinct_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[351])
+#define sift_rs_plan_fuse_visit_deps_node ((bool (*)(void *ps, void *ctx)) sift_vtbl_agg_plan_host_pg[353])
+#define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[352])
+#define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[355])
 #ifdef SIFT_TESTING
-#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[366])
+#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[362])
 #endif
 static uint64 f64_u64(double v) {
 	uint64		b = 0;
@@ -569,20 +569,6 @@ SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, void
 }
 SiftStatus sift_pg_plan_consume(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftAggFuseOps *) p_0)->consume(p_1, (int) i_1, p_2, (uint16) u_0)); }
 SiftStatus sift_pg_plan_agg_explain_heap_checks(void *p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_explain_heap_checks(p_0, u_0, u_1, p_1)); }
-SiftStatus sift_pg_plan_agg_scope_runtime_stable_expr(void *p_0, void *p_1, int64 *i_1, uint64 u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*i_1) = agg_op_strategy((Oid) u_0, exprType(p_0));
-		(*u_1) = sift_agg_scope_runtime_stable_expr(p_1);
-	); }
-SiftStatus sift_pg_plan_agg_scope_scalar_dim(void *p_0, void *p_1, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		SiftScopeLayoutDimKind k = 0;
-		(*i_1) = sift_agg_scope_scalar_dim(p_0, p_1, &k);
-		(*u_0) = (uint32) k;
-	); }
-SiftStatus sift_pg_plan_agg_scope_add_dim_filter(void *p_0, void *p_1, int64 i_1, uint64 *u_0, uint64 u_1, uint64 u_2, uint64 u_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		ScopePlan  *p = p_0;
-		p->dim_set_exprs = lappend(p->dim_set_exprs, p_1);
-		(*u_0) = sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = (int) i_1, .op = SDFLT_IN_SET, .neg = u_1 != 0, .ival = list_length(p->dim_set_exprs) - 1, .funcid = (Oid) u_2, .collid = (Oid) u_3});
-	); }
 SiftStatus sift_pg_plan_get_element_type_25_3(void *p_0, void **p_1, void **p_2, int64 *i_1, int64 *i_2, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const Const *c = p_0;
 		Oid			elem = get_element_type(c->consttype);

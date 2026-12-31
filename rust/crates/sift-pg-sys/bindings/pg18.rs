@@ -8162,6 +8162,7 @@ pub const DATEVAL_NOEND: i32 = 2147483647;
 pub const DATE_END_JULIAN: i32 = 2147483494;
 pub const DEBUG1: i32 = 14;
 pub const DEBUG2: i32 = 13;
+pub const DEFAULT_COLLATION_OID: Oid = 100;
 pub const DEPENDENCY_NORMAL: i32 = 110;
 pub const DSA_ALLOC_HUGE: i32 = 1;
 pub const DSA_ALLOC_NO_OOM: i32 = 2;

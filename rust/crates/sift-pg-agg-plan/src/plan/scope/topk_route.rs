@@ -1,14 +1,11 @@
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
 use crate::plan::consts::AGG_REFUSE_SCOPE;
-use crate::plan::host::client;
-use crate::plan::host::scope::summary;
 use crate::plan::pb::refuse;
-use crate::plan::pb::scope::{scope_open_rs, scope_table_usable_rs};
 use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, route_find, route_match_query};
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
-use crate::plan::scope::pg_leaf::{list_nodes, rel_at, scope_pg_call};
+use crate::plan::scope::pg_leaf::scope_pg_call;
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
@@ -20,12 +17,13 @@ use core::{iter, ptr};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
 use sift_scope_plan::plan_core::is_int_oid;
-fn compile_topk(plan: &mut CScopePlan, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
-    scope_open_rs(ptr::from_mut(plan).cast())?;
+fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
+    plan.open()?;
     let mut found = false;
-    for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
+    for ord in 0..plan.scopes()? {
         reset_plan_spec(plan, ord);
         plan.spec.topk = true;
         plan.fact_tlist = ptr::null_mut();
@@ -48,7 +46,7 @@ fn compile_topk(plan: &mut CScopePlan, target: *mut PgNode, limit: c_int, offset
             break;
         }
     }
-    summary::scope_close(ptr::from_mut(plan).cast())?;
+    plan.close()?;
     plan.spec.topk = found;
     plan.spec.limit = limit;
     plan.spec.offset = offset;
@@ -64,28 +62,29 @@ fn add_topk_paths(
     let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.cast())? else {
         return Ok(());
     };
+    // SAFETY: PostgreSQL passes the query that it plans.
+    let given = unsafe { (scope.cast::<CSiftScopeOpsPrefix>().as_ref(), PgRef::<PlannerInfo>::from_raw(root.cast())) };
+    let (Some(ops), Some(query)) = given else {
+        return Ok(());
+    };
     let mut why = ptr::null::<c_char>();
     let pairs = rtis.iter().flat_map(|fact| rtis.iter().map(move |pairs| (*fact, *pairs)));
     for (fact_rti, pairs_rti) in pairs.filter(|(fact, pairs)| fact != pairs) {
-        let fact = rel_at(root.cast(), fact_rti)?;
-        let mut plan = CScopePlan {
-            scope: scope.cast(),
-            root,
-            fact: fact.cast(),
-            pairs: rel_at(root.cast(), pairs_rti)?.cast(),
-            ..FromZeros::new_zeroed()
+        let (Some(fact), Some(pairs)) = (query.rel(fact_rti as u32), query.rel(pairs_rti as u32)) else {
+            continue;
         };
+        let mut plan = ScopePlan::new(ops, query, fact);
+        plan.pairs = Some(pairs);
         if !plan_topk_pair_ok(&mut plan, base_rels, target, rtis.len() as i32)? {
             continue;
         }
-        let indexes = list_nodes(client::read::relopt_indexlist(fact).cast());
+        let indexes = fact.indexlist().of::<IndexOptInfo>();
         for index in iter::once(None).chain(indexes.map(Some)) {
-            let candidate = (&raw mut plan).cast();
             let usable = match index {
-                None => scope_table_usable_rs(candidate)?,
+                None => plan.table_usable()?,
                 Some(index) => {
                     plan.table_opfamily = ptr::null();
-                    summary::scope_candidate(candidate, fact, index)? != 0
+                    plan.take_index(fact, index)?
                 }
             };
             if usable
@@ -114,13 +113,13 @@ pub unsafe fn sift_agg_scope_topk_paths(
 }
 /// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.
 fn routed_scope(
-    plan: &mut CScopePlan,
+    plan: &mut ScopePlan<'_>,
     fact_att: i16,
     pairs_att: i16,
 ) -> Result<Option<(c_int, *mut PgNode)>, SiftError> {
-    scope_open_rs(ptr::from_mut(plan).cast())?;
+    plan.open()?;
     let mut routed = None;
-    for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
+    for ord in 0..plan.scopes()? {
         reset_plan_spec(plan, ord);
         let direct = scope_matches(plan, ord)?
             && is_int_oid(plan.spec.key_type)
@@ -135,7 +134,7 @@ fn routed_scope(
             break;
         }
     }
-    summary::scope_close(ptr::from_mut(plan).cast())?;
+    plan.close()?;
     Ok(routed)
 }
 #[derive(Debug)]
@@ -170,26 +169,22 @@ pub unsafe fn sift_agg_scope_route_key(
             if !plan_route_fact_ok(root, fact.cast())? {
                 return Ok(false);
             }
-            let mut plan = CScopePlan {
-                scope: scope.cast(),
-                root,
-                fact: fact.cast(),
-                pairs: pairs.cast(),
-                index: ix.cast(),
-                route: true,
-                ..FromZeros::new_zeroed()
+            let Some(mut plan) = ScopePlan::from_host(scope, root, fact) else {
+                return Ok(false);
             };
+            (plan.pairs, plan.index) = (PgRef::from_raw(pairs.cast()), PgRef::from_raw(ix.cast()));
+            plan.route = true;
             if !readable_pairs(&mut plan)? {
                 return Ok(false);
             }
-            route_find(&mut plan, ix.cast(), fact_att, summary, |plan| {
-                let routed = routed_scope(plan, fact_att, pairs_att)?;
-                if let Some((scope, routed_keys)) = routed {
-                    *ord = scope;
-                    *keys = routed_keys.cast();
-                }
-                Ok(routed.is_some())
-            })
+            let routed =
+                route_find(&mut plan, fact_att, !summary.is_null(), |plan| routed_scope(plan, fact_att, pairs_att))?;
+            let Some(((scope, routed_keys), index)) = routed else {
+                return Ok(false);
+            };
+            (*ord, *keys) = (scope, routed_keys.cast());
+            sift_pg_base::guard::write_opt(summary, index);
+            Ok(true)
         })
     }
 }

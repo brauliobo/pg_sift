@@ -33,8 +33,8 @@ use crate::hooks::{
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
-    ActiveSnapshotSet, DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
-    index_close, index_open, numeric_int8, table_close, table_open,
+    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, cstring_to_text_with_len, index_close, index_open, numeric_int8,
+    table_close, table_open,
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(sk: *mut c_void, fl: c_int, att: i16, st: u16, sub: u32, col: u32, pr: u32, arg: u64);

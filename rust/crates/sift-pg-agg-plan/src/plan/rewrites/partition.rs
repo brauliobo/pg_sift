@@ -598,42 +598,26 @@ pub unsafe extern "C" fn sift_agg_leaf_attno_of(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_index_as_parent(
-    root: *mut sift_abi::HostPlannerInfo,
-    leaf: *const sift_abi::PgNode,
+/// `index` of a partition with the columns of its parent `top`, or `None` when a column is missing there.
+pub fn index_as_parent<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    leaf: PgRef<'p, sys::RelOptInfo>,
     top: u32,
-    ix: *const sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    unsafe {
-        crate::pg::node_ptr(run_pg(0u64, || {
-            run_part_rw(
-                18,
-                None,
-                &[
-                    (root) as usize as u64,
-                    (leaf.cast_mut()) as usize as u64,
-                    u64::from(top),
-                    (ix.cast_mut()) as usize as u64,
-                ],
-            )
-        }))
-    }
+    index: PgRef<'p, sys::IndexOptInfo>,
+) -> Result<Option<PgRef<'p, sys::IndexOptInfo>>, SiftError> {
+    let args = [root.as_ptr() as u64, leaf.as_ptr() as u64, u64::from(top), index.as_ptr() as u64];
+    let index = run_part_rw(18, None, &args)?;
+    // SAFETY: the new index is null or in the memory of the planner.
+    Ok(unsafe { PgRef::from_raw(index as *const sys::IndexOptInfo) })
 }
-pub unsafe fn sift_agg_table_attnos(
-    root: *mut sift_abi::HostPlannerInfo,
-    leaf: *const sift_abi::PgNode,
-    top: *const sift_abi::PgNode,
-) -> *const i16 {
-    (unsafe {
-        crate::pg::node_ptr(run_pg(0u64, || {
-            run_part_rw(
-                19,
-                None,
-                &[(root) as usize as u64, (leaf.cast_mut()) as usize as u64, (top.cast_mut()) as usize as u64],
-            )
-        }))
-    })
-    .cast()
+/// The columns of a partition by those of its parent `top`.
+pub fn table_attnos(
+    root: PgRef<'_, sys::PlannerInfo>,
+    leaf: PgRef<'_, sys::RelOptInfo>,
+    top: PgRef<'_, sys::RelOptInfo>,
+) -> Result<*const i16, SiftError> {
+    let args = [root.as_ptr() as u64, leaf.as_ptr() as u64, top.as_ptr() as u64];
+    Ok(run_part_rw(19, None, &args)? as *const i16)
 }
 pub(crate) fn fact_paths(
     root: Option<PgRef<'_, sys::PlannerInfo>>,

@@ -8,7 +8,7 @@ use crate::plan::bridge::support::{
     SiftHeapVetStats, SiftScopeShow, bind_relation_leaves, const_int_value, err_internal, heap_vet_stats,
     scope_show_fields, strip_relabel_node,
 };
-use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repair_reason};
+use crate::plan::cost::scope::sift_rs_scope_repair_reason;
 use crate::plan::fuse::scope::*;
 use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 use core::ffi::{c_char, c_int, c_void};
@@ -19,98 +19,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
-pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *const sift_abi::PgNode) -> bool {
-    let mut ok = false;
-    pg_call(|| {
-        let Some(sa) = (unsafe { PgRef::<pg_sys::ScalarArrayOpExpr>::from_raw(sa.cast()) }) else {
-            return Ok(());
-        };
-        let args = sa.args();
-        if args.len() != 2 {
-            return Ok(());
-        }
-        let (Some(l0), Some(r0)) = (args.get(0), args.get(1)) else {
-            return Ok(());
-        };
-        let (l, r) = (strip_relabel_node(l0), strip_relabel_node(r0));
-        let (opno, use_or, icoll) = (sa.opno(), sa.use_or(), sa.inputcollid());
-        let (mut strat_n, mut stable) = (0, 0);
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_scope_runtime_stable_expr(
-                l.as_ptr().cast(),
-                r.as_ptr().cast(),
-                &raw mut strat_n,
-                u64::from(opno),
-                &raw mut stable,
-                e,
-            )
-        })?;
-        let want = if use_or { i64::from(BTEQUAL_STRATEGY_NUMBER) } else { AGG_CMP_NE };
-        if strat_n != want || stable == 0 {
-            return Ok(());
-        }
-        let ap = unsafe { &*p.cast::<CAggPlan>() };
-        let (d0, kind0) = planner::agg_scope_scalar_dim(ap, l)?;
-        let (mut d, mut kind) = (d0 as c_int, kind0 as u32);
-        let (mut funcid, mut collid) = (0u32, 0u32);
-        if d < 0 {
-            let Some(fe) = l.cast::<pg_sys::FuncExpr>() else {
-                return Ok(());
-            };
-            let fargs = fe.args();
-            if fargs.len() != 1 || fe.funcretset() || fe.funcresulttype() != TEXTOID {
-                return Ok(());
-            }
-            let fid = fe.funcid();
-            if !planner::pg_try(|| unsafe {
-                sift_pg_sys::pg::func_volatile(fid) == b'i' as c_char && sift_pg_base::pg::externs::func_strict(fid)
-            })? {
-                return Ok(());
-            }
-            let Some(farg0) = fargs.get(0) else {
-                return Ok(());
-            };
-            let (d1, kind1) = planner::agg_scope_scalar_dim(ap, strip_relabel_node(farg0))?;
-            d = d1 as c_int;
-            kind = kind1 as u32;
-            if d < 0 || kind != SIFT_SLDIM_DICT {
-                return Ok(());
-            }
-            funcid = fid;
-            collid = fe.inputcollid();
-        }
-        let elem = planner::pg_try(|| unsafe {
-            sift_pg_base::pg::externs::get_element_type(sift_pg_base::pg::server::exprType(r.as_ptr().cast()))
-        })?;
-        let coll_det = planner::pg_try(|| unsafe {
-            icoll != 0 && sift_pg_agg_exec::two::ops::get_collation_isdeterministic(icoll)
-        })?;
-        let dk = match kind {
-            SIFT_SLDIM_INT => 0u8,
-            SIFT_SLDIM_DICT => 1u8,
-            _ => 255u8,
-        };
-        if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, coll_det) {
-            return Ok(());
-        }
-        let mut added = 0;
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_scope_add_dim_filter(
-                p,
-                r.as_ptr().cast(),
-                i64::from(d),
-                &raw mut added,
-                u64::from(!use_or),
-                u64::from(funcid),
-                u64::from(collid),
-                e,
-            )
-        })?;
-        ok = added != 0;
-        Ok(())
-    });
-    ok
-}
 pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {
     sift_rs_scope_repair_reason(distinct, minmax, updated)
 }

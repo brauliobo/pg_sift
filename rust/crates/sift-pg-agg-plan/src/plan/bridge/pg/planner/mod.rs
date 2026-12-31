@@ -40,10 +40,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_agg_numeric_nan(arg0: *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, value0: u64, value1: u64, value2: *mut u64);
     pub(crate) fn sift_pg_plan_agg_part_prune_start_share(arg0: *mut PgNode, number1: i64, value0: *mut u64);
     pub(crate) fn sift_pg_plan_agg_rows_source_scan_price(arg0: *mut PgNode, value0: *mut u64, value1: *mut u64, value2: u64);
-    pub(crate) fn sift_pg_plan_agg_scope_add_dim_filter(arg0: *mut PgNode, arg1: *mut PgNode, number1: i64, value0: *mut u64, value1: u64, value2: u64, value3: u64);
     pub(crate) fn sift_pg_plan_agg_scope_plan_route_share(arg0: *mut PgNode, value0: *mut u64);
-    pub(crate) fn sift_pg_plan_agg_scope_runtime_stable_expr(arg0: *mut PgNode, arg1: *mut PgNode, number1: *mut i64, value0: u64, value1: *mut u64);
-    pub(crate) fn sift_pg_plan_agg_scope_scalar_dim(arg0: *mut PgNode, arg1: *mut PgNode, number1: *mut i64, value0: *mut u64);
     pub(crate) fn sift_pg_plan_agg_source_open(arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut *mut PgNode, arg6: *mut *mut PgNode, value0: *mut u64);
     pub(crate) fn sift_pg_plan_agg_spec_of_source(arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, number1: i64, number2: i64, value0: u64);
     pub(crate) fn sift_pg_plan_agg_text_cost(arg0: *mut PgNode, value0: *mut u64, value1: *mut u64);
@@ -235,17 +232,4 @@ pub(crate) fn expr_tree_walker_23_1<T>(n: PgRef<'_, sys::Node>, ctx: &mut T) -> 
         sift_pg_plan_expression_tree_walker_23_1(n.as_ptr().cast(), ptr::from_mut(ctx).cast(), &raw mut out, e)
     })?;
     Ok(out != 0)
-}
-pub(crate) fn agg_scope_scalar_dim(p: &CAggPlan, n: PgRef<'_, sys::Node>) -> Result<(i64, u64), SiftError> {
-    let (mut d, mut kind) = (0, 0);
-    call_host(|e| unsafe {
-        sift_pg_plan_agg_scope_scalar_dim(
-            ptr::from_ref(p).cast_mut().cast(),
-            n.as_ptr().cast(),
-            &raw mut d,
-            &raw mut kind,
-            e,
-        )
-    })?;
-    Ok((d, kind))
 }

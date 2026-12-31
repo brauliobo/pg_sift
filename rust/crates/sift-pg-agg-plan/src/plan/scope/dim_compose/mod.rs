@@ -3,12 +3,13 @@ pub mod dimension_groups;
 #[cfg(feature = "host-pg")]
 pub mod subplan_2hop;
 use crate::guard;
-use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, CScopePlan};
+use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, ScopePlan};
 use crate::plan::consts::{
     F_JSONB_EXISTS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
     SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT,
 };
+use crate::plan::scope::columns::column_path;
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::{PlannedRel, is_int_type};
@@ -19,8 +20,8 @@ use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
     copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
-    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call,
-    strip_relabel, tag, text_datum_to_string, u2p,
+    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, raw, rel_at, rte_fetch,
+    scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
@@ -84,13 +85,13 @@ struct CRsSpecialJoin {
     min_rh: CRsRtiSpan,
     syn_rh: CRsRtiSpan,
 }
-pub fn dim_fk_col(pl: &CScopePlan, k: i32) -> Result<i32, SiftError> {
-    let fact_id = scope_pg::relation_base(pl.fact.cast())?.0;
-    let fk_att = crate::plan::views::ScopePlanView::new(pl).dim_rels()[k as usize].fk_att;
+pub fn dim_fk_col(pl: &ScopePlan<'_>, k: i32) -> Result<i32, SiftError> {
+    let fact_id = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
+    let fk_att = pl.dim_rels()[k as usize].fk_att;
     let fv = cat::make_var(fact_id, 0, 0, 0, fk_att as u64)?;
     index_col(pl, fv)
 }
-pub fn add_dim_str(pl: &mut CScopePlan, s: &str) -> Result<i32, SiftError> {
+pub fn add_dim_str(pl: &mut ScopePlan<'_>, s: &str) -> Result<i32, SiftError> {
     unsafe {
         let strs = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.spec.dim_strs.cast());
         let n = strs.len() as i32;
@@ -121,7 +122,7 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     };
     Ok(Some(val))
 }
-pub fn scalar_dim(p: &CScopePlan, n: *const sift_abi::PgNode, kind_out: &mut u8) -> Result<i32, SiftError> {
+pub fn scalar_dim(p: &ScopePlan<'_>, n: *const sift_abi::PgNode, kind_out: &mut u8) -> Result<i32, SiftError> {
     let (t, bare) = strip_relabel((n.cast_mut()) as usize as u64)?;
     if t == 1 {
         let col = index_col(p, u2p(bare))?;
@@ -142,22 +143,16 @@ pub fn scalar_dim(p: &CScopePlan, n: *const sift_abi::PgNode, kind_out: &mut u8)
         }
         return Ok(d);
     }
-    let jr = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 0, 0, 0)?;
-    if jr.0 == 0 || (jr.2 as u32) != OID_TEXT {
+    let Some(text) = p.document_leaf(u2p(bare), false)?.filter(|leaf| leaf.typid == OID_TEXT) else {
         return Ok(-1);
-    }
-    let attno = jr.1 as u32 as i32;
-    let jleaf = (jr.1 >> 32) as u32 as i32;
-    let d = sift_agg_scope_find_layout_dim(p, attno, jleaf, SIFT_SLDIM_DICT);
+    };
+    let d = sift_agg_scope_find_layout_dim(p, text.attno, text.leaf, SIFT_SLDIM_DICT);
     if d >= 0 {
         *kind_out = SIFT_SLDIM_DICT;
     }
     Ok(d)
 }
-pub unsafe extern "C" fn sift_agg_scope_scalar_dim(p: *const CScopePlan, n: *const c_void, kind_out: *mut u8) -> c_int {
-    unsafe { scope_pg_call(-1, || scalar_dim(&*p, n.cast(), &mut *kind_out)) }
-}
-fn match_arr_flag_call(pl: &CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
+fn match_arr_flag_call(pl: &ScopePlan<'_>, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
         let t = tag(n)?;
         let (fid, args) = if t == 4 {
@@ -209,28 +204,22 @@ fn match_arr_flag_call(pl: &CScopePlan, n: u64) -> Result<Option<(i32, i32)>, Si
         let arr_key = if jr.1 != 0 { Some(guard::cstr_or_empty(u2p::<c_char>(jr.1))) } else { None };
         let fld = guard::cstr_or_empty(u2p::<c_char>(jr.2));
         let lit = guard::cstr_or_empty(u2p::<c_char>(jr.3));
-        let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast(), 100, [])?[0];
-        if (o_fl & 1024) == 0 {
+        if !pl.documents().is_some_and(|documents| documents.exact_values) {
             return Ok(None);
         }
-        let ncols = tail::schema_col(ptr::from_ref(pl).cast(), 0, 0)?[0] as i32;
-        if ncols <= 0 {
-            return Ok(None);
-        }
+        let columns = pl.columns()?;
         for d in 0..pl.layout.ndims.max(0) as usize {
             let ld = &pl.layout.dims[d];
             if ld.kind != SIFT_SLDIM_ARR_FLAGS || ld.col != col || ld.path < 1 {
                 continue;
             }
-            let cd = tail::schema_col(ptr::from_ref(pl).cast(), 0, (ld.path - 1) as u64)?;
-            let parent_idx = cd[3] as i64 as i32;
-            if parent_idx < 0 || cd[2] == 0 {
+            let flags = columns.get(ld.path as usize - 1).filter(|column| !column.path.is_null());
+            let Some((flags, parent)) = flags.and_then(|column| Some((column, columns.get(column.parent as usize)?)))
+            else {
                 continue;
-            }
-            let pcd = tail::schema_col(ptr::from_ref(pl).cast(), 0, parent_idx as u64)?;
-            let ppath = (pcd[2] != 0).then(|| guard::cstr_or_empty(u2p::<c_char>(pcd[2])));
-            let cpath = guard::cstr_or_empty(u2p::<c_char>(cd[2]));
-            if !arr_flag_path_matches(ppath, cpath, arr_key, fld) {
+            };
+            let ppath = (!parent.path.is_null()).then(|| column_path(parent));
+            if !arr_flag_path_matches(ppath, column_path(flags), arr_key, fld) {
                 continue;
             }
             for b in 0..ld.nflags as usize {
@@ -244,7 +233,7 @@ fn match_arr_flag_call(pl: &CScopePlan, n: u64) -> Result<Option<(i32, i32)>, Si
     }
 }
 pub fn dim_match_arr_filter(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     filter: *const sift_abi::PgNode,
     dim_out: &mut i32,
     bit_out: &mut i32,
@@ -266,12 +255,12 @@ pub fn dim_match_arr_filter(
     }
     Ok(false)
 }
-fn match_key_exists_dim(pl: &CScopePlan, n: u64) -> Result<Option<i32>, SiftError> {
+fn match_key_exists_dim(pl: &ScopePlan<'_>, n: u64) -> Result<Option<i32>, SiftError> {
     if tag(n)? != 3 {
         return Ok(None);
     }
     let op = nodes::op_expr_fields(n)?;
-    let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast(), 100, [])?[0];
+    let o_fl = exec::host_operation(exec::HostOperation::Store, pl.store_node(), 100, [])?[0];
     if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS || list_len(op.0)? != 2 || (o_fl & 4096) == 0 {
         return Ok(None);
     }
@@ -293,7 +282,7 @@ fn match_key_exists_dim(pl: &CScopePlan, n: u64) -> Result<Option<i32>, SiftErro
     let kl = list_make1(cat::make_string(cks.cast())?)?;
     let leaf = exec::host_operation(
         exec::HostOperation::Scope,
-        pl.ops.cast(),
+        pl.store_node(),
         13,
         [u64::from(pl.spec.relid), u64::from(pl.spec.is_table), col as u64, kl],
     )?[0] as i64 as i32;
@@ -309,13 +298,13 @@ pub struct DimPredOut {
     pub bit: i32,
     pub sval: *const c_char,
 }
-fn bool_var_dim_pred(p: &CScopePlan, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
+fn bool_var_dim_pred(p: &ScopePlan<'_>, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
     let col = index_col(p, u2p(var_node))?;
     let dim = if col > 0 { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } else { -1 };
     Ok((dim >= 0).then_some(DimPredOut { kind: 1, dim, neg, ival: 0, bit: -1, sval: ptr::null() }))
 }
 pub fn dim_extract_pred(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     clause_raw: *const sift_abi::PgNode,
     allow_arr: bool,
 ) -> Result<Option<DimPredOut>, SiftError> {
@@ -409,12 +398,11 @@ pub fn dim_extract_pred(
     }
     Ok(None)
 }
-pub fn dim_build_join_path(pl: &CScopePlan, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let view = crate::plan::views::ScopePlanView::new(pl);
-    let dr_s = &view.dim_rels()[k as usize];
-    let dj = &view.dim_joins()[k as usize];
+pub fn dim_build_join_path(pl: &ScopePlan<'_>, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let dr_s = &pl.dim_rels()[k as usize];
+    let dj = &pl.spec.dim_joins()[k as usize];
     let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = (
-        pl.root,
+        pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
         dr_s.rel,
         dr_s.pk_att,
         dr_s.pk_type,
@@ -471,7 +459,7 @@ pub fn scope_unique_col_oid(drel: *mut sift_abi::PgNode, pk_att: i16, ec: u64) -
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
 pub fn add_dim_rel(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     drel: *mut sift_abi::PgNode,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
@@ -481,7 +469,7 @@ pub fn add_dim_rel(
         if drel.is_null() {
             return Ok(false);
         }
-        let root = pl.root.cast::<c_void>();
+        let root = pl.root.as_ptr().cast::<c_void>();
         let dr = drel;
         let d0 = scope_pg::relation_base(dr)?;
         let d3 = scope_pg::relation_shape(dr)?;
@@ -493,8 +481,8 @@ pub fn add_dim_rel(
             || nodes::rel_security_ok(root.cast(), dr)? == 0
             || !dim_rel_budget_ok(
                 f64::from_bits(scope_pg::relation_size(dr)?[0]),
-                f64::from_bits(scope_pg::relation_size(pl.pairs.cast())?[0]),
-                f64::from_bits(scope_pg::relation_size(pl.fact.cast())?[0]),
+                f64::from_bits(scope_pg::relation_size(raw(pl.pairs))?[0]),
+                f64::from_bits(scope_pg::relation_size(pl.fact.as_ptr().cast())?[0]),
             )
         {
             return Ok(false);
@@ -509,7 +497,7 @@ pub fn add_dim_rel(
         let mut used_out = false;
         if !dim_join_edge(
             root.cast(),
-            pl.fact.cast(),
+            pl.fact.as_ptr().cast(),
             dr,
             &mut is_left,
             &mut pk_att,

@@ -8,21 +8,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
-pub(crate) fn close_scope(sp: NodeOpt<'_>) -> Result<(), SiftError> {
-    let sp = ptr_of(sp);
-    let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
-    let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
-    if !sum.is_null() {
-        pg::index_close(sum, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    }
-    pg::relation_close(irel, sift_pg_base::pg::LockMode::NO_LOCK)
-}
-pub(crate) fn finish_summary(sp: NodeOpt<'_>) -> Result<i64, SiftError> {
-    let sp = ptr_of(sp);
-    let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
-    let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
-    if !sum.is_null() { Ok(1) } else { bridge::tail::scope_count(sp, irel) }
-}
 pub(crate) fn marker_flags(clause: NodeOpt<'_>) -> Result<(bool, bool), SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
@@ -258,23 +243,6 @@ pub(crate) fn explain_scope_marker(
         exp_txt(c"Remaining Scope Filter", left)?;
     }
     Ok(())
-}
-pub(crate) fn member_column(sp: NodeOpt<'_>, expression: NodeOpt<'_>) -> Result<(bool, i32, i64), SiftError> {
-    let (sp, expression) = (ptr_of(sp), ptr_of(expression));
-    let br = pg::ast_strip_relabel(expression);
-    let is_v = !br.is_null() && node_tags(br, false).1 == 6;
-    let ic = if is_v {
-        crate::plan::host::invoke::int_ptr_ptr(sift_agg_scope_index_col as *mut PgNode, sp, br)? as i32
-    } else {
-        0
-    };
-    // SAFETY: `sp` is the plan of the scope, which outlives this call.
-    let plan = unsafe { &*sp.cast::<crate::plan::abi::scope::CScopePlan>() };
-    let pc = period_slot(plan, expression)?.map_or(0, i64::from);
-    Ok((is_v, ic, pc))
-}
-pub(crate) fn member_rollup(sp: NodeOpt<'_>) {
-    fd_set(ptr_of(sp), FD_SCOPEPLAN_SPEC_MEMBER_ROLLUP, 1);
 }
 pub(crate) fn index_legs(oid: u64) -> Result<(bool, Vec<[u64; 3]>), SiftError> {
     let io_a = pg::index_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;

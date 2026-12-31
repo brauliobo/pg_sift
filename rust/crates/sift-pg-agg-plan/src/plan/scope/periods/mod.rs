@@ -7,15 +7,15 @@ mod search;
 mod series;
 pub mod window;
 
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::compile::scope_col_slot;
 use crate::plan::scope::keys_cube::KIND_PERIOD;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth, list_ptrs, p2u, strip_relabel,
-    tag, u2p,
+    bms_is_member, expr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth, list_ptrs, p2u, raw,
+    strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::{fact_attno, opfamily};
 use core::ffi::c_int;
@@ -91,18 +91,18 @@ impl<'a> Periods<'a> {
     ///
     /// # Safety
     /// The plan belongs to a query that is being planned for `'a`, and the current memory context lives as long.
-    pub unsafe fn new(plan: &CScopePlan) -> Result<Self, SiftError> {
+    pub unsafe fn new(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
         let rel = |rel: *mut sift_abi::HostRelOptInfo| scope_pg::relation_base(rel.cast()).map(|base| base.0 as u32);
         let time_col = plan.layout.time_col;
         let (att, time_family) =
             if time_col == 0 { (0, 0) } else { (fact_attno(plan, time_col)?, opfamily(plan, time_col)?) };
-        let periods = if plan.period_rel.is_null() { None } else { Some(rel(plan.period_rel)?) };
+        let periods = if plan.period_rel.is_none() { None } else { Some(rel(raw(plan.period_rel))?) };
         // SAFETY: the caller answers for the memory context.
         let reader = NodeReader::new(unsafe { McxtRef::from_raw(ptr::null_mut()) });
         Ok(Self {
             exprs: Exprs::default(),
-            host: Catalog { reader, root: plan.root, time_family },
-            scope: Scope { time: Column { rel: rel(plan.fact)?, att }, periods },
+            host: Catalog { reader, root: plan.root.as_ptr().cast(), time_family },
+            scope: Scope { time: Column { rel: rel(plan.fact.as_ptr().cast())?, att }, periods },
             query: PeriodQuery::default(),
             arms: ptr::null(),
         })
@@ -112,10 +112,10 @@ impl<'a> Periods<'a> {
     ///
     /// # Safety
     /// See [`Self::new`].
-    pub unsafe fn with_arms(plan: &CScopePlan) -> Result<Self, SiftError> {
+    pub unsafe fn with_arms(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
         // SAFETY: the caller answers for the plan and its nodes.
         let mut periods = unsafe { Self::new(plan) }?;
-        for rinfo in list_ptrs(scope_pg::relation_base(plan.fact.cast())?.1) {
+        for rinfo in list_ptrs(scope_pg::relation_base(plan.fact.as_ptr().cast())?.1) {
             let clause = periods.plan_node(nodes::restrict_info_fields(rinfo)?.0);
             let is_or = |clause: NodeRef<'_>| {
                 clause.cast::<BoolExpr>().is_some_and(|expr| expr.boolop() == BoolExprType::OR_EXPR)
@@ -135,7 +135,7 @@ impl<'a> Periods<'a> {
     }
 
     /// Takes `clause` as a time window. False when it is not one.
-    pub fn bound(&mut self, plan: &CScopePlan, clause: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
+    pub fn bound(&mut self, plan: &ScopePlan<'_>, clause: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
         if plan.layout.time_col == 0 {
             return Ok(false);
         }
@@ -144,7 +144,7 @@ impl<'a> Periods<'a> {
     }
 
     /// Takes `group` as the truncated time the query groups by. False when it is not one or the plan has one.
-    pub fn time_group(&mut self, plan: &mut CScopePlan, group: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
+    pub fn time_group(&mut self, plan: &mut ScopePlan<'_>, group: Option<NodeRef<'a>>) -> Result<bool, SiftError> {
         if plan.layout.time_col == 0 || !plan.month_expr.is_null() {
             return Ok(false);
         }
@@ -160,7 +160,7 @@ impl<'a> Periods<'a> {
                 Interval::default()
             }
         };
-        plan.month_expr = raw(group).cast();
+        plan.month_expr = raw(group);
         let spec = &mut plan.spec;
         spec.by_month = true;
         spec.time_type = found.time_type.oid();
@@ -176,14 +176,14 @@ impl<'a> Periods<'a> {
     }
 
     /// The output column of `expr` when it labels the periods.
-    pub fn label(&mut self, plan: &mut CScopePlan, expr: Option<NodeRef<'a>>) -> Result<Option<c_int>, SiftError> {
+    pub fn label(&mut self, plan: &mut ScopePlan<'_>, expr: Option<NodeRef<'a>>) -> Result<Option<c_int>, SiftError> {
         let id = self.read(expr)?;
         let labels = &mut self.query.labels;
         let position = match labels.iter().position(|&label| label == id) {
             Some(position) => position,
             None if self.scope.label(&self.exprs, &mut self.host, id)?.is_none() => return Ok(None),
             None => {
-                plan.period_exprs = u2p(lappend(p2u(plan.period_exprs), p2u(raw(expr)))?);
+                plan.period_exprs = u2p(lappend(p2u(plan.period_exprs), p2u(raw::<_, sift_abi::PgNode>(expr)))?);
                 labels.push(id);
                 labels.len() - 1
             }
@@ -192,12 +192,12 @@ impl<'a> Periods<'a> {
     }
 
     /// Writes the windows, labels and shifts of all periods into the plan. False when the summary cannot answer them.
-    pub fn finish(mut self, plan: &mut CScopePlan) -> Result<bool, SiftError> {
-        if !plan.period_rel.is_null() {
+    pub fn finish(mut self, plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
+        if plan.period_rel.is_some() {
             self.query.listed = Some(self.listed(plan)?);
         }
         let has_periods = self.query.listed.is_some() || self.query.arms.is_some() || !self.query.labels.is_empty();
-        if has_periods && (!plan.leaf.is_null() || plan.ndim_rels > 0 || plan.layout.time_col == 0) {
+        if has_periods && (plan.leaf.is_some() || plan.ndim_rels > 0 || plan.layout.time_col == 0) {
             return Ok(false);
         }
         let Some(mut found) = self.query.plan(&mut self.exprs, &mut self.host, &self.scope)? else {
@@ -216,15 +216,15 @@ impl<'a> Periods<'a> {
         Ok(true)
     }
 
-    fn listed(&mut self, plan: &CScopePlan) -> Result<PeriodRows, SiftError> {
+    fn listed(&mut self, plan: &ScopePlan<'_>) -> Result<PeriodRows, SiftError> {
         let mut listed = PeriodRows::default();
-        let period_rel = PlannedRel { root: plan.root, rel: plan.period_rel.cast() };
+        let period_rel = PlannedRel { root: plan.root.as_ptr().cast(), rel: raw(plan.period_rel) };
         for row in period_rel.const_rows()?.unwrap_or_default() {
             let row = row.into_iter().map(|value| self.read(self.plan_node(value)));
             listed.rows.push(row.collect::<Result<_, _>>()?);
         }
         let period_rel = scope_pg::relation_base(period_rel.rel)?.0 as i32;
-        for rinfo in list_ptrs(scope_pg::relation_shape(plan.fact.cast())?.2) {
+        for rinfo in list_ptrs(scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2) {
             let (clause, _, required, _) = nodes::restrict_info_fields(rinfo)?;
             if bms_is_member(period_rel, required)? {
                 listed.conditions.push(self.read(self.plan_node(clause))?);
@@ -233,7 +233,7 @@ impl<'a> Periods<'a> {
         Ok(listed)
     }
 
-    fn write_periods(&mut self, plan: &mut CScopePlan, periods: &[Period]) -> Result<(), SiftError> {
+    fn write_periods(&mut self, plan: &mut ScopePlan<'_>, periods: &[Period]) -> Result<(), SiftError> {
         let mut labels = 0;
         for period in periods {
             labels = lappend(labels, self.nodes(&period.labels)?)?;
@@ -254,7 +254,7 @@ impl<'a> Periods<'a> {
         Ok(())
     }
 
-    fn write_bounds(&mut self, plan: &mut CScopePlan, periods: &[Period]) -> Result<(), SiftError> {
+    fn write_bounds(&mut self, plan: &mut ScopePlan<'_>, periods: &[Period]) -> Result<(), SiftError> {
         let values = |bounds: fn(&Period) -> &[Bound]| -> Vec<ExprId> {
             periods.iter().flat_map(bounds).map(|bound| bound.value).collect()
         };
@@ -298,12 +298,8 @@ impl<'a> Periods<'a> {
     }
 }
 
-fn raw(node: Option<NodeRef<'_>>) -> *mut PgNode {
-    node.map_or(ptr::null_mut(), |node| node.as_ptr().cast())
-}
-
 /// The output column of a period label that `Periods` found.
-pub fn period_slot(plan: &CScopePlan, expr: *mut PgNode) -> Result<Option<c_int>, SiftError> {
+pub fn period_slot(plan: &ScopePlan<'_>, expr: *mut PgNode) -> Result<Option<c_int>, SiftError> {
     for (position, label) in list_ptrs(p2u(plan.period_exprs)).enumerate() {
         if expr_eq(u2p(label), expr)? {
             return Ok(Some(scope_col_slot(KIND_PERIOD, position as c_int)));
@@ -313,7 +309,7 @@ pub fn period_slot(plan: &CScopePlan, expr: *mut PgNode) -> Result<Option<c_int>
 }
 
 /// Both plans read the same windows and shift them alike.
-pub fn same_windows(a: &CScopePlan, b: &CScopePlan) -> Result<bool, SiftError> {
+pub fn same_windows(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftError> {
     Ok((a.spec.nperiods, a.spec.nlo, a.spec.nhi) == (b.spec.nperiods, b.spec.nlo, b.spec.nhi)
         && a.spec.bounds() == b.spec.bounds()
         && a.spec.has_period_shift == b.spec.has_period_shift

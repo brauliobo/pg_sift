@@ -4,7 +4,7 @@ pub mod arms;
 #[cfg(feature = "host-pg")]
 pub mod pairs;
 use crate::guard;
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
+use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::join::pg::u64_p;
 use crate::plan::scope::dim_compose::pack_special_joins;
 use crate::plan::scope::keys_cube::keys::pairs_attno;

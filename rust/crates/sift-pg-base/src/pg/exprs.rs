@@ -209,6 +209,28 @@ pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> Result<bool, SiftError
     // SAFETY: the expressions are live, or null.
     Ok(guard(|| unsafe { sys::equal(raw_node(a).cast(), raw_node(b).cast()) })?)
 }
+/// Whether two constants have the same value; NULL is equal only to NULL.
+pub fn same_value(a: PgRef<'_, sys::Const>, b: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {
+    let (Some(left), Some(right)) = (a.value(), b.value()) else { return Ok(a.constisnull() == b.constisnull()) };
+    let collation = if a.constcollid() == 0 { sys::DEFAULT_COLLATION_OID } else { a.constcollid() };
+    // SAFETY: the values are of the type of the constants, and the type cache entry lives as long as the backend.
+    Ok(guard(|| unsafe {
+        let kind = sys::lookup_type_cache(a.consttype(), sys::TYPECACHE_EQ_OPR_FINFO as c_int);
+        if (*kind).eq_opr_finfo.fn_oid == 0 {
+            return sys::datum_image_eq(left, right, a.constbyval(), a.constlen());
+        }
+        sys::FunctionCall2Coll(&raw mut (*kind).eq_opr_finfo, collation, left, right) & 0xFF != 0
+    })?)
+}
+/// Whether the constants of both lists have the same values, up to the end of the shorter one.
+pub fn same_values(a: List<'_>, b: List<'_>) -> Result<bool, SiftError> {
+    for (a, b) in a.of::<sys::Const>().zip(b.of::<sys::Const>()) {
+        if !same_value(a, b)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 /// `None` when there is no such function.
 pub fn function_name(function: u32) -> Result<Option<String>, SiftError> {
     // SAFETY: the catalog lookup takes any OID and gives a new string, or null.

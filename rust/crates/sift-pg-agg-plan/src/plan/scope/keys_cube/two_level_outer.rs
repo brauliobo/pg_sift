@@ -1,8 +1,9 @@
 use super::mm_test;
 use super::two_level::{InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var};
 use crate::guard::opt_slice_mut;
-use crate::plan::abi::scope::{CScopePlan, pg_regrow_array, plain_agg_col};
+use crate::plan::abi::scope::{ScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
+use crate::plan::scope::columns::column_path;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{list_first, list_len, list_nth, strip_relabel, tag};
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
@@ -78,16 +79,16 @@ fn parse_measure_bins(measures: &str, path: &str) -> Option<[f64; 2]> {
     None
 }
 
-fn pf_bin_cuts(p: *const CScopePlan, vidx: u8) -> Result<Option<[f64; 2]>, SiftError> {
-    let pl = unsafe { &*p };
+fn pf_bin_cuts(pl: &ScopePlan<'_>, vidx: u8) -> Result<Option<[f64; 2]>, SiftError> {
     let gi = usize::from(pl.spec.lc_group_idx);
     if gi >= usize::from(pl.layout.nlist_cubes) || usize::from(vidx) >= 2 {
         return Ok(None);
     }
     let raw_vleaf = pl.layout.list_cubes[gi].val_leaf[usize::from(vidx)];
-    let ci = cat::tail::schema_col(p.cast(), 0, u64::from(raw_vleaf))?;
-    if !pl.summary.is_null() && ci[2] != 0 {
-        let val_path = unsafe { crate::guard::cstr_or_empty(addr_ptr(ci[2])) };
+    let columns = pl.columns()?;
+    let stored = columns.get(usize::from(raw_vleaf)).filter(|column| !column.path.is_null());
+    if let Some(stored) = stored.filter(|_| !pl.summary.is_null()) {
+        let val_path = column_path(stored);
         let mut opts = SiftScopeOptionsC {
             member: 0,
             time: 0,
@@ -122,7 +123,7 @@ fn pf_bin_cuts(p: *const CScopePlan, vidx: u8) -> Result<Option<[f64; 2]>, SiftE
 }
 
 fn match_pf_bin_atom(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -188,7 +189,7 @@ fn match_pf_bin_atom(
 }
 
 fn match_pf_bin_pred(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     pred: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -224,7 +225,7 @@ fn match_pf_bin_pred(
 }
 
 unsafe fn compile_outer_agg(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     agg: *mut sift_abi::PgNode,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -326,7 +327,7 @@ unsafe fn compile_outer_agg(
 }
 
 pub(super) unsafe fn walk_outer_expr(
-    p: &mut CScopePlan,
+    p: &mut ScopePlan<'_>,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -336,7 +337,7 @@ pub(super) unsafe fn walk_outer_expr(
 }
 
 pub(super) unsafe fn walk_outer_expr_ex<F>(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -344,7 +345,7 @@ pub(super) unsafe fn walk_outer_expr_ex<F>(
     on_extra_var: &mut F,
 ) -> Result<bool, SiftError>
 where
-    F: FnMut(&mut CScopePlan, u64) -> Result<bool, SiftError>,
+    F: FnMut(&mut ScopePlan<'_>, u64) -> Result<bool, SiftError>,
 {
     unsafe {
         if node == 0 {

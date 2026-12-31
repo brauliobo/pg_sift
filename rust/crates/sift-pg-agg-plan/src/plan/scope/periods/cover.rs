@@ -1,6 +1,6 @@
 use super::is_int_type;
 use crate::guard::opt_slice;
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
+use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::keys::key_bound;
@@ -118,7 +118,7 @@ pub fn cover_semi_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_ab
         && nodes::rel_security_ok(root.cast(), rel)? != 0
         && nodes::volatile(crate::pg::node_ptr(r0_info.1))? == 0)
 }
-fn scope_key_op(p: &CScopePlan, op: u64, keys: &[i64], extra: [u64; 2]) -> Result<[u64; 4], SiftError> {
+fn scope_key_op(p: &ScopePlan<'_>, op: u64, keys: &[i64], extra: [u64; 2]) -> Result<[u64; 4], SiftError> {
     let args = [
         u64::from(p.spec.relid),
         u64::from(p.spec.summary_oid),
@@ -128,7 +128,7 @@ fn scope_key_op(p: &CScopePlan, op: u64, keys: &[i64], extra: [u64; 2]) -> Resul
         extra[0],
         extra[1],
     ];
-    exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), op, args)
+    exec::host_operation(exec::HostOperation::Scope, p.scope_node(), op, args)
 }
 /// The distinct keys of an integer or integer array constant in order, none for NULL and for other types.
 fn constant_keys(value: u64) -> Result<Vec<i64>, SiftError> {
@@ -146,7 +146,7 @@ fn constant_keys(value: u64) -> Result<Vec<i64>, SiftError> {
     Ok(all)
 }
 /// Takes `member = ANY (integers)` as the members that the scan of a scope key covers.
-pub fn compile_member_cover(p: &mut CScopePlan, clause: u64) -> Result<bool, SiftError> {
+pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, SiftError> {
     if tag(clause)? != ST_SCALAR_ARRAY_OP
         || p.spec.topk
         || p.spec.scan
@@ -188,7 +188,7 @@ pub fn compile_member_cover(p: &mut CScopePlan, clause: u64) -> Result<bool, Sif
     Ok(true)
 }
 /// The summary can read the listed members of the scope key. Unknown keys are checked during execution.
-fn covers_constant(p: &CScopePlan, members: &[i64]) -> Result<bool, SiftError> {
+fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError> {
     if members.is_empty() {
         return Ok(false);
     }
@@ -208,15 +208,15 @@ fn covers_constant(p: &CScopePlan, members: &[i64]) -> Result<bool, SiftError> {
         p2u(members.as_ptr()),
         members.len() as u64,
     ];
-    Ok(exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), 0, args)?[0] != 0)
+    Ok(exec::host_operation(exec::HostOperation::Scope, p.scope_node(), 0, args)?[0] != 0)
 }
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
-pub fn topk_in_reach(p: &CScopePlan) -> Result<bool, SiftError> {
+pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
     let key = p2u(p.key_expr);
     if !p.spec.ranged
         || p.spec.nhi <= 0
         || tag(key)? != ST_CONST
-        || exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), 1, [])?[0] == 2
+        || exec::host_operation(exec::HostOperation::Scope, p.scope_node(), 1, [])?[0] == 2
     {
         return Ok(true);
     }
@@ -355,13 +355,13 @@ pub fn folded_rel(
     Ok(cover.map_or((0, 0), |cover| (cover.varno, cover.att)))
 }
 pub fn key_state(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     published: &mut bool,
     dirty_members: &mut i32,
     dirty_lookup_pages: &mut f64,
 ) -> Result<bool, SiftError> {
     let pl = p;
-    if pl.summary_index.is_null() || !pl.spec.key_given || pl.key_expr.is_null() {
+    if pl.summary_index.is_none() || !pl.spec.key_given || pl.key_expr.is_null() {
         return Ok(false);
     }
     if tag((pl.key_expr) as usize as u64)? != 2 {
@@ -392,17 +392,17 @@ pub fn resolve_semi(
     let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
     Ok(CSiftScopeSemi { base: u2p(base), rels: rels.cast(), folded, folded_att })
 }
-pub fn attach_cover_semi(pl: &mut CScopePlan) -> Result<bool, SiftError> {
+pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     unsafe {
         if pl.folded == 0 || pl.folded_member_att == 0 {
             return Ok(true);
         }
-        let crel = rel_at(pl.root.cast(), pl.folded as i32)?;
+        let crel = rel_at(pl.root.as_ptr().cast(), pl.folded as i32)?;
         if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel.is_null() || scope_pg::relation_shape(crel)?.3 == 0
         {
             return Ok(false);
         }
-        let crte = rte_fetch(pl.root.cast(), pl.folded)?;
+        let crte = rte_fetch(pl.root.as_ptr().cast(), pl.folded)?;
         let r0 = scope_pg::range_entry(crte)?;
         let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
             let subroot = crate::pg::node_ptr(scope_pg::relation_size(crel)?[3]);
@@ -445,9 +445,9 @@ pub fn attach_cover_semi(pl: &mut CScopePlan) -> Result<bool, SiftError> {
             pl.folded_member_att as u64,
         )?;
         let _ = cat::add_column(pt, mv)?;
-        let _ = cat::cost_target(pl.root.cast(), pt)?;
+        let _ = cat::cost_target(pl.root.as_ptr().cast(), pt)?;
         let c_ch = scope_pg::relation_shape(crel)?.3;
-        pl.member_cover_path = cat::project_path(pl.root.cast(), crel, c_ch, pt)?.cast();
+        pl.member_cover_path = cat::project_path(pl.root.as_ptr().cast(), crel, c_ch, pt)?.cast();
         pl.spec.has_member_rel = true;
         pl.spec.has_member_subset = true;
         Ok(true)
@@ -462,7 +462,7 @@ pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftEr
     Ok(false)
 }
 /// A plan that counts each pair once needs its scope key bound, and to one key unless it lists the rows.
-pub fn semi_ok(p: &mut CScopePlan) -> Result<bool, SiftError> {
+pub fn semi_ok(p: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     Ok(!(p.semi || p.once) || (key_bound(p)? && (!p.spec.key_array || p.spec.scan || p.spec.topk) && !p.spec.by_key))
 }
 pub fn reads_rel(n: *mut sift_abi::PgNode, rel: u32) -> Result<bool, SiftError> {

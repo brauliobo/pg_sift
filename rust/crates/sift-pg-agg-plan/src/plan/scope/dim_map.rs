@@ -1,11 +1,11 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
-    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopePlan, CScopeSpec, CSiftScopeLayout, pg_palloc_map,
+    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeSpec, CSiftScopeLayout, ScopePlan, pg_palloc_map,
     pg_regrow_array,
 };
-use crate::plan::fuse::show::sift_agg_scope_compile_dim_set;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{add_dim_str, dim_build_join_path, dim_extract_pred, dim_fk_col, scalar_dim};
+use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::scope::pg_leaf::{
@@ -14,6 +14,8 @@ use crate::plan::scope::pg_leaf::{
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::{Node, ScalarArrayOpExpr};
 use sift_scope_plan::dim::{
     DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc, LayoutRollupDesc,
     compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims, find_layout_dim, is_dim_col, make_dim_fclause,
@@ -34,14 +36,14 @@ fn parse_pred_kind(kind: u8) -> Option<DimPredKind> {
         _ => None,
     }
 }
-pub fn sift_agg_scope_find_layout_dim(p: &CScopePlan, col: c_int, path: c_int, kind: u8) -> c_int {
+pub fn sift_agg_scope_find_layout_dim(p: &ScopePlan<'_>, col: c_int, path: c_int, kind: u8) -> c_int {
     find_layout_dim(&layout_dims_vec(&p.layout), col, path, kind)
 }
-pub fn sift_agg_scope_is_dim_col(p: &CScopePlan, col: c_int) -> bool {
+pub fn sift_agg_scope_is_dim_col(p: &ScopePlan<'_>, col: c_int) -> bool {
     is_dim_col(&layout_dims_vec(&p.layout), col)
 }
 pub(crate) fn add_dim_group_entry(
-    plan: &mut CScopePlan,
+    plan: &mut ScopePlan<'_>,
     dg: CScopeDimGroup,
     derived_node: *mut sift_abi::PgNode,
     gexpr: *mut sift_abi::PgNode,
@@ -70,40 +72,32 @@ pub(crate) fn add_dim_group_entry(
     };
     Ok(slot)
 }
-fn append_dim_str_node(plan: &mut CScopePlan, node: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
+fn append_dim_str_node(plan: &mut ScopePlan<'_>, node: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
     let idx = list_len((plan.spec.dim_strs) as usize as u64)?;
     plan.spec.dim_strs = u2p(lappend((plan.spec.dim_strs) as usize as u64, (node) as usize as u64)?);
     Ok(idx)
 }
-pub unsafe fn sift_agg_scope_add_dim_group(plan: &mut CScopePlan) -> c_int {
+pub unsafe fn sift_agg_scope_add_dim_group(plan: &mut ScopePlan<'_>) -> c_int {
     unsafe { pg_regrow_array(&mut plan.spec.dim_groups, plan.spec.ngroup_dims, &mut plan.cap_groups, 4) };
     plan.spec.ngroup_dims += 1;
     plan.spec.ngroup_dims - 1
 }
-pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(p: *mut CScopePlan, flt: CScopeDimFilter) -> bool {
+pub fn add_dim_filter(plan: &mut ScopePlan<'_>, filter: CScopeDimFilter) {
+    let at = plan.spec.ndim_filters as usize;
+    // SAFETY: the array of a plan holds its filters, and now one more.
     unsafe {
-        let mut ok = false;
-        sift_pg_base::ffi_catch_or!(
-            (),
-            if let Some(plan) = p.as_mut() {
-                pg_regrow_array(&mut plan.spec.dim_filters, plan.spec.ndim_filters, &mut plan.cap_filters, 4);
-                let idx = plan.spec.ndim_filters as usize;
-                let dst = opt_slice_mut(plan.spec.dim_filters, idx + 1);
-                dst[idx] = flt;
-                plan.spec.ndim_filters += 1;
-                if (0..32).contains(&flt.dim) {
-                    plan.spec.dim_mask |= 1u32 << (flt.dim as u32);
-                }
-                ok = true;
-            }
-        );
-        ok
+        pg_regrow_array(&mut plan.spec.dim_filters, plan.spec.ndim_filters, &mut plan.cap_filters, 4);
+        opt_slice_mut(plan.spec.dim_filters, at + 1)[at] = filter;
+    }
+    plan.spec.ndim_filters += 1;
+    if (0..32).contains(&filter.dim) {
+        plan.spec.dim_mask |= 1u32 << (filter.dim as u32);
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_out_group(p: &mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_compile_dim_out_group(p: &mut ScopePlan<'_>, g: *mut sift_abi::PgNode) -> bool {
     unsafe { sift_agg_scope_dim_out_slot(p, g) >= 0 }
 }
-pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -117,7 +111,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut CScopePlan) -> bool {
                 if d < 0 {
                     return Ok(());
                 }
-                let dr = crate::plan::views::ScopePlanView::new(plan).dim_rels()[k];
+                let dr = plan.dim_rels()[k];
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, n)[k];
                 dj.dim = d;
                 dj.left = dr.left;
@@ -126,9 +120,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut CScopePlan) -> bool {
                 if !dr.left {
                     let flt =
                         CScopeDimFilter { dim: d, op: 4, neg: 0, ival: k as i64, str_idx: 0, funcid: 0, collid: 0 };
-                    if !sift_agg_scope_add_dim_filter(plan, flt) {
-                        return Ok(());
-                    }
+                    add_dim_filter(plan, flt);
                 } else if dr.check_dup && (0..32).contains(&d) {
                     plan.spec.dim_mask |= 1u32 << (d as u32);
                 }
@@ -140,12 +132,13 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut CScopePlan) -> bool {
         ok
     }
 }
-pub unsafe fn sift_agg_scope_finalize_dims(plan: &mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_finalize_dims(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
             let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
-            let aggs: Vec<DimAggCheck> = crate::plan::views::ScopePlanView::new(plan)
+            let aggs: Vec<DimAggCheck> = plan
+                .spec
                 .aggs()
                 .iter()
                 .map(|a| DimAggCheck { kind: a.kind, attno: a.arg.attno, fclause: a.fclause })
@@ -163,7 +156,7 @@ pub unsafe fn sift_agg_scope_finalize_dims(plan: &mut CScopePlan) -> bool {
                 .collect();
             let Some((used, use_rollup)) = finalize_dims(
                 plan.spec.dim_mask,
-                !plan.leaf.is_null(),
+                plan.leaf.is_some(),
                 plan.spec.by_month,
                 grain,
                 plan.spec.map_each,
@@ -217,10 +210,9 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
             let Some(spec) = s.as_ref() else {
                 return Ok(ptr::null_mut());
             };
-            let sv = crate::plan::views::ScopeSpecView::new(spec);
-            let fs: Vec<DimFilterPack> = map_opt_vec(sv.dim_filters());
-            let gs: Vec<DimGroupPack> = map_opt_vec(sv.dim_groups());
-            let js: Vec<DimJoinPack> = map_opt_vec(sv.dim_joins());
+            let fs: Vec<DimFilterPack> = map_opt_vec(spec.dim_filters());
+            let gs: Vec<DimGroupPack> = map_opt_vec(spec.dim_groups());
+            let js: Vec<DimJoinPack> = map_opt_vec(spec.dim_joins());
             let hdr = DimPackHdr {
                 group_dim: spec.group_dim,
                 group_dim_type: spec.group_dim_type,
@@ -299,7 +291,7 @@ pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mu
     }
 }
 pub unsafe fn sift_agg_scope_compile_dim_filter(
-    plan: &mut CScopePlan,
+    plan: &mut ScopePlan<'_>,
     filter: *const sift_abi::PgNode,
     fclause_out: *mut c_int,
 ) -> bool {
@@ -336,12 +328,16 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
         ok
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_qual(p: &mut CScopePlan, clause: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_compile_dim_qual(p: &mut ScopePlan<'_>, clause: *mut sift_abi::PgNode) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
             if tag((clause) as usize as u64)? == 5 {
-                ok = sift_agg_scope_compile_dim_set(ptr::from_mut(p).cast(), clause);
+                let test = PgRef::<Node>::from_raw(clause.cast()).and_then(|clause| clause.cast::<ScalarArrayOpExpr>());
+                ok = match test {
+                    Some(test) => compile_dim_set(p, test)?,
+                    None => false,
+                };
                 return Ok(());
             }
             let Some(pred) = dim_extract_pred(p, clause, true)? else {
@@ -360,13 +356,14 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(p: &mut CScopePlan, clause: *mut s
                 0
             };
             let flt = CScopeDimFilter { dim: r.dim, op: r.op, neg: r.neg, ival: r.ival, str_idx, funcid: 0, collid: 0 };
-            ok = sift_agg_scope_add_dim_filter(p, flt);
+            add_dim_filter(p, flt);
+            ok = true;
             Ok(())
         })();
         ok
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: *mut sift_abi::PgNode) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -416,6 +413,6 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut CScopePlan, g: *mut si
         ok
     }
 }
-pub unsafe fn sift_agg_scope_dim_join_paths(plan: &CScopePlan) -> *mut sift_abi::PgNode {
+pub unsafe fn sift_agg_scope_dim_join_paths(plan: &ScopePlan<'_>) -> *mut sift_abi::PgNode {
     crate::plan::scope::lookup_graph::collect_paths(plan.ndim_rels, |index| dim_build_join_path(plan, index))
 }

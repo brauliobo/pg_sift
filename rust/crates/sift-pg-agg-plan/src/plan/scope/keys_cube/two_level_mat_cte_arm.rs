@@ -3,7 +3,6 @@ use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_union::MappedArm;
-use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
@@ -23,6 +22,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
+use sift_pg_sys::pg::IndexOptInfo;
 
 pub(super) struct MemberArmMeta {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
@@ -178,18 +178,18 @@ fn resolve_member_join_rel(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn compile_member_arm(
-    tc: &TryAuxCtx,
+pub(super) fn compile_member_arm<'p>(
+    tc: &TryAuxCtx<'p>,
     arm: &MappedArm,
     target_sum_oid: u32,
     target_ord: i32,
     sub_ncols: usize,
-) -> Result<Option<DirectArmResult>, SiftError> {
+) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
         let subroot = arm.root;
         let base_raw = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
         let base = strip_oj_relids(subroot, base_raw)?;
-        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, subroot, base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(ptr::from_ref(tc.scope).cast(), subroot, base)?;
         let inner_rels = bms_del(bms_copy(base)?, inner_folded as i32)?;
         let rel_cnt = bms_count(inner_rels)?;
         if !(3..=8).contains(&rel_cnt) {
@@ -280,9 +280,8 @@ pub(super) fn compile_member_arm(
             inner_folded,
             inner_folded_att,
         )?;
-        let ixs = scope_pg::relation_size(fact)?[2];
-        for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-            let Some((mut cand, nscopes)) = open_scope_candidate(&p, fact, addr_ptr(item))? else {
+        for index in p.fact.indexlist().of::<IndexOptInfo>() {
+            let Some((mut cand, nscopes)) = open_scope_candidate(&p, index)? else {
                 continue;
             };
             for ord in 0..nscopes {
@@ -290,10 +289,8 @@ pub(super) fn compile_member_arm(
                     continue;
                 }
                 reset_plan_spec(&mut cand, ord);
-                let s = cand.scope.cast::<CSiftScopeOpsPrefix>();
                 if (target_sum_oid != 0 && cand.spec.summary_oid != target_sum_oid)
-                    || s.is_null()
-                    || (*s).exec.is_null()
+                    || !cand.has_exec()
                     || cand.summary.is_null()
                 {
                     continue;
@@ -336,7 +333,7 @@ pub(super) fn compile_member_arm(
                     return Ok(Some(res));
                 }
             }
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+            cand.close()?;
         }
         Ok(None)
     }

@@ -59,7 +59,7 @@ agg_node_colls_det(const Node *n)
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 extern SiftStatus sift_rs_cte_member_att(void *arg, const void *expr, int *att, Oid *typid, SiftErrBuf *err);
 extern SiftStatus sift_rs_cte_resolve_datum(void *cx, const void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err);
-#define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[367])
+#define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[363])
 static bool ap_union_inval_reg = false;
 static void ap_union_ix_inval_cb(Datum a pg_attribute_unused(), int cid pg_attribute_unused(), uint32 hv pg_attribute_unused()) { sift_rs_union_ix_cache_inval_cb(); }
 
@@ -251,7 +251,7 @@ ap_d_pl_cte_host(ApCteHost *a)
 		}
 }
 
-/* op 304: Scope-specific PG/Sift catalog & ScopePlan leaves */
+/* op 304: Scope-specific PG/Sift catalog leaves */
 static void
 ap_d_scope_cat(ApScopeCatalog *a)
 {
@@ -337,44 +337,7 @@ ap_d_scope_cat(ApScopeCatalog *a)
 		return;
 	}
 	if (sub == 3) {
-		if (a->kind == 3) {
-			FmgrInfo	fl;
-			ErrorSaveContext es = {T_ErrorSaveContext};
-			Datum		d = 0;
-
-			fmgr_info(F_DATE_IN, &fl);
-			a->action = InputFunctionCallSafe(&fl, (char *) p0, InvalidOid, -1, (Node *) &es, &d) && !es.error_occurred;
-			a->lookup = (uint64) d;
-		} else if (a->kind == 4) {
-			Interval	iv2 = {.time = (TimeOffset) in[2], .day = (int32) in[1], .month = (int32) in[0]};
-			Datum		d = DirectFunctionCall2(timestamp_pl_interval, TimestampGetDatum((Timestamp) x0), IntervalPGetDatum(&iv2));
-
-			a->action = (uint64) DatumGetTimestamp(d);
-			a->lookup = (uint64) DirectFunctionCall1(timestamp_date, d);
-		} else
-			a->action = a->kind == 5 ? (uint64) sift_int_key((Oid) x0, (Datum) in[0]) : (uint64) DatumGetBool(DirectFunctionCall2(jsonb_eq, (Datum) in[0], (Datum) in[1]));
-		return;
-	}
-	if (sub == 4) {
-		const ScopePlan *p = (const ScopePlan *) p0;
-		SiftStoreSchema sch;
-		SiftAggRel	rel = {.relid = p->fact->relid, .reloid = p->spec.relid, .index = p->index, .ops = p->ops, .numeric_paths = true, .int_casts = p->ops->jsonb->int_casts};
-		SiftAggCol	col = {0};
-		List	   *keys = NIL;
-
-		a->action = 0;
-		if (p->index != NULL)
-			rel.colrel = sift_col_rel(p->irel);
-		else if (p->ops->schema(p->spec.relid, true, &sch))
-			rel.table = &sch;
-		else
-			return;
-		if (!(in[0] == 0 ? sift_agg_json_read(&rel, (const Expr *) p1, &col) : (sift_agg_json_read(&rel, (const Expr *) p1, &col) || sift_agg_json_map_member(&rel, (const Expr *) p1, &col, &keys))))
-			return;
-		*a = (ApScopeCatalog){.action = 1, .lookup = (uint64) (uint32) col.attno | ((uint64) (uint32) col.jleaf << 32), .flags = (uint64) col.typid |
-									((uint64) (uint32) sift_agg_rel_leaves(&rel)->cols[col.jleaf - 1].store << 32), .type_id = (keys != NIL && sift_agg_rel_leaves(&rel)->cols[col.jleaf - 1].parent >= 0)
-									? SIFT_U64_PTR(strVal(llast(keys)))
-									: 0};
+		a->action = a->kind == 5 ? (uint64) sift_int_key((Oid) x0, (Datum) in[0]) : (uint64) DatumGetBool(DirectFunctionCall2(jsonb_eq, (Datum) in[0], (Datum) in[1]));
 		return;
 	}
 	if (sub == 6) {

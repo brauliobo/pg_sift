@@ -2,14 +2,14 @@ use super::two_level::{
     AP_RTE_CTE, AP_RTE_RELATION, ST_BOOLEXPR, ST_NULLTEST, ST_RTREF, ST_VAR, addr_ptr, ptr_addr,
     query_plain_select_shape,
 };
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
+use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
 use crate::plan::scope::matching::arms::any_sublink_lhs;
 use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{list_len, list_nth, rte_fetch, strip_relabel, tag};
+use crate::plan::scope::pg_leaf::{list_len, list_nth, raw, rte_fetch, strip_relabel, tag};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
 use core::ptr;
@@ -199,13 +199,14 @@ pub(super) fn extract_mat_cte_sublinks_ex(
 /// Match a `MATERIALIZED` member CTE whose `WHERE` clause intersects two scope
 /// `IN` sublinks (one matching `cand`'s single-leg scope `ord` and the other
 /// matching a sibling scope cover probe via `sift_agg_scope_match_union_probe`).
-pub(super) unsafe fn try_match_twoscope_mat_cte(pl: &mut CScopePlan, ord: i32) -> Result<bool, SiftError> {
+pub(super) unsafe fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Result<bool, SiftError> {
     unsafe {
-        if pl.pairs.is_null() {
+        if pl.pairs.is_none() {
             return Ok(false);
         }
-        let p_rti = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
-        let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root, p_rti, false)? else {
+        let p_rti = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
+        let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root.as_ptr().cast(), p_rti, false)?
+        else {
             return Ok(false);
         };
         if sublinks.len() != 2 {

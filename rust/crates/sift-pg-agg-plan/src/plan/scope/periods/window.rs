@@ -1,6 +1,6 @@
 //! How many time groups the windows of a scope summary query span.
 
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::window::window_bound;
 use sift_scope_plan::window::{
     BOUND_UTC_ONLY, GRAIN_DAY, GRAIN_MONTH, GRAIN_QUARTER, GRAIN_WEEK, GRAIN_YEAR, OID_DATE, OID_TIMESTAMP,
@@ -41,7 +41,7 @@ unsafe fn bound_expr_day(exprs: *const sift_pg_sys::List, idx: usize, strat: i32
     Some(d)
 }
 
-pub unsafe fn window_grain_buckets(p: &CScopePlan) -> Option<f64> {
+pub unsafe fn window_grain_buckets(p: &ScopePlan<'_>) -> Option<f64> {
     if !p.spec.by_month || p.month_expr.is_null() || !p.spec.ranged {
         return None;
     }

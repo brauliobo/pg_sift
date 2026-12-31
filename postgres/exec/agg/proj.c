@@ -436,7 +436,6 @@ SiftStatus sift_pg_f2exec_agg_scope_repair_reason(void **p_0, bool b_0, bool b_1
 									   ? sift_scope_xs.fallback
 									   : sift_agg_scope_repair_reason(b_0, b_1, sift_scope_xs.delta.updates > 0))));
 }
-SiftStatus sift_pg_f2exec_agg_scope_const_lists_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_scope_const_lists_equal((const List *) p_0, (const List *) p_1))); }
 SiftStatus sift_pg_f2exec_custom_ps(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((CustomScanState *) p_0)->custom_ps = (List *) p_1)); }
 SiftStatus sift_pg_f2exec_agg_range_join_periods(void *p_0, void *p_1, void *p_2, void *p_3, bool *b_0, double *f_0, double *f_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_range_join_periods((PlannerInfo *) p_0, (RelOptInfo *) p_1,

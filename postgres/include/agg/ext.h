@@ -186,7 +186,7 @@ typedef struct SiftCardEst
 	bool		shared[SIFT_CARD_MAX_PREDS];	/* of an equality or IN list, a sampled zone holding its values holds others: their share is the share of one value of its range */
 	bool		has_uncovered_quals;
 } SiftCardEst;
-#define sift_card_estimate ((void (*)(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out)) sift_vtbl_agg_plan_host_pg[299])
+#define sift_card_estimate ((void (*)(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out)) sift_vtbl_agg_plan_host_pg[295])
 #define SIFT_OPEN_OPS			40000.0
 typedef struct SiftCostInputs
 {
@@ -499,7 +499,7 @@ extern bool sift_agg_null_range_of(MemoryContext keep, const Node *clause, Index
 extern bool sift_agg_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out);
 #define sift_agg_periodic_ranges ((bool (*)(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)) sift_vtbl_agg_plan_host_pg[168])
 extern bool sift_agg_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
-#define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[276])
+#define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[272])
 extern void sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table);
 extern void sift_agg_explain_count(ExplainState *es, const char *label, int64 value);
 extern Path *sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);

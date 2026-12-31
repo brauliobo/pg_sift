@@ -4,7 +4,7 @@ use super::{
     has_subplans, is_volatile, only_varno, plain_rel_rte, plain_select, pred_exact, range_entry_at, scope_quals,
     split_conditions,
 };
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
+use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::table_col_is_unique;
@@ -12,7 +12,7 @@ use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_free, bms_is_member, lappend, list_first, list_len, list_nth, list_ptrs, rte_fetch, strip_relabel, tag,
+    bms_free, bms_is_member, lappend, list_first, list_len, list_nth, list_ptrs, raw, rte_fetch, strip_relabel, tag,
 };
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -219,25 +219,25 @@ pub fn nested_arm(query: *mut PgNode, leg: &CSiftScopeLeg) -> Result<Option<*mut
 }
 
 /// The pairs relation of `plan` when it reads a CTE without a filter of its own.
-fn unfiltered_cte(plan: &CScopePlan) -> Result<bool, SiftError> {
-    if plan.route || plan.spec.topk || plan.spec.scan || plan.outer || plan.pairs.is_null() || plan.pairs_raw.is_null()
+fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
+    if plan.route || plan.spec.topk || plan.spec.scan || plan.outer || plan.pairs.is_none() || plan.pairs_raw.is_null()
     {
         return Ok(false);
     }
-    let pairs = plan.pairs.cast();
+    let pairs = raw(plan.pairs);
     let (rti, filter, ..) = scope_pg::relation_base(pairs)?;
-    let rte = scope_pg::range_entry(rte_fetch(plan.root.cast(), rti as u32)?)?.0;
+    let rte = scope_pg::range_entry(rte_fetch(plan.root.as_ptr().cast(), rti as u32)?)?.0;
     Ok(filter == 0
         && scope_pg::relation_shape(pairs)?.3 != 0
         && rte & 0xF == ENTRY_CTE
         && rte & ENTRY_SELF_REFERENCE == 0
-        && nodes::rel_security_ok(plan.root.cast(), pairs)? != 0)
+        && nodes::rel_security_ok(plan.root.as_ptr().cast(), pairs)? != 0)
 }
 
 /// Matches a CTE that lists the rows of a table whose unique column is `IN` the members of a scope, and returns the
 /// sub-select of the members.
 pub fn match_mat_cte(
-    plan: &mut CScopePlan,
+    plan: &mut ScopePlan<'_>,
     legs: &[CSiftScopeLeg; 2],
     count: i32,
 ) -> Result<Option<*mut PgNode>, SiftError> {
@@ -315,8 +315,8 @@ fn scope_members(select: *mut PgNode, legs: &[CSiftScopeLeg; 2], count: i32) -> 
 }
 
 /// Reads the members from the CTE when the query returns none of its columns.
-fn cover_with_members(plan: &mut CScopePlan, member: u64, column: i16) -> Result<(), SiftError> {
-    let (root, pairs) = (plan.root.cast(), plan.pairs.cast());
+fn cover_with_members(plan: &mut ScopePlan<'_>, member: u64, column: i16) -> Result<(), SiftError> {
+    let (root, pairs) = (plan.root.as_ptr().cast(), raw(plan.pairs));
     let rti = scope_pg::relation_base(pairs)?.0;
     let used = nodes::varnos(root, scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[3])?;
     let is_output = bms_is_member(rti as i32, used)?;

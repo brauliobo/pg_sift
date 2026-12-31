@@ -293,39 +293,6 @@ pub fn star_keys(
     let result = out;
     Ok(result)
 }
-pub fn scope_readable(plan: *mut sift_abi::PgNode, relation: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    Ok(invoke::bool_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_READABLE), relation)?)
-}
-pub fn scope_readiness(
-    plan: *mut sift_abi::PgNode,
-    base: *mut sift_abi::PgNode,
-    summary: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    let dr = fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
-    let snap = unsafe {
-        pg_try_call(|| {
-            if ActiveSnapshotSet() { (GetActiveSnapshot()).cast::<sift_abi::PgNode>() } else { ptr::null_mut() }
-        })
-    }?;
-    let result = if !dr.is_null() {
-        invoke::u32_ptr_ptr_ptr(dr, base, summary, snap)?
-    } else {
-        invoke::u32_ptr_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_READINESS), base, snap)?
-    };
-    Ok(result)
-}
-pub fn scope_count(plan: *mut sift_abi::PgNode, relation: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
-    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    Ok(invoke::int_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES), relation)? as i64)
-}
-pub fn scope_flags(plan: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    let result = u64::from(fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_LAYOUT) != 0)
-        | (u64::from(!fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS).is_null()) << 1);
-    Ok(result)
-}
 pub fn prune_fraction(
     store: *mut sift_abi::PgNode,
     quals: *mut sift_abi::PgNode,

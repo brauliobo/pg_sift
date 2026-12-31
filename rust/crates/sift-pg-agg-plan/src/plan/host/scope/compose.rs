@@ -49,29 +49,6 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
         };
         return Ok(true);
     }
-    if sub == 4 {
-        let in_u = |i: usize| -> u64 { unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) } };
-        let ops = fd_ptr(a.object.cast_const().cast(), FD_SCOPEPLAN_OPS);
-        let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
-        if jb.is_null() || fd_get(jb, FD_SIFTJSONBOPS_EXACT_VALUES) == 0 {
-            a.action = 0;
-            return Ok(true);
-        }
-        let mut ex = a.descriptor;
-        if in_u(0) == 2 {
-            ex = pg::ast_copy(ex.cast())?.cast();
-            fd_set(ex.cast(), FD_COERCEVIAIO_RESULTTYPE, in_u(1));
-        } else if in_u(0) == 3 {
-            ex = pg::ast_copy(ex.cast())?.cast();
-            fd_set(ex.cast(), FD_FUNCEXPR_FUNCRESULTTYPE, in_u(1));
-            fd_set(ex.cast(), FD_FUNCEXPR_FUNCID, in_u(2));
-        }
-        let mut ra = *a;
-        ra.descriptor = ex;
-        operations::pg_scope_catalog(&mut ra)?;
-        *a = ra;
-        return Ok(true);
-    }
     if sub == 6 && a.kind == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 46 | 50) {
         a.action = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),

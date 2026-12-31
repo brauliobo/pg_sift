@@ -27,24 +27,6 @@ pub fn unfiltered_aggregate_kind(a: *mut sift_abi::PgNode) -> Result<(u64, u64),
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup))
 }
-pub fn json_measure_leaf(
-    a: *const sift_abi::PgNode,
-    b: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
-    ap.action = 4;
-    ap.object = a as *mut _;
-    ap.descriptor = u2p(b).cast();
-    ap.flags = b;
-    ap.context = args.as_mut_ptr().cast();
-    operations::scope_catalog(&mut ap)?;
-    Ok((ap.action, ap.lookup, ap.flags, ap.type_id))
-}
 pub fn type_operators(a: u64, value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -76,10 +58,6 @@ pub fn lax_jsonpath_filter(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftE
 
     out[0] = match_lax_jsonpath_filter(a, b, &mut out)?;
     Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn schema_col(a: *const sift_abi::PgNode, b: u64, value0: u64) -> Result<[u64; 4], SiftError> {
-    let out = cat_ops::schema_col(a, b, value0 as i64)?;
-    Ok(out)
 }
 pub fn case_count_predicate(
     a: *mut sift_abi::PgNode,
@@ -252,12 +230,6 @@ pub fn range_bounds(a: u64, value0: u64) -> Result<(u64, u64, u64), SiftError> {
         Ok((out[1], out[2], out[3]))
     }
 }
-pub fn parse_date(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    host_op!(ap, scope_catalog, u = [3], i = [3], p = [a])?;
-    Ok((ap.action, ap.lookup))
-}
 pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -302,11 +274,6 @@ pub fn plan_cost_op(
     let out = cat_ops::plan_cost_op(a, 3, &args)?;
     Ok((out[0], out[1]))
 }
-pub fn plan_scan_cost(a: *mut sift_abi::PgNode, value0: u64, value1: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let args = [value0, value1, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::plan_cost_op(a, 2, &args)?;
-    Ok((out[0], out[1], out[2], out[3]))
-}
 pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -314,36 +281,10 @@ pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u
     host_op!(ap, scope_catalog, u = [6, a], i = [3], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok(())
 }
-pub fn group_plan_cost(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-) -> Result<(u64, u64, u64, u64), SiftError> {
-    let args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::plan_cost_op(a, 1, &args)?;
-    Ok((out[0], out[1], out[2], out[3]))
-}
 pub fn planner_parse(a: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftError> {
     let q = read::planner_parse(a).cast::<c_void>();
     fd_set_ptr(q.cast(), FD_QUERY_TARGETLIST, crate::pg::node_ptr(value1));
     Ok(())
-}
-pub fn compile_scan_fact(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let mut args = [core::ptr::null_mut::<sift_abi::PgNode>(); 9];
-    args[..2].copy_from_slice(&[value0.cast(), value1.cast()]);
-    ap.action = 5;
-    ap.object = a.cast();
-    ap.flags = 0;
-    ap.context = args.as_mut_ptr().cast();
-    operations::scope_catalog(&mut ap)?;
-    Ok(ap.action)
 }
 pub fn collect_spec_params(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let args = [(value0) as usize as u64, 0, 0, 0, 0, 0, 0, 0, 0];

@@ -447,7 +447,7 @@ pub fn index_prune_rs(
     let lead = lead_heap_att_rs(ix)?;
     f_prune(root, rel, ix, view, granules, lead, unsafe { PgListRef::from_raw(clauses.cast()) })
 }
-pub(super) fn parts_open_cost_rs(
+pub(crate) fn parts_open_cost_rs(
     base: f64,
     rel: *const sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,

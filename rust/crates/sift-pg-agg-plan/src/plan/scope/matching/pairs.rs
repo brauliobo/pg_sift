@@ -3,6 +3,7 @@ use crate::guard;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg_leaf::raw;
 use core::ffi::c_void;
 pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(legs[0].rel))?;
@@ -105,12 +106,12 @@ pub fn member_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = cat::tail::type_operators(u64::from(typid), 0x200)?.0 as u32;
     Ok((e0[0] & 1) == 0 && (coll == 0 || nodes::deterministic(u64::from(coll))? != 0) && list_member_oid(e1[0], opf)?)
 }
-pub fn joined_by_member(pl: &CScopePlan, fk: i16) -> Result<bool, SiftError> {
-    let p_relids = scope_pg::relation_shape(pl.pairs.cast())?.1;
-    let f_relids = scope_pg::relation_shape(pl.fact.cast())?.1;
-    let f_id = scope_pg::relation_base(pl.fact.cast())?.0;
+pub fn joined_by_member(pl: &ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> {
+    let p_relids = scope_pg::relation_shape(raw(pl.pairs))?.1;
+    let f_relids = scope_pg::relation_shape(pl.fact.as_ptr().cast())?.1;
+    let f_id = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
     let allowed = if pl.folded != 0 { bms_add(bms_copy(p_relids)?, pl.folded as i32)? } else { p_relids };
-    let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
+    let ecs = scope_pg::planner_join_info(pl.root.as_ptr().cast())?.0;
     let mut found = false;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
@@ -123,7 +124,7 @@ pub fn joined_by_member(pl: &CScopePlan, fk: i16) -> Result<bool, SiftError> {
             if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
                 extra += 1;
             } else {
-                for lr in crate::plan::views::ScopePlanView::new(pl).lookup_rels() {
+                for lr in pl.lookup_rels() {
                     let lr_id = scope_pg::relation_base(lr.rel.cast())?.0 as i32;
                     if bms_is_member(lr_id, em_relids)? {
                         extra += 1;
@@ -302,11 +303,11 @@ pub fn semi_joins(root: *mut sift_abi::PgNode, pairs_relid: u32) -> Result<bool,
     Ok(hit)
 }
 /// Finds out how the pairs relation is joined to the summarized table, and stores it in the plan.
-pub fn join_pairs(plan: &mut CScopePlan) -> Result<(), SiftError> {
-    let root = plan.root.cast();
+pub fn join_pairs(plan: &mut ScopePlan<'_>) -> Result<(), SiftError> {
+    let root = plan.root.as_ptr().cast();
     let (pool, joins) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
-    let fact = scope_pg::relation_base(plan.fact.cast())?.0 as u32;
-    let pairs = scope_pg::relation_base(plan.pairs.cast())?.0 as u32;
+    let fact = scope_pg::relation_base(plan.fact.as_ptr().cast())?.0 as u32;
+    let pairs = scope_pg::relation_base(raw(plan.pairs))?.0 as u32;
     (plan.semi, plan.outer) = classify_pairs_sjs(&pool, fact, pairs, plan.folded, &joins);
     let join_tree = scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[2];
     plan.written_once = written_semi(join_tree, pairs)? || plan.semi;
@@ -314,7 +315,7 @@ pub fn join_pairs(plan: &mut CScopePlan) -> Result<(), SiftError> {
     Ok(())
 }
 /// The pairs relation is readable and joined to the summarized table.
-pub fn joined_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
+pub fn joined_pairs(plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     let readable = readable_pairs(plan)?;
     if readable {
         join_pairs(plan)?;
@@ -432,9 +433,9 @@ pub fn barrier_view_ok(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) 
     Ok(true)
 }
 /// The pairs relation is a table, or a subquery or CTE that gives the pairs: the plan then keeps its query.
-pub fn readable_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
-    let (root, rel) = (plan.root, plan.pairs.cast());
-    if plan.pairs.is_null() {
+pub fn readable_pairs(plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
+    let (root, rel) = (plan.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), raw(plan.pairs));
+    if plan.pairs.is_none() {
         return Ok(false);
     }
     let (rti, _, lateral, _) = scope_pg::relation_base(rel)?;
@@ -459,11 +460,14 @@ pub fn readable_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
     plan.pairs_raw = if single { ptr::null_mut() } else { planned.unwrap_or(query).cast() };
     Ok(!query.is_null())
 }
-pub fn match_planned(p: *mut CScopePlan, legs: &[CSiftScopeLeg; 2]) -> Result<*mut sift_pg_sys::pg::Query, SiftError> {
+pub fn match_planned(
+    p: *mut ScopePlan<'_>,
+    legs: &[CSiftScopeLeg; 2],
+) -> Result<*mut sift_pg_sys::pg::Query, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let root = pl.root;
-        let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
+        let root = pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
+        let pid = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
         let written = crate::pg::node_ptr(scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1);
         let (q, mut why) = match match_two_paths(pl.pairs_raw.cast(), legs, pl.once)? {
             Ok(q) => (q, ptr::null()),
@@ -498,18 +502,18 @@ pub fn match_planned(p: *mut CScopePlan, legs: &[CSiftScopeLeg; 2]) -> Result<*m
         Ok(q.cast())
     }
 }
-pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {
+pub fn match_pairs_table_oid(p: &ScopePlan<'_>) -> Result<u32, SiftError> {
     let rte = if !p.pairs_query.is_null() {
         crate::pg::node_ptr(list_first(scope_pg::query_shape(p.pairs_query.cast())?[1])?)
     } else {
-        let pid = scope_pg::relation_base(p.pairs.cast())?.0 as u32;
-        rte_fetch(p.root.cast(), pid)?
+        let pid = scope_pg::relation_base(raw(p.pairs))?.0 as u32;
+        rte_fetch(p.root.as_ptr().cast(), pid)?
     };
     Ok(scope_pg::range_relation(rte)?.0 as u32)
 }
-pub fn match_refuse_flags(pl: &CScopePlan, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
-    let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
-    let rte = rte_fetch(pl.root.cast(), pid)?;
+pub fn match_refuse_flags(pl: &ScopePlan<'_>, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
+    let pid = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
+    let rte = rte_fetch(pl.root.as_ptr().cast(), pid)?;
     let written = crate::pg::node_ptr(scope_pg::range_entry(rte)?.1);
     let pairs_eq = scope_pg::range_relation(rte)?.0 as u32 == leg0_rel;
     let mut only_bad = false;
@@ -527,11 +531,11 @@ pub fn match_refuse_flags(pl: &CScopePlan, leg0_rel: u32) -> Result<(bool, bool)
     }
     Ok((pairs_eq, only_bad))
 }
-pub fn match_set_join_why(pl: &mut CScopePlan, fk: i16) -> Result<(), SiftError> {
+pub fn match_set_join_why(pl: &mut ScopePlan<'_>, fk: i16) -> Result<(), SiftError> {
     unsafe {
         if pl.why.is_null() {
-            let fid = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
-            let f_oid = scope_pg::range_relation(rte_fetch(pl.root.cast(), fid)?)?.0;
+            let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0 as u32;
+            let f_oid = scope_pg::range_relation(rte_fetch(pl.root.as_ptr().cast(), fid)?)?.0;
             let a1 = cat::tail::attribute_name(u64::from(pl.leg.rel), pl.leg.member as u64)?;
             let a2 = cat::tail::attribute_name(f_oid, fk as u64)?;
             let s1 = guard::cstr_or_empty(a1.cast::<c_char>());

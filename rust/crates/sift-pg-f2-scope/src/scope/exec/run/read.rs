@@ -9,8 +9,8 @@ use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_host::SiftError;
 
-pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
-    unsafe { SpecView::new(sp).lists().map_slots.is_some_and(|msv| const_lists_equal(msv, i, j)) }
+pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> Result<bool, SiftError> {
+    unsafe { SpecView::new(sp).lists().map_slots.map_or(Ok(false), |slots| const_lists_equal(slots, i, j)) }
 }
 
 pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {

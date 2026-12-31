@@ -1,15 +1,15 @@
 use crate::guard::opt_slice;
-use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
-use crate::plan::common::write_opt;
+use crate::plan::abi::scope::{SCOPE_LAYOUT_MEAS, ScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
-    const_lists_equal, map_eval_slot_row, map_inspect_bin_node, map_key_safe, map_prepare_cands, map_slot_passes_quals,
+    map_eval_slot_row, map_inspect_bin_node, map_key_safe, map_prepare_cands, map_slot_passes_quals,
 };
-use crate::plan::scope::pg_leaf::{expr_eq, lappend, scope_pg_call, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, lappend, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_scope_plan::map_each::{MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
@@ -33,7 +33,7 @@ fn find_in_expr_list(
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_map_each_group(plan: &mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: *mut sift_abi::PgNode) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(plan, g, true)? {
@@ -48,7 +48,7 @@ pub unsafe fn sift_agg_scope_map_each_group(plan: &mut CScopePlan, g: *mut sift_
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut CScopePlan, n: *mut sift_abi::PgNode) -> c_int {
+pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: *mut sift_abi::PgNode) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         if !plan.spec.map_each || n.is_null() {
@@ -67,7 +67,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut CScopePlan, n: *mut sif
     })();
     col
 }
-pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -103,7 +103,10 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut CScopePlan) -> bool {
                         .collect();
                 'outer: for (i, &ri) in rows.iter().enumerate() {
                     for &rj in &rows[..i] {
-                        if const_lists_equal(ri, rj)? {
+                        if sift_pg_base::pg::exprs::same_values(
+                            PgListRef::from_raw(ri.cast()),
+                            PgListRef::from_raw(rj.cast()),
+                        )? {
                             static_inj = false;
                             break 'outer;
                         }
@@ -147,7 +150,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut CScopePlan) -> bool {
         ok
     }
 }
-fn eval_map_bin_filter_rec(plan: &CScopePlan, n: *const sift_abi::PgNode) -> Result<Option<c_int>, SiftError> {
+pub fn map_bin_filter(plan: &ScopePlan<'_>, n: *const sift_abi::PgNode) -> Result<Option<c_int>, SiftError> {
     if !plan.map_has_cuts || n.is_null() {
         return Ok(None);
     }
@@ -163,7 +166,7 @@ fn eval_map_bin_filter_rec(plan: &CScopePlan, n: *const sift_abi::PgNode) -> Res
             let is_and = kind == 3;
             let mut acc = if is_and { 31 } else { 0 };
             for sub in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) } {
-                let Some(bm) = eval_map_bin_filter_rec(plan, sub)? else {
+                let Some(bm) = map_bin_filter(plan, sub)? else {
                     return Ok(None);
                 };
                 acc = if is_and { acc & bm } else { acc | bm };
@@ -173,26 +176,10 @@ fn eval_map_bin_filter_rec(plan: &CScopePlan, n: *const sift_abi::PgNode) -> Res
         _ => None,
     })
 }
-pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
-    p: *const CScopePlan,
-    n: *const c_void,
-    mask: *mut c_int,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            if let Some(m) = eval_map_bin_filter_rec(&*p, n.cast())? {
-                write_opt(mask, m);
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        })
-    }
-}
-pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        if plan.map_rel.is_null() {
+        if plan.map_rel.is_none() {
             return Ok(());
         }
         let mut raw_cands = [SiftRsMapMeasCand::default(); SCOPE_LAYOUT_MEAS];

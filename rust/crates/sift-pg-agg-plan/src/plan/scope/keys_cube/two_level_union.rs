@@ -6,9 +6,8 @@ use super::two_level::{
 use super::two_level_ad::{OuterAd, ad_col_label_vals, detect_outer_ad_shape, is_ad_date_var, is_plain_subquery_rel};
 use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
-use crate::plan::abi::scope::{CScopeListCubeFilter, CScopePlan, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C};
+use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
-use crate::plan::scope::match_driver::read_layout;
 use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
@@ -18,12 +17,14 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
-pub(super) fn add_scope_col(cand: &mut CScopePlan, expr: *mut sift_abi::PgNode, slot: i32) -> Result<(), SiftError> {
+pub(super) fn add_scope_col(cand: &mut ScopePlan<'_>, expr: *mut sift_abi::PgNode, slot: i32) -> Result<(), SiftError> {
     unsafe { sift_rs_scope_plan_add_col(cand, expr, slot) }
 }
 
@@ -32,7 +33,7 @@ pub(super) fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
 }
 
 pub(super) fn add_lc_group_str(
-    cand: &mut CScopePlan,
+    cand: &mut ScopePlan<'_>,
     gexpr: *mut sift_abi::PgNode,
     sidx: u8,
     outer_mask: &mut u8,
@@ -78,7 +79,7 @@ impl LabelTable {
 
     pub(super) fn add_or_find(
         &mut self,
-        cand: &mut CScopePlan,
+        cand: &mut ScopePlan<'_>,
         expr: u64,
         vals: Vec<u64>,
     ) -> Result<Option<i32>, SiftError> {
@@ -356,7 +357,7 @@ pub(super) fn collect_outer_union_arms(
     Ok(Some((nc, a)))
 }
 
-pub(super) fn attach_rollup_arm_filters(cand: &mut CScopePlan, arm_specs: &[(u8, u8, u8)]) -> bool {
+pub(super) fn attach_rollup_arm_filters(cand: &mut ScopePlan<'_>, arm_specs: &[(u8, u8, u8)]) -> bool {
     if arm_specs.len() <= 1 {
         return true;
     }
@@ -450,56 +451,60 @@ struct OuterUnionCtx {
     outer_ad: Option<OuterAd>,
 }
 
-fn arm_has_list_cube_index(tc: &TryAuxCtx, arm: &MappedArm) -> Result<bool, SiftError> {
+fn arm_has_list_cube_index(tc: &TryAuxCtx<'_>, arm: &MappedArm) -> Result<bool, SiftError> {
     let subroot = arm.root;
     let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
     if bms_count(inner_base)? < 3 {
         return Ok(false);
     }
-    let mut base: Option<Box<CScopePlan>> = None;
     for r in bms_iter_u64(inner_base) {
         let fact = rel_at(subroot.cast(), r)?;
         if fact.is_null() || !fact_ok(subroot, fact.cast())? {
             continue;
         }
-        let ixs = scope_pg::relation_size(fact)?[2];
-        if ixs == 0 {
+        // SAFETY: the table and its query belong to an arm of the query of `tc`.
+        let given = unsafe { (PgRef::from_raw(subroot.cast()), PgRef::<RelOptInfo>::from_raw(fact.cast())) };
+        let (Some(query), Some(fact)) = given else {
+            continue;
+        };
+        if fact.indexlist().is_empty() {
             continue;
         }
-        let p = base.get_or_insert_with(|| {
-            let mut p = Box::new(<CScopePlan as sift_pg_base::zero::FromZeros>::new_zeroed());
-            p.scope = tc.scope.cast();
-            p.root = subroot;
-            p
-        });
-        p.fact = fact.cast();
-        for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-            let Some((mut cand, nscopes)) = open_scope_candidate(p, fact, addr_ptr(item))? else {
-                continue;
-            };
-            let has_lc = !cand.summary.is_null()
-                && (0..nscopes).any(|ord| read_layout(&mut cand, ord) && cand.layout.nlist_cubes > 0);
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
-            if has_lc {
-                return Ok(true);
+        let base = Box::new(ScopePlan::new(tc.scope, query, fact));
+        for index in fact.indexlist().of::<IndexOptInfo>() {
+            if let Some((mut cand, scopes)) = open_scope_candidate(&base, index)? {
+                let found = has_list_cube(&mut cand, scopes)?;
+                cand.close()?;
+                if found {
+                    return Ok(true);
+                }
             }
         }
     }
     Ok(false)
 }
 
-fn prepare_outer_union(tc: &TryAuxCtx) -> Result<Option<OuterUnionCtx>, SiftError> {
-    if !query_plain_agg_shape(tc.root)? {
+fn has_list_cube(plan: &mut ScopePlan<'_>, scopes: i32) -> Result<bool, SiftError> {
+    for ord in 0..if plan.summary.is_null() { 0 } else { scopes } {
+        if plan.read_layout(ord)? && plan.layout.nlist_cubes > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn prepare_outer_union(tc: &TryAuxCtx<'_>) -> Result<Option<OuterUnionCtx>, SiftError> {
+    if !query_plain_agg_shape(tc.root.as_ptr().cast())? {
         return Ok(None);
     }
-    let rels = strip_oj_relids(tc.root, ptr_addr(unsafe { (*tc.semi).rels }))?;
+    let rels = strip_oj_relids(tc.root.as_ptr().cast(), ptr_addr(tc.semi.rels))?;
     let n = bms_count(rels)?;
     if n == 1 {
         let sub_rti = bms_iter_u64(rels).next().unwrap_or(-1);
         if !is_plain_subquery_rel(tc, sub_rti)? {
             return Ok(None);
         }
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root, sub_rti)? else {
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root.as_ptr().cast(), sub_rti)? else {
             return Ok(None);
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -518,7 +523,7 @@ fn prepare_outer_union(tc: &TryAuxCtx) -> Result<Option<OuterUnionCtx>, SiftErro
         let Some(shape) = detect_outer_ad_shape(tc, ad_rti, sub_rti)? else {
             continue;
         };
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root, sub_rti)? else {
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root.as_ptr().cast(), sub_rti)? else {
             continue;
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -532,7 +537,7 @@ fn prepare_outer_union(tc: &TryAuxCtx) -> Result<Option<OuterUnionCtx>, SiftErro
     Ok(None)
 }
 
-pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let Some(mut ctx) = prepare_outer_union(tc)? else {
         return Ok(false);
     };
@@ -543,7 +548,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
 }
 
 fn try_two_level_union_list_cube_ex(
-    tc: &TryAuxCtx,
+    tc: &TryAuxCtx<'_>,
     ctx: &mut OuterUnionCtx,
     member_mode: bool,
 ) -> Result<bool, SiftError> {
@@ -564,7 +569,7 @@ fn try_two_level_union_list_cube_ex(
     let mut compiled = vec![arm0];
     let mut arms_ok = true;
     for arm in arms.iter().skip(1) {
-        let Some(mut ar) = (unsafe {
+        let Some(ar) = (unsafe {
             if member_mode {
                 super::two_level_mat_cte_arm::compile_member_arm(
                     tc,
@@ -597,7 +602,7 @@ fn try_two_level_union_list_cube_ex(
             && expr_eq(ar.cand.key_expr.cast(), compiled[0].cand.key_expr.cast())?
             && same_windows(&ar.cand, &compiled[0].cand)?
             && super::two_level_dim::fact_dim_compatible(compiled[0].fact_dim.as_ref(), ar.fact_dim.as_ref())?;
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *ar.cand).cast());
+        ar.cand.close()?;
         if !same {
             arms_ok = false;
             break;
@@ -605,7 +610,7 @@ fn try_two_level_union_list_cube_ex(
         compiled.push(ar);
     }
     if !arms_ok {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
+        compiled[0].cand.close()?;
         return Ok(false);
     }
 
@@ -616,7 +621,7 @@ fn try_two_level_union_list_cube_ex(
     for ac in &compiled {
         let bit = 1u16 << ac.inner_mask;
         if (seen_masks & bit) != 0 || ac.val_nn_mask != val_nn_mask {
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
+            compiled[0].cand.close()?;
             return Ok(false);
         }
         seen_masks |= bit;
@@ -624,7 +629,7 @@ fn try_two_level_union_list_cube_ex(
     }
     let col_slices: Vec<&[InnerCol]> = compiled.iter().map(|a| a.cols.as_slice()).collect();
     let Some(merged_cols) = merge_inner_col_slices(&col_slices, sub_ncols)? else {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
+        compiled[0].cand.close()?;
         return Ok(false);
     };
 
@@ -632,17 +637,17 @@ fn try_two_level_union_list_cube_ex(
     if let Some(ad) = outer_ad.as_mut()
         && !ad.verify_alignment(&arms[0], &compiled[0], &merged_cols)?
     {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
+        compiled[0].cand.close()?;
         return Ok(false);
     }
 
     let member_subq_path: *mut sift_abi::PgNode = if let Some(ref meta) = compiled[0].member_meta {
         let scan_rti = arms[0].outer_rti;
-        let scan_rel = if scan_rti > 0 { rel_at(tc.root.cast(), scan_rti)? } else { ptr::null_mut() };
+        let scan_rel = if scan_rti > 0 { rel_at(tc.root.as_ptr().cast(), scan_rti)? } else { ptr::null_mut() };
         if scan_rel.is_null()
             || addr_ptr::<sift_abi::HostPlannerInfo>(scope_pg::relation_size(scan_rel)?[3]) != meta.subroot
         {
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
+            compiled[0].cand.close()?;
             return Ok(false);
         }
         super::two_level_mat_cte_arm::build_member_subquery_path(meta, scan_rti)?
@@ -657,13 +662,13 @@ fn try_two_level_union_list_cube_ex(
     let arm0_fact_dim = compiled[0].fact_dim;
     let mut cand = compiled.swap_remove(0).cand;
     if !attach_rollup_arm_filters(&mut cand, &arm_specs) {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+        cand.close()?;
         return Ok(false);
     }
 
     // Compile outer GROUP BY and targetList against `tc.root`.
     let mut labels = LabelTable::new(nperiods);
-    let outer_r6 = scope_pg::planner_query(tc.root.cast())?;
+    let outer_r6 = scope_pg::planner_query(tc.root.as_ptr().cast())?;
     let outer_tl = scope_pg::query_shape(outer_r6.0)?[3];
     let ong = list_len(ptr_addr(outer_r6.2))?;
     let mut outer_mask = 0u8;
@@ -762,7 +767,7 @@ fn try_two_level_union_list_cube_ex(
     }
     let where_mask = lc_where_str_mask(&cand);
     if !grp_ok || (outer_mask | where_mask) != union_inner_mask {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+        cand.close()?;
         return Ok(false);
     }
 
@@ -777,7 +782,7 @@ fn try_two_level_union_list_cube_ex(
                 sub_rti as u64,
                 &merged_cols,
                 val_nn_mask,
-                &mut |plan: &mut CScopePlan, var_node| {
+                &mut |plan: &mut ScopePlan<'_>, var_node| {
                     for &ge in &extra_group_exprs {
                         if expr_eq(addr_ptr(ge), addr_ptr(var_node))? {
                             return Ok(true);
@@ -806,11 +811,11 @@ fn try_two_level_union_list_cube_ex(
         }
     }
     if !out_ok || cand.spec.naggs == 0 {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+        cand.close()?;
         return Ok(false);
     }
     if !two_level_summary_covered(&cand)? {
-        let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+        cand.close()?;
         return Ok(false);
     }
 

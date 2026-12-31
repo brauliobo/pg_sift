@@ -45,15 +45,7 @@ typedef struct ScopeLookupGroup
 	bool		is_key;
 	bool		has_map_key;
 } ScopeLookupGroup;
-typedef struct ScopeLookupRel
-{
-	RelOptInfo *rel;
-	bool		left;
-	int			nkeys;
-	ScopeLookupKey keys[SCOPE_LOOKUP_MAX_KEYS];
-} ScopeLookupRel;
 struct SiftScopeOps;
-struct ScopePlan;
 #define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_MAX_LC_FILTERS 16
 #define SCOPE_MAX_LC_COLS 32
@@ -242,94 +234,8 @@ typedef struct SiftScopeWeights
 	uint32		nsorted;
 } SiftScopeWeights;
 #include "agg/accumulator.h"
-#define sift_agg_scope_fold ((void (*)(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)) sift_vtbl_agg_plan_host_pg[223])
-#define sift_agg_scope_emit ((void (*)(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)) sift_vtbl_agg_plan_host_pg[222])
-typedef struct ScopeDimRel
-{
-	RelOptInfo *rel;
-	AttrNumber	pk_att;
-	AttrNumber	fk_att;
-	Oid			pk_type;
-	Oid			pk_index;
-	bool		left;
-	bool		check_dup;
-} ScopeDimRel;
-typedef struct ScopePlan
-{
-	const SiftScopeOps *scope;	/* the scopes of the format the planner asks for */
-	const SiftStoreOps *ops;	/* the format of the relation that keeps the scope, once a relation of it is found */
-	PlannerInfo *root;
-	RelOptInfo *fact;
-	RelOptInfo *leaf;
-	IndexOptInfo *leaf_index;
-	RelOptInfo *pairs;
-	IndexOptInfo *index;		/* the sift_col index of the facts; NULL when the facts are a sift_table */
-	Relation	irel;
-	Relation	summary;
-	const IndexOptInfo *summary_index;
-	const Oid  *table_opfamily; /* the operator families of the columns of a sift_table (by attribute) */
-	SiftScopeLayout layout;
-	SiftScopeLeg leg;
-	Query	   *pairs_query;	/* the single-table sub-select or CTE the pairs are, NULL for the relation itself */
-	Query	   *pairs_raw;		/* a sub-select or CTE of another form: it is the pairs of a scope of two paths when sift_agg_scope_matches says so (pairs_query then stands for it) */
-	Expr	   *key_expr;
-	Var		   *scan_key_var;	/* scan with by_key: the pairs scope-key Var emitted per scope key */
-	List	   *lo_exprs;
-	List	   *hi_exprs;
-	Expr	   *month_expr;
-	List	   *scan_tlist;
-	ScopeSpec	spec;
-	SiftAggSpec	scan_spec;				/* a scan of the facts: its spec and the columns of its tuple */
-	SiftAggSpec	scan_top;		/* scan_spec by the attributes of the partitioned table, which the partitions that read alike share */
-	List	   *fact_tlist;
-	int			cap_aggs;
-	int			cap_groups;
-	int			cap_filters;
-	int			cap_cols;
-	Bitmapset  *f8_aggs;		/* the aggregates (by position) whose measure leaf holds floats: partitions that differ do not merge their cubes */
-	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
-	bool		outer;			/* the pairs are joined by an outer or an anti join */
-	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */
-	bool		written_once;	/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it) */
-	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
-	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
-	Index		folded;			/* the right side of a semi join the pairs make redundant (sift_agg_scope_folded_semi), 0: none */
-	AttrNumber	folded_member_att;	/* > 0 when folded needs runtime subset proof M(K) subset D(folded) */
-	Expr	   *dim_group_expr;
-	List	   *dim_null_exprs;
-	List	   *dim_flt_null_exprs;
-	int			ndim_rels;
-	ScopeDimRel *dim_rels;
-	List	   *dim_set_exprs;	/* the arrays of SDFLT_IN_SET, in the plan's exprs after the window bounds */
-	List	   *key_rel_group_exprs;
-	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
-	RelOptInfo *period_rel;		/* the VALUES the facts are joined to by their time leaf: a period each row (periods.c) */
-	List	   *period_exprs;	/* the labels of the periods the statement groups by */
-	RelOptInfo *map_rel;		/* LATERAL jsonb_each(map) RTE_FUNCTION rel (map_each.c) */
-	List	   *map_out_exprs;	/* pure m.k expressions in GROUP BY / target */
-	int			map_col;
-	bool		map_is_text;
-	bool		map_has_cuts;
-	double		map_cuts[2];
-	bool		has_map_distinct_id;
-	bool		has_map_distinct_ent;
-	Expr	   *member_cover_expr;	/* fact.member = ANY(array_expr) verified against live members */
-	Path	   *member_cover_path;	/* materialized CTE scan emitting member column for live proof */
-	AttrNumber	pairs_member_att;	/* resno of member column in materialized CTE targetList */
-	int			nlookup_rels;
-	ScopeLookupRel *lookup_rels;
-	List	   *lookup_null_exprs;
-	int			cap_lookup_groups;
-	bool		has_distinct_agg;
-	Expr	   *bin_band_expr;		/* GROUP BY CASE expression compiled into bin_band_* */
-	int			bin_qual_meas;		/* fact-level bin filter measure (-1: none) */
-	int			bin_qual_mask;		/* fact-level 6-bit bin filter mask */
-	RelOptInfo *lc_rel;				/* LATERAL jsonb_to_recordset RTE_FUNCTION rel (list_cube.c) */
-	int			lc_ncols;
-	int8		lc_col_str[SCOPE_MAX_LC_COLS];
-	int8		lc_col_val[SCOPE_MAX_LC_COLS];
-} ScopePlan;
-#define sift_agg_scope_runtime_stable_expr ((bool (*)(Node *r)) sift_vtbl_agg_plan_host_pg[235])
+#define sift_agg_scope_fold ((void (*)(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)) sift_vtbl_agg_plan_host_pg[221])
+#define sift_agg_scope_emit ((void (*)(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)) sift_vtbl_agg_plan_host_pg[220])
 struct ArrayType;
 struct SiftAggScanSrc;
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
@@ -358,7 +264,7 @@ typedef struct SiftScopeInputLayout
 	SiftScopeSlice expr_scan_params;	/* trailing scan params when sp->scan */
 	int			n_exprs;
 } SiftScopeInputLayout;
-#define sift_agg_scope_input_layout ((void (*)(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)) sift_vtbl_agg_plan_host_pg[224])
+#define sift_agg_scope_input_layout ((void (*)(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)) sift_vtbl_agg_plan_host_pg[222])
 typedef struct ScopeShow
 {
 	Relation	rel;
@@ -395,7 +301,7 @@ typedef struct SiftScopeUnionProbe
 	bool		leg1_ok;
 } SiftScopeUnionProbe;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
-#define sift_agg_union_semi_probe_paths ((void (*)(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)) sift_vtbl_agg_plan_host_pg[267])
+#define sift_agg_union_semi_probe_paths ((void (*)(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)) sift_vtbl_agg_plan_host_pg[263])
 typedef struct SiftRsRtiSpan
 {
 	uint32		off;
@@ -431,9 +337,6 @@ typedef enum ScopeTimeGrain
 	SCOPE_GRAIN_QUARTER = 3,
 	SCOPE_GRAIN_WEEK = 4
 } ScopeTimeGrain;
-#define sift_agg_scope_scalar_dim ((int (*)(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)) sift_vtbl_agg_plan_host_pg[236])
-#define sift_agg_scope_add_dim_filter ((bool (*)(ScopePlan *p, ScopeDimFilter flt)) sift_vtbl_agg_plan_host_pg[220])
-#define sift_agg_scope_const_lists_equal ((bool (*)(const List *a, const List *b)) sift_vtbl_agg_plan_host_pg[221])
 typedef struct SiftAggMarker
 {
 	int			ord;			/* the scope the marker reads (-1: none) */
@@ -473,7 +376,7 @@ typedef struct SiftAggScopeRoute
 extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
-#define sift_agg_scope_route_same ((bool (*)(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)) sift_vtbl_agg_plan_host_pg[232])
+#define sift_agg_scope_route_same ((bool (*)(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)) sift_vtbl_agg_plan_host_pg[230])
 extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern bool sift_agg_defer_route_init;
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);

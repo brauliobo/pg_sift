@@ -1,8 +1,14 @@
 use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostSnap};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::PgInterval;
+use sift_pg_sys::pg;
 pub use sift_scope_plan::abi_scope_abi_types::{
     CScopeDimFilter, CScopeKeyGroup, CScopeListCubeFilter, CSiftScopeLayoutDim, CSiftScopeLayoutListCube,
     CSiftScopeLayoutRollup, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, SCOPE_LAYOUT_FLAG_LEN, SCOPE_LAYOUT_FLAGS,
@@ -245,13 +251,64 @@ pub struct CScopeSpec {
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
     pub lc_filter_vals: *mut sift_abi::PgList,
 }
-impl CScopePlan {
+impl ScopePlan<'_> {
+    pub fn dim_rels(&self) -> &[CScopeDimRel] {
+        // SAFETY: `ScopePlan` invariant guarantees `dim_rels` holds `ndim_rels` items when non-null.
+        unsafe { opt_slice(self.dim_rels, self.ndim_rels.max(0) as usize) }
+    }
+    pub fn lookup_rels(&self) -> &[CScopeLookupRel] {
+        // SAFETY: `ScopePlan` invariant guarantees `lookup_rels` holds `nlookup_rels` items when non-null.
+        unsafe { opt_slice(self.lookup_rels, self.nlookup_rels.max(0) as usize) }
+    }
+    pub fn table_opfamily(&self, len: usize) -> &[u32] {
+        // SAFETY: caller supplies the valid length of `table_opfamily` when non-null.
+        unsafe { opt_slice(self.table_opfamily, len) }
+    }
+    pub fn table_opfamily_at(&self, col: usize) -> u32 {
+        self.table_opfamily(col.saturating_add(1)).get(col).copied().unwrap_or(0)
+    }
     /// The relation that holds the scopes: the summary index, or the index of the facts.
     pub fn owner(&self) -> *mut sift_abi::HostRel {
         if self.summary.is_null() { self.irel } else { self.summary }
     }
 }
 impl CScopeSpec {
+    pub fn dim_filters(&self) -> &[CScopeDimFilter] {
+        // SAFETY: `CScopeSpec` invariant guarantees `dim_filters` holds `ndim_filters` items when non-null.
+        unsafe { opt_slice(self.dim_filters, self.ndim_filters.max(0) as usize) }
+    }
+    pub fn dim_groups(&self) -> &[CScopeDimGroup] {
+        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds `ngroup_dims` items when non-null.
+        unsafe { opt_slice(self.dim_groups, self.ngroup_dims.max(0) as usize) }
+    }
+    pub fn dim_key_groups(&self) -> &[CScopeDimGroup] {
+        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds at least `ngroup_key_dims` items when non-null.
+        unsafe { opt_slice(self.dim_groups, self.ngroup_key_dims.max(0) as usize) }
+    }
+    pub fn dim_joins(&self) -> &[CScopeDimJoin] {
+        // SAFETY: `CScopeSpec` invariant guarantees `dim_joins` holds `ndim_joins` items when non-null.
+        unsafe { opt_slice(self.dim_joins, self.ndim_joins.max(0) as usize) }
+    }
+    pub fn lookups(&self) -> &[CScopeLookupJoin] {
+        // SAFETY: `CScopeSpec` invariant guarantees `lookups` holds `nlookups` items when non-null.
+        unsafe { opt_slice(self.lookups, self.nlookups.max(0) as usize) }
+    }
+    pub fn lookup_groups(&self) -> &[CScopeLookupGroup] {
+        // SAFETY: `CScopeSpec` invariant guarantees `lookup_groups` holds `nlookup_groups` items when non-null.
+        unsafe { opt_slice(self.lookup_groups, self.nlookup_groups.max(0) as usize) }
+    }
+    pub fn aggs(&self) -> &[CSiftAggCall] {
+        // SAFETY: `CScopeSpec` invariant guarantees `agg` holds `naggs` items when non-null.
+        unsafe { opt_slice(self.agg, self.naggs.max(0) as usize) }
+    }
+    pub fn cols(&self) -> &[c_int] {
+        // SAFETY: `CScopeSpec` invariant guarantees `col` holds `ncols` items when non-null.
+        unsafe { opt_slice(self.col, self.ncols.max(0) as usize) }
+    }
+    pub fn topk_dims(&self) -> &[CScopeTopkDim] {
+        // SAFETY: a spec has `ntopk_dims` dimensions.
+        unsafe { opt_slice(self.topk_dims, self.ntopk_dims.max(0) as usize) }
+    }
     /// The strategies of the lower and of the upper bounds of each period.
     pub fn bounds(&self) -> (&[c_int], &[c_int]) {
         let lower = self.nlo.max(0) as usize;
@@ -267,21 +324,20 @@ impl CScopeSpec {
     }
 }
 sift_pg_base::from_zeros!(CScopeSpec);
-/// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
-#[repr(C)]
+/// How one table and the rows that select its groups are answered from a scope summary.
 #[derive(Clone, Copy, Debug)]
-pub struct CScopePlan {
-    pub scope: *const c_void,
-    pub ops: *const c_void,
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub fact: *mut sift_abi::HostRelOptInfo,
-    pub leaf: *mut sift_abi::HostRelOptInfo,
-    pub leaf_index: *mut sift_abi::HostIndexOptInfo,
-    pub pairs: *mut sift_abi::HostRelOptInfo,
-    pub index: *mut sift_abi::HostIndexOptInfo,
+pub struct ScopePlan<'p> {
+    pub scope: &'p CSiftScopeOpsPrefix,
+    pub ops: Option<&'p CSiftStoreOps>,
+    pub root: PgRef<'p, pg::PlannerInfo>,
+    pub fact: PgRef<'p, pg::RelOptInfo>,
+    pub leaf: Option<PgRef<'p, pg::RelOptInfo>>,
+    pub leaf_index: Option<PgRef<'p, pg::IndexOptInfo>>,
+    pub pairs: Option<PgRef<'p, pg::RelOptInfo>>,
+    pub index: Option<PgRef<'p, pg::IndexOptInfo>>,
     pub irel: *mut sift_abi::HostRel,
     pub summary: *mut sift_abi::HostRel,
-    pub summary_index: *const sift_abi::HostIndexOptInfo,
+    pub summary_index: Option<PgRef<'p, pg::IndexOptInfo>>,
     pub table_opfamily: *const u32,
     pub layout: CSiftScopeLayout,
     pub leg: CSiftScopeLeg,
@@ -318,9 +374,9 @@ pub struct CScopePlan {
     pub dim_set_exprs: *mut sift_abi::PgList,
     pub key_rel_group_exprs: *mut sift_abi::PgList,
     pub key_path: *mut sift_pg_sys::pg::Path,
-    pub period_rel: *mut sift_abi::HostRelOptInfo,
+    pub period_rel: Option<PgRef<'p, pg::RelOptInfo>>,
     pub period_exprs: *mut sift_abi::PgList,
-    pub map_rel: *mut sift_abi::HostRelOptInfo,
+    pub map_rel: Option<PgRef<'p, pg::RelOptInfo>>,
     pub map_out_exprs: *mut sift_abi::PgList,
     pub map_col: c_int,
     pub map_is_text: bool,
@@ -339,12 +395,93 @@ pub struct CScopePlan {
     pub bin_band_expr: *mut sift_pg_sys::pg::Expr,
     pub bin_qual_meas: c_int,
     pub bin_qual_mask: c_int,
-    pub lc_rel: *mut sift_abi::HostRelOptInfo,
+    pub lc_rel: Option<PgRef<'p, pg::RelOptInfo>>,
     pub lc_ncols: c_int,
     pub lc_col_str: [i8; SCOPE_MAX_LC_COLS_C],
     pub lc_col_val: [i8; SCOPE_MAX_LC_COLS_C],
 }
-sift_pg_base::from_zeros!(CScopePlan);
+impl<'p> ScopePlan<'p> {
+    pub fn new(
+        scope: &'p CSiftScopeOpsPrefix,
+        root: PgRef<'p, pg::PlannerInfo>,
+        fact: PgRef<'p, pg::RelOptInfo>,
+    ) -> Self {
+        Self {
+            scope,
+            ops: None,
+            root,
+            fact,
+            leaf: None,
+            leaf_index: None,
+            pairs: None,
+            index: None,
+            irel: ptr::null_mut(),
+            summary: ptr::null_mut(),
+            summary_index: None,
+            table_opfamily: ptr::null(),
+            layout: FromZeros::new_zeroed(),
+            leg: FromZeros::new_zeroed(),
+            pairs_query: ptr::null_mut(),
+            pairs_raw: ptr::null_mut(),
+            key_expr: ptr::null_mut(),
+            scan_key_var: ptr::null_mut(),
+            lo_exprs: ptr::null_mut(),
+            hi_exprs: ptr::null_mut(),
+            month_expr: ptr::null_mut(),
+            scan_tlist: ptr::null_mut(),
+            spec: FromZeros::new_zeroed(),
+            scan_spec: FromZeros::new_zeroed(),
+            scan_top: FromZeros::new_zeroed(),
+            fact_tlist: ptr::null_mut(),
+            cap_aggs: 0,
+            cap_groups: 0,
+            cap_filters: 0,
+            cap_cols: 0,
+            f8_aggs: ptr::null_mut(),
+            semi: false,
+            outer: false,
+            why: ptr::null(),
+            written_once: false,
+            once: false,
+            route: false,
+            folded: 0,
+            folded_member_att: 0,
+            dim_group_expr: ptr::null_mut(),
+            dim_null_exprs: ptr::null_mut(),
+            dim_flt_null_exprs: ptr::null_mut(),
+            ndim_rels: 0,
+            dim_rels: ptr::null_mut(),
+            dim_set_exprs: ptr::null_mut(),
+            key_rel_group_exprs: ptr::null_mut(),
+            key_path: ptr::null_mut(),
+            period_rel: None,
+            period_exprs: ptr::null_mut(),
+            map_rel: None,
+            map_out_exprs: ptr::null_mut(),
+            map_col: 0,
+            map_is_text: false,
+            map_has_cuts: false,
+            map_cuts: FromZeros::new_zeroed(),
+            has_map_distinct_id: false,
+            has_map_distinct_ent: false,
+            member_cover_expr: ptr::null_mut(),
+            member_cover_path: ptr::null_mut(),
+            pairs_member_att: 0,
+            nlookup_rels: 0,
+            lookup_rels: ptr::null_mut(),
+            lookup_null_exprs: ptr::null_mut(),
+            cap_lookup_groups: 0,
+            has_distinct_agg: false,
+            bin_band_expr: ptr::null_mut(),
+            bin_qual_meas: 0,
+            bin_qual_mask: 0,
+            lc_rel: None,
+            lc_ncols: 0,
+            lc_col_str: FromZeros::new_zeroed(),
+            lc_col_val: FromZeros::new_zeroed(),
+        }
+    }
+}
 pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/star/ffi.h`).
@@ -384,14 +521,14 @@ pub struct CSiftScopeSemi {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeOpsPrefix {
-    pub readable: *const c_void,
-    pub readiness: *const c_void,
-    pub derived_readiness: *const c_void,
-    pub nscopes: *const c_void,
-    pub layout: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut CSiftScopeLayout) -> bool>,
-    pub derived_layout: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut CSiftScopeLayout) -> bool>,
-    pub excl_ok: Option<unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool>,
-    pub ring_col: *const c_void,
+    pub readable: unsafe extern "C" fn(*mut HostRel) -> bool,
+    pub readiness: unsafe extern "C" fn(*mut HostRel, *mut HostSnap) -> u32,
+    pub derived_readiness: Option<unsafe extern "C" fn(*mut HostRel, *mut HostRel, *mut HostSnap) -> u32>,
+    pub nscopes: unsafe extern "C" fn(*mut HostRel) -> c_int,
+    pub layout: Option<unsafe extern "C" fn(*mut HostRel, c_int, *mut CSiftScopeLayout) -> bool>,
+    pub derived_layout: Option<unsafe extern "C" fn(*mut HostRel, *mut HostRel, *mut CSiftScopeLayout) -> bool>,
+    pub excl_ok: Option<unsafe extern "C" fn(*mut HostRel, c_int, c_int) -> bool>,
+    pub ring_col: Option<unsafe extern "C" fn(*mut HostRel, c_int) -> bool>,
     pub key_codes: Option<unsafe extern "C" fn(u32, u32) -> bool>,
     pub exec: *const c_void,
 }

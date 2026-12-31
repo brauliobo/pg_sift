@@ -1,4 +1,4 @@
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::consts::OID_DATE;
 use crate::plan::host::client::{node_tags, read};
 use sift_abi::PgNode;
@@ -30,7 +30,7 @@ pub(super) fn window_bound(node: *const PgNode, strat: i32) -> WindowBoundItem {
     WindowBoundItem { strat, is_const: true, is_null, btype, val }
 }
 
-unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
+unsafe fn collect_window_bounds(plan: &ScopePlan<'_>) -> WindowBounds {
     let periods = plan.spec.nperiods.max(1) as usize;
     let (lower, upper) = plan.spec.bounds();
     let (nlo, nhi) = (lower.len(), upper.len());
@@ -53,7 +53,7 @@ unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
     bounds
 }
 
-pub(crate) unsafe fn sift_agg_scope_partial_month_periods(plan: &CScopePlan) -> i32 {
+pub(crate) unsafe fn sift_agg_scope_partial_month_periods(plan: &ScopePlan<'_>) -> i32 {
     if !plan.spec.ranged {
         return 0;
     }
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_agg_scope_partial_month_periods(plan: &CScopePlan) -> 
     ) as i32
 }
 
-pub unsafe fn sift_agg_scope_windows_whole_units(plan: &CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_windows_whole_units(plan: &ScopePlan<'_>) -> bool {
     if !plan.spec.ranged {
         return true;
     }

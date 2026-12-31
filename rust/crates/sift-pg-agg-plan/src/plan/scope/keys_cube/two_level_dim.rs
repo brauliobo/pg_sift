@@ -1,6 +1,6 @@
 use super::two_level::{ST_VAR, addr_ptr};
 use super::{derived_dim_match, derived_dim_rewrite};
-use crate::plan::abi::scope::{CScopeDimGroup, CScopePlan};
+use crate::plan::abi::scope::{CScopeDimGroup, ScopePlan};
 use crate::plan::consts::{SIFT_SLDIM_DICT_BYTE, SIFT_SLDIM_INT_BYTE};
 use crate::plan::scope::compile::KIND_DIM;
 use crate::plan::scope::dim_compose::scalar_dim;
@@ -22,7 +22,7 @@ pub(super) struct FactDimMatch {
     pub(super) coll: u32,
 }
 
-fn layout_dim_supported(cand: &CScopePlan, dim_idx: i32) -> bool {
+fn layout_dim_supported(cand: &ScopePlan<'_>, dim_idx: i32) -> bool {
     let gi = usize::from(cand.spec.lc_group_idx);
     if gi >= usize::from(cand.layout.nlist_cubes) || (cand.layout.list_cubes[gi].complete & SLC_GRP_HAS_DIM) == 0 {
         return false;
@@ -36,7 +36,7 @@ fn layout_dim_supported(cand: &CScopePlan, dim_idx: i32) -> bool {
     matches!(cand.layout.dims[di].kind, SIFT_SLDIM_INT_BYTE | SIFT_SLDIM_DICT_BYTE)
 }
 
-pub(super) fn match_fact_dim_expr(cand: &CScopePlan, expr: u64) -> Result<Option<FactDimMatch>, SiftError> {
+pub(super) fn match_fact_dim_expr(cand: &ScopePlan<'_>, expr: u64) -> Result<Option<FactDimMatch>, SiftError> {
     if expr == 0 || cand.layout.ndims <= 0 {
         return Ok(None);
     }
@@ -93,7 +93,7 @@ pub(super) fn fact_dim_compatible(a: Option<&FactDimMatch>, b: Option<&FactDimMa
 }
 
 pub(super) fn register_outer_fact_dim_opt(
-    cand: &mut CScopePlan,
+    cand: &mut ScopePlan<'_>,
     gexpr: *mut sift_abi::PgNode,
     fd: Option<&FactDimMatch>,
 ) -> Result<bool, SiftError> {
@@ -104,12 +104,12 @@ pub(super) fn register_outer_fact_dim_opt(
 }
 
 pub(super) fn register_outer_fact_dim(
-    cand: &mut CScopePlan,
+    cand: &mut ScopePlan<'_>,
     gexpr: *mut sift_abi::PgNode,
     fd: &FactDimMatch,
 ) -> Result<bool, SiftError> {
     if cand.spec.ngroup_dims > 0 {
-        let existing = crate::plan::views::ScopePlanView::new(cand).dim_groups()[0];
+        let existing = cand.spec.dim_groups()[0];
         if existing.dim != fd.dim_idx {
             return Ok(false);
         }

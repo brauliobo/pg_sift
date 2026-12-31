@@ -1,7 +1,6 @@
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{
-    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix,
-    SCOPE_LOOKUP_MAX_KEYS_C,
+    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CSiftScopeLeg, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan,
 };
 use crate::plan::host::scope::summary;
 use crate::plan::pb::core::scope_legs_rs;
@@ -15,7 +14,9 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, relids, strip_relabel};
+use crate::plan::scope::pg_leaf::{
+    bms_is_member, expr_eq, list_len, pg_alloc_typed, raw, rel_at, relids, strip_relabel,
+};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
@@ -25,20 +26,20 @@ use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{
     check_scope_matches_shape, check_union_arms_why, check_union_header_why, classify_refuse_form, decide_union_arms,
 };
-fn set_why(plan: &mut CScopePlan, why: impl FnOnce() -> Result<*const c_char, SiftError>) -> Result<(), SiftError> {
+fn set_why(plan: &mut ScopePlan<'_>, why: impl FnOnce() -> Result<*const c_char, SiftError>) -> Result<(), SiftError> {
     if plan.why.is_null() {
         plan.why = why()?;
     }
     Ok(())
 }
-fn match_written_pairs(plan: &mut CScopePlan, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<(), SiftError> {
+fn match_written_pairs(plan: &mut ScopePlan<'_>, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<(), SiftError> {
     plan.pairs_query = if count == 2 { match_planned(plan, legs)? } else { ptr::null_mut() };
     if plan.pairs_query.is_null() {
         plan.pairs_query = match_mat_cte(plan, legs, count)?.unwrap_or(ptr::null_mut()).cast();
     }
     Ok(())
 }
-fn refuse_form(plan: &mut CScopePlan, leg: &CSiftScopeLeg, legs: i32) -> Result<(), SiftError> {
+fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Result<(), SiftError> {
     let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
     let raw = plan.pairs_raw;
     let reads_leg = !raw.is_null() && reads_rel(raw.cast(), leg.rel)?;
@@ -50,38 +51,27 @@ fn refuse_form(plan: &mut CScopePlan, leg: &CSiftScopeLeg, legs: i32) -> Result<
     }
 }
 /// The two ends of scope `ord` that `plan` has open, and how many it has.
-pub fn open_legs(plan: &CScopePlan, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
+pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
     let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
     let count = scope_legs_rs(plan.owner().cast(), ord, legs.as_mut_ptr().cast())?;
     Ok((legs, count))
 }
-pub fn read_layout(plan: &mut CScopePlan, ord: c_int) -> bool {
-    let layout = &raw mut plan.layout;
-    unsafe {
-        let ops = &*plan.scope.cast::<CSiftScopeOpsPrefix>();
-        if plan.summary.is_null() {
-            ops.layout.is_some_and(|read| read(plan.irel.cast(), ord, layout))
-        } else {
-            ops.derived_layout.is_some_and(|read| read(plan.irel.cast(), plan.summary.cast(), layout))
-        }
-    }
-}
-pub fn single_pairs(plan: &CScopePlan, ord: c_int) -> Result<bool, SiftError> {
-    Ok(unsafe { summary::spec_pairs_multiset(plan.owner().cast(), ord as u64) }? == 0)
+pub fn single_pairs(plan: &ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {
+    Ok(summary::spec_pairs_multiset(plan.owner().cast(), ord as u64)? == 0)
 }
 /// Reads scope `ord` as the one that `leg` lists. False when the scope cannot hold keys of that type.
-pub fn bind_leg(plan: &mut CScopePlan, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {
-    if !read_layout(plan, ord) {
+pub fn bind_leg(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {
+    if !plan.read_layout(ord)? {
         return Ok(false);
     }
     let key = tail::attribute_type(u64::from(leg.rel), leg.key as u64)?[0] as u32;
     plan.spec.summary_gen = plan.layout.summary_gen;
     plan.leg = *leg;
     plan.spec.key_type = key;
-    Ok(unsafe { (*plan.scope.cast::<CSiftScopeOpsPrefix>()).key_codes.is_some_and(|known| known(key, key)) })
+    plan.finds_key(key, key)
 }
 /// Whether scope `ord` of the open index holds the pairs of the query.
-pub fn scope_matches(plan: &mut CScopePlan, ord: c_int) -> Result<bool, SiftError> {
+pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {
     let (legs, count) = open_legs(plan, ord)?;
     plan.once = plan.written_once;
     plan.pairs_member_att = 0;
@@ -126,17 +116,17 @@ pub fn scope_matches(plan: &mut CScopePlan, ord: c_int) -> Result<bool, SiftErro
     }
     Ok(joined)
 }
-fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, SiftError> {
+fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> {
     if !pl.layout.has_entity_month
         || !pl.layout.has_dsets
-        || !pl.leaf.is_null()
-        || pl.pairs.is_null()
+        || pl.leaf.is_some()
+        || pl.pairs.is_none()
         || pl.pairs_raw.is_null()
     {
         return Ok(false);
     }
-    let pr_id = scope_pg::relation_base(pl.pairs.cast())?.0;
-    let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
+    let pr_id = scope_pg::relation_base(raw(pl.pairs))?.0;
+    let ecs = scope_pg::planner_join_info(pl.root.as_ptr().cast())?.0;
     let mut typid = 0u32;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
@@ -199,7 +189,7 @@ fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, Si
             dst.nkeys = 1;
             dst.keys = keys;
         } else {
-            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel { rel: pl.pairs, left: false, nkeys: 1, keys };
+            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel { rel: raw(pl.pairs), left: false, nkeys: 1, keys };
         }
     }
     pl.lookup_rels = new_rels;

@@ -2,57 +2,50 @@ use super::*;
 use crate::guard;
 use crate::plan::host::client::read;
 use crate::plan::pb::cost;
+use crate::plan::scope::columns::DocumentLeaf;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
-use crate::plan::views::ScopePlanView;
 use core::ffi::c_void;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg::{CoerceViaIO, FuncExpr, Node};
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
-pub fn pext_match_json(
-    p: &CScopePlan,
-    arg: *const PgNode,
-    col_out: &mut i32,
-    path_out: &mut i32,
-    typid_out: &mut u32,
-    store_out: &mut u32,
-    key_out: &mut *const c_char,
-) -> Result<bool, SiftError> {
-    *key_out = ptr::null();
-    let mut report = |found: (u64, u64, u64, u64), typid: u64| {
-        *col_out = found.1 as u32 as i32;
-        *path_out = (found.1 >> 32) as u32 as i32;
-        *typid_out = typid as u32;
-        *store_out = (found.2 >> 32) as u32;
-        *key_out = u2p(found.3);
-        true
+/// The leaf that holds what `arg` reads of a document, also when the cast of `arg` is one that the leaf answers as
+/// another type.
+pub fn json_measure<'p>(plan: &ScopePlan<'p>, arg: PgRef<'_, Node>) -> Result<Option<DocumentLeaf<'p>>, SiftError> {
+    let leaf_of = |expr: PgRef<'_, Node>| plan.document_leaf(expr.as_ptr().cast(), true);
+    if let Some(leaf) = leaf_of(arg)? {
+        return Ok(Some(leaf));
+    }
+    let Some(bare) = exprs::unrelabeled(arg) else {
+        return Ok(None);
     };
-    let r = tail::json_measure_leaf(ptr::from_ref(p).cast(), (arg.cast_mut()) as usize as u64, 1, 0, 0)?;
-    if r.0 != 0 {
-        return Ok(report(r, r.2));
-    }
-    let (bt, bare) = strip_relabel((arg.cast_mut()) as usize as u64)?;
-    if bt == 12 {
-        let ci = nodes::coerce_via_io_fields(bare)?;
-        if let Some((alt_ty, _)) = measure_json_retry_cast(true, ci.1 as u32, 0) {
-            let r2 = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 2, u64::from(alt_ty), 0)?;
-            if r2.0 != 0 {
-                return Ok(report(r2, ci.1));
-            }
-        }
-    } else if bt == 4 {
-        let fe = nodes::func_expr_fields(bare)?;
-        if list_len(fe.0)? == 1
-            && let Some((alt_ty, alt_fn)) = measure_json_retry_cast(false, 0, fe.1 as u32)
-        {
-            let r2 = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 3, u64::from(alt_ty), u64::from(alt_fn))?;
-            if r2.0 != 0 {
-                return Ok(report(r2, fe.2));
-            }
-        }
-    }
-    Ok(false)
+    let retried = if let Some(cast) = bare.cast::<CoerceViaIO>() {
+        let Some((typid, _)) = measure_json_retry_cast(true, cast.resulttype(), 0) else {
+            return Ok(None);
+        };
+        let copy: *mut CoerceViaIO = exprs::copy(bare)?.as_ptr().cast();
+        // SAFETY: only this function has the copy, which has the type of `cast`.
+        unsafe { (*copy).resulttype = typid };
+        Some((copy.cast::<Node>(), cast.resulttype()))
+    } else if let Some(call) = bare.cast::<FuncExpr>().filter(|call| call.args().len() == 1) {
+        let Some((typid, function)) = measure_json_retry_cast(false, 0, call.funcid()) else {
+            return Ok(None);
+        };
+        let copy: *mut FuncExpr = exprs::copy(bare)?.as_ptr().cast();
+        // SAFETY: only this function has the copy, which has the type of `call`.
+        unsafe { ((*copy).funcresulttype, (*copy).funcid) = (typid, function) };
+        Some((copy.cast(), call.funcresulttype()))
+    } else {
+        None
+    };
+    let Some((copy, typid)) = retried else {
+        return Ok(None);
+    };
+    Ok(plan.document_leaf(copy.cast(), true)?.map(|leaf| DocumentLeaf { typid, ..leaf }))
 }
 pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
     let cp = copy_obj(n)?;
@@ -583,20 +576,20 @@ pub fn dim_join_edge(
     Ok(true)
 }
 pub fn register_dim_out_expr(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     k: i32,
     d: i32,
     e: *mut PgNode,
     is_group_key: bool,
 ) -> Result<i32, SiftError> {
     unsafe {
-        for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
+        for (i, dg) in pl.spec.dim_groups().iter().enumerate() {
             if expr_eq(dg.expr.cast(), e)? {
                 return Ok(i as i32);
             }
         }
         let (is_left, drel) = {
-            let dr = &ScopePlanView::new(pl).dim_rels()[k as usize];
+            let dr = &pl.dim_rels()[k as usize];
             (dr.left, dr.rel)
         };
         let nout_list = {
@@ -607,7 +600,7 @@ pub fn register_dim_out_expr(
         };
         if is_left {
             let dr_id = scope_pg::relation_base(drel.cast())?.0 as u32;
-            let ne = null_expr(pl.root.cast(), dr_id, e)?;
+            let ne = null_expr(pl.root.as_ptr().cast(), dr_id, e)?;
             pl.dim_null_exprs = u2p(lappend((pl.dim_null_exprs) as usize as u64, ne)?);
         }
         let slot = sift_agg_scope_add_dim_group(pl);
@@ -626,7 +619,7 @@ pub fn register_dim_out_expr(
         Ok(slot)
     }
 }
-pub fn dim_rel_layout_dim(p: &CScopePlan, k: i32) -> Result<i32, SiftError> {
+pub fn dim_rel_layout_dim(p: &ScopePlan<'_>, k: i32) -> Result<i32, SiftError> {
     let col = dim_fk_col(p, k)?;
     Ok(if col > 0 { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } else { -1 })
 }
@@ -671,21 +664,20 @@ pub fn pext_topk_dim_rel_ok(root: *mut sift_abi::HostPlannerInfo, drel: *mut PgN
     }
     Ok(true)
 }
-pub fn add_dim_out_walk(pl: &mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
+pub fn add_dim_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
         return Ok(());
     }
-    let view = ScopePlanView::new(pl);
-    for dg in view.dim_groups() {
+    for dg in pl.spec.dim_groups() {
         if expr_eq(dg.expr.cast(), crate::pg::node_ptr(n))? {
             return Ok(());
         }
     }
-    let vnos = nodes::base_expression_relids(pl.root.cast(), n)?;
+    let vnos = nodes::base_expression_relids(pl.root.as_ptr().cast(), n)?;
     let t = tag(n)?;
     if bms_count(vnos)? == 1 && t != 28 && t != 29 && t != 49 {
         let rid = bms_singleton_member(vnos)? as u32;
-        for (k, dr) in view.dim_rels().iter().enumerate() {
+        for (k, dr) in pl.dim_rels().iter().enumerate() {
             let k = k as i32;
             let dr_id = scope_pg::relation_base(dr.rel.cast())?.0 as u32;
             if dr_id == rid {
@@ -693,7 +685,7 @@ pub fn add_dim_out_walk(pl: &mut CScopePlan, n: u64, ok: &mut bool) -> Result<()
                 bms_free(vnos)?;
                 let np = u2p(n);
                 if d < 0
-                    || !expr_quiet_or_lookup_subplan(pl.root.cast(), np)?
+                    || !expr_quiet_or_lookup_subplan(pl.root.as_ptr().cast(), np)?
                     || register_dim_out_expr(pl, k, d, np, false)? < 0
                 {
                     *ok = false;
@@ -710,7 +702,7 @@ pub fn add_dim_out_walk(pl: &mut CScopePlan, n: u64, ok: &mut bool) -> Result<()
     Ok(())
 }
 pub fn pext_walk_dim_outs(
-    p: &mut CScopePlan,
+    p: &mut ScopePlan<'_>,
     out: *mut PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
@@ -718,12 +710,12 @@ pub fn pext_walk_dim_outs(
     crate::plan::scope::lookup_map::walk_output_expressions(out, extra, |expr| add_dim_out_walk(p, expr, &mut ok))?;
     Ok(ok)
 }
-pub fn topk_dim_expr(p: &mut CScopePlan, e: u64, dim_needed: &mut [bool]) -> Result<i32, SiftError> {
+pub fn topk_dim_expr(p: &mut ScopePlan<'_>, e: u64, dim_needed: &mut [bool]) -> Result<i32, SiftError> {
     let pl = &mut *p;
     if pl.ndim_rels == 0 || e == 0 {
         return Ok(-1);
     }
-    let vnos = nodes::base_expression_relids(pl.root.cast(), e)?;
+    let vnos = nodes::base_expression_relids(pl.root.as_ptr().cast(), e)?;
     if bms_count(vnos)? != 1 {
         bms_free(vnos)?;
         return Ok(-1);
@@ -732,13 +724,13 @@ pub fn topk_dim_expr(p: &mut CScopePlan, e: u64, dim_needed: &mut [bool]) -> Res
     bms_free(vnos)?;
     if nodes::volatile(crate::pg::node_ptr(e))? != 0
         || nodes::subplans(crate::pg::node_ptr(e))? != 0
-        || nodes::planned_dim_may_raise(pl.root.cast(), e)? != 0
+        || nodes::planned_dim_may_raise(pl.root.as_ptr().cast(), e)? != 0
     {
         return Ok(-1);
     }
-    let dim_rels_len = ScopePlanView::new(pl).dim_rels().len();
+    let dim_rels_len = pl.dim_rels().len();
     for k in 0..dim_rels_len {
-        let dr_id = scope_pg::relation_base(ScopePlanView::new(pl).dim_rels()[k].rel.cast())?.0 as u32;
+        let dr_id = scope_pg::relation_base(pl.dim_rels()[k].rel.cast())?.0 as u32;
         if dr_id == rid {
             let rew = strip_nullingrels(e)?;
             let idx = list_len((pl.spec.topk_dim_exprs) as usize as u64)?;
@@ -752,8 +744,8 @@ pub fn topk_dim_expr(p: &mut CScopePlan, e: u64, dim_needed: &mut [bool]) -> Res
     }
     Ok(-1)
 }
-pub fn pext_collect_topk_quals(p: &mut CScopePlan, k: i32) -> Result<(), SiftError> {
-    let dr = ScopePlanView::new(p).dim_rels()[k as usize].rel;
+pub fn pext_collect_topk_quals(p: &mut ScopePlan<'_>, k: i32) -> Result<(), SiftError> {
+    let dr = p.dim_rels()[k as usize].rel;
     let d0 = scope_pg::relation_base(dr.cast())?;
     let mut quals = 0u64;
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
@@ -787,7 +779,7 @@ pub fn pext_ref_pair(ref_list: *const PgNode) -> Result<(i32, i32), SiftError> {
     ))
 }
 #[inline]
-pub fn pext_append_map_meas(pl: &mut CScopePlan, m: i32, path: i32, key: *const c_char) -> Result<(), SiftError> {
+pub fn pext_append_map_meas(pl: &mut ScopePlan<'_>, m: i32, path: i32, key: *const c_char) -> Result<(), SiftError> {
     let t0 = cat::make_integer(m as i64 as u64)?;
     let t1 = cat::make_integer(path as i64 as u64)?;
     let t2 = cat::make_string(key as *mut sift_abi::PgNode)?;

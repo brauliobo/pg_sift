@@ -1,6 +1,6 @@
 //! A summarized table whose scope key is joined to other tables on their unique columns.
 
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
 use crate::plan::scope::keys_cube::keys::{key_count_ok, pairs_attno};
@@ -16,7 +16,7 @@ use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
-use sift_abi::{HostPlannerInfo, PgGroupPathExtra, PgNode};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};
@@ -39,8 +39,10 @@ struct KeyColumn {
 }
 
 /// Adds the paths of a summary that reads the scope keys which the other tables of the join give.
-pub fn try_key_rels(tc: &TryAuxCtx) -> Result<bool, SiftError> {
-    let &TryAuxCtx { scope, root, input_rel, out: out_rel, extra, .. } = tc;
+pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
+    let &TryAuxCtx { out: out_rel, extra, .. } = tc;
+    let (root, input_rel): (*mut HostPlannerInfo, *mut HostRelOptInfo) =
+        (tc.root.as_ptr().cast(), tc.input_rel.as_ptr().cast());
     let rels = bms_intersect(scope_pg::relation_shape(input_rel.cast())?.1, scope_pg::planner_query(root.cast())?.1)?;
     if scope_pg::join_summary(root.cast())?[0] != 0 || bms_count(rels)? < 3 {
         return Ok(false);
@@ -58,11 +60,12 @@ pub fn try_key_rels(tc: &TryAuxCtx) -> Result<bool, SiftError> {
             if pairs.is_null() || scope_pg::relation_shape(pairs)?.2 != 0 {
                 continue;
             }
-            let mut plan: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
-            plan.scope = scope.cast();
-            plan.root = root;
-            plan.fact = fact.cast();
-            plan.pairs = pairs.cast();
+            let (Some(fact_rel), Some(pairs_rel)) = (tc.root.rel(fact_rti as u32), tc.root.rel(pairs_rti as u32))
+            else {
+                continue;
+            };
+            let mut plan = ScopePlan::new(tc.scope, tc.root, fact_rel);
+            plan.pairs = Some(pairs_rel);
             if joined_pairs(&mut plan)?
                 && let Some(side) = key_side(root, others(rels, [fact_rti, pairs_rti])?, pairs_rti, &outputs)?
                 && compile(&mut plan, &side, extra, out_rel)?
@@ -223,12 +226,12 @@ fn reads_ungrouped(root: *mut HostPlannerInfo, rels: u64, groups: u64, expr: u64
 }
 
 fn compile(
-    plan: &mut CScopePlan,
+    plan: &mut ScopePlan<'_>,
     side: &KeySide,
     extra: *mut PgGroupPathExtra,
     out_rel: *mut PgNode,
 ) -> Result<bool, SiftError> {
-    let root = plan.root.cast();
+    let root = plan.root.as_ptr().cast();
     let [rel, att, ..] = scope_pg::variable(side.key, 0)?;
     let [key_type, typmod, collation, _] = scope_pg::variable(side.key, 1)?;
     let key_rel =

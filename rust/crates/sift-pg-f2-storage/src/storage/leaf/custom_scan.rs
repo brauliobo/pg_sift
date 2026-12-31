@@ -158,7 +158,6 @@ leaf_request!(TuplestoreEnd(arg0), sift_pg_f2exec_tuplestore_end, in arg0: *mut 
 leaf_request!(TuplestoreGettupleslot(arg0, arg1), sift_pg_f2exec_tuplestore_gettupleslot, in arg0: *mut sift_pg_sys::pg::Tuplestorestate, in arg1: *mut sift_abi::HostSlot, out flag0: bool);
 leaf_request!(FreeExecutorState(state), sift_pg_f2exec_free_executor_state, in state: *mut sift_abi::PgExecutorState);
 leaf_request!(FreeRecordFunction(record), sift_pg_f2exec_agg_recfn_free, in record: *mut sift_abi::handles::SiftAggRecFn);
-leaf_request!(ConstantListsEqual(left, right), sift_pg_f2exec_agg_scope_const_lists_equal, in left: *mut sift_abi::PgList, in right: *mut sift_abi::PgList, out equal: bool);
 leaf_request!(PreaggGranReadProjectedOwned, sift_pg_f2exec_preagg_gran_read_projected_owned, in arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::handles::SiftPreaggPart, in arg2: *mut sift_abi::handles::SiftPreaggReadSpec, in arg3: *mut sift_abi::handles::SiftPreaggGran, in oid1: u32, in index1: i32);
 leaf_request!(PrepareExpr(expr, estate), sift_pg_f2exec_exec_prepare_expr, out expr: *mut sift_pg_sys::pg::Expr, in estate: *mut sift_pg_sys::pg::EState);
 leaf_request!(OpenLateProbe(keys, values, estate, record), sift_pg_f2exec_agg_late_probe_open, out keys: *mut sift_abi::PgList, in values: *mut sift_abi::PgList, in estate: *mut sift_pg_sys::pg::EState, in record: *mut sift_abi::handles::SiftAggRecFn);

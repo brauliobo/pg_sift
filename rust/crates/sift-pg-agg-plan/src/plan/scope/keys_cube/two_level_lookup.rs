@@ -1,12 +1,12 @@
 use super::lc_var_col_idx;
 use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr};
-use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, CScopePlan, SCOPE_LOOKUP_MAX_KEYS_C};
+use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_is_member, list_first, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
+    bms_count, bms_is_member, list_first, list_len, list_nth, raw, rel_at, rte_fetch, strip_relabel,
 };
 use core::ptr;
 use sift_host::SiftError;
@@ -213,7 +213,7 @@ pub(super) fn verify_lookup_entity_join(
 /// Match `CASE WHEN jsonb_exists(fact.doc, 'bypass') THEN lc.col ELSE lmap.out_col END`
 /// and return the corresponding `str_idx` (`0` or `1`) on the mapped list-cube group.
 pub(super) fn match_lookup_case_str(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     expr: u64,
     fact_rti: u64,
     lmap_rti: u64,
@@ -271,12 +271,12 @@ pub(super) fn match_lookup_case_str(
 }
 
 pub(super) fn pairs_joined_for_lmap_rti(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     lmap_rti: i32,
     require_semi: bool,
 ) -> Result<bool, SiftError> {
-    let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
-    let jinfo = scope_pg::planner_join_info(pl.root.cast())?.1;
+    let p_id = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
+    let jinfo = scope_pg::planner_join_info(pl.root.as_ptr().cast())?.1;
     let mut has_semi = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
         let sj = nodes::specialjoininfo_jointype_fields(item)?;
@@ -292,7 +292,7 @@ pub(super) fn pairs_joined_for_lmap_rti(
         }
         return Ok(false);
     }
-    let jt = scope_pg::query_shape(scope_pg::planner_query(pl.root.cast())?.0)?[2];
+    let jt = scope_pg::query_shape(scope_pg::planner_query(pl.root.as_ptr().cast())?.0)?[2];
     let ws = crate::plan::scope::matching::pairs::written_semi(jt, p_id as u32)?;
     pl.semi = has_semi;
     pl.written_once = has_semi || ws;
@@ -301,12 +301,12 @@ pub(super) fn pairs_joined_for_lmap_rti(
 
 /// Verify that `p.pairs` is semi-joined to `p.fact` when `subroot` also carries
 /// the `JOIN_LEFT` to `lk.lmap_rti` (which `join_pairs` rejects).
-pub(super) fn pairs_joined_for_lookup(p: &mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
+pub(super) fn pairs_joined_for_lookup(p: &mut ScopePlan<'_>, lk: LookupRels) -> Result<bool, SiftError> {
     pairs_joined_for_lmap_rti(p, lk.lmap_rti, true)
 }
 
 pub(super) fn verify_lmap_not_null_filter(
-    p: &CScopePlan,
+    p: &ScopePlan<'_>,
     fact_rti: u64,
     lmap_rel: *mut sift_abi::PgNode,
     lmap_rti: u64,
@@ -328,6 +328,10 @@ pub(super) fn verify_lmap_not_null_filter(
 
 /// Verify that `lmap_rel->joininfo` carries `CASE(...) IS NOT NULL` on slot 0
 /// (`mi.cat IS NOT NULL`), matching the mapped list-cube's NULL-cat filter.
-pub(super) fn verify_lookup_not_null_filter(p: &CScopePlan, fact_rti: u64, lk: LookupRels) -> Result<bool, SiftError> {
+pub(super) fn verify_lookup_not_null_filter(
+    p: &ScopePlan<'_>,
+    fact_rti: u64,
+    lk: LookupRels,
+) -> Result<bool, SiftError> {
     verify_lmap_not_null_filter(p, fact_rti, lk.lmap_rel, lk.lmap_rti as u64)
 }

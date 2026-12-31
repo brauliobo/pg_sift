@@ -1,6 +1,5 @@
 pub use crate::hooks::sift_scope_legs_find;
 use crate::ile::keys_src;
-use crate::plan::cte::cols_api;
 use crate::plan::expr::coalesce::derive_vec_typed;
 use crate::plan::expr::compile::pgexpr_derive_of;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
@@ -120,17 +119,14 @@ use crate::hooks::{
     sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
     store_table_col_exact,
 };
-use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
 use crate::pg::externs::get_opclass_family;
+use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::pb::exports::sift_agg_group_exprs_of;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
-use crate::plan::rewrites::partition::sift_agg_table_attnos;
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
-use crate::plan::unnest::exists::plan::{unnest_exists_compile_inner, unnest_exists_seed_inner};
-use crate::plan::unnest::plan::unnest_match_type_impl;
 use sift_pg_agg_abi::externs::{
     InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, get_attname, get_func_namespace,
     sift_rs_own, tuplestore_putvalues,
@@ -534,104 +530,6 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                 }
             }
             a.action = elem as u64;
-            Ok(true)
-        }
-        5 => {
-            let p = a.object;
-            let in_u =
-                |i: usize| -> *mut sift_abi::PgNode { unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) } };
-            let rt = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_ROOT);
-            let fact = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_FACT);
-            let lf = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_LEAF);
-            let ix = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_INDEX);
-            let irel = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_IREL);
-            let rid = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_RELID);
-            let it = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_IS_TABLE);
-            let bk = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_BY_KEY);
-            let ta = if it != 0 && !lf.is_null() {
-                unsafe { pg_try_call(|| sift_agg_table_attnos(rt.cast(), lf, fact)) }?
-            } else {
-                core::ptr::null()
-            };
-            let f = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
-            let init_fact = || {
-                fd_set_ptr(f, FD_AGGPLAN_ROOT, rt);
-                fd_set_ptr(f, FD_AGGPLAN_REL, fact);
-                fd_set_ptr(f, FD_AGGPLAN_OUT, in_u(1));
-                fd_set(f, FD_AGGPLAN_RELID, rid);
-                fd_set_ptr(f, FD_AGGPLAN_INDEX, ix);
-                fd_set_ptr(f, FD_AGGPLAN_TAB_ATT, ta.cast_mut().cast::<sift_abi::PgNode>());
-            };
-            init_fact();
-            let mut ok = unsafe {
-                pg_try_call(|| u64::from(sift_agg_compile_fact_source(f.cast(), (in_u(0)).cast(), irel.cast())))
-            }? != 0;
-            if !ok && bk == 0 {
-                let mc = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_MEMBER_COL) as i64;
-                let relation_attr = inspect::relation_attr(irel, mc);
-                if unnest_match_type_impl(relation_attr.ty as u32)? {
-                    unsafe {
-                        sift_pg_base::guard::opt_slice_mut(f.cast::<u8>(), struct_size(SZ_AGGPLAN) as usize).fill(0)
-                    };
-                    init_fact();
-                    let bound = if !ix.is_null() {
-                        cols_api::plan_index_rs(f, irel)?;
-                        true
-                    } else {
-                        cols_api::plan_table_rs(f, rid as u32)?
-                    };
-                    let ops = fd_ptr(f, FD_AGGPLAN_OPS);
-                    let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
-                    let ur = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_RUN);
-                    if bound && ur != 0 && unsafe { unnest_exists_seed_inner(&mut *f.cast(), in_u(0).cast()) }? {
-                        let ext = fd_ptr(fd_addr(f, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
-                        let ti = fd_get(ext, FD_SIFTAGGEXT_TEST_INITS);
-                        if ti == 0 {
-                            let ge = unsafe {
-                                pg_try_call(|| (sift_agg_group_exprs_of(rt.cast())).cast::<sift_abi::PgNode>())
-                            }?;
-                            ok = unsafe { unnest_exists_compile_inner(&mut *f.cast(), in_u(0).cast(), ge.cast()) }?;
-                        }
-                    }
-                }
-            }
-            let fsp = fd_addr(f, FD_AGGPLAN_SPEC);
-            if !ok
-                || (!ta.is_null() && unsafe { sift_agg_spec_renames((fsp).cast_const().cast()) }.map(u64::from)? == 0)
-            {
-                a.action = 0;
-                return Ok(true);
-            }
-            let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-            fd_set_ptr(p.cast(), FD_SCOPEPLAN_FACT_TLIST, fd_ptr(f, FD_AGGPLAN_SCAN_TLIST));
-            unsafe {
-                sift_pg_base::guard::copy_opt(
-                    fsp.cast::<u8>(),
-                    fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_TOP).cast::<u8>(),
-                    ssz,
-                );
-                sift_pg_base::guard::copy_opt(
-                    fsp.cast::<u8>(),
-                    fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC).cast::<u8>(),
-                    ssz,
-                );
-            }
-            if !ta.is_null() {
-                let natts = fd_get(fact, FD_RELOPTINFO_MAX_ATTR) as usize;
-                // SAFETY: `fsp` is the spec of the plan built above and `ta` maps the `natts` attributes of its relation;
-                // both outlive `mapped`, which ends here.
-                unsafe {
-                    let part = [CSiftAggPart { relid: rid as u32, is_table: true }];
-                    let mut mapped = *fsp.cast::<CSiftAggSpec>();
-                    mapped.parts = CountedArray::from_slice(&part)?;
-                    mapped.part_atts = CountedArray::from_slice(guard::opt_slice(ta, natts))?;
-                    let mut source = *pg_try_call(|| sift_agg_spec_of_source(&raw const mapped, 0))?;
-                    source.parts = CountedArray::default();
-                    source.part_atts = CountedArray::default();
-                    fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC).cast::<CSiftAggSpec>().write(source);
-                }
-            }
-            a.action = 1;
             Ok(true)
         }
         6 if a.kind == 0 => {

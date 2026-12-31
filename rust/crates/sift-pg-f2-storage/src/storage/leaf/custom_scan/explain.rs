@@ -10,7 +10,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_scope_xs_explain(p_0: *mut SiftScopeExecStats, p_1: *mut sift_abi::PgExplainState);
     pub(super) fn sift_pg_f2exec_agg_scope_show(p_0: *mut ScopeShow, p_1: *mut PlanState, p_2: *mut sift_abi::PgList, p_3: *mut sift_abi::PgExplainState);
     pub(super) fn sift_pg_f2exec_agg_scope_repair_reason(p_0: *mut *mut core::ffi::c_char, b_0: bool, b_1: bool);
-    pub(super) fn sift_pg_f2exec_agg_scope_const_lists_equal(p_0: *mut sift_abi::PgList, p_1: *mut sift_abi::PgList, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_custom_ps(p_0: *mut sift_abi::PgCustomScanState, p_1: *mut sift_abi::PgList);
     pub fn sift_pg_f2exec_scope_legs(p_1: *mut sift_abi::HostRel, p_2: *mut c_void, p_3: *mut c_void, i_0: i64, b_0: *mut bool);
     pub fn sift_pg_f2exec_agg_route_keys(p_1: *mut i64, p_2: *mut c_void, p_3: *mut *mut i64, i_0: i64, w_0: *mut u32, w_1: u32);

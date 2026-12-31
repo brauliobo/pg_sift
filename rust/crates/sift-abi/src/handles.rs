@@ -53,7 +53,6 @@ opaque_handle!(
     PwtScopeUsage,
     R3HashRow,
     R3TwoHash,
-    ScopePlan,
     ScopeShow,
     ScopeSpec,
     ScopeSrcC,

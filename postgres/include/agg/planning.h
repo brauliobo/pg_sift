@@ -225,14 +225,14 @@ typedef struct SiftRecMerge
 } SiftRecMerge;
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
 typedef struct SiftGroupSpill SiftGroupSpill;
-#define sift_gspill_new ((SiftGroupSpill *(*)(const SiftRadixShape *shape, uint64 buffer_budget)) sift_vtbl_agg_plan_host_pg[311])
-#define sift_gspill_put_ht ((void (*)(SiftGroupSpill *sp, const SiftSaltedHT *ht)) sift_vtbl_agg_plan_host_pg[313])
-#define sift_gspill_nparts ((uint32 (*)(const SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[312])
+#define sift_gspill_new ((SiftGroupSpill *(*)(const SiftRadixShape *shape, uint64 buffer_budget)) sift_vtbl_agg_plan_host_pg[307])
+#define sift_gspill_put_ht ((void (*)(SiftGroupSpill *sp, const SiftSaltedHT *ht)) sift_vtbl_agg_plan_host_pg[309])
+#define sift_gspill_nparts ((uint32 (*)(const SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[308])
 typedef struct SiftGroupSpillIter SiftGroupSpillIter;
-#define sift_gspill_iter_begin ((SiftGroupSpillIter *(*)(SiftGroupSpill *sp, uint64 budget, bool consume)) sift_vtbl_agg_plan_host_pg[308])
-#define sift_gspill_iter_next ((const SiftSaltedHT *(*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[310])
-#define sift_gspill_iter_end ((void (*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[309])
-#define sift_gspill_free ((void (*)(SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[307])
+#define sift_gspill_iter_begin ((SiftGroupSpillIter *(*)(SiftGroupSpill *sp, uint64 budget, bool consume)) sift_vtbl_agg_plan_host_pg[304])
+#define sift_gspill_iter_next ((const SiftSaltedHT *(*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[306])
+#define sift_gspill_iter_end ((void (*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[305])
+#define sift_gspill_free ((void (*)(SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[303])
 #define SIFT_TWOLEVEL_BITS		8
 #define SIFT_TWOLEVEL_BUCKETS	(1U << SIFT_TWOLEVEL_BITS)
 #define SIFT_TWOLEVEL_THRESHOLD	98304U	/* ~100K groups auto-conversion threshold */
@@ -432,7 +432,7 @@ typedef struct SiftMatchKeys
 	SiftPageMatch pm;
 	int			word;
 } SiftMatchKeys;
-#define sift_match_page_next ((bool (*)(SiftPageMatch *pm, int *word, SiftKey *key)) sift_vtbl_agg_plan_host_pg[329])
+#define sift_match_page_next ((bool (*)(SiftPageMatch *pm, int *word, SiftKey *key)) sift_vtbl_agg_plan_host_pg[325])
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
 typedef struct SiftAggInSet
@@ -619,7 +619,7 @@ struct SiftAggSource
 	void		(*raise) (SiftAggSource *s, int col, uint64 tag);
 	void		(*granules) (SiftAggSource *s, SiftAggGranCounts *out);
 };
-#define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[275])
+#define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[271])
 extern SiftAggVexpr *sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals);
 extern void sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
 typedef struct SiftBatchIter

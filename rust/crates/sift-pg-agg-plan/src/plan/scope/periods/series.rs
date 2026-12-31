@@ -1,7 +1,7 @@
 //! Relations of the query that list times, and the times a plan answers.
 
 use super::rows::{BARRIERS, CTE, ConstRows, PlannedRel, SUBQUERY, constant};
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::keys_cube::{QUERY_HAS_SET_RETURNING, selects_only};
@@ -89,7 +89,7 @@ impl PlannedRel {
 }
 
 /// The time groups of one period of `plan`, as constants of the type the query groups by.
-pub fn period_groups(plan: &CScopePlan, period: usize) -> Result<Option<Vec<u64>>, SiftError> {
+pub fn period_groups(plan: &ScopePlan<'_>, period: usize) -> Result<Option<Vec<u64>>, SiftError> {
     let spec = &plan.spec;
     let to = TimeType::from_oid(spec.month_type).filter(|&to| to != TimeType::TimestampTz);
     let Some(to) = to.filter(|_| spec.by_month && spec.ranged) else {

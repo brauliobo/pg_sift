@@ -17,7 +17,7 @@ use crate::plan::host::fields::{
 use crate::plan::host::pg as host_pg;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
 use crate::plan::scope::lookup_map::lookup_unique_covered;
-use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty};
+use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty, raw};
 use sift_abi::PgNode;
 use sift_scope_plan::lookup::op_matches_key_types;
 
@@ -287,16 +287,16 @@ fn find_left_sj_by_ojrelid(root: *mut PgNode, ojrelid: u32) -> *mut PgNode {
 /// (`pl.pairs`) into a single pending `CScopeLookupRel` pointing at PG's
 /// join `RelOptInfo` (`{pairs, dim..., oj...}`).
 pub fn attach_member_2hop_jrel(
-    pl: &mut CScopePlan,
+    pl: &mut ScopePlan<'_>,
     unmatched: &[*mut PgNode],
     pool: &[u32],
     sjs: &[SpecialJoinDesc],
 ) -> Result<bool, SiftError> {
-    if unmatched.is_empty() || pl.pairs.is_null() || pl.pairs_raw.is_null() {
+    if unmatched.is_empty() || pl.pairs.is_none() || pl.pairs_raw.is_null() {
         return Ok(false);
     }
-    let root = pl.root.cast();
-    let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
+    let root = pl.root.as_ptr().cast();
+    let p_id = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
     let mut allowed_pairs = Vec::with_capacity(unmatched.len() + 1);
     allowed_pairs.push(p_id as i32);
     let mut steps = Vec::with_capacity(unmatched.len());
@@ -312,7 +312,7 @@ pub fn attach_member_2hop_jrel(
         steps.push((drel, d_id, ojrelid, sj_ptr));
     }
     let all_base = scope_pg::planner_query(root)?.1;
-    let p_ji = scope_pg::relation_shape(pl.pairs.cast())?.2;
+    let p_ji = scope_pg::relation_shape(raw(pl.pairs))?.2;
     for item in crate::plan::scope::pg_leaf::list_ptrs(p_ji) {
         let req0 = nodes::restrict_info_fields(item)?.2;
         let req = bms_intersect(req0, all_base)?;
@@ -322,7 +322,7 @@ pub fn attach_member_2hop_jrel(
             return Ok(false);
         }
     }
-    let mut outer = pl.pairs.cast::<PgNode>();
+    let mut outer = raw(pl.pairs);
     let mut jids = host_pg::bms_singleton(i64::from(p_id))?;
     for (drel, d_id, ojrelid, sj_ptr) in steps {
         jids = host_pg::bms_add_member(jids, i64::from(d_id))?;

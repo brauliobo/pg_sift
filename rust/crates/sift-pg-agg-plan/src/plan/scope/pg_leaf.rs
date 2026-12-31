@@ -1,10 +1,14 @@
 use crate::guard::run_ffi;
+use crate::plan::abi::scope::{CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::NO_LOCK;
 pub const PG_LOCK_ACCESS_SHARE: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::ACCESS_SHARE;
@@ -185,6 +189,10 @@ impl ScopeHost for PgOnlyHost {
 pub const fn pg_only_host() -> PgOnlyHost {
     PgOnlyHost
 }
+/// The address of an object that a plan may not have.
+pub fn raw<T, U>(object: Option<PgRef<'_, T>>) -> *mut U {
+    object.map_or(ptr::null_mut(), |object| object.as_ptr().cast())
+}
 pub use crate::pg::p2u;
 pub use crate::pg::u64_ptr as u2p;
 /* ---- Frequently used PG AST / List / BMS / Expr / Catalog leaf helpers ---- */
@@ -290,47 +298,33 @@ pub fn extract_plain_var_op2(op_node: u64) -> Result<Option<([u64; 4], u64, u64,
     Ok(Some((op, a, b, a0, b0)))
 }
 #[derive(Debug)]
-pub struct TryAuxCtx {
-    pub scope: *const sift_abi::PgNode,
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub input_rel: *mut sift_abi::HostRelOptInfo,
+pub struct TryAuxCtx<'p> {
+    pub scope: &'p CSiftScopeOpsPrefix,
+    pub root: PgRef<'p, PlannerInfo>,
+    pub input_rel: PgRef<'p, RelOptInfo>,
     pub out: *mut sift_abi::PgNode,
     pub extra: *mut sift_abi::PgGroupPathExtra,
-    pub semi: *const crate::plan::abi::scope::CSiftScopeSemi,
+    pub semi: &'p CSiftScopeSemi,
 }
-pub fn init_aux_scope_plan(
-    tc: &TryAuxCtx,
-    fact_rti: i32,
-    pairs_rti: i32,
-    is_outer: bool,
-) -> Result<Box<crate::plan::abi::scope::CScopePlan>, SiftError> {
-    unsafe {
-        let semi = &*tc.semi;
-        let mut p = Box::new(<crate::plan::abi::scope::CScopePlan as sift_pg_base::zero::FromZeros>::new_zeroed());
-        p.scope = tc.scope.cast();
-        p.root = tc.root;
-        p.fact = rel_at(tc.root.cast(), fact_rti)?.cast();
-        p.pairs = rel_at(tc.root.cast(), pairs_rti)?.cast();
-        p.outer = is_outer;
-        p.folded = semi.folded;
-        p.folded_member_att = semi.folded_att;
-        Ok(p)
-    }
+/// A plan of the facts and the pairs of these positions, when the query has both.
+pub fn init_aux_scope_plan<'p>(tc: &TryAuxCtx<'p>, fact: i32, pairs: i32, outer: bool) -> Option<Box<ScopePlan<'p>>> {
+    let mut plan = Box::new(ScopePlan::new(tc.scope, tc.root, tc.root.rel(fact as u32)?));
+    plan.pairs = Some(tc.root.rel(pairs as u32)?);
+    plan.outer = outer;
+    plan.folded = tc.semi.folded;
+    plan.folded_member_att = tc.semi.folded_att;
+    Some(plan)
 }
 pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let kd = tail::cstring_to_text(key_ptr.cast())?;
     crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
 }
 pub unsafe fn walk_plan_outs(
-    plan: &mut crate::plan::abi::scope::CScopePlan,
+    plan: &mut ScopePlan<'_>,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
-    count: impl FnOnce(&crate::plan::abi::scope::CScopePlan) -> c_int,
-    walk: impl FnOnce(
-        &mut crate::plan::abi::scope::CScopePlan,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgGroupPathExtra,
-    ) -> Result<bool, SiftError>,
+    count: impl FnOnce(&ScopePlan<'_>) -> c_int,
+    walk: impl FnOnce(&mut ScopePlan<'_>, *mut sift_abi::PgNode, *mut sift_abi::PgGroupPathExtra) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {

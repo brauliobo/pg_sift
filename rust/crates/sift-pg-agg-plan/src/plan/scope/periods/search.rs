@@ -5,26 +5,26 @@ use crate::plan::scope::periods::rows::PlannedRel;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u, rel_at, relids,
+    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u, raw, rel_at, relids,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 
 /// Adds the paths of a summary that answers a join of three relations, one of them a list of periods.
-pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
-    // SAFETY: the caller keeps the join description alive.
-    let semi = unsafe { &*tc.semi };
-    let [joins, outer, ..] = scope_pg::join_summary(tc.root.cast())?;
+pub fn try_periods(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
+    let semi = tc.semi;
+    let [joins, outer, ..] = scope_pg::join_summary(tc.root.as_ptr().cast())?;
     let rels: Vec<i32> = relids(semi.rels.cast()).collect();
     if rels.len() != 3 || joins > 1 + u64::from(semi.folded != 0) || outer != 0 {
         return Ok(false);
     }
     let mut period_rel = None;
     for (at, &rti) in rels.iter().enumerate() {
-        let rel = PlannedRel { root: tc.root, rel: rel_at(tc.root.cast(), rti)? };
+        let rel = PlannedRel { root: tc.root.as_ptr().cast(), rel: rel_at(tc.root.as_ptr().cast(), rti)? };
         if !rel.rel.is_null() && rel.values_rows()?.is_some() {
             period_rel = Some((at, rel));
             break;
@@ -40,14 +40,17 @@ pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     Ok(try_pair(tc, period_rel, a, b)? || try_pair(tc, period_rel, b, a)?)
 }
 
-fn try_pair(tc: &TryAuxCtx, period_rel: PlannedRel, fact: i32, pairs: i32) -> Result<bool, SiftError> {
-    let mut plan = init_aux_scope_plan(tc, fact, pairs, false)?;
-    plan.period_rel = period_rel.rel.cast();
-    if plan.fact.is_null() || plan.pairs.is_null() || !fact_ok(tc.root, plan.fact.cast())? {
+fn try_pair(tc: &TryAuxCtx<'_>, period_rel: PlannedRel, fact: i32, pairs: i32) -> Result<bool, SiftError> {
+    let Some(mut plan) = init_aux_scope_plan(tc, fact, pairs, false) else {
+        return Ok(false);
+    };
+    // SAFETY: the relation is one of the query of `tc`.
+    plan.period_rel = unsafe { PgRef::from_raw(period_rel.rel.cast()) };
+    if !fact_ok(tc.root.as_ptr().cast(), plan.fact.as_ptr().cast())? {
         return Ok(false);
     }
-    let conditions = scope_pg::relation_shape(plan.fact.cast())?.2;
-    if conditions == 0 || scope_pg::relation_shape(plan.pairs.cast())?.2 != 0 {
+    let conditions = scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2;
+    if conditions == 0 || scope_pg::relation_shape(raw(plan.pairs))?.2 != 0 {
         return Ok(false);
     }
     if !joined_pairs(&mut plan)? || plan.outer {
@@ -63,6 +66,6 @@ fn try_pair(tc: &TryAuxCtx, period_rel: PlannedRel, fact: i32, pairs: i32) -> Re
     if !compile_summary(&mut plan, tc.extra, tc.out)? {
         return Ok(false);
     }
-    add_path_parts(slice::from_mut(&mut *plan), tc.input_rel, tc.out, tc.extra)?;
+    add_path_parts(slice::from_mut(&mut *plan), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
     Ok(true)
 }

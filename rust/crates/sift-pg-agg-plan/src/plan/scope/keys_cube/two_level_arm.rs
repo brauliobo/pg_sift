@@ -8,7 +8,7 @@ use super::two_level_lookup::{
 };
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use super::{lc_prepare_schema_ex, lc_var_col_idx};
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeOpsPrefix};
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::compile::compile_fact_quals;
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
@@ -28,11 +28,12 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::IndexOptInfo;
 
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
-pub(super) struct DirectArmResult {
-    pub(super) cand: Box<CScopePlan>,
+pub(super) struct DirectArmResult<'p> {
+    pub(super) cand: Box<ScopePlan<'p>>,
     pub(super) gi: u8,
     pub(super) inner_mask: u8,
     pub(super) val_nn_mask: u8,
@@ -45,7 +46,7 @@ pub(super) struct DirectArmResult {
     pub(super) member_meta: Option<super::two_level_mat_cte_arm::MemberArmMeta>,
 }
 
-fn arm_has_unsupported_features(cand: &CScopePlan) -> bool {
+fn arm_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
     cand.spec.has_dim_usage
         || cand.spec.ndim_filters > 0
         || cand.spec.ngroup_dims > 0
@@ -94,7 +95,7 @@ fn find_unmapped_entity_rel(
 }
 
 fn lmap_str_nn_mask(
-    cand: &CScopePlan,
+    cand: &ScopePlan<'_>,
     fid: u64,
     lmap_rel: *mut sift_abi::PgNode,
     lmap_rti: u64,
@@ -118,17 +119,17 @@ fn lmap_str_nn_mask(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn compile_direct_arm(
-    tc: &TryAuxCtx,
+pub(super) unsafe fn compile_direct_arm<'p>(
+    tc: &TryAuxCtx<'p>,
     arm: &MappedArm,
     target_sum_oid: u32,
     target_ord: i32,
     sub_ncols: usize,
-) -> Result<Option<DirectArmResult>, SiftError> {
+) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
         let subroot = arm.root;
         let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
-        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, subroot, inner_base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(ptr::from_ref(tc.scope).cast(), subroot, inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
         if !(3..=6).contains(&nrels) {
@@ -248,10 +249,8 @@ pub(super) unsafe fn compile_direct_arm(
             if p.outer || !pok || !joined_ok {
                 continue;
             }
-            let ixs = scope_pg::relation_size(fact)?[2];
-            for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-                let ixinfo = item as usize as *mut sift_abi::PgNode;
-                let Some((mut cand, nscopes)) = open_scope_candidate(&p, fact, ixinfo)? else {
+            for index in p.fact.indexlist().of::<IndexOptInfo>() {
+                let Some((mut cand, nscopes)) = open_scope_candidate(&p, index)? else {
                     continue;
                 };
                 for ord in 0..nscopes {
@@ -277,9 +276,7 @@ pub(super) unsafe fn compile_direct_arm(
                     if !matches {
                         continue;
                     }
-                    let s = cand.scope.cast::<CSiftScopeOpsPrefix>();
-                    if s.is_null()
-                        || (*s).exec.is_null()
+                    if !cand.has_exec()
                         || cand.summary.is_null()
                         || !plan_pairs_groups_ok(&mut cand)?
                         || !cand.member_cover_path.is_null()
@@ -303,7 +300,7 @@ pub(super) unsafe fn compile_direct_arm(
                         return Ok(Some(res));
                     }
                 }
-                let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+                cand.close()?;
             }
         }
         Ok(None)
@@ -322,7 +319,10 @@ pub(super) struct ArmBody<'a> {
     pub(super) member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
 }
 
-pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Result<Option<DirectArmResult>, SiftError> {
+pub(super) fn compile_arm_body<'p>(
+    cand: &mut ScopePlan<'p>,
+    body: ArmBody<'_>,
+) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     let ArmBody { subroot, arm, f_rti, lc_rel, lmap, period_rel_rti, period_rows, sub_ncols, member_ctx } = body;
     unsafe {
         let mut periods = Periods::with_arms(cand)?;
@@ -368,7 +368,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
             return Ok(None);
         }
         let fact_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0 as u32;
-        let fnn = scope_pg::relation_paths(cand.fact.cast())?.2;
+        let fnn = scope_pg::relation_paths(cand.fact.as_ptr().cast())?.2;
         let mut id_attno = 0i16;
         let mut id_notnull = false;
         let mut inner_mask = 0u8;
@@ -391,7 +391,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                 continue;
             }
             let node = PgRef::from_raw(expr.cast());
-            if periods.time_group(cand, node)? || (!cand.period_rel.is_null() && periods.label(cand, node)?.is_some()) {
+            if periods.time_group(cand, node)? || (cand.period_rel.is_some() && periods.label(cand, node)?.is_some()) {
                 continue;
             }
             if match_fact_id_or_member_var(cand, ptr_addr(expr), fid, fact_relid, fnn, &mut id_attno, &mut id_notnull)?
@@ -465,7 +465,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                 cols[sub_i] = InnerCol::Month;
                 continue;
             }
-            if !cand.period_rel.is_null()
+            if cand.period_rel.is_some()
                 && let Some(pcol) = periods.label(cand, PgRef::from_raw(addr_ptr(e)))?
             {
                 cols[sub_i] = InnerCol::Period(pcol);

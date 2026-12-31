@@ -4,11 +4,9 @@
 //! `as_ref()` so internal planner and executor helpers operate on safe slices
 //! and `Option<&T>` rather than raw pointer arithmetic.
 
-use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::c_int;
 
 use sift_abi::ffi::CSiftColDef;
-use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::exec_unnest_leaf::{CSiftAggLeaves, CSiftColSchema};
 use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
@@ -16,166 +14,9 @@ use sift_pg_agg_abi::plan_star::{CSiftStarDim, SIFT_STAR_COLS};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::guard::opt_slice;
 
-use crate::plan::abi::scope::{
-    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeDimRel, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupRel,
-    CScopePlan, CScopeSpec,
-};
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_planner::agg2::star_closed_period_range;
-
-/// Borrowed view over a `CScopeSpec` with safe slice accessors.
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeSpecView<'a> {
-    spec: &'a CScopeSpec,
-}
-
-impl<'a> ScopeSpecView<'a> {
-    #[inline]
-    pub const fn new(spec: &'a CScopeSpec) -> Self {
-        Self { spec }
-    }
-
-    #[inline]
-    pub const fn as_raw(&self) -> &'a CScopeSpec {
-        self.spec
-    }
-
-    #[inline]
-    pub fn dim_filters(&self) -> &'a [CScopeDimFilter] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_filters` holds `ndim_filters` items when non-null.
-        unsafe { opt_slice(self.spec.dim_filters, self.spec.ndim_filters.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn dim_groups(&self) -> &'a [CScopeDimGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds `ngroup_dims` items when non-null.
-        unsafe { opt_slice(self.spec.dim_groups, self.spec.ngroup_dims.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn dim_key_groups(&self) -> &'a [CScopeDimGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds at least `ngroup_key_dims` items when non-null.
-        unsafe { opt_slice(self.spec.dim_groups, self.spec.ngroup_key_dims.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn dim_joins(&self) -> &'a [CScopeDimJoin] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_joins` holds `ndim_joins` items when non-null.
-        unsafe { opt_slice(self.spec.dim_joins, self.spec.ndim_joins.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn lookups(&self) -> &'a [CScopeLookupJoin] {
-        // SAFETY: `CScopeSpec` invariant guarantees `lookups` holds `nlookups` items when non-null.
-        unsafe { opt_slice(self.spec.lookups, self.spec.nlookups.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn lookup_groups(&self) -> &'a [CScopeLookupGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `lookup_groups` holds `nlookup_groups` items when non-null.
-        unsafe { opt_slice(self.spec.lookup_groups, self.spec.nlookup_groups.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn aggs(&self) -> &'a [CSiftAggCall] {
-        // SAFETY: `CScopeSpec` invariant guarantees `agg` holds `naggs` items when non-null.
-        unsafe { opt_slice(self.spec.agg, self.spec.naggs.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn cols(&self) -> &'a [c_int] {
-        // SAFETY: `CScopeSpec` invariant guarantees `col` holds `ncols` items when non-null.
-        unsafe { opt_slice(self.spec.col, self.spec.ncols.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn topk_dims(&self) -> &'a [CScopeTopkDim] {
-        // SAFETY: a spec has `ntopk_dims` dimensions.
-        unsafe { opt_slice(self.spec.topk_dims, self.spec.ntopk_dims.max(0) as usize) }
-    }
-}
-
-/// Borrowed view over a `CScopePlan` with safe slice and option accessors.
-#[derive(Copy, Clone, Debug)]
-pub struct ScopePlanView<'a> {
-    plan: &'a CScopePlan,
-}
-
-impl<'a> ScopePlanView<'a> {
-    #[inline]
-    pub const fn new(plan: &'a CScopePlan) -> Self {
-        Self { plan }
-    }
-
-    #[inline]
-    pub const fn as_raw(&self) -> &'a CScopePlan {
-        self.plan
-    }
-
-    #[inline]
-    pub const fn spec(&self) -> ScopeSpecView<'a> {
-        ScopeSpecView::new(&self.plan.spec)
-    }
-
-    #[inline]
-    pub fn dim_filters(&self) -> &'a [CScopeDimFilter] {
-        self.spec().dim_filters()
-    }
-
-    #[inline]
-    pub fn dim_groups(&self) -> &'a [CScopeDimGroup] {
-        self.spec().dim_groups()
-    }
-
-    #[inline]
-    pub fn dim_key_groups(&self) -> &'a [CScopeDimGroup] {
-        self.spec().dim_key_groups()
-    }
-
-    #[inline]
-    pub fn dim_joins(&self) -> &'a [CScopeDimJoin] {
-        self.spec().dim_joins()
-    }
-
-    #[inline]
-    pub fn lookups(&self) -> &'a [CScopeLookupJoin] {
-        self.spec().lookups()
-    }
-
-    #[inline]
-    pub fn lookup_groups(&self) -> &'a [CScopeLookupGroup] {
-        self.spec().lookup_groups()
-    }
-
-    #[inline]
-    pub fn aggs(&self) -> &'a [CSiftAggCall] {
-        self.spec().aggs()
-    }
-
-    #[inline]
-    pub fn dim_rels(&self) -> &'a [CScopeDimRel] {
-        // SAFETY: `CScopePlan` invariant guarantees `dim_rels` holds `ndim_rels` items when non-null.
-        unsafe { opt_slice(self.plan.dim_rels, self.plan.ndim_rels.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn lookup_rels(&self) -> &'a [CScopeLookupRel] {
-        // SAFETY: `CScopePlan` invariant guarantees `lookup_rels` holds `nlookup_rels` items when non-null.
-        unsafe { opt_slice(self.plan.lookup_rels, self.plan.nlookup_rels.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn table_opfamily(&self, len: usize) -> &'a [u32] {
-        // SAFETY: caller supplies the valid length of `table_opfamily` when non-null.
-        unsafe { opt_slice(self.plan.table_opfamily, len) }
-    }
-
-    #[inline]
-    pub fn table_opfamily_at(&self, col: usize) -> u32 {
-        self.table_opfamily(col.saturating_add(1)).get(col).copied().unwrap_or(0)
-    }
-}
 
 /// Borrowed view over a `CSiftUnEmit` unnest pipeline emitter.
 #[derive(Copy, Clone, Debug)]
