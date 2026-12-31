@@ -71,7 +71,7 @@ jobs:
 
       - name: Lints
         run: >-
-          scripts/lint.sh rust-format rust-hygiene rust-dedup rust-ffi-safety rust-abi plan-areas-files focus errors messages locks guards pg-catch raw-alloc mem-growth leak-hooks complexity
+          scripts/lint.sh rust-format rust-hygiene rust-dedup rust-ffi-safety rust-abi c-raises plan-areas-files focus errors messages locks guards pg-catch raw-alloc mem-growth leak-hooks complexity
           one-statement-per-line file-size sql-parts format-isolation test-budget test-hygiene test-settings tap-sleeps expected-oracle codec-bytes pipefail-grep rust-loc
 
       - name: Code lines of the product
