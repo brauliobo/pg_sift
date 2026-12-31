@@ -146,7 +146,7 @@ pub fn path_has_sift(
 }
 pub extern "C" fn sift_agg_path_has_sift_op(
     root: *mut sift_abi::HostPlannerInfo,
-    p: *const sift_abi::handles::Path,
+    p: *const sift_pg_sys::pg::Path,
 ) -> bool {
     let p: *const sift_abi::PgNode = p.cast();
     pg_call_ret(false, || path_has_sift((root).cast(), p.cast_mut(), false))

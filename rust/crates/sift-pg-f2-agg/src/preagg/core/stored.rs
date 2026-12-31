@@ -34,7 +34,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::handles::{ScanKeyData, SiftColSchema, SiftScopeRouter};
+use sift_abi::handles::{SiftColSchema, SiftScopeRouter};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
 use sift_host::SiftError;
@@ -50,6 +50,7 @@ use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::vis::{sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin};
+use sift_pg_sys::pg::ScanKeyData;
 #[inline]
 pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
     let slug = sift_preagg_fallback_slug(why);

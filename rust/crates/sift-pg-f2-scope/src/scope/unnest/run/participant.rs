@@ -11,9 +11,7 @@ use crate::scope::leaf::call_host_init;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{
-    ScanKeyData, SiftAggRows, SiftAggScan, SiftAggStarRun, SiftF2GranOffer, SiftScopeRouter, SiftStoreQuals,
-};
+use sift_abi::handles::{SiftAggRows, SiftAggScan, SiftAggStarRun, SiftF2GranOffer, SiftScopeRouter, SiftStoreQuals};
 use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::{CSiftParPartHdr, CSiftParPlan};
@@ -27,6 +25,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f1::abi::ws::SiftF1RangeC;
 use sift_pg_f1::store_run::par::sift_rs_f1_par_plan;
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
+use sift_pg_sys::pg::ScanKeyData;
 use std::rc::Rc;
 
 /// The bytes of a part reference in the plan of a run that reads nothing.

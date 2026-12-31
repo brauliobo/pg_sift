@@ -1,13 +1,13 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    Const, Expr, NestLoopParam, OpExpr, Param, ParamListInfoData, PlanState, ScanKeyData, SiftAggBq, SiftAggCall,
-    SiftAggCol, SiftAggDerive, SiftAggElemEval, SiftAggExt, SiftAggGSink, SiftAggGroup, SiftAggInput, SiftAggPgExpr,
-    SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPipeGate, SiftAggRecFn, SiftAggRowTests, SiftAggScanStats,
-    SiftAggSpec, SiftAggStarRun, SiftAggStreamIn, SiftAggXElem, SiftBatchSel, SiftColPred, SiftColValue, SiftParPlan,
-    SiftParWordShape, SiftPendDelIndex, SiftScopeRouter, SiftStarPush, SiftUnEmit, SiftUnLayout, SiftUnPairBuf,
-    SiftUnnestIn, SiftVec, SiftVxOut, UnRun,
+    SiftAggBq, SiftAggCall, SiftAggCol, SiftAggDerive, SiftAggElemEval, SiftAggExt, SiftAggGSink, SiftAggGroup,
+    SiftAggInput, SiftAggPgExpr, SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPipeGate, SiftAggRecFn,
+    SiftAggRowTests, SiftAggScanStats, SiftAggSpec, SiftAggStarRun, SiftAggStreamIn, SiftAggXElem, SiftBatchSel,
+    SiftColPred, SiftColValue, SiftParPlan, SiftParWordShape, SiftPendDelIndex, SiftScopeRouter, SiftStarPush,
+    SiftUnEmit, SiftUnLayout, SiftUnPairBuf, SiftUnnestIn, SiftVec, SiftVxOut, UnRun,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{Const, Expr, NestLoopParam, OpExpr, Param, ParamListInfoData, PlanState, ScanKeyData};
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2exec_agg_star_open_raw(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2exec_agg_star_next_raw(p_0: *mut c_void, b_0: *mut bool);
@@ -43,7 +43,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_un_pairs_new(p_0: *mut *mut c_void, w_1: u32, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2exec_agg_exec_context(p_0: *mut *mut c_void);
     pub(super) fn sift_pg_f2exec_agg_recfn_new(p_0: *mut *mut c_void, p_1: *mut sift_abi::PgList);
-    pub(super) fn sift_pg_f2exec_exec_prepare_expr(p_0: *mut *mut sift_abi::handles::Expr, p_1: *mut sift_abi::PgExecutorState);
+    pub(super) fn sift_pg_f2exec_exec_prepare_expr(p_0: *mut *mut sift_pg_sys::pg::Expr, p_1: *mut sift_abi::PgExecutorState);
     pub(super) fn sift_pg_f2exec_agg_late_probe_open(p_0: *mut *mut sift_abi::PgList, p_1: *mut sift_abi::PgList, p_2: *mut sift_abi::PgExecutorState, p_3: *mut SiftAggRecFn);
     pub(super) fn sift_pg_f2exec_agg_recfn_free(p_0: *mut SiftAggRecFn);
     pub(super) fn sift_pg_f2exec_agg_row_tests_open_exec(p_0: *mut UnRun, p_1: *mut c_void, p_2: *mut c_void);

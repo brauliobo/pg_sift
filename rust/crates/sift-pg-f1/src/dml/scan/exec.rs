@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
     rel: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
     nkeys: c_int,
-    key: *mut sift_abi::handles::ScanKeyData,
+    key: *mut sift_pg_base::sys::pg::ScanKeyData,
     pscan: *mut c_void,
     flags: u32,
 ) -> *mut c_void {
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut sift_abi::handles::SiftAgg
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_rescan(
     scan: *mut sift_abi::handles::SiftAggScan,
-    _key: *mut sift_abi::handles::ScanKeyData,
+    _key: *mut sift_pg_base::sys::pg::ScanKeyData,
     _sp: bool,
     _as: bool,
     _asyn: bool,
@@ -458,7 +458,7 @@ pub(crate) fn scan_next_stored_rs(
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
 pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
     rel: *mut sift_abi::HostRel,
-) -> *mut sift_abi::handles::IndexFetchTableData {
+) -> *mut sift_pg_base::sys::pg::IndexFetchTableData {
     unsafe {
         tbl_pg_ptr(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_end(data: *mut u8) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
-    scan: *mut sift_abi::handles::IndexFetchTableData,
+    scan: *mut sift_pg_base::sys::pg::IndexFetchTableData,
     tid: *mut CItemPointerData,
     snap: *mut sift_abi::HostSnap,
     slot: *mut sift_abi::HostSlot,
@@ -633,7 +633,7 @@ pub(crate) fn filter_page_vers_rs(
     Ok(a)
 }
 pub unsafe extern "C" fn sift_tbl_filter_page(
-    fetch: *mut sift_abi::handles::IndexFetchTableData,
+    fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
     snap: *mut sift_abi::HostSnap,
     vblock: u32,
     offmask: *mut u64,

@@ -31,7 +31,7 @@ pub(crate) struct RsGenKey {
     typlen: i16,
     typbyval: bool,
     by_image: bool,
-    finfos: *mut sift_abi::handles::FmgrInfo,
+    finfos: *mut sift_pg_sys::pg::FmgrInfo,
     finfo_sz: usize,
     cx: *mut HostMemCtx,
     vcx: *mut c_void,
@@ -46,7 +46,7 @@ pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
 pub fn genkey_new_res(cx: *mut HostMemCtx, typid: u32, collid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let probe = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     let fsz = probe.value0 as usize;
-    let finfos = pg_alloc_cx(cx, 3 * fsz, 8, true)?.cast::<sift_abi::handles::FmgrInfo>();
+    let finfos = pg_alloc_cx(cx, 3 * fsz, 8, true)?.cast::<sift_pg_sys::pg::FmgrInfo>();
     let tc = ca::type_info(typid, finfos.cast(), cx.cast())?;
     let k = pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
     let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GenKeyTable::new()) }?;

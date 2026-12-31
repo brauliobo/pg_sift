@@ -214,7 +214,7 @@ host_group! { f1: F1Host {
     raw_c sift_col_track_on(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_changed_emit(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         why: i32,
         keys: *const i64,
         nkeys: u32) -> Result<(), sift_host::SiftError>;
@@ -222,13 +222,13 @@ host_group! { f1: F1Host {
     raw sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_scope_expand_emit(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         rows: *const u32,
         keys: *const i64,
         entries: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_scope_floor_emit(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         nscopes: i32,
         njournals: *const i32,
         floors: *const crate::scope::journal::SiftConnStampC,
@@ -236,7 +236,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     fallible_c sift_rs_test_scope_legs_emit(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         legs: *const crate::scope::decl::SiftScopeLegC,
         n: i32,
         pred_text_cb: unsafe extern "C" fn(u32, *mut c_void, *mut bool, *mut usize, *mut SiftErrBuf) -> SiftStatus);
@@ -249,7 +249,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_scope_stamps_emit(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         why: i32,
         nj: i32,
         st: *const crate::scope::journal::SiftConnStampC) -> Result<(), sift_host::SiftError>;
@@ -275,7 +275,7 @@ host_group! { f1: F1Host {
     );
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_part_bounds(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
@@ -285,7 +285,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     fallible sift_rs_test_seg_inspect(
         which: i32,
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,

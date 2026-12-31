@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
 pub unsafe fn sift_rs_proj_cursor_seek(
     c: *mut ProjCursor,
     ks: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {

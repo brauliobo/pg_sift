@@ -118,11 +118,11 @@ pub unsafe fn sift_f1_att_leaf(lay: *const SiftSrcLayoutC, att: c_int) -> *const
         found
     }
 }
-pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut sift_abi::handles::Expr {
+pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut sift_pg_base::sys::pg::Expr {
     unsafe {
         let exprs = (*lay).attexprs;
         if att >= 1 {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::handles::Expr>(exprs.cast())
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_pg_base::sys::pg::Expr>(exprs.cast())
                 .nth((att - 1) as usize)
                 .unwrap_or(ptr::null_mut())
         } else {

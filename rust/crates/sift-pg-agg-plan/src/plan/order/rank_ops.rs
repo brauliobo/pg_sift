@@ -20,7 +20,7 @@ struct RankInputs {
     tuples: *mut sift_abi::HostMemCtx,
     row: *mut sift_abi::HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
-    child: *mut sift_abi::handles::PlanState,
+    child: *mut sift_pg_sys::pg::PlanState,
     slot: *mut sift_abi::HostSlot,
     random: bool,
     nkeys: c_int,

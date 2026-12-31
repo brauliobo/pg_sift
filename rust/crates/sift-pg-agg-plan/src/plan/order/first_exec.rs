@@ -8,11 +8,11 @@ use crate::plan::node::{
 use crate::plan::order::bsort::sift_bsort_end;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{Plan, ScanState};
 use sift_abi::{HostMemCtx, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
+use sift_pg_sys::pg::{Plan, ScanState};
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
 }
@@ -21,7 +21,7 @@ unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
 pub unsafe extern "C" fn sift_ca_first_plan_path(
     _root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut sift_abi::handles::CustomPath,
+    best: *mut sift_pg_sys::pg::CustomPath,
     tlist: *mut PgList,
     _clauses: *mut sift_abi::PgList,
     custom_plans: *mut PgList,

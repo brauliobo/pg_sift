@@ -624,15 +624,15 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const sift_abi::PgNode
     slot
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_input_add_var(inp: *mut CSiftAggInput, v: *const sift_abi::handles::Var) -> c_int {
+pub unsafe extern "C" fn sift_agg_input_add_var(inp: *mut CSiftAggInput, v: *const sift_pg_sys::pg::Var) -> c_int {
     unsafe { input_add_var_mode(inp, v.cast(), 0) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_input_add_text(inp: *mut CSiftAggInput, v: *const sift_abi::handles::Var) -> c_int {
+pub unsafe extern "C" fn sift_agg_input_add_text(inp: *mut CSiftAggInput, v: *const sift_pg_sys::pg::Var) -> c_int {
     unsafe { input_add_var_mode(inp, v.cast(), 1) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_input_add_value(inp: *mut CSiftAggInput, v: *const sift_abi::handles::Var) -> c_int {
+pub unsafe extern "C" fn sift_agg_input_add_value(inp: *mut CSiftAggInput, v: *const sift_pg_sys::pg::Var) -> c_int {
     unsafe { input_add_var_mode(inp, v.cast(), 2) }
 }
 #[unsafe(no_mangle)]
@@ -640,7 +640,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     cxt: *mut HostMemCtx,
     e: *const sift_abi::PgNode,
     relid: u32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     inp: *mut CSiftAggInput,
     out: *mut sift_abi::handles::SiftAggVexpr,
 ) -> bool {
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     cxt: *mut HostMemCtx,
     clauses: *const sift_abi::PgList,
     relid: u32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     inp: *mut CSiftAggInput,
     out: *mut sift_abi::handles::SiftAggVexpr,
 ) -> bool {

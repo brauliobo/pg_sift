@@ -23,7 +23,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
-    fn sift_scan_pg_detach(ps: *mut sift_abi::handles::PlanState) -> ();
+    fn sift_scan_pg_detach(ps: *mut sift_pg_base::sys::pg::PlanState) -> ();
 }
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut si
         enter_sources(&mut a)
     });
 }
-pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut sift_abi::handles::PlanState) {
+pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut sift_pg_base::sys::pg::PlanState) {
     if ps.is_null() {
         return;
     }
@@ -321,14 +321,14 @@ unsafe fn exec_agg_par_dispatch(
 }
 pub unsafe extern "C" fn exec_agg_par_initialize(
     node: *mut sift_abi::PgCustomScanState,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     coordinate: *mut c_void,
 ) {
     unsafe { exec_agg_par_dispatch(1, node, pcxt.cast(), coordinate) };
 }
 pub unsafe extern "C" fn exec_agg_par_reinitialize(
     node: *mut sift_abi::PgCustomScanState,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     coordinate: *mut c_void,
 ) {
     unsafe { exec_agg_par_dispatch(2, node, pcxt.cast(), coordinate) };

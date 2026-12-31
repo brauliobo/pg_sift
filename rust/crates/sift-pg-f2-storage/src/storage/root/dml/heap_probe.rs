@@ -462,6 +462,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 sift_pg_base::pg_extern! {
-    fn f2e_probe_close(stream: *mut sift_abi::HostReadStream, strategy: *mut sift_abi::handles::BufferAccessStrategyData);
-    fn f2e_probe_open(heap: *mut sift_abi::HostRel, state: *mut HpStreamStateC, boundary: i32, stream: *mut *mut sift_abi::HostReadStream, strategy: *mut *mut sift_abi::handles::BufferAccessStrategyData, carried: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
+    fn f2e_probe_close(stream: *mut sift_abi::HostReadStream, strategy: *mut sift_pg_sys::pg::BufferAccessStrategyData);
+    fn f2e_probe_open(heap: *mut sift_abi::HostRel, state: *mut HpStreamStateC, boundary: i32, stream: *mut *mut sift_abi::HostReadStream, strategy: *mut *mut sift_pg_sys::pg::BufferAccessStrategyData, carried: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
 }

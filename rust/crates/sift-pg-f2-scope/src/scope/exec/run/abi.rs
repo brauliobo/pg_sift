@@ -77,8 +77,8 @@ pub struct CSiftScopeDimGroupExec {
     pub coll: Oid,
     pub typlen: i16,
     pub typbyval: bool,
-    pub eq: *mut sift_abi::handles::FmgrInfo,
-    pub hash: *mut sift_abi::handles::FmgrInfo,
+    pub eq: *mut sift_pg_sys::pg::FmgrInfo,
+    pub hash: *mut sift_pg_sys::pg::FmgrInfo,
     pub null_val: Datum,
     pub null_isnull: bool,
 }
@@ -95,7 +95,7 @@ pub struct CSiftScopeDerivedInput {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDerivedDim {
-    pub state: *mut sift_abi::handles::ExprState,
+    pub state: *mut sift_pg_sys::pg::ExprState,
     pub slot: *mut sift_abi::HostSlot,
     pub ectx: *mut sift_abi::PgExprContext,
     pub ninputs: c_int,

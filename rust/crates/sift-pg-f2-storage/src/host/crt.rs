@@ -140,7 +140,7 @@ rs_unsafe fn sift_rs_r3_meta_resolve_minor(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
-c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_abi::handles::ParallelContext);
+c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_pg_sys::pg::ParallelContext);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_part_lock_mode_held(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32) -> bool;
 c_unsafe fn sift_part_lock_release(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32);

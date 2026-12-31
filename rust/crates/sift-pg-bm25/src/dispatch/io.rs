@@ -15,9 +15,9 @@ use sift_pg_core::sys::runtime::spool::{
 /* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
 crate::dispatch::bm25_res_fns! {
     spool_budget(bytes: usize) -> *mut c_void => sift_spool_budget(bytes).cast();
-    spool_shared_named(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char) -> *mut c_void
+    spool_shared_named(arena: *mut c_void, fileset: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char) -> *mut c_void
         => sift_spool_shared(arena.cast(), fileset.cast(), name).cast();
-    spool_open(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
+    spool_open(arena: *mut c_void, fileset: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
         => sift_spool_open(arena.cast(), fileset.cast(), name, storage).cast();
     spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void => sift_spool_pool(pool).cast();
     spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef => sift_spool_export(sp.cast());
@@ -43,7 +43,7 @@ pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut sift_abi::handles::SiftAgg
 #[inline]
 pub(crate) unsafe fn pg_spool_delete(
     arena: *mut c_void,
-    fileset: *mut sift_abi::handles::FileSet,
+    fileset: *mut sift_pg_base::sys::pg::FileSet,
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {

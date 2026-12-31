@@ -401,7 +401,7 @@ pub unsafe fn elem_var(
     p: &mut CAggPlan,
     n: *const sift_abi::PgNode,
     late_ok: bool,
-) -> Result<*mut sift_abi::handles::Expr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -470,8 +470,8 @@ unsafe extern "C" fn elem_reads_mut_cb(
 }
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut CAggPlan,
-    e: *mut sift_abi::handles::Expr,
-) -> *mut sift_abi::handles::Expr {
+    e: *mut sift_pg_sys::pg::Expr,
+) -> *mut sift_pg_sys::pg::Expr {
     pg_call_ret(e, || {
         if unsafe {
             let p = &mut *p;

@@ -19,7 +19,7 @@ use sift_plan_ir::{
 };
 struct StepCtx {
     relid: u32,
-    col: *const sift_abi::handles::Var,
+    col: *const sift_pg_sys::pg::Var,
     col_attno: i16,
     col_type: u32,
     clock: StepClock,
@@ -43,7 +43,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(text.cast::<c_char>()) };
     Ok(step_unit_lookup(is_field, s).map(|u| StepUnit { us: u.us, len: u.len, cycle: u.cycle }))
 }
-fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
+fn bin_step(f: *const sift_pg_sys::pg::FuncExpr) -> Result<i64, SiftError> {
     let fi = query::tail::op_func_info(f.cast());
     let s = list_first(fi.args);
     let o = list_nth(fi.args, 2);
@@ -101,7 +101,7 @@ fn call_step(n: *const sift_abi::PgNode) -> Result<(i64, *const sift_abi::PgNode
 fn column_of(
     mut n: *const sift_abi::PgNode,
     relid: u32,
-) -> Result<(Option<(*const sift_abi::handles::Expr, i16, u32)>, bool), SiftError> {
+) -> Result<(Option<(*const sift_pg_sys::pg::Expr, i16, u32)>, bool), SiftError> {
     let mut instant = false;
     if !n.is_null() && node_tag(n.cast()) == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n);

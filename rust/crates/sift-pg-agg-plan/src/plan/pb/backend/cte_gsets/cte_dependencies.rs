@@ -195,7 +195,7 @@ pub(crate) fn copy_values(
     plan_cx: *mut sift_abi::HostMemCtx,
     caller_cx: *mut sift_abi::HostMemCtx,
     plain: *const sift_abi::PgNode,
-    rewritten: *const sift_abi::handles::PlannedStmt,
+    rewritten: *const sift_pg_sys::pg::PlannedStmt,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     ap.set_p_slice(
@@ -252,7 +252,7 @@ pub(crate) fn union_budget(query: *mut sift_abi::PgNode) -> Result<(bool, i32), 
     )? != 0;
     Ok((allowed, ma))
 }
-pub(crate) fn has_row_marks(query: *const sift_abi::handles::Query) -> bool {
+pub(crate) fn has_row_marks(query: *const sift_pg_sys::pg::Query) -> bool {
     fd_get(query.cast(), FD_QUERY_ROWMARKS) != 0
 }
 pub(crate) fn prepare_proof(

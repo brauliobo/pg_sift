@@ -220,7 +220,7 @@ pub(super) struct MergeContext {
     pub context: *mut sift_abi::HostMemCtx,
     pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
-    pub strategy: *mut sift_abi::handles::BufferAccessStrategyData,
+    pub strategy: *mut sift_pg_base::sys::pg::BufferAccessStrategyData,
     pub budget: u64,
 }
 pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
@@ -246,7 +246,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
 #[derive(Default)]
 pub(super) struct SegmentContext {
     pub context: *mut sift_abi::HostMemCtx,
-    pub strategy: *mut sift_abi::handles::BufferAccessStrategyData,
+    pub strategy: *mut sift_pg_base::sys::pg::BufferAccessStrategyData,
 }
 pub(super) fn segment_context() -> Result<SegmentContext, SiftError> {
     let mut result: SegmentContext = Default::default();

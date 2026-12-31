@@ -48,7 +48,7 @@ unsafe fn scan_pass(
     mut skip: *const u64,
     mut nskip: c_int,
     bridge: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     preopened: *mut sift_abi::HostIndexScan,
 ) -> Result<(), SiftError> {
     unsafe {

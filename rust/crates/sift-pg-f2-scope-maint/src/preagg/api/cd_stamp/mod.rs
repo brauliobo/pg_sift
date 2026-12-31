@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
 }
 pub(crate) unsafe fn sift_preagg_cd_load_part(
     base: *mut u8,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     part_id: u32,
     part_gen: u64,
     ngranules: u32,

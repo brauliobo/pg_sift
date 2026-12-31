@@ -32,7 +32,7 @@ pub struct CSiftGTopK {
     desc: *mut sift_abi::PgTupleDesc,
     rows: *mut TopRow,
     vbytes: usize,
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     ties: bool,
     tie: *mut TopRow,
     ntie: u32,

@@ -116,7 +116,7 @@ pub(super) fn card_rel_rs(
     applied
 }
 fn or_clause_kept(
-    or_expr: *const sift_abi::handles::BoolExpr,
+    or_expr: *const sift_pg_sys::pg::BoolExpr,
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,

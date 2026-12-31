@@ -2,9 +2,9 @@ use crate::common::rs_void;
 use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::handles::{AlterTableStmt, SampleScanState};
 use sift_pg_base::pg::externs::sift_r3_host_rel_oid;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::sys::pg::{AlterTableStmt, SampleScanState};
 macro_rules! ddl_tramp {
     (out $($name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] -> ($ret:ty, $def:expr) => |$out:ident| $body:expr;)*) => {
         $(

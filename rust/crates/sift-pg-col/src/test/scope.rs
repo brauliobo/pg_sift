@@ -57,12 +57,12 @@ fn scope_spec(idx: *mut c_void, ord: i64) -> Result<(i64, *mut c_void, i64), Sif
     }
     Ok((count, key, journals))
 }
-unsafe fn srf_put_nonnull(rsi: *mut sift_abi::handles::ReturnSetInfo, vals: &[usize]) -> Result<(), SiftError> {
+unsafe fn srf_put_nonnull(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, vals: &[usize]) -> Result<(), SiftError> {
     let nulls = [false; 8];
     unsafe { host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr())) }
 }
 fn put_tomb_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     key: u64,
     xid: u32,
     cid: u32,

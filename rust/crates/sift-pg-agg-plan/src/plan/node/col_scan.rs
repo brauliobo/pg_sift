@@ -1,9 +1,9 @@
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::common::write_opt;
-use sift_abi::handles::{RowCompareExpr, ScalarArrayOpExpr};
 use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::col_scan::{ColScanHost, is_index_opfamily_clause};
+use sift_pg_sys::pg::{RowCompareExpr, ScalarArrayOpExpr};
 unsafe extern "C" {
     fn sift_col_position(ix: *const sift_abi::HostIndexOptInfo, att: i16) -> i32;
     fn sift_col_row_args(rc: *const RowCompareExpr, ops: *mut u64) -> u64;

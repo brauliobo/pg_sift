@@ -114,7 +114,7 @@ fn add_lookup_key(
     rv: u64,
     map_rel: *mut PgNode,
     opno: u32,
-    ec: *const sift_abi::handles::EquivalenceClass,
+    ec: *const sift_pg_sys::pg::EquivalenceClass,
     coll: u32,
     is_text: bool,
 ) -> Result<bool, SiftError> {

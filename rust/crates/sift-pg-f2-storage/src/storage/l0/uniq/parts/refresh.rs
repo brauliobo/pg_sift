@@ -98,7 +98,7 @@ pub(super) fn refresh(
     }
 }
 pub(super) fn shallow_snapshot(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     partlists: *mut CPlanPartList,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
@@ -133,7 +133,7 @@ pub(super) fn shallow_snapshot(
 }
 pub(super) fn narrowed(
     f: &PartsFilter,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     tag: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
@@ -190,7 +190,7 @@ pub(super) fn filter_make() -> Result<*mut PartsFilter, SiftError> {
     Ok(f)
 }
 pub(super) fn candidate_parts(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     parts: *mut CPlanPartList,
     probe: &ProbeRange,
     cx: *mut sift_abi::HostMemCtx,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
 pub unsafe fn sift_r3_uniq_parts_prune(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     r: &CF2KeyRange,
     fp64: u64,
     key_fp: CUniqSlabKeyFn,

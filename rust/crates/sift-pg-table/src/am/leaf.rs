@@ -4,9 +4,9 @@ use crate::common::{INVALID_OID, pg_alloc_in, tbl_pg_ptr, tbl_pg_val, tbl_pg_voi
 use crate::f2::leaf::pfree;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::handles::{HeapTupleData, MinimalTupleData};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
+use sift_pg_base::sys::pg::{HeapTupleData, MinimalTupleData};
 const REPLICA_IDENTITY_NOTHING: u64 = b'n' as u64;
 const REPLICA_IDENTITY_FULL: u64 = b'f' as u64;
 pub fn sift_cat_oid_rs(relname: &core::ffi::CStr) -> Result<u32, SiftError> {
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
 }
 pub unsafe extern "C" fn sift_table_option_values_trg_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
-) -> *mut sift_abi::handles::HeapTupleData {
+) -> *mut sift_pg_base::sys::pg::HeapTupleData {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             let a = crate::f2::pg::read_trigger(fcinfo, true)?;

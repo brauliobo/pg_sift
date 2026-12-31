@@ -404,7 +404,7 @@ impl FacetSession {
     }
     fn collect_matches(
         &mut self,
-        plan: *mut sift_abi::handles::Plan,
+        plan: *mut sift_pg_base::sys::pg::Plan,
         snapshot: *mut sift_abi::HostSnap,
         lo_sb: u32,
     ) -> Result<(), SiftError> {

@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut CAggPlan) -> bool {
 pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
     p: *const CAggPlan,
     a: *mut sift_abi::PgNode,
-) -> *mut sift_abi::handles::Aggref {
+) -> *mut sift_pg_sys::pg::Aggref {
     pg_call_ret(a.cast(), || unsafe {
         let p = &mut *p.cast_mut();
         if p.elem_rel.is_null() || (!p.xseed.is_null() && (*p.xseed).elem.r#fn >= SAGG_E_EACH) {

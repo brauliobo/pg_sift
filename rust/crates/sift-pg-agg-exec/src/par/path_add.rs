@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
     rel: *mut sift_abi::HostRel,
     serial: *const CSiftAggSpec,
     sc_p: *const CSiftAggAggPrice,
-    path: *const sift_abi::handles::CustomPath,
+    path: *const sift_pg_base::sys::pg::CustomPath,
     tlist: *mut c_void,
     scan: f64,
     once: f64,

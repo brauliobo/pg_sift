@@ -115,7 +115,7 @@ pub(super) fn probe_skip(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     skip: *mut CSkipReader,
-    query: *mut sift_abi::handles::Query,
+    query: *mut sift_pg_sys::pg::Query,
     granule: u64,
     no_nulls: bool,
 ) -> Result<(c_int, bool), SiftError> {

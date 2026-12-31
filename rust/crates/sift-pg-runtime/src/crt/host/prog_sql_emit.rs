@@ -448,7 +448,7 @@ pub unsafe fn sift_progress_explain(es: *mut PgExplainState, phase: c_int, row: 
 }
 pub(super) unsafe fn progress_legacy_inner(
     r: &CProgressRow,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
 ) -> Result<(), SiftError> {
     let phase_count = sift_r3_host_prog_phase_count();
     if r.job == SIFT_JOB_NONE && r.phase != phase_count {

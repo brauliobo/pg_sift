@@ -176,7 +176,7 @@ pub fn sift_r3_rows_datum_value_fn() -> unsafe extern "C" fn(*mut c_void, i32, *
 }
 pub unsafe fn sift_r3_th_init_pg(
     dim: *mut u8,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     h: *mut CTwoHash,
@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_th_init_pg(
     }
 }
 pub unsafe fn sift_r3_th_exec_proc_node(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
 ) -> Result<*mut HostSlot, sift_host::SiftError> {
     unsafe {
         let mut tuple_slot = core::ptr::null_mut();
@@ -196,7 +196,7 @@ pub unsafe fn sift_r3_th_exec_proc_node(
         Ok(tuple_slot.cast())
     }
 }
-pub unsafe fn sift_r3_th_plan_rows(ps: *const sift_abi::handles::PlanState) -> f64 {
+pub unsafe fn sift_r3_th_plan_rows(ps: *const sift_pg_base::sys::pg::PlanState) -> f64 {
     unsafe { super::direct::sift_leaf_rows(ps.cast()) }
 }
 pub unsafe fn sift_r3_th_eval_spine_row(

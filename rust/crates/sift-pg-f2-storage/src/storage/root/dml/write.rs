@@ -278,11 +278,11 @@ pub(crate) unsafe fn track_probe_heap_try(rel: *mut HostRel, heap: *mut HostRel)
     }
 }
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
-    info: *mut sift_abi::handles::IndexVacuumInfo,
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
-) -> *mut sift_abi::handles::IndexBulkDeleteResult {
+) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out)
@@ -290,8 +290,8 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     }
 }
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
-    info: *mut sift_abi::handles::IndexVacuumInfo,
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
-) -> *mut sift_abi::handles::IndexBulkDeleteResult {
+    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
+) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
     unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)) }
 }

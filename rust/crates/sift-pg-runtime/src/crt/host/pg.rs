@@ -2,12 +2,14 @@ pub(crate) use super::pg_direct::*;
 use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::c_char;
 use sift_abi::handles::{
+    MaintainResult, PartRow, SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck,
+    SiftCombHdr, SiftCombQueue, SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList,
+    SiftFacetRecheck, SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote,
+    SiftResource, SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator,
+};
+use sift_pg_sys::pg::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
-    MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query, ReturnSetInfo, SiftApiRel,
-    SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck, SiftCombHdr, SiftCombQueue,
-    SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftFacetRecheck,
-    SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource,
-    SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator, TIDBitmap, TableScanDescData, WalUsage,
+    PGIOAlignedBlock, ParallelContext, PlanState, Query, ReturnSetInfo, TIDBitmap, TableScanDescData, WalUsage,
     XLogReaderState,
 };
 sift_pg_base::pg_extern! {

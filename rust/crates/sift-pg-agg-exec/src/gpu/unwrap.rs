@@ -39,7 +39,7 @@ const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
 pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     blob: *const u8,
     blen: u32,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_base::sys::pg::StringInfoData,
     why: *mut *const c_char,
 ) -> bool {
     unsafe {

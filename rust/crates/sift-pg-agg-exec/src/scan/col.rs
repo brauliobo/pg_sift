@@ -469,7 +469,7 @@ struct SipEmitReq {
     fetches: *mut u64,
     nattrs: c_int,
 }
-pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut sift_abi::handles::ScanState) -> *mut sift_abi::HostSlot {
+pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut sift_pg_base::sys::pg::ScanState) -> *mut sift_abi::HostSlot {
     let ss = ss.cast::<c_void>();
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {

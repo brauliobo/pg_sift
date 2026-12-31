@@ -26,12 +26,12 @@ pub unsafe fn sift_r3_par_workers_info_try(
 pub unsafe fn sift_r3_par_worker_number() -> c_int {
     unsafe { BuildMetadata::run(1, 5).result_code }
 }
-pub unsafe fn sift_r3_par_pcxt_nworkers(pcxt: *const sift_abi::handles::ParallelContext) -> c_int {
+pub unsafe fn sift_r3_par_pcxt_nworkers(pcxt: *const sift_pg_sys::pg::ParallelContext) -> c_int {
     let mut r = BuildMetadata::new(1, 6, pcxt);
     unsafe { r.inspect() };
     r.result_code
 }
-pub unsafe fn sift_r3_par_pcxt_seg(pcxt: *const sift_abi::handles::ParallelContext) -> *mut c_void {
+pub unsafe fn sift_r3_par_pcxt_seg(pcxt: *const sift_pg_sys::pg::ParallelContext) -> *mut c_void {
     let mut r = BuildMetadata::new(1, 6, pcxt);
     unsafe { r.inspect() };
     r.info.cast()

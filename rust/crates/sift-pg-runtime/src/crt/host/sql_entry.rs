@@ -22,7 +22,7 @@ pub(crate) unsafe fn sift_crt_index_format(
 }
 #[repr(C)]
 struct CPartResult {
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     v: [usize; 14],
     nulls: [bool; 14],
 }
@@ -31,7 +31,7 @@ unsafe fn init_srf_desc(
     types: &[u32],
     min_cols: i32,
     max_cols: i32,
-) -> Result<(*mut sift_abi::handles::ReturnSetInfo, *mut u8), SiftError> {
+) -> Result<(*mut sift_pg_sys::pg::ReturnSetInfo, *mut u8), SiftError> {
     let rsi = unsafe { pg::sift_crt_pg_init_srf(fcinfo.cast())? };
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) };
     unsafe { check_desc_inner(desc.cast(), types, min_cols, max_cols)? };

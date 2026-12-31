@@ -113,7 +113,7 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
     m: *mut CMapPreagg,
-    e: *mut sift_abi::handles::Expr,
+    e: *mut sift_pg_sys::pg::Expr,
     vars: *mut sift_abi::PgList,
     src_kind: *mut u8,
     pay: *mut c_int,

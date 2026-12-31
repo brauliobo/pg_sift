@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     x: *const sift_abi::PgNode,
     d: *const sift_abi::PgNode,
     k: i32,
-    ps: *const sift_abi::handles::PlanState,
+    ps: *const sift_pg_sys::pg::PlanState,
     result: *mut sift_abi::PgNode,
     out: *mut bool,
     err: *mut SiftErrBuf,

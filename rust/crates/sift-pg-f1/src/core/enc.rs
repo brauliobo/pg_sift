@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
     tags: bool,
     tabfirst: bool,
     absent: *const bool,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_base::sys::pg::StringInfoData,
     start: *mut usize,
     zones: *mut SiftCZoneC,
     err: *mut SiftErrBuf,

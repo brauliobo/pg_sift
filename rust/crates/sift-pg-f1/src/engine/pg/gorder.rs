@@ -114,7 +114,7 @@ pub(crate) struct WalkHost {
     pub uslot: *mut c_void,
     pub slot: *mut sift_abi::HostSlot,
     pub xslot: *mut c_void,
-    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
+    pub fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
     pub nblocks: u32,
 }
 #[inline]

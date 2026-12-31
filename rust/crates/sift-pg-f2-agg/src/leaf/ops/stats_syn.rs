@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
 pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     rel: *mut HostRel,
     cr: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     slabs: &mut bool,
     ncols: &mut c_int,
     timed: &mut bool,

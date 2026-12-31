@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     inner_group: *mut sift_abi::handles::SiftAggGroup,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
     router: *const sift_abi::handles::SiftScopeRouter,

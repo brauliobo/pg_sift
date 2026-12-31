@@ -545,13 +545,13 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
     _e: *const sift_abi::handles::SiftSegEntry,
     cb: *const c_void,
     cb_state: *mut c_void,
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) {
     unsafe {
         pg_global::result(|| maint_bulkdelete_tomb_impl(index, cb, cb_state, stats.cast()));
     }
 }
-pub unsafe extern "C" fn maint_vacuum_log(info: *mut sift_abi::handles::IndexVacuumInfo) {
+pub unsafe extern "C" fn maint_vacuum_log(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo) {
     unsafe {
         pg_global::result(|| {
             let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;

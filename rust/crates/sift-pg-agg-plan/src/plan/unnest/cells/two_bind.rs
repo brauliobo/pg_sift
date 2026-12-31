@@ -17,14 +17,15 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{PlanState, SiftAggScanSrc};
+use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
+use sift_pg_sys::pg::PlanState;
 fn target_var(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     slot: i32,
 ) -> Result<Option<crate::plan::unnest::host::SiftUnPgNode>, SiftError> {
     let pn = node_inspect_hint(plan.cast(), 1)?;
@@ -36,12 +37,12 @@ fn target_var(
     let en = node_inspect(e.cast())?;
     if en.tag == TAG_VAR { Ok(Some(en)) } else { Ok(None) }
 }
-fn lookup_child(ps: *mut sift_abi::handles::PlanState) -> Result<*mut sift_abi::handles::PlanState, SiftError> {
+fn lookup_child(ps: *mut sift_pg_sys::pg::PlanState) -> Result<*mut sift_pg_sys::pg::PlanState, SiftError> {
     let psn = node_inspect_hint(ps.cast(), 2)?;
     if psn.i32s[0] == 1 || psn.i32s[0] == 2 { Ok(psn.ptrs[3].cast()) } else { Ok(psn.ptrs[1].cast()) }
 }
 fn lookup_var(
-    mut ps: *mut sift_abi::handles::PlanState,
+    mut ps: *mut sift_pg_sys::pg::PlanState,
     target: *const sift_abi::PgNode,
     slot: i32,
 ) -> Result<Option<crate::plan::unnest::host::SiftUnPgNode>, SiftError> {
@@ -174,7 +175,7 @@ fn key_param(
 fn collect_key_qual(
     out: &mut CSiftTwoDeadLookupPlan,
     root: *mut sift_abi::HostPlannerInfo,
-    join: *mut sift_abi::handles::PlanState,
+    join: *mut sift_pg_sys::pg::PlanState,
     qual: *const sift_abi::PgNode,
     rti: u32,
 ) -> Result<bool, SiftError> {
@@ -229,7 +230,7 @@ fn collect_key_qual(
     Ok(false)
 }
 fn inspect_dead_dim_plan(
-    dim_ps: *mut sift_abi::handles::PlanState,
+    dim_ps: *mut sift_pg_sys::pg::PlanState,
     fact: *const sift_abi::handles::SiftAggScanSrc,
     out: &mut CSiftTwoDeadLookupPlan,
 ) -> Result<bool, SiftError> {

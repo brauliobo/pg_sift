@@ -30,7 +30,7 @@ pub struct CAggMember {
     pub len: u32,
     pub key_datum: *mut sift_abi::handles::Varlena,
     pub path: *mut sift_abi::PgNode,
-    pub numeric_match: *const sift_abi::handles::Const,
+    pub numeric_match: *const sift_pg_sys::pg::Const,
     pub doc_att: i16,
     pub length: bool,
 }
@@ -40,7 +40,7 @@ pub struct CAggDocCacheEntry {
     pub tid: u64,
     pub att: i16,
     pub isnull: bool,
-    pub jb: *mut sift_abi::handles::Jsonb,
+    pub jb: *mut sift_pg_sys::pg::Jsonb,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

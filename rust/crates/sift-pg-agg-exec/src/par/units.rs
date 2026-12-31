@@ -281,7 +281,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                     Some("Increase work_mem or disable parallel aggregation."),
                 ));
             }
-            let fs = (*u).files.as_ptr().cast::<sift_abi::handles::FileSet>();
+            let fs = (*u).files.as_ptr().cast::<sift_pg_sys::pg::FileSet>();
             c_try(|| FileSetInit(fs))?;
             if !(*pn).streams {
                 McxtRef::from_raw((*pn).mcx).on_reset(delete_units, pn.cast())?;

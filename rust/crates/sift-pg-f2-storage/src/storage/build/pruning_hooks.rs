@@ -19,7 +19,7 @@ pub unsafe fn sift_f2d_key_plan_try(
     preds: *const CColPred,
     npreds: c_int,
     keys: *mut CF2KeySet,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::marks::sift_f2_key_plan(f.cast(), cols.cast(), preds, npreds, keys, plan.cast());

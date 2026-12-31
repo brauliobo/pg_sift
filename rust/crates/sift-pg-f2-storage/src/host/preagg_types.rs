@@ -33,7 +33,7 @@ pub struct CDerivedBase {
 pub struct CDerivedPredicate {
     pub estate: *mut sift_abi::PgExecutorState,
     pub context: *mut sift_abi::PgExprContext,
-    pub qual: *mut sift_abi::handles::ExprState,
+    pub qual: *mut sift_pg_sys::pg::ExprState,
     pub slot: *mut sift_abi::HostSlot,
     pub attrs: *mut sift_abi::PgBitmapset,
 }
@@ -413,7 +413,7 @@ pub struct CPdlLookupKey {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftJournalVerdict {
-    pub entries: *mut sift_abi::handles::HTAB,
+    pub entries: *mut sift_pg_sys::pg::HTAB,
     pub lookup_certified: bool,
     pub _pad0: [u8; 7],
     pub certified_lookup: [SiftConnStamp; 2],

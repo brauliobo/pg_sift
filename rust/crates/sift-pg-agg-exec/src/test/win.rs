@@ -163,7 +163,7 @@ unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nul
     })
 }
 struct WinEmitCtx {
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     funcs: Vec<CSiftWinFuncSpec>,
     failed: bool,
 }

@@ -99,7 +99,7 @@ impl F2eField {
 }
 pub(crate) unsafe fn emit_fields(
     fcinfo: *mut sift_abi::HostCallInfo,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     fs: &[F2eField],
 ) -> Result<usize, SiftError> {
     let mut result_out = 0;

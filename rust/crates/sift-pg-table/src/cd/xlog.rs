@@ -12,13 +12,13 @@ use crate::leaf::cd::helpers::{sift_rs_cddir_apply_both, sift_rs_cddir_apply_tai
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::handles::XLogReaderState;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::wal::{RedoRead, WalField, WalRecord, WalText, describe};
 use sift_pg_base::wal_record;
+use sift_pg_sys::pg::XLogReaderState;
 use std::ffi::CString;
 const SIFT_XL_CDDIR_HAS_TAIL: u16 = 1 << 1;
 use crate::common::{SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_col_delta_append_redo(reader: *mut XLogReaderState
     }
 }
 pub unsafe extern "C" fn sift_col_delta_append_desc(
-    text: *mut sift_abi::handles::StringInfoData,
+    text: *mut sift_pg_sys::pg::StringInfoData,
     reader: *mut XLogReaderState,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.

@@ -2,10 +2,11 @@ use super::bsort::CSiftBlockSort;
 use crate::hooks::{mcxt_alloc, ord_buffile_create, ord_ctx_mem};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{BsTupleCtx, PlanState, SortSupportData};
+use sift_abi::handles::BsTupleCtx;
 use sift_abi::{HostBufFile, HostSlot, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::externs::{sift_tgv_bsort_put_slot_extract, sift_tgv_store_min_tuple};
 pub use sift_pg_base::pg::externs::sift_pg_minimal_slot;
+use sift_pg_sys::pg::{PlanState, SortSupportData};
 unsafe extern "C" {
     pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut BsTupleCtx);
     pub fn sift_apc_bsort_par_run(

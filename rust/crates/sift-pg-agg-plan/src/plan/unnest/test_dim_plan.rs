@@ -391,7 +391,7 @@ unsafe extern "C" fn res_mutator_cb(
 pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
     p: *const CAggPlan,
     dim: c_int,
-    v: *const sift_abi::handles::Var,
+    v: *const sift_pg_sys::pg::Var,
     out: *mut CSiftAggCol,
 ) -> bool {
     pg_call_ret(false, || unsafe {

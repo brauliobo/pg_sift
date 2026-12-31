@@ -12,8 +12,8 @@ unsafe extern "C" {
         value: u64,
         byval: bool,
         err: *mut SiftErrBuf,
-    ) -> *mut sift_abi::handles::Const;
-    pub(crate) fn sift_f2as_set_param(pli: *mut sift_abi::handles::ParamListInfoData, value: u64);
+    ) -> *mut sift_pg_sys::pg::Const;
+    pub(crate) fn sift_f2as_set_param(pli: *mut sift_pg_sys::pg::ParamListInfoData, value: u64);
     pub(crate) fn sift_f2as_pg_phase(which: c_int);
 }
 sift_pg_base::pg_status! {

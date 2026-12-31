@@ -1,7 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use sift_abi::handles::{ConditionVariable, SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
+use sift_abi::handles::{SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
 use sift_pg_base::abi::consts::{PGC_S_OVERRIDE, PGC_SUSET};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_sys::pg::ConditionVariable;
 use sift_pg_sys::pg::{PreventCommandDuringRecovery, PreventCommandIfReadOnly, StartTransactionCommand};
 
 unsafe extern "C" {

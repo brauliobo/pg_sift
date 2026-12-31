@@ -328,7 +328,7 @@ pub unsafe fn sift_crun_build(
     c: *const SiftCPaggColC,
     addr: *const u64,
     heads: bool,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         if def.is_null() || c.is_null() || out.is_null() {

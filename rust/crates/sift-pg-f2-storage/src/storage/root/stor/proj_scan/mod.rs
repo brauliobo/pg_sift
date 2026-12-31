@@ -460,7 +460,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
 pub unsafe fn sift_r3_proj_seek_try(
     read_ptr: *mut c_void,
     ks: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     spans_out: &mut *mut [u32; 2],
     nspans_out: &mut c_int,
     ng_out: &mut u32,

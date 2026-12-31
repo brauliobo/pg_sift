@@ -33,14 +33,14 @@ slot_vac_tramp! { out
 
 slot_vac_tramp! { void
     #[unsafe(no_mangle)]
-    sift_tbl_f2_index_fetch_reset(data: *mut sift_abi::handles::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_reset_try(data.cast());
+    sift_tbl_f2_index_fetch_reset(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_reset_try(data.cast());
     #[unsafe(no_mangle)]
-    sift_tbl_f2_index_fetch_end(data: *mut sift_abi::handles::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_end_try(data.cast());
+    sift_tbl_f2_index_fetch_end(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_end_try(data.cast());
 }
 
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     rel: *mut sift_abi::HostRel,
-) -> *mut sift_abi::handles::IndexFetchTableData {
+) -> *mut sift_pg_sys::pg::IndexFetchTableData {
     // SAFETY: caller passes valid relation handle.
     unsafe {
         crate::common::tbl_pg_out(rel, ptr::null_mut(), |out| {
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
-    data: *mut sift_abi::handles::IndexFetchTableData,
+    data: *mut sift_pg_sys::pg::IndexFetchTableData,
     snap: *mut sift_abi::HostSnap,
     vblock: u32,
     offmask: *mut u64,
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
-    scan: *mut sift_abi::handles::IndexFetchTableData,
+    scan: *mut sift_pg_sys::pg::IndexFetchTableData,
     tid: *const CItemPointerData,
     snap: *mut sift_abi::HostSnap,
     slot: *mut sift_abi::HostSlot,
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
-    scan: *mut sift_abi::handles::IndexFetchTableData,
+    scan: *mut sift_pg_sys::pg::IndexFetchTableData,
     tid: *const CItemPointerData,
 ) -> u64 {
     // SAFETY: caller passes valid fetch scan and tid pointer.

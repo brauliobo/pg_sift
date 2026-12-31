@@ -54,16 +54,16 @@ unsafe extern "C" {
     pub(crate) fn bms_singleton_member(a: *const sift_abi::PgBitmapset) -> c_int;
     /* Expr / AST / Catalog / Planner */
     pub(crate) fn tlist_member(
-        node: *mut sift_abi::handles::Expr,
+        node: *mut sift_pg_base::sys::pg::Expr,
         targetlist: *mut sift_abi::PgList,
-    ) -> *mut sift_abi::handles::TargetEntry;
+    ) -> *mut sift_pg_base::sys::pg::TargetEntry;
     pub(crate) fn strip_implicit_coercions(node: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     pub(crate) fn get_negator(opno: u32) -> u32;
     pub(crate) fn get_opfamily_member(opfamily: u32, lefttype: u32, righttype: u32, strategy: i16) -> u32;
     pub(crate) fn contain_var_clause(node: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn contain_leaked_vars(clause: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn restriction_is_securely_promotable(
-        restrictinfo: *mut sift_abi::handles::RestrictInfo,
+        restrictinfo: *mut sift_pg_base::sys::pg::RestrictInfo,
         rel: *mut sift_abi::HostRelOptInfo,
     ) -> bool;
     pub(crate) fn adjust_appendrel_attrs_multilevel(
@@ -81,7 +81,7 @@ unsafe extern "C" {
         restrictinfo_list: *mut sift_abi::PgList,
         pseudoconstant: bool,
     ) -> *mut sift_abi::PgList;
-    pub(crate) fn add_partial_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_abi::handles::Path);
+    pub(crate) fn add_partial_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_pg_sys::pg::Path);
     pub(crate) fn makeVar(
         varno: c_int,
         varattno: i16,
@@ -89,17 +89,17 @@ unsafe extern "C" {
         vartypmod: i32,
         varcollid: u32,
         varlevelsup: u32,
-    ) -> *mut sift_abi::handles::Var;
+    ) -> *mut sift_pg_base::sys::pg::Var;
     pub(crate) fn make_opclause(
         opno: u32,
         opresulttype: u32,
         opretset: bool,
-        leftop: *mut sift_abi::handles::Expr,
-        rightop: *mut sift_abi::handles::Expr,
+        leftop: *mut sift_pg_base::sys::pg::Expr,
+        rightop: *mut sift_pg_base::sys::pg::Expr,
         opcollid: u32,
         inputcollid: u32,
-    ) -> *mut sift_abi::handles::Expr;
-    pub(crate) fn set_opfuncid(opexpr: *mut sift_abi::handles::OpExpr);
+    ) -> *mut sift_pg_base::sys::pg::Expr;
+    pub(crate) fn set_opfuncid(opexpr: *mut sift_pg_base::sys::pg::OpExpr);
     pub(crate) fn clause_selectivity(
         root: *mut sift_abi::HostPlannerInfo,
         clause: *mut sift_abi::PgNode,
@@ -110,7 +110,7 @@ unsafe extern "C" {
     pub(crate) fn bm25_pg_start_xact_cmd();
     pub(crate) fn GetAccessStrategy(btype: c_int) -> *mut c_void;
     pub(crate) fn deconstruct_array(
-        array: *mut sift_abi::handles::ArrayType,
+        array: *mut sift_pg_base::sys::pg::ArrayType,
         elmtype: u32,
         elmlen: c_int,
         elmbyval: bool,
@@ -137,8 +137,8 @@ unsafe extern "C" {
     ) -> *mut sift_abi::PgList;
     pub(crate) fn pull_vars_of_level(node: *mut sift_abi::PgNode, levelsup: c_int) -> *mut sift_abi::PgList;
     pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
-    pub(crate) fn tuplesort_set_bound(state: *mut sift_abi::handles::Tuplesortstate, bound: i64);
-    pub(crate) fn tuplestore_rescan(state: *mut sift_abi::handles::Tuplestorestate);
+    pub(crate) fn tuplesort_set_bound(state: *mut sift_pg_sys::pg::Tuplesortstate, bound: i64);
+    pub(crate) fn tuplestore_rescan(state: *mut sift_pg_sys::pg::Tuplestorestate);
     fn SPI_execute_with_args(
         src: *const c_char,
         nargs: c_int,
@@ -157,7 +157,7 @@ unsafe extern "C" {
         work_mem: c_int,
         coord: *mut c_void,
         sortopt: c_int,
-    ) -> *mut sift_abi::handles::Tuplesortstate;
+    ) -> *mut sift_pg_base::sys::pg::Tuplesortstate;
     pub fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
     pub fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
     pub(crate) fn get_typlenbyvalalign(typid: u32, typlen: *mut i16, typbyval: *mut bool, typalign: *mut c_char);
@@ -165,12 +165,12 @@ unsafe extern "C" {
     pub(crate) fn compute_bitmap_pages(
         root: *mut sift_abi::HostPlannerInfo,
         baserel: *mut sift_abi::HostRelOptInfo,
-        bitmapqual: *mut sift_abi::handles::Path,
+        bitmapqual: *mut sift_pg_base::sys::pg::Path,
         loop_count: f64,
         cost: *mut f64,
         tuple: *mut f64,
     ) -> f64;
-    pub(crate) fn cost_bitmap_tree_node(path: *mut sift_abi::handles::Path, cost: *mut f64, selec: *mut f64);
+    pub(crate) fn cost_bitmap_tree_node(path: *mut sift_pg_base::sys::pg::Path, cost: *mut f64, selec: *mut f64);
     pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64;
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;
@@ -254,7 +254,7 @@ pub(crate) unsafe fn make_func_expr(
     funccollid: u32,
     inputcollid: u32,
     fformat: c_int,
-) -> *mut sift_abi::handles::FuncExpr {
+) -> *mut sift_pg_base::sys::pg::FuncExpr {
     unsafe { crate::pg::server::makeFuncExpr(funcid, funcresulttype, args, funccollid, inputcollid, fformat as u32) }
 }
 #[inline]

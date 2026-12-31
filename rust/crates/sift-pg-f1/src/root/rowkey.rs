@@ -7,11 +7,11 @@ use crate::track::{INVALID_OID, sift_col_track_ctid};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::handles::Tuplestorestate;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::Tuplestorestate;
 const DEAD_SHARE_MAX: usize = 4 << 20;
 struct DeadShareState {
     registered: bool,

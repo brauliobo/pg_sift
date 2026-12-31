@@ -88,7 +88,7 @@ pub struct CScopeOps {
     pub excl_ok: *const c_void,
     pub ring_col: *const c_void,
     pub key_codes: *const c_void,
-    pub exec: *const sift_abi::handles::CustomScanMethods,
+    pub exec: *const sift_pg_sys::pg::CustomScanMethods,
     pub key_members: *const c_void,
     pub upper_paths: *const c_void,
     pub topk_paths: *const c_void,

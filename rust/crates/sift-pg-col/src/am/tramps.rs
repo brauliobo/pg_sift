@@ -20,11 +20,12 @@ use crate::host::table::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{ScanKeyData, SiftColFormatOps};
+use sift_abi::handles::SiftColFormatOps;
 use sift_abi::pg::JSONBOID;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::sys::pg::ScanKeyData;
 macro_rules! col_route_tramp {
     (out $($name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] -> ($ret:ty, $def:expr) => |$out:ident| $body:expr;)*) => {
         $(
@@ -40,8 +41,8 @@ macro_rules! col_route_tramp {
 col_route_tramp! { out
     route_ambuild(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambuild(heap, index, info.cast(), out);
     route_aminsert(index: *mut sift_abi::HostRel, v: *mut c_void, n: *mut bool, tid: *mut c_void, heap: *mut sift_abi::HostRel, u: c_int, ch: bool, ii: *mut sift_abi::PgIndexInfo) [rel = index] -> (bool, false) => |out| sift_rs_col_route_aminsert(index, v, n, tid, heap, u, ch, ii.cast(), out);
-    route_ambulkdelete(info: *mut sift_abi::handles::IndexVacuumInfo, s: *mut sift_abi::handles::IndexBulkDeleteResult, cb: *mut c_void, cs: *mut c_void) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambulkdelete((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), cb, cs, out);
-    route_amvacuumcleanup(info: *mut sift_abi::handles::IndexVacuumInfo, s: *mut sift_abi::handles::IndexBulkDeleteResult) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_amvacuumcleanup((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), out);
+    route_ambulkdelete(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult, cb: *mut c_void, cs: *mut c_void) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambulkdelete((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), cb, cs, out);
+    route_amvacuumcleanup(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_amvacuumcleanup((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), out);
     route_ambeginscan(index: *mut sift_abi::HostRel, nk: c_int, no: c_int) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambeginscan(index, nk, no, out);
     route_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) [rel = index] -> (bool, false) => |out| sift_rs_col_route_amcanreturn(index, attno, out);
 }
@@ -53,7 +54,7 @@ pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::handles::IndexPath,
+    path: *mut sift_pg_base::sys::pg::IndexPath,
     lc: f64,
     st: *mut f64,
     tot: *mut f64,

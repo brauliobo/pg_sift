@@ -11,9 +11,9 @@ pub(super) struct CFuseCtx {
     spec: *const CSiftAggSpec,
     sources: *const c_void,
     fact: *const c_void,
-    arm: *mut sift_abi::handles::PlanState,
+    arm: *mut sift_pg_sys::pg::PlanState,
     estate: *mut PgExecutorState,
-    arm_plan: *const sift_abi::handles::Plan,
+    arm_plan: *const sift_pg_sys::pg::Plan,
     eflags: c_int,
 }
 impl Default for CFuseCtx {
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     spec: *const CSiftAggSpec,
     sources: *const sift_abi::handles::SiftAggScanSrc,
     nsources: c_int,
-    arm: *mut sift_abi::handles::PlanState,
+    arm: *mut sift_pg_sys::pg::PlanState,
     eflags: c_int,
     raise_mask_out: *mut u8,
 ) -> bool {
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
 }
 pub unsafe extern "C" fn sift_agg_fuse_const_params(
     estate: *mut PgExecutorState,
-    arm_plan: *const sift_abi::handles::Plan,
+    arm_plan: *const sift_pg_sys::pg::Plan,
 ) -> bool {
     let mut ok = false;
     unsafe {

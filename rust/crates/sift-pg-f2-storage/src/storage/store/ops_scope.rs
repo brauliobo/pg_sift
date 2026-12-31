@@ -31,7 +31,7 @@ fn scope_layout_storage(
 }
 fn scope_time_span(
     rel: *mut sift_abi::HostRel,
-    quals: *const sift_abi::handles::ScanKeyData,
+    quals: *const sift_pg_sys::pg::ScanKeyData,
     nquals: c_int,
 ) -> Result<CSiftScopeSpan, SiftError> {
     unsafe {
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
     keys: *const u64,
     nkeys: c_int,
     member_type: u32,
-    quals: *const sift_abi::handles::ScanKeyData,
+    quals: *const sift_pg_sys::pg::ScanKeyData,
     nquals: c_int,
     cx: *mut sift_abi::HostMemCtx,
     by_key: bool,
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     fact_att: i16,
     pairs_att: i16,
     ord: *mut c_int,
-    keys: *mut *mut sift_abi::handles::Expr,
+    keys: *mut *mut sift_pg_sys::pg::Expr,
     summary: *mut u32,
 ) -> bool {
     run_store(ptr::null_mut(), false, || {

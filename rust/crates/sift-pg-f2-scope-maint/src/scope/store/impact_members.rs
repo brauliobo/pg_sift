@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     ledger: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

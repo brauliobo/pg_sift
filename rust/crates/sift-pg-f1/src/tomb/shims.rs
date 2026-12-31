@@ -24,10 +24,10 @@ pub(crate) unsafe fn sift_f1lt_dir_segs(dir: *const CSiftDirSnapshot, segs_out: 
         s.nsegs
     }
 }
-pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_abi::handles::HTAB) {
+pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_pg_sys::pg::HTAB) {
     unsafe { hash_destroy(hotm) };
 }
-pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut sift_abi::handles::HTAB, key: u64, pred_out: *mut u64) -> bool {
+pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut sift_pg_sys::pg::HTAB, key: u64, pred_out: *mut u64) -> bool {
     unsafe {
         let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: hotm, u0: key);
         a.read();

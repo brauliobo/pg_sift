@@ -5,10 +5,10 @@ pub use crate::storage::compact::runner::f2cv_vac_op::*;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
-    LWLock, MaintQueue, ParallelContext, SiftDerivedListBuildView, SiftDerivedListPart, SiftPreaggCubeDesc,
-    SiftPreaggPart,
+    MaintQueue, SiftDerivedListBuildView, SiftDerivedListPart, SiftPreaggCubeDesc, SiftPreaggPart,
 };
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_sys::pg::{LWLock, ParallelContext};
 #[cfg(feature = "testing")]
 thread_local! {
     pub static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };

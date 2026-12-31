@@ -16,11 +16,11 @@ use core::ffi::{c_char, c_int};
 use core::fmt::Write as _;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::PlanState;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::guard;
+use sift_pg_sys::pg::PlanState;
 use sift_planner::join::shared_dim::{
     SHARED_DIM_MAX_KEYS, SHARED_DIM_MAX_PAY, SharedDimCache, SharedDimOpenResult, SharedDimShape,
     canon_agg_eligible_packed, nestloop_header_ok, nestloop_leaf_ok, nestloop_limit_one_ok, rewrite_param_rule,
@@ -619,7 +619,7 @@ fn nestloop_open(
     Ok(Some((key_out, pay_out, buf)))
 }
 pub fn sift_agg_shared_dim_open(
-    ps_ptr: *const sift_abi::handles::PlanState,
+    ps_ptr: *const sift_pg_sys::pg::PlanState,
     xd_ptr: *const CSiftAggXDim,
     sh_ptr: *const CSiftStarShape,
     dim_out: *mut CSiftStarDim,

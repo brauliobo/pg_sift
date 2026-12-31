@@ -313,16 +313,16 @@ pub(super) fn finish_ranges(
         MemoryContextDelete(context);
     })
 }
-pg_function!(begin_sort() -> *mut sift_abi::handles::Tuplesortstate =>
+pg_function!(begin_sort() -> *mut sift_pg_base::sys::pg::Tuplesortstate =>
     tuplesort_begin_datum(BYTEAOID, BYTEA_LESS_OP, 0, false, sift_mem_maint_kb() / 2, ptr::null_mut(), TUPLESORT_RANDOMACCESS));
-pg_function!(perform_sort(sort: *mut sift_abi::handles::Tuplesortstate) -> () => tuplesort_performsort(sort));
+pg_function!(perform_sort(sort: *mut sift_pg_base::sys::pg::Tuplesortstate) -> () => tuplesort_performsort(sort));
 pg_function!(open_docs(index: *mut HostRel, positions: bool, heap: bool) -> *mut c_void =>
     sift_doctext_open(index, positions, heap));
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_promotion(
     index: *mut HostRel,
     writer: *mut HostWriteTarget,
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     docs: *mut c_void,
     tracker: *mut HostMemTracker,
     pages: *mut c_void,

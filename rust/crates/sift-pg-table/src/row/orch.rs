@@ -364,7 +364,7 @@ pub unsafe fn row_part_count_inner(rel: *mut sift_abi::HostRel) -> Result<u32, S
 }
 pub unsafe fn sift_row_dead_to_all(
     rel: *mut sift_abi::HostRel,
-    vistest: *mut sift_abi::handles::GlobalVisState,
+    vistest: *mut sift_pg_base::sys::pg::GlobalVisState,
     tid: u64,
     xmax: &mut u32,
 ) -> bool {

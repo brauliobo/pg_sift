@@ -11,7 +11,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::handles::SMgrRelationData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{
@@ -28,6 +27,7 @@ use sift_f2_wire::caps::{
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_host::SiftError;
+use sift_pg_sys::pg::SMgrRelationData;
 const SIFT_AM_TABLE: i32 = 3;
 use super::meta_ops::meta_edit_inner;
 use crate::f2::consts::SIFT_AM_SCOPE;

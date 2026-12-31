@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_rs_status_run(
     has_relid: bool,
     relid: u32,
     with_health: bool,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
 ) -> Result<(), SiftError> {
     unsafe {
         let (cands_ptr, ncands) = sift_sql_host_status_collect_candidates(has_relid, relid)?;

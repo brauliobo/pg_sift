@@ -43,7 +43,7 @@ pub struct CSiftSpool {
     sref: CSiftSpoolRef,
     arena: *mut SiftSpoolArena,
     pool: *mut CSiftSpoolPool,
-    fs: *mut sift_abi::handles::FileSet,
+    fs: *mut sift_pg_base::sys::pg::FileSet,
     owned: bool,
     name: *mut c_char,
     block: usize,
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut Sift
 }
 pub unsafe extern "C" fn sift_spool_shared(
     arena: *mut SiftSpoolArena,
-    fs: *mut sift_abi::handles::FileSet,
+    fs: *mut sift_pg_base::sys::pg::FileSet,
     name: *const c_char,
 ) -> *mut SiftSpool {
     unsafe {
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_spool_shared(
 }
 pub unsafe extern "C" fn sift_spool_open(
     arena: *mut SiftSpoolArena,
-    fs: *mut sift_abi::handles::FileSet,
+    fs: *mut sift_pg_base::sys::pg::FileSet,
     name: *const c_char,
     sref: CSiftSpoolRef,
 ) -> *mut SiftSpool {
@@ -340,7 +340,7 @@ pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSif
 }
 pub unsafe extern "C" fn sift_spool_delete(
     arena: *mut SiftSpoolArena,
-    fs: *mut sift_abi::handles::FileSet,
+    fs: *mut sift_pg_base::sys::pg::FileSet,
     name: *const c_char,
     sref: CSiftSpoolRef,
 ) {

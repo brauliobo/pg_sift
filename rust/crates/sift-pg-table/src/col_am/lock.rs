@@ -78,7 +78,11 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
     sift_r3_lock_build_ops_info_try()
 }
-fn lock_child(stmt: *mut sift_abi::handles::IndexStmt, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
+fn lock_child(
+    stmt: *mut sift_pg_base::sys::pg::IndexStmt,
+    child: u32,
+    mode: c_int,
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {

@@ -7,7 +7,6 @@ use crate::host::types::CScanKeyView;
 use crate::leaves::{access, values};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{IndexPath, OpExpr, ScanKeyData};
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -16,6 +15,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::sys::pg::{IndexPath, OpExpr, ScanKeyData};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
 pub unsafe fn sift_r3_pred_key_value_try(
@@ -118,7 +118,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     opno: *mut u32,
     vals: *mut *mut usize,
     nvals: *mut c_int,
-) -> Result<*const sift_abi::handles::Var, SiftError> {
+) -> Result<*const sift_pg_base::sys::pg::Var, SiftError> {
     unsafe {
         let (mut is_op, mut var_p, mut op_u, mut val_u) = (false, ptr::null_mut(), 0u64, 0u64);
         host_result!(access::sift_cm_or_constant(q as *mut _, &mut var_p, &mut is_op, &mut op_u, &mut val_u,))?;

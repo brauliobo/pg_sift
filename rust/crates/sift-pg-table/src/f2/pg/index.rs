@@ -1,6 +1,6 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use sift_abi::handles::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
 use sift_pg_base::pg::server as pg_server;
+use sift_pg_base::sys::pg::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
 
 pg_try! {
     drop_slot(in_slot: *mut sift_abi::HostSlot) => pg_server::ExecDropSingleTupleTableSlot(in_slot);

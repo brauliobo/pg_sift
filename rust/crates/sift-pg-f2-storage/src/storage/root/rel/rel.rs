@@ -15,13 +15,14 @@ use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
-use sift_abi::handles::{HeapTupleData, SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
+use sift_abi::handles::{SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_part::rel_view::{
     TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl, select_time_leaves,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::HeapTupleData;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CColDefInfo {

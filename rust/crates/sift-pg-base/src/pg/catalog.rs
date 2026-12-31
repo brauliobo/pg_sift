@@ -5,7 +5,7 @@
 
 use core::ffi::c_char;
 
-use sift_abi::handles::HeapTupleData;
+use sift_pg_sys::pg::HeapTupleData;
 
 use super::externs;
 use super::server;

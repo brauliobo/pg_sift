@@ -606,4 +606,4 @@ leaf!(watch_merge(context: *mut c_void) -> ());
 guarded!(cancel_merge());
 leaf!(analyzer(doc: *mut c_void) -> *mut c_void);
 record!(SortStats, space: u64, k1: f64, b: f64, quick: bool);
-leaf!(sort_stats(index: *mut HostRel, sort: *mut sift_abi::handles::Tuplesortstate) -> SortStats);
+leaf!(sort_stats(index: *mut HostRel, sort: *mut sift_pg_base::sys::pg::Tuplesortstate) -> SortStats);

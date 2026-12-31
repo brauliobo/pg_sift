@@ -37,9 +37,9 @@ sift_pg_base::pg_leaf!(Cf2AlignedBlocks, sift_cf2_pg_aligned_blocks, call(err: *
 sift_pg_base::pg_leaf!(Cf2LogPages, sift_cf2_pg_log_pages, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut c_void, in p2: *mut *mut u8, in i0: i64);
 sift_pg_base::pg_leaf!(Cf2DiskFull, sift_cf2_pg_disk_full, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32);
 sift_pg_base::pg_leaf!(Cf2Smgr, sift_cf2_pg_smgr, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in n3: u32, out n2: u32, in n0: u32, in n1: u32);
-sift_pg_base::pg_leaf!(Cf2BulkWrite, sift_cf2_pg_bulk_write, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::handles::BulkWriteState, in n0: u32, in p1: *mut c_void);
+sift_pg_base::pg_leaf!(Cf2BulkWrite, sift_cf2_pg_bulk_write, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_pg_sys::pg::BulkWriteState, in n0: u32, in p1: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2Prepare, sift_cf2_pg_prepare, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel);
-sift_pg_base::pg_leaf!(Cf2StreamBegin, sift_cf2_pg_stream_begin, call(err: *mut SiftErrBuf) -> SiftStatus, in n1: u32, out p2: *mut sift_abi::handles::BufferAccessStrategyData, out p3: *mut sift_abi::HostReadStream, in n0: u32, in p0: *mut sift_abi::HostRel, in p1: *mut c_void);
+sift_pg_base::pg_leaf!(Cf2StreamBegin, sift_cf2_pg_stream_begin, call(err: *mut SiftErrBuf) -> SiftStatus, in n1: u32, out p2: *mut sift_pg_sys::pg::BufferAccessStrategyData, out p3: *mut sift_abi::HostReadStream, in n0: u32, in p0: *mut sift_abi::HostRel, in p1: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2StreamNext, sift_cf2_pg_stream_next, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostReadStream, out i0: i64, out p3: *mut crate::manifest::rt::io_meta::CSiftIoBufMeta, in p1: *mut sift_abi::HostRel, in n0: u32, in b0: bool, in b1: bool, in p2: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2InspectDead, sift_cf2_pg_inspect_dead, call(err: *mut SiftErrBuf) -> SiftStatus, out i0: i64, in p0: *mut sift_abi::HostRel, in p1: *mut sift_f2_manifest::wire::SiftColMetaPageData, in b0: bool, out u0: u64);
 sift_pg_base::pg_leaf!(Cf2InspectParts, sift_cf2_pg_inspect_parts, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in u0: u64);
@@ -99,7 +99,7 @@ unsafe extern "C" {
     pub static max_standby_streaming_delay: c_int;
     pub fn CheckRelationLockedByMe(rel: *mut HostRel, lockmode: c_int, orstronger: bool) -> bool;
     pub fn GenericXLogAbort(state: *mut c_void);
-    pub fn FreeAccessStrategy(bas: *mut sift_abi::handles::BufferAccessStrategyData);
+    pub fn FreeAccessStrategy(bas: *mut sift_pg_sys::pg::BufferAccessStrategyData);
     /* Direct PG symbols (demolished access.c leaves) */
     pub fn GenerationContextCreate(
         parent: *mut HostMemCtx,
@@ -109,9 +109,9 @@ unsafe extern "C" {
         max_block_size: usize,
     ) -> *mut HostMemCtx;
     pub fn GetTopFullTransactionId() -> u64;
-    pub fn smgr_bulk_start_rel(rel: *mut HostRel, forknum: c_int) -> *mut sift_abi::handles::BulkWriteState;
-    pub fn smgr_bulk_get_buf(bulkstate: *mut sift_abi::handles::BulkWriteState) -> *mut u8;
-    pub fn smgr_bulk_finish(bulkstate: *mut sift_abi::handles::BulkWriteState);
+    pub fn smgr_bulk_start_rel(rel: *mut HostRel, forknum: c_int) -> *mut sift_pg_sys::pg::BulkWriteState;
+    pub fn smgr_bulk_get_buf(bulkstate: *mut sift_pg_sys::pg::BulkWriteState) -> *mut u8;
+    pub fn smgr_bulk_finish(bulkstate: *mut sift_pg_sys::pg::BulkWriteState);
 }
 pub use crate::abi::externs::MemoryContextDelete;
 pub use crate::host::{

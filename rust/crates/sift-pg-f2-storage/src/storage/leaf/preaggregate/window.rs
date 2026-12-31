@@ -1,10 +1,11 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ParamListInfoData, SiftAggBatch, SiftAggInput, SiftAggRangeSet, SiftAggScan, SiftAggSpec, SiftAggStarRun,
-    SiftAggVexpr, SiftCardStatsView, SiftColPred, SiftColSchema, SiftF2Store, SiftPart, SiftPlanCardPart,
-    SiftPlanSnapshot, SiftStarPush, SiftVexprCtx,
+    SiftAggBatch, SiftAggInput, SiftAggRangeSet, SiftAggScan, SiftAggSpec, SiftAggStarRun, SiftAggVexpr,
+    SiftCardStatsView, SiftColPred, SiftColSchema, SiftF2Store, SiftPart, SiftPlanCardPart, SiftPlanSnapshot,
+    SiftStarPush, SiftVexprCtx,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::ParamListInfoData;
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_pin_win_json(p_0: *mut *mut c_void, p_5: *mut sift_abi::HostRel, p_6: *mut sift_abi::HostSnap, p_7: *mut c_void, p_8: *mut c_void, p_9: *mut c_void, s_1: i32);
     pub fn sift_pg_f2store_agg_par_window(p_0: *mut *mut c_void);
@@ -19,9 +20,9 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_part_set_read_page(p_0: *mut SiftPart, p_1: *mut sift_abi::HostMemCtx);
     #[link_name = "sift_pg_f2scan_f2_store_scan_close"]
     pub fn sift_pg_f2store_f2_store_scan_close(p_0: *mut c_void);
-    pub fn sift_pg_f2store_struct_epoch_hold(p_0: *mut sift_abi::HostRel, p_2: *mut sift_abi::handles::EState);
+    pub fn sift_pg_f2store_struct_epoch_hold(p_0: *mut sift_abi::HostRel, p_2: *mut sift_pg_sys::pg::EState);
     pub(super) fn sift_pg_f2store_agg_vexpr_filter(p_0: *mut SiftVexprCtx, p_1: *mut SiftAggVexpr, p_2: *mut SiftAggBatch, p_3: *mut u64, u_0: *mut u64);
-    pub(super) fn sift_pg_f2store_es_query_cxt(p_0: *mut *mut sift_abi::handles::EState, p_1: *mut *mut sift_abi::HostSnap, p_2: *mut *mut ParamListInfoData);
+    pub(super) fn sift_pg_f2store_es_query_cxt(p_0: *mut *mut sift_pg_sys::pg::EState, p_1: *mut *mut sift_abi::HostSnap, p_2: *mut *mut ParamListInfoData);
     pub(super) fn sift_pg_f2store_f2_tid_set(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::HostSlot, u_0: u64, b_0: *mut bool);
     pub fn sift_pg_f2store_tourn_run(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void);
     pub fn sift_pg_f2store_part_has_col_delta(p_0: *mut sift_abi::HostRel, p_1: *mut c_void, b_0: *mut bool);

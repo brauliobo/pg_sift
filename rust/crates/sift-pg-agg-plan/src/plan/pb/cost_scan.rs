@@ -459,7 +459,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
     }
     two_shared_savings(&owns)
 }
-fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_abi::handles::Path {
+fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_pg_sys::pg::Path {
     while !p.is_null()
         && matches!(
             node_tag(p.cast()),

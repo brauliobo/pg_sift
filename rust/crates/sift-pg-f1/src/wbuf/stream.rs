@@ -29,7 +29,7 @@ const REC_HEAD: usize = REC_XMIN + size_of::<u32>();
 pub struct SiftCWbufStreamC {
     cx: *mut HostMemCtx,
     r: *mut SiftCWbufReaderC,
-    ts: *mut sift_abi::handles::Tuplesortstate,
+    ts: *mut sift_pg_base::sys::pg::Tuplesortstate,
     xwait: SiftXWaitC,
     xbad: bool,
     seq: u32,

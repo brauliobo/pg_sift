@@ -47,7 +47,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
     if unsafe { sift_col_unit_stored(unit, &mut seg_p, &mut u) } { Some((seg_p, u)) } else { None }
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: *mut HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
     sc: *const SiftColSchema,
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_hists_sql(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: *mut HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
     mcxt: *mut HostMemCtx,

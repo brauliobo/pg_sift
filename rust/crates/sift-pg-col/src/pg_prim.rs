@@ -33,8 +33,8 @@ sift_pg_base::pg_try_status_fns! {
         let bytes = sz.max(1);
         *out = if zero { pg_server::MemoryContextAllocZero(target, bytes) } else { pg_server::MemoryContextAlloc(target, bytes) }.cast();
     };
-    pub sift_cpg_strinfo_init(s: *mut sift_abi::handles::StringInfoData) => pg_externs::initStringInfo(s);
-    pub sift_cpg_strinfo_enlarge(s: *mut sift_abi::handles::StringInfoData, needed: c_int) => enlargeStringInfo(s, needed);
+    pub sift_cpg_strinfo_init(s: *mut sift_pg_base::sys::pg::StringInfoData) => pg_externs::initStringInfo(s);
+    pub sift_cpg_strinfo_enlarge(s: *mut sift_pg_base::sys::pg::StringInfoData, needed: c_int) => enlargeStringInfo(s, needed);
     pub sift_cpg_buffile_create(interxact: bool, out: *mut *mut sift_abi::HostBufFile) => *out = pg_server::BufFileCreateTemp(interxact);
     pub sift_cpg_buffile_seek(f: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int, rc_out: *mut c_int) => *rc_out = pg_server::BufFileSeek(f, fileno, off, whence);
     pub sift_cpg_buffile_read_exact(f: *mut sift_abi::HostBufFile, dst: *mut u8, len: usize) => pg_server::BufFileReadExact(f, dst, len);
@@ -50,7 +50,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
         *out = array_datum(vals, n, sift_abi::pg::INT8OID, |v| v as usize);
     };
-    pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_abi::handles::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };
+    pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_pg_base::sys::pg::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };
     pub sift_cpg_cstr_to_text(s: *const c_char, len: c_int, out: *mut usize) => *out = pg_server::cstring_to_text_with_len(s, len) as usize;
     pub sift_cpg_rel_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::relation_open(oid, mode);
     pub sift_cpg_table_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::table_open(oid, mode);
@@ -176,7 +176,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_get_attname(relid: u32, att: i16, out: *mut *mut c_char, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_xact_snap(out: *mut *mut sift_abi::HostSnap, err: *mut SiftErrBuf) -> SiftStatus;
-    fn enlargeStringInfo(s: *mut sift_abi::handles::StringInfoData, needed: c_int);
+    fn enlargeStringInfo(s: *mut sift_pg_base::sys::pg::StringInfoData, needed: c_int);
     fn get_fn_expr_argtype(flinfo: *mut pg_sys::FmgrInfo, argnum: c_int) -> u32;
     pub fn sift_cpg_mcxt_register_drop(
         cx: *mut HostMemCtx,
@@ -191,7 +191,7 @@ unsafe extern "C" {
     #[link_name = "UnlockPage"]
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
     pub fn sift_cpg_srf_put(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         vals: *const usize,
         nulls: *const bool,
         err: *mut SiftErrBuf,
@@ -311,6 +311,6 @@ pub unsafe fn register_box_drop<T>(
 }
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
-) -> Result<*mut sift_abi::handles::ReturnSetInfo, sift_host::SiftError> {
+) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe { sift_cpg_srf_init(fcinfo, output, eb) })
 }

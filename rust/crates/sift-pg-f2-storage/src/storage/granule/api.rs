@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
 }
 pub(crate) unsafe fn sift_f2_granules_walk_manifest(
     rel: *mut sift_abi::HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
 ) {
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());

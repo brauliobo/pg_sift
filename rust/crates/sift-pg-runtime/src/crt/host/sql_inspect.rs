@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_crt_argext_final(fcinfo: *mut HostCallInfo) -> Result<
         Ok(Some(actions::argext_datum_copy(s.cast())? as usize))
     }
 }
-pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_abi::handles::Aggref) -> c_int {
+pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> c_int {
     unsafe {
         pg_global::result_out(0, |out| {
             let name = pg::sift_crt_pg_agg_name(a.cast())?;

@@ -113,14 +113,14 @@ pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const sift_abi::PgNo
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     jsonqual: *mut sift_abi::PgList,
     index: *mut sift_abi::HostRel,
     quals: *mut sift_abi::PgList,
     extra: c_int,
-    keys: *mut *mut sift_abi::handles::ScanKeyData,
+    keys: *mut *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: *mut c_int,
-    rtkeys: *mut *mut sift_abi::handles::IndexRuntimeKeyInfo,
+    rtkeys: *mut *mut sift_pg_sys::pg::IndexRuntimeKeyInfo,
     nrt: *mut c_int,
 ) {
     unsafe {
@@ -140,8 +140,8 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
     }
 }
 pub unsafe fn sift_agg_qual_eval_null_test(
-    guard: *const sift_abi::handles::NullTest,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    guard: *const sift_pg_sys::pg::NullTest,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     result: *mut bool,
 ) -> bool {
     unsafe {
@@ -157,9 +157,9 @@ pub unsafe fn sift_agg_qual_eval_null_test(
     }
 }
 pub unsafe fn sift_agg_qual_optional_param(
-    clause: *const sift_abi::handles::Expr,
-    guard_out: *mut *mut sift_abi::handles::NullTest,
-) -> *mut sift_abi::handles::Expr {
+    clause: *const sift_pg_sys::pg::Expr,
+    guard_out: *mut *mut sift_pg_sys::pg::NullTest,
+) -> *mut sift_pg_sys::pg::Expr {
     unsafe {
         s1_pg_call(ptr::null_mut(), || {
             let (expr, guard) = batch::qual_optional_param(clause.cast())?;
@@ -201,7 +201,7 @@ pub unsafe fn sift_agg_split_quals(
     root: *mut sift_abi::HostPlannerInfo,
     quals: *const sift_abi::PgList,
     relid: u32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     inp: *mut sift_abi::handles::SiftAggInput,
     out: *mut sift_abi::PgNode,
 ) -> bool {
@@ -284,9 +284,9 @@ pub unsafe extern "C" fn sift_agg_json_member(
     }
 }
 pub unsafe extern "C" fn sift_agg_doc_chain(
-    e: *const sift_abi::handles::Expr,
+    e: *const sift_pg_sys::pg::Expr,
     path: *mut *mut sift_abi::PgList,
-) -> *const sift_abi::handles::Var {
+) -> *const sift_pg_sys::pg::Var {
     unsafe {
         s1_pg_call(ptr::null(), || {
             let (doc, p) = eval::doc_chain(e.cast())?;

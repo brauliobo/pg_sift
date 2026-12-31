@@ -459,10 +459,7 @@ pub fn readable_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
     plan.pairs_raw = if single { ptr::null_mut() } else { planned.unwrap_or(query).cast() };
     Ok(!query.is_null())
 }
-pub fn match_planned(
-    p: *mut CScopePlan,
-    legs: &[CSiftScopeLeg; 2],
-) -> Result<*mut sift_abi::handles::Query, SiftError> {
+pub fn match_planned(p: *mut CScopePlan, legs: &[CSiftScopeLeg; 2]) -> Result<*mut sift_pg_sys::pg::Query, SiftError> {
     unsafe {
         let pl = &mut *p;
         let root = pl.root;

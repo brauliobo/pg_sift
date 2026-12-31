@@ -10,9 +10,9 @@ use crate::f2::leaf::{
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{TableScanDescData, ValidateIndexState};
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::{TableScanDescData, ValidateIndexState};
 use sift_shm::RelFileLocator;
 use sift_table_am::utility::DeferredDerivedQueue;
 #[derive(Copy, Clone, Debug)]

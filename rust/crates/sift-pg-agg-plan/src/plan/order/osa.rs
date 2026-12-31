@@ -204,7 +204,7 @@ struct RsOsaHeld {
     rs: *mut sift_abi::PgNode,
     own: *mut OwnedSlot,
 }
-pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const sift_abi::handles::Aggref) -> bool {
+pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const sift_pg_sys::pg::Aggref) -> bool {
     rs_out(|| Ok(ca::eval(false, a as *mut sift_abi::PgNode, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 4)?.0))
 }
 pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value: usize, count: i64) {

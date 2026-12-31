@@ -97,7 +97,7 @@ pub(crate) unsafe fn list_last_str(path: *const sift_abi::PgList) -> *const c_ch
     unsafe { pg::str_val(path) as *const c_char }
 }
 #[inline]
-pub(crate) unsafe fn const_val(c_ptr: *const sift_abi::handles::Const) -> usize {
+pub(crate) unsafe fn const_val(c_ptr: *const sift_pg_base::sys::pg::Const) -> usize {
     unsafe { pg::constvalue(c_ptr) as usize }
 }
 #[inline]
@@ -328,7 +328,7 @@ pub(crate) unsafe fn zone_fold_run_try(
 }
 pub(crate) unsafe fn zone_scankey_quals_try(
     index: *mut HostRel,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
     unsafe { pg::parallel_quals(index.cast(), keys, i64::from(nkeys)) }
@@ -346,7 +346,7 @@ pub(crate) unsafe fn zone_scan_arms_try(
     arms: *const SiftAggScanArm,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
     scan: *const SiftF1ScanC,

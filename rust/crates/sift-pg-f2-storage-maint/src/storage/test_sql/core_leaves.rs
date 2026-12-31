@@ -125,7 +125,7 @@ fn fmt_f64_17g(v: f64) -> String {
 }
 
 fn leaves_of_granule(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     rel: *mut HostRel,
     f: &CSiftF2Rel,
     schema: &CF2tColSchema,

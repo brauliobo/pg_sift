@@ -1,12 +1,12 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ExprState, F2sVarFind, PlanState, ScopeShow, SiftAggBound, SiftAggGroup, SiftAggInput, SiftAggRangeSet,
-    SiftAggSpec, SiftBatchSel, SiftColMetaPageData, SiftColSchema, SiftDerivedListCache, SiftDerivedListPart,
-    SiftF2MemberRead, SiftKeyMap, SiftPart, SiftPreaggCostSynopsis, SiftPreaggGran, SiftPreaggGranNulls,
-    SiftPreaggPart, SiftPreaggReadSpec, SiftScopeExecStats, SiftScopeMeta, SiftScopeSpec, SiftSpool, SiftVec,
-    TwoPreaggCtx,
+    F2sVarFind, ScopeShow, SiftAggBound, SiftAggGroup, SiftAggInput, SiftAggRangeSet, SiftAggSpec, SiftBatchSel,
+    SiftColMetaPageData, SiftColSchema, SiftDerivedListCache, SiftDerivedListPart, SiftF2MemberRead, SiftKeyMap,
+    SiftPart, SiftPreaggCostSynopsis, SiftPreaggGran, SiftPreaggGranNulls, SiftPreaggPart, SiftPreaggReadSpec,
+    SiftScopeExecStats, SiftScopeMeta, SiftScopeSpec, SiftSpool, SiftVec, TwoPreaggCtx,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{ExprState, PlanState};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_scope_xs_explain(p_0: *mut SiftScopeExecStats, p_1: *mut sift_abi::PgExplainState);
     pub(super) fn sift_pg_f2exec_agg_scope_show(p_0: *mut ScopeShow, p_1: *mut PlanState, p_2: *mut sift_abi::PgList, p_3: *mut sift_abi::PgExplainState);

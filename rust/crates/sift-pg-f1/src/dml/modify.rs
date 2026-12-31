@@ -21,11 +21,11 @@ use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::MinimalTupleData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
 use sift_pg_col::host::types::SIFT_TOMB_DELETE;
+use sift_pg_sys::pg::MinimalTupleData;
 use sift_pg_sys::pg::{ItemPointerSet, TM_FailureData};
 use sift_table_f1::core_gscan_engine::{
     TM_DELETED, TM_OK, TM_UPDATED, TombClaimAction, TombClaimOpts, TombDelState, eval_tomb_claim,

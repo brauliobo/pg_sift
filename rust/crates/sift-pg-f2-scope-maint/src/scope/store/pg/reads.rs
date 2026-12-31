@@ -1,10 +1,11 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    FileSet, Integer, ResourceOwnerData, SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2ColMap,
-    SiftF2KeySet, SiftF2Rel, SiftF2Store, SiftParLeader, SiftPartReadPage, SiftPartTailView, SiftPartitionEntry,
-    SiftPendDelIndex, SiftPlanSnapshot, SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures,
-    SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage, SiftU64Set, String,
+    SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2ColMap, SiftF2KeySet, SiftF2Rel, SiftF2Store,
+    SiftParLeader, SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot,
+    SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap,
+    SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage, SiftU64Set,
 };
+use sift_pg_sys::pg::{FileSet, Integer, ResourceOwnerData, String};
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_note_dir_load();

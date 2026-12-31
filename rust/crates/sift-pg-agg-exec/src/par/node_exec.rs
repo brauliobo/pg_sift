@@ -37,7 +37,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::parallel_leader_participation;
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     chunk: *mut u8,
 ) {
     unsafe {
@@ -80,7 +80,7 @@ pub unsafe fn sift_agg_par_node_initialize(
 }
 pub unsafe fn sift_agg_par_node_reinitialize(
     pn: *mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     chunk: *mut u8,
 ) {
     unsafe {

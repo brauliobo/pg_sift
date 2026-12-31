@@ -567,7 +567,7 @@ fn tie_scan(plan: *mut sift_abi::PgNode, rows: i64) -> Result<(), SiftError> {
     Ok(())
 }
 fn floor_scans(
-    stmt: *mut sift_abi::handles::PlannedStmt,
+    stmt: *mut sift_pg_base::sys::pg::PlannedStmt,
     merge: *mut sift_abi::PgNode,
     rows: i64,
 ) -> Result<(), SiftError> {
@@ -590,7 +590,7 @@ fn floor_scans(
     Ok(())
 }
 pub(crate) fn tie_node(
-    stmt: *mut sift_abi::handles::PlannedStmt,
+    stmt: *mut sift_pg_base::sys::pg::PlannedStmt,
     plan: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let pi = node_inspect(plan);

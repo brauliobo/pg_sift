@@ -36,14 +36,14 @@ unsafe extern "C" {
     pub fn ExplainPropertyUInteger(label: *const c_char, unit: *const c_char, val: u64, es: *mut PgExplainState);
     pub fn ExplainPropertyList(label: *const c_char, data: *mut PgList, es: *mut PgExplainState);
     pub fn ExplainPropertyText(label: *const c_char, val: *const c_char, es: *mut PgExplainState);
-    pub fn FileSetDeleteAll(fs: *mut sift_abi::handles::FileSet);
-    pub fn FileSetInit(fs: *mut sift_abi::handles::FileSet);
+    pub fn FileSetDeleteAll(fs: *mut sift_pg_sys::pg::FileSet);
+    pub fn FileSetInit(fs: *mut sift_pg_sys::pg::FileSet);
     pub fn FreeExprContext(ec: *mut PgExprContext, is_commit: bool);
     pub fn GetActiveSnapshot() -> *mut HostSnap;
     pub fn InitMaterializedSRF(fcinfo: *mut HostCallInfo, flags: u32);
     pub fn MakeSingleTupleTableSlot(
         td: *mut PgTupleDesc,
-        ops: *const sift_abi::handles::TupleTableSlotOps,
+        ops: *const sift_pg_sys::pg::TupleTableSlotOps,
     ) -> *mut HostSlot;
     pub fn MemoryContextAlloc(cx: *mut HostMemCtx, sz: usize) -> *mut u8;
     pub fn MemoryContextAllocAligned(cx: *mut HostMemCtx, sz: usize, al: usize, flags: c_int) -> *mut u8;
@@ -58,10 +58,10 @@ unsafe extern "C" {
         typmod: i32,
         attdim: c_int,
     );
-    pub fn WaitForParallelWorkersToAttach(pcxt: *mut sift_abi::handles::ParallelContext);
+    pub fn WaitForParallelWorkersToAttach(pcxt: *mut sift_pg_sys::pg::ParallelContext);
     pub fn aclcheck_error(aclerr: c_int, objtype: c_int, objectname: *const c_char);
     pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut PgNode, sortgroupref: u32);
-    pub fn add_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_abi::handles::Path);
+    pub fn add_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_pg_sys::pg::Path);
     pub fn bms_add_member(a: *mut PgBitmapset, x: c_int) -> *mut PgBitmapset;
     pub fn clauselist_selectivity(
         root: *mut HostPlannerInfo,
@@ -89,16 +89,16 @@ unsafe extern "C" {
         group_exprs: *mut PgList,
         input_rows: f64,
         pgset: *mut *mut PgList,
-        estinfo: *mut sift_abi::handles::EstimationInfo,
+        estinfo: *mut sift_pg_sys::pg::EstimationInfo,
     ) -> f64;
     pub fn exprCollation(expr: *const PgNode) -> u32;
     pub fn exprType(expr: *const PgNode) -> u32;
-    pub fn fmgr_info(fnoid: u32, finfo: *mut sift_abi::handles::FmgrInfo);
+    pub fn fmgr_info(fnoid: u32, finfo: *mut sift_pg_sys::pg::FmgrInfo);
     pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut HostMemCtx);
     pub fn get_commutator(opno: u32) -> u32;
     pub fn get_func_namespace(fnoid: u32) -> u32;
     pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
-    pub fn get_sortgroupclause_expr(sgc: *mut sift_abi::handles::SortGroupClause, tlist: *mut PgList) -> *mut PgNode;
+    pub fn get_sortgroupclause_expr(sgc: *mut sift_pg_sys::pg::SortGroupClause, tlist: *mut PgList) -> *mut PgNode;
     pub fn get_typlenbyval(typid: u32, len: *mut i16, byval: *mut bool);
     pub fn index_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn lappend(list: *mut PgList, datum: *mut c_void) -> *mut PgList;
@@ -117,7 +117,7 @@ unsafe extern "C" {
         constvalue: u64,
         constisnull: bool,
         constbyval: bool,
-    ) -> *mut sift_abi::handles::Const;
+    ) -> *mut sift_pg_sys::pg::Const;
     pub fn makeFuncExpr(
         funcid: u32,
         rettype: u32,
@@ -125,7 +125,7 @@ unsafe extern "C" {
         funccollid: u32,
         inputcollid: u32,
         fformat: u32,
-    ) -> *mut sift_abi::handles::FuncExpr;
+    ) -> *mut sift_pg_sys::pg::FuncExpr;
     pub fn makeTargetEntry(expr: *mut PgNode, resno: i16, resname: *mut c_char, resjunk: bool) -> *mut PgNode;
     pub fn pg_detoast_datum_packed(datum: *mut c_void) -> *mut c_void;
     pub fn pull_var_clause(node: *mut PgNode, flags: c_int) -> *mut PgList;
@@ -134,7 +134,7 @@ unsafe extern "C" {
     pub fn shm_mq_attach(
         mq: *mut sift_abi::handles::ShmMq,
         seg: *mut sift_abi::handles::DsmSegment,
-        bgwh: *mut sift_abi::handles::BackgroundWorkerHandle,
+        bgwh: *mut sift_pg_sys::pg::BackgroundWorkerHandle,
     ) -> *mut sift_abi::handles::ShmMqHandle;
     pub fn shm_mq_create(addr: *mut u8, sz: usize) -> *mut sift_abi::handles::ShmMq;
     pub fn shm_mq_receive(
@@ -176,26 +176,26 @@ unsafe extern "C" {
         work_mem: c_int,
         coordinate: *mut c_void,
         sortopt: c_int,
-    ) -> *mut sift_abi::handles::Tuplesortstate;
-    pub fn tuplesort_end(state: *mut sift_abi::handles::Tuplesortstate);
+    ) -> *mut sift_pg_sys::pg::Tuplesortstate;
+    pub fn tuplesort_end(state: *mut sift_pg_sys::pg::Tuplesortstate);
     pub fn tuplesort_gettupleslot(
-        state: *mut sift_abi::handles::Tuplesortstate,
+        state: *mut sift_pg_sys::pg::Tuplesortstate,
         forward: bool,
         copy: bool,
         slot: *mut HostSlot,
         abbrev: *mut usize,
     ) -> bool;
-    pub fn tuplesort_performsort(state: *mut sift_abi::handles::Tuplesortstate);
-    pub fn tuplesort_puttupleslot(state: *mut sift_abi::handles::Tuplesortstate, slot: *mut HostSlot);
+    pub fn tuplesort_performsort(state: *mut sift_pg_sys::pg::Tuplesortstate);
+    pub fn tuplesort_puttupleslot(state: *mut sift_pg_sys::pg::Tuplesortstate, slot: *mut HostSlot);
     pub fn tuplestore_begin_heap(
         random_access: bool,
         inter_xact: bool,
         max_kbytes: c_int,
-    ) -> *mut sift_abi::handles::Tuplestorestate;
-    pub fn tuplestore_end(state: *mut sift_abi::handles::Tuplestorestate);
-    pub fn tuplestore_puttupleslot(state: *mut sift_abi::handles::Tuplestorestate, slot: *mut HostSlot);
+    ) -> *mut sift_pg_sys::pg::Tuplestorestate;
+    pub fn tuplestore_end(state: *mut sift_pg_sys::pg::Tuplestorestate);
+    pub fn tuplestore_puttupleslot(state: *mut sift_pg_sys::pg::Tuplestorestate, slot: *mut HostSlot);
     pub fn tuplestore_putvalues(
-        state: *mut sift_abi::handles::Tuplestorestate,
+        state: *mut sift_pg_sys::pg::Tuplestorestate,
         tdesc: *mut PgTupleDesc,
         values: *mut usize,
         isnull: *mut bool,

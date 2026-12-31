@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
     b: *mut sift_abi::handles::SiftDynBuilder,
     ks: *const c_char,
     kl: u32,
-    v: *const sift_abi::handles::JsonbValue,
+    v: *const sift_pg_sys::pg::JsonbValue,
 ) {
     unsafe {
         let (mut kind_out, mut integer, mut boolean, mut data_out) = (0, 0, false, ptr::null_mut());
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
 }
 pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(
     b: *mut sift_abi::handles::SiftDynBuilder,
-    jb: *mut sift_abi::handles::Jsonb,
+    jb: *mut sift_pg_sys::pg::Jsonb,
 ) {
     unsafe {
         let mut data_out = ptr::null_mut();
@@ -373,8 +373,8 @@ pub unsafe extern "C" fn sift_dyn_deserialize(buf: *const u8, len: u64) -> *mut 
     }
 }
 pub unsafe extern "C" fn sift_alp_put(
-    s: *mut sift_abi::handles::StringInfoData,
-    blob: *const sift_abi::handles::StringInfoData,
+    s: *mut sift_pg_sys::pg::StringInfoData,
+    blob: *const sift_pg_sys::pg::StringInfoData,
     vals: *const f64,
     keys: *const i64,
     nn: c_int,
@@ -409,7 +409,7 @@ pub(crate) unsafe extern "C" fn append_chunk(
     unsafe { f2e_append_chunk(dst.cast(), data, len, false, err) }
 }
 unsafe extern "C" {
-    fn f2e_json_bytes(value: *mut sift_abi::handles::Jsonb, data: *mut *mut c_void, length: *mut usize);
+    fn f2e_json_bytes(value: *mut sift_pg_sys::pg::Jsonb, data: *mut *mut c_void, length: *mut usize);
     fn f2e_filter_note(tag: u8, handled: bool);
     fn f2e_wrap(
         rs: *mut c_void,

@@ -39,7 +39,7 @@ pub unsafe fn sift_f2as_pg_stride_sub_count(km: &SiftKeyMarksC, g: u32) -> u32 {
     offs[gi + 1] - offs[gi]
 }
 pub unsafe fn sift_f2as_pg_stride_sub_overlaps(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     km: &SiftKeyMarksC,
     g: u32,
     i: u32,

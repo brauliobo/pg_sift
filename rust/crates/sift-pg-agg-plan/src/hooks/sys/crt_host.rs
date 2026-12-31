@@ -31,8 +31,8 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_shm_mem_pressure(extra: usize) -> core::ffi::c_int;
     [unsafe ] unsafe fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea);
     [unsafe extern "C" ] unsafe fn sift_api_check_desc(desc: *mut sift_abi::PgTupleDesc, types: *const u32, nmin: core::ffi::c_int, ncols: core::ffi::c_int);
-    [unsafe extern "C" ] unsafe fn sift_argext_aggref_dir(a: *const sift_abi::handles::Aggref) -> core::ffi::c_int;
-    [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut sift_abi::handles::Query) -> bool;
+    [unsafe extern "C" ] unsafe fn sift_argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> core::ffi::c_int;
+    [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut sift_pg_sys::pg::Query) -> bool;
     [unsafe extern "C" ] unsafe fn sift_may_inspect_rel(rel: u32) -> bool;
     [unsafe extern "C" ] unsafe fn sift_store_bool_qual(clause: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     [unsafe extern "C" ] unsafe fn sift_store_caps_intersect(a: *const core::ffi::c_void, b: *const core::ffi::c_void, cx: *mut sift_abi::HostMemCtx) -> *const core::ffi::c_void;

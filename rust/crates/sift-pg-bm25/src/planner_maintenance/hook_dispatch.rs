@@ -118,7 +118,7 @@ pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
     })
 }
 pub(super) fn sort_put(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     data: *mut u8,
     size: u64,
 ) -> Result<(), SiftError> {

@@ -18,10 +18,10 @@ use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
 use crate::test::win::{run_window, run_window_stats};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::ReturnSetInfo;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::sys::pg::ReturnSetInfo;
 use std::ffi::CString;
 
 pub type TestResult<T> = Result<T, sift_host::SiftError>;

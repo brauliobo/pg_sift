@@ -9,12 +9,12 @@ use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::handles::{DsmSegment, IndexFetchTableData};
+use sift_abi::handles::DsmSegment;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg::{ReleaseBuffer, dsm_unpin_segment};
+use sift_pg_sys::pg::{IndexFetchTableData, ReleaseBuffer, dsm_unpin_segment};
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt, DsmDynBytes,
 };

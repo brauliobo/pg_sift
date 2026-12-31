@@ -24,7 +24,7 @@ pub use sift_pg_f2_storage::host::DerivedOutputPrefix;
 pub struct SiftDerivedPredicateC {
     pub estate: *mut sift_abi::PgExecutorState,
     pub context: *mut sift_abi::PgExprContext,
-    pub qual: *mut sift_abi::handles::ExprState,
+    pub qual: *mut sift_pg_sys::pg::ExprState,
     pub slot: *mut sift_abi::HostSlot,
     pub attrs: *mut sift_abi::PgBitmapset,
 }

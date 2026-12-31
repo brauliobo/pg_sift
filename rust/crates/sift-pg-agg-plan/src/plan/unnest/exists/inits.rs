@@ -27,10 +27,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::ast::list_iter_ptr;
 fn rewrite_in_sublink(
-    sub: *mut sift_abi::handles::Query,
+    sub: *mut sift_pg_sys::pg::Query,
     sl_ptr: *mut sift_abi::PgNode,
     fn_rti: u32,
-) -> Result<*mut sift_abi::handles::ScalarArrayOpExpr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::ScalarArrayOpExpr, SiftError> {
     let sl = node_inspect(sl_ptr.cast())?;
     if sl.i32s[0] != ANY_SUBLINK {
         return Ok(ptr::null_mut());
@@ -442,10 +442,7 @@ fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Resul
     }
     Ok(false)
 }
-fn append_init_unique(
-    inits: &mut *mut sift_abi::PgList,
-    isp: *mut sift_abi::handles::SubPlan,
-) -> Result<(), SiftError> {
+fn append_init_unique(inits: &mut *mut sift_abi::PgList, isp: *mut sift_pg_sys::pg::SubPlan) -> Result<(), SiftError> {
     let pid = node_inspect(isp.cast())?.i32s[2];
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>((*inits).cast()) } {
         if node_inspect(i_item)?.i32s[2] == pid {
@@ -457,7 +454,7 @@ fn append_init_unique(
 }
 fn adopt_initplan_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    pr: *mut sift_abi::handles::Param,
+    pr: *mut sift_pg_sys::pg::Param,
     isp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let subroots = crate::plan::unnest::host::planner_info(root.cast())?.arg1;

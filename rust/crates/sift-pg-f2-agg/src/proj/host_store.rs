@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_base(
 }
 pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     h: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     skip: *const u64,
     nskip: c_int,
     leaves: *const c_int,

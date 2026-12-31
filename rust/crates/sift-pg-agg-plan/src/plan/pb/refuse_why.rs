@@ -62,7 +62,7 @@ pub fn plan_has_rs(
     }
     plan_has_rs(righttree, subplans, test)
 }
-fn why_arms_rs(ps: *const sift_abi::handles::PlanState) -> Result<bool, SiftError> {
+fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError> {
     flush_trial_refusals()?;
     let arms_snap = REFUSE.with(|r| r.borrow().arms.clone());
     let mut top: Vec<ArmPrice> = Vec::new();
@@ -135,7 +135,7 @@ fn why_arms_rs(ps: *const sift_abi::handles::PlanState) -> Result<bool, SiftErro
     }
     Ok(!top.is_empty())
 }
-fn tables_have_source(ps: *const sift_abi::handles::PlannedStmt, amoid: u32) -> Result<bool, SiftError> {
+fn tables_have_source(ps: *const sift_pg_sys::pg::PlannedStmt, amoid: u32) -> Result<bool, SiftError> {
     let cat = query::catalog_oids();
     let tbl_am = cat.table_am as u32;
     let psi = query::tail::pstmt_info(ps.cast());
@@ -186,10 +186,10 @@ fn reads_index(p: *const sift_abi::PgNode, amoid: u32) -> Result<bool, SiftError
 fn why_index_arm(
     raw: *mut u8,
     sql: *const c_char,
-    ps: *const sift_abi::handles::PlannedStmt,
+    ps: *const sift_pg_sys::pg::PlannedStmt,
     ptypes: *const sift_abi::PgNode,
     nparams: i32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let amoid = cat.col_am as u32;
@@ -233,10 +233,10 @@ fn why_index_arm(
 fn why_select(
     raw: *mut u8,
     sql: *const c_char,
-    ps: *const sift_abi::handles::PlannedStmt,
+    ps: *const sift_pg_sys::pg::PlannedStmt,
     ptypes: *const sift_abi::PgNode,
     nparams: i32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
     let placed = backend::run::path_properties::scope_placed(ps.cast())?;
     let placed_why = placed.cast::<c_char>();
@@ -368,7 +368,7 @@ pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
     drop(_old_mcxt);
     res
 }
-pub fn explain_planned_rs(ps: *const sift_abi::handles::PlanState) -> Result<(), SiftError> {
+pub fn explain_planned_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<(), SiftError> {
     let active = REFUSE.with(|r| {
         let st = r.borrow();
         st.explaining || st.noticing

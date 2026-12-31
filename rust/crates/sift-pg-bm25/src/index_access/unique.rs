@@ -446,7 +446,7 @@ pub(crate) fn rows_with_key(scan: &IndexScan<'_>) -> Result<Vec<u64>, PgError> {
 pub(crate) struct UniqueBuilder {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     put: *mut sift_abi::HostSlot,
     finished: bool,
 }

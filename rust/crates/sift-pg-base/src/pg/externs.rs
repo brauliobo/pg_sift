@@ -8,25 +8,26 @@ use crate::abi::pg_types::{
 };
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
-use sift_abi::handles::{BufferAccessStrategyData, LWLock, SiftFfiFrame, SiftRsOwned};
+use sift_abi::handles::{SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{BufferAccessStrategyData, LWLock};
 unsafe extern "C" {
     pub fn clamp_row_est(nrows: f64) -> f64;
     pub fn MemoryContextReset(cx: *mut HostMemCtx);
     pub fn MemoryContextSetParent(cx: *mut HostMemCtx, new_parent: *mut HostMemCtx);
-    pub fn MemoryContextRegisterResetCallback(cx: *mut HostMemCtx, cb: *mut sift_abi::handles::MemoryContextCallback);
+    pub fn MemoryContextRegisterResetCallback(cx: *mut HostMemCtx, cb: *mut sift_pg_sys::pg::MemoryContextCallback);
     pub fn MemoryContextAllocExtended(cx: *mut HostMemCtx, size: usize, flags: c_int) -> *mut u8;
     pub fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
     pub fn MemoryContextStrdup(cx: *mut HostMemCtx, s: *const c_char) -> *mut c_char;
     pub fn pfree(ptr: *mut u8);
     pub fn FreeErrorData(edata: *mut sift_abi::PgErrorData);
     pub fn FreeExecutorState(estate: *mut sift_abi::PgExecutorState);
-    pub fn hash_destroy(hashp: *mut sift_abi::handles::HTAB);
+    pub fn hash_destroy(hashp: *mut sift_pg_sys::pg::HTAB);
     pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
     pub fn bms_is_member(x: c_int, a: *const PgBitmapset) -> bool;
     pub fn bms_free(a: *mut PgBitmapset);
     pub fn GetTopTransactionIdIfAny() -> u32;
-    pub fn heap_free_minimal_tuple(mtup: *mut sift_abi::handles::MinimalTupleData);
+    pub fn heap_free_minimal_tuple(mtup: *mut sift_pg_sys::pg::MinimalTupleData);
     pub fn BufFileClose(file: *mut sift_abi::HostBufFile);
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn sift_in_vacuum() -> bool;
@@ -44,19 +45,19 @@ unsafe extern "C" {
     pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
     pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: c_int) -> bool;
-    pub fn LockRelease(tag: *const sift_abi::handles::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
-    pub fn LockHeldByMe(tag: *const sift_abi::handles::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
+    pub fn LockRelease(tag: *const sift_pg_sys::pg::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
+    pub fn LockHeldByMe(tag: *const sift_pg_sys::pg::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
     pub fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
     pub fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool;
     pub fn UnlockRelationForExtension(rel: *mut HostRel, lockmode: c_int);
-    pub fn BarrierInit(barrier: *mut sift_abi::handles::Barrier, num_workers: c_int);
-    pub fn BarrierAttach(barrier: *mut sift_abi::handles::Barrier) -> c_int;
-    pub fn BarrierDetach(barrier: *mut sift_abi::handles::Barrier) -> bool;
-    pub fn ConditionVariableInit(cv: *mut sift_abi::handles::ConditionVariable);
-    pub fn ConditionVariableBroadcast(cv: *mut sift_abi::handles::ConditionVariable);
-    pub fn ConditionVariablePrepareToSleep(cv: *mut sift_abi::handles::ConditionVariable);
-    pub fn TerminateBackgroundWorker(handle: *mut sift_abi::handles::BackgroundWorkerHandle);
-    pub fn WaitForBackgroundWorkerShutdown(handle: *mut sift_abi::handles::BackgroundWorkerHandle) -> c_int;
+    pub fn BarrierInit(barrier: *mut sift_pg_sys::pg::Barrier, num_workers: c_int);
+    pub fn BarrierAttach(barrier: *mut sift_pg_sys::pg::Barrier) -> c_int;
+    pub fn BarrierDetach(barrier: *mut sift_pg_sys::pg::Barrier) -> bool;
+    pub fn ConditionVariableInit(cv: *mut sift_pg_sys::pg::ConditionVariable);
+    pub fn ConditionVariableBroadcast(cv: *mut sift_pg_sys::pg::ConditionVariable);
+    pub fn ConditionVariablePrepareToSleep(cv: *mut sift_pg_sys::pg::ConditionVariable);
+    pub fn TerminateBackgroundWorker(handle: *mut sift_pg_sys::pg::BackgroundWorkerHandle);
+    pub fn WaitForBackgroundWorkerShutdown(handle: *mut sift_pg_sys::pg::BackgroundWorkerHandle) -> c_int;
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
     #[link_name = "pg_usleep"]
@@ -90,8 +91,8 @@ unsafe extern "C" {
     pub fn pg_prng_uint64_range(state: *mut sift_abi::handles::PgPrngState, rmin: u64, rmax: u64) -> u64;
     pub fn dsa_detach(area: *mut PgDsaArea);
     pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
-    pub fn initStringInfo(str: *mut sift_abi::handles::StringInfoData);
-    pub fn appendBinaryStringInfo(str: *mut sift_abi::handles::StringInfoData, data: *const c_char, datalen: c_int);
+    pub fn initStringInfo(str: *mut sift_pg_sys::pg::StringInfoData);
+    pub fn appendBinaryStringInfo(str: *mut sift_pg_sys::pg::StringInfoData, data: *const c_char, datalen: c_int);
     pub fn DefineCustomEnumVariable(
         name: *const c_char,
         short_desc: *const c_char,
@@ -110,8 +111,8 @@ unsafe extern "C" {
     pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);
     pub fn on_proc_exit(function: PgExitCb, arg: usize);
     pub fn before_shmem_exit(function: PgExitCb, arg: usize);
-    pub fn standard_ExecutorStart(qd: *mut sift_abi::handles::QueryDesc, eflags: c_int);
-    pub fn standard_ExecutorFinish(qd: *mut sift_abi::handles::QueryDesc);
+    pub fn standard_ExecutorStart(qd: *mut sift_pg_sys::pg::QueryDesc, eflags: c_int);
+    pub fn standard_ExecutorFinish(qd: *mut sift_pg_sys::pg::QueryDesc);
     pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
     pub fn TransactionIdIsInProgress(xid: u32) -> bool;
@@ -220,16 +221,16 @@ unsafe extern "C" {
     pub static mut ParallelWorkerNumber: c_int;
     pub static mut io_combine_limit: c_int;
     pub static mut max_worker_processes: c_int;
-    pub static mut CurrentResourceOwner: *mut sift_abi::handles::ResourceOwnerData;
+    pub static mut CurrentResourceOwner: *mut sift_pg_sys::pg::ResourceOwnerData;
     pub static mut CurrentMemoryContext: *mut HostMemCtx;
     pub static mut TopMemoryContext: *mut HostMemCtx;
     pub static mut MessageContext: *mut HostMemCtx;
-    pub fn hash_seq_init(st: *mut sift_abi::handles::HashSeqStatus, ht: *mut sift_abi::handles::HTAB);
+    pub fn hash_seq_init(st: *mut sift_abi::handles::HashSeqStatus, ht: *mut sift_pg_sys::pg::HTAB);
     pub fn hash_seq_search(st: *mut sift_abi::handles::HashSeqStatus) -> *mut c_void;
     pub static mut TopTransactionContext: *mut HostMemCtx;
     pub static mut CacheMemoryContext: *mut HostMemCtx;
     pub static mut InterruptPending: c_int;
-    pub static mut error_context_stack: *mut sift_abi::handles::ErrorContextCallback;
+    pub static mut error_context_stack: *mut sift_pg_sys::pg::ErrorContextCallback;
     pub static mut IsUnderPostmaster: bool;
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut pgBufferUsage: CBufferUsageHead;
@@ -267,18 +268,18 @@ unsafe extern "C" {
     pub fn func_strict(funcid: u32) -> bool;
     pub fn get_rel_tablespace(relid: u32) -> u32;
     pub fn get_atttype(relid: u32, attnum: i16) -> u32;
-    pub(crate) fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_abi::handles::HeapTupleData;
-    pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_abi::handles::HeapTupleData;
+    pub(crate) fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
+    pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
     pub(crate) fn SearchSysCache3(
         cache_id: c_int,
         key1: usize,
         key2: usize,
         key3: usize,
-    ) -> *mut sift_abi::handles::HeapTupleData;
-    pub(crate) fn ReleaseSysCache(tuple: *mut sift_abi::handles::HeapTupleData);
+    ) -> *mut sift_pg_sys::pg::HeapTupleData;
+    pub(crate) fn ReleaseSysCache(tuple: *mut sift_pg_sys::pg::HeapTupleData);
     pub fn SysCacheGetAttr(
         cache_id: c_int,
-        tup: *mut sift_abi::handles::HeapTupleData,
+        tup: *mut sift_pg_sys::pg::HeapTupleData,
         attribute_number: i16,
         is_null: *mut bool,
     ) -> usize;
@@ -382,9 +383,9 @@ unsafe extern "C" {
         snapshot: *mut sift_pg_sys::SnapshotData,
         nkeys: c_int,
         keys: *mut sift_pg_sys::ScanKeyData,
-    ) -> *mut sift_abi::handles::SysScanDescData;
-    pub fn systable_getnext(sysscan: *mut sift_abi::handles::SysScanDescData) -> *mut sift_abi::handles::HeapTupleData;
-    pub fn systable_endscan(sysscan: *mut sift_abi::handles::SysScanDescData);
+    ) -> *mut sift_pg_sys::pg::SysScanDescData;
+    pub fn systable_getnext(sysscan: *mut sift_pg_sys::pg::SysScanDescData) -> *mut sift_pg_sys::pg::HeapTupleData;
+    pub fn systable_endscan(sysscan: *mut sift_pg_sys::pg::SysScanDescData);
     pub fn CacheInvalidateRelcache(rel: *mut sift_abi::HostRel);
     pub fn RelationGetIndexList(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
     pub fn construct_array(
@@ -394,12 +395,12 @@ unsafe extern "C" {
         elmlen: c_int,
         elmbyval: bool,
         elmalign: c_char,
-    ) -> *mut sift_abi::handles::ArrayType;
+    ) -> *mut sift_pg_sys::pg::ArrayType;
     pub fn construct_array_builtin(elems: *mut usize, nelems: c_int, elmtype: u32) -> *mut u8;
     pub fn find_inheritance_children(parentrelid: u32, lockmode: c_int) -> *mut sift_abi::PgList;
     pub fn try_table_open(relid: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
     pub fn tbm_add_tuples(
-        tbm: *mut sift_abi::handles::TIDBitmap,
+        tbm: *mut sift_pg_sys::pg::TIDBitmap,
         tids: *const sift_abi::ffi::CItemPointerData,
         ntids: c_int,
         recheck: bool,

@@ -14,10 +14,11 @@ use crate::table::col::api::SiftColSchema;
 use crate::wbuf::arena::sift_rs_cwbuf_arena_asked_back;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{IndexBulkDeleteResult, SiftCcPolicy, SiftIndexStats};
+use sift_abi::handles::{SiftCcPolicy, SiftIndexStats};
 use sift_abi::{HostCallInfo, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call};
+use sift_pg_base::sys::pg::IndexBulkDeleteResult;
 use sift_pg_core::sys::root::range::SiftBound;
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
     unsafe {
@@ -77,7 +78,7 @@ pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 2, sift_rs_col_fold_due) }
 }
 pub unsafe extern "C" fn sift_col_ambulkdelete(
-    info: *mut sift_abi::handles::IndexVacuumInfo,
+    info: *mut sift_pg_base::sys::pg::IndexVacuumInfo,
     stats: *mut IndexBulkDeleteResult,
     cb: *const c_void,
     st: *mut c_void,
@@ -98,7 +99,7 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
     }
 }
 pub unsafe extern "C" fn sift_col_amvacuumcleanup(
-    info: *mut sift_abi::handles::IndexVacuumInfo,
+    info: *mut sift_pg_base::sys::pg::IndexVacuumInfo,
     stats: *mut IndexBulkDeleteResult,
 ) -> *mut IndexBulkDeleteResult {
     unsafe {

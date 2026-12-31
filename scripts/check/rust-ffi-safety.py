@@ -239,7 +239,7 @@ def run_selftest():
 
         # (h)-(l) negative (allowed) cases
         (root / "rust/crates/sift-pg-sys/src").mkdir(parents=True)
-        (root / "rust/crates/sift-pg-sys/src/lib.rs").write_text(
+        (root / "rust/crates/sift-pg-sys/src/host.rs").write_text(
             "pub unsafe fn sys_layout_acc(p: *const u8) -> *const u8 { p.byte_add(16) }\n",
             encoding="utf-8",
         )

@@ -345,7 +345,7 @@ pub(crate) use sift_pg_base::guard::host_out;
 
 #[cfg(feature = "host-pg")]
 pub(crate) fn put_row<const N: usize>(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     vals: [usize; N],
     nulls: [bool; N],
 ) -> Result<(), SiftError> {

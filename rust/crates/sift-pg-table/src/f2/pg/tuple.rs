@@ -1,7 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus};
 use core::ffi::c_char;
-use sift_abi::handles::{HeapTupleData, HeapTupleHeaderData, MinimalTupleData, SysScanDescData, Varlena};
+use sift_abi::handles::Varlena;
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_base::sys::pg::{HeapTupleData, HeapTupleHeaderData, MinimalTupleData, SysScanDescData};
 
 unsafe extern "C" {
     fn heap_copytuple(tuple: *mut HeapTupleData) -> *mut HeapTupleData;

@@ -97,7 +97,7 @@ pub unsafe fn pg_slot_getattr(
     (status, result.value0, result.flag0)
 }
 #[inline]
-pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut sift_abi::handles::PlanState) -> *mut c_void {
+pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut sift_pg_sys::pg::PlanState) -> *mut c_void {
     unsafe {
         let e = pg_list_nth(exprs, idx);
         custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query().arg0.cast()

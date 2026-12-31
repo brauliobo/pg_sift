@@ -18,7 +18,7 @@ use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn emit_cube_row<const N: usize>(
     rel: *mut HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     values: &[usize; N],
     nulls: &[bool; N],
 ) {

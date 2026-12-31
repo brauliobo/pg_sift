@@ -99,7 +99,7 @@ unsafe fn create_context(
     }
 }
 pub(crate) unsafe fn crt_put_srf_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(), SiftError> {

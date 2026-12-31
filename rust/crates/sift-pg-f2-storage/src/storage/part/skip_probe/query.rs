@@ -4,7 +4,7 @@ pub unsafe fn sift_rs_skip_query(
     def: *const c_void,
     p: *const CColPred,
     dict: *const CDictPredCache,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     out_q: *mut *mut CSkipQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

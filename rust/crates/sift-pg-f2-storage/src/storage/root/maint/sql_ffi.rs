@@ -19,7 +19,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn f2e_result_info(
         fcinfo: *mut sift_abi::HostCallInfo,
-        result: *mut *mut sift_abi::handles::ReturnSetInfo,
+        result: *mut *mut sift_pg_sys::pg::ReturnSetInfo,
     );
 }
 sift_pg_base::pg_status! {
@@ -40,5 +40,5 @@ sift_pg_base::pg_status! {
     pub(crate) fn f2e_leaf(rel: *mut sift_abi::HostRel, col: i32, scalar: *mut bool, path: *mut *const core::ffi::c_char, type_name: *mut *const core::ffi::c_char);
     pub(crate) fn f2e_open(fcinfo: *mut sift_abi::HostCallInfo, mode: i32, index: *mut *mut sift_abi::HostRel, blocks: *mut u32);
     pub(crate) fn f2e_srf(fcinfo: *mut sift_abi::HostCallInfo, shape: i32, result: *mut *mut c_void);
-    pub(crate) fn f2e_emit(fcinfo: *mut sift_abi::HostCallInfo, rsi: *mut sift_abi::handles::ReturnSetInfo, fields: *const crate::storage::root::maint::sql::F2eField, n: usize, result: *mut usize);
+    pub(crate) fn f2e_emit(fcinfo: *mut sift_abi::HostCallInfo, rsi: *mut sift_pg_sys::pg::ReturnSetInfo, fields: *const crate::storage::root::maint::sql::F2eField, n: usize, result: *mut usize);
 }

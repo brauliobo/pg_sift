@@ -39,7 +39,7 @@ unsafe extern "C" {
     pub fn sift_gpu_pg_predicate(
         node: *mut sift_abi::PgNode,
         valid: *mut bool,
-        var: *mut *mut sift_abi::handles::Var,
+        var: *mut *mut sift_pg_base::sys::pg::Var,
         att: *mut i64,
         value: *mut u64,
         any: *mut bool,
@@ -49,16 +49,16 @@ unsafe extern "C" {
         constant: *mut u64,
     ) -> SiftStatus;
     pub fn sift_gpu_pg_null_test(
-        test: *mut sift_abi::handles::NullTest,
+        test: *mut sift_pg_base::sys::pg::NullTest,
         valid: *mut bool,
-        var: *mut *mut sift_abi::handles::Expr,
+        var: *mut *mut sift_pg_base::sys::pg::Expr,
         att: *mut i64,
         typid: *mut u64,
         is_null: *mut bool,
     ) -> SiftStatus;
     pub fn sift_gpu_pg_family(rel: *mut sift_abi::HostRel, index: i64, family: *mut u64) -> SiftStatus;
     pub fn sift_gpu_pg_tag(node: *mut sift_abi::PgNode, tag: *mut i64) -> SiftStatus;
-    pub fn sift_gpu_pg_cursor(es: *const sift_abi::handles::EState, eflags: c_int) -> u32;
+    pub fn sift_gpu_pg_cursor(es: *const sift_pg_base::sys::pg::EState, eflags: c_int) -> u32;
     pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut u8;
 }
 #[cfg(feature = "host-pg")]
@@ -106,7 +106,7 @@ pub use sift_pg_base::pg::server::{
 pub mod vector;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) fn sift_ile_coercion(node: *mut sift_abi::handles::CoerceViaIO, out: *mut u64) -> SiftStatus;
+    pub(crate) fn sift_ile_coercion(node: *mut sift_pg_base::sys::pg::CoerceViaIO, out: *mut u64) -> SiftStatus;
     pub(crate) fn sift_ile_state(
         node: *mut sift_abi::PgNode,
         field: u64,

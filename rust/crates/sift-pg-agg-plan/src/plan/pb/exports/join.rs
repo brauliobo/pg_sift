@@ -26,12 +26,12 @@ pub unsafe fn sift_agg_fuse_gates_fit(c: *mut sift_abi::handles::SiftAggFuseCoho
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     c: *mut sift_abi::handles::SiftAggFuseCohort,
     ar: *mut sift_abi::handles::SiftAggScanArm,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     cx: *mut sift_abi::HostMemCtx,
     sr: *mut sift_abi::handles::SiftAggScanSrc,
     ip: bool,
     nk: *mut i32,
-) -> *mut sift_abi::handles::ScanKeyData {
+) -> *mut sift_pg_sys::pg::ScanKeyData {
     planner_entry(|| {
         crate::plan::pb::fuse::fuse_prep_pass_rs(c.cast(), ar.cast(), ps.cast(), cx.cast(), sr.cast(), ip, nk.cast())
     })
@@ -171,7 +171,7 @@ pub unsafe fn sift_agg_marker_explain(
 }
 pub unsafe fn sift_agg_stat_int_span(
     root: *mut sift_abi::HostPlannerInfo,
-    v: *const sift_abi::handles::Var,
+    v: *const sift_pg_sys::pg::Var,
     ru: bool,
     lo: *mut i64,
     hi: *mut i64,
@@ -195,21 +195,21 @@ pub unsafe fn sift_agg_join_memoize_params_may_raise(
 }
 pub unsafe fn sift_agg_tests_split(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
-    e: *mut sift_abi::handles::Expr,
-) -> Result<*mut sift_abi::handles::Expr, sift_host::SiftError> {
+    e: *mut sift_pg_sys::pg::Expr,
+) -> Result<*mut sift_pg_sys::pg::Expr, sift_host::SiftError> {
     Ok((crate::plan::pb::join_safety::tests_split_impl(p.cast(), e.cast()))?.cast())
 }
 pub unsafe fn sift_agg_tests_contains_quals(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
-    cl: *mut sift_abi::handles::Expr,
+    cl: *mut sift_pg_sys::pg::Expr,
     rs: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
     Ok(crate::plan::pb::join_star::tests_contains_quals_rs(p.cast(), cl.cast(), rs.cast())?.cast())
 }
 pub unsafe fn sift_star_lazy_resolve_ios_var(
-    ps: *mut sift_abi::handles::PlanState,
-    v: *mut sift_abi::handles::Var,
-) -> Result<*mut sift_abi::handles::Var, sift_host::SiftError> {
+    ps: *mut sift_pg_sys::pg::PlanState,
+    v: *mut sift_pg_sys::pg::Var,
+) -> Result<*mut sift_pg_sys::pg::Var, sift_host::SiftError> {
     Ok((crate::plan::pb::join_star::export_star_lazy_resolve_ios(ps.cast(), v.cast()))?.cast())
 }
 pub unsafe fn sift_star_lazy_rewrite_ios_expr(
@@ -247,7 +247,7 @@ pub unsafe fn sift_star_lazy_match_const_col(
     ie: *mut sift_abi::PgNode,
     sr: u32,
     sq: *mut sift_abi::PgList,
-    sk: *mut sift_abi::handles::ScanKeyData,
+    sk: *mut sift_pg_sys::pg::ScanKeyData,
 ) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::join_star::star_lazy_match_const_col_rs(ix.cast(), c, ie.cast(), sr, sq.cast(), sk.cast())
 }
@@ -257,7 +257,7 @@ pub unsafe fn sift_star_lazy_set_index(
     ic: *mut sift_abi::PgNode,
     ep: *mut sift_abi::PgNode,
     nc: c_int,
-    cs: *mut sift_abi::handles::ScanKeyData,
+    cs: *mut sift_pg_sys::pg::ScanKeyData,
     dr: c_int,
 ) -> Result<(), sift_host::SiftError> {
     crate::plan::pb::join_star::export_star_lazy_set_index(
@@ -283,7 +283,7 @@ pub unsafe fn sift_agg_step_open(
     Ok(({ crate::plan::pb::qual_fuse::export_step_open(cx, e.cast(), o.cast(), c.cast(), ri) })? != 0)
 }
 pub unsafe fn sift_agg_win_frame(
-    wc: *mut sift_abi::handles::WindowClause,
+    wc: *mut sift_pg_sys::pg::WindowClause,
     rg: *mut sift_abi::PgNode,
     hf: *mut sift_abi::PgNode,
     fr: *mut sift_abi::PgNode,
@@ -291,7 +291,7 @@ pub unsafe fn sift_agg_win_frame(
     (planner_entry(|| Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(wc.cast(), rg.cast(), hf.cast(), fr)))))
         != 0
 }
-pub unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_abi::handles::WindowClause, o: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_pg_sys::pg::WindowClause, o: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc.cast(), o))
 }
 pub unsafe fn sift_agg_win_compatible_order(
@@ -364,7 +364,7 @@ pub unsafe fn sift_agg_scope_out_float_sum_has_nan(
 }
 pub unsafe fn sift_agg_marker_take(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
-    ri: *mut sift_abi::handles::RestrictInfo,
+    ri: *mut sift_pg_sys::pg::RestrictInfo,
 ) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::rollup_markers::marker_take_rs(p.cast(), ri.cast())
 }

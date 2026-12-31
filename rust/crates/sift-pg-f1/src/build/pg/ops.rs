@@ -31,12 +31,13 @@ use crate::table::col::api::SiftColSchema;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::{IndexBuildResult, SiftColRel};
+use sift_abi::handles::SiftColRel;
 pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::sys::pg::IndexBuildResult;
 pub(crate) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
 pub(crate) use crate::wbuf::StringInfoDataC;
 pub(crate) use sift_f1_store::build_pg_ops_records::{

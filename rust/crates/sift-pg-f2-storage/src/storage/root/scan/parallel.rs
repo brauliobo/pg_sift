@@ -63,5 +63,5 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub(super) fn f2e_stream_begin(caller: *mut HostMemCtx, stream: *mut *mut HostMemCtx, part: *mut *mut sift_abi::HostMemCtx, recovery: *mut bool);
-    pub(super) fn f2e_stream_emit(emit: *mut c_void, arg: *mut c_void, plan: *mut sift_abi::handles::Plan);
+    pub(super) fn f2e_stream_emit(emit: *mut c_void, arg: *mut c_void, plan: *mut sift_pg_sys::pg::Plan);
 }

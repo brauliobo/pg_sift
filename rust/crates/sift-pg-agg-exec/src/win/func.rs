@@ -25,7 +25,11 @@ use sift_pg_sys::pg::get_func_name;
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
-unsafe fn add_arg_col(inp: *mut CSiftAggInput, v: *const sift_abi::handles::Var, kind: u32) -> Result<i32, SiftError> {
+unsafe fn add_arg_col(
+    inp: *mut CSiftAggInput,
+    v: *const sift_pg_base::sys::pg::Var,
+    kind: u32,
+) -> Result<i32, SiftError> {
     unsafe {
         if sift_agg_exec::win::plan::win_func_is_value_kind(kind) {
             let slot = c_try(|| sift_agg_input_add_text(inp, v))?;
@@ -129,7 +133,7 @@ unsafe fn int4_arg(
 }
 pub unsafe fn sift_agg_win_func_spec(
     inp: *mut CSiftAggInput,
-    wf: *const sift_abi::handles::WindowFunc,
+    wf: *const sift_pg_base::sys::pg::WindowFunc,
     fr: *const CSiftWinFrameSpec,
     s: *mut CSiftAggWindowSpec,
     f: c_int,

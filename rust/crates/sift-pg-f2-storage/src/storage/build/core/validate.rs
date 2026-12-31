@@ -38,7 +38,7 @@ pub struct CValidationShared {
 pub struct CCandidateRows {
     pub cx: *mut sift_abi::HostMemCtx,
     pub peak: usize,
-    pub rows: *mut sift_abi::handles::Tuplestorestate,
+    pub rows: *mut sift_pg_sys::pg::Tuplestorestate,
     pub desc: *mut sift_abi::PgTupleDesc,
 }
 const _: () = assert!(core::mem::size_of::<CValidationShared>() == 72);

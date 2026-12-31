@@ -77,8 +77,8 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_close_parent(rel: *mut HostRel, idx: *mut sift_abi::HostRel, unlock: bool);
     pub(super) fn f2r_def_fields(d: *const c_void, out: *mut RootDefFields);
     pub(super) fn f2r_scan_close(snap: *mut HostSnap, slot: *mut HostSlot);
-    pub(super) fn f2r_compare_shape(ip: *mut sift_abi::handles::IndexPath, ri: *mut sift_abi::handles::RestrictInfo, out: *mut RootCompareShape);
-    pub(super) fn f2r_pages_fetched(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_abi::handles::IndexPath, pages: f64, index_pages: f64) -> f64;
+    pub(super) fn f2r_compare_shape(ip: *mut sift_pg_sys::pg::IndexPath, ri: *mut sift_pg_sys::pg::RestrictInfo, out: *mut RootCompareShape);
+    pub(super) fn f2r_pages_fetched(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_pg_sys::pg::IndexPath, pages: f64, index_pages: f64) -> f64;
     pub(super) fn f2r_cost_visit();
     pub(super) fn f2r_take_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootTakeTid);
     pub(super) fn f2r_begin_memo(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootBeginMemo);
@@ -116,14 +116,14 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_root_key(cx: *mut HostMemCtx, values: *const usize, att: i32, cached: *mut c_void, key: *const c_char, len: u32, out: *mut RootJsonKey);
     pub(super) fn f2r_make_row(rel: *mut HostRel, f: *mut c_void, rowcxt: *mut HostMemCtx, tid: *const c_void, values: *const usize, isnull: *const bool, writing: bool, out: *mut RootMakeRow);
     pub(super) fn f2r_bounds_spec(rel: *mut HostRel, out: *mut RootBoundsSpec);
-    pub(super) fn f2r_time_value(rel: *mut HostRel, heap: *mut HostRel, tup: *mut sift_abi::handles::HeapTupleData, values: *const usize, isnull: *const bool, val: *mut u8, col: i32, from_tuple: bool, out: *mut RootTimeValue);
+    pub(super) fn f2r_time_value(rel: *mut HostRel, heap: *mut HostRel, tup: *mut sift_pg_sys::pg::HeapTupleData, values: *const usize, isnull: *const bool, val: *mut u8, col: i32, from_tuple: bool, out: *mut RootTimeValue);
     pub(super) fn f2r_stage_row(rel: *mut HostRel, f: *const c_void, tid: *const c_void, out: *mut RootStageRow);
     pub(super) fn f2r_index_size(rel: *mut HostRel, is_index: bool, out: *mut RootIndexSize);
     pub(super) fn f2r_column_name(rel: *mut HostRel, col: i32, buf: *mut c_char, capacity: usize);
-    pub(super) fn f2r_emit_choice(rsi: *mut sift_abi::handles::ReturnSetInfo, qname: *const c_char, choice: *const c_char, value: *const c_char, cost: *const c_char, why: *const c_char, off: *const c_char);
+    pub(super) fn f2r_emit_choice(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, qname: *const c_char, choice: *const c_char, value: *const c_char, cost: *const c_char, why: *const c_char, off: *const c_char);
     pub(super) fn f2r_scalar_int(rel: *mut HostRel, col: i32, out: *mut bool);
     pub(super) fn f2r_pin_part(rel: *mut HostRel, desc: *const CSiftPartDesc, part_id: u32, out: *mut *mut CSiftF2PartPin);
-    pub(super) fn f2r_emit_cluster(rsi: *mut sift_abi::handles::ReturnSetInfo, idx: *mut sift_abi::HostRel, col: i32, units: i64, zones: *mut c_void, n: i64, nbad: i64, width: f64, scored: bool);
+    pub(super) fn f2r_emit_cluster(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, idx: *mut sift_abi::HostRel, col: i32, units: i64, zones: *mut c_void, n: i64, nbad: i64, width: f64, scored: bool);
     pub(super) fn f2r_parents(rel: *mut HostRel, idx: *mut sift_abi::HostRel, tables: *mut u32, indexes: *mut u32, atts: *mut i16, out: *mut i32);
     pub(super) fn f2r_open_parent(table_oid: u32, index_oid: u32, out: *mut RootOpenParent);
     pub(super) fn f2r_lock_parent(rel: *mut HostRel, brief: bool, out: *mut bool);

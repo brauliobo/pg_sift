@@ -303,7 +303,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
 }
 unsafe fn load_synopsis_tail(
     rel: *mut HostRel,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     schema_hash: u32,
     ncols: u32,
 ) -> Result<Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)>, SiftError> {
@@ -319,7 +319,7 @@ unsafe fn load_synopsis_tail(
 }
 pub(crate) unsafe fn synopsis_load_view_impl(
     rel: *mut HostRel,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     schema_hash: u32,
     ncols: u32,
     timed: bool,

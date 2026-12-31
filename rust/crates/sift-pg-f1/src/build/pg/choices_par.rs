@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_cpg_ch_grp_reason(
 }
 
 pub(crate) unsafe fn sift_cpg_ch_help_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     cells: *const *const c_char,
     n: c_int,
 ) {

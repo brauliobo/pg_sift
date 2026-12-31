@@ -62,7 +62,7 @@ fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result
 }
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
-fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_abi::handles::ReturnSetInfo, SiftError> {
+fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, SiftError> {
     host_out(ptr::null_mut(), |output, err| unsafe { sift_cpg_srf_init(fcinfo, output, err) })
 }
 fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {

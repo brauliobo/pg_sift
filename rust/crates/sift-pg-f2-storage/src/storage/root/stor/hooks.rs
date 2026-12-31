@@ -94,7 +94,7 @@ pub fn sift_f2d_format_version() -> c_int {
     crate::f2::storage::root::stor::stor_sift_globals().kind
 }
 pub unsafe fn sift_f2d_pred_i64_set_try(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     pred: *const c_void,
     out_ptr: &mut *const i64,
     out_n: &mut u32,

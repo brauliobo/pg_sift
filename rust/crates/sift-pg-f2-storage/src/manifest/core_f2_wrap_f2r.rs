@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_f2r_pg_ios_open_stream_try(
     flag_kind: u8,
     strat_kind: u8,
     ios: *mut c_void,
-    out_bas: &mut *mut sift_abi::handles::BufferAccessStrategyData,
+    out_bas: &mut *mut sift_pg_sys::pg::BufferAccessStrategyData,
     out_stream: &mut *mut sift_abi::HostReadStream,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2StreamBegin; p1: ios, p0: rel, n1: u32::from(strat_kind), n0: u32::from(flag_kind));

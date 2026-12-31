@@ -94,7 +94,7 @@ unsafe fn drain_inner_group_inner(
 }
 pub unsafe fn sift_two_drain_inner_group(
     st_ptr: *mut PgCustomScanState,
-    sub: *mut sift_abi::handles::SubqueryScanState,
+    sub: *mut sift_pg_base::sys::pg::SubqueryScanState,
     css: *mut sift_abi::PgCustomScanState,
     igroup: *mut c_void,
     hash: *mut CTwoHash,

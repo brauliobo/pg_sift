@@ -256,7 +256,7 @@ impl Reading {
     }
 }
 pub(super) struct ReportCtx {
-    pub(super) rsi: *mut sift_abi::handles::ReturnSetInfo,
+    pub(super) rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     pub(super) es: *mut PgExplainState,
     pub(super) scratch: *mut sift_abi::HostMemCtx,
     pub(super) local: bool,

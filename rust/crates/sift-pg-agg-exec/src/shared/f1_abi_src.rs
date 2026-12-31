@@ -11,7 +11,7 @@ pub struct SiftAggInColC {
     pub scale: i16,
     pub prec: u8,
     pub path: *const sift_abi::PgList,
-    pub numeric_match: *const sift_abi::handles::Const,
+    pub numeric_match: *const sift_pg_base::sys::pg::Const,
     pub jsonb_cast: bool,
     pub jint: bool,
 }

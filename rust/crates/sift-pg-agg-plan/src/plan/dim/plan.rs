@@ -173,7 +173,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
     }
 }
 pub unsafe fn sift_dimcache_try(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     xd_ptr: *const CSiftAggXDim,
     sh_ptr: *const CSiftStarShape,
     mcx: *mut HostMemCtx,

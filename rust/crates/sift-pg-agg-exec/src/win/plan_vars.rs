@@ -16,7 +16,7 @@ use sift_pg_base::zero::FromZeros;
 /* ---- Planner ---- */
 pub unsafe fn clause_var(
     root: *mut sift_abi::HostPlannerInfo,
-    sgc: *mut sift_abi::handles::SortGroupClause,
+    sgc: *mut sift_pg_base::sys::pg::SortGroupClause,
     relid: u32,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -30,7 +30,7 @@ pub unsafe fn clause_var(
         Ok(if (vf[0] as u32) == relid && vf[2] == 0 { e.cast() } else { ptr::null_mut() })
     }
 }
-pub unsafe fn sort_is(sgc: *const sift_abi::handles::SortGroupClause, reverse: bool) -> Result<bool, SiftError> {
+pub unsafe fn sort_is(sgc: *const sift_pg_base::sys::pg::SortGroupClause, reverse: bool) -> Result<bool, SiftError> {
     let sf = node_fields(12, sgc.cast())?;
     let sortop = sf[0] as u32;
     let nf = sf[1] != 0;
@@ -63,7 +63,7 @@ pub unsafe fn vars_of(
 }
 pub unsafe fn streamed_pathkeys(
     root: *mut sift_abi::HostPlannerInfo,
-    wc: *const sift_abi::handles::WindowClause,
+    wc: *const sift_pg_base::sys::pg::WindowClause,
     mode: i32,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     if mode == WIN_REGROUP {

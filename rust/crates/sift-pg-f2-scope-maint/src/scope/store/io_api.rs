@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     ledger: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     out: *mut CSiftScopeImpactPlan,
 ) -> bool {
     let mut ok = false;

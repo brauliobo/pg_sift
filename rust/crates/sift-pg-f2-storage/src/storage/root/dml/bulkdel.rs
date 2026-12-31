@@ -47,11 +47,11 @@ impl Drop for BulkDelGuard {
     }
 }
 pub(super) unsafe fn wr_ambulkdelete_rs(
-    info: *mut sift_abi::handles::IndexVacuumInfo,
-    stats_in: *mut sift_abi::handles::IndexBulkDeleteResult,
+    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats_in: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
-    res_out: *mut *mut sift_abi::handles::IndexBulkDeleteResult,
+    res_out: *mut *mut sift_pg_sys::pg::IndexBulkDeleteResult,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut irel = ptr::null_mut();
@@ -202,5 +202,5 @@ sift_pg_base::pg_status! {
     fn f2e_bulk_release(rel: *mut sift_abi::HostRel);
     fn f2e_bulk_validate(rel: *mut sift_abi::HostRel, replaced: *mut bool);
     fn f2e_bulk_witness(rel: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, hearing: *mut bool, valid: *mut bool, trigger: *mut u32, witness: *mut u32);
-    fn f2e_bulk_begin(info: *mut sift_abi::handles::IndexVacuumInfo, irel: *mut *mut sift_abi::HostRel, heaprel: *mut *mut sift_abi::HostRel, ctx: *mut *mut c_void, trace: *mut *mut c_void, report_progress: *mut bool, custom: *mut bool, track_on: *mut bool, origin: *mut u32);
+    fn f2e_bulk_begin(info: *mut sift_pg_sys::pg::IndexVacuumInfo, irel: *mut *mut sift_abi::HostRel, heaprel: *mut *mut sift_abi::HostRel, ctx: *mut *mut c_void, trace: *mut *mut c_void, report_progress: *mut bool, custom: *mut bool, track_on: *mut bool, origin: *mut u32);
 }

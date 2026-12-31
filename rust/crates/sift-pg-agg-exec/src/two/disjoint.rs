@@ -393,9 +393,9 @@ pub unsafe fn two_arm_read_inner(
     }
 }
 pub unsafe fn sift_two_arm_read(
-    arm_path: *const sift_abi::handles::Path,
+    arm_path: *const sift_pg_base::sys::pg::Path,
     has_row_id: bool,
-    group: *mut *const sift_abi::handles::CustomPath,
+    group: *mut *const sift_pg_base::sys::pg::CustomPath,
     ispec: *mut *mut CSiftAggSpec,
 ) -> u32 {
     crate::common::pg_run(TWO_ARM_PG, || unsafe {

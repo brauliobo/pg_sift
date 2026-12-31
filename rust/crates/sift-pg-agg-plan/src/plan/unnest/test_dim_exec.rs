@@ -106,7 +106,7 @@ unsafe fn open_pred(
     cx: *mut sift_abi::HostMemCtx,
     x: &CSiftAggExt,
     spec: *const sift_abi::PgList,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     need_main_dim: &mut u32,
 ) -> Result<*mut DimTestPred, SiftError> {
     unsafe {

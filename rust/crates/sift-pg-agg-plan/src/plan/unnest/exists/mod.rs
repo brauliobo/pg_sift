@@ -47,12 +47,12 @@ pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
 pub struct TestCand {
     pub node: *const sift_abi::PgNode,
     pub negated: bool,
-    pub r#where: *const sift_abi::handles::RestrictInfo,
-    pub sp: *const sift_abi::handles::SubPlan,
+    pub r#where: *const sift_pg_sys::pg::RestrictInfo,
+    pub sp: *const sift_pg_sys::pg::SubPlan,
     pub sub: *const sift_abi::HostPlannerInfo,
     pub td: *const CSiftAggExistsTestDim,
-    pub bind: *const sift_abi::handles::CaseExpr,
-    pub value: *const sift_abi::handles::Const,
+    pub bind: *const sift_pg_sys::pg::CaseExpr,
+    pub value: *const sift_pg_sys::pg::Const,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -99,7 +99,7 @@ fn exists_subplan(
     root: *const HostPlannerInfo,
     n: *const sift_abi::PgNode,
     sub_out: &mut *const HostPlannerInfo,
-) -> Result<*const sift_abi::handles::SubPlan, SiftError> {
+) -> Result<*const sift_pg_sys::pg::SubPlan, SiftError> {
     let sp = node_inspect(n.cast())?;
     if sp.tag != TAG_SUBPLAN
         || sp.i32s[0] != EXISTS_SUBLINK
@@ -162,7 +162,7 @@ fn cand_of(
     root: *const HostPlannerInfo,
     clause: *const sift_abi::PgNode,
     table: bool,
-    r#where: *const sift_abi::handles::RestrictInfo,
+    r#where: *const sift_pg_sys::pg::RestrictInfo,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
     test_dims: *const sift_abi::PgList,
 ) -> Result<*mut TestCand, SiftError> {
@@ -639,7 +639,7 @@ unsafe fn outer_cmp(
     out.outer_type = col.typid;
     Ok(true)
 }
-fn elem_clause_ok(q: *mut sift_abi::handles::Expr) -> Result<bool, SiftError> {
+fn elem_clause_ok(q: *mut sift_pg_sys::pg::Expr) -> Result<bool, SiftError> {
     Ok(unnest_elem_clause_exec_inner(
         mcxt_current()?,
         list_make1(q.cast())?.cast(),

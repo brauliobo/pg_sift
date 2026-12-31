@@ -25,7 +25,7 @@ pub struct CSiftTblRowVer {
     pub _pad1: [u8; 2],
     pub token: u32,
     pub _pad2: u32,
-    pub tuple: *mut sift_abi::handles::HeapTupleData,
+    pub tuple: *mut sift_pg_base::sys::pg::HeapTupleData,
 }
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
 impl Default for CSiftTblRowVer {

@@ -29,7 +29,7 @@ use sift_pg_sys::pg::GetUserId;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
 #[cfg(feature = "testing")]
-fn facet_sort_note_mem(sort: *mut sift_abi::handles::Tuplesortstate, col: i64) {
+fn facet_sort_note_mem(sort: *mut sift_pg_base::sys::pg::Tuplesortstate, col: i64) {
     unsafe {
         requests::FacetSort::run_checked(|r| {
             r.action = 4;
@@ -40,7 +40,7 @@ fn facet_sort_note_mem(sort: *mut sift_abi::handles::Tuplesortstate, col: i64) {
 }
 #[allow(clippy::too_many_arguments)]
 fn facet_sort_next_rs(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     got: *mut HostSlot,
     out_cap: c_int,
     out_buf: *mut u8,
@@ -291,7 +291,7 @@ pub(crate) unsafe fn facet_fwd_close_rs(fwd: *mut RsFctFwd) {
 #[repr(C)]
 struct RsFctBufSort {
     desc: *mut sift_abi::PgTupleDesc,
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
@@ -364,7 +364,7 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
 }
 #[repr(C)]
 struct RsFctRedSort {
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     put: *mut HostSlot,
     got: *mut HostSlot,
 }

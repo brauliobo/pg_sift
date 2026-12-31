@@ -1,12 +1,13 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ArrayType, ColView, ExprState, ScanKeyData, SiftByteRange, SiftCDict, SiftChunk, SiftColPred, SiftConnKeys,
-    SiftConnPred, SiftDerivedLinkHeader, SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store,
-    SiftGranuleView, SiftIxScan, SiftKeyMap, SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier,
-    SiftParLeader, SiftParMember, SiftPart, SiftPartDict, SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart,
-    SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftVariantExcEntry, SiftXlog, Tuplesortstate,
+    ColView, SiftByteRange, SiftCDict, SiftChunk, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
+    SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftIxScan, SiftKeyMap,
+    SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart,
+    SiftPartDict, SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set,
+    SiftVariantExcEntry, SiftXlog,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{ArrayType, ExprState, ScanKeyData, Tuplesortstate};
 #[cfg(feature = "testing")]
 #[inline]
 pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(

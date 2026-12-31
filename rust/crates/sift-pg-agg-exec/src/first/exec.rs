@@ -62,7 +62,7 @@ pub struct CSiftAggFirstStats {
 #[derive(Copy, Clone)]
 struct FirstEntry {
     hash: u32,
-    tup: *mut sift_abi::handles::MinimalTupleData,
+    tup: *mut sift_pg_base::sys::pg::MinimalTupleData,
 }
 
 #[repr(C)]
@@ -77,13 +77,13 @@ struct FirstPass {
     part: [*mut c_void; FIRST_PARTS],
     sort: *mut c_void,
     seq: i64,
-    last: *mut sift_abi::handles::MinimalTupleData,
+    last: *mut sift_pg_base::sys::pg::MinimalTupleData,
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstSpill {
-    rows: *mut sift_abi::handles::Tuplestorestate,
+    rows: *mut sift_pg_base::sys::pg::Tuplestorestate,
     level: i32,
 }
 

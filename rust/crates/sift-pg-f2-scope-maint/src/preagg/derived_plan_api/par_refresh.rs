@@ -44,7 +44,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
     ops: *const c_void,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     sorted: *mut c_void,

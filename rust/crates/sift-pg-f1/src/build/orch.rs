@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
 pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
     scx: *mut HostMemCtx,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_base::sys::pg::Plan,
     chunks: *mut *mut c_void,
     files: *mut *mut c_void,
     rows_cnt: *mut u64,

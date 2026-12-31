@@ -276,7 +276,7 @@ impl CSiftAggParRun {
 #[derive(Debug)]
 pub struct CSiftAggParOwner {
     pub grant: [u8; 32],
-    pub launch: *mut sift_abi::handles::ParallelContext,
+    pub launch: *mut sift_pg_base::sys::pg::ParallelContext,
 }
 /// C-ABI mirror of `MemoryContextCallback` (size 24).
 #[repr(C)]

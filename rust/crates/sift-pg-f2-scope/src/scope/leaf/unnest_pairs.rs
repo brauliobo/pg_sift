@@ -187,7 +187,7 @@ pub(crate) unsafe fn t_pg_unique_id(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn t_pg_node_natts(ps: *mut sift_abi::handles::PlanState, td_out: *mut *mut c_void) -> c_int {
+pub(crate) unsafe fn t_pg_node_natts(ps: *mut sift_pg_sys::pg::PlanState, td_out: *mut *mut c_void) -> c_int {
     unsafe {
         let a = leaf::custom_scan::ExecGetResultType::new(ps.cast()).query();
         sift_pg_base::guard::write_opt(td_out, a.arg0.cast());

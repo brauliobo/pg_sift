@@ -763,7 +763,7 @@ def scan_rust_safety(root):
                 })
 
         # (e1)/(q) opt_slice vs raw slice::from_raw_parts(_mut)
-        is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/lib.rs")
+        is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/host.rs")
         if not is_raw_slice_prim:
             audit["opt_slice_calls"] += len(OPT_SLICE_RE.findall(clean))
             for m in FROM_RAW_RE.finditer(prod):

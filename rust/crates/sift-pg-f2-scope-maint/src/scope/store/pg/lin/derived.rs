@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     meta: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     delta_only_out: &mut bool,
 ) -> Result<u64, sift_host::SiftError> {
     let mut bloom = 0;

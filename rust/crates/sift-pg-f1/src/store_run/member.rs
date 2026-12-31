@@ -21,7 +21,7 @@ pub struct SiftF1MemberC {
     path: *const sift_abi::PgList,
     key: *const c_char,
     typid: u32,
-    numeric_match: *const sift_abi::handles::Const,
+    numeric_match: *const sift_pg_base::sys::pg::Const,
     vec: [*const SiftSrcVecC; 3],
     dict_id: *const c_void,
     text: bool,
@@ -135,7 +135,11 @@ pub unsafe fn sift_f1_put_f8_int(
         }
     }
 }
-pub unsafe fn sift_f1_num_match_payload(wanted: *const sift_abi::handles::Const, pay: *const c_char, len: u32) -> i64 {
+pub unsafe fn sift_f1_num_match_payload(
+    wanted: *const sift_pg_base::sys::pg::Const,
+    pay: *const c_char,
+    len: u32,
+) -> i64 {
     let mut num = 0i64;
     let ok = unsafe { sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted.cast()) as i64) };
     i64::from(ok)

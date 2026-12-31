@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_srcfold_count_chunk(
 }
 pub unsafe extern "C" fn sift_srcfold_scankey_quals(
     index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
 ) -> *mut sift_abi::PgList {
     unsafe {

@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
     Ok((entries, count, meta))
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const sift_abi::handles::Plan) -> CSynPlanInfo {
+pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const sift_pg_sys::pg::Plan) -> CSynPlanInfo {
     let a = unsafe { leaf::preaggregate::Partitions::new(crate::common::host_arg(plan)).query() };
     let nparts = a.index0;
     let pls: *const CSiftPlanPartList = a.arg1.cast();

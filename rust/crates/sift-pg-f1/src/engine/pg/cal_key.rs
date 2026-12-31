@@ -50,7 +50,7 @@ struct SiftVxOutC {
 }
 #[repr(C)]
 pub(super) struct SiftAggPgItemC {
-    pub expr: *const sift_abi::handles::Expr,
+    pub expr: *const sift_pg_base::sys::pg::Expr,
     pub restype: u32,
     pub nin: c_int,
     pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],

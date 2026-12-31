@@ -13,9 +13,9 @@ use crate::shred::exports::{
 use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{JsonbValue, NumericData};
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::{JsonbValue, NumericData};
 use sift_pg_core::c::sift_host_free;
 use sift_shred::dec::f8_exact_int;
 const LOOKUP_RATIO: u32 = 3;

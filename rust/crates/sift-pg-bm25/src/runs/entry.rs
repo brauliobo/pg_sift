@@ -94,7 +94,7 @@ pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
 }
 pub unsafe fn run_new(
     mcxt: *mut HostMemCtx,
-    fileset: *mut sift_abi::handles::FileSet,
+    fileset: *mut sift_pg_base::sys::pg::FileSet,
     arena: *mut c_void,
     worker: c_int,
     id: c_int,

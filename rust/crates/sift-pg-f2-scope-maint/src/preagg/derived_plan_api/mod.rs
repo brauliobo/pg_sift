@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_derived_source_current(
     source: *const SiftDerivedSourcePart,
     old: *const SiftDerivedRecord,
     cd_base: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SOURCE_CURRENT);
@@ -235,7 +235,7 @@ pub(crate) unsafe fn derived_source_checked(
     source: *const SiftDerivedSourcePart,
     old: *const SiftDerivedRecord,
     cd_base: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
     unsafe {
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
     ops: *const c_void,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
-    mut plan: *const sift_abi::handles::Plan,
+    mut plan: *const sift_pg_sys::pg::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     mut sources: *const SiftDerivedSourcePart,

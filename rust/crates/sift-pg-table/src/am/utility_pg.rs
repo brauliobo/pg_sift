@@ -17,9 +17,9 @@ use crate::f2::leaf::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment};
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::{ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment};
 use sift_table_am::utility::resolve_rewrite_source;
 #[derive(Copy, Clone, Debug)]
 struct UtilityState {

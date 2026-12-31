@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 pub struct CSiftAggScopeRoute {
     pub summary_oid: u32,
     pub ord: c_int,
-    pub keys: *mut sift_abi::handles::Expr,
+    pub keys: *mut sift_pg_base::sys::pg::Expr,
     pub dim: c_int,
     pub joined: bool,
     pub once: bool,

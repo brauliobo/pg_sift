@@ -413,7 +413,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     source: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     ng: u32,
     g_start: u32,
     by_granule: bool,

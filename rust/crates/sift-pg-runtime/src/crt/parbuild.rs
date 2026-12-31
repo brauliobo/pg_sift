@@ -35,7 +35,7 @@ pub extern "C" fn sift_par_divisor(nworkers: i32) -> f64 {
 pub unsafe extern "C" fn sift_par_barrier_join(
     m: *mut CParMember,
     b: *mut sift_abi::handles::SiftParBarrier,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_sys::pg::ParallelContext,
 ) {
     unsafe {
         *m = CParMember { b: b.cast(), pcxt: pcxt.cast(), joined: true, next: core::ptr::null_mut() };

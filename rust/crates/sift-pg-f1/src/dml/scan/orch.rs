@@ -51,7 +51,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
     scan: *mut sift_abi::handles::SiftAggScan,
-    scanstate: *mut sift_abi::handles::SampleScanState,
+    scanstate: *mut sift_pg_base::sys::pg::SampleScanState,
 ) -> bool {
     unsafe {
         let (rel, rs) = scan_rel_rs(scan.cast());
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     scan: *mut sift_abi::handles::SiftAggScan,
-    scanstate: *mut sift_abi::handles::SampleScanState,
+    scanstate: *mut sift_pg_base::sys::pg::SampleScanState,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {

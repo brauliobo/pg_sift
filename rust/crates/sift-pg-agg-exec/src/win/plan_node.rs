@@ -103,7 +103,7 @@ unsafe fn add_keys(
 unsafe fn cond_value(
     n: *const sift_abi::PgNode,
     strict: bool,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_base::sys::pg::ParamListInfoData,
 ) -> Result<i64, SiftError> {
     let mut k = 1i64;
     if node_tag(n.cast()) == PWT_TAG_CONST {

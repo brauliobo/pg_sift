@@ -21,12 +21,12 @@ use sift_host::SiftError;
 use sift_pg_sys::pg::TimestampDifferenceExceeds;
 pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
-) -> Result<*mut sift_abi::handles::Tuplesortstate, SiftError> {
+) -> Result<*mut sift_pg_base::sys::pg::Tuplesortstate, SiftError> {
     // SAFETY: starts a PG datum tuplesort with `budget_kb`.
     Ok(unsafe { pg::tuplesort_begin_datum(i64::from(budget_kb)) }?.cast())
 }
 pub(crate) unsafe fn tuplesort_put_try(
-    ts: *mut sift_abi::handles::Tuplesortstate,
+    ts: *mut sift_pg_base::sys::pg::Tuplesortstate,
     rec: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
@@ -35,17 +35,17 @@ pub(crate) unsafe fn tuplesort_put_try(
 }
 pub(crate) use pg::tuplesort_performsort as tuplesort_sort_try;
 pub(crate) unsafe fn tuplesort_get_try(
-    ts: *mut sift_abi::handles::Tuplesortstate,
+    ts: *mut sift_pg_base::sys::pg::Tuplesortstate,
 ) -> Result<Option<(*mut u8, usize)>, SiftError> {
     // SAFETY: caller passes valid tuplesort handle.
     let c = unsafe { pg::tuplesort_getdatum(ts.cast()) }?;
     Ok((c.0 != 0).then(|| (c.1.cast(), c.2 as usize)))
 }
-pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
+pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut sift_pg_base::sys::pg::Tuplesortstate) -> Result<(), SiftError> {
     // SAFETY: caller passes valid tuplesort handle.
     unsafe { pg::tuplesort_rescan(ts.cast()) }
 }
-pub(crate) unsafe fn tuplesort_end_try(ts: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
+pub(crate) unsafe fn tuplesort_end_try(ts: *mut sift_pg_base::sys::pg::Tuplesortstate) -> Result<(), SiftError> {
     // SAFETY: caller passes valid tuplesort handle.
     unsafe { pg::tuplesort_end(ts.cast()) }
 }

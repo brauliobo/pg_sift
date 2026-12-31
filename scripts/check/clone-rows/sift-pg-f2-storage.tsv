@@ -624,7 +624,7 @@
 21	fn	sift_rs_scope_route_member
 3	fn	sift_rs_store_xact_end
 8	fn	sift_rs_tierdir_blocks
-12	fn	sift_scope_base_bins_write
+9	fn	sift_scope_base_bins_write
 9	fn	sift_scope_list_meas_write
 3	fn	sift_scope_router_wants
 6	fn	sift_scope_spans_valid

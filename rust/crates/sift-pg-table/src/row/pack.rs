@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_row_pack_build(
 unsafe fn row_pack_build_inner(
     rows: *const SiftRowsHeadC,
     granules_len: u64,
-    dst: *mut sift_abi::handles::StringInfoData,
+    dst: *mut sift_pg_base::sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         if rows.is_null() {

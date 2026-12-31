@@ -1,4 +1,5 @@
-use sift_abi::handles::{ConditionVariable, SiftAtomicBound};
+use sift_abi::handles::SiftAtomicBound;
+use sift_pg_base::sys::pg::ConditionVariable;
 pub mod eval;
 pub mod io;
 pub mod live;

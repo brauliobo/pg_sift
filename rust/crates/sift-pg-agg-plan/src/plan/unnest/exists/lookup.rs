@@ -42,8 +42,8 @@ struct TablesampleWalk {
 }
 pub fn initplan_of(
     root: *mut sift_abi::HostPlannerInfo,
-    pr: *mut sift_abi::handles::Param,
-) -> Result<*mut sift_abi::handles::SubPlan, SiftError> {
+    pr: *mut sift_pg_sys::pg::Param,
+) -> Result<*mut sift_pg_sys::pg::SubPlan, SiftError> {
     let mut r = requests::PlanInput::default();
     r.i32s[0] = 15;
     r.arg0 = root.cast();
@@ -126,7 +126,7 @@ unsafe extern "C" fn tablesample_walk_cb(
     unsafe { cb_finish(|| run_tablesample_walk(n.cast(), ctx.cast()), true, st, err) }
 }
 pub fn query_has_tablesample(
-    q: *mut sift_abi::handles::Query,
+    q: *mut sift_pg_sys::pg::Query,
     inits: *mut sift_abi::HostPlannerInfo,
     subroots: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
@@ -179,7 +179,7 @@ pub fn fn_rte_ok(rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg.cast(), 0)?.cast())
 }
-pub fn lk_rte_ok(sub: *const sift_abi::handles::Query, rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn lk_rte_ok(sub: *const sift_pg_sys::pg::Query, rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let rte = node_inspect(rte_ptr.cast())?;
     Ok(rte.i32s[0] == RTE_RELATION
         && matches!(rte.i32s[1], RELKIND_RELATION | RELKIND_PARTITIONED_TABLE | RELKIND_MATVIEW)
@@ -335,12 +335,12 @@ fn clause_rejects_null_rel(clause: *const sift_abi::PgNode, lk_rti: u32) -> Resu
     Ok(false)
 }
 pub fn make_array_saop(
-    e_var: *const sift_abi::handles::Var,
+    e_var: *const sift_pg_sys::pg::Var,
     eq_opno: u32,
     inputcollid: u32,
-    arr_q: *mut sift_abi::handles::Query,
+    arr_q: *mut sift_pg_sys::pg::Query,
     location: i32,
-) -> Result<*mut sift_abi::handles::ScalarArrayOpExpr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::ScalarArrayOpExpr, SiftError> {
     let mut r = requests::EditNode::default();
     r.i32s[0] = 1;
     r.i32s[1] = location;
@@ -359,16 +359,16 @@ fn remap_lk_node(
     run_strip_nulling(node.cast(), sn)
 }
 fn build_array_saop(
-    e_var: *const sift_abi::handles::Var,
+    e_var: *const sift_pg_sys::pg::Var,
     eq_opno: u32,
     inputcollid: u32,
     lk_expr: *const sift_abi::PgNode,
     lk_rte: *mut sift_abi::PgNode,
-    sub_rteperminfos: *mut sift_abi::handles::Query,
+    sub_rteperminfos: *mut sift_pg_sys::pg::Query,
     lk_rti: u32,
     join_rti: u32,
     lk_quals: *mut sift_abi::PgList,
-) -> Result<*mut sift_abi::handles::ScalarArrayOpExpr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::ScalarArrayOpExpr, SiftError> {
     let lk_copy = pg_copy(lk_rte.cast())?;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let mut quals = remap_lk_node(pg_copy(lk_quals.cast())?.cast(), lk_rti, &mut sn)?;

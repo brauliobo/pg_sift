@@ -37,7 +37,7 @@ use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 fn text_compares_bytes(n: *const sift_abi::PgNode, coll: u32) -> Result<bool, SiftError> {
     if agg_class_of_oid(expr_type(n.cast())?) != SAGG_C_TEXT { Ok(true) } else { text_bytes_equal(coll) }
 }
-unsafe fn each_kind_var(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<*mut sift_abi::handles::Expr, SiftError> {
+unsafe fn each_kind_var(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     let k = unsafe { each_kind_slot_inner(p, n.cast())? };
     if k < 0 {
         Ok(ptr::null_mut())
@@ -48,7 +48,7 @@ unsafe fn each_kind_var(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<*mut
 unsafe fn each_jnull_qual(
     p: &CAggPlan,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
-) -> Result<*mut sift_abi::handles::Expr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     let fn_id = get_opcode(op_node.u32s[0])?;
     if (fn_id != F_JSONB_EQ && fn_id != F_JSONB_NE) || list_len(op_node.ptrs[0].cast())? != 2 {
         return Ok(ptr::null_mut());
@@ -70,7 +70,7 @@ unsafe fn each_jnull_qual(
 unsafe fn each_numeric_qual(
     p: &CAggPlan,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
-) -> Result<*mut sift_abi::handles::Expr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     unsafe {
         if p.is_table || p.xseed.is_null() || list_len(op_node.ptrs[0].cast())? != 2 {
             return Ok(ptr::null_mut());
@@ -222,7 +222,7 @@ pub unsafe fn elem_qual_inner(
 pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
     p: *const CAggPlan,
     clause: *mut sift_abi::PgNode,
-) -> *mut sift_abi::handles::Expr {
+) -> *mut sift_pg_sys::pg::Expr {
     pg_call_ret(ptr::null_mut(), || unsafe {
         elem_qual_inner(&mut *p.cast_mut(), clause.cast(), false).map(|p| p.cast())
     })

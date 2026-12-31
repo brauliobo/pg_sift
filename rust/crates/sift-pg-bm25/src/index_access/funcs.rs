@@ -20,7 +20,6 @@ use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::Query;
 use sift_abi::handles::Varlena;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
@@ -28,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
     ERR_FEATURE_NOT_SUPPORTED, ERR_INVALID_PARAM, SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM,
 };
+use sift_pg_base::sys::pg::Query;
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;
@@ -361,7 +361,7 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
         }
     }
 }
-fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const sift_abi::handles::Query) -> Result<bool, SiftError> {
+fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const sift_pg_base::sys::pg::Query) -> Result<bool, SiftError> {
     unsafe {
         let (mut mode, mut q_text, mut idx_oid) = (0, ptr::null_mut(), 0u32);
         (call_quiet_check_rs(fid, args, query, &mut mode, &mut q_text, &mut idx_oid))?;

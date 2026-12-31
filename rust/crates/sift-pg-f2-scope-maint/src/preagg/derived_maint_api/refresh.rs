@@ -121,7 +121,7 @@ pub(super) unsafe fn build_parts_cb(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     build: *mut SiftDerivedBuildPrefix,
     info: *const c_void,
     cap: u64,
@@ -487,7 +487,7 @@ pub(super) unsafe fn checked_epochs_cb(
     index: *mut sift_abi::HostRel,
     base_rel: *mut sift_abi::HostRel,
     ops: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     previous: *const SiftDerivedLedger,
     nlinks: u32,
     check: *mut SiftDerivedLedger,
@@ -511,7 +511,7 @@ pub(super) unsafe fn checked_epochs_cb(
 pub(super) unsafe fn unchanged_sources_cb(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     previous: *const SiftDerivedLedger,
     fresh: *const SiftDerivedLedger,
 ) -> *mut c_void {
@@ -557,7 +557,7 @@ pub(super) unsafe fn l1_parts_current_cb(
     base: *const c_void,
     ops: *const c_void,
     ledger: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     sync_stamps: bool,
     unchanged: *const c_void,
 ) -> bool {

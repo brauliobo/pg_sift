@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_val_mq_detach(handle: *mut c_void) {
 pub unsafe fn sift_r3_val_cands_begin_try(
     _cx: *mut sift_abi::HostMemCtx,
     payload_kb: c_int,
-) -> Result<(*mut c_void, *mut sift_abi::handles::Tuplestorestate), SiftError> {
+) -> Result<(*mut c_void, *mut sift_pg_sys::pg::Tuplestorestate), SiftError> {
     let mut r = BuildIndex { kind: 4, result_code: payload_kb, ..Default::default() };
     unsafe { r.validate_result()? };
     Ok((r.index.cast(), r.info.cast()))

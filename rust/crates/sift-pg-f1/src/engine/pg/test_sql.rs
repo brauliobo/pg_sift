@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_filter_add_page(
     status_from_res(unsafe { r.try_call() }, eb)
 }
 pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallIn
     unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out)) }
 }
 unsafe fn put_row<const N: usize>(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     vals: &[usize; N],
     nulls: &[bool; N],
 ) -> Result<(), SiftError> {

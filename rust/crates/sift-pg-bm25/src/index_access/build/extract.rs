@@ -390,7 +390,7 @@ pub(crate) fn extract_key_text(
 }
 /* ---- Single-document sorted run ---- */
 struct DocSortState {
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     event: DocOccurrence,
     has_event: bool,
     pending: Vec<DocOccurrence>,

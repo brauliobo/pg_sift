@@ -53,7 +53,7 @@ unsafe fn finish_cc_buf(
     }
 }
 pub unsafe extern "C" fn sift_chunk_put_tids(
-    s: *mut sift_abi::handles::StringInfoData,
+    s: *mut sift_pg_sys::pg::StringInfoData,
     tid: *const u64,
     n: c_int,
     cref: *mut CChunkRef,
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_skip_join(
     }
 }
 pub unsafe extern "C" fn sift_scope_map_meas_write(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     maps: *const CMapMeasures,
 ) {
     let mut ptr = ptr::null_mut();
@@ -158,10 +158,7 @@ pub unsafe extern "C" fn sift_scope_map_meas_read(maps: *mut CMapMeasures, sec: 
         ok
     }
 }
-pub unsafe extern "C" fn sift_scope_base_bins_write(
-    out: *mut sift_abi::handles::StringInfoData,
-    bins: *const CBaseBins,
-) {
+pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::StringInfoData, bins: *const CBaseBins) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
     let mut cap = 0usize;
@@ -180,7 +177,7 @@ pub unsafe fn sift_scope_base_bins_read(bins: *mut CBaseBins, maps: *mut CMapMea
         ok
     }
 }
-pub unsafe fn sift_scope_list_meas_write(out: *mut sift_abi::handles::StringInfoData, lists: *const CListMeasures) {
+pub unsafe fn sift_scope_list_meas_write(out: *mut sift_pg_sys::pg::StringInfoData, lists: *const CListMeasures) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
     let mut cap = 0usize;
@@ -229,7 +226,7 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         true
     }
 }
-pub unsafe extern "C" fn sift_prefix_put_head(s: *mut sift_abi::handles::StringInfoData, cx: *const CSiftPromoPrefix) {
+pub unsafe extern "C" fn sift_prefix_put_head(s: *mut sift_pg_sys::pg::StringInfoData, cx: *const CSiftPromoPrefix) {
     unsafe {
         let h: [u8; 8] = [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0];
         append_bytes(s.cast(), h.as_ptr(), 8, false);

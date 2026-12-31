@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_host_derived_scope_delta_only(
     base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     prev: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
 ) -> bool {
     unsafe { crate::f2::scope::store::am_rt::sift_scope_am_delta_only(base_rel, index, prev.cast(), plan.cast()) }
 }

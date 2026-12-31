@@ -505,8 +505,8 @@ pub unsafe fn sift_cpagg_cube(
     cols: *const SiftCPaggColC,
     nrows: u32,
     unit_bytes: usize,
-    out: *mut sift_abi::handles::StringInfoData,
-    eout: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
+    eout: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(sr) = F1SchemaView::from_ptr(s) else {
@@ -653,8 +653,8 @@ pub unsafe fn sift_cpagg_excepts(
     clen: u32,
     ecube: *const u8,
     elen: u32,
-    xcube: *mut sift_abi::handles::StringInfoData,
-    xecube: *mut sift_abi::handles::StringInfoData,
+    xcube: *mut sift_pg_sys::pg::StringInfoData,
+    xecube: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         if cols.is_null() || xcube.is_null() || xecube.is_null() {

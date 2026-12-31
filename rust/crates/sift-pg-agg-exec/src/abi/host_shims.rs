@@ -50,7 +50,7 @@ pub unsafe fn sift_host_numeric_hash(a: usize) -> u32 {
 }
 pub unsafe extern "C" fn sift_agg_live_register() {
     unsafe extern "C" {
-        fn RegisterCustomScanMethods(methods: *const sift_abi::handles::CustomScanMethods);
+        fn RegisterCustomScanMethods(methods: *const sift_pg_base::sys::pg::CustomScanMethods);
         static sift_agg_two_plan_methods: c_void;
         static sift_agg_topn_plan_methods: c_void;
         static sift_agg_window_plan_methods: c_void;

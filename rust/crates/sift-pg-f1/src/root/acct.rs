@@ -38,7 +38,7 @@ struct SegSums {
     headers: i64,
 }
 fn emit_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     total: &mut i64,
     section: &'static [u8],
     leaf: *const c_char,
@@ -115,7 +115,7 @@ fn add_segment(
 }
 unsafe fn col_f1_sections_impl(
     rel: *mut HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     cur_mcxt: *mut HostMemCtx,
     only_gen: i64,
 ) -> Result<(), SiftError> {

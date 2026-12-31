@@ -586,7 +586,7 @@ pub(crate) unsafe fn sift_rs_chunkplan_layer(p: *const c_void) -> *const c_char 
 }
 pub(crate) unsafe fn sift_rs_chunkspool_create(
     parent: *mut HostMemCtx,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_base::sys::pg::Plan,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let sp = create_spool_inner(parent, plan.cast(), false)?;

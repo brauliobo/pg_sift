@@ -8,7 +8,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn arm_details(plan: *mut core::ffi::c_void)->Result<(u32,u32,bool), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn group_sort_ref(clause: *mut core::ffi::c_void)->Result<u32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn scan_plan_qual(state: *mut core::ffi::c_void)->Result<(*mut core::ffi::c_void,*mut core::ffi::c_void), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn dimension_path(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRel)->Result<*mut sift_abi::handles::Path, sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn dimension_path(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRel)->Result<*mut sift_pg_base::sys::pg::Path, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn projection_context(expr_context: *mut sift_abi::PgExprContext, slot: *mut core::ffi::c_void, projection: *mut core::ffi::c_void)->Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn exec_agg_bind_params(st: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_col_scan_opfamily_clause(root: *mut sift_abi::HostPlannerInfo, ix: *const sift_abi::HostIndexOptInfo, clause: *const core::ffi::c_void, relid: u32, out: *mut bool) -> Result<(), sift_host::SiftError>;

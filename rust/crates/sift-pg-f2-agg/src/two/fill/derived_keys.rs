@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 unsafe fn entity_scan_pk_eq(
-    mut ps: *mut sift_abi::handles::PlanState,
+    mut ps: *mut sift_pg_sys::pg::PlanState,
     mut pslot: i16,
     h: *const SiftDerivedListHdr,
     paramno: i32,
@@ -47,7 +47,7 @@ unsafe fn entity_scan_pk_eq(
     }
 }
 unsafe fn base_pair_matches(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     kslot: i16,
     pslot: i16,
     h: *const SiftDerivedListHdr,

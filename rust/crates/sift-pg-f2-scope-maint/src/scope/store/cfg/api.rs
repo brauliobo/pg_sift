@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_f2s_maps_count(
         crate::pg_try_fn(rel.cast(), || sift_rs_f2b_maps_count(p, s, sink, arg));
     }
 }
-pub(crate) unsafe fn sift_f2s_maps_sort(cfg: *const c_void) -> *mut sift_abi::handles::Tuplesortstate {
+pub(crate) unsafe fn sift_f2s_maps_sort(cfg: *const c_void) -> *mut sift_pg_sys::pg::Tuplesortstate {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort(cfg, &mut ret_val));
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_f2s_maps_sort(cfg: *const c_void) -> *mut sift_abi::ha
     ret_val.cast()
 }
 pub(crate) unsafe fn sift_f2s_maps_pick(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_sys::pg::Tuplesortstate,
     store: *const sift_pg_table::types::CSiftF2Store,
     cfg: *mut c_void,
     maps: *mut c_void,

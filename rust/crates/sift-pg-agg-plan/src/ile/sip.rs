@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut sift_abi::handles::ScanState) -> *mut sift_abi::HostSlot {
+pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut sift_pg_sys::pg::ScanState) -> *mut sift_abi::HostSlot {
     let ss = ss.cast::<c_void>();
     ile_pg_entry!(ptr::null_mut(), {
         let csw = native::custom_state_raw(ss.cast(), 0, ptr::null_mut())?;
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut sift_abi::PgCustomScanSt
 }
 pub unsafe extern "C" fn sift_ile_sip_par_estimate(
     node: *mut sift_abi::PgCustomScanState,
-    _pcxt: *mut sift_abi::handles::ParallelContext,
+    _pcxt: *mut sift_pg_sys::pg::ParallelContext,
 ) -> usize {
     unsafe {
         let node = node.cast::<c_void>();
@@ -605,7 +605,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
 }
 pub unsafe extern "C" fn sift_ile_sip_par_init(
     node: *mut sift_abi::PgCustomScanState,
-    _pcxt: *mut sift_abi::handles::ParallelContext,
+    _pcxt: *mut sift_pg_sys::pg::ParallelContext,
     coord: *mut c_void,
 ) {
     let node = node.cast::<c_void>();
@@ -651,7 +651,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
 }
 pub unsafe extern "C" fn sift_ile_sip_par_reinit(
     node: *mut sift_abi::PgCustomScanState,
-    _pcxt: *mut sift_abi::handles::ParallelContext,
+    _pcxt: *mut sift_pg_sys::pg::ParallelContext,
     coord: *mut c_void,
 ) {
     let node = node.cast::<c_void>();

@@ -90,7 +90,7 @@ fn require_superuser(what: &str) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn interval_us(iv: *const sift_abi::handles::Interval) -> Result<i64, SiftError> {
+fn interval_us(iv: *const sift_pg_sys::pg::Interval) -> Result<i64, SiftError> {
     let mut op = CTierPgOp { p0: iv as *mut _, ..Default::default() };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(7, &mut op) };
     let (time, day, month) = (op.i0, i64::from(op.n0), i64::from(op.n1));
@@ -389,7 +389,7 @@ fn may_read_policy(relid: u32) -> bool {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
     op.b0
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_abi::handles::ReturnSetInfo) {
+pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_pg_sys::pg::ReturnSetInfo) {
     run_pg(ptr::null_mut(), || {
         let mut all = CTierPgOp::default();
         tier_op(3, &mut all)?;

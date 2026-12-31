@@ -273,7 +273,7 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
 }
 pub(super) fn entity_ensure_scan(
     c: *mut CDerivedListCache,
-    sk: *mut sift_abi::handles::ScanKeyData,
+    sk: *mut sift_pg_sys::pg::ScanKeyData,
 ) -> Result<(), SiftError> {
     unsafe {
         let ptrs = cache_ptrs(c.cast());

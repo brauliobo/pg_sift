@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
     base: *const CDerivedBase,
     ops: *const CDerivedOps,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     budget: u64,
     unchanged: *const c_void,
 ) -> *mut c_void {

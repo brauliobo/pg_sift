@@ -80,7 +80,7 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
     })
 }
 fn put_shred_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     kind: &str,
     path: &str,
     pos: (i32, i32),
@@ -501,7 +501,7 @@ pub struct DynJsonbBatch {
     pub nelems: c_int,
 }
 pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     limits: (i32, i32),
     probe: DynJsonbProbe,
     batch: DynJsonbBatch,

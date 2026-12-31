@@ -13,11 +13,11 @@ use crate::index_access::{check_interrupts, pg_call, status_from_err};
 use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{CustomPath, Plan};
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::{CustomPath, Plan};
 const LIMIT_TERM_BYTES: c_int = 8;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]

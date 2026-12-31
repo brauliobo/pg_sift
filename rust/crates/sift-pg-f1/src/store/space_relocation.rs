@@ -170,7 +170,7 @@ pub use crate::dml::leaf::CSiftTblMaintain;
 const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);
 #[repr(C)]
 pub(crate) struct SegmentPartRow {
-    pub(crate) rsi: *mut sift_abi::handles::ReturnSetInfo,
+    pub(crate) rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     pub(crate) v: [u64; PC_NCOLS],
     pub(crate) nulls: [bool; PC_NCOLS],
 }

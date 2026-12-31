@@ -143,7 +143,7 @@ pub(crate) fn store_meta_upgrade_minor_rs(idx: *mut sift_abi::HostRel, target: u
 }
 /* ---- HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
-    hotm_slot: *mut *mut sift_abi::handles::HTAB,
+    hotm_slot: *mut *mut sift_pg_sys::pg::HTAB,
     cxt: *mut sift_abi::HostMemCtx,
     succ: u64,
     pred: u64,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     unsafe { pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred).try_call() }
 }
 /// Moves the chain members out of the hash table and frees it, sorted by their new version.
-pub(crate) unsafe fn take_hot_links(hotm: &mut *mut sift_abi::handles::HTAB) -> Result<Vec<HotLink>, SiftError> {
+pub(crate) unsafe fn take_hot_links(hotm: &mut *mut sift_pg_sys::pg::HTAB) -> Result<Vec<HotLink>, SiftError> {
     unsafe {
         let a = pg_leaf!(StoreTomb; n0: 1, p0: *hotm).try_run()?;
         *hotm = ptr::null_mut();

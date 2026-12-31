@@ -196,7 +196,7 @@ host_group! { table: TableHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_key_preds(
-        keys: *const sift_abi::handles::ScanKeyData,
+        keys: *const sift_pg_base::sys::pg::ScanKeyData,
         nkeys: i32,
         k_ptr: *mut crate::host::types::CColKeys,
         preds_ptr: *mut crate::host::types::SiftColPred,
@@ -217,7 +217,7 @@ host_group! { table: TableHost {
         opno: *mut u32,
         vals: *mut *mut usize,
         nvals: *mut i32,
-        out_var: *mut *const sift_abi::handles::Var,
+        out_var: *mut *const sift_pg_base::sys::pg::Var,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]

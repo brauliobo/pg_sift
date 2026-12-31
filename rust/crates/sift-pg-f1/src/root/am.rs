@@ -283,10 +283,10 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut sift_abi::handles::QueryDesc) {
+pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
     unsafe { pg_global::result(|| stmt_note_pg_rs(qd.cast(), false)) };
 }
-pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_abi::handles::QueryDesc) {
+pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
     unsafe {
         pg_global::result(|| {
             let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;

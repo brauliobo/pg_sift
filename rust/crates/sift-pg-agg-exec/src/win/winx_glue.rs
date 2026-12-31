@@ -187,7 +187,7 @@ unsafe fn winx_bind_var_arg(
 }
 unsafe fn cell_func_of(
     inp: *mut CSiftAggInput,
-    wf: *const sift_abi::handles::WindowFunc,
+    wf: *const sift_pg_base::sys::pg::WindowFunc,
     w: &mut CSiftAggWinx,
     f: usize,
     fs: &mut CSiftWinxFunc,
@@ -222,7 +222,7 @@ unsafe fn cell_func_of(
 }
 unsafe fn func_of(
     inp: *mut CSiftAggInput,
-    wf: *const sift_abi::handles::WindowFunc,
+    wf: *const sift_pg_base::sys::pg::WindowFunc,
     w: &mut CSiftAggWinx,
     f: usize,
     shape: &mut CSiftWinShapeFunc,
@@ -324,7 +324,7 @@ pub unsafe fn sift_agg_winx_filters(
     cx: *mut HostMemCtx,
     funcs: *const sift_abi::PgList,
     rti: u32,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_base::sys::pg::ParamListInfoData,
     inp: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> bool {

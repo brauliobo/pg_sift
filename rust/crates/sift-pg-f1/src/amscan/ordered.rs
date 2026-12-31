@@ -72,7 +72,7 @@ struct ColOrd {
     nulls: *mut u64,
     nnulls: u32,
     ncap: u32,
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     sput: *mut sift_abi::HostSlot,
     sget: *mut sift_abi::HostSlot,
     run: c_int,

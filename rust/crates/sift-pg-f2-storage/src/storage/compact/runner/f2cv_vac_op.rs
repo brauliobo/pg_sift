@@ -7,11 +7,12 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::handles::{BufferAccessStrategyData, SiftPreaggDecl, SiftPreaggPart};
+use sift_abi::handles::{SiftPreaggDecl, SiftPreaggPart};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[cfg(feature = "testing")]
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::BufferAccessStrategyData;
 use std::sync::OnceLock;
 unsafe extern "C" {
     #[cfg(feature = "testing")]

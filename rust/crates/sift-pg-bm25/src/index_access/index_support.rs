@@ -399,7 +399,7 @@ unsafe fn conjunct_matches_rs(n: *mut PgNode, varno: i64, match_fn: u64, match_i
 pub(crate) unsafe fn call_quiet_check_rs(
     fid: u32,
     args: *mut c_void,
-    query: *const sift_abi::handles::Query,
+    query: *const sift_pg_base::sys::pg::Query,
     mode_out: &mut c_int,
     q_text_out: &mut *mut c_void,
     idx_oid_out: &mut u32,

@@ -148,7 +148,7 @@ pub struct SiftAggScopeRouteKeyArgs {
     pub fact_att: i16,
     pub pairs_att: i16,
     pub ord: *mut c_int,
-    pub keys: *mut *mut sift_abi::handles::Expr,
+    pub keys: *mut *mut sift_pg_sys::pg::Expr,
     pub summary: *mut u32,
 }
 pub unsafe fn sift_agg_scope_route_key(

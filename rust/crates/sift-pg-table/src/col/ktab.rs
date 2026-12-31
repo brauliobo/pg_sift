@@ -429,7 +429,7 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
 pub unsafe fn sift_ktab_finish(
     t: *mut SiftCKtab,
     bytes: usize,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
         if t.is_null() || out.is_null() {

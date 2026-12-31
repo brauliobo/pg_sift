@@ -162,7 +162,7 @@ pub unsafe fn sift_two_fold_direct_spine(inputs: *const TwoDirectInput, input: c
 pub unsafe fn sift_two_fold_direct_const(
     inputs: *const TwoDirectInput,
     input: c_int,
-) -> *const sift_abi::handles::Const {
+) -> *const sift_pg_base::sys::pg::Const {
     unsafe {
         let inp = &*inputs.add(input as usize);
         if !inp.has_var && inp.ntests == 0 { inp.otherwise_node.cast() } else { ptr::null() }
@@ -458,7 +458,7 @@ pub fn sift_two_fold_stream_parallel_batches(f: &TwoFold) -> u64 {
 }
 pub unsafe fn sift_rs_two_fold_outer_spec(
     spec: *const sift_abi::handles::SiftAggSpec,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_base::sys::pg::Plan,
     left_spine: bool,
     cx: *mut sift_abi::HostMemCtx,
     out_spec: *mut *mut c_void,

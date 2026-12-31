@@ -1,8 +1,9 @@
 use core::ffi::c_void;
-use sift_abi::handles::{Const, RelabelType, SiftColRel, SiftColSchema};
+use sift_abi::handles::{SiftColRel, SiftColSchema};
 use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::{externs, list_nth_oid, server};
 use sift_pg_base::sys;
+use sift_pg_sys::pg::{Const, RelabelType};
 
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_mem_allocset_exact_create(p_0: *mut *mut HostMemCtx, p_1: *mut core::ffi::c_char);
@@ -68,7 +69,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_pg_f2agg_copy_object(p_0: *mut *mut c_void) => { let p = *p_0; *p_0 = server::copyObjectImpl(p.cast()).cast(); };
     pub(super) sift_pg_f2agg_make_const(p_0: *mut *mut Const, u_0: u64, w_1: u32, w_2: u32, s_0: i32, s_1: i32, b_0: bool, b_1: bool) => *p_0 = server::makeConst(w_1, s_0, w_2, s_1, u_0, b_0, b_1);
     pub(super) sift_pg_f2agg_make_func_expr(p_0: *mut *mut PgList, w_1: u32, w_2: u32) => *p_0 = server::makeFuncExpr(w_1, w_2, *p_0, 0, 0, 0).cast();
-    pub(super) sift_pg_f2agg_make_relabel_type(p_0: *mut *mut sift_abi::handles::Expr, p_1: *mut RelabelType) => {
+    pub(super) sift_pg_f2agg_make_relabel_type(p_0: *mut *mut sift_pg_sys::pg::Expr, p_1: *mut RelabelType) => {
         let (e, r) = (*p_0, p_1.cast::<sys::RelabelType>());
         *p_0 = externs::makeRelabelType(e.cast(), sys::pg_relabel_resulttype(r), sys::pg_relabel_resulttypmod(r), sys::pg_relabel_resultcollid(r), sys::pg_relabel_format(r)).cast();
     };

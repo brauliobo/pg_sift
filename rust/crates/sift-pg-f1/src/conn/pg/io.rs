@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_conn_record(
 pub unsafe extern "C" fn sift_conn_ended_row(
     index: *mut HostRel,
     heap: *mut HostRel,
-    old: *mut sift_abi::handles::HeapTupleData,
+    old: *mut sift_pg_base::sys::pg::HeapTupleData,
     hot: bool,
 ) {
     unsafe {

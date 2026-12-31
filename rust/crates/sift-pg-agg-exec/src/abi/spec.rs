@@ -339,7 +339,7 @@ pub struct CSiftHybridScan {
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
-    pub keys: *mut sift_abi::handles::ScanKeyData,
+    pub keys: *mut sift_pg_base::sys::pg::ScanKeyData,
     pub nkeys: c_int,
     pub ext_preds: *const sift_pg_core::sys::root::col::abi::SiftColPred,
     pub n_ext_preds: c_int,
@@ -427,7 +427,7 @@ pub struct CSiftHybridOps {
     pub can_hybrid: Option<unsafe extern "C" fn(u32, bool) -> bool>,
     pub open_hybrid: Option<
         unsafe extern "C" fn(
-            *mut sift_abi::handles::EState,
+            *mut sift_pg_base::sys::pg::EState,
             *const crate::shared::plan::expr_lower::CSiftAggInput,
             *const crate::abi::agg::CSiftAggVexpr,
             *const sift_abi::handles::SiftMatchSet,

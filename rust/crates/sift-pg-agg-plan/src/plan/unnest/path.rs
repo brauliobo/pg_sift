@@ -201,9 +201,9 @@ pub fn unnest_path_keyed_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftE
     Ok(path_head(jp, &mut any_buf, &mut key)? && !key.is_null())
 }
 fn json_field(
-    doc: *const sift_abi::handles::Expr,
+    doc: *const sift_pg_sys::pg::Expr,
     key_text: *mut sift_abi::handles::Varlena,
-) -> Result<*mut sift_abi::handles::Expr, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     let opno = crate::plan::host::pg::lookup_operator(
         u64::from(JSONBOID),
         u64::from(TEXTOID),
@@ -268,7 +268,7 @@ fn object_pattern(
     let ji = jr.execute()?;
     if (ji.u32s[0] & 2) != 0 { Ok(Some((ji.arg0, doc.cast(), opno))) } else { Ok(None) }
 }
-pub unsafe extern "C" fn sift_agg_unnest_path_doc(clause: *const sift_abi::PgNode) -> *const sift_abi::handles::Expr {
+pub unsafe extern "C" fn sift_agg_unnest_path_doc(clause: *const sift_abi::PgNode) -> *const sift_pg_sys::pg::Expr {
     pg_call_ret(ptr::null(), || Ok(object_pattern(clause.cast())?.map_or(ptr::null(), |(_, doc, _)| doc.cast())))
 }
 fn member_contains(
@@ -373,7 +373,7 @@ pub fn unnest_path_members_inner(
 }
 pub unsafe extern "C" fn sift_agg_unnest_path_members(
     clause: *const sift_abi::PgNode,
-    rest: *mut *mut sift_abi::handles::Expr,
+    rest: *mut *mut sift_pg_sys::pg::Expr,
 ) -> *mut sift_abi::PgList {
     pg_call_ret(ptr::null_mut(), || unnest_path_members_inner(clause.cast(), rest.cast()).map(|p| p.cast()))
 }

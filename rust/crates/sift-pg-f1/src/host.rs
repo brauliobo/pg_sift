@@ -1,9 +1,9 @@
 use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]
-use sift_abi::handles::{
-    OpExpr, SegGOrdHead, SiftAggStarRun, SiftColPred, SiftColSegment, SiftColValue, SiftMetaPageData,
-};
+use sift_abi::handles::{SegGOrdHead, SiftAggStarRun, SiftColPred, SiftColSegment, SiftColValue, SiftMetaPageData};
 use sift_abi::{SiftErrBuf, SiftStatus};
+#[cfg(feature = "host-pg")]
+use sift_pg_base::sys::pg::OpExpr;
 use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
 use {

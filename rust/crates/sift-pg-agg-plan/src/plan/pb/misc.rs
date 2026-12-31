@@ -13,11 +13,11 @@ use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::handles::Aggref;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_core::shred::SiftLikeShape;
+use sift_pg_sys::pg::Aggref;
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
 use sift_scope_plan::memo_ring_oldest_idx;
@@ -41,7 +41,7 @@ pub fn cut_of_rs(a: *const sift_abi::PgNode) -> CSiftCut {
 pub fn cut_mark_rs(a: *mut sift_abi::PgNode, cut: CSiftCut) {
     let _ai = query::tail::aggref_set_loc(a, cut_encode(cut.kind, cut.n) as i64);
 }
-pub extern "C" fn sift_agg_cut_of(a: *const sift_abi::handles::Aggref) -> CSiftCut {
+pub extern "C" fn sift_agg_cut_of(a: *const sift_pg_sys::pg::Aggref) -> CSiftCut {
     cut_of_rs(a.cast())
 }
 pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
@@ -71,7 +71,7 @@ fn bound_of(e: *const sift_abi::PgNode) -> i32 {
     let isnull = ci.is_null != 0;
     if consttype == INT4OID && !isnull { ci.integer as i32 } else { 0 }
 }
-fn first_n(s: *const sift_abi::handles::SubscriptingRef) -> i32 {
+fn first_n(s: *const sift_pg_sys::pg::SubscriptingRef) -> i32 {
     let si = query::tail::subscr_info(s as *mut sift_abi::PgNode);
     let refassgnexpr = si.assignment;
     let refupper = si.upper;

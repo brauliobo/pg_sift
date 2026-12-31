@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_agg_threads_price(
     sc: *const CSiftAggAggPrice,
     groups: f64,
     once: f64,
-    path: *mut sift_abi::handles::Path,
+    path: *mut sift_pg_base::sys::pg::Path,
 ) {
     unsafe {
         pwt_pg_entry(|| {

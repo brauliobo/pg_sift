@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
 }
 pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
     index: *mut HostRel,
-    spec_si: *mut sift_abi::handles::StringInfoData,
+    spec_si: *mut sift_pg_sys::pg::StringInfoData,
 ) {
     unsafe {
         let inc = stor_rel_info(index, ptr::null_mut()).status;

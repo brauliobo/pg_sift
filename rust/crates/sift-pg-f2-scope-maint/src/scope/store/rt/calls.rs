@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
 #[inline]
 pub(crate) unsafe fn sift_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe { crate::f2::cube::api::sift_scope_build_end(b, out.cast(), stats) }
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut sift_abi::handles::StringInfoData) {
+pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut sift_pg_sys::pg::StringInfoData) {
     unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const(), out.cast()) }
 }
 pub(crate) use crate::f2::cube::api_build::sift_scope_write_flat;
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {

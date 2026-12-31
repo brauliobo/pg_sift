@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_r3_mark_dirty_clear(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bulkdelete_stats_add(
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
     num_tuples: i64,
     removed: i64,
 ) {

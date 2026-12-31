@@ -121,7 +121,7 @@ unsafe fn cost_part_count(
 }
 pub unsafe extern "C" fn sift_f2_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::handles::IndexPath,
+    path: *mut sift_pg_sys::pg::IndexPath,
     loop_count: f64,
     index_startup_cost: *mut f64,
     index_total_cost: *mut f64,

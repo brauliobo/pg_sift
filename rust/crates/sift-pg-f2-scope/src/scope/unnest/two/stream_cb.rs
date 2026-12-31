@@ -22,8 +22,9 @@ use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::{PlanState, SiftAggSpec, SiftTwoCoverage, TwoFold, TwoHash};
+use sift_abi::handles::{SiftAggSpec, SiftTwoCoverage, TwoFold, TwoHash};
 use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::PlanState;
 unsafe fn ts_finish_fact_cb(arg: *mut c_void) {
     unsafe { (*arg.cast::<StreamFoldState>()).finish_fact() };
 }

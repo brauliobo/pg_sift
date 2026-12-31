@@ -5,7 +5,6 @@ use crate::host::agg_class_of_oid;
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullGroup};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::ScanKeyData;
 use sift_abi::{HostRel, HostSnap, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::agg::CSiftAggVexpr;
@@ -25,6 +24,7 @@ pub use sift_pg_f1::engine::pg::src_jsonb::{
     sift_rs_f1_jb_key_leaf, sift_rs_f1_jb_member_leaf, sift_rs_f1_jb_path_declared,
 };
 use sift_pg_f1::engine::pg::unnest::{CellSinkSpec, cell_sink, required_element_test};
+use sift_pg_sys::pg::ScanKeyData;
 use sift_pg_sys::pg::{INDEX_VAR, IsA, List, PlanState, RelationData, Var, lappend, list_concat};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 

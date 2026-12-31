@@ -528,7 +528,7 @@ pub(crate) fn scan_init_pg() {
 }
 pub unsafe extern "C" fn sift_col_amcostestimate(
     root: *mut HostPlannerInfo,
-    path: *mut sift_abi::handles::IndexPath,
+    path: *mut sift_pg_base::sys::pg::IndexPath,
     loop_count: f64,
     startup: *mut f64,
     total: *mut f64,

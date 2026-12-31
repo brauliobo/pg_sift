@@ -13,13 +13,14 @@ use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
-use sift_abi::handles::{F2Scan, HeapTupleData, ScanKeyData};
+use sift_abi::handles::F2Scan;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_known_out;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::sys::pg_layout;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
+use sift_pg_sys::pg::{HeapTupleData, ScanKeyData};
 use sift_pg_table::col_am::preds_core::CColKeys;
 unsafe fn f2_sort_put_slot_row(
     state: &ScanState,

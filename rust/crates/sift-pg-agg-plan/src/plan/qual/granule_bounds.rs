@@ -10,13 +10,13 @@ use crate::plan::node::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::ParamListInfoData;
 use sift_agg_vexpr::agg_root::{BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects};
 use sift_agg_vexpr::datum::{bound_interval_for_cmp, bound_types_compatible, is_bound_type};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRangeSet};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::ParamListInfoData;
 const SIFT_AGG_MAX_BOUNDS: usize = 8;
 const SIFT_AGG_MAX_RANGES: usize = 64;
 /* ---- 2. WHERE granule bound extractors & Param binding ---- */

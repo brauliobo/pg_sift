@@ -410,7 +410,7 @@ fn filter_ids(
     prog: *const c_void,
     tcx: *mut sift_abi::HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
-    rows_ptr: *mut sift_abi::handles::HeapTupleData,
+    rows_ptr: *mut sift_pg_base::sys::pg::HeapTupleData,
     nrows: u64,
     id_att: i32,
 ) -> TestResult<Vec<u64>> {
@@ -436,8 +436,9 @@ fn filter_ids(
         vecs.push(v);
     }
     let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
-    let rows =
-        unsafe { crate::guard::opt_slice(rows_ptr.cast::<*mut sift_abi::handles::HeapTupleData>(), nrows as usize) };
+    let rows = unsafe {
+        crate::guard::opt_slice(rows_ptr.cast::<*mut sift_pg_base::sys::pg::HeapTupleData>(), nrows as usize)
+    };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
         let attr = |row, key: i16| check_attribute(row, input.keys[key as usize - 1].into(), desc);

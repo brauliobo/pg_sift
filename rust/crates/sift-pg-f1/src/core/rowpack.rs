@@ -123,7 +123,7 @@ fn count_top_child(cols: &[SiftColDef]) -> (usize, usize, usize) {
     (ntop, nchild, (ntop + 2 * nchild).div_ceil(8))
 }
 pub unsafe fn sift_colrow_pack(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_base::sys::pg::StringInfoData,
     sc: *const SiftColSchema,
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {

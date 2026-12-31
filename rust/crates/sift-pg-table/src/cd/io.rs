@@ -135,14 +135,14 @@ pub unsafe fn sift_rs_col_delta_plan(
     loc: *const c_void,
     old: *mut c_void,
     new: *mut c_void,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_base::sys::pg::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_cdi_plan_try(rel, store, loc.cast(), old.cast(), new, plan.cast()) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_stage_plan(
     rel: *mut sift_abi::HostRel,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_base::sys::pg::Plan,
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_cdi_stage_plan_try(rel, plan.cast(), cid) }?;

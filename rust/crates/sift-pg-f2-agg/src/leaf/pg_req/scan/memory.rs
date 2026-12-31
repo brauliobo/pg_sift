@@ -14,9 +14,9 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_key_trusted_gen(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, u64_0: *mut u64);
     pub(crate) fn sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_rel_must_exist(u32_0: *mut u32);
-    pub(crate) fn sift_pg_f2scan_col_plan_memo(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut *mut sift_abi::handles::HTAB, u64_0: u64);
-    pub(crate) fn sift_pg_f2scan_col_plan_memo_find_rel(p_0: *mut sift_abi::handles::HTAB, p_1: *mut *mut c_void, b_0: bool, u32_0: u32, u32_1: *mut u32, u64_0: *mut u64);
-    pub(crate) fn sift_pg_f2scan_col_plan_rel_key(p_0: *mut sift_abi::handles::HTAB, p_1: *mut *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPlanRelKey, b_0: bool, u32_0: u32);
+    pub(crate) fn sift_pg_f2scan_col_plan_memo(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut *mut sift_pg_sys::pg::HTAB, u64_0: u64);
+    pub(crate) fn sift_pg_f2scan_col_plan_memo_find_rel(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, b_0: bool, u32_0: u32, u32_1: *mut u32, u64_0: *mut u64);
+    pub(crate) fn sift_pg_f2scan_col_plan_rel_key(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPlanRelKey, b_0: bool, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_pdel_lookup(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPendDelIndex);
     pub(crate) fn sift_pg_f2scan_f2_pin_slot_attach(p_0: *mut sift_abi::handles::SiftF2PartPin, p_1: *mut sift_abi::handles::SiftF2PinSlot, p_2: *mut sift_abi::handles::SiftF2PartPin);
     pub(crate) fn sift_pg_f2scan_f2_view_part_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut sift_abi::handles::SiftF2Store, p_3: *mut *mut sift_abi::handles::SiftPart, b_0: bool, u32_0: u32);

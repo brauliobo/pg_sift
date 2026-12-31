@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     sift_cpg_test_f1_unnest_exec(fcinfo, relid, is_table, att, group_att, left, recordset)?;
                 }
                 _ => {
-                    let rsi: *mut sift_abi::handles::ReturnSetInfo =
+                    let rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo =
                         host_out(ptr::null_mut(), |output, err| sift_cpg_srf_init(fcinfo, output, err))?;
                     let (mut blks, mut offs, mut nt) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                     let mut filter = ptr::null_mut();

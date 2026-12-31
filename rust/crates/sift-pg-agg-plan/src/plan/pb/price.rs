@@ -361,7 +361,7 @@ fn clause_indexed(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
     tid_ok: bool,
-    ri: *const sift_abi::handles::RestrictInfo,
+    ri: *const sift_pg_sys::pg::RestrictInfo,
 ) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let ex = pg::ast_varattnos(rii.clause.cast(), relid as u64)?;
@@ -378,7 +378,7 @@ fn clause_indexed(
     }
     Ok(true)
 }
-fn param_zone_clause(ri: *const sift_abi::handles::RestrictInfo) -> Result<bool, SiftError> {
+fn param_zone_clause(ri: *const sift_pg_sys::pg::RestrictInfo) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let ex = backend::run::expression_vars(cl.cast())?;

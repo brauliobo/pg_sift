@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
     }
 }
 pub(crate) unsafe fn sift_rs_ch_help_run(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     rows: *const SiftMsgRowC,
     nrows: c_int,
     all: bool,
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         action: *mut *const c_char,
         limit: *mut bool,
     ) -> bool,
-    put_row_cb: unsafe fn(rsi: *mut sift_abi::handles::ReturnSetInfo, cells: *const *const c_char, n: c_int),
+    put_row_cb: unsafe fn(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
         let want = cstr(slug);

@@ -173,10 +173,10 @@ sift_pg_base::pg_plain_fns! {
 pub(crate) unsafe fn u_pg_star_scan_keys(
     star: *mut c_void,
     index: *mut HostRel,
-    base: *mut sift_abi::handles::ScanKeyData,
+    base: *mut sift_pg_sys::pg::ScanKeyData,
     nbase: c_int,
     max_vals: c_int,
-    out: &mut *mut sift_abi::handles::ScanKeyData,
+    out: &mut *mut sift_pg_sys::pg::ScanKeyData,
     n_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {

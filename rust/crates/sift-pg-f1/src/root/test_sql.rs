@@ -48,7 +48,7 @@ where
 #[derive(Debug)]
 pub struct SiftRsTestSegInspectArgs {
     pub which: c_int,
-    pub rsi: *mut sift_abi::handles::ReturnSetInfo,
+    pub rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     pub index: *mut HostRel,
     pub mcxt: *mut HostMemCtx,
     pub segs: *const SiftSegEntry,
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
     }
 }
 pub unsafe fn sift_rs_test_part_bounds(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,

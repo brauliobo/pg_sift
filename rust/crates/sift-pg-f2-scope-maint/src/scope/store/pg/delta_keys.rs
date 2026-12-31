@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
 }
 pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     job: *const J,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
     sfs: *mut sift_abi::PgSharedFileSet,
     pfx: *const c_char,
     scx: *mut sift_abi::HostMemCtx,

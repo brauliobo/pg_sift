@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
     ks: *const usize,
     nk: c_int,
     mt: u32,
-    _q: *const sift_abi::handles::ScanKeyData,
+    _q: *const sift_pg_base::sys::pg::ScanKeyData,
     _nq: c_int,
     _cx: *mut HostMemCtx,
     bk: bool,

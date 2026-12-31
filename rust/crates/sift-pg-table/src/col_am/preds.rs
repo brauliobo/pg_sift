@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_col_or_consts(
     opno: *mut u32,
     vals: *mut *mut usize,
     nvals: *mut c_int,
-    out_var: *mut *const sift_abi::handles::Var,
+    out_var: *mut *const sift_pg_base::sys::pg::Var,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_col_eq_pred(
     }
 }
 pub unsafe fn sift_rs_col_key_preds(
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     k_ptr: *mut CColKeys,
     preds_ptr: *mut SiftColPred,

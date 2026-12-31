@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 unsafe fn inspect_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     rel: *mut HostRel,
     base: *mut u8,
     sref: &SiftManifestScopeRef,

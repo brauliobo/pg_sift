@@ -211,7 +211,7 @@ pub struct CSiftHoldOutside {
     pub base: u32,
     pub first: u32,
     pub first_mode: i32,
-    pub grow_lock: *mut sift_abi::handles::LWLock,
+    pub grow_lock: *mut sift_pg_base::sys::pg::LWLock,
 }
 #[cfg(feature = "host-pg")]
 pub fn matching_keys<'a, K: Copy + 'a, V: 'a>(

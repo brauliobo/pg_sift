@@ -30,12 +30,12 @@ unsafe extern "C" {
     fn create_subqueryscan_path(
         root: *mut sift_abi::HostPlannerInfo,
         rel: *mut sift_abi::HostRelOptInfo,
-        subpath: *mut sift_abi::handles::Path,
+        subpath: *mut sift_pg_base::sys::pg::Path,
         trivial_pathtarget: bool,
         pathkeys: *mut sift_abi::PgList,
         req_outer: *mut c_void,
     ) -> *mut c_void;
-    fn makeInteger(i: c_int) -> *mut sift_abi::handles::Integer;
+    fn makeInteger(i: c_int) -> *mut sift_pg_base::sys::pg::Integer;
     fn list_make5_impl(
         t: c_int,
         d1: *mut c_void,

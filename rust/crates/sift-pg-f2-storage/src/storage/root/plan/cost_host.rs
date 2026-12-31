@@ -28,7 +28,7 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
 }
 unsafe fn read_filter_clause(
     root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *mut *mut sift_abi::handles::RestrictInfo,
+    rinfos: *mut *mut sift_pg_sys::pg::RestrictInfo,
     j: usize,
     fam: u32,
 ) -> Result<leaf::RootFilterClause, SiftError> {

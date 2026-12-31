@@ -1,15 +1,16 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    AggBind, AggVisMap, Expr, Interval, PartBind, SiftAggCall, SiftAggDerive, SiftAggElemEval, SiftAggGroup,
-    SiftAggPgExpr, SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPreagg, SiftAggScanStats, SiftAggSpec,
-    SiftAggStarRun, SiftAggVet, SiftBatchSel, SiftClause, SiftColPred, SiftColSchema, SiftDerivedListBindCtx,
-    SiftDerivedListPart, SiftDerivedRecord, SiftF2GranOffer, SiftF2Store, SiftPart, SiftPreaggCellCounts,
-    SiftPreaggCondEntry, SiftPreaggCovReq, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggElemBind,
-    SiftPreaggFamilyMeta, SiftPreaggGran, SiftPreaggGranCount, SiftPreaggIndexSpec, SiftPreaggMeasure, SiftPreaggPart,
-    SiftPreaggPredBind, SiftPreaggReadSpec, SiftPreaggSketchRef, SiftPreaggSpan, SiftPreaggStored, SiftPreaggVqual,
-    SiftScopeRouter, SiftStarDim, SiftUnEmit, SiftVec, SiftVxOut,
+    AggBind, AggVisMap, PartBind, SiftAggCall, SiftAggDerive, SiftAggElemEval, SiftAggGroup, SiftAggPgExpr,
+    SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPreagg, SiftAggScanStats, SiftAggSpec, SiftAggStarRun, SiftAggVet,
+    SiftBatchSel, SiftClause, SiftColPred, SiftColSchema, SiftDerivedListBindCtx, SiftDerivedListPart,
+    SiftDerivedRecord, SiftF2GranOffer, SiftF2Store, SiftPart, SiftPreaggCellCounts, SiftPreaggCondEntry,
+    SiftPreaggCovReq, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggElemBind, SiftPreaggFamilyMeta, SiftPreaggGran,
+    SiftPreaggGranCount, SiftPreaggIndexSpec, SiftPreaggMeasure, SiftPreaggPart, SiftPreaggPredBind,
+    SiftPreaggReadSpec, SiftPreaggSketchRef, SiftPreaggSpan, SiftPreaggStored, SiftPreaggVqual, SiftScopeRouter,
+    SiftStarDim, SiftUnEmit, SiftVec, SiftVxOut,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{Expr, Interval};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_preagg_sample_soa_cube(p_0: *mut *mut sift_abi::HostRel, p_1: *mut *mut SiftPreaggPart, w_0: *mut u32, w_1: *mut u32, s_1: *mut i32, f_0: *mut f64);
     pub(super) fn sift_pg_f2store_preagg_family_meta_read(p_0: *mut sift_abi::HostRel, p_1: *mut SiftPart, p_2: *mut SiftPreaggFamilyMeta, b_0: *mut bool);

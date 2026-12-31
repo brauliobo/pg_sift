@@ -95,7 +95,7 @@ pub fn srf_begin(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
     let c = requests::BeginSet { fcinfo: (fcinfo).cast(), ..Default::default() }.run()?;
     Ok(c.result.cast())
 }
-pub fn srf_put(rsi: *mut sift_abi::handles::ReturnSetInfo, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
+pub fn srf_put(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
     let mut c = requests::AppendRow {
         result: (rsi).cast(),
         values: (vals.as_ptr().cast_mut()).cast(),

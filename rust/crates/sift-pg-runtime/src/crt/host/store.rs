@@ -10,10 +10,11 @@ use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_operand_exact, 
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::handles::{ArrayType, SiftStoreSchema};
+use sift_abi::handles::SiftStoreSchema;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::ArrayType;
 #[inline]
 pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
     q_sql::store_cat_am(i64::from(is_table)) as u32

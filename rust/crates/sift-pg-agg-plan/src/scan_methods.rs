@@ -2,7 +2,6 @@ use crate::ile::sip;
 use crate::plan::node::callbacks as agg;
 use crate::plan::order::{first_exec as first, rank_ops as rank};
 use core::ffi::{c_char, c_void};
-use sift_abi::handles::{ParallelContext, ScanState};
 use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList, PgNode};
 use sift_pg_agg_exec::{
     pipe::stream_exec as stream,
@@ -10,6 +9,7 @@ use sift_pg_agg_exec::{
     two::exec as two,
     vexpr::ordered_set_scan,
 };
+use sift_pg_sys::pg::{ParallelContext, ScanState};
 
 type Ptr = *mut c_void;
 type Fetch<S = ScanState> = unsafe extern "C" fn(*mut S) -> *mut HostSlot;

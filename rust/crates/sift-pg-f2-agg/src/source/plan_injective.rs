@@ -462,7 +462,7 @@ pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
     u: *mut c_void,
     outer_spec: *const c_void,
     outer_group: *mut c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     ext: *const c_void,
     inner_spec: *const c_void,
     inner_group: *mut c_void,

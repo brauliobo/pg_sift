@@ -3,10 +3,10 @@ use crate::guard::opt_slice_mut;
 use crate::root::col::abi::SiftColDef;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::handles::ReturnSetInfo;
 pub use sift_col_am::cluster::SiftClusterZone;
 use sift_col_am::cluster::{ClusterVerdict, compute_leaf_clustering};
 pub use sift_pg_col::host::types::SiftLeafClust;
+use sift_pg_sys::pg::ReturnSetInfo;
 pub unsafe extern "C" fn sift_col_leaf_clustering(
     za: *mut SiftClusterZone,
     n: i64,

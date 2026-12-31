@@ -113,7 +113,7 @@ unsafe fn plan_one_part(
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     sm: &CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     lctx: *mut CLookupPlanCtx,
@@ -388,7 +388,7 @@ unsafe fn plan_defer_budget_part(
     skip_check_src: bool,
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     lookup_view: *mut CDerivedListBuildView,
     lctx: *mut CLookupPlanCtx,
     source: *const SiftDerivedSourcePart,
@@ -455,7 +455,7 @@ pub(super) unsafe fn plan_step_part(
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     sm: &CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     lctx: &mut CLookupPlanCtx,
@@ -530,7 +530,7 @@ pub(super) unsafe fn plan_step_part(
 unsafe fn check_source_current(
     rel: (*mut sift_abi::HostRel, *const u8, bool, *const u8),
     src: (*const SiftDerivedLedger, *const SiftDerivedSourcePart, *const SiftDerivedRecord),
-    spec: (*const sift_abi::handles::Plan, *const crate::preagg::api::abi::CPreaggIndexSpec),
+    spec: (*const sift_pg_sys::pg::Plan, *const crate::preagg::api::abi::CPreaggIndexSpec),
 ) -> bool {
     let src_rel = if rel.2 { ptr::null() } else { rel.1 };
     unsafe { derived_source_checked(rel.0, src_rel, rel.3.cast(), src.0, src.1, src.2, rel.1.cast(), spec.0, spec.1) }

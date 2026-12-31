@@ -74,7 +74,7 @@ pub(super) struct UniqueBuild {
     pub(super) index: *mut HostRel,
     pub(super) key: UniqueKey,
     pub(super) desc: *mut sift_abi::PgTupleDesc,
-    pub(super) sort: *mut sift_abi::handles::Tuplesortstate,
+    pub(super) sort: *mut sift_pg_sys::pg::Tuplesortstate,
     pub(super) put: *mut sift_abi::HostSlot,
 }
 struct UniqueSlabKey {

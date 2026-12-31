@@ -387,7 +387,7 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
 pub unsafe fn sift_f2_key_range_plan(
     f: *const c_void,
     range: *const CF2KeyRange,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
 ) -> bool {
     unsafe {
         let spec = (f.cast::<u8>().add(136)).cast();

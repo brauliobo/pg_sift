@@ -125,7 +125,8 @@ pub struct SiftZoneOpsC {
     pub _pad2: u32,
     pub compile_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
     pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
-    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut sift_abi::handles::ScanKeyData, *mut c_int) -> bool,
+    pub quals_keys:
+        unsafe extern "C" fn(*const c_void, *mut *mut sift_pg_base::sys::pg::ScanKeyData, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const sift_abi::handles::SiftAggSpec,
         *mut c_void,

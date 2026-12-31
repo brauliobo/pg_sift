@@ -25,7 +25,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
 };
 #[inline]
 unsafe fn sift_col_delta_view_tail(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     e: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
     unsafe { sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
@@ -152,7 +152,7 @@ pub unsafe fn sift_f2as_pg_vet_fetch(
     true
 }
 pub unsafe fn sift_f2as_pg_cd_view_tail(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     e: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
     unsafe { sift_col_delta_view_tail(plan, e) }

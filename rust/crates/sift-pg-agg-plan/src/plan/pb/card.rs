@@ -176,7 +176,7 @@ fn real_pred(
     o: &mut CardQueryBuf,
     op_code: u8,
     leaf: i32,
-    k: *const sift_abi::handles::Const,
+    k: *const sift_pg_sys::pg::Const,
     swapped: bool,
 ) -> Result<bool, SiftError> {
     let ci = query::const_info(k.cast());
@@ -274,7 +274,7 @@ fn is_param_list(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 }
 fn in_pred(
     o: &mut CardQueryBuf,
-    sa: *const sift_abi::handles::ScalarArrayOpExpr,
+    sa: *const sift_pg_sys::pg::ScalarArrayOpExpr,
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
@@ -320,7 +320,7 @@ fn in_pred(
 }
 fn null_pred(
     o: &mut CardQueryBuf,
-    nt: *const sift_abi::handles::NullTest,
+    nt: *const sift_pg_sys::pg::NullTest,
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {

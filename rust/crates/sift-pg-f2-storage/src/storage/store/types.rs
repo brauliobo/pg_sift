@@ -7,11 +7,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::handles::{
-    FormDataPgAttribute, ScanKeyData, SiftColSchema, SiftF2Store, SiftPartTailView, SiftPartitionEntry,
-};
+use sift_abi::handles::{FormDataPgAttribute, SiftColSchema, SiftF2Store, SiftPartTailView, SiftPartitionEntry};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_sys::pg::ScanKeyData;
 pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
 pub(crate) const PG_FLOAT4OID: u32 = 700;
 pub(crate) const PG_FLOAT8OID: u32 = 701;

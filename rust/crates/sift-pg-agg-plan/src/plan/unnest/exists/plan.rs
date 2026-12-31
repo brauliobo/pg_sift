@@ -35,7 +35,6 @@ use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::RestrictInfo;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
@@ -43,6 +42,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_sys::pg::RestrictInfo;
 fn stream_of<'a>(
     p: &CAggPlan,
     st: &'a mut TestStreams,
@@ -465,7 +465,7 @@ unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int
 pub unsafe extern "C" fn sift_agg_unnest_test_qual(
     p: *const CAggPlan,
     conjunct: *const sift_abi::PgNode,
-) -> *mut sift_abi::handles::Expr {
+) -> *mut sift_pg_sys::pg::Expr {
     pg_call_ret(ptr::null_mut(), || unsafe {
         let p = &mut *p.cast_mut();
         let mut negated = false;
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_agg_unnest_test_qual(
             .map(|p| p.cast())
     })
 }
-pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const CAggPlan, e: *const sift_abi::handles::Expr) -> c_int {
+pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const CAggPlan, e: *const sift_pg_sys::pg::Expr) -> c_int {
     pg_call_ret(0, || unsafe {
         let p = &mut *p.cast_mut();
         let mut negated = false;
@@ -490,8 +490,8 @@ pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const CAggPlan, e: *const
 }
 pub unsafe extern "C" fn sift_agg_unnest_split_flag(
     p: *const CAggPlan,
-    sp: *const sift_abi::handles::SubPlan,
-    value: *const sift_abi::handles::Const,
+    sp: *const sift_pg_sys::pg::SubPlan,
+    value: *const sift_pg_sys::pg::Const,
 ) -> c_int {
     pg_call_ret(-1, || unsafe {
         let p = &mut *p.cast_mut();

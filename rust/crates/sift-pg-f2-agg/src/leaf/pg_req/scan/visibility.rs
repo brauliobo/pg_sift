@@ -16,7 +16,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_tier_pf_close(p_0: *mut sift_abi::handles::SiftTierPrefetch);
     pub(crate) fn sift_pg_f2scan_par_part_ref_set_entry(p_0: *mut sift_abi::handles::SiftParPartRef, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, u64_0: u64);
     #[link_name = "sift_pg_index_rescan"]
-    pub(crate) fn sift_pg_f2scan_index_rescan(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_abi::handles::ScanKeyData, i32_1: i32);
+    pub(crate) fn sift_pg_f2scan_index_rescan(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_pg_sys::pg::ScanKeyData, i32_1: i32);
     #[link_name = "sift_pg_index_endscan"]
     pub(crate) fn sift_pg_f2scan_index_endscan(p_0: *mut sift_abi::HostIndexScan);
     pub(crate) fn sift_pg_f2scan_agg_vet_begin(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftAggScanStats);

@@ -309,15 +309,11 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut HostRel) -> Result<(), si
 }
 pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
 #[inline]
-pub unsafe fn sift_r3_uniq_first_reaching(plan: *const sift_abi::handles::Plan, lo: *const u8) -> c_int {
+pub unsafe fn sift_r3_uniq_first_reaching(plan: *const sift_pg_sys::pg::Plan, lo: *const u8) -> c_int {
     unsafe { sift_f2_first_reaching(plan.cast(), lo) }
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_last_overlapping(
-    plan: *const sift_abi::handles::Plan,
-    first: c_int,
-    hi: *const u8,
-) -> c_int {
+pub unsafe fn sift_r3_uniq_last_overlapping(plan: *const sift_pg_sys::pg::Plan, first: c_int, hi: *const u8) -> c_int {
     unsafe { sift_f2_last_overlapping(plan.cast(), first, hi) }
 }
 #[inline]

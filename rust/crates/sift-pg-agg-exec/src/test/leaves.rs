@@ -3,14 +3,14 @@ use crate::test::pg::TestResult;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::handles::{
-    HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo, SiftAggExplainStats, SiftAggGroup, SiftAggInput,
-    SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord, SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut,
-    SiftVexprProg, ZoneOff,
+    SiftAggExplainStats, SiftAggGroup, SiftAggInput, SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord,
+    SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut, SiftVexprProg, ZoneOff,
 };
 use sift_abi::{
     HostCallInfo, HostMemCtx, HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::sys::pg::{HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo};
 
 sift_pg_base::pg_extern! {
     pub(super) fn sift_check_arg(fc: *mut HostCallInfo, index: i32, count: *mut i32, isnull: *mut bool, value: *mut u64) -> SiftStatus;

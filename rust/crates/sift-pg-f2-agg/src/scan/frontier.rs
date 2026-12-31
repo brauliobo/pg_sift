@@ -137,7 +137,7 @@ pub(crate) unsafe fn frontier_note_pruned(s: *mut c_void, n: u32) {
     }
 }
 #[inline]
-unsafe fn frontier_part_ngranules(plan: *const sift_abi::handles::Plan, pi: c_int, pj: c_int) -> u32 {
+unsafe fn frontier_part_ngranules(plan: *const sift_pg_sys::pg::Plan, pi: c_int, pj: c_int) -> u32 {
     unsafe {
         let plan_r = &*plan.cast::<sift_pg_table::types::CPlanSnapshot>();
         let lists: *const CSiftPlanPartList = plan_r.partlists.cast();
@@ -414,7 +414,7 @@ fn part_desc_bound(
 pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
     rel: *mut HostRel,
     s: *mut c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     snap: *mut sift_abi::HostSnap,
     staged: *const u64,
     nstaged: c_int,

@@ -11,7 +11,7 @@ use sift_pg_base::zero::FromZeros;
 struct CAggScopeRoute {
     summary_oid: u32,
     ord: c_int,
-    keys: *mut sift_abi::handles::Expr,
+    keys: *mut sift_pg_sys::pg::Expr,
     dim: c_int,
     joined: bool,
     once: bool,

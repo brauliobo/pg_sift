@@ -125,7 +125,7 @@ impl<T> Deref for CacheLine<T> {
 /// # Safety
 /// `lock` is an initialized lock in shared memory. PostgreSQL raises an error when this process holds 200 locks.
 #[inline]
-pub unsafe fn sift_shm_host_lwlock_acq(lock: *mut sift_abi::handles::LWLock, exclusive: bool) {
+pub unsafe fn sift_shm_host_lwlock_acq(lock: *mut sift_pg_sys::pg::LWLock, exclusive: bool) {
     let mode = if exclusive { LWLockMode::LW_EXCLUSIVE } else { LWLockMode::LW_SHARED };
     // SAFETY: the caller passes an initialized lock.
     unsafe { LWLockAcquire(lock.cast(), mode) };
@@ -134,7 +134,7 @@ pub unsafe fn sift_shm_host_lwlock_acq(lock: *mut sift_abi::handles::LWLock, exc
 /// # Safety
 /// This process holds `lock`.
 #[inline]
-pub unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_abi::handles::LWLock) {
+pub unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_pg_sys::pg::LWLock) {
     // SAFETY: the caller holds the lock.
     unsafe { LWLockRelease(lock.cast()) };
 }

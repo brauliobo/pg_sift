@@ -60,7 +60,7 @@ pub struct CSiftTombLog {
     pub foldable_dv: u64,
     pub fold_due: bool,
     pub _pad5: [u8; 7],
-    pub hotm: *mut sift_abi::handles::HTAB,
+    pub hotm: *mut sift_pg_base::sys::pg::HTAB,
     pub run: *mut CSiftTomb,
     pub caprun: u32,
     pub _pad6: u32,

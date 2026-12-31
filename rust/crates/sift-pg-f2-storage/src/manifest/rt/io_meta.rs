@@ -63,7 +63,7 @@ pub struct CSiftExtentReadStream {
     pub expect_type: u16,
     pub expect_gen: u64,
     pub expect_part_id: u32,
-    pub bas: *mut sift_abi::handles::BufferAccessStrategyData,
+    pub bas: *mut sift_pg_sys::pg::BufferAccessStrategyData,
     pub paced: bool,
     pub stream: *mut sift_abi::HostReadStream,
     pub extents: *const CSiftExtent,

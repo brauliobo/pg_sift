@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_host_derived_ops_call_build(
     index: *mut sift_abi::HostRel,
     base: *const u8,
     old: *const SiftDerivedLedger,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     build: *mut c_void,
     info: *const sift_abi::PgIndexInfo,
     cap: u64,

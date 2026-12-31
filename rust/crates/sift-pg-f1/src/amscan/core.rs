@@ -248,7 +248,7 @@ unsafe fn col_unordered_next(scan: *mut sift_abi::HostIndexScan) -> Result<bool,
 }
 pub unsafe fn sift_rs_col_getbitmap_inner(
     scan: *mut sift_abi::HostIndexScan,
-    tbm: *mut sift_abi::handles::TIDBitmap,
+    tbm: *mut sift_pg_base::sys::pg::TIDBitmap,
     out: *mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -312,9 +312,9 @@ pub unsafe fn sift_rs_col_gettuple_inner(
 }
 pub unsafe fn sift_rs_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     _nkeys: c_int,
-    _orderbys: *const sift_abi::handles::ScanKeyData,
+    _orderbys: *const sift_pg_base::sys::pg::ScanKeyData,
     _norderbys: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

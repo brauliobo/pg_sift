@@ -1,6 +1,7 @@
 use core::ffi::c_void;
-use sift_abi::handles::{AggCol, Expr, Query, SiftAggPipe, SiftAggPipeBatch, SiftAggScan, SiftAggVet, SiftBatchSel};
+use sift_abi::handles::{AggCol, SiftAggPipe, SiftAggPipeBatch, SiftAggScan, SiftAggVet, SiftBatchSel};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{Expr, Query};
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_preagg_v2_subtract(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, u_0: u64, u_1: u64, b_0: *mut bool);
     pub fn sift_pg_f2store_preagg_gran_read(p_0: *mut sift_abi::HostRel, p_1: *mut c_void, p_3: *mut c_void, u_1: u64);

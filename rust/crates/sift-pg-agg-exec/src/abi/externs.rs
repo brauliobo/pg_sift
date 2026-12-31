@@ -3,7 +3,8 @@ use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParShape};
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::win_topn::{CSiftSpoolArena, CSiftSpoolRef};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{FileSet, SiftSpool};
+use sift_abi::handles::SiftSpool;
+use sift_pg_base::sys::pg::FileSet;
 pub use sift_pg_core::sys::runtime::spool::{
     sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek, sift_spool_write,
 };

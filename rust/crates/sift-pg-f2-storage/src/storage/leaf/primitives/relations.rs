@@ -1,6 +1,7 @@
 use core::ffi::c_void;
-use sift_abi::handles::{ArrayIteratorData, FmgrInfo, Jsonb, SiftF2Store};
+use sift_abi::handles::SiftF2Store;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{ArrayIteratorData, FmgrInfo, Jsonb};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_f2_rel_has_embedded_preagg(p_0: *mut sift_abi::HostRel, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_f2_store_attr_leaves(p_0: *mut SiftF2Store, s_0: *mut i32);

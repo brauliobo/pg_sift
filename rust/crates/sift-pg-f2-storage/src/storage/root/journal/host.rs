@@ -597,7 +597,7 @@ sift_pg_base::pg_status! {
     fn sift_jrnl_key_att(index: u32, att: *mut i16);
     fn sift_jrnl_check_dependency(heap: *mut HostRel, oid: u32, att: i16);
     fn sift_jrnl_lookup_spec(heap: *mut HostRel, oid: u32, lk: *mut i16, k0: *mut i16, k1: *mut i16, valid: *mut bool, overflow: *mut bool);
-    fn sift_jrnl_tuple_text(heap: *mut HostRel, index: *mut HostRel, tup: *mut sift_abi::handles::HeapTupleData, values: *const c_void, isnull: *const bool, att: i16, data: *mut *const c_char, len: *mut u32, owned: *mut *mut c_void, covered: *mut bool);
-    pub fn sift_f2s3_jrnl_ended_keys_try(heap: *mut HostRel, old: *mut sift_abi::handles::HeapTupleData, repl: *mut sift_abi::handles::HeapTupleData, att: i16, attrs: u64, old_null: *mut bool, old_ok: *mut bool, old_k: *mut i64, new_null: *mut bool, new_ok: *mut bool, new_k: *mut i64, tid_out: *mut u64);
-    fn sift_jrnl_fetch(heap: *mut HostRel, tid: *const c_void, tup: *mut sift_abi::handles::HeapTupleData, buf: *mut c_int, found: *mut bool);
+    fn sift_jrnl_tuple_text(heap: *mut HostRel, index: *mut HostRel, tup: *mut sift_pg_sys::pg::HeapTupleData, values: *const c_void, isnull: *const bool, att: i16, data: *mut *const c_char, len: *mut u32, owned: *mut *mut c_void, covered: *mut bool);
+    pub fn sift_f2s3_jrnl_ended_keys_try(heap: *mut HostRel, old: *mut sift_pg_sys::pg::HeapTupleData, repl: *mut sift_pg_sys::pg::HeapTupleData, att: i16, attrs: u64, old_null: *mut bool, old_ok: *mut bool, old_k: *mut i64, new_null: *mut bool, new_ok: *mut bool, new_k: *mut i64, tid_out: *mut u64);
+    fn sift_jrnl_fetch(heap: *mut HostRel, tid: *const c_void, tup: *mut sift_pg_sys::pg::HeapTupleData, buf: *mut c_int, found: *mut bool);
 }

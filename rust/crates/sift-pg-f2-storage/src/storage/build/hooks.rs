@@ -153,7 +153,7 @@ pub unsafe fn sift_f2d_key_plan_build(
     nkp: c_int,
     in_vals: *const i64,
     n_in_vals: u32,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
 ) {
     unsafe {
         if n_in_vals > 0 {
@@ -345,7 +345,7 @@ pub unsafe fn sift_f2d_strinfo_append_try(
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 #[inline]
 pub unsafe fn sift_f2d_key_plan_overlaps(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     first: *const u8,
     last: *const u8,
     len: u32,
@@ -356,7 +356,7 @@ pub use crate::f2::manifest::core::sift_manifest_overlaps as sift_f2d_manifest_o
 #[inline]
 pub unsafe fn sift_f2d_key_marks_spans(
     km: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     spans: *mut [u32; 2],
     is_list: bool,
 ) -> c_int {

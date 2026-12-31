@@ -41,7 +41,7 @@ pub struct SiftAggOrder {
     econtext: *mut PgExprContext,
     groups: u64,
 }
-fn expr_of(spec: &CSiftAggSpec, idx: usize) -> Result<*mut sift_abi::handles::Expr, sift_host::SiftError> {
+fn expr_of(spec: &CSiftAggSpec, idx: usize) -> Result<*mut sift_pg_sys::pg::Expr, sift_host::SiftError> {
     if spec.ord_expr.is_null() {
         return Ok(ptr::null_mut());
     }

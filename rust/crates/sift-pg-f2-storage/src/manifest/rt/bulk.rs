@@ -38,7 +38,7 @@ pub struct CSiftPartBulkWriter {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBulkRun {
-    pub state: *mut sift_abi::handles::BulkWriteState,
+    pub state: *mut sift_pg_sys::pg::BulkWriteState,
     pub fresh: *mut CSiftExtent,
     pub nfresh: c_int,
     pub written: bool,

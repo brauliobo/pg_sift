@@ -467,7 +467,7 @@ c_unsafe fn sift_par_barrier_arrive(m: *mut sift_pg_base::abi::engine::CParMembe
 c_unsafe fn sift_par_barrier_await(m: *mut sift_pg_base::abi::engine::CParMember, np: c_int, ev: u32);
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_par_barrier_init(b: *mut sift_abi::handles::SiftParBarrier);
-c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_abi::handles::ParallelContext);
+c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_pg_sys::pg::ParallelContext);
 c_unsafe fn sift_par_barrier_lead(m: *mut sift_pg_base::abi::engine::CParMember, ev: u32);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_par_end(ldr: *mut HostParallelLeader);

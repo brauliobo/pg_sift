@@ -362,11 +362,11 @@ unsafe fn two_plan_path_inner(
 pub unsafe extern "C" fn sift_tgv_two_plan_path(
     root: *mut HostPlannerInfo,
     _rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut sift_abi::handles::CustomPath,
+    best: *mut sift_pg_base::sys::pg::CustomPath,
     tlist: *mut sift_abi::PgList,
     _clauses: *mut sift_abi::PgList,
     custom_plans: *mut PgList,
-) -> *mut sift_abi::handles::Plan {
+) -> *mut sift_pg_base::sys::pg::Plan {
     unsafe {
         two_pg_ptr_call(|| two_plan_path_inner(root, best.cast(), tlist.cast(), custom_plans).map(|p| p.cast())).cast()
     }

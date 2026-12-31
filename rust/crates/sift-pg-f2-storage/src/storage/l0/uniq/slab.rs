@@ -555,7 +555,7 @@ pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
 pub unsafe fn sift_r3_uniq_slab_prune(
     index: *mut HostRel,
     heap: *mut HostRel,
-    mut plan: *const sift_abi::handles::Plan,
+    mut plan: *const sift_pg_sys::pg::Plan,
     lo: *const u8,
     hi: *const u8,
     fp64: u64,

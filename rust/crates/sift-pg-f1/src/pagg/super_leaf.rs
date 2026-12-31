@@ -50,7 +50,7 @@ pub unsafe fn sift_cpagg_super_cube(
     blob: &[*const u8],
     len: &[u32],
     n: u32,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {

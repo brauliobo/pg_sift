@@ -294,7 +294,7 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_unpack(
     l: *const sift_abi::PgList,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> *mut CSiftAggSpec {
     let params: *mut sift_abi::PgNode = params.cast();
     ile_pg_entry!(ptr::null_mut(), { spec_unpack_impl(l, params) })

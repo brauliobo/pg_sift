@@ -284,7 +284,7 @@ pub fn scan_plan_qual(
 pub fn dimension_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
-) -> Result<*mut sift_abi::handles::Path, SiftError> {
+) -> Result<*mut sift_pg_sys::pg::Path, SiftError> {
     let rel: *mut sift_abi::PgNode = rel.cast();
     Ok(ca::Paths { arg0: root.cast(), arg4: rel, ..Default::default() }.run()?.arg2.cast())
 }

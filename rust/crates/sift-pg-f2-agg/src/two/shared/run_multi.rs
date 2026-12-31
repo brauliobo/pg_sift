@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
 unsafe fn begin_and_pull_next(
     u: *mut CTwoUnRun,
     snap: *mut HostSnap,
-    ps: *const sift_abi::handles::PlanState,
+    ps: *const sift_pg_sys::pg::PlanState,
 ) -> Result<Option<*const CSiftF2ExtBatch>, SiftError> {
     unsafe {
         let ur = &mut *u;
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
     narms: c_int,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut HostSnap,
     router: *const sift_abi::handles::SiftScopeRouter,

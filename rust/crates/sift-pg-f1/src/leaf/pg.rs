@@ -4,17 +4,15 @@ use sift_abi::ffi::{CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftExtent, C
 #[cfg(feature = "testing")]
 use sift_abi::handles::ColUnit;
 use sift_abi::handles::{
-    ArrayType, B3ArenaHead, B3RefFetchEnv, BitmapHeapPath, BufferAccessStrategyData, ColScanAcc, DictLook,
-    ErrorContextCallback, Expr, F1ParScan, FmgrInfo, FromExpr, HeapTupleData, IndexBuildResult, IndexBulkDeleteResult,
-    IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, OrphanShm, Path, RestrictInfo, ScanKeyData,
-    ScopeSrcC, SiftAggBatch, SiftAggFuseCohort, SiftAggGroup, SiftAggJsonValue, SiftAggScanArm, SiftAggStarRun,
-    SiftAggVexpr, SiftCDict, SiftCPaggSpec, SiftCUnitView, SiftCWbufHint, SiftCcPolicy, SiftColBatch, SiftColDict,
-    SiftColFill, SiftColLeafMemo, SiftColPred, SiftColRel, SiftColRow, SiftColSchema, SiftColSegment, SiftColSel,
-    SiftColSource, SiftColUnit, SiftColValue, SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs,
-    SiftDirSnapshot, SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange,
-    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftScopeFillHead, SiftScopeSpec, SiftScopeSpecs, SiftSegEntry,
-    SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit, SiftStarPush, SiftStoreQuals, SiftStreamWriter,
-    SiftTombChan, SortKeys, SortPgBundle, TableScanDescData, TrackTriggerC, Tuplesortstate, WbufKey,
+    B3ArenaHead, B3RefFetchEnv, ColScanAcc, DictLook, F1ParScan, OrphanShm, ScopeSrcC, SiftAggBatch, SiftAggFuseCohort,
+    SiftAggGroup, SiftAggJsonValue, SiftAggScanArm, SiftAggStarRun, SiftAggVexpr, SiftCDict, SiftCPaggSpec,
+    SiftCUnitView, SiftCWbufHint, SiftCcPolicy, SiftColBatch, SiftColDict, SiftColFill, SiftColLeafMemo, SiftColPred,
+    SiftColRel, SiftColRow, SiftColSchema, SiftColSegment, SiftColSel, SiftColSource, SiftColUnit, SiftColValue,
+    SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Scan,
+    SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange, SiftMergePolicy, SiftMetaPageData, SiftOrdMerge,
+    SiftScopeFillHead, SiftScopeSpec, SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict,
+    SiftSrcUnit, SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, SortKeys, SortPgBundle, TrackTriggerC,
+    WbufKey,
 };
 use sift_abi::{
     HostBufFile, HostIndexOptInfo, HostMemTracker, HostRelOptInfo, HostSlot, HostWriteTarget, PgBitmapset,
@@ -26,6 +24,11 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftKeyMap};
+use sift_pg_sys::pg::{
+    ArrayType, BitmapHeapPath, BufferAccessStrategyData, ErrorContextCallback, Expr, FmgrInfo, FromExpr, HeapTupleData,
+    IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, Path,
+    RestrictInfo, ScanKeyData, TableScanDescData, Tuplesortstate,
+};
 #[inline]
 pub(crate) fn run<T: Default>(call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T)) -> Result<T, SiftError> {
     crate::common::host_out(T::default(), |out, err| {

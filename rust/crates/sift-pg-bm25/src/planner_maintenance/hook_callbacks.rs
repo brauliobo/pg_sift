@@ -22,7 +22,7 @@ unsafe extern "C" {
     fn bm25_run_with_agg_force(cb: unsafe extern "C" fn(*mut c_void), ctx: *mut c_void);
 }
 fn append_score_target_entries(
-    query: *mut sift_abi::handles::Query,
+    query: *mut sift_pg_base::sys::pg::Query,
     src: *mut u8,
     mut tl: *mut sift_abi::PgList,
     named: bool,
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut 
     }
 }
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
-    parse: *mut sift_abi::handles::Query,
+    parse: *mut sift_pg_base::sys::pg::Query,
     enable_scan: bool,
     has_am: bool,
 ) {

@@ -2,9 +2,10 @@ use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use crate::f2::ops_vtable::SiftTableFormatOps;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::handles::{AlterTableStmt, DefElem, RangeVar, SiftCheck};
+use sift_abi::handles::SiftCheck;
 use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, try_table_open};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
+use sift_pg_sys::pg::{AlterTableStmt, DefElem, RangeVar};
 use sift_pg_sys::pg::{LockRelationOid, get_index_am_oid, get_relname_relid, get_table_am_oid, object_ownercheck};
 
 unsafe extern "C" {

@@ -347,7 +347,7 @@ unsafe fn put_exception(
     s: &mut SiftF1SrcC,
     i: usize,
     r: usize,
-    m: *const sift_abi::handles::Jsonb,
+    m: *const sift_pg_base::sys::pg::Jsonb,
 ) -> Result<(), SiftError> {
     unsafe {
         let typid = exception_type(s, i);

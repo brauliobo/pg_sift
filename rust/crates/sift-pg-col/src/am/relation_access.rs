@@ -27,12 +27,13 @@ pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJ
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{IndexBuildResult, ScanKeyData, SiftColFormatOps, SiftColOptions};
+use sift_abi::handles::{SiftColFormatOps, SiftColOptions};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_sys::pg::{IndexBuildResult, ScanKeyData};
 pub const COL_FORMAT2_MAJOR: u16 = 2;
 pub use crate::host::table::sift_r3_raise_err_try;
 pub use crate::pg_prim::{

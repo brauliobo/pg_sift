@@ -248,8 +248,8 @@ pub struct CLit {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExistsSplit {
-    pub sp: *const sift_abi::handles::SubPlan,
-    pub inner: *const sift_abi::handles::CaseExpr,
+    pub sp: *const sift_pg_sys::pg::SubPlan,
+    pub inner: *const sift_pg_sys::pg::CaseExpr,
     pub cx: *const sift_abi::HostMemCtx,
 }
 pub use crate::plan::abi::join::CSiftAggExistsTestDim;

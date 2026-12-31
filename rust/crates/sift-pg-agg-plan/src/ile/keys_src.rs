@@ -446,8 +446,8 @@ pub fn rescan_child_impl(node: *mut sift_abi::PgNode, child: *mut sift_abi::PgNo
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rescan_child(
-    node: *mut sift_abi::handles::PlanState,
-    child: *mut sift_abi::handles::PlanState,
+    node: *mut sift_pg_sys::pg::PlanState,
+    child: *mut sift_pg_sys::pg::PlanState,
 ) {
     let node: *mut sift_abi::PgNode = node.cast();
     let child: *mut sift_abi::PgNode = child.cast();

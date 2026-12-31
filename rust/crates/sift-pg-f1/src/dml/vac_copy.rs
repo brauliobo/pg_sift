@@ -16,8 +16,8 @@ use crate::table::f2::leaf::{heap_freetuple, tbl_q};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::ValidateIndexState;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::ValidateIndexState;
 use sift_table_f1::vac_engine::{F1CopyCounter, F1ValidateTidSet};
 /* ---- CLUSTER / VACUUM FULL rewrite copy ---- */
 pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(

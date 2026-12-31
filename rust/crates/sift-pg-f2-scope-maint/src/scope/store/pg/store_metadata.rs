@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_part_granule_hdrlen(part: *const sift_pg_col::host::types::CSiftPart) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_part_granule_hdrlen(part) as u32;
     pub(crate) sift_pg_preagg_ngranules(pp: *const c_void) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_preagg_ngranules(pp.cast()) as u32;
-    pub(crate) sift_pg_plan_scopes(plan: *const sift_abi::handles::Plan, scopes_out: *mut *const CSiftManifestScopeRef, nscopes_out: *mut i32) -> () => crate::scope::store::pg::reads::sift_f2s_pg_plan_scopes(plan.cast(), scopes_out.cast(), nscopes_out,);
+    pub(crate) sift_pg_plan_scopes(plan: *const sift_pg_sys::pg::Plan, scopes_out: *mut *const CSiftManifestScopeRef, nscopes_out: *mut i32) -> () => crate::scope::store::pg::reads::sift_f2s_pg_plan_scopes(plan.cast(), scopes_out.cast(), nscopes_out,);
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6a_index_info_read(

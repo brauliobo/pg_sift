@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     last_tid: *mut u64,
     att: i16,
     tid: u64,
-) -> *mut sift_abi::handles::Jsonb {
+) -> *mut sift_pg_sys::pg::Jsonb {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {

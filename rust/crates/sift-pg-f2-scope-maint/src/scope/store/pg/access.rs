@@ -1,9 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    FileSet, SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeSection, SiftScopeSpill, SiftSecInput,
-    SiftSpool,
+    SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeSection, SiftScopeSpill, SiftSecInput, SiftSpool,
 };
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::FileSet;
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_error_seg_corrupt(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char, u1: u64);
     pub(super) fn sift_f2s_pg_error_corrupt(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char);

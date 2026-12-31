@@ -99,7 +99,7 @@ fn cstr_bytes(s: &str) -> Vec<u8> {
     v
 }
 unsafe fn emit_choice(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     qname: *const c_char,
     choice: &str,
     value: &str,
@@ -127,7 +127,7 @@ unsafe fn emit_choice(
 }
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     rel: *mut sift_abi::HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     qname: *const c_char,
     is_index: bool,
 ) {

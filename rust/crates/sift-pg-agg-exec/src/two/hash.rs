@@ -13,7 +13,7 @@ pub use crate::consts::SIFT_SPILL_MIN_PARTS;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct HashRow {
-    pub tuple: *mut sift_abi::handles::MinimalTupleData,
+    pub tuple: *mut sift_pg_base::sys::pg::MinimalTupleData,
     pub hash: u64,
     pub matched: bool,
     pub next: i64,
@@ -119,7 +119,7 @@ pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
 unsafe fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
-    ps: *const sift_abi::handles::PlanState,
+    ps: *const sift_pg_base::sys::pg::PlanState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let row_bytes = if h.nrows > 0 { (h.bytes as u64 / h.nrows as u64).max(64) } else { 128 };
@@ -139,7 +139,7 @@ unsafe fn spill_begin(
 }
 pub(crate) unsafe fn two_hash_new(
     dim: *mut sift_abi::PgList,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     allow_spill: bool,
@@ -207,7 +207,7 @@ pub(crate) unsafe fn two_hash_new(
 }
 pub unsafe fn sift_rs_two_hash_new(
     dim: *mut sift_abi::PgList,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     allow_spill: bool,

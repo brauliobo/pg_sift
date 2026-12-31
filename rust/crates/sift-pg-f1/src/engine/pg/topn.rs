@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     star: *mut sift_abi::handles::SiftAggStarRun,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     quals: *const sift_abi::handles::SiftStoreQuals,
     snap: *mut HostSnap,
@@ -187,7 +187,7 @@ struct TopNSrc {
     att: [i16; SIFT_TOURN_MAX_KEYS],
     w: SiftF1GWinnersC,
     fetched: u64,
-    fetch: *mut sift_abi::handles::IndexFetchTableData,
+    fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
     slot: *mut sift_abi::HostSlot,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {

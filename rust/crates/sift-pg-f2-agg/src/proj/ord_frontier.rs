@@ -14,7 +14,7 @@ use sift_pg_table::types::CPlanSnapshot;
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     rel: *mut HostRel,
     s: *mut c_void,
-    mut plan: *const sift_abi::handles::Plan,
+    mut plan: *const sift_pg_sys::pg::Plan,
     staged: *const u64,
     nstaged: c_int,
     out: &mut CFrontierWalkView,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
 pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     rel: *mut HostRel,
     s: *mut c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     tails: *const CSiftPartTailView,
     snap: *mut sift_abi::HostSnap,
     staged_px: *const c_void,

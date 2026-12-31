@@ -3,12 +3,7 @@ pub use crate::pg::externs::{
     index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{
-    Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
-    IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest, OpExpr, ParallelContext, Param, ParamListInfoData,
-    Path, PwtScopeUsage, Query, RestrictInfo, ScalarArrayOpExpr, ScanKeyData, SiftAggRelSource, SiftParMemBudget,
-    SiftRsScanState, SortGroupClause, TargetEntry, Var, WindowClause, WindowFunc, WindowFuncRunCondition,
-};
+use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource, SiftParMemBudget, SiftRsScanState};
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
@@ -22,6 +17,12 @@ pub use sift_pg_base::pg::server::{
     get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int, list_concat, list_concat_copy,
     list_copy, list_copy_head, list_member, makeConst, makeFuncExpr, pull_var_clause, relation_open, shm_mq_attach,
     shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+};
+use sift_pg_sys::pg::{
+    Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
+    IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest, OpExpr, ParallelContext, Param, ParamListInfoData,
+    Path, Query, RestrictInfo, ScalarArrayOpExpr, ScanKeyData, SortGroupClause, TargetEntry, Var, WindowClause,
+    WindowFunc, WindowFuncRunCondition,
 };
 unsafe extern "C" {
     #[link_name = "sift_pg_try_call"]
@@ -37,8 +38,8 @@ unsafe extern "C" {
     pub static debug_parallel_query: c_int;
     pub static cpu_tuple_cost: f64;
     pub static cpu_operator_cost: f64;
-    pub static TTSOpsVirtual: sift_abi::handles::TupleTableSlotOps;
-    pub static TTSOpsMinimalTuple: sift_abi::handles::TupleTableSlotOps;
+    pub static TTSOpsVirtual: sift_pg_base::sys::pg::TupleTableSlotOps;
+    pub static TTSOpsMinimalTuple: sift_pg_base::sys::pg::TupleTableSlotOps;
     /* ---- Sift exported globals ---- */
     pub static sift_parallel_scan: bool;
     pub static sift_agg_par_min_rows: c_int;
@@ -149,24 +150,24 @@ sift_pg_base::pg_extern! {
     fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
     pub fn quote_identifier(s: *const c_char) -> *const c_char;
     pub fn float_overflow_error() -> !;
-    pub fn BarrierArriveAndWait(b: *mut sift_abi::handles::Barrier, ev: u32) -> bool;
+    pub fn BarrierArriveAndWait(b: *mut sift_pg_base::sys::pg::Barrier, ev: u32) -> bool;
     pub fn SharedFileSetInit(sfs: *mut sift_abi::PgSharedFileSet, seg: *mut sift_abi::handles::DsmSegment);
     pub fn SharedFileSetAttach(sfs: *mut sift_abi::PgSharedFileSet, seg: *mut sift_abi::handles::DsmSegment);
     pub fn SharedFileSetDeleteAll(sfs: *mut sift_abi::PgSharedFileSet);
-    pub fn BufFileCreateFileSet(fs: *mut sift_abi::handles::FileSet, name: *const c_char) -> *mut sift_abi::HostBufFile;
-    pub fn BufFileOpenFileSet(fs: *mut sift_abi::handles::FileSet, name: *const c_char, mode: c_int, missing_ok: bool) -> *mut sift_abi::HostBufFile;
+    pub fn BufFileCreateFileSet(fs: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char) -> *mut sift_abi::HostBufFile;
+    pub fn BufFileOpenFileSet(fs: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, mode: c_int, missing_ok: bool) -> *mut sift_abi::HostBufFile;
     pub fn BufFileRead(bf: *mut sift_abi::HostBufFile, ptr: *mut u8, sz: usize) -> usize;
     pub fn WaitLatch(latch: *mut c_void, wake: c_int, timeout: i64, ev: u32) -> c_int;
     pub fn ResetLatch(latch: *mut c_void);
     pub fn dsm_find_mapping(h: u32) -> *mut sift_abi::handles::DsmSegment;
     pub fn EnterParallelMode();
     pub fn ExitParallelMode();
-    pub fn CreateParallelContext(lib: *const c_char, func: *const c_char, nw: c_int) -> *mut sift_abi::handles::ParallelContext;
-    pub fn ReinitializeParallelWorkers(pcxt: *mut sift_abi::handles::ParallelContext, nw: c_int);
-    pub fn InitializeParallelDSM(pcxt: *mut sift_abi::handles::ParallelContext);
-    pub fn LaunchParallelWorkers(pcxt: *mut sift_abi::handles::ParallelContext);
-    pub fn WaitForParallelWorkersToFinish(pcxt: *mut sift_abi::handles::ParallelContext);
-    pub fn DestroyParallelContext(pcxt: *mut sift_abi::handles::ParallelContext);
+    pub fn CreateParallelContext(lib: *const c_char, func: *const c_char, nw: c_int) -> *mut sift_pg_base::sys::pg::ParallelContext;
+    pub fn ReinitializeParallelWorkers(pcxt: *mut sift_pg_base::sys::pg::ParallelContext, nw: c_int);
+    pub fn InitializeParallelDSM(pcxt: *mut sift_pg_base::sys::pg::ParallelContext);
+    pub fn LaunchParallelWorkers(pcxt: *mut sift_pg_base::sys::pg::ParallelContext);
+    pub fn WaitForParallelWorkersToFinish(pcxt: *mut sift_pg_base::sys::pg::ParallelContext);
+    pub fn DestroyParallelContext(pcxt: *mut sift_pg_base::sys::pg::ParallelContext);
     pub fn shm_toc_allocate(toc: *mut c_void, sz: usize) -> *mut c_void;
     pub fn shm_toc_insert(toc: *mut c_void, key: u64, addr: *mut c_void);
     pub fn shm_toc_lookup(toc: *mut c_void, key: u64, no_err: bool) -> *mut c_void;
@@ -186,8 +187,8 @@ sift_pg_base::pg_extern! {
     pub fn datumEstimateSpace(val: u64, isnull: bool, byval: bool, len: c_int) -> usize;
     pub fn datumSerialize(val: u64, isnull: bool, byval: bool, len: c_int, start: *mut *mut c_char);
     pub fn datumRestore(start: *mut *mut c_char, isnull: *mut bool) -> u64;
-    pub fn FunctionCall1Coll(finfo: *mut sift_abi::handles::FmgrInfo, coll: u32, a: u64) -> u64;
-    pub fn FunctionCall2Coll(finfo: *mut sift_abi::handles::FmgrInfo, coll: u32, a: u64, b: u64) -> u64;
+    pub fn FunctionCall1Coll(finfo: *mut sift_pg_base::sys::pg::FmgrInfo, coll: u32, a: u64) -> u64;
+    pub fn FunctionCall2Coll(finfo: *mut sift_pg_base::sys::pg::FmgrInfo, coll: u32, a: u64, b: u64) -> u64;
     pub fn int64_to_numeric(v: i64) -> *mut c_void;
     pub fn int8_numeric(fcinfo: *mut HostCallInfo) -> u64;
     pub fn numeric_scale(fcinfo: *mut HostCallInfo) -> u64;
@@ -202,7 +203,7 @@ sift_pg_base::pg_extern! {
     pub fn numeric_is_inf(num: *mut c_void) -> bool;
     pub fn varstr_cmp(a: *const c_char, alen: c_int, b: *const c_char, blen: c_int, coll: u32) -> c_int;
     pub fn TupleDescInitEntryCollation(td: *mut sift_abi::PgTupleDesc, attno: i16, coll: u32);
-    pub fn ExecStoreMinimalTuple(mt: *mut sift_abi::handles::MinimalTupleData, sl: *mut HostSlot, free: bool) -> *mut sift_abi::HostSlot;
+    pub fn ExecStoreMinimalTuple(mt: *mut sift_pg_base::sys::pg::MinimalTupleData, sl: *mut HostSlot, free: bool) -> *mut sift_abi::HostSlot;
     pub fn get_opcode(opno: u32) -> u32;
     pub fn get_opname(opno: u32) -> *mut c_char;
     pub fn get_equality_op_for_ordering_op(opno: u32, rev: *mut bool) -> u32;
@@ -211,17 +212,17 @@ sift_pg_base::pg_extern! {
     pub fn list_copy_tail(l: *const PgList, nskip: c_int) -> *mut PgList;
     pub fn exprTypmod(expr: *const PgNode) -> i32;
     pub fn makeBoolConst(val: bool, isnull: bool) -> *mut PgNode;
-    pub fn makeString(s: *mut c_char) -> *mut sift_abi::handles::String;
+    pub fn makeString(s: *mut c_char) -> *mut sift_pg_base::sys::pg::String;
     pub fn is_parallel_safe(root: *mut HostPlannerInfo, node: *mut sift_abi::PgNode) -> bool;
-    pub fn get_sortgroupclause_tle(sgc: *mut sift_abi::handles::SortGroupClause, tlist: *mut sift_abi::PgList) -> *mut sift_abi::handles::TargetEntry;
-    pub fn get_sortgroupref_clause_noerr(sref: u32, clauses: *mut sift_abi::PgList) -> *mut sift_abi::handles::SortGroupClause;
+    pub fn get_sortgroupclause_tle(sgc: *mut sift_pg_base::sys::pg::SortGroupClause, tlist: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::TargetEntry;
+    pub fn get_sortgroupref_clause_noerr(sref: u32, clauses: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::SortGroupClause;
     pub fn get_sortgrouplist_exprs(clauses: *mut sift_abi::PgList, tlist: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
     pub fn make_pathkeys_for_sortclauses(root: *mut HostPlannerInfo, clauses: *mut PgList, tlist: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
-    pub fn create_projection_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_abi::handles::Path, target: *mut sift_abi::handles::PathTarget) -> *mut c_void;
-    pub fn create_gather_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_abi::handles::Path, target: *mut sift_abi::handles::PathTarget, req_outer: *mut c_void, rows: *mut f64) -> *mut sift_abi::handles::GatherPath;
-    pub fn create_gather_merge_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_abi::handles::Path, target: *mut sift_abi::handles::PathTarget, pathkeys: *mut sift_abi::PgList, req_outer: *mut c_void, rows: *mut f64) -> *mut c_void;
-    pub fn ExecInitExpr(node: *mut sift_abi::handles::Expr, parent: *mut sift_abi::handles::PlanState) -> *mut sift_abi::handles::ExprState;
-    pub fn ExecShutdownNode(node: *mut sift_abi::handles::PlanState);
+    pub fn create_projection_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget) -> *mut c_void;
+    pub fn create_gather_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget, req_outer: *mut c_void, rows: *mut f64) -> *mut sift_pg_base::sys::pg::GatherPath;
+    pub fn create_gather_merge_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget, pathkeys: *mut sift_abi::PgList, req_outer: *mut c_void, rows: *mut f64) -> *mut c_void;
+    pub fn ExecInitExpr(node: *mut sift_pg_base::sys::pg::Expr, parent: *mut sift_pg_base::sys::pg::PlanState) -> *mut sift_pg_base::sys::pg::ExprState;
+    pub fn ExecShutdownNode(node: *mut sift_pg_base::sys::pg::PlanState);
 }
 pub use sift_pg_base::pg::server::ExplainPropertyUInteger;
 unsafe extern "C" {

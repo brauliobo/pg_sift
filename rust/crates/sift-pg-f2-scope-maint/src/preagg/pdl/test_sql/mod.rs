@@ -106,7 +106,7 @@ pub(super) fn f2t_srf_begin_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*m
     Ok((a as *mut u8).cast())
 }
 pub(super) fn f2t_srf_put_rs(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
@@ -154,7 +154,7 @@ pub(super) fn read_derived_state(
 #[repr(C)]
 pub(super) struct ListVisitCtx {
     mode: i32,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     paired: bool,
 }
 pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(

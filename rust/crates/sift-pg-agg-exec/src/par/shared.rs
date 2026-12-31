@@ -8,10 +8,10 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::handles::{Barrier, FileSet};
 use sift_agg_exec::par::chunk_pool::{ChunkPool, NO_CHUNK, head_chunk, head_word, reserve};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_morsel::morsel_queue;
+use sift_pg_sys::pg::{Barrier, FileSet};
 use sift_shm::morsel::{MorselHead, MorselQueue};
 
 /// A record of a shared segment and the areas laid out behind it. Participants hold it at the same

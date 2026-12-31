@@ -439,7 +439,7 @@ unsafe fn window_try(
         if list_len(wcs) == 1
             && !c_try(|| {
                 sift_agg_win_frame(
-                    wc.cast::<sift_abi::handles::WindowClause>().cast_mut(),
+                    wc.cast::<sift_pg_base::sys::pg::WindowClause>().cast_mut(),
                     (&raw mut p.range).cast(),
                     (&raw mut p.has_frame).cast(),
                     (&raw mut p.frame).cast(),

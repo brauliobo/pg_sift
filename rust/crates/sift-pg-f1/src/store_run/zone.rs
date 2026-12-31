@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_f1_spec_scan(
 }
 pub(crate) extern "C" fn sift_rs_f1_zone_quals_keys(
     _q: *const c_void,
-    _keys: *mut *mut sift_abi::handles::ScanKeyData,
+    _keys: *mut *mut sift_pg_base::sys::pg::ScanKeyData,
     _nkeys: *mut c_int,
 ) -> bool {
     false
@@ -287,7 +287,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     spec: *const sift_abi::handles::SiftAggSpec,
     g: *mut sift_abi::handles::SiftAggGroup,
     index: *mut HostRel,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
     nskip: c_int,
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {

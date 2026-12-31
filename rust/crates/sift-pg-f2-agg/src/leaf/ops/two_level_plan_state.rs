@@ -127,7 +127,7 @@ unsafe fn two_quals_pk(
     Ok(false)
 }
 pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     kslot: i16,
     pslot: i16,
     h_ptr: *const H,

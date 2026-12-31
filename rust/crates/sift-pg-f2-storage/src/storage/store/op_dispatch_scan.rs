@@ -565,7 +565,7 @@ pub(super) fn granule_spans(
     part: *mut sift_pg_col::host::types::CSiftPart,
     format: *mut c_void,
     keys: *mut c_void,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
     spans: *mut c_void,
     context: *mut sift_abi::HostMemCtx,
 ) -> Result<c_int, SiftError> {

@@ -224,7 +224,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     p
 }
 pub unsafe fn sift_flip7_col_emit_cluster_row(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     index: &HostRel,
     col_idx: c_int,
     def: &SiftColDef,

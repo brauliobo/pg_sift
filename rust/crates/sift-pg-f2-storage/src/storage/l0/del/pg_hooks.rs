@@ -28,13 +28,13 @@ use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::XLogReaderState;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::wal::WalRecord;
+use sift_pg_sys::pg::XLogReaderState;
 pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     unsafe {

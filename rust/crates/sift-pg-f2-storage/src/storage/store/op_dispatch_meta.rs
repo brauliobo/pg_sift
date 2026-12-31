@@ -38,7 +38,7 @@ pub(super) fn read_preagg(
 }
 pub(super) fn has_preagg(
     rel: *mut sift_abi::HostRel,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
 ) -> Result<(bool, bool), SiftError> {
     unsafe {
         pg_try(move || {
@@ -517,7 +517,7 @@ pub(super) fn scoped(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
 pub(super) fn windows(
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    quals: *mut sift_abi::handles::ScanKeyData,
+    quals: *mut sift_pg_sys::pg::ScanKeyData,
     att: c_int,
     count: c_int,
     leaf: u64,

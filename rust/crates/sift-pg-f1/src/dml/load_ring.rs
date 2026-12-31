@@ -163,7 +163,7 @@ pub(crate) unsafe fn ring_slot_rows(rg: *mut CLoadRing, idx: usize) -> *mut u8 {
     }
 }
 #[inline]
-pub(crate) unsafe fn ring_cv_ptr(rg: *mut CLoadRing) -> *mut sift_abi::handles::ConditionVariable {
+pub(crate) unsafe fn ring_cv_ptr(rg: *mut CLoadRing) -> *mut sift_pg_base::sys::pg::ConditionVariable {
     unsafe { rg.cast::<u8>().add(core::mem::offset_of!(CLoadRing, cv)).cast() }
 }
 pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) -> bool {

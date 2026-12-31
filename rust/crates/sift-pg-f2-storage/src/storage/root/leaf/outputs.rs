@@ -64,7 +64,7 @@ pub struct RootBuildRel {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootJsonKey {
-    pub doc: *mut sift_abi::handles::Jsonb,
+    pub doc: *mut sift_pg_sys::pg::Jsonb,
     pub found: bool,
 }
 #[repr(C)]
@@ -119,8 +119,8 @@ pub struct RootPlannerIndexes {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOrderedPaths {
-    pub paths: *mut *mut sift_abi::handles::Path,
-    pub restrictions: *mut *mut sift_abi::handles::RestrictInfo,
+    pub paths: *mut *mut sift_pg_sys::pg::Path,
+    pub restrictions: *mut *mut sift_pg_sys::pg::RestrictInfo,
     pub npaths: i32,
     pub nrestrictions: i32,
 }
@@ -154,7 +154,7 @@ pub struct RootCostInputs {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootColumnClauses {
-    pub clauses: *mut *mut sift_abi::handles::RestrictInfo,
+    pub clauses: *mut *mut sift_pg_sys::pg::RestrictInfo,
     pub count: i32,
     pub expr_type: u32,
     pub family: u32,
@@ -187,8 +187,8 @@ pub struct RootTrigger {
     pub td: *mut c_void,
     pub entry: *mut c_void,
     pub tg_rel: *mut sift_abi::HostRel,
-    pub trig_tup: *mut sift_abi::handles::HeapTupleData,
-    pub new_tup: *mut sift_abi::handles::HeapTupleData,
+    pub trig_tup: *mut sift_pg_sys::pg::HeapTupleData,
+    pub new_tup: *mut sift_pg_sys::pg::HeapTupleData,
     pub entry_cx: *mut sift_abi::HostMemCtx,
     pub old_state: *mut c_void,
     pub is_row: bool,
@@ -217,7 +217,7 @@ pub struct RootPrepareTrack {
     pub info: *mut sift_abi::PgIndexInfo,
     pub estate: *mut sift_abi::PgExecutorState,
     pub slot: *mut sift_abi::HostSlot,
-    pub pred: *mut sift_abi::handles::ExprState,
+    pub pred: *mut sift_pg_sys::pg::ExprState,
 }
 #[repr(C)]
 #[derive(Default)]

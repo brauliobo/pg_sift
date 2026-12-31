@@ -44,7 +44,7 @@ fn plan_adaptive_alt(
     cx: *mut sift_abi::HostMemCtx,
     caller: *mut sift_abi::HostMemCtx,
     plain: *const PgNode,
-    rewritten: *const sift_abi::handles::PlannedStmt,
+    rewritten: *const sift_pg_sys::pg::PlannedStmt,
 ) -> Result<*mut PgNode, SiftError> {
     let aw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
     let mut acx = ptr::null_mut();

@@ -11,9 +11,9 @@ use crate::plan::node::scan::agg_parallel;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_abi::handles::{ParallelContext, ScanState};
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_sys::pg::{ParallelContext, ScanState};
 /* ---- Public & CustomExec callbacks ---- */
 pub unsafe fn exec_agg_bind_params(st: *mut sift_abi::PgNode) {
     rs_void(|| exec_bind_params_run(st));

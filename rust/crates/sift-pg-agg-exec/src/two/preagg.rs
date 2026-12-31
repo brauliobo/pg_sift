@@ -136,7 +136,7 @@ unsafe fn run_preagg_arm(
     css: *mut c_void,
     ist: *mut c_void,
     outer_spec: *const crate::abi::spec::CSiftAggSpec,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_base::sys::pg::Plan,
     hash: *mut CTwoHash,
     fold: *mut TwoFold,
     allow_bail: bool,

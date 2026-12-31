@@ -140,11 +140,11 @@ pub unsafe extern "C" fn sift_agg_star_fit_push(
 pub unsafe extern "C" fn sift_agg_star_scan_keys(
     r: *mut sift_abi::handles::SiftAggStarRun,
     ix: *mut sift_abi::HostRel,
-    ks: *mut sift_abi::handles::ScanKeyData,
+    ks: *mut sift_pg_sys::pg::ScanKeyData,
     nk: c_int,
     im: u32,
     n: *mut i32,
-) -> *mut sift_abi::handles::ScanKeyData {
+) -> *mut sift_pg_sys::pg::ScanKeyData {
     planner_entry(|| {
         crate::plan::pb::join_star::export_star_scan_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im, nk)
             .map(|p| p.cast())
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
     o: *mut sift_abi::HostRelOptInfo,
     i: *mut sift_abi::HostRelOptInfo,
     jt: u32,
-    ex: *mut sift_abi::handles::JoinPathExtraData,
+    ex: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
     planner_entry(|| crate::plan::pb::join_star::semi_paths_rs(r.cast(), j.cast(), o, i, u64::from(jt), ex.cast()))
 }

@@ -39,10 +39,10 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub fn sift_util_mcxt_register_cb(cx: *mut HostMemCtx, func: McxtResetCb, arg: *mut c_void);
-    pub(crate) fn sift_util_buffile_create(context: *mut HostMemCtx, fs: *mut sift_abi::handles::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
-    pub(crate) fn sift_util_buffile_open(fs: *mut sift_abi::handles::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
+    pub(crate) fn sift_util_buffile_create(context: *mut HostMemCtx, fs: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
+    pub(crate) fn sift_util_buffile_open(fs: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
     pub(crate) fn sift_util_buffile_export(file: *mut HostBufFile);
-    pub(crate) fn sift_util_buffile_delete(fs: *mut sift_abi::handles::FileSet, name: *const c_char);
+    pub(crate) fn sift_util_buffile_delete(fs: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char);
 }
 #[derive(Debug)]
 pub struct StackFmt<const N: usize> {

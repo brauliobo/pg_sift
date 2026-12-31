@@ -296,7 +296,7 @@ pub struct CSiftAggProjHost {
     pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub heap: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
-    pub keys: *mut sift_abi::handles::ScanKeyData,
+    pub keys: *mut sift_pg_sys::pg::ScanKeyData,
     pub nkeys: c_int,
     pub _pad1: u32,
     pub preds: *const c_void,
@@ -387,7 +387,7 @@ pub struct CSiftPreaggGran {
 pub struct CSiftDerivedPredicate {
     pub _pad0: [u8; 8],
     pub context: *mut sift_abi::PgExprContext,
-    pub qual: *mut sift_abi::handles::ExprState,
+    pub qual: *mut sift_pg_sys::pg::ExprState,
     pub slot: *mut sift_abi::HostSlot,
     pub attrs: *mut sift_abi::PgBitmapset,
 }

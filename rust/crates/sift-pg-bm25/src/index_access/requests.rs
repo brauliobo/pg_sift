@@ -106,7 +106,7 @@ request!(WaitRanges, bm25_pg_wait_ranges, kind: i64, argument: i64, shared: *mut
 request!(RangeLock, bm25_pg_range_lock, action: i64, argument: i64, result: i64, shared: *mut u8);
 request!(PublishRange, bm25_pg_publish_range, ready: bool, start: i64, end: i64, shared: *mut u8);
 request!(RangeField, bm25_pg_range_field, flag: bool, action: i64, index: i64, field: i64, number: i64, shared: *mut u8, data: *mut u8, output: *mut u8, value: u64, size: u64);
-request!(AttachQueue, bm25_pg_attach_queue, action: i64, worker: i64, shared: *mut u8, leader: *mut u8, queue: *mut u8, process: *mut sift_abi::handles::PgProc, segment: *mut sift_abi::handles::DsmSegment, handle: *mut sift_abi::handles::BackgroundWorkerHandle, size: u64);
+request!(AttachQueue, bm25_pg_attach_queue, action: i64, worker: i64, shared: *mut u8, leader: *mut u8, queue: *mut u8, process: *mut sift_abi::handles::PgProc, segment: *mut sift_abi::handles::DsmSegment, handle: *mut sift_pg_base::sys::pg::BackgroundWorkerHandle, size: u64);
 request!(InitScan, bm25_pg_init_scan, flags: i64, count: i64, limit: i64, node: *mut sift_abi::PgNode, estate: *mut c_void, scan: *mut u8, context: *mut sift_abi::HostMemCtx, index: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot);
 request!(InspectScan, bm25_pg_inspect_scan, flag: bool, scan: *mut u8, node: *mut sift_abi::PgNode, context: *mut sift_abi::HostMemCtx, temporary: *mut c_void, index: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot);
 request!(Rescan, bm25_pg_rescan, scan: *mut u8, state: *mut u8);

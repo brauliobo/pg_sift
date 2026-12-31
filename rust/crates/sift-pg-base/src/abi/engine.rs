@@ -156,7 +156,7 @@ crate::from_zeros!(CMemTracker);
 #[derive(Debug)]
 pub struct CParMember {
     pub b: *mut c_void,
-    pub pcxt: *mut sift_abi::handles::ParallelContext,
+    pub pcxt: *mut sift_pg_sys::pg::ParallelContext,
     pub joined: bool,
     pub next: *mut CParMember,
 }
@@ -203,7 +203,7 @@ pub struct CStreamReader {
     pub pf_buf_page: u32,
     pub ra: u32,
     pub miss_page: i64,
-    pub bas: *mut sift_abi::handles::BufferAccessStrategyData,
+    pub bas: *mut sift_pg_sys::pg::BufferAccessStrategyData,
 }
 const _: () = assert!(core::mem::size_of::<CStreamReader>() == 216);
 #[repr(C)]
@@ -327,7 +327,7 @@ pub struct CSiftVis {
     pub vmbuf: i32,
     pub vm_nblocks: u32,
     pub heap_nblocks: u32,
-    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
+    pub fetch: *mut sift_pg_sys::pg::IndexFetchTableData,
     pub mcxt: *mut HostMemCtx,
     pub pagevis: *mut c_void,
     pub stream_offered: u64,
@@ -377,7 +377,7 @@ pub mod plan {
 #[derive(Debug)]
 pub struct CCheck {
     pub relid: u32,
-    pub rows: *mut sift_abi::handles::Tuplestorestate,
+    pub rows: *mut sift_pg_sys::pg::Tuplestorestate,
     pub desc: *mut sift_abi::PgTupleDesc,
     pub max_problems: i32,
     pub nproblems: i32,
@@ -450,7 +450,7 @@ impl Default for CApiSpace {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSampleRow {
-    pub tuple: *mut sift_abi::handles::HeapTupleData,
+    pub tuple: *mut sift_pg_sys::pg::HeapTupleData,
     pub range: c_int,
 }
 #[repr(C)]

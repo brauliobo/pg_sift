@@ -103,7 +103,7 @@ pub fn index_col(pl: &CScopePlan, v: *const sift_abi::PgNode) -> Result<i32, Sif
     }
     Ok(-1)
 }
-pub unsafe extern "C" fn sift_agg_scope_index_col(p: *const CScopePlan, v: *const sift_abi::handles::Var) -> c_int {
+pub unsafe extern "C" fn sift_agg_scope_index_col(p: *const CScopePlan, v: *const sift_pg_sys::pg::Var) -> c_int {
     unsafe { scope_pg_call(-1, || index_col(&*p, v.cast())) }
 }
 pub fn fact_attno(pl: &CScopePlan, col: i32) -> Result<i16, SiftError> {

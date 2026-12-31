@@ -73,7 +73,7 @@ fn read_typed_vec<T: Copy + Default>(
 pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut swaps_ptr = ptr::null();

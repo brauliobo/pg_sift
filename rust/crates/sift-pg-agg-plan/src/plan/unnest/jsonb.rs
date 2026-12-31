@@ -24,11 +24,11 @@ pub use crate::plan::unnest::jsonb_seed::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::Expr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
+use sift_pg_sys::pg::Expr;
 pub fn unnest_rte_inner(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::HostRel,
@@ -42,7 +42,7 @@ pub fn unnest_rte_inner(
     }
     unnest_rte_joined_inner(root, fact, rel, out)
 }
-fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_abi::handles::Expr, SiftError> {
+fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_pg_sys::pg::Expr, SiftError> {
     loop {
         if e.is_null() {
             return Ok(e.cast());
@@ -56,7 +56,7 @@ fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_abi
     }
 }
 fn field_key(
-    e_in: *const sift_abi::handles::Expr,
+    e_in: *const sift_pg_sys::pg::Expr,
     doc: &mut *const sift_abi::PgNode,
 ) -> Result<*const c_char, SiftError> {
     let e = unwrap_unnulled_phv(e_in.cast())?;

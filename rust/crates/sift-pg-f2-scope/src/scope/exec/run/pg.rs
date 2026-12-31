@@ -206,7 +206,7 @@ pub unsafe fn child_rescan(child: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(super) unsafe fn output_attrs(
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
     skip: i32,
     lengths: &mut [i16],
     byval: &mut [bool],
@@ -237,7 +237,7 @@ pub unsafe fn slot_col(slot: *mut sift_abi::HostSlot, attno: i32) -> Result<(Dat
 unsafe fn eval_in_plan(
     es: *mut sift_abi::PgExplainState,
     ec: *mut c_void,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
 ) -> Result<(Datum, bool), SiftError> {
     let value = call_host_init(
         leaf::custom_scan::ExecEvalExprSwitchContext {
@@ -256,7 +256,7 @@ pub unsafe fn eval_expr(es: *mut sift_abi::PgExplainState, ec: *mut c_void) -> R
 }
 
 pub unsafe fn init_expr(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     expr: *mut sift_abi::PgNode,
 ) -> Result<(*mut c_void, u32), SiftError> {
     let typ = call_host_init(leaf::primitives::ExprType::new(3, expr.cast()), |r, err| unsafe { r.call(err) })?;
@@ -266,7 +266,7 @@ pub unsafe fn init_expr(
 }
 
 pub unsafe fn init_and_eval_expr(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     expr: *mut sift_abi::PgNode,
     ec: *mut c_void,
 ) -> Result<(Datum, bool, u32), SiftError> {

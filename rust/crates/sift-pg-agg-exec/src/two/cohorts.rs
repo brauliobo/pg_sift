@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_two_bind_plan_hash(
     }
     unsafe { sift_cohort_bind(st, a_idx, hash, plan.cast()) };
 }
-unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_abi::handles::Plan) -> Result<bool, SiftError> {
+unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::pg::Plan) -> Result<bool, SiftError> {
     unsafe {
         let st = agg_state_tail(ist);
         if st.star.is_null() {
@@ -760,7 +760,7 @@ pub struct CohortPrepReq {
 pub struct CohortFinReq {
     pub st: *mut sift_abi::PgCustomScanState,
     pub sarms: *mut c_void,
-    pub sub_a: *mut sift_abi::handles::SubqueryScanState,
+    pub sub_a: *mut sift_pg_base::sys::pg::SubqueryScanState,
     pub css_a: *mut sift_abi::PgCustomScanState,
     pub ist_a: *mut c_void,
     pub hash: *mut c_void,
@@ -785,7 +785,7 @@ pub unsafe fn sift_two_run_preagg_cohorts(
     nord: c_int,
     narms: c_int,
     eligible: *const sift_abi::PgBitmapset,
-    subs: *mut *mut sift_abi::handles::SubqueryScanState,
+    subs: *mut *mut sift_pg_base::sys::pg::SubqueryScanState,
     csss: *mut *mut sift_abi::PgCustomScanState,
     ists: *mut *mut c_void,
     plans: *mut c_void,

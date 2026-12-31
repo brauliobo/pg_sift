@@ -43,7 +43,6 @@ pub(super) use crate::{
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{JsonbValue, NumericData};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(super) use sift_col_api::shred_host_records::{
     JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JBI_ARRAY_ELEM, JBI_ARRAY_START, JBI_OBJECT_KEY, JBI_OBJECT_START,
@@ -53,6 +52,7 @@ pub(super) use sift_col_api::shred_host_records::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
+use sift_pg_base::sys::pg::{JsonbValue, NumericData};
 unsafe extern "C" {
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }

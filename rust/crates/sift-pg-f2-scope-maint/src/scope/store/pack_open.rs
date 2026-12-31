@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 pub use sift_abi::ffi::CSiftManifestScopeRef;
-pub(crate) unsafe fn sift_f2_scope_ref(plan: *const sift_abi::handles::Plan, ord: i32) -> *const CSiftManifestScopeRef {
+pub(crate) unsafe fn sift_f2_scope_ref(plan: *const sift_pg_sys::pg::Plan, ord: i32) -> *const CSiftManifestScopeRef {
     unsafe {
         if plan.is_null() {
             return ptr::null();

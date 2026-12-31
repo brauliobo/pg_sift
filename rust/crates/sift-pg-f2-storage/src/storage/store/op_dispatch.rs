@@ -307,7 +307,7 @@ pub(super) fn cached_plan(rel: *mut sift_abi::HostRel, flushed: bool) -> Result<
 }
 pub(super) fn hydrate_plan(
     rel: *mut sift_abi::HostRel,
-    plan: *mut sift_abi::handles::Plan,
+    plan: *mut sift_pg_sys::pg::Plan,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {

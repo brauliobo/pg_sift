@@ -671,7 +671,7 @@ sift_pg_base::pg_backend_local! {
         core::cell::RefCell::new(std::collections::HashMap::new());
 }
 pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     prune: *const c_void,
     orig: *const c_void,
     is_real: bool,
@@ -681,7 +681,7 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
     });
 }
 pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     prune_out: *mut *const c_void,
     orig_out: *mut *const c_void,
     is_real_out: *mut bool,
@@ -699,13 +699,13 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut sift_abi::handles::PlanState) {
+pub unsafe extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
     PAR_REG.with(|m| {
         m.borrow_mut().remove(&(ps as usize));
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut sift_abi::handles::PlanState) -> bool {
+pub unsafe extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut sift_pg_base::sys::pg::PlanState) -> bool {
     if kind == 0 {
         EPQ_MT_REG.with(|m| m.borrow().contains_key(&(ps as usize)))
     } else {
@@ -730,7 +730,7 @@ pub unsafe extern "C" fn sift_rs_epq_reg_add(
     }
 }
 pub unsafe extern "C" fn sift_rs_epq_reg_mt_enter(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     orig_out: *mut *const c_void,
     scope_out: *mut u64,
     prev_out: *mut u64,
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn sift_rs_epq_reg_mt_enter(
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_abi::handles::PlanState) -> *const c_void {
+pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_pg_base::sys::pg::PlanState) -> *const c_void {
     let mk = EPQ_LEFT_REG.with(|m| m.borrow().get(&(ps as usize)).copied());
     let Some(mk) = mk else {
         return ptr::null();
@@ -762,7 +762,7 @@ pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_abi::handles::
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut sift_abi::handles::PlanState) {
+pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
     let ent = EPQ_MT_REG.with(|m| m.borrow_mut().remove(&(ps as usize)));
     if let Some(e) = ent {
         crate::cd::epq::sift_rs_epq_scope_gone(e.scope_id, e.prev_active);

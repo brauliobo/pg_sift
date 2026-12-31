@@ -361,7 +361,7 @@ unsafe fn try_fact(
 pub unsafe fn sift_agg_unnest_apply_rel(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    rte_ptr: *mut sift_abi::handles::RangeTblEntry,
+    rte_ptr: *mut sift_pg_sys::pg::RangeTblEntry,
 ) {
     unsafe {
         pg_call(|| {

@@ -229,7 +229,7 @@ fn is_value_text(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<bool, SiftE
 }
 fn is_typeof_number(
     p: &CAggPlan,
-    arg: *const sift_abi::handles::Expr,
+    arg: *const sift_pg_sys::pg::Expr,
     test: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let op = node_inspect(test.cast())?;
@@ -370,7 +370,7 @@ pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: *const sift_abi::PgNode) -> 
         Ok(sift_rs_un_each_kind_slot(&mut (*p.xseed).elem))
     }
 }
-fn value_column(p: &mut CAggPlan, e: *const sift_abi::handles::Expr) -> Result<Option<CSiftAggCol>, SiftError> {
+fn value_column(p: &mut CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<Option<CSiftAggCol>, SiftError> {
     unsafe {
         let Some(x) = p.xseed.as_mut() else {
             return Ok(None);
@@ -480,7 +480,7 @@ pub unsafe fn unnest_column_inner(
 }
 pub unsafe extern "C" fn sift_agg_unnest_column(
     p: *mut CAggPlan,
-    e: *const sift_abi::handles::Expr,
+    e: *const sift_pg_sys::pg::Expr,
     out: *mut CSiftAggCol,
 ) -> bool {
     pg_call_ret(false, || unsafe {

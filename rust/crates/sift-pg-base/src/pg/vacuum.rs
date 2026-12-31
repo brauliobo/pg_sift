@@ -6,7 +6,7 @@ use crate::zero::FromZeros;
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
 use core::ptr;
-use sift_abi::{HostRel, handles};
+use sift_abi::HostRel;
 use sift_pg_sys::pg::{self, ItemPointerData, RelationGetRelid};
 
 crate::from_zeros!(pg::VacuumCutoffs, pg::IndexVacuumInfo);
@@ -19,7 +19,7 @@ pub const COUNTS_FROZEN_PAGES: bool = cfg!(not(feature = "pg17"));
 pub struct VacuumOptions<'a>(&'a pg::VacuumParams);
 
 impl<'a> FromPg<'a> for VacuumOptions<'a> {
-    type Raw = *const handles::VacuumParams;
+    type Raw = *const sift_pg_sys::pg::VacuumParams;
 
     #[inline]
     unsafe fn from_pg(raw: Self::Raw, _: &'a CallScope) -> Result<Self, PgError> {
@@ -74,7 +74,7 @@ pub struct VacuumRel<'a> {
 pub struct VacuumStrategy<'a>(pg::BufferAccessStrategy, PhantomData<&'a HostRel>);
 
 impl<'a> FromPg<'a> for VacuumStrategy<'a> {
-    type Raw = *mut handles::BufferAccessStrategyData;
+    type Raw = *mut sift_pg_sys::pg::BufferAccessStrategyData;
 
     #[inline]
     unsafe fn from_pg(raw: Self::Raw, _: &'a CallScope) -> Result<Self, PgError> {

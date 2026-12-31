@@ -27,11 +27,12 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::acc::Acc;
-use sift_abi::handles::{ParallelContext, SiftAggStarRun};
+use sift_abi::handles::SiftAggStarRun;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::ParallelContext;
 use sift_pg_sys::pg::{GetMemoryChunkSpace, get_hash_memory_limit, parallel_leader_participation};
 use sift_shm::morsel::MorselLanePlan;
 #[inline]
@@ -179,7 +180,7 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
 }
 pub unsafe fn set_alone(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_sys::pg::ParallelContext,
     h: ParHdr<'_>,
     a: bool,
 ) -> Result<(), SiftError> {
@@ -197,7 +198,7 @@ pub unsafe fn set_alone(
 }
 pub unsafe fn lookup_share(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_sys::pg::ParallelContext,
     h: ParHdr<'_>,
     bytes: usize,
 ) -> Result<(), SiftError> {
@@ -433,7 +434,7 @@ pub unsafe fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
 }
 unsafe fn estimate_shape(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     lkb: usize,
 ) -> Result<usize, SiftError> {
     unsafe {
@@ -520,7 +521,7 @@ unsafe fn estimate_shape(
 }
 pub unsafe fn sift_agg_par_node_estimate_planned(
     pn: *mut CSiftAggParNode,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
 ) -> usize {
     unsafe { pwt_pg_entry(|| estimate_shape(&mut *pn, pcxt, 0)) }
 }

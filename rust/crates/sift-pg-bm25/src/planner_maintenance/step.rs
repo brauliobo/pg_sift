@@ -69,7 +69,7 @@ fn sort_docs(
     index: *mut sift_abi::HostRel,
     seg: &SiftSegEntry,
     with_terms: bool,
-) -> Result<(*mut sift_abi::handles::Tuplesortstate, bool), SiftError> {
+) -> Result<(*mut sift_pg_sys::pg::Tuplesortstate, bool), SiftError> {
     // SAFETY: the caller holds the relation open.
     let mut docs = unsafe { WbufReader::open(index, seg, true) }?;
     let sort = maintenance::begin_sort()?;

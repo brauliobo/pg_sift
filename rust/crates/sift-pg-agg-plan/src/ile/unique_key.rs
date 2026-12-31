@@ -32,7 +32,7 @@ pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
 pub unsafe fn sift_agg_var_nonnull(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
-    v: *const sift_abi::handles::Var,
+    v: *const sift_pg_sys::pg::Var,
 ) -> bool {
     let rel: *const sift_abi::PgNode = rel.cast();
     let v: *const sift_abi::PgNode = v.cast();

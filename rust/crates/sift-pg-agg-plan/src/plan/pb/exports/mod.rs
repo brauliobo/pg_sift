@@ -219,7 +219,7 @@ pub unsafe fn sift_agg_rel_paths(
     r: *mut sift_abi::HostPlannerInfo,
     l: *mut sift_abi::HostRelOptInfo,
     ri: u32,
-    t: *mut sift_abi::handles::RangeTblEntry,
+    t: *mut sift_pg_sys::pg::RangeTblEntry,
 ) {
     let r: *mut sift_abi::PgNode = r.cast();
     let t: *mut sift_abi::PgNode = t.cast();

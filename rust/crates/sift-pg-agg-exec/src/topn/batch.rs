@@ -80,7 +80,7 @@ fn index_operand_ok(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(tag == PWT_TAG_PARAM && node_fields(2, n.cast())?[0] == PG_PARAM_EXTERN)
 }
 unsafe fn index_var_ok(
-    v: *const sift_abi::handles::Var,
+    v: *const sift_pg_base::sys::pg::Var,
     rti: u32,
     schema: &CSiftStoreSchema,
     need_opfamily: bool,

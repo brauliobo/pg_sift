@@ -18,7 +18,7 @@ pub struct F1ParScanC {
     pub spec: *const c_void,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub keys: *mut sift_abi::handles::ScanKeyData,
+    pub keys: *mut sift_pg_base::sys::pg::ScanKeyData,
     pub nkeys: c_int,
     pub quals: *const sift_abi::PgList,
     pub snap: *mut HostSnap,

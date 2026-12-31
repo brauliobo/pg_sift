@@ -328,7 +328,7 @@ fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, 
     }
     Ok(keep.len())
 }
-fn build_rest_partlists(f: &mut PartsFilter, plan: *const sift_abi::handles::Plan) -> Result<(), SiftError> {
+fn build_rest_partlists(f: &mut PartsFilter, plan: *const sift_pg_sys::pg::Plan) -> Result<(), SiftError> {
     unsafe {
         if f.rest_cx.is_null() {
             f.rest_cx = sift_r3_uniq_cache_create_cx_try(c"sift cache unique part keys rest".as_ptr(), f.cx)?;

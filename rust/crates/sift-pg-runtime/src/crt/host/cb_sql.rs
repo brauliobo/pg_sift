@@ -389,7 +389,7 @@ pub(crate) unsafe extern "C-unwind" fn limits_assign_cb(_newval: *const c_char, 
         misc::sift_crt_limits_assign(extra.cast(), defs, eff, count);
     }
 }
-pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_abi::handles::QueryDesc, ef: c_int) {
+pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_pg_sys::pg::QueryDesc, ef: c_int) {
     unsafe {
         misc::sift_parallel_check_build();
         if let Some(f) = PREV_GUARD_START.with(Cell::get) {
@@ -416,7 +416,7 @@ pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainStat
         }
     }
 }
-pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_abi::handles::QueryDesc, ef: c_int) {
+pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_pg_sys::pg::QueryDesc, ef: c_int) {
     unsafe {
         let enabled = sift_db_has_extension();
         let fp = if enabled { sift_r3_sift_hooks.start } else { sift_r3_before_hooks.start };
@@ -430,7 +430,7 @@ pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_abi::handles::QueryDes
         }
     }
 }
-pub(crate) unsafe extern "C" fn entry_finish(qd: *mut sift_abi::handles::QueryDesc) {
+pub(crate) unsafe extern "C" fn entry_finish(qd: *mut sift_pg_sys::pg::QueryDesc) {
     unsafe {
         let fp = if sift_db_has_extension() { sift_r3_sift_hooks.finish } else { sift_r3_before_hooks.finish };
         if let Some(f) = fp {

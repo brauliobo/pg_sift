@@ -29,7 +29,7 @@ unsafe extern "C" {
         quals: *mut sift_abi::PgList,
         idx: c_int,
         clauses: *mut sift_abi::PgList,
-        array: *mut *mut sift_abi::handles::Expr,
+        array: *mut *mut sift_pg_base::sys::pg::Expr,
     ) -> *mut sift_abi::PgList;
     fn sift_prune_make(
         root: *mut sift_abi::HostPlannerInfo,
@@ -37,19 +37,19 @@ unsafe extern "C" {
         paths: *mut sift_abi::PgList,
         quals: *mut sift_abi::PgList,
         count: *mut c_int,
-    ) -> *mut sift_abi::handles::PartitionPruneInfo;
+    ) -> *mut sift_pg_base::sys::pg::PartitionPruneInfo;
     fn sift_prune_relations(
         root: *mut sift_abi::HostPlannerInfo,
-        pr: *mut sift_abi::handles::PartitionPruneInfo,
+        pr: *mut sift_pg_base::sys::pg::PartitionPruneInfo,
         idx: c_int,
         rels: *mut sift_abi::PgList,
         uses_array: *mut bool,
         initial: *mut bool,
     ) -> *mut sift_abi::PgList;
     fn sift_prune_begin(
-        pr: *mut sift_abi::handles::PartitionPruneInfo,
-        array: *mut sift_abi::handles::Expr,
-        ps: *mut sift_abi::handles::PlanState,
+        pr: *mut sift_pg_base::sys::pg::PartitionPruneInfo,
+        array: *mut sift_pg_base::sys::pg::Expr,
+        ps: *mut sift_pg_base::sys::pg::PlanState,
         groups: *mut c_int,
         length: *mut c_int,
         out: *mut *mut sift_abi::handles::PruneKeepCx,
@@ -57,9 +57,9 @@ unsafe extern "C" {
     ) -> sift_abi::SiftStatus;
     fn sift_prune_levels(
         kc: *mut sift_abi::handles::PruneKeepCx,
-        pr: *mut sift_abi::handles::PartitionPruneInfo,
+        pr: *mut sift_pg_base::sys::pg::PartitionPruneInfo,
         rels: *mut sift_abi::PgList,
-        ps: *mut sift_abi::handles::PlanState,
+        ps: *mut sift_pg_base::sys::pg::PlanState,
         group: c_int,
         offset: *mut c_int,
         count: *mut c_int,
@@ -70,7 +70,7 @@ unsafe extern "C" {
     fn sift_prune_init(
         kc: *mut sift_abi::handles::PruneKeepCx,
         levels: *mut sift_abi::handles::PruneLevel,
-        ps: *mut sift_abi::handles::PlanState,
+        ps: *mut sift_pg_base::sys::pg::PlanState,
         idx: c_int,
         array: bool,
         err: *mut sift_abi::SiftErrBuf,
@@ -78,20 +78,20 @@ unsafe extern "C" {
     fn sift_prune_prepare(
         kc: *mut sift_abi::handles::PruneKeepCx,
         lv: *mut sift_abi::handles::PruneLevel,
-        ps: *mut sift_abi::handles::PlanState,
+        ps: *mut sift_pg_base::sys::pg::PlanState,
         idx: c_int,
         count: c_int,
     ) -> bool;
     fn sift_prune_match(
         kc: *mut sift_abi::handles::PruneKeepCx,
         levels: *mut sift_abi::handles::PruneLevel,
-        ps: *mut sift_abi::handles::PlanState,
+        ps: *mut sift_pg_base::sys::pg::PlanState,
     ) -> c_int;
     fn sift_prune_end(kc: *mut sift_abi::handles::PruneKeepCx, success: bool) -> *mut PgBitmapset;
-    fn sift_prune_startup(pr: *mut sift_abi::handles::PartitionPruneInfo) -> bool;
+    fn sift_prune_startup(pr: *mut sift_pg_base::sys::pg::PartitionPruneInfo) -> bool;
     fn sift_prune_share(
         root: *mut sift_abi::HostPlannerInfo,
-        pr: *mut sift_abi::handles::PartitionPruneInfo,
+        pr: *mut sift_pg_base::sys::pg::PartitionPruneInfo,
         array: *mut sift_abi::PgNode,
         equal: *mut bool,
         length: *mut f64,
@@ -211,7 +211,7 @@ unsafe fn part_prune_keep_unit(
     prune: *mut u8,
     prune_rels: *mut u8,
     prune_array: *mut u8,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     eflags: c_int,
 ) -> Result<Option<KeptParts>, SiftError> {
     unsafe {
@@ -283,7 +283,7 @@ unsafe fn part_prune_keep_all_rs(
     prune_rels: *mut u8,
     prune_array: *mut u8,
     prune_opt: *mut sift_abi::PgList,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     eflags: c_int,
 ) -> Result<Option<KeptParts>, SiftError> {
     unsafe {
@@ -328,7 +328,7 @@ unsafe fn part_prune_keep_all_rs(
 }
 pub unsafe extern "C" fn sift_agg_part_prune_exec(
     spec: *mut CSiftAggSpec,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     eflags: c_int,
 ) {
     pg_run_void(|| unsafe {
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut sift_abi::PgList, s:
 pub unsafe extern "C" fn sift_agg_part_prune_packed(
     p: *mut sift_abi::PgList,
     np: c_int,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_base::sys::pg::PlanState,
     ef: c_int,
     k: *mut *mut sift_abi::PgBitmapset,
 ) -> bool {

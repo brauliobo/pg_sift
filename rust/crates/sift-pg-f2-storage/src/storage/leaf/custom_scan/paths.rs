@@ -1,9 +1,7 @@
 use core::ffi::c_void;
-use sift_abi::handles::{
-    ExprState, PathKey, PathTarget, PlanState, ScopeSpec, SiftKeyMap, SiftScopeExecStats, SiftScopeInputLayout,
-    Tuplesortstate, Tuplestorestate,
-};
+use sift_abi::handles::{ScopeSpec, SiftKeyMap, SiftScopeExecStats, SiftScopeInputLayout};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{ExprState, PathKey, PathTarget, PlanState, Tuplesortstate, Tuplestorestate};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_limit_or(p_0: *mut *mut sift_abi::HostPlannerInfo, p_1: *mut *mut c_void, p_2: *mut *mut c_void, p_3: *mut *mut sift_abi::PgList, p_4: *mut *mut PathTarget, p_5: *mut *mut sift_abi::PgList, u_0: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, w_3: *mut u32, w_4: *mut u32, s_0: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool, b_3: *mut bool, b_4: *mut bool, f_0: *mut f64, f_1: *mut f64, f_2: *mut f64, f_3: *mut f64);
     pub(super) fn sift_pg_f2exec_pathkey_sortop(p_0: *mut *mut c_void, p_1: *mut *mut sift_abi::HostRelOptInfo, p_2: *mut *mut PathKey, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, s_0: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
@@ -15,7 +13,7 @@ sift_pg_base::pg_status! {
     #[link_name = "sift_pg_tuplesort_perform"]
     pub(super) fn sift_pg_f2exec_tuplesort_performsort(p_0: *mut Tuplesortstate);
     #[link_name = "sift_pg_tuplesort_end"]
-    pub fn sift_pg_f2exec_tuplesort_end(p_0: *mut sift_abi::handles::Tuplesortstate);
+    pub fn sift_pg_f2exec_tuplesort_end(p_0: *mut sift_pg_sys::pg::Tuplesortstate);
     pub(super) fn sift_pg_f2exec_make_single_tuple_table_slot(p_0: *mut *mut sift_abi::PgTupleDesc, b_0: bool);
     #[link_name = "sift_pg_exec_drop_slot"]
     pub fn sift_pg_f2exec_exec_drop_single_tuple_table_slot(p_0: *mut sift_abi::HostSlot);
@@ -29,17 +27,17 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_analyze(p_0: *mut sift_abi::PgExplainState, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_spec(p_0: *mut *mut c_void, p_1: *mut *mut sift_abi::PgList, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut sift_abi::PgList, p_4: *mut *mut sift_abi::PgExprContext, p_5: *mut *mut sift_abi::HostSnap, p_6: *mut *mut PlanState, p_7: *mut *mut sift_abi::PgList, p_8: *mut *mut sift_abi::HostSlot, p_9: *mut *mut sift_abi::HostSlot, u_0: *mut u64, u_1: *mut u64, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_pg_try(p_0: *mut *mut c_void, p_1: *mut sift_abi::PgExecutorState, s_1: i32, b_0: bool);
-    pub(super) fn sift_pg_f2exec_exec_proc_node(p_0: *mut *mut sift_abi::handles::PlanState, b_0: *mut bool);
+    pub(super) fn sift_pg_f2exec_exec_proc_node(p_0: *mut *mut sift_pg_sys::pg::PlanState, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_exec_re_scan(p_0: *mut PlanState);
-    pub(super) fn sift_pg_f2exec_exec_init_expr(p_0: *mut *mut sift_abi::handles::Expr, p_1: *mut PlanState);
+    pub(super) fn sift_pg_f2exec_exec_init_expr(p_0: *mut *mut sift_pg_sys::pg::Expr, p_1: *mut PlanState);
     pub(super) fn sift_pg_f2exec_exec_eval_expr_switch_context(p_0: *mut ExprState, p_1: *mut sift_abi::PgExprContext, p_2: *mut PlanState, u_0: *mut u64, b_0: *mut bool);
-    pub(super) fn sift_pg_f2exec_exec_get_result_type(p_0: *mut *mut sift_abi::handles::PlanState, s_1: *mut i32);
+    pub(super) fn sift_pg_f2exec_exec_get_result_type(p_0: *mut *mut sift_pg_sys::pg::PlanState, s_1: *mut i32);
     pub(super) fn sift_pg_f2exec_slot_getattr(p_0: *mut sift_abi::HostSlot, p_1: *mut *mut sift_abi::PgTupleDesc, u_0: *mut u64, s_1: i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_slot_getallattrs(p_0: *mut sift_abi::HostSlot);
     pub(super) fn sift_pg_f2exec_tuple_desc_init_entry_collation(p_0: *mut sift_abi::PgTupleDesc, w_1: u32, s_1: i32);
     pub(super) fn sift_pg_f2exec_tupdesc_finalize(p_0: *mut sift_abi::PgTupleDesc);
     pub(super) fn sift_pg_f2exec_free_tuple_desc(p_0: *mut sift_abi::PgTupleDesc);
-    pub(super) fn sift_pg_f2exec_create_standalone_expr_context(p_0: *mut *mut sift_abi::handles::EState, b_0: bool);
+    pub(super) fn sift_pg_f2exec_create_standalone_expr_context(p_0: *mut *mut sift_pg_sys::pg::EState, b_0: bool);
     pub(super) fn sift_pg_f2exec_tuplestore_gettupleslot(p_0: *mut Tuplestorestate, p_1: *mut sift_abi::HostSlot, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_exec_scan(p_0: *mut *mut c_void, p_1: *mut c_void);
     pub(super) fn sift_pg_f2exec_tts_values(p_0: *mut *mut sift_abi::HostSlot, p_1: *mut *mut bool, p_2: *mut *mut sift_abi::PgTupleDesc, s_0: *mut i32);

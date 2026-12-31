@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: *mut sift_abi
     });
 }
 pub(crate) unsafe fn sift_host_test_list_emit_cell(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     p0: *const c_char,
     l0: u32,
     n0: bool,
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
     });
 }
 pub(crate) unsafe fn sift_host_test_list_emit_cube(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     part_gen: i64,
     ng: i32,
     covered: i32,

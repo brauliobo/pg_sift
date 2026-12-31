@@ -55,10 +55,10 @@ rs_safe fn sift_agg_asof_paths(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const sift_abi::handles::Path) -> bool;
+c_safe fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const sift_pg_base::sys::pg::Path) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32;
 #[cfg(feature = "host-pg")]
@@ -68,12 +68,12 @@ c_unsafe fn sift_agg_semi_paths(
     o: *mut sift_abi::HostRelOptInfo,
     i: *mut sift_abi::HostRelOptInfo,
     jt: u32,
-    ex: *mut sift_abi::handles::JoinPathExtraData,
+    ex: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_rel_paths(r: *mut sift_abi::HostPlannerInfo, l: *mut sift_abi::HostRelOptInfo, ri: u32, t: *mut sift_abi::handles::RangeTblEntry);
+rs_unsafe fn sift_agg_rel_paths(r: *mut sift_abi::HostPlannerInfo, l: *mut sift_abi::HostRelOptInfo, ri: u32, t: *mut sift_pg_base::sys::pg::RangeTblEntry);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_subquery_ordered(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rti: u32);
 #[cfg(feature = "host-pg")]
@@ -603,7 +603,7 @@ rs_safe fn sift_agg_join_paths(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_materialize_inner(
@@ -612,12 +612,12 @@ rs_safe fn sift_agg_materialize_inner(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_unnest_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte_ptr: *mut sift_abi::handles::RangeTblEntry);
+rs_unsafe fn sift_agg_unnest_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte_ptr: *mut sift_pg_base::sys::pg::RangeTblEntry);
 }

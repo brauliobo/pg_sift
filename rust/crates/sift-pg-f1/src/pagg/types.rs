@@ -386,7 +386,7 @@ pub unsafe fn sift_cdsets_build(
     cal: c_int,
     leaf: *const c_int,
     nleaf: c_int,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() {

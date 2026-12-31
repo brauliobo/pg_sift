@@ -25,7 +25,7 @@ use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
 };
 pub unsafe fn sift_rs_test_scope_expand_emit(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     rows: *const u32,
     keys: *const i64,
     entries: u32,
@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_test_scope_expand_emit(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     nscopes: c_int,
     njournals: *const c_int,
     floors: *const SiftConnStampC,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
     }
 }
 pub unsafe fn sift_rs_test_scope_stamps_emit(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     why: c_int,
     nj: c_int,
     st: *const SiftConnStampC,
@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_test_scope_stamps_emit(
     }
 }
 pub unsafe fn sift_rs_test_changed_emit(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     why: c_int,
     keys: *const i64,
     nkeys: u32,
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_test_scope_price_sql(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     legs: *const SiftScopeLegC,
     n: c_int,
     pred_text_cb: unsafe extern "C" fn(

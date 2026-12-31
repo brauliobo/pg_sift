@@ -535,7 +535,7 @@ sift_pg_base::from_zeros!(CSiftPreaggStored);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreQuals {
-    pub keys: *mut sift_abi::handles::ScanKeyData,
+    pub keys: *mut sift_pg_sys::pg::ScanKeyData,
     pub nkeys: c_int,
     pub _pad0: u32,
     pub preds: *mut SiftColPred,

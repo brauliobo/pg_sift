@@ -531,7 +531,7 @@ unsafe extern "C" {
     fn f2e_loc_packed(packed: *mut c_void, version: u64, hit: *mut *mut c_void, arg: *mut *mut c_void);
 }
 sift_pg_base::pg_status! {
-    fn f2e_loc_finish(rel: *mut HostRel, plan: *mut sift_abi::handles::Plan, read: *mut c_void, loc: *mut c_void, remap: *mut c_void, check: *mut c_void, arg: *mut c_void, tid: u64, attempt: i32, found: bool, published: bool, result: *mut bool);
+    fn f2e_loc_finish(rel: *mut HostRel, plan: *mut sift_pg_sys::pg::Plan, read: *mut c_void, loc: *mut c_void, remap: *mut c_void, check: *mut c_void, arg: *mut c_void, tid: u64, attempt: i32, found: bool, published: bool, result: *mut bool);
     fn f2e_loc_plan(rel: *mut HostRel, pins: *mut sift_abi::HostMemCtx, retry: bool, plan: *mut *mut c_void);
     fn f2e_loc_begin(rel: *mut HostRel, guarded: *mut bool, is_index: *mut bool);
     fn f2e_loc_accept(buffer: *mut c_void, entry: *mut c_void, row: i32, arg: *mut c_void, accept: *mut c_void, accepted: *mut bool);

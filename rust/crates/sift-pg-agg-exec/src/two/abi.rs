@@ -37,7 +37,7 @@ impl Default for CTwoArm {
 pub struct CTwoDim {
     pub rel: *mut HostRel,
     pub rels: *mut PgBitmapset,
-    pub path: *mut sift_abi::handles::Path,
+    pub path: *mut sift_pg_base::sys::pg::Path,
     pub kind: c_int,
     pub cell_keys: *mut sift_abi::PgList,
     pub spine_keys: *mut PgList,
@@ -127,7 +127,7 @@ pub struct CTwoStateTail {
     pub n_arm_groups: c_int,
     pub arm_group_at: c_int,
     pub jexpr_cache: *mut *mut *mut c_void,
-    pub sorted: *mut sift_abi::handles::Tuplesortstate,
+    pub sorted: *mut sift_pg_base::sys::pg::Tuplesortstate,
     pub sorted_slot: *mut c_void,
     pub id_attno: c_int,
     pub disjoint_arms: *mut PgBitmapset,

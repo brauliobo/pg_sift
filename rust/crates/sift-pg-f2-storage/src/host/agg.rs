@@ -63,7 +63,7 @@ rs_unsafe fn sift_agg_scope_route_key(
     fact_att: i16,
     pairs_att: i16,
     ord: *mut c_int,
-    keys: *mut *mut sift_abi::handles::Expr,
+    keys: *mut *mut sift_pg_sys::pg::Expr,
     summary: *mut u32,
 ) -> bool;
 rs_unsafe fn sift_agg_scope_topk_paths(

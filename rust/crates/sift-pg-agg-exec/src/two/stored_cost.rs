@@ -67,7 +67,7 @@ unsafe fn var_rel_width(
     let vf = node_fields(0, e.cast())?;
     Ok(unsafe { sift_plan_width(root, vf[0] as u32, vf[1] as i16, fallback) })
 }
-unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_abi::handles::Expr, typid: u32) -> Result<i32, SiftError> {
+unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_pg_base::sys::pg::Expr, typid: u32) -> Result<i32, SiftError> {
     unsafe {
         let tm = c_try(|| exprTypmod(e.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
@@ -160,7 +160,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
     }
 }
 unsafe fn two_arm_star_sel(
-    g: *const sift_abi::handles::CustomPath,
+    g: *const sift_pg_base::sys::pg::CustomPath,
     spec: *const CSiftAggSpec,
 ) -> Result<f64, SiftError> {
     unsafe {
@@ -238,7 +238,7 @@ unsafe fn index_probe_cost(
     if path.is_null() || node_tag(path.cast()) != PWT_TAG_INDEXPATH {
         return Ok(0.0);
     }
-    unsafe { c_try(|| sift_plan_index_cost(root, path.cast::<sift_abi::handles::IndexPath>().cast_mut())) }
+    unsafe { c_try(|| sift_plan_index_cost(root, path.cast::<sift_pg_base::sys::pg::IndexPath>().cast_mut())) }
 }
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,

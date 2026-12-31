@@ -241,7 +241,7 @@ pub fn pgexpr_renumber(
 }
 pub fn pgexpr_open(
     cx: *mut sift_abi::HostMemCtx,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     e: *mut sift_abi::PgNode,
     nin: i32,
     pin: *const CSiftAggPgIn,

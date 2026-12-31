@@ -43,7 +43,7 @@ pub struct CEvTrigInfo {
 }
 fn alter_derived_tree(
     oid: u32,
-    stmt: *mut sift_abi::handles::AlterTableStmt,
+    stmt: *mut sift_pg_base::sys::pg::AlterTableStmt,
     cmds: *mut sift_abi::PgList,
     rebind: bool,
     tuning: bool,
@@ -55,7 +55,7 @@ fn alter_derived_tree(
     }
     alter_tree_finish_leaf(oid, rebind)
 }
-fn alter_index_options(stmt: *mut sift_abi::handles::AlterTableStmt, before: bool) -> Result<(), SiftError> {
+fn alter_index_options(stmt: *mut sift_pg_base::sys::pg::AlterTableStmt, before: bool) -> Result<(), SiftError> {
     let sc = alter_idx_scan_leaf(stmt.cast())?;
     if !sc.has_opts {
         return Ok(());

@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_cset_build(
     keys: *const i64,
     nd: u32,
     limit: u32,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     built: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -389,7 +389,7 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
 pub unsafe extern "C" fn sift_rs_cset_build_pres(
     c: *const SiftCPaggColC,
     max_bytes: usize,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     built: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

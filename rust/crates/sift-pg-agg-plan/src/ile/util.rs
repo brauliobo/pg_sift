@@ -16,13 +16,14 @@ use core::ffi::{c_char, c_int};
 use core::sync::atomic::Ordering;
 use core::{mem, ptr};
 use sift_abi::PgList;
-use sift_abi::handles::{Path, SiftAggSource, SiftAggVexpr, SiftCardStatsView};
+use sift_abi::handles::{SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::pg::planner;
 use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
 #[repr(C)]
 struct CSiftGjBits {

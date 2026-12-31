@@ -1,7 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use sift_abi::handles::{
-    BufferAccessStrategyData, HeapTupleData, IndexBulkDeleteResult, SampleScanState, SiftTblParallel,
-    TableScanDescData, Tuplesortstate, VacuumParams, ValidateIndexState,
+use sift_abi::handles::SiftTblParallel;
+use sift_pg_base::sys::pg::{
+    BufferAccessStrategyData, HeapTupleData, IndexBulkDeleteResult, SampleScanState, TableScanDescData, Tuplesortstate,
+    VacuumParams, ValidateIndexState,
 };
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_init_parallel(tblparallel: *mut SiftTblParallel, in_relation: *mut sift_abi::HostRel);

@@ -484,7 +484,7 @@ pub unsafe fn sift_r3_gtopk_sort_begin(
     items: *const CSiftAggTopKItem,
     k: u32,
     ties: bool,
-) -> Result<(*mut sift_abi::handles::Tuplesortstate, *mut u8, *mut u8), SiftError> {
+) -> Result<(*mut sift_pg_base::sys::pg::Tuplesortstate, *mut u8, *mut u8), SiftError> {
     let mut sort = core::ptr::null_mut();
     let mut input = core::ptr::null_mut();
     let mut output = core::ptr::null_mut();
@@ -507,7 +507,7 @@ pub unsafe fn sift_r3_gtopk_sort_begin(
     Ok((sort.cast(), input.cast(), output.cast()))
 }
 pub unsafe fn sift_r3_gtopk_sort_put(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     in_slot: *mut u8,
     natts: i32,
     values: *const u64,
@@ -521,7 +521,7 @@ pub unsafe fn sift_r3_gtopk_sort_put(
     Ok(())
 }
 pub unsafe fn sift_r3_gtopk_sort_next(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     out_slot: *mut u8,
 ) -> Result<(*const u64, *const bool), SiftError> {
     let mut values = core::ptr::null_mut();
@@ -534,7 +534,7 @@ pub unsafe fn sift_r3_gtopk_sort_next(
     Ok((values.cast(), nulls.cast()))
 }
 pub unsafe fn sift_r3_gtopk_sort_end(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     in_slot: *mut u8,
     out_slot: *mut u8,
 ) {

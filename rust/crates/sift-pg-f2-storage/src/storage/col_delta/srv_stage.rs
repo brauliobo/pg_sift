@@ -514,8 +514,8 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
     env: *const sift_abi::handles::SiftF2DiffEnv,
     st: *mut CTxnStage,
-    oldt: *mut sift_abi::handles::HeapTupleData,
-    newt: *mut sift_abi::handles::HeapTupleData,
+    oldt: *mut sift_pg_sys::pg::HeapTupleData,
+    newt: *mut sift_pg_sys::pg::HeapTupleData,
     old_tid: u64,
     index_unchanged: bool,
 ) -> bool {

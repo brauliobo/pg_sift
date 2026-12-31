@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_cc_order(c: *const sift_abi::handles::SiftCc) -> c
     unsafe { cc_query_rs(c.cast(), |rs| sift_rs_cc_order(rs.cast())) }
 }
 pub unsafe extern "C" fn sift_cc_encode(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     kind: i32,
     keys: *const i64,
     n: u32,
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_cc_sum(c: *const sift_abi::handles::SiftCc, bits: 
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode_strs(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     off: *const u32,
     bytes: *const c_char,
     n: u32,
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_cc_encode_strs(
     }
 }
 pub unsafe extern "C" fn sift_cc_encode_strs_dict(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     off: *const u32,
     bytes: *const c_char,
     n: u32,
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
     }
 }
 pub unsafe extern "C" fn sift_cc_encode_bits(
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     words: *const u64,
     nbits: u32,
     pol: *const SiftCcPolicy,

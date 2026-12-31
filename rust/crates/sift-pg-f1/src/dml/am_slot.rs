@@ -270,7 +270,9 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut sift_abi::HostSlot, src: 
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut sift_abi::HostSlot) -> *mut sift_abi::handles::HeapTupleData {
+pub unsafe extern "C" fn sift_rs_f1_slot_htup(
+    sl: *mut sift_abi::HostSlot,
+) -> *mut sift_pg_base::sys::pg::HeapTupleData {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
@@ -287,7 +289,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut sift_abi::HostSlot) -> *m
 pub unsafe extern "C" fn sift_rs_f1_slot_mtup(
     sl: *mut sift_abi::HostSlot,
     extra: u32,
-) -> *mut sift_abi::handles::MinimalTupleData {
+) -> *mut sift_pg_base::sys::pg::MinimalTupleData {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
@@ -425,7 +427,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_ins(
     sl: *mut sift_abi::HostSlot,
     cid: u32,
     opt: c_int,
-    bi: *mut sift_abi::handles::BulkInsertStateData,
+    bi: *mut sift_pg_base::sys::pg::BulkInsertStateData,
 ) {
     unsafe {
         tbl_pg_void(rel, || {
@@ -442,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_ins_spec(
     sl: *mut sift_abi::HostSlot,
     cid: u32,
     opt: c_int,
-    _bi: *mut sift_abi::handles::BulkInsertStateData,
+    _bi: *mut sift_pg_base::sys::pg::BulkInsertStateData,
     tok: u32,
 ) {
     unsafe { tbl_pg_void(rel, || insert_one_rs(rel, sl.cast(), cid, opt, tok)) };
@@ -454,7 +456,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
     n: c_int,
     cid: u32,
     opt: c_int,
-    bi: *mut sift_abi::handles::BulkInsertStateData,
+    bi: *mut sift_pg_base::sys::pg::BulkInsertStateData,
 ) {
     unsafe {
         tbl_pg_void(rel, || {

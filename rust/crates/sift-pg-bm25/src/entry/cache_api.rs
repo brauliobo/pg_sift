@@ -26,7 +26,7 @@ use crate::consts::SIFT_SIMD_ALIGN;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHitSpill {
-    pub sort: *mut sift_abi::handles::Tuplesortstate,
+    pub sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     pub ordered: *mut c_void,
     pub remaining: u64,
 }
@@ -70,7 +70,7 @@ unsafe fn pg_cache_alloc_aligned_no_oom(cx: *mut sift_abi::HostMemCtx, size: usi
 }
 #[inline]
 unsafe fn pg_tsort_get_bytes(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     dst: *mut u8,
     len: usize,
 ) -> Result<bool, SiftError> {

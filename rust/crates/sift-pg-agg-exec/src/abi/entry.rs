@@ -44,8 +44,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
-use sift_abi::handles::{ExprState, SiftAggSpec, SiftTwoExtPlan};
+use sift_abi::handles::{SiftAggSpec, SiftTwoExtPlan};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::ExprState;
 pub unsafe fn group_dist_init(g: *mut CSiftAggGroup) {
     crate::common::pg_run_void(|| unsafe { sift_rs_group_dist_init(g) });
 }

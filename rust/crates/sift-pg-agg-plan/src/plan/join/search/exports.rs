@@ -10,7 +10,6 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
-use sift_abi::handles::EquivalenceClass;
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{
@@ -18,6 +17,7 @@ use sift_col_api::agg_join::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
+use sift_pg_sys::pg::EquivalenceClass;
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
     epoch: u64,
@@ -390,7 +390,7 @@ pub fn sift_agg_materialize_inner(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
     let joinrel: *mut u8 = joinrel.cast();
     let extra: *mut u8 = extra.cast();
@@ -425,7 +425,7 @@ pub fn sift_agg_join_paths(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
     let joinrel: *mut u8 = joinrel.cast();
     let extra: *mut u8 = extra.cast();

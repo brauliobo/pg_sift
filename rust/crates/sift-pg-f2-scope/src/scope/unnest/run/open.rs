@@ -50,7 +50,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     rows: *mut c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,

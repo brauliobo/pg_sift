@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_f2s_dims_layout(
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
 ) {
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan));
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
 ) {
     unsafe {
         crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_handoff_rewrite_mpost(out, old.cast(), plan.cast()));
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
 }
 pub(crate) unsafe fn sift_f2s_handoff_build_object(
     old: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     summary: *const c_void,
     sw: *mut crate::cube::abi::SiftScopeWriteC,
     new_hdr_out: *mut c_void,

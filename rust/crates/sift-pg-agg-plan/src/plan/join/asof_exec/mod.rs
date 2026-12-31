@@ -181,7 +181,7 @@ pub fn sift_agg_asof_paths(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
-    extra: *mut sift_abi::handles::JoinPathExtraData,
+    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
     let extra: *mut sift_abi::PgNode = extra.cast();
     unsafe {

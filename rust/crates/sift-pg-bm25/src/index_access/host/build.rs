@@ -31,7 +31,7 @@ pub(crate) struct Bm25aRunMeta {
 #[repr(C)]
 #[derive(Debug, Default)]
 pub(crate) struct BuildStorage {
-    pub fs: *mut sift_abi::handles::FileSet,
+    pub fs: *mut sift_pg_base::sys::pg::FileSet,
     pub arena: *mut c_void,
     pub ref_p: *mut c_void,
     pub cut_ptr: *mut c_void,

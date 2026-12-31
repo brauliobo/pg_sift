@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
     scan: *const sift_abi::handles::SiftAggScan,
     groups: f64,
     input_rows: f64,
-    path: *mut sift_abi::handles::Path,
+    path: *mut sift_pg_sys::pg::Path,
     scale_out: *mut f64,
     out: &mut f64,
     err: &mut SiftErrBuf,

@@ -1,7 +1,6 @@
 use crate::preagg::derived::maintenance::ConditionalLockRelation;
 use crate::preagg::pdl::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::{c_char, c_int};
-use sift_abi::handles::StringInfoData;
 use sift_abi::{HostRel, HostSnap, PgBitmapset, PgIndexInfo, PgList, PgNode};
 use sift_pg_agg_exec::abi::pg_sys as agg_pg;
 use sift_pg_base::pg::externs::{
@@ -9,7 +8,7 @@ use sift_pg_base::pg::externs::{
 };
 use sift_pg_base::pg::{externs as pge, server as pgs};
 use sift_pg_sys::pg::{
-    AcceptInvalidationMessages, ConditionalLockRelationOid, LockRelationOid, get_partition_parent,
+    AcceptInvalidationMessages, ConditionalLockRelationOid, LockRelationOid, StringInfoData, get_partition_parent,
     get_rel_relispartition, get_relname_relid, plan_create_index_workers, quote_qualified_identifier,
 };
 unsafe extern "C" {
@@ -32,7 +31,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn free_attrmap(map: *mut u8);
     fn predicate_implied_by(predicate_list: *mut PgList, clause_list: *mut PgList, weak: bool) -> bool;
-    fn appendStringInfoString(str: *mut sift_abi::handles::StringInfoData, s: *const c_char);
+    fn appendStringInfoString(str: *mut sift_pg_sys::pg::StringInfoData, s: *const c_char);
     fn sift_subxact_rethrow(e: *mut sift_abi::PgErrorData);
     fn sift_xact_touch();
     fn SplitIdentifierString(rawstring: *mut c_char, separator: c_char, namelist: *mut *mut PgList) -> bool;

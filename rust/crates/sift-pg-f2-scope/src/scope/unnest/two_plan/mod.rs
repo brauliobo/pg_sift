@@ -34,7 +34,7 @@ use sift_pg_agg_plan::plan::consts::F_INTERVAL_PL_DATE;
 #[derive(Copy, Clone, Debug)]
 pub struct StreamOutput {
     pub slot: c_int,
-    pub constant: *const sift_abi::handles::Const,
+    pub constant: *const sift_pg_sys::pg::Const,
 }
 impl Default for StreamOutput {
     fn default() -> Self {

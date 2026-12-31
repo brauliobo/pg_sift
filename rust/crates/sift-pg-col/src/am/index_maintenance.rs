@@ -8,13 +8,14 @@ use crate::host::types::{CParentKey, CVxidConflict, SiftConnSpecsC};
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{IndexBulkDeleteResult, IndexStmt, IndexVacuumInfo, SiftColFormatOps};
+use sift_abi::handles::SiftColFormatOps;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::sys::pg::{IndexBulkDeleteResult, IndexStmt, IndexVacuumInfo};
 pub unsafe fn sift_r3_col_vacuum_stats_try(
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) -> Result<*mut c_void, SiftError> {
     if !stats.is_null() {
         return Ok(stats.cast());
@@ -63,7 +64,7 @@ pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), 
         Ok((flags.journal_ready, flags.tracks_addresses, ops))
     }
 }
-pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const sift_abi::handles::IndexStmt) -> *const c_char {
+pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const sift_pg_base::sys::pg::IndexStmt) -> *const c_char {
     let index_statement = unsafe { access::sift_cm_index_statement((stmt as *mut u8).cast()) };
     index_statement.name.cast()
 }
@@ -92,7 +93,7 @@ unsafe fn map_palloc_free<S: Copy, D>(src: *mut S, n: usize, f: impl Fn(S) -> D)
 }
 pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
-    stmt: *mut sift_abi::handles::IndexStmt,
+    stmt: *mut sift_pg_base::sys::pg::IndexStmt,
 ) -> Result<(*mut CParentKey, c_int), SiftError> {
     unsafe {
         let (mut c_i1, mut c_p1) = (0i64, ptr::null_mut());

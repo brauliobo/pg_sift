@@ -1,7 +1,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::{
-    BulkInsertStateData, ParallelTableScanDescData, ScanKeyData, TableScanDescData, TmFailureData, ValidateIndexState,
+use sift_abi::handles::TmFailureData;
+use sift_pg_base::sys::pg::{
+    BulkInsertStateData, ParallelTableScanDescData, ScanKeyData, TableScanDescData, ValidateIndexState,
 };
 #[inline]
 pub fn item_ptr_bound_pack(t: CItemPointerData) -> u64 {

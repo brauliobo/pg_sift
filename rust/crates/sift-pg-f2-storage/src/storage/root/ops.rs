@@ -62,7 +62,7 @@ unsafe extern "C" fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
-) -> *mut sift_abi::handles::IndexBuildResult {
+) -> *mut sift_pg_sys::pg::IndexBuildResult {
     unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info.cast()).cast() }
 }
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {

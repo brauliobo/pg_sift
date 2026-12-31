@@ -36,7 +36,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_fold_open(p0: *mut SiftSrcFold, open_fn: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg, out: *mut *mut SiftAggSource, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_prefix(p0: *mut SiftSrcFold, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_scan_end(p0: *mut SiftSrcFold, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_fold_scan_quals(nkeys: i64, keys: *mut sift_abi::handles::ScanKeyData, p0: *mut sift_abi::HostRel, out: *mut *mut sift_abi::PgList, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_fold_scan_quals(nkeys: i64, keys: *mut sift_pg_base::sys::pg::ScanKeyData, p0: *mut sift_abi::HostRel, out: *mut *mut sift_abi::PgList, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_state(p0: *mut SiftSrcFold) -> *mut SiftSrcFoldState;
     pub fn sift_cm_fold_uncast(p0: *mut SiftSrcFold, p1: *mut CSiftBatchSel, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_update_stats(p0: *mut SiftSrcFold, p1: *const u64);

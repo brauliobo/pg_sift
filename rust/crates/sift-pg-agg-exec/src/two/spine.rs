@@ -72,7 +72,7 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
 unsafe fn dim_pair(
     t: &mut CTwoPlan,
     dim_idx: c_int,
-    ri: *mut sift_abi::handles::RestrictInfo,
+    ri: *mut sift_pg_base::sys::pg::RestrictInfo,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut equality = false;
@@ -143,7 +143,7 @@ struct JoinStep {
 }
 unsafe fn decompose_join(
     t: &CTwoPlan,
-    mut p: *const sift_abi::handles::Path,
+    mut p: *const sift_pg_base::sys::pg::Path,
     steps: &mut Vec<JoinStep>,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -230,7 +230,7 @@ unsafe fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: *const PgList
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
     }
 }
-unsafe fn try_join_path(t: &mut CTwoPlan, p: *const sift_abi::handles::Path) -> Result<bool, SiftError> {
+unsafe fn try_join_path(t: &mut CTwoPlan, p: *const sift_pg_base::sys::pg::Path) -> Result<bool, SiftError> {
     unsafe {
         let mut steps = Vec::new();
         if !{ decompose_join(t, p, &mut steps) }? || steps.is_empty() {

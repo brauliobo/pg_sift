@@ -31,7 +31,7 @@ pub struct SiftConnProbeC {
     pub _pad2: u32,
     pub snap: *mut HostSnap,
     pub cx: *mut HostMemCtx,
-    pub seen: *mut sift_abi::handles::HTAB,
+    pub seen: *mut sift_pg_base::sys::pg::HTAB,
 }
 #[repr(C)]
 #[derive(Debug, Default)]

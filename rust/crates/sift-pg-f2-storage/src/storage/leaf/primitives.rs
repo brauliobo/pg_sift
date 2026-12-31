@@ -1,6 +1,6 @@
 use core::ffi::c_void;
-use sift_abi::handles::{ArrayIteratorData, Const, Jsonb};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::{ArrayIteratorData, Const, Jsonb};
 mod catalog;
 use catalog::*;
 pub(super) mod relations;
@@ -11,7 +11,7 @@ leaf_request!(AggJsonTextUnambiguous(oid0, value0, flag0), sift_pg_f2agg_agg_jso
 leaf_request!(AggQualPrivateStrategy(oid0, oid1, oid2, flag1), sift_pg_f2agg_agg_qual_private_strategy, out oid0: u32, in oid1: u32, in oid2: u32, out index0: i32, in flag0: bool, in flag1: bool, in flag2: bool);
 leaf_request!(AggQualPrivateStrategy3011(oid0, oid1, oid2, flag1), sift_pg_f2agg_agg_qual_private_strategy_30_11, out oid0: u32, out oid1: u32, in oid2: u32, out index0: i32, out flag0: bool, in flag1: bool);
 leaf_request!(AllocSetContextCreateInternal(arg0, arg1), sift_pg_f2agg_alloc_set_context_create_internal, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut core::ffi::c_char);
-leaf_request!(ArrayCreateIterator(oid1, index0, index1, flag0, value0), sift_pg_f2agg_array_create_iterator, out arg0: *mut sift_abi::handles::ArrayIteratorData, in value0: u64, in oid1: u32, in index0: i32, in index1: i32, in flag0: bool);
+leaf_request!(ArrayCreateIterator(oid1, index0, index1, flag0, value0), sift_pg_f2agg_array_create_iterator, out arg0: *mut sift_pg_sys::pg::ArrayIteratorData, in value0: u64, in oid1: u32, in index0: i32, in index1: i32, in flag0: bool);
 leaf_request!(ArrayGetNitems(value0), sift_pg_f2agg_array_get_nitems, in value0: u64, out index0: i32, out flag0: bool);
 leaf_request!(ArrayIterate(arg0), sift_pg_f2agg_array_iterate, in arg0: *mut ArrayIteratorData, out value0: u64, out flag0: bool, out flag1: bool);
 leaf_request!(BmsCopy(arg0), sift_pg_f2agg_bms_copy, out arg0: *mut sift_abi::PgBitmapset);
@@ -22,10 +22,10 @@ leaf_request!(Catalog(arg0), sift_pg_f2agg_catalog, out arg0: *mut sift_abi::Hos
 leaf_request!(Catalog231(oid0), sift_pg_f2agg_catalog_23_1, out oid0: u32, out flag0: bool, out flag1: bool);
 leaf_request!(CheckForInterrupts, sift_pg_f2agg_check_for_interrupts,);
 leaf_request!(CstringToText(index0, arg0), sift_pg_f2agg_cstring_to_text, in arg0: *mut core::ffi::c_char, out value0: u64, in index0: i32, in flag0: bool);
-leaf_request!(DatumGetInt32(oid1, arg0, value0, value1), sift_pg_f2agg_datum_get_int32, in arg0: *mut sift_abi::handles::FmgrInfo, in value0: u64, in value1: u64, in oid1: u32, out index0: i32);
-leaf_request!(DatumGetJsonbP(oid0, value0), sift_pg_f2agg_datum_get_jsonb_p, out arg0: *mut sift_abi::handles::Jsonb, out value0: u64, out oid0: u32);
+leaf_request!(DatumGetInt32(oid1, arg0, value0, value1), sift_pg_f2agg_datum_get_int32, in arg0: *mut sift_pg_sys::pg::FmgrInfo, in value0: u64, in value1: u64, in oid1: u32, out index0: i32);
+leaf_request!(DatumGetJsonbP(oid0, value0), sift_pg_f2agg_datum_get_jsonb_p, out arg0: *mut sift_pg_sys::pg::Jsonb, out value0: u64, out oid0: u32);
 leaf_request!(DatumGetSize(value0, flag0, index0), sift_pg_f2agg_datum_get_size, out value0: u64, out value1: u64, in index0: i32, in flag0: bool);
-leaf_request!(DatumGetUint32(oid1, arg0, value0), sift_pg_f2agg_datum_get_uint32, in arg0: *mut sift_abi::handles::FmgrInfo, in value0: u64, out oid0: u32, in oid1: u32);
+leaf_request!(DatumGetUint32(oid1, arg0, value0), sift_pg_f2agg_datum_get_uint32, in arg0: *mut sift_pg_sys::pg::FmgrInfo, in value0: u64, out oid0: u32, in oid1: u32);
 leaf_request!(DatumImageEq(index0, value0, value1, flag0), sift_pg_f2agg_datum_image_eq, in value0: u64, in value1: u64, in index0: i32, out flag0: bool);
 leaf_request!(DefaultBtreeOpfamily(oid0, oid1, flag0), sift_pg_f2agg_default_btree_opfamily, out oid0: u32, in oid1: u32, in flag0: bool);
 leaf_request!(ErrRethrow(arg0, arg1), sift_pg_f2agg_err_rethrow, in arg0: *mut sift_abi::HostRel, in arg1: *mut c_void);
@@ -54,13 +54,13 @@ leaf_request!(LeafAStripRelabel(arg0), sift_pg_f2agg_leaf_a_strip_relabel, out a
 leaf_request!(ListConcatCopy(arg0, arg1), sift_pg_f2agg_list_concat_copy, out arg0: *mut sift_abi::PgList, in arg1: *mut sift_abi::PgList);
 leaf_request!(ListMake1(index0, arg0, arg1), sift_pg_f2agg_list_make1, out arg0: *mut sift_abi::PgList, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in index0: i32);
 leaf_request!(ListMember(arg0, arg1), sift_pg_f2agg_list_member, in arg0: *mut sift_abi::PgList, in arg1: *mut c_void, out flag0: bool);
-leaf_request!(LookupTypeCache306(oid0, oid1), sift_pg_f2agg_lookup_type_cache_30_6, out arg0: *mut sift_abi::handles::FmgrInfo, out oid0: u32, out oid1: u32);
-leaf_request!(MakeAndsImplicit(arg0), sift_pg_f2agg_make_ands_implicit, out arg0: *mut sift_abi::handles::Expr);
+leaf_request!(LookupTypeCache306(oid0, oid1), sift_pg_f2agg_lookup_type_cache_30_6, out arg0: *mut sift_pg_sys::pg::FmgrInfo, out oid0: u32, out oid1: u32);
+leaf_request!(MakeAndsImplicit(arg0), sift_pg_f2agg_make_ands_implicit, out arg0: *mut sift_pg_sys::pg::Expr);
 leaf_request!(MakeBoolConst(flag0), sift_pg_f2agg_make_bool_const, out arg0: *mut sift_abi::PgNode, in flag0: bool, in flag1: bool);
-leaf_request!(MakeConst(oid1, oid2, index0, index1, value0, flag1), sift_pg_f2agg_make_const, out arg0: *mut sift_abi::handles::Const, in value0: u64, in oid1: u32, in oid2: u32, in index0: i32, in index1: i32, in flag0: bool, in flag1: bool);
+leaf_request!(MakeConst(oid1, oid2, index0, index1, value0, flag1), sift_pg_f2agg_make_const, out arg0: *mut sift_pg_sys::pg::Const, in value0: u64, in oid1: u32, in oid2: u32, in index0: i32, in index1: i32, in flag0: bool, in flag1: bool);
 leaf_request!(MakeFuncExpr(oid1, oid2, arg0), sift_pg_f2agg_make_func_expr, out arg0: *mut sift_abi::PgList, in oid1: u32, in oid2: u32);
 leaf_request!(MakeNullConst(oid1), sift_pg_f2agg_make_null_const, out arg0: *mut Const, in oid1: u32);
-leaf_request!(MakeRelabelType(arg0, arg1), sift_pg_f2agg_make_relabel_type, out arg0: *mut sift_abi::handles::Expr, in arg1: *mut sift_abi::handles::RelabelType);
+leaf_request!(MakeRelabelType(arg0, arg1), sift_pg_f2agg_make_relabel_type, out arg0: *mut sift_pg_sys::pg::Expr, in arg1: *mut sift_pg_sys::pg::RelabelType);
 leaf_request!(MakeString(flag0, arg0), sift_pg_f2agg_make_string, out arg0: *mut core::ffi::c_char, in flag0: bool);
 leaf_request!(MemAlloc(arg0, value0), sift_pg_f2agg_mem_alloc, out arg0: *mut sift_abi::HostMemTracker, in value0: u64);
 leaf_request!(MemAllocsetCreate(arg0, arg1), sift_pg_f2agg_mem_allocset_create, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut core::ffi::c_char);
@@ -101,7 +101,7 @@ leaf_request!(IndexOpen(oid1, index0), sift_pg_f2agg_index_open, out arg0: *mut 
 leaf_request!(LeafAPhaseVisit(index0), sift_pg_f2agg_leaf_a_phase_visit, in index0: i32);
 leaf_request!(Lengthof(index0, value0), sift_pg_f2agg_lengthof, in value0: u64, in index0: i32);
 leaf_request!(ListNthOid(oid0, index0, arg0), sift_pg_f2agg_list_nth_oid, in arg0: *mut sift_abi::PgList, out oid0: u32, in index0: i32);
-leaf_request!(LookupTypeCache(oid0, oid1), sift_pg_f2agg_lookup_type_cache, out arg0: *mut sift_abi::handles::FmgrInfo, out arg1: *mut sift_abi::handles::FmgrInfo, out oid0: u32, out oid1: u32, out flag0: bool);
+leaf_request!(LookupTypeCache(oid0, oid1), sift_pg_f2agg_lookup_type_cache, out arg0: *mut sift_pg_sys::pg::FmgrInfo, out arg1: *mut sift_pg_sys::pg::FmgrInfo, out oid0: u32, out oid1: u32, out flag0: bool);
 leaf_request!(MemEnd(arg0), sift_pg_f2agg_mem_end, in arg0: *mut sift_abi::HostMemTracker);
 leaf_request!(MemEnd39(arg0), sift_pg_f2agg_mem_end_3_9, in arg0: *mut sift_abi::HostMemTracker);
 leaf_request!(MemPressure(oid0, arg0, flag0), sift_pg_f2agg_mem_pressure, in arg0: *mut sift_abi::HostMemTracker, out oid0: u32, in flag0: bool);
@@ -120,7 +120,7 @@ leaf_request!(RelationGetIndexList, sift_pg_f2agg_relation_get_index_list, out a
 leaf_request!(DatumGetBool337, sift_pg_f2agg_datum_get_bool_33_7, in arg0: *mut Jsonb, in arg1: *mut c_void, out flag0: bool);
 leaf_request!(NumericInt8, sift_pg_f2agg_numeric_int8, in arg0: *mut Jsonb, in arg1: *mut core::ffi::c_char, out number0: i64, in oid1: u32, out flag0: bool);
 leaf_request!(DatumGetJsonbP337, sift_pg_f2agg_datum_get_jsonb_p_33_7, out arg0: *mut Jsonb, out oid0: u32, in flag0: bool);
-leaf_request!(EqualDatums(function, collation, left, right), sift_pg_f2agg_datum_get_bool, in function: *mut sift_abi::handles::FmgrInfo, in left: u64, in right: u64, in collation: u32, out equal: bool);
+leaf_request!(EqualDatums(function, collation, left, right), sift_pg_f2agg_datum_get_bool, in function: *mut sift_pg_sys::pg::FmgrInfo, in left: u64, in right: u64, in collation: u32, out equal: bool);
 leaf_request!(TransformText(text, function, collation, bytes), sift_pg_f2agg_cstring_to_text_with_len, out text: *mut core::ffi::c_char, out length: u64, in function: u32, in collation: u32, in bytes: i32, out is_null: bool);
 leaf_request!(ReadInterval(datum), sift_pg_f2agg_datum_get_interval_p, out time: i64, out datum: u64, out months: i32, out days: i32, out finite: bool);
 leaf_request!(NodesEqual(left, right), sift_pg_f2agg_equal_41_3, in left: *mut c_void, in right: *mut c_void, out result: bool);

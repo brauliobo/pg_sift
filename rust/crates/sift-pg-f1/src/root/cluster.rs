@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
 }
 unsafe fn col_f1_clustering_impl(
     index: *mut HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     cur_mcxt: *mut HostMemCtx,
     width_pct: f64,
 ) -> Result<(), SiftError> {

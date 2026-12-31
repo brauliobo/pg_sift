@@ -324,7 +324,7 @@ fn relation_vacuum_rs(
 pub unsafe extern "C" fn sift_tbl_relation_vacuum(
     rel: *mut sift_abi::HostRel,
     params: *mut c_void,
-    bstrategy: *mut sift_abi::handles::BufferAccessStrategyData,
+    bstrategy: *mut sift_pg_base::sys::pg::BufferAccessStrategyData,
 ) {
     unsafe { tbl_pg_void(rel, || relation_vacuum_rs(rel, params, bstrategy.cast())) };
 }

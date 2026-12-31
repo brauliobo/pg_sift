@@ -250,26 +250,26 @@ pub unsafe extern "C" fn sift_col_or_consts(
     opno: *mut u32,
     vals: *mut *mut usize,
     nvals: *mut c_int,
-) -> *const sift_abi::handles::Var {
+) -> *const sift_pg_base::sys::pg::Var {
     unsafe { pg_global::call_out(ptr::null(), |out, eb| sift_rs_col_or_consts(q, opno, vals, nvals, out, eb)) }
 }
 pub unsafe extern "C" fn sift_col_handed_sel(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *const sift_abi::handles::IndexPath,
+    path: *const sift_pg_base::sys::pg::IndexPath,
     infix: bool,
 ) -> f64 {
     unsafe { pg_global::call_out(1.0, |out, eb| sift_rs_col_handed_sel(root.cast(), path.cast(), infix, out, eb)) }
 }
 pub unsafe extern "C" fn sift_col_eq_pred(
     leaf: c_int,
-    eq: *const sift_abi::handles::OpExpr,
+    eq: *const sift_pg_base::sys::pg::OpExpr,
     p: *mut SiftColPred,
     v: *mut SiftColValue,
 ) -> bool {
     unsafe { pg_global::result_out(false, |out| sift_rs_col_eq_pred(leaf, eq.cast(), p.cast(), v, out)) }
 }
 pub unsafe extern "C" fn sift_col_key_preds(
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     k: *mut CColKeys,
     preds: *mut SiftColPred,

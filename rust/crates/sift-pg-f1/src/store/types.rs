@@ -55,7 +55,7 @@ impl CSiftF1DirHeader {
 pub struct CSiftF1WriteTarget {
     pub index: *mut sift_abi::HostRel,
     pub mode: c_int,
-    pub bulk: *mut sift_abi::handles::BulkWriteState,
+    pub bulk: *mut sift_pg_base::sys::pg::BulkWriteState,
     pub bulk_pages: u16,
     pub bulk_taken: u16,
     pub bulk_active: u16,

@@ -17,7 +17,7 @@ struct CScopeShow {
     fallback: *const c_char,
 }
 unsafe fn scope_init_bounds(
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     exprs: *const c_void,
     n: c_int,
     at: &mut c_int,

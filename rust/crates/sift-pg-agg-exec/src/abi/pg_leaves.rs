@@ -300,7 +300,7 @@ pub fn pwt_release_slot_buf(sl: *mut sift_abi::HostSlot, buf: &mut i32) -> Resul
 pub fn pwt_type(
     oid: u32,
     flags: c_int,
-    info: *mut sift_abi::handles::FmgrInfo,
+    info: *mut sift_pg_base::sys::pg::FmgrInfo,
     ctx: *mut HostMemCtx,
     equality: bool,
 ) -> Result<[u64; 8], SiftError> {
@@ -321,13 +321,13 @@ pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
     Ok(r)
 }
 #[inline]
-pub fn pwt_key_read(keys: *mut sift_abi::handles::IndexRuntimeKeyInfo, idx: c_int) -> Result<[u64; 8], SiftError> {
+pub fn pwt_key_read(keys: *mut sift_pg_base::sys::pg::IndexRuntimeKeyInfo, idx: c_int) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
     unsafe { c_try(|| sift_pwt_key_read(keys, idx, r.as_mut_ptr()))? };
     Ok(r)
 }
 #[inline]
-pub fn plan_param(params: *mut sift_abi::handles::ParamListInfoData, id: c_int) -> Result<[u64; 8], SiftError> {
+pub fn plan_param(params: *mut sift_pg_base::sys::pg::ParamListInfoData, id: c_int) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
     unsafe { c_try(|| sift_plan_param(params, id, r.as_mut_ptr()))? };
     Ok(r)
@@ -351,7 +351,7 @@ pub fn plan_distinct(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::
 }
 #[inline]
 pub fn plan_eval(
-    state: *mut sift_abi::handles::ExprState,
+    state: *mut sift_pg_base::sys::pg::ExprState,
     ctx: *mut sift_abi::PgExprContext,
 ) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];

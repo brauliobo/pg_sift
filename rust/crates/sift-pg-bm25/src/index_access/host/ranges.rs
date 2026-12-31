@@ -8,10 +8,10 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
-    fn tuplesort_rescan(state: *mut sift_abi::handles::Tuplesortstate);
-    fn tuplesort_putdatum(state: *mut sift_abi::handles::Tuplesortstate, val: usize, is_null: bool);
+    fn tuplesort_rescan(state: *mut sift_pg_base::sys::pg::Tuplesortstate);
+    fn tuplesort_putdatum(state: *mut sift_pg_base::sys::pg::Tuplesortstate, val: usize, is_null: bool);
     fn tuplesort_getdatum(
-        state: *mut sift_abi::handles::Tuplesortstate,
+        state: *mut sift_pg_base::sys::pg::Tuplesortstate,
         forward: bool,
         copy: bool,
         val: *mut usize,
@@ -73,7 +73,7 @@ pub(crate) unsafe fn bm25a_extract_numeric_out_try(raw: *const u8, len: c_int) -
     Ok(a.text.cast())
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     raw: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
@@ -88,7 +88,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     })
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     rescan: bool,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
@@ -100,7 +100,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
     })
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
 ) -> Result<Option<(*const u8, usize)>, SiftError> {
     // SAFETY: `sort` is a live `Tuplesortstate`; `tuplesort_getdatum` runs inside `guarded_call`.
     guarded_call(|| unsafe {

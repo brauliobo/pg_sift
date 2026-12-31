@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
     base: *mut u8,
     index: *mut sift_abi::HostRel,
     meta: *const crate::cube::abi::SiftScopeMetaC,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     min_absorb: u64,
 ) -> bool {
     let mut ret_val = false;

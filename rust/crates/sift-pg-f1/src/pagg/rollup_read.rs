@@ -690,8 +690,8 @@ pub unsafe fn sift_cpagg_cube_like(
     eblob: *const u8,
     elen: u32,
     format: c_int,
-    out: *mut sift_abi::handles::StringInfoData,
-    eout: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
+    eout: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         if s.is_null() || cols.is_null() || out.is_null() {

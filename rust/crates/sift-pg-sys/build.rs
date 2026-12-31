@@ -9,6 +9,13 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_HOST_PG").is_none() {
         return Ok(());
     }
+    let major =
+        ["17", "19"].into_iter().find(|v| env::var_os(format!("CARGO_FEATURE_PG{v}")).is_some()).unwrap_or("18");
+    let bindings = format!("bindings/pg{major}.rs");
+    println!("cargo:rerun-if-changed={bindings}");
+    let bindings = fs::read_to_string(bindings)?;
+    let bound =
+        |ty: &str| ["struct", "union", "type"].iter().any(|kind| bindings.contains(&format!("pub {kind} {ty} ")));
     let mut layout = String::from("#[derive(Debug)] #[repr(C)] pub struct SiftPgLayout {");
     let mut api = String::new();
     for line in include_str!("../../../postgres/pg_sys_layout.inc").lines() {
@@ -16,7 +23,11 @@ fn main() -> io::Result<()> {
         let args = args.split(", ").collect::<Vec<_>>();
         let (name, ty) = match (kind, args.as_slice()) {
             ("PG_SIZE", [ty]) => {
-                api.push_str(&format!("#[derive(Debug)] #[repr(C)] pub struct {ty} {{ opaque: [u8; 0] }}\n"));
+                api.push_str(&if bound(ty) {
+                    format!("pub use crate::pg::{ty};\n")
+                } else {
+                    format!("#[derive(Debug)] #[repr(C)] pub struct {ty} {{ opaque: [u8; 0] }}\n")
+                });
                 (format!("size_{ty}"), "usize")
             }
             ("PG_OFFSET", [field, _, _]) => (field.to_string(), "usize"),

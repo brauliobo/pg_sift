@@ -1,6 +1,6 @@
 use core::ffi::{c_char, c_void};
-use sift_abi::handles::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::sys::pg::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 sift_pg_base::pg_leaf!(EntryReloptions, sift_entry_pg_reloptions, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in u64s_0: u64, in b0: bool, out p1: *mut sift_abi::PgList, out i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryOptionName, sift_entry_pg_option_name, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut sift_abi::PgList, in i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryBuildInfo, sift_entry_pg_build_info, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);

@@ -63,7 +63,7 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
 }
 unsafe fn col_clustering_inner(
     index: *mut HostRel,
-    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

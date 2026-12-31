@@ -8,10 +8,10 @@ pub use crate::f2::storage::root::journal::host::{
 };
 use core::ffi::{CStr, c_char, c_int};
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::handles::HeapTupleData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_host::SiftError;
+use sift_pg_sys::pg::HeapTupleData;
 pub const SIFT_KJ_SLOTS: usize = 16;
 pub use sift_f2_wire::root_journal_prims_abi_types::{
     CJrnlColRelCache, CJrnlSnapInfo, CJrnlXactInfo, JOURNAL_AGED, JOURNAL_INCOMPLETE, JOURNAL_LINEAGE,

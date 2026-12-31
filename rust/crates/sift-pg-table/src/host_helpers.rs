@@ -35,7 +35,7 @@ pub unsafe fn host_strdup_bytes(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_cha
     }
 }
 #[inline]
-pub unsafe fn si_append(si: *mut sift_abi::handles::StringInfoData, data: &[u8]) -> Result<(), SiftError> {
+pub unsafe fn si_append(si: *mut sift_pg_sys::pg::StringInfoData, data: &[u8]) -> Result<(), SiftError> {
     if si.is_null() || data.is_empty() {
         return Ok(());
     }

@@ -70,7 +70,7 @@ impl Default for RowFile {
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftAggFifo {
     pub row_cx: *mut sift_abi::HostMemCtx,
-    pub store: *mut sift_abi::handles::Tuplestorestate,
+    pub store: *mut sift_pg_base::sys::pg::Tuplestorestate,
 }
 #[repr(C)]
 #[derive(Debug)]

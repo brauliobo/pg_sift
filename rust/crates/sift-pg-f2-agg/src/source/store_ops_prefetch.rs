@@ -32,7 +32,7 @@ pub struct F2ZoneOps {
     pub in_keys_max: u32,
     pub compile_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
     pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
-    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut sift_abi::handles::ScanKeyData, *mut c_int) -> bool,
+    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut sift_pg_sys::pg::ScanKeyData, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
@@ -51,7 +51,7 @@ pub struct F2ZoneOps {
         *mut sift_abi::handles::SiftAggGroup,
         *mut HostRel,
         *mut HostRel,
-        *mut sift_abi::handles::ScanKeyData,
+        *mut sift_pg_sys::pg::ScanKeyData,
         c_int,
         *mut sift_abi::HostSnap,
         *const u64,
@@ -80,7 +80,7 @@ use sift_pg_agg_exec::abi::{
 use sift_pg_agg_exec::group::abi::CSiftAggGroup;
 unsafe extern "C" fn zone_quals_keys(
     q: *const c_void,
-    keys: *mut *mut sift_abi::handles::ScanKeyData,
+    keys: *mut *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: *mut c_int,
 ) -> bool {
     unsafe {
@@ -117,7 +117,7 @@ unsafe extern "C" {
         spec: *const CSiftAggSpec,
         heap: *mut HostRel,
         index: *mut HostRel,
-        keys: *mut sift_abi::handles::ScanKeyData,
+        keys: *mut sift_pg_sys::pg::ScanKeyData,
         nkeys: c_int,
         quals: *const sift_abi::handles::SiftStoreQuals,
         snap: *mut sift_abi::HostSnap,
@@ -129,7 +129,7 @@ unsafe extern "C" {
     ) -> *mut sift_abi::handles::SiftAggScan;
 }
 sift_pg_base::pg_extern! {
-    fn sift_agg_scan_run_ext(spec: *const sift_abi::handles::SiftAggSpec, g: *mut sift_abi::handles::SiftAggGroup, heap: *mut HostRel, index: *mut HostRel, keys: *mut sift_abi::handles::ScanKeyData, nkeys: c_int, snap: *mut sift_abi::HostSnap, skip: *const u64, nskip: c_int, router: *const sift_abi::handles::SiftScopeRouter, stats: *mut sift_abi::handles::SiftAggScanStats, star: *mut sift_abi::handles::SiftAggStarRun, next_chunk: *const c_void, chunk_arg: *mut c_void);
+    fn sift_agg_scan_run_ext(spec: *const sift_abi::handles::SiftAggSpec, g: *mut sift_abi::handles::SiftAggGroup, heap: *mut HostRel, index: *mut HostRel, keys: *mut sift_pg_sys::pg::ScanKeyData, nkeys: c_int, snap: *mut sift_abi::HostSnap, skip: *const u64, nskip: c_int, router: *const sift_abi::handles::SiftScopeRouter, stats: *mut sift_abi::handles::SiftAggScanStats, star: *mut sift_abi::handles::SiftAggStarRun, next_chunk: *const c_void, chunk_arg: *mut c_void);
     fn sift_agg_scan_morsel(s: *mut sift_abi::handles::SiftAggScan, into: *mut CSiftAggGroup, ref_p: *const CSiftParPartHdr, first: u32, n: u32);
     fn sift_agg_scan_unmatched(s: *mut sift_abi::handles::SiftAggScan);
     fn sift_agg_scan_end(s: *mut sift_abi::handles::SiftAggScan);

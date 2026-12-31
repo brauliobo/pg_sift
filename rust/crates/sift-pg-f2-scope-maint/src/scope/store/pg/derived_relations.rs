@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
     }
 }
 pub(crate) unsafe fn sift_pg_w4_plan_map_put(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     ord: i32,
     meta_gen: u64,
     hash: u32,

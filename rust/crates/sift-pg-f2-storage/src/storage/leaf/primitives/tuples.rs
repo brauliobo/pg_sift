@@ -1,6 +1,6 @@
 use core::ffi::c_void;
-use sift_abi::handles::Jsonb;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::Jsonb;
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_zone_open(i_0: *mut i64, i_1: *mut i64, i_2: *mut i64, s_0: *mut i32);
     pub(super) fn sift_pg_f2agg_calendar_unit_name(i_0: i64, s_0: i32, s_1: i32, b_0: *mut bool);
@@ -22,7 +22,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_contain_var_clause(p_0: *mut sift_abi::PgNode, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_agg_date_in_range(p_0: *mut sift_abi::PgNode, i_0: i64, i_1: i64, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_get_tle_by_resno(p_0: *mut *mut sift_abi::PgList, s_0: i32, b_0: bool);
-    pub(super) fn sift_pg_f2agg_make_ands_implicit(p_0: *mut *mut sift_abi::handles::Expr);
+    pub(super) fn sift_pg_f2agg_make_ands_implicit(p_0: *mut *mut sift_pg_sys::pg::Expr);
     pub(super) fn sift_pg_f2agg_search_sys_cache3(w_1: u32, s_0: i32, f_0: *mut f64);
     pub fn sift_pg_f2agg_tuple_desc_attr_42_1(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, s_0: i32, b_0: *mut bool);
 }

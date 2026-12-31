@@ -16,14 +16,15 @@ use crate::two::abi::state_tail;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::{PlanState, SiftTwoCoverage, TwoFold, TwoHash};
+use sift_abi::handles::{SiftTwoCoverage, TwoFold, TwoHash};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::sys::pg::PlanState;
 sift_pg_base::pg_extern! {
-    pub fn ExecIndexEvalRuntimeKeys(econtext: *mut sift_abi::PgExprContext, rtkeys: *mut sift_abi::handles::IndexRuntimeKeyInfo, nrt: c_int);
-    pub fn ExecGetResultType(ps: *mut sift_abi::handles::PlanState) -> *mut sift_abi::PgTupleDesc;
+    pub fn ExecIndexEvalRuntimeKeys(econtext: *mut sift_abi::PgExprContext, rtkeys: *mut sift_pg_base::sys::pg::IndexRuntimeKeyInfo, nrt: c_int);
+    pub fn ExecGetResultType(ps: *mut sift_pg_base::sys::pg::PlanState) -> *mut sift_abi::PgTupleDesc;
     pub fn TupleDescCopyEntry(dst: *mut u8, dst_att: i16, src: *mut u8, src_att: i16);
-    fn ExecInitExtraTupleSlot(es: *mut sift_abi::PgExecutorState, td: *mut sift_abi::PgTupleDesc, ops: *const sift_abi::handles::TupleTableSlotOps) -> *mut sift_abi::HostSlot;
+    fn ExecInitExtraTupleSlot(es: *mut sift_abi::PgExecutorState, td: *mut sift_abi::PgTupleDesc, ops: *const sift_pg_base::sys::pg::TupleTableSlotOps) -> *mut sift_abi::HostSlot;
     fn sift_two_stream(spec: *const CSiftAggSpec, inputs: *mut sift_abi::PgList, arms: *mut sift_abi::PgList, arm_ids: *mut sift_abi::PgList, dim: *mut sift_abi::PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, streamed: *mut c_int) -> *mut TwoFold;
     fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut sift_abi::PgList, arms: *mut sift_abi::PgList, arm_ids: *mut sift_abi::PgList, dim: *mut sift_abi::PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
     fn sift_two_stream_can_add(arms: *mut sift_abi::PgList, ids: *mut sift_abi::PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
@@ -553,7 +554,7 @@ fn arm_plan(state: *mut u8) -> Result<*mut u8, SiftError> {
     let (_, plan) = crate::host::arm_state(state.cast())?;
     Ok(plan.cast())
 }
-fn has_qual(plan: *mut sift_abi::handles::Plan) -> Result<bool, SiftError> {
+fn has_qual(plan: *mut sift_pg_base::sys::pg::Plan) -> Result<bool, SiftError> {
     let (_, qual) = crate::host::arm_tree(plan.cast())?;
     Ok(!qual.is_null())
 }

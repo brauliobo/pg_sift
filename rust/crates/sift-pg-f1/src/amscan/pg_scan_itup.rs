@@ -616,9 +616,9 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
 }
 pub unsafe extern "C" fn sift_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
-    keys: *const sift_abi::handles::ScanKeyData,
+    keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
-    orderbys: *const sift_abi::handles::ScanKeyData,
+    orderbys: *const sift_pg_base::sys::pg::ScanKeyData,
     norderbys: c_int,
 ) {
     unsafe {
@@ -649,7 +649,7 @@ unsafe fn scan_with_context(scan: *mut sift_abi::HostIndexScan, run: impl FnOnce
 }
 pub unsafe extern "C" fn sift_col_amgetbitmap(
     scan: *mut sift_abi::HostIndexScan,
-    tbm: *mut sift_abi::handles::TIDBitmap,
+    tbm: *mut sift_pg_base::sys::pg::TIDBitmap,
 ) -> i64 {
     let mut out = 0i64;
     unsafe {

@@ -37,7 +37,7 @@ pub struct CSiftAggPgExpr {
     pub eval_byval: bool,
     pub res_typlen: i16,
     pub res_typbyval: bool,
-    pub state: *mut sift_abi::handles::ExprState,
+    pub state: *mut sift_pg_base::sys::pg::ExprState,
     pub econtext: *mut sift_abi::PgExprContext,
     pub slot: *mut sift_abi::HostSlot,
     pub nin: c_int,

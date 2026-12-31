@@ -5009,18 +5009,6 @@ pub struct JoinPathExtraData {
     pub pgs_mask: uint64,
     pub ojrelids: Relids,
 }
-impl HotStandbyState {
-    pub const STANDBY_SNAPSHOT_PENDING: HotStandbyState = HotStandbyState(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct HotStandbyState(pub ::core::ffi::c_uint);
-impl XLogRedoAction {
-    pub const BLK_NEEDS_REDO: XLogRedoAction = XLogRedoAction(0);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct XLogRedoAction(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct JoinCostWorkspace {
@@ -5038,6 +5026,18 @@ pub struct JoinCostWorkspace {
     pub numbatches: ::core::ffi::c_int,
     pub inner_rows_total: Cardinality,
 }
+impl HotStandbyState {
+    pub const STANDBY_SNAPSHOT_PENDING: HotStandbyState = HotStandbyState(2);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct HotStandbyState(pub ::core::ffi::c_uint);
+impl XLogRedoAction {
+    pub const BLK_NEEDS_REDO: XLogRedoAction = XLogRedoAction(0);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct XLogRedoAction(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ValidateIndexState {

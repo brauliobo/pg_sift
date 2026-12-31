@@ -239,7 +239,7 @@ pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> 
 pub fn fuse_prep_pass_rs(
     c: *mut sift_abi::PgNode,
     arms: *mut sift_abi::PgNode,
-    ps: *mut sift_abi::handles::PlanState,
+    ps: *mut sift_pg_sys::pg::PlanState,
     cx: *mut sift_abi::HostMemCtx,
     src: *const u8,
     is_part: bool,

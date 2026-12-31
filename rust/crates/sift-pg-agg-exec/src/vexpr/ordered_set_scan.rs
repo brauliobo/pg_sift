@@ -24,10 +24,11 @@ use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{Aggref, SiftAggState};
+use sift_abi::handles::SiftAggState;
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
+use sift_pg_base::sys::pg::Aggref;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 sift_pg_base::pg_status! {
@@ -70,7 +71,7 @@ unsafe extern "C" {
         path: *mut *mut sift_abi::PgList,
         ty: *mut *const c_char,
     );
-    fn sift_explain_string(elem: *const sift_abi::handles::String) -> *const c_char;
+    fn sift_explain_string(elem: *const sift_pg_base::sys::pg::String) -> *const c_char;
     fn sift_explain_attribute(desc: *mut sift_abi::PgTupleDesc, index: c_int) -> *const c_char;
     fn sift_explain_sources(node: *mut SiftAggState, es: *mut PgExplainState);
     fn sift_explain_aggregates(node: *mut SiftAggState, ancestors: *mut sift_abi::PgList, es: *mut PgExplainState);
@@ -86,7 +87,7 @@ unsafe extern "C" {
 pub struct ExplainStateSnap {
     pub spec: *const CSiftAggSpec,
     pub stats: *const CSiftAggScanStats,
-    pub fallback: *mut sift_abi::handles::PlanState,
+    pub fallback: *mut sift_pg_base::sys::pg::PlanState,
     pub par: *mut c_void,
     pub rows: *mut c_void,
     pub topk: *mut c_void,

@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_cdict_serialize(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     blocks: u32,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_base::guard::run_ffi(err, || sift_cdict_serialize(d, pol, blocks, out)) }
@@ -514,7 +514,7 @@ pub unsafe fn sift_cdict_serialize(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     blocks: u32,
-    out: *mut sift_abi::handles::StringInfoData,
+    out: *mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
         if d.is_null() || out.is_null() {

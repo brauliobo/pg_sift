@@ -21,14 +21,14 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_numavg_datum(a: *mut core::ffi::c_void) -> u64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_clause_prune(r: *mut sift_abi::HostPlannerInfo, cl: *mut sift_abi::PgList, ld: i16) -> f64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_quals_sel(r: *mut sift_abi::HostPlannerInfo, q: *mut sift_abi::PgList, vr: core::ffi::c_int) -> f64;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_scan_keys(r: *mut sift_abi::handles::SiftAggStarRun, ix: *mut sift_abi::HostRel, ks: *mut sift_abi::handles::ScanKeyData, nk: core::ffi::c_int, im: u32, n: *mut i32) -> *mut sift_abi::handles::ScanKeyData;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_scan_keys(r: *mut sift_abi::handles::SiftAggStarRun, ix: *mut sift_abi::HostRel, ks: *mut sift_pg_base::sys::pg::ScanKeyData, nk: core::ffi::c_int, im: u32, n: *mut i32) -> *mut sift_pg_base::sys::pg::ScanKeyData;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_table_prune(r: *mut sift_abi::HostPlannerInfo, ri: u32, cl: *mut sift_abi::PgList, ld: i16) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_two_dim_cost(ap: *mut sift_abi::PgList) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_two_shared_savings(ap: *mut sift_abi::PgList) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_var_clustered(r: *mut sift_abi::HostPlannerInfo, v: *mut sift_abi::PgNode, ld: i16) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_compatible_order(wcs: *mut sift_abi::PgList, te: *mut sift_abi::PgList, bo: *mut core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_frame(wc: *mut sift_abi::handles::WindowClause, rg: *mut core::ffi::c_void, hf: *mut core::ffi::c_void, fr: *mut core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_abi::handles::WindowClause, o: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_frame(wc: *mut sift_pg_base::sys::pg::WindowClause, rg: *mut core::ffi::c_void, hf: *mut core::ffi::c_void, fr: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_pg_base::sys::pg::WindowClause, o: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_open(cx: *mut sift_abi::HostMemCtx, sp: *mut core::ffi::c_void, sr: *mut sift_abi::handles::SiftAggSource, cy: *mut core::ffi::c_void, em: *mut core::ffi::c_void, ea: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_text_qual_holds(q: *const sift_abi::handles::SiftTextQual, p: *const u8, len: u32) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_fetch_cost(is_table: bool) -> f64;

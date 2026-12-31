@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, PgExecutorState};
 use sift_host::SiftError;
 #[repr(C)]
 pub(crate) struct CDocCursor {
-    pub(crate) sort: *mut sift_abi::handles::Tuplesortstate,
+    pub(crate) sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     pub(crate) key: u64,
     pub(crate) dl: u16,
     pub(crate) nterms: u32,
@@ -23,8 +23,8 @@ pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
     unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 unsafe extern "C" {
-    fn tuplesort_markpos(state: *mut sift_abi::handles::Tuplesortstate);
-    fn tuplesort_restorepos(state: *mut sift_abi::handles::Tuplesortstate);
+    fn tuplesort_markpos(state: *mut sift_pg_base::sys::pg::Tuplesortstate);
+    fn tuplesort_restorepos(state: *mut sift_pg_base::sys::pg::Tuplesortstate);
 }
 pub(crate) unsafe fn bm25a_doc_keys_init_try(
     index: *mut HostRel,
@@ -353,11 +353,11 @@ pub(crate) unsafe fn bm25a_unique_seg_close(seg: *mut c_void) {
 }
 pub(crate) unsafe fn bm25a_unique_tsort_begin_try(
     work_kb: c_int,
-) -> Result<*mut sift_abi::handles::Tuplesortstate, SiftError> {
+) -> Result<*mut sift_pg_base::sys::pg::Tuplesortstate, SiftError> {
     unsafe { extract_tsort_begin_rs(work_kb, false) }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_put_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     key: i64,
     blk: u32,
     off: u16,
@@ -369,12 +369,12 @@ pub(crate) unsafe fn bm25a_unique_tsort_put_try(
     unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try(sort, raw.as_ptr(), raw.len()) }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_perform_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
 ) -> Result<(), SiftError> {
     unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(sort, false) }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_next_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
 ) -> Result<Option<(i64, u32, u16)>, SiftError> {
     let Some((ptr, len)) = (unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(sort)? })
     else {
@@ -391,7 +391,7 @@ pub(crate) unsafe fn bm25a_unique_tsort_next_try(
     }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_end(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     _put: *mut c_void,
     _got: *mut c_void,
 ) {

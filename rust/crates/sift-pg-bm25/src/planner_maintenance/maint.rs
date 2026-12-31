@@ -88,7 +88,7 @@ pub(crate) fn bulkdelete_immutable(
     entry: &SiftSegEntry,
     cb: *mut c_void,
     cb_state: *mut c_void,
-    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) -> Result<(), SiftError> {
     unsafe {
         with_seg_cx(c"sift bulkdelete segment", index, entry, |seg| {

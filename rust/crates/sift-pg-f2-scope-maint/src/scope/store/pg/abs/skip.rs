@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     part: *mut sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     keys: *const c_void,
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     sp_buf: *mut c_void,
     items_out: &mut *const [u32; 2],
 ) -> Result<i32, sift_host::SiftError> {

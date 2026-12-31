@@ -256,7 +256,7 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     desc: bool,
     pair: bool,
     mem_kb: usize,
-    sort_out: &mut *mut sift_abi::handles::Tuplesortstate,
+    sort_out: &mut *mut sift_pg_base::sys::pg::Tuplesortstate,
     sput_out: &mut *mut sift_abi::HostSlot,
     sget_out: &mut *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
@@ -267,7 +267,7 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     Ok(())
 }
 pub(crate) unsafe fn ord_sort_put_pg_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     sput: *mut sift_abi::HostSlot,
     g: i64,
     k: i64,
@@ -276,12 +276,14 @@ pub(crate) unsafe fn ord_sort_put_pg_try(
 ) -> Result<(), SiftError> {
     unsafe { pg::ord_sort_put(sput.cast(), g, k, tid, knull, sort.cast()) }
 }
-pub(crate) unsafe fn ord_sort_perform_pg_try(sort: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_sort_perform_pg_try(
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
+) -> Result<(), SiftError> {
     unsafe { pg::ord_sort_perform(sort.cast()) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_sort_next_pg_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     sget: *mut sift_abi::HostSlot,
     g: &mut i64,
     k: &mut i64,
@@ -300,7 +302,7 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
     Ok(())
 }
 pub(crate) unsafe fn ord_sort_end_pg(
-    sort: *mut sift_abi::handles::Tuplesortstate,
+    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
     sput: *mut sift_abi::HostSlot,
     sget: *mut sift_abi::HostSlot,
 ) {

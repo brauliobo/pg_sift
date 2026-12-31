@@ -311,8 +311,8 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
 }
 pub(crate) unsafe fn sift_f2_diff_update(
     env: *const c_void,
-    oldt: *const sift_abi::handles::HeapTupleData,
-    newt: *const sift_abi::handles::HeapTupleData,
+    oldt: *const sift_pg_sys::pg::HeapTupleData,
+    newt: *const sift_pg_sys::pg::HeapTupleData,
     res: *mut CSiftF2DiffResult,
 ) {
     let index = unsafe { *env.cast::<*mut c_void>() };

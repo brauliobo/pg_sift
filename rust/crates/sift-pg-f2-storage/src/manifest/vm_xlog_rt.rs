@@ -340,7 +340,7 @@ fn redo_vm_clear(record: WalRecord<'_>) -> Result<(), SiftError> {
     page.finish();
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut sift_abi::handles::XLogReaderState) {
+pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut sift_pg_sys::pg::XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     let record = unsafe { WalRecord::new(r.cast()) };
     pg_call_res(ptr::null_mut(), || match record.op() {
@@ -380,8 +380,8 @@ fn describe_record(record: WalRecord<'_>) -> String {
     }
 }
 pub unsafe extern "C" fn sift_rs_cf2_vm_desc(
-    out_buf: *mut sift_abi::handles::StringInfoData,
-    r: *mut sift_abi::handles::XLogReaderState,
+    out_buf: *mut sift_pg_sys::pg::StringInfoData,
+    r: *mut sift_pg_sys::pg::XLogReaderState,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     let (mut text, record) = unsafe { (WalText::new(out_buf.cast()), WalRecord::new(r.cast())) };

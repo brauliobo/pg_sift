@@ -1,8 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use sift_abi::handles::{
-    BuildSnapshot, DropIndexSession, GlobalVisState, HeapTupleData, LogicalDecodingContext, MinimalTupleData,
-    ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment, SysScanDescData, TmIndexDeleteOp,
-    XLogRecordBuffer,
+use sift_abi::handles::{BuildSnapshot, DropIndexSession, TmIndexDeleteOp};
+use sift_pg_base::sys::pg::{
+    GlobalVisState, HeapTupleData, LogicalDecodingContext, MinimalTupleData, ParamListInfoData, PlannedStmt,
+    QueryCompletion, QueryEnvironment, SysScanDescData, XLogRecordBuffer,
 };
 
 unsafe extern "C" {

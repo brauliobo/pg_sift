@@ -62,7 +62,7 @@ fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> *const c_char {
 #[inline]
 unsafe fn open_range_spool(
     arena: *mut c_void,
-    fs: *mut sift_abi::handles::FileSet,
+    fs: *mut sift_pg_base::sys::pg::FileSet,
     g: c_int,
     r: c_int,
     k: char,

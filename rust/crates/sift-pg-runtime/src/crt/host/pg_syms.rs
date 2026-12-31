@@ -37,8 +37,8 @@ pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
 use core::ffi::{c_char, c_int, c_long, c_void};
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
-pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut sift_abi::handles::QueryDesc, c_int);
-pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut sift_abi::handles::QueryDesc);
+pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut sift_pg_sys::pg::QueryDesc, c_int);
+pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut sift_pg_sys::pg::QueryDesc);
 pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, *mut c_void);
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -70,7 +70,7 @@ sift_pg_base::from_zeros!(CSiftAnalyzerConfig);
 pub(crate) struct CSiftWriteTarget {
     pub index: *mut sift_abi::HostRel,
     pub mode: c_int,
-    pub bulk: *mut sift_abi::handles::BulkWriteState,
+    pub bulk: *mut sift_pg_sys::pg::BulkWriteState,
     pub bulk_pages: u16,
     pub bulk_taken: u16,
     pub bulk_active: u16,
@@ -107,7 +107,7 @@ pub(crate) struct CSiftParWorker {
 #[repr(C)]
 pub(crate) struct CSiftCheck {
     pub relid: u32,
-    pub rows: *mut sift_abi::handles::Tuplestorestate,
+    pub rows: *mut sift_pg_sys::pg::Tuplestorestate,
     pub desc: *mut sift_abi::PgTupleDesc,
     pub max_problems: c_int,
     pub cx: *mut sift_abi::HostMemCtx,

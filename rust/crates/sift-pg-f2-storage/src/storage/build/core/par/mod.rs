@@ -207,7 +207,7 @@ unsafe fn leader_publish_codecs(
     leader: *mut HostF2Build,
     slots: *mut CStageWorkerSlot,
     dsa: *mut PgDsaArea,
-    pcxt: *mut sift_abi::handles::ParallelContext,
+    pcxt: *mut sift_pg_sys::pg::ParallelContext,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let npart = sift_r3_par_pcxt_nworkers(pcxt) + 1;

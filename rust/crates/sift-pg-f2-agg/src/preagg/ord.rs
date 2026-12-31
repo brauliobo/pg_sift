@@ -480,7 +480,7 @@ unsafe fn begin_index_scan(
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    keys: *mut sift_abi::handles::ScanKeyData,
+    keys: *mut sift_pg_sys::pg::ScanKeyData,
     nkeys: c_int,
 ) -> *mut sift_abi::HostIndexScan {
     let mut scan = ptr::null_mut();

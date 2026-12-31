@@ -362,7 +362,7 @@ impl Default for crate::types::CSiftManifestEdit {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestPublish {
-    pub lock: *mut sift_abi::handles::LWLock,
+    pub lock: *mut sift_pg_base::sys::pg::LWLock,
     pub holdoff: u32,
     pub _pad: u32,
 }

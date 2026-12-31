@@ -447,13 +447,13 @@ fn pg_hooks_ext(
     }
     Ok(out)
 }
-pub unsafe fn sift_agg_rows_count_of(q: *const sift_abi::handles::Query) -> *mut sift_abi::PgList {
+pub unsafe fn sift_agg_rows_count_of(q: *const sift_pg_sys::pg::Query) -> *mut sift_abi::PgList {
     let q: *const sift_abi::PgNode = q.cast();
     unsafe {
         run_pg(ptr::null_mut::<sift_abi::PgNode>(), || (rows_count_of_impl(q.cast_mut())).map(|p| p.cast())).cast()
     }
 }
-pub unsafe fn sift_agg_topk_of(q: *const sift_abi::handles::Query) -> u32 {
+pub unsafe fn sift_agg_topk_of(q: *const sift_pg_sys::pg::Query) -> u32 {
     let q: *const sift_abi::PgNode = q.cast();
     unsafe { run_pg(0, || topk_of_impl(q.cast_mut())) }
 }
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(q.cast())) }
 }
 pub unsafe fn sift_agg_topk_items(
-    q: *const sift_abi::handles::Query,
+    q: *const sift_pg_sys::pg::Query,
     scan_tlist: *const sift_abi::PgList,
     s: *mut CSiftAggSpec,
 ) -> bool {

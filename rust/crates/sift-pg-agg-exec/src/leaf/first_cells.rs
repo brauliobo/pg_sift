@@ -87,7 +87,7 @@ pub unsafe fn sift_r3_first_same_group_held(
     pg_state: *mut u8,
     keys: *const CSiftAggFirstKeys,
     slot: *mut sift_abi::HostSlot,
-    held_tup: *mut sift_abi::handles::MinimalTupleData,
+    held_tup: *mut sift_pg_base::sys::pg::MinimalTupleData,
 ) -> Result<bool, sift_host::SiftError> {
     let mut value = 0;
     unsafe {
@@ -120,7 +120,7 @@ pub unsafe fn sift_r3_first_sorts_before_held(
 pub unsafe fn sift_r3_first_copy_min_tup(
     cx: *mut HostMemCtx,
     slot: *mut sift_abi::HostSlot,
-) -> Result<*mut sift_abi::handles::MinimalTupleData, sift_host::SiftError> {
+) -> Result<*mut sift_pg_base::sys::pg::MinimalTupleData, sift_host::SiftError> {
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_pwt_minimal(slot)) };
     drop(_old_mcxt);
@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_first_sort_next(
     pass_cx: *mut HostMemCtx,
     sort: *mut u8,
     first_call: bool,
-    last_io: *mut *mut sift_abi::handles::MinimalTupleData,
+    last_io: *mut *mut sift_pg_base::sys::pg::MinimalTupleData,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
     let mut has_row = 0;
@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_first_sort_next(
 }
 pub unsafe fn sift_r3_first_tstore_get(
     pg_state: *mut u8,
-    tstore: *mut sift_abi::handles::Tuplestorestate,
+    tstore: *mut sift_pg_base::sys::pg::Tuplestorestate,
 ) -> Result<Option<*mut HostSlot>, sift_host::SiftError> {
     let mut tuple_slot = core::ptr::null_mut();
     let mut has_row = 0;
@@ -206,10 +206,10 @@ pub unsafe fn sift_r3_first_tstore_get(
     }
     Ok((has_row != 0 && !tuple_slot.is_null()).then_some(tuple_slot.cast()))
 }
-pub unsafe fn sift_r3_first_tstore_end(tstore: *mut sift_abi::handles::Tuplestorestate) {
+pub unsafe fn sift_r3_first_tstore_end(tstore: *mut sift_pg_base::sys::pg::Tuplestorestate) {
     unsafe { crate::shared::externs::tuplestore_end(tstore) };
 }
-pub unsafe fn sift_r3_first_store_tup(tup: *mut sift_abi::handles::MinimalTupleData, slot: *mut HostSlot) {
+pub unsafe fn sift_r3_first_store_tup(tup: *mut sift_pg_base::sys::pg::MinimalTupleData, slot: *mut HostSlot) {
     unsafe { super::direct::sift_leaf_store(tup.cast(), slot) };
 }
 pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut u8) {

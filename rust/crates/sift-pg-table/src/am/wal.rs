@@ -6,10 +6,10 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::handles::{HeapTupleData, MinimalTupleData};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::wal::{WalRecord, WalText};
+use sift_pg_sys::pg::{HeapTupleData, MinimalTupleData};
 use sift_table_am::wal::{
     SIFT_TBL_CHANGE_HDR_SIZE, SIFT_TBL_LOG_MAX_BYTES, TblChangeHeader, TblWalOp, check_log_size_limit,
 };
@@ -172,8 +172,8 @@ pub unsafe extern "C" fn sift_tbl_log_key(
 pub unsafe fn log_change(
     rel: *mut HostRel,
     op: c_int,
-    newrow: *mut sift_abi::handles::MinimalTupleData,
-    old: *mut sift_abi::handles::HeapTupleData,
+    newrow: *mut sift_pg_sys::pg::MinimalTupleData,
+    old: *mut sift_pg_sys::pg::HeapTupleData,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut key = ptr::null_mut();
@@ -195,7 +195,7 @@ pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
 }
 pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
     buf: *mut sift_abi::ffi::CStringInfoData,
-    record: *mut sift_abi::handles::XLogReaderState,
+    record: *mut sift_pg_sys::pg::XLogReaderState,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
@@ -204,8 +204,8 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
     }
 }
 pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
-    ctx: *mut sift_abi::handles::LogicalDecodingContext,
-    buf: *mut sift_abi::handles::XLogRecordBuffer,
+    ctx: *mut sift_pg_sys::pg::LogicalDecodingContext,
+    buf: *mut sift_pg_sys::pg::XLogRecordBuffer,
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -222,5 +222,5 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
     };
 }
 sift_pg_base::pg_extern! {
-    fn sift_table_pg_buffer_record(buf: *mut sift_abi::handles::XLogRecordBuffer) -> *mut sift_abi::handles::XLogReaderState;
+    fn sift_table_pg_buffer_record(buf: *mut sift_pg_sys::pg::XLogRecordBuffer) -> *mut sift_pg_sys::pg::XLogReaderState;
 }

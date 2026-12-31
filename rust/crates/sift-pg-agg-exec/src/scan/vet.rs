@@ -24,7 +24,7 @@ const VET_PREFETCH_DIST: i32 = 16;
 pub struct CSiftAggVet {
     pub heap: *mut HostRel,
     pub snap: *mut sift_abi::HostSnap,
-    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
+    pub fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
     pub slot: *mut sift_abi::HostSlot,
     pub vmbuf: i32,
     pub vm_blk: u32,

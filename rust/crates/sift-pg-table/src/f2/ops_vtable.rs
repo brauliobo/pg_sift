@@ -1,6 +1,7 @@
 use core::ffi::c_char;
-use sift_abi::handles::{AlterTableStmt, IndexFetchTableData, SiftCheck, TableAmRoutine};
+use sift_abi::handles::SiftCheck;
 use sift_abi::{HostRel, HostSlot, HostSnap, PgNode};
+use sift_pg_base::sys::pg::{AlterTableStmt, IndexFetchTableData, TableAmRoutine};
 use sift_pg_core::sys::root::col::abi::ItemPointerData;
 
 unsafe extern "C" {

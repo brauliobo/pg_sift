@@ -7,12 +7,11 @@ use core::ptr;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
 use sift_abi::handles::{
-    BoolExpr, BoundKey, Const, Expr, FromExpr, IndexPath, OrderCtx, Path, ScanKeyData, SiftAggBatch, SiftAggGranCounts,
-    SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch, SiftColFill, SiftColPred, SiftColRel, SiftColSample,
-    SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps,
-    SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf,
-    SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, TIDBitmap,
-    Tuplestorestate,
+    BoundKey, OrderCtx, SiftAggBatch, SiftAggGranCounts, SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch,
+    SiftColFill, SiftColPred, SiftColRel, SiftColSample, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue,
+    SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale,
+    SiftSegEntry, SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone,
+    SiftSrcZoneTests, SiftTidBridge,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
@@ -21,6 +20,7 @@ use sift_abi::{
 use sift_host::SiftError;
 use sift_pg_base::pg::{ast, buf, externs as pg_externs, server as pg_server};
 use sift_pg_base::sys as pg_sys;
+use sift_pg_sys::pg::{BoolExpr, Const, Expr, FromExpr, IndexPath, Path, ScanKeyData, TIDBitmap, Tuplestorestate};
 
 pub(crate) mod raw_direct {
     use super::*;

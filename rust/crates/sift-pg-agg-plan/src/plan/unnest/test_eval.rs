@@ -25,7 +25,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::handles::{OpExpr, SiftColPred, SiftColValue};
+use sift_abi::handles::{SiftColPred, SiftColValue};
 use sift_abi::pg::FIRST_NORMAL_OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -37,6 +37,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_sys::pg::OpExpr;
 use sift_vec::VEC_LEN;
 #[repr(C)]
 struct ElemStep {
@@ -84,7 +85,7 @@ pub fn unnest_or_arms_inner(arms: *mut sift_abi::PgList) -> Result<*mut sift_abi
 unsafe fn elem_eval_open_exec(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const sift_abi::PgList,
-    params: *mut sift_abi::handles::ParamListInfoData,
+    params: *mut sift_pg_sys::pg::ParamListInfoData,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<*mut SiftAggElemEval, SiftError> {
     unsafe {

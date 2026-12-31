@@ -106,7 +106,7 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
 pub(crate) unsafe fn extract_tsort_begin_rs(
     kb: c_int,
     random_access: bool,
-) -> Result<*mut sift_abi::handles::Tuplesortstate, SiftError> {
+) -> Result<*mut sift_pg_base::sys::pg::Tuplesortstate, SiftError> {
     guarded_call(|| unsafe {
         tuplesort_begin_datum(
             BYTEAOID,

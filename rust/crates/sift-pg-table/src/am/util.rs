@@ -12,7 +12,6 @@ use crate::host::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::DropStmt;
 use sift_abi::{HostRel, PgList};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELATION_RELATION_ID;
@@ -20,6 +19,7 @@ use sift_pg_base::abi::consts::RELKIND_INDEX;
 use sift_pg_base::abi::consts_shared::ACCESS_SHARE;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::sys::pg::DropStmt;
 use sift_table_f2::am_util_records::{
     ACCESS_EXCL, AST_ALTER_SCHEMA, AST_ALTER_TABLE, AST_CLUSTER_OR_REPACK, AST_DISCARD, AST_DROP, AST_INDEX,
     AST_REINDEX, AST_RENAME, AST_TRUNCATE, AST_VACUUM, AT_ADD_COL, AT_ALTER_COL_TYPE, AT_REMOVE_COL,

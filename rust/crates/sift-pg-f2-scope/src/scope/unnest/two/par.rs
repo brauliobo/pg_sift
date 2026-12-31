@@ -21,7 +21,7 @@ use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub unsafe fn sift_rs_two_stream_par_new(
-    plan: *const sift_abi::handles::Plan,
+    plan: *const sift_pg_sys::pg::Plan,
     codes: *mut c_void,
     coded: u32,
     serial_cb: unsafe fn(

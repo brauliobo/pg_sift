@@ -3,7 +3,7 @@ pub use sift_pg_base::abi::agg_types::CScopeMemberArrays;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParLeader {
-    pub pcxt: *mut sift_abi::handles::ParallelContext,
+    pub pcxt: *mut sift_pg_sys::pg::ParallelContext,
     pub aux_workers: i32,
     pub _pad0: u32,
     pub snapshot: *mut sift_abi::HostSnap,
@@ -270,7 +270,7 @@ pub struct CF2ScopeFuse {
     pub nowned: i32,
     pub _pad0: u32,
     pub size: usize,
-    pub fs: *mut sift_abi::handles::FileSet,
+    pub fs: *mut sift_pg_sys::pg::FileSet,
     pub sfs: *mut sift_abi::PgSharedFileSet,
     pub dsa: *mut sift_abi::PgDsaArea,
     pub local: *mut *mut sift_abi::HostBufFile,
@@ -280,7 +280,7 @@ pub struct CF2ScopeFuse {
     pub wb: *mut CFuseBuilder,
     pub flush_order: *mut i32,
     pub snap: *mut sift_abi::HostSnap,
-    pub snap_owner: *mut sift_abi::handles::ResourceOwnerData,
+    pub snap_owner: *mut sift_pg_sys::pg::ResourceOwnerData,
     pub who: i32,
     pub _pad1: u32,
     pub phase3: [u8; 32],

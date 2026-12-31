@@ -10,7 +10,8 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent;
 use crate::f2::storage::root::dml::heap_probe::DeadBatchFn;
-use sift_abi::handles::{IndexBulkDeleteResult, IndexVacuumInfo, SiftVmDirtySet, Tuplesortstate};
+use sift_abi::handles::SiftVmDirtySet;
+use sift_pg_sys::pg::{IndexBulkDeleteResult, IndexVacuumInfo, Tuplesortstate};
 pub(super) unsafe fn sift_f2s3_hp_vm_contains(
     vm_ptr: *const crate::f2::storage::compact::vacuum_vm::CVmDirtySet,
     blk: u32,

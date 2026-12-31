@@ -461,7 +461,7 @@ unsafe fn stream_start_rs(st_ptr: *mut StreamStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut sift_abi::handles::ScanState) -> *mut sift_abi::HostSlot {
+pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut sift_pg_base::sys::pg::ScanState) -> *mut sift_abi::HostSlot {
     let ss = ss.cast::<c_void>();
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {

@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 used_all += build_cube_bytes(bld, k) + u64::from(bld.plan.cube[k].nsketches) * 8;
             }
             struct HoistedBorrowGuard {
-                plan: *const sift_abi::handles::Plan,
+                plan: *const sift_pg_sys::pg::Plan,
                 active: bool,
             }
             impl Drop for HoistedBorrowGuard {
