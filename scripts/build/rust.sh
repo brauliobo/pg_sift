@@ -5,12 +5,13 @@
 #   SIFT_RUST_CACHE_MB (8192) MiB, the least recently used entries go first. SIFT_RUST_TOOLCHAIN=ID names the toolchain in the key instead of the versions of
 #   rustc and cargo: CI links one archive (a C ABI static library) into jobs whose own toolchain differs from the one that built it.
 #   In a git checkout with SIFT_OUT, the build directory records its owner and the stale build output beside it is pruned (scripts/build/tmpfs-reap.py --stale).
-#   Builds of one machine wait for their turn and for memory: scripts/build/rust-queue.sh.
+#   A CARGO_TARGET_DIR outside ROOT serves one worktree. Builds of one machine wait for their turn and for memory: scripts/build/rust-queue.sh.
 #   rust.sh --selftest
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 admit() { :; }
 release() { :; }
+own() { :; }
 # without flock or bash 5 (macOS) a build starts at once
 # shellcheck source=scripts/build/rust-queue.sh
 ((BASH_VERSINFO[0] < 5)) || ! command -v flock >/dev/null || . "$here/rust-queue.sh"
@@ -63,6 +64,7 @@ compile() {
 
 build() {
 	root=$(cd "$1" && pwd) lib=$2; shift 2
+	own "$root" "${CARGO_TARGET_DIR:-}"
 	prune_siblings
 	# a package build sandbox has no writable home: it builds with cargo alone
 	[[ -w ${HOME:-} ]] || exec "$@"
@@ -118,9 +120,19 @@ selftest() {
 	chmod +x "$t/cargo"
 	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
 	[[ -n $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: an older-mtime archive was not cached" >&2; return 1; }
+	own_selftest
 	race_selftest
 	incremental_selftest "$t/incremental"
 	echo "rust-build selftest: ok"
+}
+
+own_selftest() {
+	((BASH_VERSINFO[0] >= 5)) && command -v flock >/dev/null || return 0
+	touch "$t/one/rust/Cargo.toml" "$t/two/rust/Cargo.toml"
+	build_in() { env -u CI CARGO_TARGET_DIR="$t/shared" "$0" "$t/$1" "$t/$1/lib.a" "$t/cargo" build "$t/$1" >/dev/null 2>"$t/own"; }
+	build_in one || { echo "rust-build: a worktree cannot build in a new target: $(<"$t/own")" >&2; return 1; }
+	! build_in two && grep -q 'holds the crates of .*/one' "$t/own" || { echo "rust-build: two worktrees build in one target" >&2; return 1; }
+	rm "$t"/*/rust/Cargo.toml
 }
 
 # another build empties the cache after this one listed its archives, and while it copies one

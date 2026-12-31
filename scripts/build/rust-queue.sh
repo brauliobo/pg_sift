@@ -8,6 +8,8 @@
 #   The place is a lock of the shell that runs cargo: a killed build releases it and no process of the build inherits it.
 #   rust-queue.sh run CMD...   any other build in the same queue: cargo check, test or clippy, or a script that builds. cargo test holds its place while it compiles, not while
 #                              the tests run; pgtest.sh other than install holds none; make and pgtest.sh install queue themselves in a checkout with this file
+#                              A CARGO_TARGET_DIR outside the checkout belongs to the first worktree that builds in it; the build of another one stops. A script that sets
+#                              CARGO_TARGET_DIR itself calls its cargo with rust-queue.sh run too: under a place that only checks the owner
 #   rust-queue.sh --status     who runs and who waits
 #   rust-queue.sh --selftest
 reserve_mb=6144 patience=${SIFT_RUST_PATIENCE:-120}
@@ -139,11 +141,36 @@ admit() {
 
 release() { rm -f "$queue/high.$$"; exec 9>&-; }
 
+# own ROOT TARGET: cargo names our crates by their path inside the workspace and compares only the times of the files. In a target of two worktrees it takes the crates of one
+# for those of the other, and a check passes or fails on the wrong sources
+own() {
+	local root target=$2 owner
+	[[ -n $target && -z ${CI:-} && -e $1/rust/Cargo.toml ]] || return 0
+	root=$(cd "$1" && pwd -P)
+	mkdir -p "$target"
+	target=$(cd "$target" && pwd -P)
+	[[ $target/ != "$root"/* ]] || return 0
+	owner=$target/.sift-worktree
+	echo "$root" >"$owner.$$"
+	ln "$owner.$$" "$owner" 2>/dev/null || :
+	rm -f "$owner.$$"
+	[[ $(<"$owner") == "$root" ]] || { echo "rust-build: $target holds the crates of $(<"$owner"), and cargo would mix them with those of $root: set another CARGO_TARGET_DIR, or delete this one" >&2; return 1; }
+}
+
 # what runs under a place is told that it has one: SIFT_RUST_BUILDS=0
 run() {
-	local root i jobs=0 peak=6144 kind=script status=0 what args=("$@") compile=("$@")
-	if [[ $builds == 0 || -n ${CI:-} ]] || ((BASH_VERSINFO[0] < 5)) || ! command -v flock >/dev/null; then exec "$@"; fi
+	local root i jobs=0 peak=6144 kind=script status=0 what args=("$@") compile=("$@") tree='' target=${CARGO_TARGET_DIR:-}
 	root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+	for ((i = 0; i < $#; i++)); do
+		case ${args[i]} in
+			CARGO_TARGET_DIR=* | --target-dir=*) target=${args[i]#*=} ;;
+			--target-dir) target=${args[i + 1]:-} ;;
+			--manifest-path) tree=$(git -C "$(dirname "${args[i + 1]:-.}")" rev-parse --show-toplevel 2>/dev/null) || : ;;
+			--) break ;;
+		esac
+	done
+	own "${tree:-$root}" "$target" || exit 1
+	if [[ $builds == 0 || -n ${CI:-} ]] || ((BASH_VERSINFO[0] < 5)) || ! command -v flock >/dev/null; then exec "$@"; fi
 	for ((i = 0; i < $#; i++)); do
 		case ${args[i]##*/} in
 			cargo) kind=cargo; break ;;
@@ -189,6 +216,35 @@ status() {
 		echo "waits  $((n += 1)). $((EPOCHSECONDS - since))s $checkout (${class%%.*}), needs $((peak + reserve_mb)) MB beside them$what"
 	done < <(waiting first; waiting other)
 	awk -v owed="$(owed_mb $running)" '$1 == "MemAvailable:" { printf "memory %d MB available, %d MB still to be taken by the running builds\n", $2 / 1024, owed }' "$proc/meminfo"
+}
+
+own_selftest() {
+	local name
+	printf '#!/bin/sh\necho built\n' >"$t/bin/cargo"
+	for name in a b; do git init -q "$t/$name" && mkdir -p "$t/$name/rust" && touch "$t/$name/rust/Cargo.toml"; done
+	built() { # WANTED WORKTREE COMMAND...
+		local want=$1 got; got=$(cd "$t/$2" && "$self" run "${@:3}" 2>&1) || :
+		[[ $got == $want ]] || fail "$2: ${*:3}: $got, not $want"
+	}
+	local refused="rust-build: * holds the crates of */a,*"
+	for name in 1 0; do
+		export SIFT_RUST_BUILDS=$name
+		CARGO_TARGET_DIR=$t/shared built built a cargo check -j4
+		CARGO_TARGET_DIR=$t/shared built built a cargo check -j4
+		CARGO_TARGET_DIR=$t/shared built "$refused" b cargo check -j4
+		CARGO_TARGET_DIR=$t/shared built "$refused" b sh -c cargo
+		CARGO_TARGET_DIR=$t/shared built built b cargo check -j4 --manifest-path ../a/rust/Cargo.toml
+	done
+	built "$refused" b env CARGO_TARGET_DIR="$t/shared" cargo check -j4
+	built "$refused" b cargo check -j4 --target-dir ../shared
+	built built b cargo check -j4 --target-dir "$t/other"
+	CARGO_TARGET_DIR=rust/target built built b cargo check -j4
+	[[ ! -e $t/b/rust/target/.sift-worktree ]] || fail "a target inside its checkout names an owner"
+	rm -r "$t/shared"
+	CARGO_TARGET_DIR=$t/shared built built b cargo check -j4
+	for name in a b; do (CARGO_TARGET_DIR=$t/race own "$t/$name" "$t/race" 2>/dev/null && echo $name >>"$t/owners") & done
+	wait
+	[[ $(wc -l <"$t/owners") -eq 1 ]] || fail "two worktrees that start together both own a target"
 }
 
 # a command given to run: what holds a place, for how long and with which peak
@@ -303,6 +359,7 @@ selftest() (
 	grep -q '^runs   an older checkout, pid 70, peak 6000 MB' "$t/status" && grep -q '^memory 60000 MB available' "$t/status" || fail "the status is wrong: $(<"$t/status")"
 	exec 6>&-
 	run_selftest
+	own_selftest
 	echo "rust-queue selftest: ok"
 )
 
