@@ -7,7 +7,7 @@ use super::{
     count_nonzero_u8_scalar, flags_by, masked_words, select_bits,
 };
 use crate::blocks::zip_chunks;
-use crate::vec_neon::{count_lanes, load_u8, load_u64, movemask, store_u8, store_u64};
+use crate::vec_neon::{count_lanes, load_u8, load_u8x8, load_u64, movemask, store_u8, store_u16, store_u32, store_u64};
 
 /// Adds the set bits of `bytes` to the two 64-bit counters.
 #[inline]
@@ -97,10 +97,8 @@ pub fn bits_to_flags_neon(bits: &[u64], n: usize, flags: &mut [u8]) {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn bits_to_idx_neon(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
-    use core::arch::aarch64::{
-        vaddq_u32, vdupq_n_u32, vget_high_u16, vget_low_u16, vld1_u8, vmovl_u8, vmovl_u16, vst1q_u32,
-    };
+pub fn bits_to_idx_neon(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
+    use core::arch::aarch64::{vaddq_u32, vdupq_n_u32, vget_high_u16, vget_low_u16, vmovl_u8, vmovl_u16};
     select_bits(
         bits.iter().copied(),
         out,
@@ -108,14 +106,13 @@ pub unsafe fn bits_to_idx_neon(bits: &[u64], base: u32, out: &mut [u32]) -> usiz
         |w| base.wrapping_add((w as u32).wrapping_mul(64)),
         |first, bit| first.wrapping_add(bit),
         |slots, first, from, row| {
-            // SAFETY: `row` is 8 readable bytes.
-            let row = vmovl_u8(unsafe { vld1_u8(row.as_ptr()) });
+            let row = vmovl_u8(load_u8x8(row));
             let vb = vdupq_n_u32(first.wrapping_add(from));
-            let [lo, hi] = [vmovl_u16(vget_low_u16(row)), vmovl_u16(vget_high_u16(row))];
-            // SAFETY: `slots` is 8 writable `u32`s.
-            unsafe {
-                vst1q_u32(slots.as_mut_ptr(), vaddq_u32(lo, vb));
-                vst1q_u32(slots.as_mut_ptr().add(4), vaddq_u32(hi, vb));
+            if let Some((lo_out, hi_rest)) = slots.split_first_chunk_mut::<4>()
+                && let Some(hi_out) = hi_rest.first_chunk_mut::<4>()
+            {
+                store_u32(lo_out, vaddq_u32(vmovl_u16(vget_low_u16(row)), vb));
+                store_u32(hi_out, vaddq_u32(vmovl_u16(vget_high_u16(row)), vb));
             }
         },
     )
@@ -125,8 +122,8 @@ pub unsafe fn bits_to_idx_neon(bits: &[u64], base: u32, out: &mut [u32]) -> usiz
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn mask_to_sel16_neon(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
-    use core::arch::aarch64::{vaddq_u16, vdupq_n_u16, vld1_u8, vmovl_u8, vst1q_u16};
+pub fn mask_to_sel16_neon(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
+    use core::arch::aarch64::{vaddq_u16, vdupq_n_u16, vmovl_u8};
     select_bits(
         masked_words(mask, usize::from(n)),
         sel,
@@ -134,11 +131,7 @@ pub unsafe fn mask_to_sel16_neon(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
         |w| (w * 64) as u16,
         |first, bit| first + bit as u16,
         |slots, first, from, row| {
-            // SAFETY: `row` is 8 readable bytes and `slots` 8 writable `u16`s.
-            unsafe {
-                let idx = vaddq_u16(vmovl_u8(vld1_u8(row.as_ptr())), vdupq_n_u16(first + from as u16));
-                vst1q_u16(slots.as_mut_ptr(), idx);
-            }
+            store_u16(slots, vaddq_u16(vmovl_u8(load_u8x8(row)), vdupq_n_u16(first + from as u16)));
         },
     ) as u16
 }

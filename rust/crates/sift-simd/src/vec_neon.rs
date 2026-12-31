@@ -1,36 +1,43 @@
 //! Safe AArch64 NEON load, store and mask helpers over fixed-size arrays.
 
 use core::arch::aarch64::{
-    uint8x16_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8, vdupq_n_u8, vdupq_n_u16, vget_high_u8, vget_low_u8,
-    vld1q_u8, vld1q_u64, vpadalq_u8, vst1q_u8, vst1q_u64, vsubq_u8,
+    uint8x8_t, uint8x16_t, uint16x8_t, uint32x4_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8, vdupq_n_u8,
+    vdupq_n_u16, vget_high_u8, vget_low_u8, vld1_u8, vld1q_u8, vld1q_u64, vpadalq_u8, vst1q_u8, vst1q_u16, vst1q_u32,
+    vst1q_u64, vsubq_u8,
 };
 
-#[inline]
-#[target_feature(enable = "neon")]
-pub(crate) fn load_u8(src: &[u8; 16]) -> uint8x16_t {
-    // SAFETY: `src` is 16 readable bytes.
-    unsafe { vld1q_u8(src.as_ptr()) }
+macro_rules! neon_io {
+    (
+        $(load $lname:ident([$lelem:ty; $ln:literal]) -> $lvec:ty = $linst:ident;)*
+        $(store $sname:ident([$selem:ty; $sn:literal], $svec:ty) = $sinst:ident;)*
+    ) => {
+        $(
+            #[inline]
+            #[target_feature(enable = "neon")]
+            pub(crate) fn $lname(src: &[$lelem; $ln]) -> $lvec {
+                // SAFETY: `src` has the exact element count the NEON load reads.
+                unsafe { $linst(src.as_ptr()) }
+            }
+        )*
+        $(
+            #[inline]
+            #[target_feature(enable = "neon")]
+            pub(crate) fn $sname(dst: &mut [$selem; $sn], v: $svec) {
+                // SAFETY: `dst` has the exact element count the NEON store writes.
+                unsafe { $sinst(dst.as_mut_ptr(), v) }
+            }
+        )*
+    };
 }
 
-#[inline]
-#[target_feature(enable = "neon")]
-pub(crate) fn store_u8(dst: &mut [u8; 16], v: uint8x16_t) {
-    // SAFETY: `dst` is 16 writable bytes.
-    unsafe { vst1q_u8(dst.as_mut_ptr(), v) }
-}
-
-#[inline]
-#[target_feature(enable = "neon")]
-pub(crate) fn load_u64(src: &[u64; 2]) -> uint64x2_t {
-    // SAFETY: `src` is two readable `u64`s.
-    unsafe { vld1q_u64(src.as_ptr()) }
-}
-
-#[inline]
-#[target_feature(enable = "neon")]
-pub(crate) fn store_u64(dst: &mut [u64; 2], v: uint64x2_t) {
-    // SAFETY: `dst` is two writable `u64`s.
-    unsafe { vst1q_u64(dst.as_mut_ptr(), v) }
+neon_io! {
+    load load_u8x8([u8; 8]) -> uint8x8_t = vld1_u8;
+    load load_u8([u8; 16]) -> uint8x16_t = vld1q_u8;
+    load load_u64([u64; 2]) -> uint64x2_t = vld1q_u64;
+    store store_u8([u8; 16], uint8x16_t) = vst1q_u8;
+    store store_u16([u16; 8], uint16x8_t) = vst1q_u16;
+    store store_u32([u32; 4], uint32x4_t) = vst1q_u32;
+    store store_u64([u64; 2], uint64x2_t) = vst1q_u64;
 }
 
 /// One bit per byte lane of a comparison result.

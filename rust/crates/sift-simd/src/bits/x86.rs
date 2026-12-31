@@ -9,7 +9,9 @@ use super::{
     flags_by, masked_words, push_bits, select_bits, tail_mask,
 };
 use crate::blocks::zip_chunks;
-use crate::vec_x86::{load64, load256, load512, store128, store256, store512, sum_chunks};
+use crate::vec_x86::{
+    compressstore512_u16, compressstore512_u32, load64, load256, load512, store128, store256, store512, sum_chunks,
+};
 
 /// The AVX-512 form of `select_bits`: each `lanes`-bit part of a word is compressed into `out` while its positions fit,
 /// else appended one by one.
@@ -86,42 +88,39 @@ binary_kernel!(
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_count_avx2(words: &[u64]) -> u64 {
+pub fn bits_count_avx2(words: &[u64]) -> u64 {
     use core::arch::x86_64::{
-        __m256i, _mm256_add_epi8, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi64, _mm256_loadu_si256,
-        _mm256_sad_epu8, _mm256_set1_epi8, _mm256_setr_epi8, _mm256_setzero_si256, _mm256_shuffle_epi8,
-        _mm256_srli_epi16,
+        _mm256_add_epi8, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi64, _mm256_sad_epu8, _mm256_set1_epi8,
+        _mm256_setr_epi8, _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_srli_epi16,
     };
 
-    let n = words.len();
-    let mut i = 0usize;
     let mut total = 0u64;
-
-    if n >= 8 {
+    let rest = if words.len() >= 8 {
         let lut = _mm256_setr_epi8(
             0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
         );
         let low = _mm256_set1_epi8(0x0F);
         let zero = _mm256_setzero_si256();
         let mut acc = zero;
-
-        while i + 4 <= n {
-            // SAFETY: `i + 4 <= n` guarantees 32 bytes are readable in `words`.
-            let v = unsafe { _mm256_loadu_si256(words.as_ptr().add(i).cast::<__m256i>()) };
+        let (blocks, rest) = words.as_chunks::<4>();
+        for v in blocks {
+            let v = load256(v);
             let c = _mm256_add_epi8(
                 _mm256_shuffle_epi8(lut, _mm256_and_si256(v, low)),
                 _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4), low)),
             );
             acc = _mm256_add_epi64(acc, _mm256_sad_epu8(c, zero));
-            i += 4;
         }
         total = (_mm256_extract_epi64::<0>(acc) as u64)
             .wrapping_add(_mm256_extract_epi64::<1>(acc) as u64)
             .wrapping_add(_mm256_extract_epi64::<2>(acc) as u64)
             .wrapping_add(_mm256_extract_epi64::<3>(acc) as u64);
-    }
+        rest
+    } else {
+        words
+    };
 
-    total + words[i..].iter().map(|w| u64::from(w.count_ones())).sum::<u64>()
+    total + rest.iter().map(|w| u64::from(w.count_ones())).sum::<u64>()
 }
 
 /// # Safety
@@ -186,10 +185,8 @@ pub fn bits_to_idx_avx2(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_to_idx_avx512(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
-    use core::arch::x86_64::{
-        _mm512_add_epi32, _mm512_mask_compressstoreu_epi32, _mm512_set1_epi32, _mm512_setr_epi32,
-    };
+pub fn bits_to_idx_avx512(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
+    use core::arch::x86_64::{_mm512_add_epi32, _mm512_set1_epi32, _mm512_setr_epi32};
     let iota = _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     let wbase = |w: usize| base.wrapping_add((w as u32).wrapping_mul(64));
     compress_bits(
@@ -199,8 +196,7 @@ pub unsafe fn bits_to_idx_avx512(bits: &[u64], base: u32, out: &mut [u32]) -> us
         |w, bit| wbase(w).wrapping_add(bit),
         |slots, w, from, part| {
             let vals = _mm512_add_epi32(iota, _mm512_set1_epi32(wbase(w).wrapping_add(from) as i32));
-            // SAFETY: `slots` holds one element per set bit of `part`, which is all the store writes.
-            unsafe { _mm512_mask_compressstoreu_epi32(slots.as_mut_ptr().cast(), part as u16, vals) }
+            compressstore512_u32(slots, part as u16, vals);
         },
     )
 }
@@ -308,8 +304,8 @@ pub fn mask_to_sel16_avx2(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi2,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn mask_to_sel16_avx512(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
-    use core::arch::x86_64::{_mm512_add_epi16, _mm512_mask_compressstoreu_epi16, _mm512_set1_epi16};
+pub fn mask_to_sel16_avx512(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
+    use core::arch::x86_64::{_mm512_add_epi16, _mm512_set1_epi16};
     const IOTA: [i16; 32] = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
         30, 31,
@@ -323,8 +319,7 @@ pub unsafe fn mask_to_sel16_avx512(sel: &mut [u16], mask: &[u64], n: u16) -> u16
         |w, bit| wbase(w) + bit as u16,
         |slots, w, from, part| {
             let vals = _mm512_add_epi16(iota, _mm512_set1_epi16(wbase(w).wrapping_add(from as u16) as i16));
-            // SAFETY: `slots` holds one element per set bit of `part`, which is all the store writes.
-            unsafe { _mm512_mask_compressstoreu_epi16(slots.as_mut_ptr().cast(), part as u32, vals) }
+            compressstore512_u16(slots, part as u32, vals);
         },
     ) as u16
 }

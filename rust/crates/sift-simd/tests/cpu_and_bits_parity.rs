@@ -298,3 +298,52 @@ fn bitscatter_valid_parity_and_dynamic_rebind() {
     // Restore global state
     rebind_mode(SimdMode::Auto);
 }
+
+#[test]
+fn bits_small_unaligned_and_extreme_parity() {
+    let a_raw = gen_u64s(132, 0xA11A);
+    let b_raw = gen_u64s(132, 0xB22B);
+    let f_raw = gen_bytes(132, 0xC33C);
+    for len in 0..=130usize {
+        let a = &a_raw[1..1 + len];
+        let b = &b_raw[1..1 + len];
+        let (mut d_sc, mut d_v) = (vec![0u64; len], vec![0u64; len]);
+        bits::bits_and_scalar(&mut d_sc, a, b);
+        bits::bits_and(&mut d_v, a, b);
+        assert_eq!(d_v, d_sc, "and len={len}");
+        bits::bits_or_scalar(&mut d_sc, a, b);
+        bits::bits_or(&mut d_v, a, b);
+        assert_eq!(d_v, d_sc, "or len={len}");
+        bits::bits_andnot_scalar(&mut d_sc, a, b);
+        bits::bits_andnot(&mut d_v, a, b);
+        assert_eq!(d_v, d_sc, "andnot len={len}");
+        assert_eq!(bits::bits_count(a), bits::bits_count_scalar(a), "count len={len}");
+        assert_eq!(bits::bits_and_count(a, b), bits::bits_and_count_scalar(a, b), "and_count len={len}");
+
+        let f = &f_raw[1..1 + len];
+        assert_eq!(bits::count_nonzero_u8(f), bits::count_nonzero_u8_scalar(f), "nz len={len}");
+        let nw = len.div_ceil(64);
+        let bm = &a_raw[1..1 + nw];
+        let (mut i_sc, mut i_v) = (vec![0u32; nw * 64], vec![0u32; nw * 64]);
+        let n_sc = bits::bits_to_idx_scalar(bm, u32::MAX - 5, &mut i_sc);
+        let n_v = bits::bits_to_idx(bm, u32::MAX - 5, &mut i_v);
+        assert_eq!((n_v, &i_v[..n_v]), (n_sc, &i_sc[..n_sc]), "idx len={len}");
+
+        let (mut s_sc, mut s_v) = (vec![0u16; len], vec![0u16; len]);
+        let ns_sc = bits::mask_to_sel16_scalar(&mut s_sc, bm, len as u16);
+        let ns_v = bits::mask_to_sel16(&mut s_v, bm, len as u16);
+        assert_eq!((ns_v, &s_v[..ns_v as usize]), (ns_sc, &s_sc[..ns_sc as usize]), "sel len={len}");
+    }
+    for word in [0u64, 1, 1 << 63, 0x0101_0101_0101_0101, 0x5555_5555_5555_5555, u64::MAX] {
+        let bm = [word; 3];
+        for cap in [0usize, 1, 7, 63, 64, 192] {
+            let (mut i_sc, mut i_v) = (vec![0u32; cap], vec![0u32; cap]);
+            let (n_sc, n_v) = (bits::bits_to_idx_scalar(&bm, 0, &mut i_sc), bits::bits_to_idx(&bm, 0, &mut i_v));
+            assert_eq!((n_v, &i_v[..n_v]), (n_sc, &i_sc[..n_sc]), "idx word={word:#x} cap={cap}");
+            let (mut s_sc, mut s_v) = (vec![0u16; cap], vec![0u16; cap]);
+            let (ns_sc, ns_v) =
+                (bits::mask_to_sel16_scalar(&mut s_sc, &bm, 192), bits::mask_to_sel16(&mut s_v, &bm, 192));
+            assert_eq!((ns_v, &s_v[..ns_v as usize]), (ns_sc, &s_sc[..ns_sc as usize]), "sel word={word:#x} cap={cap}");
+        }
+    }
+}

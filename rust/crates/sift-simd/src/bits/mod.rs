@@ -9,7 +9,7 @@ macro_rules! binary_kernel {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = $features)]
-        pub unsafe fn $name(dst: &mut [u64], a: &[u64], b: &[u64]) {
+        pub fn $name(dst: &mut [u64], a: &[u64], b: &[u64]) {
             let block =
                 |d: &mut [u64; $lanes], a: &[u64; $lanes], b: &[u64; $lanes]| $store(d, $op($load(a), $load(b)));
             zip_chunks(dst, a, b, block, $scalar);
@@ -117,20 +117,19 @@ fn select_bits<T, B: Copy>(
             n += 64;
             continue;
         }
-        if word.count_ones() <= sparse || n + 64 > out.len() {
+        let Some(dst) = (word.count_ones() > sparse).then(|| out[n..].first_chunk_mut::<64>()).flatten() else {
             push_bits(out, &mut n, word, |bit| pos(first, bit));
             continue;
+        };
+        let mut written = 0usize;
+        for (j, b) in word.to_le_bytes().into_iter().enumerate() {
+            let Some(slots) = dst[written.min(56)..].first_chunk_mut::<8>() else {
+                break;
+            };
+            lane(slots, first, (j as u32) * 8, &LUT_POS[usize::from(b)]);
+            written += b.count_ones() as usize;
         }
-        for j in 0..8u32 {
-            let b = ((word >> (j * 8)) & 0xFF) as usize;
-            if b == 0 {
-                continue;
-            }
-            // SAFETY: 64 slots remained before the word and each earlier byte took at most 8 of them.
-            let slots = unsafe { &mut *out.as_mut_ptr().add(n).cast::<[T; 8]>() };
-            lane(slots, first, j * 8, &LUT_POS[b]);
-            n += (b as u32).count_ones() as usize;
-        }
+        n += written;
     }
     n
 }
@@ -257,25 +256,24 @@ fn emit_word_sel16(sel: &mut [u16], k: &mut usize, mut word: u64, wbase: u16) {
         return;
     }
     let cur = *k;
-    if cur + 64 <= sel.len() {
+    if let Some(dst) = sel.get_mut(cur..cur + 64) {
         if word == u64::MAX {
-            let dst = &mut sel[cur..cur + 64];
             for (j, slot) in dst.iter_mut().enumerate() {
                 *slot = wbase + j as u16;
             }
             *k = cur + 64;
             return;
         }
-        // SAFETY: `cur + 64 <= sel.len()` and `word` has at most 64 set bits.
-        unsafe {
-            let mut out = sel.as_mut_ptr().add(cur);
-            while word != 0 {
-                *out = wbase + word.trailing_zeros() as u16;
-                out = out.add(1);
-                word &= word - 1;
+        let mut n = cur;
+        for slot in dst {
+            if word == 0 {
+                break;
             }
-            *k = out.offset_from(sel.as_ptr()) as usize;
+            *slot = wbase + word.trailing_zeros() as u16;
+            word &= word - 1;
+            n += 1;
         }
+        *k = n;
         return;
     }
     push_bits(sel, k, word, |bit| wbase + bit as u16);

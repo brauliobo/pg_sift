@@ -4,7 +4,7 @@ use core::arch::x86_64::{
     __m128i, __m256d, __m256i, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128, _mm256_blendv_pd,
     _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_si256,
     _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_si512,
-    _mm512_storeu_pd, _mm512_storeu_si512,
+    _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -39,6 +39,20 @@ unaligned_io!("avx", 32, __m256i, load256 = _mm256_loadu_si256, store256 = _mm25
 unaligned_io!("avx", 32, __m256d, load256d = _mm256_loadu_pd, store256d = _mm256_storeu_pd);
 unaligned_io!("avx512f", 64, __m512i, load512 = _mm512_loadu_si512, store512 = _mm512_storeu_si512);
 unaligned_io!("avx512f", 64, __m512d, load512d = _mm512_loadu_pd, store512d = _mm512_storeu_pd);
+
+macro_rules! compressstore512 {
+    ($name:ident, $feature:literal, $elem:ty, $mask:ty, $inst:ident) => {
+        #[inline]
+        #[target_feature(enable = $feature)]
+        pub(crate) fn $name(dst: &mut [$elem], mask: $mask, v: __m512i) {
+            assert!(dst.len() >= mask.count_ones() as usize);
+            // SAFETY: the assertion guarantees `dst` has room for every active lane of `mask`, and the store is unaligned.
+            unsafe { $inst(dst.as_mut_ptr().cast(), mask, v) }
+        }
+    };
+}
+compressstore512!(compressstore512_u32, "avx512f", u32, u16, _mm512_mask_compressstoreu_epi32);
+compressstore512!(compressstore512_u16, "avx512vbmi2", u16, u32, _mm512_mask_compressstoreu_epi16);
 
 /// Loads 8 bytes into the low half of a vector.
 #[inline]
