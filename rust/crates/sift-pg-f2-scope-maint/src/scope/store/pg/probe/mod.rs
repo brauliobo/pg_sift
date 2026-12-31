@@ -197,8 +197,8 @@ impl PairRel {
         unsafe { Self::find(heap, index, spec, hop) }?
             .ok_or_else(|| sift_host::SiftError::invariant("the pairs of a scope key have no unique index"))
     }
-    pub(crate) fn index(&self) -> Result<OpenRel, sift_host::SiftError> {
-        Ok(OpenRel::index(self.btree, LockMode::ACCESS_SHARE)?.locked_to_commit())
+    pub(crate) fn index(&self) -> Result<OpenRel<sift_pg_base::pg::IndexRel>, sift_host::SiftError> {
+        Ok(OpenRel::<sift_pg_base::pg::IndexRel>::open(self.btree, LockMode::ACCESS_SHARE)?.locked_to_commit())
     }
     /// # Safety
     /// `what` is a string.

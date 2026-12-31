@@ -5,7 +5,7 @@ use crate::scope::store::pg::storage;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 
 /// The column that an index sorts by first, and whether it sorts it downwards. `None` for a table.
 pub(crate) fn leading_column(index: &HostRel) -> Option<(i16, bool)> {
@@ -21,7 +21,7 @@ pub(crate) fn leading_column(index: &HostRel) -> Option<(i16, bool)> {
 
 /// The index to look up `key` with: valid, sorted by `key` first, and with the rows of the index `btree` of the pairs.
 /// One that also has `cover` is better, because it needs no table row.
-pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Result<Option<OpenRel>, SiftError> {
+pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Result<Option<OpenRel<IndexRel>>, SiftError> {
     let attr = AttrMeta::of(rel, key)?;
     let equality = PairColumn::equality_function(attr)?;
     let leads = |index: &HostRel| {
@@ -42,7 +42,7 @@ pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Resu
         Ok::<_, SiftError>(leads != 0)
     };
     let covers = |index: &HostRel| index_position(index, cover).map(|position| position > 0);
-    let pairs = OpenRel::index(btree, LockMode::ACCESS_SHARE)?;
+    let pairs = OpenRel::<IndexRel>::open(btree, LockMode::ACCESS_SHARE)?;
     let has_rows_of_pairs = |index: &HostRel| {
         let mut same = 0;
         // SAFETY: the relations are open.
@@ -59,7 +59,7 @@ pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Resu
     }
     let mut found = None;
     for oid in index_oids(rel)?.into_iter().filter(|&oid| oid != btree) {
-        let index = OpenRel::index(oid, LockMode::ACCESS_SHARE)?;
+        let index = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
         if !leads(&index)? || !has_rows_of_pairs(&index)? {
             continue;
         }
