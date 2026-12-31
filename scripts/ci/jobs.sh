@@ -32,7 +32,11 @@ if [[ -n ${SIFT_CI_OTHER_FORMAT:-} ]]; then
 		[[ $format == "$FORMAT" ]] || { [[ $format == 1 ]] && format1_skips "installcheck-$name"; } || OTHER_FORMAT[installcheck-$name]=1
 	done < <(test_formats "$REPO/test/sql")
 fi
-skipped() { [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP || -v OTHER_FORMAT[$1] ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
+# SIFT_CI_TESTS: the only regression tests of the run (scripts/ci/turns.py)
+declare -A ONLY_TESTS=()
+for name in ${SIFT_CI_TESTS:-}; do ONLY_TESTS[installcheck-$name]=1; done
+not_in_turn() { [[ -n ${SIFT_CI_TESTS:-} && $1 == installcheck-* && $1 != installcheck-batch* && ! -v ONLY_TESTS[$1] ]]; }
+skipped() { ! not_in_turn "$1" || return 0; [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP || -v OTHER_FORMAT[$1] ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
 # harness_checks: the checks shard 1 runs beside the lanes, less those SIFT_CI_SKIP names (SIFT_CI_NO_HARNESS: the workflow's `lint` job runs them)
 harness_checks() { (( SHARD > 1 )) || [[ -n ${SIFT_CI_NO_HARNESS:-} ]] || for h in lint span-test; do skipped "$h" || echo "$h"; done; }
 # kept ID: whether the filters of the run keep the job (SIFT_CI_JOBS, SIFT_CI_AFFECTED, skipped); a family of batches asks it for the name of the family

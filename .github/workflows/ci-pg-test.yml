@@ -60,6 +60,7 @@ jobs:
       SIFT_CI_PG_MAJOR: ${{ matrix.pg }}
       SIFT_FORMAT: ${{ matrix.format }}
       SIFT_CI_OTHER_FORMAT: ${{ matrix.both && '1' || '' }}
+      SIFT_CI_TESTS: ${{ matrix.sql }}
       SIFT_CI_SKIP: ${{ inputs.bin != 'pg18-x86_64' && '^(hardened|isa-baseline|tools-build)$' || '^hardened$' }}
       CCACHE_COMPRESS: 1
       CCACHE_COMPRESSLEVEL: 6
@@ -320,10 +321,21 @@ jobs:
       - name: Quick test tier (make check, with the leak gate)
         run: make check
         env:
+          SIFT_CI_PASSED: ${{ matrix.turns && format('{0}/passed-{1}-{2}', runner.temp, inputs.bin, matrix.shard) || '' }}
           SIFT_CI_NO_HARNESS: 1
           SIFT_CI_STATS: 1
           # a job that hangs is stopped with the end of its log after 15 minutes (scripts/ci/config.sh): the limit of the workflow ends the whole shard, and its logs are lost; the exhaustive fault matrix (`only`) takes longer
           CI_JOB_TIMEOUT: ${{ matrix.long && '3600' || '' }}
+
+      # what did not pass runs again in the next run (scripts/ci/turns.py)
+      - name: Report the tests that passed
+        if: ${{ !cancelled() && matrix.turns }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: passed-${{ inputs.bin }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/passed-${{ inputs.bin }}-${{ matrix.shard }}
+          retention-days: 1
+          if-no-files-found: ignore
 
       - name: Content of the older releases
         id: oldlib-built

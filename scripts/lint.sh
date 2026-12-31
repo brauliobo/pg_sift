@@ -132,6 +132,7 @@ CHECKS+=(
 	'ci-summary	scripts/test/ci-summary.sh'
 	'ci-ready	scripts/test/ci-ready.sh'
 	'ci-base	scripts/ci/base.sh --selftest'
+	'ci-turns	python3 -I scripts/ci/turns.py --selftest'
 	'scaling-lock	scripts/test/scaling-gate.sh'
 	'scaling-discovery	scripts/test/scaling-discovery.sh'
 	'stability-dispatch	scripts/test/stability-dispatch.sh'

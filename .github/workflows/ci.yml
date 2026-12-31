@@ -116,6 +116,7 @@ jobs:
       images: ${{ steps.matrix.outputs.images }}
       sanitizers: ${{ steps.scope.outputs.sanitizers }}
       f1: ${{ steps.scope.outputs.f1 }}
+      turns: ${{ steps.turns.outputs.plan != '' }}
       rust: ${{ steps.rust.outputs.rust }}
       rust_other: ${{ steps.rust.outputs.rust_other }}
       rust_arm: ${{ steps.rust.outputs.rust_arm }}
@@ -170,8 +171,37 @@ jobs:
         if: ${{ steps.scope.outputs.full == 'true' && (github.event_name != 'workflow_dispatch' || inputs.scope == 'full') }}
         run: echo "every job of the quick tier ran"
 
+      # PostgreSQL 17, 19 and AArch64 take the regression tests in turns; a dispatch of the full scope takes all
+      - name: State of the turns
+        id: turns-state
+        if: ${{ steps.scope.outputs.jobs == '.' && inputs.only == '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/ci-turns
+          key: ci-turns-${{ github.run_id }}
+          restore-keys: ci-turns-
+
+      - name: Turns of the other versions
+        id: turns
+        if: ${{ steps.turns-state.outcome == 'success' }}
+        env:
+          CANDIDATES: ${{ steps.scope.outputs.compatpush }}
+          VERSION_TESTS: ${{ steps.scope.outputs.versiontests }}
+          COMPLETE: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          python3 -I scripts/ci/turns.py select --state "$HOME/ci-turns" --plan "$RUNNER_TEMP/turns.json"
+          echo "plan=$RUNNER_TEMP/turns.json" >> "$GITHUB_OUTPUT"
+
+      - if: ${{ steps.turns.outputs.plan != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: turns-plan
+          path: ${{ steps.turns.outputs.plan }}
+          retention-days: 1
+
       - id: matrix
         env:
+          TURNS: ${{ steps.turns.outputs.plan }}
           NSHARDS: ${{ steps.scope.outputs.nshards }}
           PG: ${{ steps.scope.outputs.pg }}
           JOBS: ${{ steps.scope.outputs.jobs }}
@@ -870,6 +900,40 @@ jobs:
     with:
       formula: ${{ needs.changes.outputs.formula }}
       formula_file_changed: ${{ needs.changes.outputs.formula_file_changed }}
+
+  # what each of the other versions ran, for the next run
+  turns:
+    name: Turns of the other versions
+    needs: [changes, pg17, pg19, pg19-upgrade, pg-arm]
+    if: ${{ always() && needs.changes.outputs.turns == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            scripts/ci
+            .github/actions
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/ci-turns
+          key: ci-turns-${{ github.run_id }}
+          restore-keys: ci-turns-
+      - uses: actions/download-artifact@v7
+        with:
+          name: turns-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: passed-*
+          path: ${{ runner.temp }}/passed
+          merge-multiple: true
+      - run: python3 -I scripts/ci/turns.py record --state "$HOME/ci-turns" --plan "$RUNNER_TEMP/plan/turns.json" --passed "$RUNNER_TEMP/passed"
+      - uses: ./.github/actions/cache-save
+        with:
+          path: ~/ci-turns
+          key: ci-turns-${{ github.run_id }}
+          prefix: ci-turns-
 
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches

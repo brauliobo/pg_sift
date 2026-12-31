@@ -55,6 +55,13 @@ COMPAT_JOBS="^(installcheck-|($COMPAT_NON_SQL)\$)"
 # from: only the PostgreSQL 18 x86 entry reads the history of the release tags
 COMPAT_JOBS_17=${COMPAT_JOBS/compat\/pg_upgrade\/basic|/} COMPAT_JOBS_17=${COMPAT_JOBS_17/col\/f2\/pg_upgrade|/} COMPAT_JOBS_ARM=${COMPAT_JOBS_17/|table\/replica_mixed)/)}
 COMPAT_PUSH_PREFIXES='core/.*|bm25/.*|table/f2/.*|col/f2/.*|agg/plan/.*|agg/par/.*|col/codec/.*'
+# version_tests: the regression tests whose text or expected output depends on the version of the server or on the architecture
+version_tests() {
+	python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --match-regex 'server_version_num|PG1[6789]|pg1[6789]|PG_VERSION|server_version'
+	awk -F'\t' '$1 != "removed" && $1 ~ /^test\/expected\/.*_[0-9]+\.out$/ && $3 ~ /(^| )(17|19|18-arm64)( |$)/ {
+		sub(/^test\/expected\//, "", $1); sub(/_[0-9]+\.out$/, "", $1); print $1
+	}' "$REPO/scripts/check/alternates.allow"
+}
 # compat_push_sql: ERE over SQL test names (without installcheck-) kept by push-mode compatibility shards
 compat_push_sql() {
 	local smoke extra
@@ -62,10 +69,7 @@ compat_push_sql() {
 	extra=$({
 		# shellcheck disable=SC2086  # word-split the space-separated test names
 		printf '%s\n' $smoke agg/subplan_lut
-		python3 -I "$REPO/scripts/ci/sql-inputs.py" --root "$REPO" --match-regex 'server_version_num|PG1[6789]|pg1[6789]|PG_VERSION|server_version'
-		awk -F'\t' '$1 != "removed" && $1 ~ /^test\/expected\/.*_[0-9]+\.out$/ && $3 ~ /(^| )(17|19|18-arm64)( |$)/ {
-			sub(/^test\/expected\//, "", $1); sub(/_[0-9]+\.out$/, "", $1); print $1
-		}' "$REPO/scripts/check/alternates.allow"
+		version_tests
 	} | { grep -vE "^($COMPAT_PUSH_PREFIXES)$" || true; } | LC_ALL=C sort -u | paste -sd'|' -)
 	printf '(%s%s)' "$COMPAT_PUSH_PREFIXES" "${extra:+|$extra}"
 }
@@ -197,6 +201,7 @@ if [[ $MODE == affected ]]; then
 			echo "compat17=$COMPAT_JOBS_17"
 			echo "compatarm=$COMPAT_JOBS_ARM"
 			echo "compatpush=$(compat_push_affected "$RE")"
+			echo "versiontests=$(version_tests | sort -u | paste -sd' ' -)"
 			echo "pg=$( (( ${#PICK[@]} )) && echo true || echo false)"
 			for f in sqlite mariadb replication macos musl f1; do echo "$f=$(flag $f)"; done
 			echo "hardened=$([[ " ${PICK[*]-} " == *' hardened '* ]] && echo true || echo false)"

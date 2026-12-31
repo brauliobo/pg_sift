@@ -63,6 +63,8 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 m=$(build_matrix)
+# TURNS: the plan of scripts/ci/turns.py. The shards of the other versions report the tests that passed, and run only the regression tests of the plan unless it takes all
+[[ -z ${TURNS:-} ]] || m=$(jq -c --slurpfile plan "$TURNS" '.tests |= map(if $plan[0][.bin] then . + {turns: true} + (if $plan[0][.bin].turn > 0 then {sql: ($plan[0][.bin].tests | join(" "))} else {} end) else . end)' <<<"$m")
 echo "matrix=$(jq -c .tests <<<"$m")" | tee -a "$GITHUB_OUTPUT"
 echo "cassert=$(jq -c .cassert <<<"$m")" | tee -a "$GITHUB_OUTPUT"
 sb_jobs=$(git -C "$REPO" grep -l 'scaling-gate\.sh' -- 'test/t/*.sh' | sed -e 's|^test/t/|tap-shell-|' -e 's|\.sh$||' | paste -sd '|')

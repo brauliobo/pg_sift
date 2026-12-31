@@ -145,6 +145,7 @@ step() {
 	job_row "$id" "$status" $((SECONDS - t)) "$peak" "$LOG/$key.log" >>"$LOG/jobs.tsv"
 	# a job that outgrew the estimate the scheduler trusts is named in the summary: the budget holds only while EST_MB is true
 	(( peak > ${EST_MB[$id]:-$JOB_MB} * 5 / 4 + 100 )) && echo "$id $peak ${EST_MB[$id]:-$JOB_MB}" >>"$LOG/estimates"
+	[[ $id != installcheck-* || $status != PASS || -z ${SIFT_CI_PASSED:-} ]] || awk '$1 == "ok" && $6 == "ms" { print $4 }' "$LOG/$key.log" >>"$SIFT_CI_PASSED"
 	[[ $id != @(installcheck|asan-leaks)-* ]] || sql_times "$id" "$LOG/$key.log"
 	# emit slow inner timings before passing logs are removed, so batches and fast-gate runs never hide a slow test or step in hosted logs
 	if [[ $id == installcheck-* ]]; then
