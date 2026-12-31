@@ -1,6 +1,6 @@
 use crate::core::ctest::SiftCTestC;
 use crate::pagg::types::SiftCHistDimC;
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::sets::{
     crun_bytes, cseg_prune_sets_impl, cseg_run_impl, cseg_set_impl, hll_leaf_impl, seg_ktab_span_impl,
     seg_set_leaf_impl,
@@ -102,29 +102,27 @@ pub unsafe fn sift_rs_cseg_ktab(
             return Ok(());
         }
         let s = &*seg;
-        let pv = &mut *s.private();
-        if pv.ktdim.is_null() {
+        if !(&*s.private()).key_tables_read {
             let mut buf = vec![0u8; len as usize];
-            seg_read_impl(seg, off, len as usize, buf.as_mut_ptr())?;
-            let ncols = (*s.schema).ncols();
-            let dim: *mut *mut SiftCHistDimC =
-                host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut SiftCHistDimC>(), 8, true).cast();
-            let mut at = 0usize;
-            loop {
-                if at >= (len as usize) {
-                    break;
-                }
-                let d: *mut SiftCHistDimC = host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
-                let n = sift_ktab_decode(s.schema, buf.as_ptr().add(at), ((len as usize) - at) as u32, s.mcxt, d);
-                if n == 0 || !(*dim.add((*d).leaf as usize)).is_null() {
+            seg_read_impl(seg, off, buf.len(), buf.as_mut_ptr())?;
+            let mut tables: Vec<&'static SiftCHistDimC> = Vec::new();
+            let mut rest = &buf[..];
+            while !rest.is_empty() {
+                let table: *mut SiftCHistDimC = host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
+                let n = sift_ktab_decode(s.schema, rest.as_ptr(), rest.len() as u32, s.mcxt, table);
+                if n == 0 || tables.iter().any(|other| other.leaf == (*table).leaf) {
+                    let at = buf.len() - rest.len();
                     return Err(seg_corrupt(format!("The key table at {at} of the section is malformed.")));
                 }
-                *dim.add((*d).leaf as usize) = d;
-                at += n as usize;
+                tables.push(&*table);
+                rest = &rest[n as usize..];
             }
-            pv.ktdim = dim;
+            for table in tables {
+                leaf_state(seg, table.leaf.into()).key_table = Some(table);
+            }
+            (&mut *s.private()).key_tables_read = true;
         }
-        *out = *pv.ktdim.add(col as usize);
+        *out = leaf_state(seg, col).key_table.map_or(ptr::null(), ptr::from_ref);
         Ok(())
     }
 }

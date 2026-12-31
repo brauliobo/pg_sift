@@ -4,7 +4,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE, SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS,
     SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC,
     SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC,
-    SiftSegHeaderDataC, VersHeaderC, VersUnitC, ZoneArraysC, sift_r3_mcxt_create,
+    SiftSegHeaderDataC, VersHeaderC, VersUnitC, sift_r3_mcxt_create,
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
@@ -19,10 +19,9 @@ use crate::seg::dict::cseg_dict_release_impl;
 use crate::seg::unitbuf::unit_room;
 use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
 use crate::seg::{
-    DictLookC, SIFT_COL_PAD, SegHeadC, SegPriv, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
+    SIFT_COL_PAD, SegHeadC, SegLeaf, SegPriv, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
     seg_sec_ref,
 };
-use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -385,16 +384,19 @@ pub(crate) unsafe fn cseg_open_impl(
             };
             live_check(&pvr.live)?;
             let nterms = h.nterms as usize;
-            pvr.dict = host_alloc(mcxt, nterms * size_of::<*mut SiftCDictC>(), 8, true).cast();
-            pvr.stream_cx = host_alloc(mcxt, nterms * size_of::<*mut HostMemCtx>(), 8, true).cast();
-            pvr.look = host_alloc(mcxt, nterms * size_of::<*mut DictLookC>(), 8, true).cast();
-            pvr.look_checked = host_alloc(mcxt, nterms * size_of::<bool>(), 1, true).cast();
-            pvr.zones = host_alloc(mcxt, nterms * size_of::<*mut ZoneArraysC>(), 8, true).cast();
+            pvr.leaves = McxtRef::from_raw(mcxt).alloc_slice(&vec![SegLeaf::default(); nterms])?;
             Ok(seg)
         })();
         drop(_old_mcxt);
         res
     }
+}
+/// What the segment keeps for leaf `col`. Take it again after every call that gets the segment.
+///
+/// # Safety
+/// `seg` is an open segment and nothing borrows its private state.
+pub(crate) unsafe fn leaf_state<'a>(seg: *mut SiftColSegmentC, col: c_int) -> &'a mut SegLeaf<'static> {
+    unsafe { &mut (*(*seg).private()).leaves[col as usize] }
 }
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {

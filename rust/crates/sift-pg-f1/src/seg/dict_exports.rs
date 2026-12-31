@@ -1,5 +1,6 @@
 use crate::abi::bm::sift_r3_mcxt_create;
 use crate::host::sift_cseg_dict_peek;
+use crate::seg::core::leaf_state;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
@@ -13,7 +14,7 @@ use crate::table::col::dict_order::sift_cdict_str;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 
 #[inline]
 unsafe fn col_is_str(s: &SiftColSegmentC, col: c_int) -> bool {
@@ -77,14 +78,11 @@ pub(super) unsafe fn dict_peek_or_look(
         if !col_is_str(s, col) {
             return Ok(DictPeekResult::NotStr);
         }
-        let pv = &mut *s.private();
-        let ncols = (&*s.schema).ncols();
-        let dicts = opt_slice_mut(pv.dict, ncols);
-        let c = col as usize;
-        if dicts[c].is_null() {
-            dicts[c] = sift_cseg_dict_peek(seg.cast(), col).cast();
+        if leaf_state(seg, col).dict.is_null() {
+            let dict = sift_cseg_dict_peek(seg.cast(), col).cast();
+            leaf_state(seg, col).dict = dict;
         }
-        let cached = dicts[c];
+        let cached = leaf_state(seg, col).dict;
         if !cached.is_null() {
             return Ok(DictPeekResult::Cached(cached));
         }
@@ -98,9 +96,12 @@ pub unsafe fn sift_rs_cseg_dict_stream(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
+<<<<<<< HEAD
         let pv = &mut *s.private();
         let ncols = (&*s.schema).ncols();
         let c = col as usize;
+=======
+>>>>>>> 03142947f9c (col: segments: check the offsets of stored pre-aggregates on every read)
         match dict_peek_or_look(seg, col)? {
             DictPeekResult::NotStr => {
                 *out = ptr::null_mut();
@@ -117,13 +118,14 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                     }
                 }
                 let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary", false)?;
-                opt_slice_mut(pv.stream_cx, ncols)[c] = cx;
-                opt_slice_mut(pv.dict, ncols)[c] = dict_load_impl(seg, col, cx)?;
+                leaf_state(seg, col).stream_cx = cx;
+                let dict = dict_load_impl(seg, col, cx)?;
+                leaf_state(seg, col).dict = dict;
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(1);
             }
         }
-        *out = opt_slice(pv.dict, ncols)[c];
+        *out = leaf_state(seg, col).dict;
         Ok(())
     }
 }
@@ -249,9 +251,7 @@ pub unsafe fn sift_rs_cseg_dict_get(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
-        let s = &*seg;
-        let ncols = (&*s.schema).ncols();
-        let cached = !opt_slice((&*s.private()).dict, ncols)[col as usize].is_null();
+        let cached = !leaf_state(seg, col).dict.is_null();
         let p = if l.is_null() || cached {
             let d = cseg_dict_impl(seg, col)?;
             sift_cdict_str(d, code, len)

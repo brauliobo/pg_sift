@@ -77,9 +77,9 @@ pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, S
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
-    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC, PaggHeaderHeadC,
-    PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
-    SiftStreamReaderC, UnitBlobs,
+    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC, PaggHeader, PointLeafC,
+    Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
+    SiftStreamReaderC, UnitBlobs, u32_pair,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;

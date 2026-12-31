@@ -2,7 +2,7 @@ use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT};
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
 use crate::pg::mcxt::host_mcxt_delete;
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::vers_live::{sift_rs_cseg_look_block, sift_rs_seg_dict_ref_load};
 use crate::seg::{
@@ -147,25 +147,20 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
         if sc.cols()[col as usize].store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
-        let pv = &mut *s.private();
-        let dict_sl = opt_slice_mut(pv.dict, ncols);
-        let c = col as usize;
-        if dict_sl[c].is_null() {
-            let d = sift_r3_dict_cached(seg, col)?;
-            dict_sl[c] = d;
+        if leaf_state(seg, col).dict.is_null() {
+            let dict = sift_r3_dict_cached(seg, col)?;
+            leaf_state(seg, col).dict = dict;
         }
-        Ok(dict_sl[c])
+        Ok(leaf_state(seg, col).dict)
     }
 }
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        let s = &*seg;
-        let (ncols, pv) = ((&*s.schema).ncols(), &mut *s.private());
-        for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols).iter_mut().zip(opt_slice_mut(pv.dict, ncols)) {
-            if !scx.is_null() {
-                host_mcxt_delete(*scx)?;
-                *scx = ptr::null_mut();
-                *dict = ptr::null_mut();
+        for leaf in (&mut *(*seg).private()).leaves.iter_mut() {
+            if !leaf.stream_cx.is_null() {
+                host_mcxt_delete(leaf.stream_cx)?;
+                leaf.stream_cx = ptr::null_mut();
+                leaf.dict = ptr::null_mut();
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(-1);
             }
@@ -458,27 +453,23 @@ fn validate_dict_hash_and_sig(
 pub(crate) unsafe fn seg_dict_look_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut DictLookC, SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (&*s.schema).ncols();
-        let pv = &mut *s.private();
-        let checked_sl = opt_slice_mut(pv.look_checked, ncols);
-        let look_sl = opt_slice_mut(pv.look, ncols);
-        let c = col as usize;
-        if checked_sl[c] {
-            return Ok(look_sl[c]);
+        let leaf = leaf_state(seg, col);
+        if leaf.look_checked {
+            return Ok(leaf.look);
         }
-        checked_sl[c] = true;
+        leaf.look_checked = true;
         if head_cached() {
             let bc: *mut SiftCBisectC = sift_cseg_bisect_find(seg.cast(), col).cast();
             if bc.as_ref().is_some_and(|b| b.have_head) {
                 let l = look_from_head(seg, col, bc);
-                look_sl[c] = l;
+                leaf_state(seg, col).look = l;
                 return Ok(l);
             }
         }
         let (off, len) = seg_dict_region(seg, col)?;
         let sec_off = seg_sec_ref(s, SIFT_SEC_DICT).off;
         let l = look_at(seg, col, sec_off + off, len, true)?;
-        look_sl[c] = l;
+        leaf_state(seg, col).look = l;
         Ok(l)
     }
 }

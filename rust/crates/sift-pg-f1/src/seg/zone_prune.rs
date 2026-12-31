@@ -8,7 +8,7 @@ use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::seg::{
@@ -235,13 +235,12 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols();
-        let (pv, c) = (&*s.private(), col as usize);
-        let z_sl = opt_slice_mut(pv.zones, ncols);
-        if z_sl[c].is_null() && head_cached() {
-            z_sl[c] = sift_cseg_zones_find(seg.cast(), col).cast();
+        let c = col as usize;
+        if leaf_state(seg, col).zones.is_null() && head_cached() {
+            let zones = sift_cseg_zones_find(seg.cast(), col).cast();
+            leaf_state(seg, col).zones = zones;
         }
-        if z_sl[c].is_null() {
+        if leaf_state(seg, col).zones.is_null() {
             let def = &sc.cols()[c];
             let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
             let sz = zone_block_size(def, s.nsb);
@@ -281,12 +280,12 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
             if def.store != SIFT_COLS_STR && s.nsb > 64 {
                 zone_words(cx, zr, s.nsb);
             }
-            z_sl[c] = z;
+            leaf_state(seg, col).zones = z;
             if head_cached() {
                 sift_cseg_zones_keep(seg.cast(), col, cx, z.cast());
             }
         }
-        Ok(z_sl[c])
+        Ok(leaf_state(seg, col).zones)
     }
 }
 pub unsafe fn sift_rs_cseg_zone(

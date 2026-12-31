@@ -56,7 +56,7 @@ pub(crate) unsafe fn super_header(seg: *mut SiftColSegmentC) -> Result<*const Su
         if pv.super_checked {
             return Ok(pv.super_hdr);
         }
-        let ph = &*seg_pagg_header_impl(seg)?;
+        let ph = seg_pagg_header_impl(seg)?;
         let ncols = ph.ncols as usize;
         let sdir_off = if ph.version > 3 { ph.lagg_off(ncols + 4) } else { 0 };
         if sdir_off != 0 {
@@ -162,7 +162,6 @@ pub(crate) unsafe fn super_header(seg: *mut SiftColSegmentC) -> Result<*const Su
             pv.setsat = setsat;
             pv.setsbytes = if anysets { bytes - setsat - u64::from(hr.nsu + 1) * 8 } else { 0 };
             pv.super_hdr = h;
-            pv.sleaf = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut SiftCSuperLeafC>(), 8, true).cast();
         }
         pv.super_checked = true;
         Ok(pv.super_hdr)
@@ -206,7 +205,7 @@ pub(crate) unsafe fn super_blob(
             SuperPart::Extra => (x, x + xe),
             SuperPart::Rollup => (x + xe, u64::MAX),
         };
-        let pagg_r = &*pv.pagg;
+        let pagg_r = pv.read_pagg()?;
         let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
         let section = BlobSection { count: hr.nsu, dir_off: sdir + hr.cubedir_off, bytes: hr.cube_bytes };
         read_kept_blob(seg, section, k, from..to, |pv| &mut pv.super_cube, len_out)
@@ -259,7 +258,7 @@ pub(crate) unsafe fn super_sets_part(
                 return Ok(ptr::null());
             }
             let nsu = (&*pv.super_hdr).nsu;
-            let pagg_r = &*pv.pagg;
+            let pagg_r = pv.read_pagg()?;
             let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
             let section = BlobSection { count: nsu, dir_off: sdir + pv.setsat, bytes: pv.setsbytes };
             let b = read_kept_blob(seg, section, k, 0..u64::MAX, |pv| &mut pv.group_sets, len_out)?;
@@ -318,7 +317,7 @@ pub(crate) unsafe fn unit_pagemasks_impl(
             return Err(seg_corrupt(format!("The page masks of {n} units from unit {first} were asked for.")));
         }
         let (hr, pv) = (&*h, &*s.private());
-        let pagg_r = &*pv.pagg;
+        let pagg_r = pv.read_pagg()?;
         let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
         let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
             + (pv.pagg_end as u64)

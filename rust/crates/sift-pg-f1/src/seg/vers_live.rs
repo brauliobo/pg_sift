@@ -4,7 +4,7 @@ use crate::abi::bm::{
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::host::sift_cseg_dict_peek;
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
     LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC,
@@ -435,14 +435,12 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
             *out = false;
             return Ok(());
         }
-        let pv = &*s.private();
-        let dict_sl = opt_slice_mut(pv.dict, ncols);
-        let c = col as usize;
-        if dict_sl[c].is_null() {
-            dict_sl[c] = sift_cseg_dict_peek(seg.cast(), col).cast();
+        if leaf_state(seg, col).dict.is_null() {
+            let dict = sift_cseg_dict_peek(seg.cast(), col).cast();
+            leaf_state(seg, col).dict = dict;
         }
         let mut ans = false;
-        if dict_sl[c].is_null() {
+        if leaf_state(seg, col).dict.is_null() {
             let mut look = ptr::null_mut();
             sift_r3_seg_dict_look(seg, col, &mut look)?;
             ans = look.as_ref().is_some_and(|lr| lr.blocked);

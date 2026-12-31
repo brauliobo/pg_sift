@@ -3,7 +3,7 @@ use crate::common::align8_u64;
 use crate::core::wide::SiftW128C;
 use crate::core::{SIFT_COLZ_CONST, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::pagg::types::{SIFT_CAGG_SUMSQ_OVF, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC};
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::pagg_super::{
     SiftCSbSpanC, SuperPart, cseg_super_count_impl, seg_keyed, super_at_impl, super_blob, super_dset_mask_impl,
     super_has_rollup_impl, super_header, super_leaf_ok, super_pm_off, super_range_impl, super_sets_part,
@@ -16,7 +16,8 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe fn sift_rs_cseg_super_fan(seg: *mut SiftColSegmentC, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -190,14 +191,16 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
             *out = false;
             return Ok(());
         }
-        let pv = &mut *s.private();
-        let sleaf_sl = opt_slice_mut(pv.sleaf, ncols);
-        if sleaf_sl[c].is_null() {
+        let kept = leaf_state(seg, c as c_int).supers;
+        let supers = if let Some(supers) = kept {
+            supers
+        } else {
             let slot = cols[..c].iter().filter(|d| super_leaf_ok(d)).count() as u64;
             let nsu = hr.nsu as usize;
             let bytes = nsu * size_of::<SiftCSuperLeafC>();
-            let blk: *mut SiftCSuperLeafC = host_alloc(s.mcxt, bytes.max(1), 8, false).cast();
-            let pagg_r = &*pv.pagg;
+            let supers = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![SiftCSuperLeafC::default(); nsu])?;
+            let pv = &*s.private();
+            let pagg_r = pv.read_pagg()?;
             let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
             let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
                 + (pv.pagg_end as u64)
@@ -205,8 +208,8 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                 + super_pm_off(hr)
                 + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
                 + slot * (bytes as u64);
-            seg_read_impl(seg, off, bytes, blk.cast())?;
-            for (i, l) in opt_slice(blk, nsu).iter().enumerate() {
+            seg_read_impl(seg, off, bytes, supers.as_mut_ptr().cast())?;
+            for (i, l) in supers.iter().enumerate() {
                 let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
                     || (l.zflags & !SIFT_COLZ_CONST) != 0
                     || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
@@ -226,9 +229,11 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                     return Err(seg_corrupt(format!("The summary of leaf {col} in superunit {i} is malformed.")));
                 }
             }
-            sleaf_sl[c] = blk;
-        }
-        let r = &opt_slice(sleaf_sl[c], hr.nsu as usize)[k as usize];
+            let supers: &'static [SiftCSuperLeafC] = supers;
+            leaf_state(seg, c as c_int).supers = Some(supers);
+            supers
+        };
+        let r = &supers[k as usize];
         if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
             *out = false;
             return Ok(());

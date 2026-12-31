@@ -2,8 +2,8 @@ use super::agg::SiftSegEntry;
 use super::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
     SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC,
-    SiftCPackParC, SiftCStrPosC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC, VersUnitC,
-    ZoneArraysC,
+    SiftCPackParC, SiftCStrPosC, SiftCSuperLeafC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC,
+    VersUnitC, ZoneArraysC,
 };
 #[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
@@ -209,25 +209,36 @@ pub struct UnitBlobs<'cx> {
     pub starts: Option<&'cx [u64]>,
     pub room: Room<'cx>,
 }
+/// What an open segment keeps for one leaf, each part read on first use.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SegLeaf<'cx> {
+    /// Null: not read yet. With `stream_cx` it belongs to this segment, else to the cache of the backend.
+    pub dict: *mut SiftCDictC,
+    /// The context of a dictionary parsed for a maintenance read.
+    pub stream_cx: *mut HostMemCtx,
+    /// Null after `look_checked`: the dictionary is not of the form that single entries are read from.
+    pub look: *mut DictLookC,
+    pub look_checked: bool,
+    pub zones: *mut ZoneArraysC,
+    /// The records of an INT leaf over the groups of the superunit block.
+    pub supers: Option<&'cx [SiftCSuperLeafC]>,
+    pub key_table: Option<&'cx SiftCHistDimC>,
+}
 /// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
 #[derive(Debug, Default)]
 pub struct SegPriv<'cx> {
     pub live: CSiftLiveBridge,
     /// The LIVE page the last dirty bit came from, pinned between reads (never locked) and released by cseg_close
     pub live_pin: c_int,
-    pub dict: *mut *mut SiftCDictC,
-    /// [ncols] the context of a dictionary parsed for a maintenance read (cseg_dict_stream), NULL: dict[col] is the cache's or none
-    pub stream_cx: *mut *mut HostMemCtx,
-    /// [ncols] read on first use; a NULL entry with look_checked: the dictionary is not of that form
-    pub look: *mut *mut DictLookC,
-    pub look_checked: *mut bool,
-    pub zones: *mut *mut ZoneArraysC,
+    /// One for each leaf of the schema.
+    pub leaves: &'cx mut [SegLeaf<'cx>],
+    pub key_tables_read: bool,
     pub unitbuf: *mut u8,
     pub unitcap: usize,
     /// `unitbuf` goes back to the backend's spare buffers when the segment's context ends
     pub unit_kept: bool,
     /// The sidecar's header, read on first use
-    pub pagg: *mut PaggHeaderHeadC,
+    pub pagg: Option<PaggHeader<'cx>>,
     /// Offset of the sidecar in the ZONES section
     pub pagg_end: usize,
     /// The net pre-aggregates of the dirty units, NULL: the segment has none
@@ -260,13 +271,11 @@ pub struct SegPriv<'cx> {
     pub setsk: u32,
     pub setsblob: *mut u8,
     pub setslen: u32,
-    /// [ncols] the records of the INT leaf over the groups, read on first use
-    pub sleaf: *mut *mut crate::host::types::SiftCSuperLeafC,
     pub ecube: UnitBlobs<'cx>,
     pub xcube: UnitBlobs<'cx>,
     pub xecube: UnitBlobs<'cx>,
     /// [ncols] sums of the INT leaves, read on first use: slo, shi, qlo, qhi, then flags
-    pub lagg: *mut *const u64,
+    pub lagg: &'cx mut [Option<&'cx [u64]>],
     /// [ncols] the small-set record of each leaf (dir_off 0: none), read on first use
     pub sets: *mut SetsLeafC,
     /// [ncols] its directory, once read
@@ -279,8 +288,6 @@ pub struct SegPriv<'cx> {
     /// [ncols] its directory, once read
     pub hlldir: &'cx mut [Option<&'cx [u64]>],
     pub hllroom: Room<'cx>,
-    /// [ncols] the key table of each leaf (NULL: none), once read
-    pub ktdim: *mut *mut SiftCHistDimC,
     /// [ncols] the sorted-run record of each leaf (dir_off 0: none), read on first use
     pub runs: *mut SetsLeafC,
     /// [ncols] its directory, once read
@@ -310,6 +317,12 @@ pub struct SegPriv<'cx> {
     /// [ncols] (bytes 0: none)
     pub go: *mut GOrdLeafC,
 }
+impl<'cx> SegPriv<'cx> {
+    /// The header of the pre-aggregates, for code that runs after it was read.
+    pub fn read_pagg(&self) -> Result<PaggHeader<'cx>, SiftError> {
+        self.pagg.ok_or_else(|| SiftError::invariant("the header of the pre-aggregates was not read"))
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCWbufHintC {
@@ -323,22 +336,36 @@ pub struct SiftCWbufHintC {
     pub format: u16,
 }
 sift_pg_base::from_zeros!(SiftCWbufHintC);
-/// Fixed header prefix of `PaggHeader` (32 bytes; flexible `lagg_off[]` follows).
-#[repr(C)]
+/// The two `u32` that a stored word holds, in the order of their addresses.
+#[inline]
+pub const fn u32_pair(word: u64) -> [u32; 2] {
+    let [a, b, c, d, e, f, g, h] = word.to_ne_bytes();
+    [u32::from_ne_bytes([a, b, c, d]), u32::from_ne_bytes([e, f, g, h])]
+}
+/// The header of the pre-aggregates of a segment: its fixed fields and the offsets that follow them.
 #[derive(Copy, Clone, Debug)]
-pub struct PaggHeaderHeadC {
+pub struct PaggHeader<'cx> {
     pub magic: u32,
     pub version: u32,
     pub ncols: u32,
     pub nsb: u32,
     pub cubedir_off: u64,
     pub cube_bytes: u64,
+    offsets: &'cx [u64],
 }
-impl PaggHeaderHeadC {
+impl<'cx> PaggHeader<'cx> {
+    /// Takes the stored words apart; `None` when they are fewer than the fixed fields.
+    pub fn of(words: &'cx [u64]) -> Option<Self> {
+        let [magic_version, ncols_nsb, cubedir_off, cube_bytes, offsets @ ..] = words else {
+            return None;
+        };
+        let ([magic, version], [ncols, nsb]) = (u32_pair(*magic_version), u32_pair(*ncols_nsb));
+        Some(Self { magic, version, ncols, nsb, cubedir_off: *cubedir_off, cube_bytes: *cube_bytes, offsets })
+    }
+    /// The word `at` behind the fixed fields: first the sums of each leaf, then an offset and a length for each later part.
     #[inline]
-    pub unsafe fn lagg_off(&self, idx: usize) -> u64 {
-        let base = (self as *const Self).cast::<u8>();
-        unsafe { base.add(32 + idx * 8).cast::<u64>().read_unaligned() }
+    pub fn lagg_off(&self, at: usize) -> u64 {
+        self.offsets[at]
     }
 }
 /// C-ABI mirror of `DictLook` (33528 bytes).

@@ -8,11 +8,11 @@ use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC}
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
 use crate::seg::core::seg_read_impl;
-use crate::seg::pagg::{BlobSection, blob_out, read_blob, read_offsets};
+use crate::seg::pagg::{BlobSection, blob_out, read_blob, read_offsets, seg_pagg_header_impl};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{
     HLL_DENSE, HLL_LIST, Room, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SegPriv,
-    SiftColSegmentC, UnitBlobs, head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_pagg_header, sift_r3_seg_read,
+    SiftColSegmentC, UnitBlobs, head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_read,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
@@ -165,9 +165,7 @@ pub(super) unsafe fn pagg_sub_span(
         if s.entry.format < min_fmt {
             return Ok(None);
         }
-        let mut hptr = ptr::null();
-        sift_r3_seg_pagg_header(seg, &mut hptr)?;
-        let h = &*hptr;
+        let h = seg_pagg_header_impl(seg)?;
         let ncols = h.ncols as usize;
         if h.version < min_ver {
             return Ok(None);
