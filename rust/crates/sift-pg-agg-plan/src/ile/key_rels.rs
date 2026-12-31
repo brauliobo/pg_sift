@@ -24,7 +24,7 @@ pub(super) type Clause<'a> = PgRef<'a, sys::RestrictInfo>;
 pub(super) type Expr<'a> = Option<PgRef<'a, Node>>;
 
 const DEFAULT_DISTINCT: f64 = 200.0;
-const MAX_KEYS: usize = 8;
+const ILE_MAX_KEYS: usize = 8;
 
 /// A dimension of a join, read once.
 #[derive(Debug)]
@@ -446,13 +446,13 @@ fn has_unique_key(root: Root<'_>, rel: Rel<'_>, have: &RelSet, semi: bool, table
             if !required.is_subset(&both) || !is_steady(clause.clause())? {
                 return Ok(false);
             }
-            if keys.len() < MAX_KEYS {
+            if keys.len() < ILE_MAX_KEYS {
                 keys.extend(clause_key(clause, &own, have)?);
             }
         }
     }
     for class in root.eq_classes().of::<sys::EquivalenceClass>() {
-        if keys.len() < MAX_KEYS {
+        if keys.len() < ILE_MAX_KEYS {
             keys.extend(class_key(root, class, &own, have)?);
         }
     }

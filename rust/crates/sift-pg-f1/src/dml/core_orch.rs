@@ -24,7 +24,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, HostTableState};
 use sift_host::SiftError;
 const REL_TOMB_SPILL: usize = 72;
-const STATE_BYTES: usize = 544;
+const F1_TBL_STATE_BYTES: usize = 544;
 unsafe extern "C" {
     static sift_f1_tbl_cache_kind: c_void;
 }
@@ -82,7 +82,7 @@ fn register_callbacks() {
 }
 fn new_state(relid: u32, relnumber: u32) -> Result<(*mut HostTableState, *mut HostMemCtx), SiftError> {
     let cxt = host::cache_context()?;
-    let st = pg_alloc_in(cxt.cast(), STATE_BYTES, true)?;
+    let st = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
     mcxt_reg_cb(cxt.cast(), sift_rs_f1_gcache_drop, st.cast())?;
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?;
     // SAFETY: the state is new, zeroed and large enough for all its fields.

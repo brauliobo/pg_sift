@@ -98,7 +98,7 @@ pub fn par_threads_fit(
     }: ParThreadsFitArgs<'_, '_>,
 ) -> Option<(i32, usize, usize)> {
     const SCRATCH_BYTES: u64 = 64 << 10;
-    const STATE_BYTES: u64 = 4 << 20;
+    const PAR_STATE_BYTES: u64 = 4 << 20;
     const WORK_BYTES: u64 = 1 << 20;
     const SINK_BYTES: u64 = 1 << 20;
     const CHUNK_STR_BYTES: u64 = 1 << 20;
@@ -120,7 +120,7 @@ pub fn par_threads_fit(
     }
     let fixed = SCRATCH_BYTES + WORK_BYTES + words + 2 * slot;
     let budget = work_mem_kb * 1024 * 3 / 4;
-    let fit = (nthreads.max(0) as u64).min(budget / (fixed + STATE_BYTES + SINK_BYTES)) as i32;
+    let fit = (nthreads.max(0) as u64).min(budget / (fixed + PAR_STATE_BYTES + SINK_BYTES)) as i32;
     if fit < 2 {
         return None;
     }

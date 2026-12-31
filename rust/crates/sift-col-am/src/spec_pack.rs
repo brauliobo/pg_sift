@@ -3,7 +3,7 @@
 
 use sift_host::SiftError;
 
-pub(crate) const MAX_KEYS: usize = 32;
+pub(crate) const SPEC_MAX_KEYS: usize = 32;
 pub(crate) const MAX_DCOLS: usize = 8;
 pub(crate) const STAR_MAX_KEYS: usize = 8;
 pub(crate) const STAR_MAX_PAY: usize = 16;
@@ -46,7 +46,7 @@ pub struct SpecBin {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SpecFunc {
     pub nargs: i32,
-    pub key: [i32; MAX_KEYS],
+    pub key: [i32; SPEC_MAX_KEYS],
 }
 
 /// Portable mirror of `SiftAggXSeries`.
