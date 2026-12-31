@@ -79,7 +79,6 @@ ile_leaves! {
     reset_tuple(context: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::slot( 5, context.cast_mut(), 0, ptr::null_mut(), ptr::null_mut(), 0, );
     end_scan(slot: *const sift_abi::HostSlot, scan: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::slot( 6, (slot.cast_mut()).cast(), scan.cast_mut(), ptr::null_mut(), ptr::null_mut(), 0, );
     set_scan(node: *mut sift_abi::PgNode, state: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::custom_state(node, 1, state);
-    disown(owner: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::owned(owner.cast_mut(), ptr::null_mut(), ptr::null_mut(), 1);
     rescan_custom(node: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::custom_state(node.cast_mut(), 6, ptr::null_mut());
     explain_lookup(explain: *const sift_abi::PgExplainState, oid: u32) -> Result<u64, SiftError> => native::explain(6, explain.cast_mut(), 1, u64::from(oid), 0);
     explain_keys(explain: *const sift_abi::PgExplainState) -> Result<u64, SiftError> => native::explain(6, explain.cast_mut(), 2, 0, 0);

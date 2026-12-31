@@ -1,7 +1,7 @@
 use super::native;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{
-    pg_fields, sift_agg_forced, sift_rs_gj_bits_drop, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
+    pg_fields, sift_agg_forced, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
     sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
 };
 use crate::ile::leaf;
@@ -9,43 +9,30 @@ use crate::ile::pg::{
     TAG_BITMAPSET, TAG_BITSTRING, TAG_BOOLEAN, TAG_BOOLEXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FLOAT, TAG_FUNCEXPR,
     TAG_INTEGER, TAG_INTLIST, TAG_LIST, TAG_NEXT_VALUE_EXPR, TAG_OIDLIST, TAG_OPEXPR, TAG_PARAM, TAG_PART_PRUNE_INFO,
     TAG_PART_PRUNE_STEP_COMBINE, TAG_PART_PRUNE_STEP_OP, TAG_PART_REL_PRUNE_INFO, TAG_SQL_VALUE_FUNC, TAG_STRING,
-    TAG_VAR, TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, pg_alloc_in, pg_free, u64_ptr,
+    TAG_VAR, TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int};
+use core::ptr;
 use core::sync::atomic::Ordering;
-use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::handles::{SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::pg::{McxtOps, McxtRef, planner};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
 use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
-#[repr(C)]
-struct CSiftGjBits {
-    own: *mut sift_abi::PgNode,
-    rs: *mut sift_abi::PgNode,
-}
+type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
 pub unsafe fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     // SAFETY: caller provides a live PostgreSQL memory context `cx`.
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
-            McxtRef::from_raw(cx.cast()).switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
-                let b = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftGjBits>(), true)?.cast::<CSiftGjBits>();
-                let rs = Box::into_raw(sift_rs_gj_bits_open()?);
-                let own = native::owned_ptr(
-                    cx,
-                    rs as *mut _,
-                    (sift_rs_gj_bits_drop as *const ()) as *mut sift_abi::PgNode,
-                    0,
-                )?;
-                (*b).rs = rs.cast();
-                (*b).own = own;
-                Ok(b.cast())
+            let cx_ref = McxtRef::from_raw(cx.cast());
+            cx_ref.switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                Ok(cx_ref.own(sift_rs_gj_bits_open()?)?.as_opaque().cast())
             })
         })
     }
@@ -54,8 +41,9 @@ pub unsafe fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
     // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
     unsafe {
         ile_pg_entry!(false, {
-            let rs = (*b.cast::<CSiftGjBits>()).rs;
-            guard::host_out(false, |output, eb| sift_rs_gj_bits_get(rs.cast(), ord, output, eb))
+            let mut owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
+            let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
+            guard::host_out(false, |output, eb| sift_rs_gj_bits_get(ptr::from_mut(gb.as_mut()), ord, output, eb))
         })
     }
 }
@@ -63,8 +51,9 @@ pub unsafe fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
     // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
     unsafe {
         ile_pg_entry!((), {
-            let rs = (*b.cast::<CSiftGjBits>()).rs;
-            host_result!(sift_rs_gj_bits_set(rs.cast(), ord))
+            let mut owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
+            let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
+            host_result!(sift_rs_gj_bits_set(ptr::from_mut(gb.as_mut()), ord))
         })
     }
 }
@@ -72,15 +61,9 @@ pub unsafe fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
     // SAFETY: `b` was returned by `sift_gj_bits_open` and ownership ends here.
     unsafe {
         ile_pg_entry!((), {
-            let (own, rs) = {
-                let gb = &*b.cast::<CSiftGjBits>();
-                (gb.own, gb.rs)
-            };
-            if !own.is_null() {
-                leaf::disown(own)?;
-            }
-            sift_rs_gj_bits_drop(rs.cast());
-            pg_free(b)
+            let owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
+            drop(owned.take());
+            Ok(())
         })
     }
 }
