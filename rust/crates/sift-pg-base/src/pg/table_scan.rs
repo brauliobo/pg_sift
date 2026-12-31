@@ -134,6 +134,13 @@ impl<'r> TableRow<'r> {
         (u32::from(address.ip_blkid.bi_hi) << 16 | u32::from(address.ip_blkid.bi_lo), address.ip_posid)
     }
 
+    /// The values of all columns, with `None` for NULL.
+    pub fn values(self, token: Pg<'_>) -> impl Iterator<Item = Option<RowValue<'r>>> {
+        // SAFETY: the slot holds a row for the borrow.
+        let columns = unsafe { (*(*self.slot).tts_tupleDescriptor).natts };
+        (1..=columns as i16).map(move |attribute| self.value(token, attribute))
+    }
+
     /// The value of a column, or `None` for NULL. Raises an error for a column the table does not have.
     #[inline]
     pub fn value(self, _: Pg<'_>, attribute: i16) -> Option<RowValue<'r>> {

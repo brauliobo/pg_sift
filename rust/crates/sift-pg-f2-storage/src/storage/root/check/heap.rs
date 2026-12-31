@@ -232,6 +232,30 @@ fn expect_stored_once(tracker: &HeapTidTracker) -> Result<(), SiftError> {
         Err(corrupt_err(format!("The row at address ({block},{offset}) is stored more than once.")))
     })
 }
+/// Whether the rows at an address differ in a column that both have: a copy of a row can lack its large values.
+unsafe fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError> {
+    let (mut known, mut differ) = (Vec::<Option<u64>>::new(), false);
+    let compare = |token: Pg<'_>, row: TableRow<'_>| {
+        let (block, offset) = row.address();
+        if u64::from(block) << 16 | u64::from(offset) != tid {
+            return ControlFlow::Continue(());
+        }
+        for (at, value) in row.values(token).enumerate() {
+            let hash = value.map(|value| value.hash(token));
+            match known.get_mut(at) {
+                None => known.push(hash),
+                Some(seen) => {
+                    differ |= seen.zip(hash).is_some_and(|(seen, hash)| seen != hash);
+                    *seen = seen.or(hash);
+                }
+            }
+        }
+        if differ { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    };
+    // SAFETY: `compare` owns nothing, and the caller passes an open table.
+    unsafe { rows.scan(None, compare) }?;
+    Ok(differ)
+}
 /// Reads the addresses of the rows as often as memory asks for, and takes each of them once.
 unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
     let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
@@ -246,6 +270,15 @@ unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
         };
         // SAFETY: `note` owns nothing.
         unsafe { rows.scan(None, note) }?;
+        // SAFETY: the table is still open.
+        if let Some(tid) = tracker.stored_twice()
+            && unsafe { holds_different_rows(rows, tid) }?
+        {
+            let (block, offset) = (tid >> 16, tid & 0xFFFF);
+            return Err(corrupt_err(format!(
+                "Address ({block},{offset}) holds different rows: VACUUM FULL gives each of them its own."
+            )));
+        }
         expect_stored_once(&tracker)?;
         if !tracker.next_pass() {
             return Ok(());

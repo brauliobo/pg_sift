@@ -220,6 +220,8 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
     occ: &[CSiftVmClearRange],
 ) -> Result<(), SiftError> {
     let mut loc = RelFileLocator::default();
+    #[cfg(feature = "testing")]
+    let occ = if crate::leaf::cd_test_flag(c"recycle_used_blocks") { &[] } else { occ };
     unsafe {
         if limit == 0 || vmr_rel_loc_temp(rel, &mut loc) {
             return Ok(());

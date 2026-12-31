@@ -176,7 +176,7 @@ SELECT * FROM sift.check('orders_col', true);     -- also cross-checks every row
 
 Zero rows means sound. Passing `heapallindexed => true` compares index contents against the heap within `maintenance_work_mem`. On a `sift_table` it also reads its btree indexes and reports one that has entries of deleted rows (`index "x" has N entries of deleted rows: REINDEX is required`), which 6.0 release candidates could leave behind. Such an index leads queries, `UPDATE`, `DELETE`, `ON CONFLICT` and foreign key checks to wrong rows: `REINDEX` it. An entry whose row id is free and not used again yet is not found, so `REINDEX` the tables that a release candidate wrote even without a finding.
 
-**`The row at address (b,o) is stored more than once.`** A table names each row by its address (`ctid`), so two live rows at one address are either one row stored twice or two different rows. The repair of the first case loses a row in the second, so compare their keys first, and until then run no `UPDATE`, `DELETE` or `REINDEX` on the table:
+**`Address (b,o) holds different rows: VACUUM FULL gives each of them its own.`** and **`The row at address (b,o) is stored more than once.`** A table names each row by its address (`ctid`), so two live rows at one address are either one row stored twice or two different rows. The check compares the rows of the first such address only, and the repair of copies loses one of two different rows, so compare the keys of all of them first, and until then run no `UPDATE`, `DELETE` or `REINDEX` on the table:
 
 ```sql
 BEGIN;
