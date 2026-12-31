@@ -22,10 +22,10 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8,
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,
     SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed,
-    fsst_chunk_zeroed, granule_dict_zeroed, sift_cc_rs_handle, sift_cfstr_memo_active,
-    sift_f2_undecided, sift_fsst_decode, sift_fsst_encode, sift_fsst_encode_safe_prefix, sift_r3_arena_scoped,
-    sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
-    sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
+    fsst_chunk_zeroed, granule_dict_zeroed, sift_cc_rs_handle, sift_cfstr_memo_active, sift_f2_undecided,
+    sift_fsst_decode, sift_fsst_encode, sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
+    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
+    sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
 };
 use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;

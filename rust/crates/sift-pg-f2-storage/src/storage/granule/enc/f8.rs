@@ -284,9 +284,9 @@ pub(super) fn wrappable(enc: u16) -> bool {
             | SIFT_CENC_BOOL_BITS
     )
 }
-pub(crate) fn chunk_put_unwrapped_impl(
+pub(crate) unsafe fn chunk_put_unwrapped_impl(
     out: &mut CStringInfoData,
-    sp: *mut CChunkSplices,
+    mut sp: Option<&mut CChunkSplices>,
     col: &CColIn,
     n: c_int,
     rf: &mut CChunkRef,
@@ -298,7 +298,7 @@ pub(crate) fn chunk_put_unwrapped_impl(
     let nulls = (!col.isnull.is_null()).then(|| unsafe { opt_slice(col.isnull, n as usize) });
     let nn = put_validity(out, nulls, n, rf)?;
     if has_tags(col, n) {
-        put_exceptions(out, sp, col, n, rf, opt)?;
+        unsafe { put_exceptions(out, sp.as_deref_mut(), col, n, rf, opt)? };
     }
     if col_in_key_leaf(col) || col.hint == SIFT_CHINT_KEY_PRESENT {
         put_key_present(out, col, n, rf)?;
@@ -312,14 +312,14 @@ pub(crate) fn chunk_put_unwrapped_impl(
     } else if col.kind == SIFT_CELL_F8 as i32 {
         put_f8(out, col, n, nn, rf, opt)?;
     } else if chunk_str_wide_impl(col, n) {
-        chunk_put_inline_impl(out, sp, col, n, rf)?;
+        unsafe { chunk_put_inline_impl(out, sp, col, n, rf)? };
     } else {
         let mut promoted = false;
         if !col_in_promo(col).is_null() {
             unsafe { sift_rs_chunk_put_promo(out, col, n, nn, rf, opt, &mut promoted) }?;
         }
         if !promoted {
-            chunk_put_str_impl(out, col, n, nn, rf, opt)?;
+            unsafe { chunk_put_str_impl(out, col, n, nn, rf, opt)? };
         }
     }
     Ok(())
@@ -334,7 +334,7 @@ pub(crate) fn chunk_put_impl(
     let mut out = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut out)?;
     let r = (|| {
-        chunk_put_unwrapped_impl(&mut out, ptr::null_mut(), col, n, rf, opt)?;
+        unsafe { chunk_put_unwrapped_impl(&mut out, None, col, n, rf, opt)? };
         if wrappable(rf.enc) && !(col.hint == SIFT_CHINT_UUID && tier_is_cold(opt.tier)) {
             wrap_chunk(&mut out, wrap_alg(opt), rf, !tier_is_cold(opt.tier), opt.tier == SIFT_TIER_COLD_L2)?;
         }
@@ -361,7 +361,7 @@ pub unsafe fn sift_r3_put_cc_ints(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let e = put_cc_ints_impl(&mut *s, vals, n, &*opt)?;
+            let e = put_cc_ints_impl(&mut *s, opt_slice(vals, n.max(0) as usize), &*opt)?;
             *out_enc = e;
             Ok(())
         })

@@ -203,7 +203,7 @@ unsafe fn src_bits(
             && o.op != (SIFT_COL_CMP_NE as i32)
         {
             let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
-            o.nd.dict(offs, bytes, dense, o.utf8_ic.then_some(&mut maybe[..nw]));
+            o.nd.dict(offs, bytes, dense, o.utf8_ic.then_some(&mut maybe[..dense.len()]));
             if o.utf8_ic {
                 for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
                     let mut bits = mw;

@@ -113,7 +113,16 @@ pub(crate) fn cc_encode_to_sb(
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
     let info = info.map_or(ptr::null_mut(), |info| ptr::from_mut(info).cast());
-    let blob = unsafe { sift_rs_cc_encode(SiftRsCcEncodeArgs { kind, keys: keys.as_ptr(), n: keys.len() as u32, nulls: ptr::null(), pol, info }) }?;
+    let blob = unsafe {
+        sift_rs_cc_encode(SiftRsCcEncodeArgs {
+            kind,
+            keys: keys.as_ptr(),
+            n: keys.len() as u32,
+            nulls: ptr::null(),
+            pol,
+            info,
+        })
+    }?;
     sb_append_raw(out, blob.as_ptr(), blob.len())
 }
 #[inline]
@@ -141,19 +150,14 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
         Ok(vals)
     }
 }
-pub(crate) fn put_cc_ints_impl(
-    s: &mut CStringInfoData,
-    vals: *const i64,
-    n: c_int,
-    opt: &CChunkOpts,
-) -> Result<c_int, SiftError> {
+pub(crate) fn put_cc_ints_impl(s: &mut CStringInfoData, vals: &[i64], opt: &CChunkOpts) -> Result<c_int, SiftError> {
     let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
     cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
     let mut info = CCcInfo::default();
     let mut blob = sb_zeroed();
     sb_init(&mut blob)?;
     let r: Result<(), SiftError> = (|| {
-        cc_encode_to_sb(&mut blob, SIFT_CC_INT, unsafe { opt_slice(vals, n.max(0) as usize) }, &pol, Some(&mut info))?;
+        cc_encode_to_sb(&mut blob, SIFT_CC_INT, vals, &pol, Some(&mut info))?;
         let _ = cc_blob_put_impl(s, &blob)?;
         Ok(())
     })();
@@ -217,11 +221,11 @@ fn put_validity(
 }
 fn put_packed_kinds(s: &mut CStringInfoData, tags: &[u8], opt: &CChunkOpts) -> Result<(), SiftError> {
     let kinds: Vec<i64> = tags.iter().map(|&v| i64::from(v)).collect();
-    put_cc_ints_impl(s, kinds.as_ptr(), kinds.len() as c_int, opt).map(|_| ())
+    put_cc_ints_impl(s, &kinds, opt).map(|_| ())
 }
-fn put_exceptions(
+unsafe fn put_exceptions(
     s: &mut CStringInfoData,
-    sp: *mut CChunkSplices,
+    mut sp: Option<&mut CChunkSplices>,
     col: &CColIn,
     n: c_int,
     rf: &mut CChunkRef,
@@ -296,7 +300,8 @@ fn put_exceptions(
             if t != 0 {
                 let xl = xp_len(col, i);
                 if xl > 0 {
-                    chunk_bytes_impl(s, sp, *col_in_xpay(col).add(i), xl)?;
+                    let value = opt_slice((*col_in_xpay(col).add(i)).cast(), xl as usize);
+                    chunk_bytes_impl(s, sp.as_deref_mut(), value)?;
                 }
             }
         }
@@ -327,7 +332,7 @@ pub(crate) fn chunk_put_int_impl(
         }
         if col.hint == SIFT_CHINT_NUM64 {
             sb_append(s, &(col.scale as i64).to_ne_bytes())?;
-            let _ = put_cc_ints_impl(s, vals.as_ptr(), nn, opt)?;
+            let _ = put_cc_ints_impl(s, &vals, opt)?;
             rf.enc |= SIFT_CENC_NUM64;
         } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
             put_bits(s, &vals)?;
@@ -351,7 +356,7 @@ pub(crate) fn chunk_put_int_impl(
             sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
             sb_append_raw(s, offsets.as_ptr().cast::<u8>(), nb * 4)?;
             sb_pad8(s)?;
-            let _ = put_cc_ints_impl(s, vals.as_ptr(), nn, opt)?;
+            let _ = put_cc_ints_impl(s, &vals, opt)?;
             rf.enc |= SIFT_CENC_LIST_LEN;
         } else if min_v == max_v {
             sb_append(s, &min_v.to_ne_bytes())?;
@@ -359,7 +364,7 @@ pub(crate) fn chunk_put_int_impl(
         } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
             let mut plain = sb_zeroed();
             sb_init(&mut plain)?;
-            let enc = match put_cc_ints_impl(&mut plain, vals.as_ptr(), nn, opt) {
+            let enc = match put_cc_ints_impl(&mut plain, &vals, opt) {
                 Ok(e) => e as u16,
                 Err(e) => {
                     sb_free(&mut plain);
@@ -370,7 +375,7 @@ pub(crate) fn chunk_put_int_impl(
                 let mut framed = sb_zeroed();
                 sb_init(&mut framed)?;
                 let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
-                    put_cc_ints_impl(frame, vals[start as usize..].as_ptr(), count, opt).map(|_| ())
+                    put_cc_ints_impl(frame, &vals[start as usize..(start + count) as usize], opt).map(|_| ())
                 });
                 let fr = if let Err(e) = st_res {
                     Err(e)
@@ -390,7 +395,7 @@ pub(crate) fn chunk_put_int_impl(
             sb_free(&mut plain);
             r2?;
         } else {
-            rf.enc |= put_cc_ints_impl(s, vals.as_ptr(), nn, opt)? as u16;
+            rf.enc |= put_cc_ints_impl(s, &vals, opt)? as u16;
         }
         Ok(())
     }

@@ -10,8 +10,8 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
     SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
     SIFT_CHINT_VIEW, SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
-    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_alloc_aligned,
-    sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
+    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_sb_char,
+    tier_is_cold,
 };
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::common::{
@@ -48,7 +48,7 @@ pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
 unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
     if len == 0 || p.is_null() { &[] } else { unsafe { opt_slice(p.cast::<u8>(), len as usize) } }
 }
-fn cc_encode_strs_to_sb(
+unsafe fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
     off: *const u32,
     bytes: *const c_char,
@@ -62,39 +62,46 @@ fn cc_encode_strs_to_sb(
     Ok(!cdict.is_null() && !blob.is_empty())
 }
 
-pub(crate) fn dict_codes(
-    p: *const *const c_char,
-    len: *const u32,
-    isnull: *const bool,
-    n: c_int,
-    code: &mut [u32],
-    first: &mut [c_int],
-    slot: &mut [c_int],
-    maxnd: c_int,
-) -> c_int {
-    unsafe {
-        let p = opt_slice(p, n as usize);
-        let isnull = opt_slice(isnull, n as usize);
-        let len = opt_slice(len, n as usize);
-        let cap = slot.len();
-        slot.fill(-1);
-        let mut nd: c_int = 0;
-        let mut k = 0usize;
-        for i in 0..n as usize {
-            if !isnull.is_empty() && isnull[i] {
-                continue;
+#[derive(Clone, Copy)]
+struct Strings<'a> {
+    col: &'a CColIn,
+    n: usize,
+}
+impl<'a> Strings<'a> {
+    unsafe fn borrow(col: &'a CColIn, n: c_int) -> Self {
+        Self { col, n: n as usize }
+    }
+    fn get(self, i: usize) -> Option<&'a [u8]> {
+        assert!(i < self.n);
+        unsafe {
+            if !self.col.isnull.is_null() && *self.col.isnull.add(i) {
+                return None;
             }
-            let (pi, li) = (p[i], len[i]);
-            let si = slice_of(pi, li);
-            let h = hash_bytes(opt_slice(pi.cast::<u8>(), li as usize)) as usize;
-            let mut at = h & (cap - 1);
+            Some(slice_of(*self.col.s.add(i), *self.col.slen.add(i)))
+        }
+    }
+    fn values(self) -> impl Iterator<Item = &'a [u8]> {
+        (0..self.n).filter_map(move |i| self.get(i))
+    }
+    fn order(self, first: &[c_int]) -> Vec<usize> {
+        let mut order: Vec<_> = (0..first.len()).collect();
+        sift_host::sort::sort_by(&mut order, &mut |&a, &b| {
+            self.get(first[a] as usize).cmp(&self.get(first[b] as usize))
+        });
+        order
+    }
+    fn codes(self, code: &mut [u32], first: &mut [c_int], slot: &mut [c_int], maxnd: c_int) -> c_int {
+        slot.fill(-1);
+        let mut nd = 0;
+        let mut k = 0;
+        for i in 0..self.n {
+            let Some(value) = self.get(i) else { continue };
+            let mut at = hash_bytes(value) as usize & (slot.len() - 1);
             while slot[at] >= 0 {
-                let f = first[slot[at] as usize] as usize;
-                let (pf, lf) = (p[f], len[f]);
-                if lf == li && slice_of(pf, lf) == si {
+                if self.get(first[slot[at] as usize] as usize) == Some(value) {
                     break;
                 }
-                at = (at + 1) & (cap - 1);
+                at = (at + 1) & (slot.len() - 1);
             }
             if slot[at] < 0 {
                 if nd >= maxnd {
@@ -111,10 +118,9 @@ pub(crate) fn dict_codes(
     }
 }
 
-pub(crate) fn put_dict(
+unsafe fn put_dict(
     s: &mut CStringInfoData,
-    p: &[*const c_char],
-    len: &[u32],
+    strings: Strings<'_>,
     code: &[u32],
     first: &[c_int],
     nd: c_int,
@@ -123,14 +129,7 @@ pub(crate) fn put_dict(
 ) -> Result<(), SiftError> {
     unsafe {
         let ndu = nd as usize;
-        let mut order: Vec<usize> = (0..ndu).collect();
-        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-            let fa = first[a] as usize;
-            let fb = first[b] as usize;
-            let sa = slice_of(p[fa], len[fa]);
-            let sb = slice_of(p[fb], len[fb]);
-            sa.cmp(sb)
-        });
+        let order = strings.order(&first[..ndu]);
         let mut rank = vec![0usize; ndu];
         for (d, &ord) in order.iter().enumerate() {
             rank[ord] = d;
@@ -144,9 +143,7 @@ pub(crate) fn put_dict(
             sb_init(&mut blob)?;
             for (d, &ord) in order.iter().enumerate() {
                 let f = first[ord] as usize;
-                let sp = p[f];
-                let sl = len[f] as usize;
-                sb_append_raw(&mut bytes, sp.cast::<u8>(), sl)?;
+                sb_append(&mut bytes, strings.get(f).unwrap())?;
                 off[d + 1] = bytes.len as u32;
             }
             let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
@@ -158,7 +155,7 @@ pub(crate) fn put_dict(
             for i in 0..nn as usize {
                 c[i] = rank[code[i] as usize] as i64;
             }
-            let _ = put_cc_ints_impl(s, c.as_ptr(), nn, opt)?;
+            let _ = put_cc_ints_impl(s, &c, opt)?;
             Ok(())
         })();
         sb_free(&mut bytes);
@@ -166,39 +163,27 @@ pub(crate) fn put_dict(
         res
     }
 }
-pub(crate) fn put_inline(
+unsafe fn put_inline(
     s: &mut CStringInfoData,
-    sp: *mut CChunkSplices,
-    p: *const *const c_char,
-    len: *const u32,
-    isnull: *const bool,
-    n: c_int,
+    mut sp: Option<&mut CChunkSplices>,
+    strings: Strings<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let p = opt_slice(p, n as usize);
-        let isnull = opt_slice(isnull, n as usize);
-        let len = opt_slice(len, n as usize);
-        let mut off = 0u32;
+    let mut off = 0u32;
+    sb_append(s, &off.to_ne_bytes())?;
+    for value in strings.values() {
+        off = off.wrapping_add(value.len() as u32);
         sb_append(s, &off.to_ne_bytes())?;
-        for i in 0..n as usize {
-            if isnull.is_empty() || !isnull[i] {
-                off = off.wrapping_add(len[i]);
-                sb_append(s, &off.to_ne_bytes())?;
-            }
-        }
-        for i in 0..n as usize {
-            if isnull.is_empty() || !isnull[i] {
-                chunk_bytes_impl(s, sp, p[i], len[i])?;
-            }
-        }
-        chunk_pad8_impl(s, sp)
     }
+    for value in strings.values() {
+        unsafe { chunk_bytes_impl(s, sp.as_deref_mut(), value)? };
+    }
+    unsafe { chunk_pad8_impl(s, sp) }
 }
-fn put_block_frames(
+unsafe fn put_block_frames(
     s: &mut CStringInfoData,
     nn: c_int,
     offsets: &[u32],
-    bytes: *const c_char,
+    bytes: &[u8],
     pol: &SiftCcPolicy,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -208,35 +193,32 @@ fn put_block_frames(
             let off: Vec<_> = offsets[start..=start + count as usize].iter().map(|v| v - base).collect();
             let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
             sb_init(&mut blob)?;
-            let result =
-                cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.add(base as usize), count as u32, pol, ptr::null())
-                    .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
+            let result = cc_encode_strs_to_sb(
+                &mut blob,
+                off.as_ptr(),
+                bytes[base as usize..].as_ptr().cast(),
+                count as u32,
+                pol,
+                ptr::null(),
+            )
+            .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
             sb_free(&mut blob);
             result
         })
     }
 }
-pub(crate) fn put_block(
+unsafe fn put_block(
     s: &mut CStringInfoData,
-    p: *const *const c_char,
-    len: *const u32,
-    isnull: *const bool,
-    n: c_int,
+    strings: Strings<'_>,
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let p = opt_slice(p, n as usize);
-        let isnull = opt_slice(isnull, n as usize);
-        let len = opt_slice(len, n as usize);
         let mut off = vec![0u32; nn as usize + 1];
-        let (mut total, mut k) = (0u64, 0usize);
-        for i in 0..n as usize {
-            if isnull.is_empty() || !isnull[i] {
-                total += len[i] as u64;
-                k += 1;
-                off[k] = total as u32;
-            }
+        let mut total = 0u64;
+        for (k, value) in strings.values().enumerate() {
+            total += value.len() as u64;
+            off[k + 1] = total as u32;
         }
         let max_ok = if opt.framed { total <= u32::MAX as u64 } else { total < MAX_ALLOC_SIZE as u64 };
         if !max_ok {
@@ -248,21 +230,15 @@ pub(crate) fn put_block(
         } else {
             scope_alloc(alloc_sz, false)?.cast::<c_char>()
         };
-        let mut k2 = 0usize;
-        for i in 0..n as usize {
-            if isnull.is_empty() || !isnull[i] {
-                let sl = len[i] as usize;
-                if sl > 0 {
-                    sift_pg_base::guard::copy_opt(p[i].cast::<u8>(), bytes.cast::<u8>().add(off[k2] as usize), sl);
-                }
-                k2 += 1;
-            }
+        for (&start, value) in off.iter().zip(strings.values()) {
+            sift_pg_base::guard::copy_opt(value.as_ptr(), bytes.cast::<u8>().add(start as usize), value.len());
         }
+        let data = opt_slice(bytes.cast::<u8>(), total as usize);
         let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
         cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
         let res: Result<u16, SiftError> = (|| {
             if opt.framed {
-                put_block_frames(s, nn, &off, bytes, &pol)?;
+                put_block_frames(s, nn, &off, data, &pol)?;
                 return Ok(SIFT_ENC_FRAMED);
             }
             let mut blob = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
@@ -292,7 +268,7 @@ pub(crate) fn put_block(
                 if opt.framed_large && nn >= (GRANULE_FRAME_ROWS * 2) as i32 && total >= 16384 {
                     let mut framed = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
                     sb_init(&mut framed)?;
-                    let result = put_block_frames(&mut framed, nn, &off, bytes, &pol);
+                    let result = put_block_frames(&mut framed, nn, &off, data, &pol);
                     if let Err(error) = result {
                         sb_free(&mut framed);
                         return Err(error);
@@ -319,13 +295,13 @@ fn put_fsst_payload(
     s: &mut CStringInfoData,
     hdr: [u32; 2],
     coded: &[i64],
-    enc: *const u8,
+    enc: &[u8],
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
-    let _ = put_cc_ints_impl(s, coded.as_ptr(), nn, opt)?;
-    sb_append_raw(s, enc, hdr[1] as usize)?;
+    let _ = put_cc_ints_impl(s, coded, opt)?;
+    sb_append(s, enc)?;
     unsafe { host_result!(sift_r3_sb_char(s, 0)) }?;
     sb_pad8(s)?;
     if (nn as u32) > SIFT_FSST_CHECKPOINT_ROWS {
@@ -342,25 +318,20 @@ fn put_fsst_payload(
     }
     Ok(())
 }
-pub(crate) fn put_fsst(
+unsafe fn put_fsst(
     s: &mut CStringInfoData,
-    col: &CColIn,
-    n: c_int,
+    strings: Strings<'_>,
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut p = vec![ptr::null::<c_char>(); nn as usize];
         let mut len = vec![0u32; nn as usize];
-        let (mut raw, mut k) = (0u64, 0usize);
-        for i in 0..n as usize {
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                let (sp, sl) = (*col.s.add(i), *col.slen.add(i));
-                p[k] = sp;
-                len[k] = sl;
-                raw += sl as u64;
-                k += 1;
-            }
+        let mut raw = 0u64;
+        for (k, value) in strings.values().enumerate() {
+            p[k] = value.as_ptr().cast();
+            len[k] = value.len() as u32;
+            raw += value.len() as u64;
         }
         if raw < SIFT_FSST_MIN_BYTES || raw >= SIFT_FSST_AVG_MAX * (nn as u64) {
             return Ok(false);
@@ -388,7 +359,7 @@ pub(crate) fn put_fsst(
         }
         let r = (|| {
             host_result!(sift_r3_fsst_put_table_try(s, t.cast()))?;
-            put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt)
+            put_fsst_payload(s, [raw as u32, total], &coded, opt_slice(enc, total as usize), nn, opt)
         })();
         scope_free(enc);
         scope_free(t);
@@ -404,10 +375,9 @@ pub(crate) fn fsst_beats_block(fsst_len: usize, block_len: usize, tier: c_int, b
         block_len * 4 > fsst_len * 3
     }
 }
-pub(crate) fn put_cold_strs(
+unsafe fn put_cold_strs(
     s: &mut CStringInfoData,
-    col: &CColIn,
-    n: c_int,
+    strings: Strings<'_>,
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<u16, SiftError> {
@@ -416,9 +386,9 @@ pub(crate) fn put_cold_strs(
     let r = (|| {
         sb_init(&mut block)?;
         sb_init(&mut fsst)?;
-        let mods = put_block(&mut block, col.s, col.slen, col.isnull, n, nn, opt)?;
+        let mods = unsafe { put_block(&mut block, strings, nn, opt)? };
         let use_fsst = opt.alg >= 0
-            && put_fsst(&mut fsst, col, n, nn, opt)?
+            && unsafe { put_fsst(&mut fsst, strings, nn, opt)? }
             && fsst_beats_block(fsst.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0);
         if use_fsst {
             sb_append_raw(s, fsst.data.cast::<u8>(), fsst.len as usize)?;
@@ -432,91 +402,58 @@ pub(crate) fn put_cold_strs(
     sb_free(&mut fsst);
     r
 }
-pub(crate) fn put_part_fsst(
+unsafe fn put_part_fsst(
     s: &mut CStringInfoData,
-    col: &CColIn,
-    n: c_int,
+    strings: Strings<'_>,
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut raw = 0u64;
-        for i in 0..n as usize {
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                raw += (*col.slen.add(i)) as u64;
-            }
-        }
+        let raw: u64 = strings.values().map(|v| v.len() as u64).sum();
         if raw > SIFT_FSST_RAW_MAX {
             return Ok(false);
         }
         let mut coded = vec![0i64; nn as usize];
         let enc = scope_alloc(2 * raw as usize + 1, false)?.cast::<u8>();
-        let (mut total, mut k) = (0u32, 0usize);
-        for i in 0..n as usize {
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                let cl = sift_fsst_encode(opt.fsst.cast(), *col.s.add(i), *col.slen.add(i), enc.add(total as usize));
-                coded[k] = cl as i64;
-                total += cl;
-                k += 1;
-            }
+        let mut total = 0u32;
+        for (k, value) in strings.values().enumerate() {
+            let cl =
+                sift_fsst_encode(opt.fsst.cast(), value.as_ptr().cast(), value.len() as u32, enc.add(total as usize));
+            coded[k] = cl as i64;
+            total += cl;
         }
         let pays = (total as u64) * 100 <= raw * 92;
-        let r = if pays { put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt) } else { Ok(()) };
+        let r = if pays {
+            put_fsst_payload(s, [raw as u32, total], &coded, opt_slice(enc, total as usize), nn, opt)
+        } else {
+            Ok(())
+        };
         scope_free(enc);
         r?;
         Ok(pays)
     }
 }
-pub(crate) fn put_view(
-    s: &mut CStringInfoData,
-    p: *const *const c_char,
-    len: *const u32,
-    isnull: *const bool,
-    n: c_int,
-    nn: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = opt_slice(p, n as usize);
-        let isnull = opt_slice(isnull, n as usize);
-        let len = opt_slice(len, n as usize);
-        let vbytes = (nn as usize) * 16;
-        let views =
-            crate::f2::storage::common::alloc_ptr(|eb| sift_r3_alloc_aligned(vbytes.max(16), 16, eb))?.cast::<u8>();
-        sift_pg_base::guard::opt_slice_mut(views, vbytes).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        let mut heap = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
-        let r = (|| {
-            sb_init(&mut heap)?;
-            let mut k = 0usize;
-            for i in 0..n as usize {
-                if !isnull.is_empty() && isnull[i] {
-                    continue;
-                }
-                let sp = p[i].cast::<u8>();
-                let (sl, dst) = (len[i], views.add(k * 16));
-                k += 1;
-                sift_pg_base::guard::copy_opt(sl.to_ne_bytes().as_ptr(), dst, 4);
-                let pfx = (sl as usize).min(4);
-                if pfx > 0 {
-                    sift_pg_base::guard::copy_opt(sp, dst.add(4), pfx);
-                }
-                if sl <= 12 {
-                    if sl > 4 {
-                        sift_pg_base::guard::copy_opt(sp.add(4), dst.add(8), (sl - 4) as usize);
-                    }
-                } else {
-                    let off = heap.len as u64;
-                    sift_pg_base::guard::copy_opt(off.to_ne_bytes().as_ptr(), dst.add(8), 8);
-                    sb_append_raw(&mut heap, sp, sl as usize)?;
-                }
+fn put_view(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int) -> Result<(), SiftError> {
+    let mut views = vec![0u8; nn as usize * 16];
+    let mut heap = crate::f2::storage::granule::enc::sb_zeroed();
+    sb_init(&mut heap)?;
+    let result = (|| {
+        for (dst, value) in views.chunks_exact_mut(16).zip(strings.values()) {
+            dst[..4].copy_from_slice(&(value.len() as u32).to_ne_bytes());
+            if value.len() <= 12 {
+                dst[4..4 + value.len()].copy_from_slice(value);
+            } else {
+                dst[4..8].copy_from_slice(&value[..4]);
+                dst[8..].copy_from_slice(&(heap.len as u64).to_ne_bytes());
+                sb_append(&mut heap, value)?;
             }
-            sb_append_raw(s, views, vbytes)?;
-            sb_append_raw(s, heap.data.cast::<u8>(), heap.len as usize)?;
-            sb_pad8(s)
-        })();
-        sb_free(&mut heap);
-        scope_free(views);
-        r
-    }
+        }
+        sb_append(s, &views)?;
+        sb_append_raw(s, heap.data.cast(), heap.len as usize)?;
+        sb_pad8(s)
+    })();
+    sb_free(&mut heap);
+    result
 }
 #[inline]
 pub(crate) fn fixed16_enc(hint: u8) -> u16 {
@@ -526,57 +463,29 @@ pub(crate) fn fixed16_enc(hint: u8) -> u16 {
         _ => SIFT_CENC_INTERVAL16,
     }
 }
-pub(crate) fn put_halves(
-    s: &mut CStringInfoData,
-    p: *const *const c_char,
-    isnull: *const bool,
-    n: c_int,
-    nn: c_int,
-    opt: &CChunkOpts,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = opt_slice(p, n as usize);
-        let isnull = opt_slice(isnull, n as usize);
-        let mut lane = vec![0i64; nn as usize];
-        for h in 0..2usize {
-            let mut k = 0usize;
-            for i in 0..n as usize {
-                if isnull.is_empty() || !isnull[i] {
-                    let mut b = [0u8; 8];
-                    sift_pg_base::guard::copy_opt(p[i].cast::<u8>().add(8 * h), b.as_mut_ptr(), 8);
-                    lane[k] = i64::from_ne_bytes(b);
-                    k += 1;
-                }
-            }
-            let _ = put_cc_ints_impl(s, lane.as_ptr(), nn, opt)?;
+fn put_halves(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CChunkOpts) -> Result<(), SiftError> {
+    let mut lane = vec![0i64; nn as usize];
+    for start in [0, 8] {
+        for (dst, value) in lane.iter_mut().zip(strings.values()) {
+            *dst = i64::from_ne_bytes(value[start..start + 8].try_into().unwrap());
         }
-        Ok(())
+        put_cc_ints_impl(s, &lane, opt)?;
     }
+    Ok(())
 }
-pub(crate) fn uuid_clustered(col: &CColIn, n: c_int) -> bool {
-    unsafe {
-        let mut seen = [0u32; UUID_PREFIX_MAX];
-        let (mut ns, mut probed) = (0usize, 0);
-        let step = (n / UUID_PROBE_ROWS).max(1) as usize;
-        for i in (0..n as usize).step_by(step) {
-            if probed >= UUID_PROBE_ROWS {
-                break;
+fn uuid_clustered(strings: Strings<'_>) -> bool {
+    let mut seen = [0u32; UUID_PREFIX_MAX];
+    let mut ns = 0;
+    let step = (strings.n / UUID_PROBE_ROWS as usize).max(1);
+    for row in (0..strings.n).step_by(step).filter_map(|i| strings.get(i)).take(UUID_PROBE_ROWS as usize) {
+        let top = u32::from_ne_bytes(row[..4].try_into().unwrap());
+        if !seen[..ns].contains(&top) {
+            if ns == UUID_PREFIX_MAX {
+                return false;
             }
-            if !col.isnull.is_null() && *col.isnull.add(i) {
-                continue;
-            }
-            probed += 1;
-            let mut tb = [0u8; 4];
-            sift_pg_base::guard::copy_opt((*col.s.add(i)).cast::<u8>(), tb.as_mut_ptr(), 4);
-            let top = u32::from_ne_bytes(tb);
-            if !seen[..ns].contains(&top) {
-                if ns == UUID_PREFIX_MAX {
-                    return false;
-                }
-                seen[ns] = top;
-                ns += 1;
-            }
+            seen[ns] = top;
+            ns += 1;
         }
-        probed > 0
     }
+    ns > 0
 }

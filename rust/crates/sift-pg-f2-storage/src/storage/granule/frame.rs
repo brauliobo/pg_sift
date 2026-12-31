@@ -81,7 +81,7 @@ impl<'a> Frames<'a> {
     }
 }
 pub(crate) unsafe fn sift_rs_frames_put(
-    s: *mut CStringInfoData,
+    s: &mut CStringInfoData,
     nn: c_int,
     put_fn: impl Fn(&mut CStringInfoData, c_int, c_int) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
