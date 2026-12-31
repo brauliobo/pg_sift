@@ -37,15 +37,13 @@
 #include "postgres/callbacks/am.h"
 int sift_docdir_min_sb = 128;
 #ifdef SIFT_TESTING
-uint64 sift_semi_cache_hits = 0, sift_facet_f2_hits = 0, sift_facet_f2_fallbacks = 0;
+uint64 sift_semi_cache_hits = 0;
 SiftSegCacheStats sift_segcache_stats;
 SiftDocDirStats sift_docdir_stats;
-SiftFacetStats sift_facet_stats;
 int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
 #endif
 static SiftCacheKind pg_misc_cache_kinds[4];
-static text doctext_unread;
-#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[12])
+#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[9])
 extern void bm25a_ts_register_hooks(SyscacheCallbackFunction cb, uint64 (*o) (void *), bool (*ev) (void *), Size (*b) (void *));
 extern SiftStatus bm25a_build_table_scan_try(Relation h, Relation idx, IndexInfo *info, SiftBuildShared *sh, bool prog, void (*cb) (void *, uint32, uint16, Datum *, bool *, bool), void *ctx, double *rt, SiftErrBuf *e);
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);
@@ -288,30 +286,6 @@ BM25_REQUEST_BEGIN(bm25_pg_cache_action, Bm25PgCacheAction)
 		}
 BM25_REQUEST_END
 
-BM25_REQUEST_BEGIN(bm25_pg_init_keys, Bm25PgInitKeys)
-		Relation idx = a->index;
-		SiftDocKeys *k = a->keys;
-		*k = (SiftDocKeys) {.index = idx};
-		for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(idx); i++) {
-			Oid t = TupleDescAttr(RelationGetDescr(idx), i)->atttypid, of;
-			bool iv;
-			if (t != TEXTOID && t != VARCHAROID) {
-				getTypeOutputInfo(t, &of, &iv);
-				fmgr_info_cxt(of, &k->out[i], a->analyzer);
-			}
-			if (a->valid) {
-				TypeCacheEntry *tc = lookup_type_cache(t, TYPECACHE_HASH_EXTENDED_PROC_FINFO);
-				if (OidIsValid(tc->hash_extended_proc))
-					fmgr_info_copy(&k->hash[i], &tc->hash_extended_proc_finfo, a->analyzer);
-			}
-		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_key_index, Bm25PgKeyIndex)
-		a->index = ((SiftDocKeys *) a->keys)->index;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_key_output, Bm25PgKeyOutput)
-		*a = (Bm25PgKeyOutput){.keys = a->keys, .output = &((SiftDocKeys *) a->keys)->out[a->column], .valid = OidIsValid(((SiftDocKeys *) a->keys)->out[a->column].fn_oid)};
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_form_keys, Bm25PgFormKeys)
 		IndexInfo *ii = a->info;
 		if (ii->ii_Expressions == NIL)
@@ -321,13 +295,6 @@ BM25_REQUEST_BEGIN(bm25_pg_form_keys, Bm25PgFormKeys)
 			GetPerTupleExprContext((EState *) a->estate)->ecxt_scantuple = a->heap;
 			FormIndexDatum(ii, a->heap, a->estate, a->values, a->nulls);
 		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_hash_key, Bm25PgHashKey)
-		SiftDocKeys *k = a->keys;
-		int c = (int) a->column;
-		if (!OidIsValid(k->hash[c].fn_oid))
-			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("could not identify a hash function for type %s", format_type_be(TupleDescAttr(RelationGetDescr(k->index), c)->atttypid)), errhint("A UNIQUE sift index needs key columns of types that have a hash operator class.")));
-		a->seed = DatumGetUInt64(FunctionCall2Coll(&k->hash[c], k->index->rd_indcollation[c], (Datum) a->value, UInt64GetDatum(a->hash)));
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_array_info, Bm25PgArrayInfo)
 		ArrayType *arr = DatumGetArrayTypeP((Datum) a->datum);
@@ -395,9 +362,21 @@ BM25_REQUEST_BEGIN(bm25_pg_read_attributes, Bm25PgReadAttributes)
 		if (buf != InvalidBuffer)
 			UnlockReleaseBuffer(buf);
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_stages_rows, Bm25PgStagesRows)
-		a->enabled = sift_tbl_is_table(a->heap) && sift_tbl_ops(a->heap)->stages_rows;
-BM25_REQUEST_END
+bool
+sift_bm25_stages_rows(Relation table)
+{
+	return sift_tbl_is_table(table) && sift_tbl_ops(table)->stages_rows;
+}
+bool
+sift_bm25_fetches_in_order(Relation table)
+{
+	return sift_tbl_is_table(table) && sift_tbl_ops(table)->fetch_order != NULL;
+}
+uint64
+sift_bm25_fetch_order(IndexFetchTableData *fetch, ItemPointer tid)
+{
+	return sift_tbl_fetch_order(fetch, tid);
+}
 BM25_REQUEST_BEGIN(bm25_pg_lock_conflicts, Bm25PgLockConflicts)
 		LOCKTAG tag;
 		SET_LOCKTAG_RELATION(tag, MyDatabaseId, (Oid) a->relation);
@@ -405,139 +384,6 @@ BM25_REQUEST_BEGIN(bm25_pg_lock_conflicts, Bm25PgLockConflicts)
 		for (VirtualTransactionId *v = GetLockConflicts(&tag, ShareLock, NULL); VirtualTransactionIdIsValid(*v); v++)
 			if (TransactionIdIsValid(ProcNumberGetProc(v->procNumber)->xid) && (a->conflict = true) && a->wait)
 				VirtualXactLock(*v, true);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_open_text, Bm25PgOpenText)
-		Relation idx = a->index, h = a->heap;
-		DocText *d = palloc0(sizeof(DocText));
-		bool win = a->window && idx->rd_index->indnkeyatts == 1 && sift_tbl_is_table(h) && sift_tbl_ops(h)->fetch_order != NULL;
-		SIFT_TEST_GATE(sift_test_worker_gate && MyBackendType == B_BG_WORKER, 7);
-		*d =
-			(DocText){.index = idx,
-					  .heap = h,
-					  .info = a->analyzer,
-					  .estate = a->keys,
-					  .slot = a->state,
-					  .fetch = sift_table_index_fetch_begin(h),
-					  .an = a->context,
-					  .nblocks = sift_vis_nblocks(h),
-					  .settle = a->snapshot && sift_tbl_is_table(h) && sift_tbl_ops(h)->stages_rows &&
-								!TransactionIdIsValid(GetTopTransactionIdIfAny()),
-					  .wcx = win ? sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window") : NULL,
-					  .wkey = win ? palloc_array(SiftKey, 16384) : NULL,
-					  .wtext = win ? palloc_array(text *, 16384) : NULL,
-					  .wukey = win ? palloc_array(uint64, 16384) : NULL,
-					  .whas_ukey = win ? palloc_array(bool, 16384) : NULL,
-					  .wmax = win ? 256 : 0};
-		a->slot = d;
-		a->info = &d->keys;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_close_text, Bm25PgCloseText)
-		DocText *d = a->state;
-		table_index_fetch_end(d->fetch);
-		*a = (Bm25PgCloseText){.state = d, .context = d->wcx, .slot = d->slot, .estate = d->estate, .heap = d->heap, .snapshot = d->snapshot};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_text_state, Bm25PgTextState)
-		DocText *d = a->state;
-		if (a->heap)
-			*(Bm25aDocTextState *) a->heap = (Bm25aDocTextState) {d->snapshot, d->batch_left, d->nblocks, d->settle, d->wcx != NULL, d->nwin, d->wpos, d->wmax};
-		*a = (Bm25PgTextState){.state = d, .heap = d->heap, .context = d->wcx, .keys = d->wkey, .texts = d->wtext, .unique_keys = d->wukey, .has_keys = d->whas_ukey, .order = &doctext_unread, .value = (uint64) (uintptr_t) d->an};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_set_text_state, Bm25PgSetTextState)
-		DocText *d = a->state;
-		const Bm25aDocTextState *s = a->info;
-		*d = (DocText){.index = d->index,
-					   .heap = d->heap,
-					   .info = d->info,
-					   .estate = d->estate,
-					   .slot = d->slot,
-					   .fetch = d->fetch,
-					   .an = d->an,
-					   .keys = d->keys,
-					   .wcx = d->wcx,
-					   .wkey = d->wkey,
-					   .wtext = d->wtext,
-					   .wukey = d->wukey,
-					   .whas_ukey = d->whas_ukey,
-					   .snapshot = s->snapshot,
-					   .batch_left = s->batch_left,
-					   .nblocks = s->nblocks,
-					   .settle = s->settle,
-					   .nwin = s->nwin,
-					   .wpos = s->wpos,
-					   .wmax = s->wmax};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_fetch_text, Bm25PgFetchText)
-		ItemPointerData tid;
-		bool ag = false, ad = false;
-		ItemPointerSet(&tid, (BlockNumber) a->block, (OffsetNumber) a->offset);
-		a->found = (BlockNumber) a->block < ((DocText *) a->state)->nblocks && table_index_fetch_tuple(((DocText *) a->state)->fetch, &tid, SnapshotAny, ((DocText *) a->state)->slot, &ag, &ad);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_text_keys, Bm25PgTextKeys)
-		DocText *d = a->state;
-		ResetPerTupleExprContext(d->estate);
-		GetPerTupleExprContext(d->estate)->ecxt_scantuple = d->slot;
-		FormIndexDatum(d->info, d->slot, d->estate, a->values, a->nulls);
-		*a = (Bm25PgTextKeys){.state = d, .values = a->values, .nulls = a->nulls, .context = GetPerTupleMemoryContext(d->estate), .keys = &d->keys, .analyzer = d->an};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_fetch_order, Bm25PgFetchOrder)
-		ItemPointerData tid;
-		ItemPointerSet(&tid, (BlockNumber) a->block, (OffsetNumber) a->offset);
-		a->order = sift_tbl_fetch_order(((DocText *) a->state)->fetch, &tid);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_store_text, Bm25PgStoreText)
-		DocText *d = a->state;
-		uint32 idx = (uint32) a->position;
-		text *t = a->unread ? NULL : a->text;
-		a->size = t ? VARSIZE_ANY(t) : 0;
-		d->wtext[idx] = a->unread ? &doctext_unread : t ? memcpy(MemoryContextAlloc(d->wcx, a->size), t, a->size) : NULL;
-		if (!a->unread) {
-			d->wukey[idx] = a->key;
-			d->whas_ukey[idx] = a->has_key;
-		}
-BM25_REQUEST_END
-
-BM25_REQUEST_BEGIN(bm25_pg_inspect_datum, Bm25PgInspectDatum)
-		struct varlena *t = (struct varlena *) DatumGetPointer((Datum) a->datum);
-		Bm25aVarlenaInfo *o = a->info;
-		if (VARATT_IS_EXTERNAL_INDIRECT(t)) {
-			struct varatt_indirect ind;
-			VARATT_EXTERNAL_GET_POINTER(ind, t);
-			t = ind.pointer;
-		}
-		*o = (Bm25aVarlenaInfo) {.raw_size = toast_raw_datum_size(PointerGetDatum(t)) - VARHDRSZ, .codec = -1};
-		if (VARATT_IS_EXTERNAL_ONDISK(t)) {
-			struct varatt_external te;
-			VARATT_EXTERNAL_GET_POINTER(te, t);
-			*o = (Bm25aVarlenaInfo){
-				.kind = 2,
-				.raw_size = o->raw_size,
-				.ext_size = VARATT_EXTERNAL_GET_EXTSIZE(te),
-				.codec = VARATT_EXTERNAL_IS_COMPRESSED(te) ? VARATT_EXTERNAL_GET_COMPRESS_METHOD(te) : -1,
-				.toast_relid = te.va_toastrelid,
-				.toast_valueid = te.va_valueid};
-		} else if (VARATT_IS_COMPRESSED(t))
-			*o = (Bm25aVarlenaInfo) {.kind = 1, .raw_size = o->raw_size, .codec = VARDATA_COMPRESSED_GET_COMPRESS_METHOD(t), .data_ptr = (const uint8 *) VARDATA_4B_C(t), .data_len = VARSIZE(t) - VARHDRSZ - sizeof(uint32)};
-		else
-			o->data_ptr = (const uint8 *) VARDATA_ANY(t);
-BM25_REQUEST_END
-SiftStatus
-bm25_pg_toast_slice(Relation rel, Oid valueid, int attrsize, int sliceoffset, int slicelength,
-					void *buf, void *out, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		table_relation_fetch_toast_slice(rel, valueid, attrsize, sliceoffset, slicelength, buf);
-		if (slicelength > 0 && out != NULL)
-			memcpy(out, VARDATA((struct varlena *) buf), (Size) slicelength);
-	);
-}
-BM25_REQUEST_BEGIN(bm25_pg_output_kind, Bm25PgOutputKind)
-		Oid fn = ((const SiftDocKeys *) a->keys)->out[a->column].fn_oid;
-		a->kind = (!OidIsValid(fn) || fn == F_TEXTOUT || fn == F_VARCHAROUT) ? 0 : fn == F_JSONB_OUT ? 1 : fn == F_TSVECTOROUT ? 2 : 3;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_numeric_text, Bm25PgNumericText)
-		Numeric num = memcpy(palloc((int) a->length), a->data, (int) a->length);
-		a->text = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(num)));
-		pfree(num);
 BM25_REQUEST_END
 
 BM25_REQUEST_BEGIN(bm25_pg_check_heap, Bm25PgCheckHeap)
@@ -561,17 +407,11 @@ BM25_REQUEST_BEGIN(bm25_pg_build_notice, Bm25PgBuildNotice)
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_document_sizes, Bm25PgDocumentSizes)
 		Relation idx = a->index;
-		const SiftDocKeys *k = a->keys;
 		int nv = 0;
-		a->external = false;
 		for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(idx); i++) {
 			struct varlena *d;
 			if (((const bool *) a->nulls)[i])
 				continue;
-			if (OidIsValid(k->out[i].fn_oid)) {
-				a->external = true;
-				break;
-			}
 			d = (struct varlena *) DatumGetPointer(((const Datum *) a->values)[i]);
 			if (VARATT_IS_EXTERNAL_INDIRECT(d)) {
 				struct varatt_indirect ind;

@@ -3,7 +3,7 @@
 //! verification, and posting cursor planning.
 
 use sift_bm25::build_plan::{
-    TsvectorHost, admit_range_writers, build_bounds, build_budget_split, build_participant_min, build_phase_name,
+    ValueHost, admit_range_writers, build_bounds, build_budget_split, build_participant_min, build_phase_name,
     build_serial_budgets, compute_parallel_layout, count_explicit_fields, decode_tsvector, derive_key_field_names,
     escape_tsvec_lexeme, estimate_doc_alloc_bytes, format_tsvec_positions, merge_range_bytes, runs_score_ref_avgdl,
     stitch_leader_budget,
@@ -79,7 +79,7 @@ struct MemTsvec {
     out: Vec<u8>,
 }
 
-impl TsvectorHost for MemTsvec {
+impl ValueHost for MemTsvec {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         Ok(())
     }

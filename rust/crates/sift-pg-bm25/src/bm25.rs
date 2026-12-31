@@ -448,14 +448,7 @@ c_unsafe fn sift_subxact_must_rethrow(e: *const sift_abi::PgErrorData) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_subxact_rethrow(e: *mut sift_abi::PgErrorData);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut u8);
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_facet_recheck_verify(
-    arg: *mut c_void,
-    tid: *mut c_void,
-    want_doc: bool,
-    doc: *mut *mut sift_abi::handles::Varlena,
-) -> bool;
+rs_safe fn index_analyzer_options(index: u32) -> Result<crate::SiftAnalyzerConfig, sift_host::SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_inspect_expect(relid: u32, want: *const c_char, use_fn: *const c_char);
 #[cfg(feature = "host-pg")]

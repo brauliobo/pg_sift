@@ -9,6 +9,7 @@ use crate::host::pg_pfree;
 use crate::host::{
     alloc_typed, check_interrupts_err, host_alloc_zero_checked, mcxt_create, pg_mcxt_delete, unwrap_or_raise,
 };
+use crate::inv_driver::RowAttributes;
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
 use crate::inv_driver::{
@@ -53,7 +54,7 @@ pub struct CSiftInvBuf {
 }
 
 #[inline]
-fn tid_to_key(tid: *const CItemPointerData) -> u64 {
+pub(crate) unsafe fn tid_to_key(tid: *const CItemPointerData) -> u64 {
     // SAFETY: caller provides a valid `CItemPointerData`.
     unsafe {
         let t = &*tid;
@@ -302,82 +303,48 @@ pub(crate) unsafe fn sift_inv_spill_space(b: &CSiftInvBuf) -> usize {
     unsafe { sift_rs_ib_stat(&*b.rs, 1) }
 }
 
+/// Tells if the buffer has room for a document.
+///
+/// # Safety
+/// `b` must be a live buffer.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_admit(
-    b: *const CSiftInvBuf,
-    terms: *mut SiftTermFreq,
-    nterms: c_int,
-    available: usize,
-) -> bool {
-    // SAFETY: `b`, `b.rs`, and `terms[..nterms]` are valid.
-    unsafe {
-        sift_rs_ib_admit(
-            (&*b).rs,
-            opt_slice_mut(terms, nterms.max(0) as usize),
-            nterms,
-            pool_max(),
-            ALLOCSET_SMALL_MAXSIZE,
-            available,
-        )
-    }
+pub(crate) unsafe fn inv_admit(b: *const CSiftInvBuf, terms: &mut [SiftTermFreq<'_>], available: usize) -> bool {
+    // SAFETY: the caller passes a live buffer.
+    let buffer = unsafe { &*(*b).rs };
+    sift_rs_ib_admit(buffer, terms, pool_max(), ALLOCSET_SMALL_MAXSIZE, available)
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn inv_add_common(
+/// Adds a document, and tells if the buffer is full. `resolved` terms were admitted before.
+///
+/// # Safety
+/// `b` must be a live buffer that nothing else uses.
+pub(crate) unsafe fn inv_add(
     b: *mut CSiftInvBuf,
-    tid: *const CItemPointerData,
-    terms: *mut SiftTermFreq,
-    nterms: c_int,
+    key: u64,
+    terms: &mut [SiftTermFreq<'_>],
     dl: u32,
-    attrs: *const i64,
-    nulls: u8,
-    resolve_first: bool,
-) -> bool {
-    // SAFETY: `b` and `b.rs` are disjoint allocations; `terms` has `nterms` elements.
-    unwrap_or_raise(unsafe {
-        let bm = &mut *b;
-        let rs = bm.rs;
-        let f21 = sift_rs_ib_stat(&*rs, 6) != 0;
-        sift_rs_ib_add(
-            &mut *rs,
-            bm,
-            tid_to_key(tid),
-            opt_slice_mut(terms, nterms.max(0) as usize),
-            nterms,
-            dl,
-            attrs,
-            nulls,
-            resolve_first,
-            pool_max(),
-            pg_inv_run_docs_limit(),
-            pg_dict_max(f21),
-        )
-    })
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_add_attrs(
-    b: *mut CSiftInvBuf,
-    tid: *const CItemPointerData,
-    terms: *mut SiftTermFreq,
-    nterms: c_int,
-    dl: u32,
-    attrs: *const i64,
-    nulls: u8,
-) -> bool {
-    // SAFETY: delegates to `inv_add_common`.
-    unsafe { inv_add_common(b, tid, terms, nterms, dl, attrs, nulls, false) }
+    attributes: RowAttributes<'_>,
+    resolved: bool,
+) -> Result<bool, SiftError> {
+    // SAFETY: the caller passes a live buffer, whose driver is another allocation.
+    let (host, driver) = unsafe { (&mut *b, &mut *(*b).rs) };
+    let f21 = sift_rs_ib_stat(driver, 6) != 0;
+    let (blocks, docs, dictionary) = (pool_max(), pg_inv_run_docs_limit(), pg_dict_max(f21));
+    sift_rs_ib_add(driver, host, key, terms, dl, attributes, !resolved, blocks, docs, dictionary)
 }
 
 pub unsafe extern "C" fn sift_inv_add(
     b: *mut CSiftInvBuf,
     tid: *const CItemPointerData,
-    terms: *mut SiftTermFreq,
+    terms: *mut SiftTermFreq<'_>,
     nterms: c_int,
     dl: u32,
 ) -> bool {
-    // SAFETY: delegates to `inv_add_common`.
-    unsafe { inv_add_common(b, tid, terms, nterms, dl, ptr::null(), 0, true) }
+    // SAFETY: the caller passes its buffer, a row and `nterms` terms.
+    unsafe {
+        let terms = opt_slice_mut(terms, nterms.max(0) as usize);
+        unwrap_or_raise(inv_add(b, tid_to_key(tid), terms, dl, RowAttributes::default(), false))
+    }
 }
 
 unsafe fn with_temp_mcxt<T>(

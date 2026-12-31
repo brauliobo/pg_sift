@@ -52,20 +52,6 @@ pub(crate) struct CR3Hooks {
     pub finish: Option<ExecFinishHook>,
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftAnalyzerConfig {
-    pub case_fold: bool,
-    pub accent_fold: bool,
-    pub stemmer: u8,
-    pub prefix_len: u8,
-    pub nfields: u8,
-    pub field_names: [c_char; 128],
-    pub tsconfig: [c_char; 128],
-    pub keyword: bool,
-    pub hash: u32,
-}
-sift_pg_base::from_zeros!(CSiftAnalyzerConfig);
-#[repr(C)]
 pub(crate) struct CSiftWriteTarget {
     pub index: *mut sift_abi::HostRel,
     pub mode: c_int,

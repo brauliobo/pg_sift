@@ -1,18 +1,18 @@
 use super::cb_sql::PREV_OA_HOOK;
 use super::pg_syms::{
-    BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions, DEPENDENCY_NORMAL, NO_LOCK, OAT_DROP, OAT_POST_ALTER,
-    OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB,
-    SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
-    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree,
-    relation_close, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog, sift_col_alter_check,
-    sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
-    sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
-    sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
-    sift_maint_table,
+    BTREE_AM_OID, CSiftMaintOptions, DEPENDENCY_NORMAL, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE,
+    PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
+    sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping,
+    sift_db_has_extension, sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
+    sift_keystore_follow_owner, sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin,
+    sift_maint_rel_vacuum_end, sift_maint_table,
 };
 use super::worker_par;
 use super::{io_meta, pg};
 use crate::abi::pg_types::{CDependEdge, CObjectAccessDrop};
+use crate::bm25::entry::misc_api::index_analyzer_config;
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::f1::ks::rel::sift_drop_stats;
 use crate::f1::store::entry::sift_store_meta_peek;
@@ -286,9 +286,7 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
         } else if am == cat.preagg_am {
             guard(|| sift_list_lookup_reset(index, before.options as u64))?;
         } else if am == cat.am {
-            let mut config = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            pg::sift_crt_pg_analyzer_config(index, config.as_mut_ptr().cast())?;
-            let (wanted, mut stored, mut flags) = ((*config.as_ptr()).hash, 0u32, 0u32);
+            let (wanted, mut stored, mut flags) = (index_analyzer_config(index)?.hash, 0u32, 0u32);
             guard(|| {
                 if sift_store_meta_peek(index, &mut stored, &mut flags) && stored != wanted {
                     sift_lane_alter_refuse(index, c"analyzer options".as_ptr());

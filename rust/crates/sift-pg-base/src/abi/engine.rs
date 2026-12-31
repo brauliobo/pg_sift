@@ -342,6 +342,7 @@ pub struct CSiftVis {
     pub heap_checks: i64,
     pub heap_pages: i64,
 }
+crate::from_zeros!(CSiftVis);
 pub const UNIQUE_CHECK_NO: c_int = 0;
 pub const UNIQUE_CHECK_YES: c_int = 1;
 pub const UNIQUE_CHECK_EXISTING: c_int = 3;

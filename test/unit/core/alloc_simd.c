@@ -58,6 +58,16 @@ typedef struct StemMemo
 /* A stemmer rewrites w[0..n) in place and returns the new length, negative for a word it drops */
 typedef int (*MemoStemFn) (void *ctx, char *w, int n);
 
+static uint32
+memo_hash(const char *w, int n)
+{
+	uint32		h = 2166136261u;
+
+	for (int i = 0; i < n; i++)
+		h = (h ^ (uint8) w[i]) * 16777619u;
+	return h;
+}
+
 static void
 memo_clear(StemMemo *m)
 {
@@ -81,7 +91,7 @@ memo_grow_tab(StemMemo *m)
 		uint32		i;
 
 		memcpy(h, m->arena + off, sizeof(h));
-		i = (uint32) sift_term_hash(m->arena + off + sizeof(h), h[0]) & mask;
+		i = memo_hash(m->arena + off + sizeof(h), h[0]) & mask;
 
 		while (tab[i])
 			i = (i + 1) & mask;
@@ -105,7 +115,7 @@ memo_stem(StemMemo *m, MemoStemFn fn, void *ctx, char *w, int n)
 
 	if (!m->tab || (m->nent + 1) * 2 > m->tabmask + 1)
 		memo_grow_tab(m);
-	i = (uint32) sift_term_hash(w, n) & m->tabmask;
+	i = memo_hash(w, n) & m->tabmask;
 	for (; m->tab[i]; i = (i + 1) & m->tabmask)
 	{
 		const char *e = m->arena + m->tab[i] - 1;
@@ -127,7 +137,7 @@ memo_stem(StemMemo *m, MemoStemFn fn, void *ctx, char *w, int n)
 		if (m->cap >= (m->max ? m->max : MEMO_MAX))
 		{
 			memo_clear(m);
-			i = (uint32) sift_term_hash(in, n) & m->tabmask;
+			i = memo_hash(in, n) & m->tabmask;
 			while (m->tab[i])
 				i = (i + 1) & m->tabmask;
 		}

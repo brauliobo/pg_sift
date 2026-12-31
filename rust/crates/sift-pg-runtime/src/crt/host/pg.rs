@@ -4,8 +4,8 @@ use core::ffi::c_char;
 use sift_abi::handles::{
     MaintainResult, PartRow, SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck,
     SiftCombHdr, SiftCombQueue, SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList,
-    SiftFacetRecheck, SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote,
-    SiftResource, SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator,
+    SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource,
+    SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator,
 };
 use sift_pg_sys::pg::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
@@ -178,8 +178,6 @@ pg_actions! {
     sift_crt_pg_check_derived(p0: *mut SiftCheck, u0: u64);
     sift_crt_pg_prevent_write(p0: *mut core::ffi::c_char);
     sift_crt_pg_json_swap(p0: *mut Query);
-    sift_crt_pg_facet_begin(p0: *mut SiftFacetRecheck, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostRel, p3: *mut sift_abi::HostSnap, u0: u64);
-    sift_crt_pg_facet_end(p0: *mut SiftFacetRecheck);
     sift_crt_pg_tbm_end(p0: *mut TBMPrivateIterator);
     sift_crt_pg_filter_build(p0: *mut core::ffi::c_char);
     sift_crt_pg_record_reuse(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, u0: u64);
@@ -239,7 +237,6 @@ pg_ret_actions! {
     sift_crt_pg_compare_datum(p0: *mut SiftArgState, u0: u64);
     sift_crt_pg_estimate_datum(u0: u64, u1: u64, u2: u64, i1: i64);
     sift_crt_pg_restore_datum(p0: *mut core::ffi::c_char, out_p0: *mut *mut core::ffi::c_char, out_u0: *mut u64);
-    sift_crt_pg_facet_verify(p0: *mut SiftFacetRecheck, p1: *mut sift_abi::ffi::CItemPointerData, p2: *mut u8, u0: u64);
     sift_crt_pg_tbm_next(p0: *mut TBMPrivateIterator, p1: *mut u32, p2: *mut bool, p3: *mut u16, p4: *mut i32);
     sift_crt_pg_reuse_data(p0: *mut XLogReaderState, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64);
     sift_crt_pg_epoch_hold(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostMemCtx);

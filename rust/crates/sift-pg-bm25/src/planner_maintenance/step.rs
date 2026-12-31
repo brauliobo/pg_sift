@@ -8,6 +8,8 @@ use crate::consts::{MAX_MERGE_FANIN, SIFT_SEG_POSITIONS, SIFT_SEG_WBUF_SEALED, S
 use crate::dispatch::io::{pg_blob_max, pg_dict_max, pg_dir_segs};
 use crate::dispatch::{pg_check_interrupts, pg_mcxt_delete, pg_pfree};
 use crate::guard::opt_slice;
+use crate::index_access::row_texts::{RowTexts, writers_busy};
+use crate::index_access::sorted_docs::{self, SortedDocs};
 use crate::planner_maintenance::{maintenance, write_buffer};
 use crate::seg_abi::CSiftScoreRef;
 #[cfg(feature = "testing")]
@@ -19,6 +21,7 @@ use sift_bm25::wbuf_pack::{
     SmallestSeg, merge_hard_cap, pack_sorted_doc, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
 const MERGE_MAX_BYTES_F21: u64 = 256u64 << 30;
 #[cfg(feature = "testing")]
@@ -65,14 +68,15 @@ fn still_there(index: *mut sift_abi::HostRel, seg_gen: u64, kind: u8) -> Result<
     maintenance::free_dir(r.snap)?;
     Ok(found)
 }
-fn sort_docs(
+fn sort_docs<'a>(
     index: *mut sift_abi::HostRel,
     seg: &SiftSegEntry,
     with_terms: bool,
-) -> Result<(*mut sift_pg_sys::pg::Tuplesortstate, bool), SiftError> {
+    cx: McxtRef<'a>,
+) -> Result<(SortedDocs<'a>, bool), SiftError> {
     // SAFETY: the caller holds the relation open.
     let mut docs = unsafe { WbufReader::open(index, seg, true) }?;
-    let sort = maintenance::begin_sort()?;
+    let mut sort = sorted_docs::sort_docs(crate::bm25::sift_mem_maint_kb() / 2, cx)?;
     let mut pos_ok = seg.format >= SIFT_WBUF_FORMAT_POS as u8;
     let (mut seq, mut packed) = (0u32, Vec::with_capacity(1024));
     while let Some(doc) = docs.next()? {
@@ -80,11 +84,10 @@ fn sort_docs(
             pos_ok &= doc.has_pos;
             pack_sorted_doc(&doc, seq, with_terms, &mut packed);
             seq += 1;
-            hook_dispatch::sort_put(sort, packed.as_ptr().cast_mut(), packed.len() as u64)?;
+            sort.put(&packed)?;
         }
     }
-    maintenance::perform_sort(sort)?;
-    Ok((sort, pos_ok))
+    Ok((SortedDocs::new(sort)?, pos_ok))
 }
 pub(crate) fn promote_one_cb(
     index: *mut sift_abi::HostRel,
@@ -103,20 +106,22 @@ pub(crate) fn promote_one_cb(
         && beg.positions
         && (beg.temp_limit < 0 || wbuf_bytes.saturating_mul(2) <= beg.budget / 2);
     let inner = (|| -> Result<(), SiftError> {
-        let (sort, dt, wbuf_pos) = if use_wbuf_pos {
-            let (s, pok) = sort_docs(index, sealed, true)?;
-            let dt = maintenance::open_docs(index, true, !pok)?;
-            (s, dt, pok)
+        // SAFETY: the context is deleted after everything made in it, and the caller holds the index open.
+        let memory = unsafe { McxtRef::from_raw(cx) };
+        let open_texts = |windowed| unsafe { RowTexts::open(index, true, windowed, memory) };
+        let (docs, texts, wbuf_pos) = if use_wbuf_pos {
+            let (docs, positioned) = sort_docs(index, sealed, true, memory)?;
+            (docs, open_texts(!positioned)?, positioned)
         } else {
-            let dt = maintenance::open_docs(index, true, true)?;
-            let (s, _) = sort_docs(index, sealed, dt.is_null())?;
-            (s, dt, false)
+            let texts = open_texts(true)?;
+            let (docs, _) = sort_docs(index, sealed, texts.is_none(), memory)?;
+            (docs, texts, false)
         };
         maintenance::finish_promotion(
             index,
             wt,
-            sort,
-            dt,
+            docs,
+            texts,
             mt,
             pages,
             core::ptr::from_ref(sealed).cast_mut(),
@@ -133,7 +138,8 @@ pub(crate) fn promote_one_cb(
     inner
 }
 pub(crate) fn promote_next(index: *mut sift_abi::HostRel, propagate: bool, busy: &mut u64) -> Result<i32, SiftError> {
-    if maintenance::writers_busy(index)? {
+    // SAFETY: the caller holds the index open.
+    if unsafe { writers_busy(index) }? {
         return Ok(SIFT_STEP_IDLE);
     }
     let dr = maintenance::read_dir(index)?;
@@ -304,30 +310,33 @@ pub(crate) fn merge_segments_cb(
     let sel = unsafe { &mut *sel_ptr };
     let ins = &sel.seg[..sel.n];
     let has_unpositioned = ins.iter().any(|s| (s.flags & SIFT_SEG_POSITIONS) == 0);
-    let beg =
-        sql_workers::begin_merge(index, wt, crate::host::ffi_input(ins.as_ptr()), ins.len() as i64, has_unpositioned)?;
+    let beg = sql_workers::begin_merge(index, wt, crate::host::ffi_input(ins.as_ptr()), ins.len() as i64)?;
     let cx = beg.context;
     let guard = beg.guard;
     let mt = beg.tracker;
     let mi = beg.inputs;
-    let dt = beg.docs;
     let start = beg.start;
     let rf = CSiftScoreRef { k1: beg.k1 as f32, b: beg.b as f32, avgdl: 0.0, avgdl_ref: [0.0; 14] };
     let mut neu = SiftSegEntry::default();
     let inner = (|| -> Result<(), SiftError> {
-        let written = if dt.is_null() {
-            merge_ranges(index, wt, ins, &raw const rf, &raw mut neu)? > 0
+        let texts = if has_unpositioned {
+            // SAFETY: as in `promote_one_cb`.
+            unsafe { RowTexts::open(index, false, false, McxtRef::from_raw(cx)) }?
         } else {
-            maintenance::heal(
+            None
+        };
+        let written = match texts {
+            None => merge_ranges(index, wt, ins, &raw const rf, &raw mut neu)? > 0,
+            Some(texts) => maintenance::heal(
                 index,
                 wt,
                 crate::host::ffi_input(ins.as_ptr()),
-                dt,
+                texts,
                 cx,
                 crate::host::ffi_input(&raw const rf),
                 (&raw mut neu).cast(),
                 ins.len() as i64,
-            )?
+            )?,
         };
         maintenance::finish_merge(
             index,

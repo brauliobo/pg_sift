@@ -1,25 +1,27 @@
-use crate::analyze_api::{
-    sift_analyze_validate_fields, sift_analyzer_config_set_synthetic, sift_analyzer_config_with_fields,
-    sift_analyzer_create,
-};
-use crate::entry::build_plan::{sift_rs_bm25_count_fields, sift_rs_bm25_derive_key_fields};
+use crate::analyze::RsAnalyzer;
+use crate::analyze_api::{analyzer_in, config_of_options, invalid_option, validate_fields};
+use crate::c_str_bytes;
+use crate::consts::INDEX_MAX_KEYS;
 use crate::entry::helpers::{
     sift_rs_est_cache_bytes, sift_rs_est_cache_drop_prefix, sift_rs_est_cache_evict_all, sift_rs_est_cache_evict_one,
     sift_rs_est_cache_find, sift_rs_est_cache_oldest, sift_rs_est_cache_store,
 };
 use crate::eval_abi::{CSiftIndexState, eval_max_expansions};
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
+use crate::host::unwrap_or_raise;
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree};
-use crate::index_access::requests::Request;
-use crate::query_api::{check_r3, checked_call, copy_c_field, sift_query_analyze, sift_query_parse};
+use crate::index_access::requests::{CacheAction, Request};
+use crate::query_api::{checked_call, sift_query_analyze, sift_query_parse};
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
+use sift_bm25::build_plan::{count_explicit_fields, derive_key_field_names};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 use sift_pg_base::abi::consts::{
@@ -35,7 +37,6 @@ struct EstimateKeyHead {
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator};
 use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::pg_cache_register_extra;
-#[inline]
 unsafe fn pg_eval_estimate_with_errctx(
     index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
@@ -51,32 +52,6 @@ unsafe fn pg_eval_estimate_with_errctx(
         crate::bm25::sift_errctx_pop(ctx.as_mut_ptr().cast());
     }
 }
-#[inline]
-unsafe fn pg_index_key_info(
-    index: *mut HostRel,
-    opts_out: &mut *const c_void,
-    explicit_fields_out: &mut *const c_char,
-    relname_out: &mut *const c_char,
-    attnames_out: *mut *const c_char,
-    attnames_cap: c_int,
-) -> c_int {
-    let mut a = crate::index_access::requests::CacheAction::default();
-    let mut eb = SiftErrBuf::zero();
-    a.action = 4;
-    a.kind = i64::from(attnames_cap);
-    a.context = index.cast();
-    a.name = attnames_out.cast();
-    let st = unsafe { a.call(&mut eb) };
-
-    check_r3(st, &eb);
-    *opts_out = a.callback.cast();
-    *explicit_fields_out = a.release.cast();
-    *relname_out = a.reset.cast();
-    a.count as c_int
-}
-/* =========================================================================
- * 1. Estimate LRU Cache (`bm25/estimate.c`)
- * ========================================================================= */
 static EST_REG: AtomicBool = AtomicBool::new(false);
 fn build_estimate_key(index: *mut HostRel, srcs: *const CSiftQuerySrc, nqueries: c_int) -> Option<Vec<u8>> {
     unsafe {
@@ -209,54 +184,40 @@ pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
 /* =========================================================================
  * 2. Analyzer Config from PG Index (`bm25/analyze/index.c`)
  * ========================================================================= */
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_config_from_index(index: *mut HostRel, cfg: *mut SiftAnalyzerConfig) {
-    let (mut opts, mut explicit_fields, mut relname) = (ptr::null(), ptr::null(), ptr::null());
-    let mut attnames = [ptr::null::<c_char>(); 32];
-    unsafe {
-        let nkey = pg_index_key_info(
-            index,
-            &mut opts,
-            &mut explicit_fields,
-            &mut relname,
-            attnames.as_mut_ptr(),
-            attnames.len() as c_int,
-        );
-        if nkey <= 1 {
-            sift_analyzer_config_with_fields(opts.cast(), explicit_fields, cfg);
-            return;
-        }
-        let nnamed = sift_rs_bm25_count_fields(explicit_fields);
-        if nnamed > 0 {
-            if nnamed != nkey {
-                let rname = sift_pg_base::guard::opt_cstr(relname).unwrap_or("sift");
-                let mut eb = SiftErrBuf::default();
-                eb.status = SiftStatus::ErrHostPropagate as u32;
-                eb.arg0 = 0x0308_0082; // ERRCODE_INVALID_PARAMETER_VALUE (22023)
-                let msg =
-                    format!("sift index \"{rname}\": fields names {nnamed} sections, the index has {nkey} key columns");
-                copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
-                copy_c_field(
-                    &mut eb.hint,
-                    &mut eb.hint_len,
-                    "Name one field for each key column, or leave fields out to take the column names.",
-                );
-                drop(msg);
-                check_r3(SiftStatus::ErrHostPropagate, &eb);
-            }
-            sift_analyzer_config_with_fields(opts.cast(), explicit_fields, cfg);
-            return;
-        }
-        let mut names = [0; SIFT_FIELDS_BYTES];
-        sift_rs_bm25_derive_key_fields(
-            opt_slice(attnames.as_ptr(), nkey.max(0) as usize),
-            nkey,
-            names.as_mut_ptr(),
-            names.len(),
-        );
-        sift_analyze_validate_fields(names.as_ptr());
-        sift_analyzer_config_with_fields(opts.cast(), names.as_ptr(), cfg);
+
+/// The analyzer options of `index`. An index of several columns has a section for each.
+///
+/// # Safety
+/// `index` must be a text index that is open.
+pub unsafe fn index_analyzer_config(index: *mut HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
+    let mut names = [ptr::null::<c_char>(); INDEX_MAX_KEYS];
+    // SAFETY: the caller holds the index open, and the request writes at most `names.len()` names.
+    let info = unsafe {
+        CacheAction::run_ok(|request| {
+            request.action = 4;
+            request.kind = names.len() as i64;
+            request.context = index.cast();
+            request.name = names.as_mut_ptr().cast();
+        })
+    }?;
+    let (options, columns) = (info.callback.cast_const(), info.count as usize);
+    // SAFETY: the options and the names belong to the index.
+    let (named, derived) = unsafe {
+        let columns: Vec<_> = names[..columns.min(names.len())].iter().map(|&name| c_str_bytes(name)).collect();
+        (count_explicit_fields(c_str_bytes(info.release.cast())), derive_key_field_names(&columns, SIFT_FIELDS_BYTES))
+    };
+    if columns > 1 && named > 0 && named != columns {
+        // SAFETY: as above.
+        let name = String::from_utf8_lossy(unsafe { c_str_bytes(info.reset.cast()) });
+        return Err(invalid_option(
+            format!("sift index \"{name}\": fields names {named} sections, the index has {columns} key columns"),
+            "Name one field for each key column, or leave fields out to take the column names.",
+        ));
     }
+    let derived = (columns > 1 && named == 0).then_some(&derived[..]);
+    derived.map_or(Ok(()), validate_fields)?;
+    // SAFETY: as above.
+    unsafe { config_of_options(options.cast(), derived) }
 }
 /* =========================================================================
  * 6. AmScan query field scoping (`bm25/amscan.c`)
@@ -288,12 +249,11 @@ pub(crate) unsafe fn sift_am_column_query(
     len: c_int,
 ) -> *mut SiftQuery {
     unsafe {
-        let mut cfg = <SiftAnalyzerConfig as sift_pg_base::zero::FromZeros>::new_zeroed();
-        sift_analyzer_config_from_index((*st).index, &mut cfg);
-        sift_analyzer_config_set_synthetic(&mut cfg, c_int::from(cfg.prefix_len), c"".as_ptr());
+        let mut config = unwrap_or_raise(index_analyzer_config((*st).index));
+        config.clear_fields();
         let parsed = sift_query_parse(q, len);
-        let a = sift_analyzer_create(&cfg, pg_mcxt_current());
-        let query = sift_query_analyze(parsed, a);
+        let analyzer = analyzer_in(unwrap_or_raise(RsAnalyzer::open(config)), pg_mcxt_current());
+        let query = sift_query_analyze(parsed, analyzer);
         if scope_to_field((*query).root, attno as u8) { query } else { ptr::null_mut() }
     }
 }

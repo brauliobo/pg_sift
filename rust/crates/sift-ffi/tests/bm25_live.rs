@@ -1,4 +1,3 @@
-use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
@@ -9,7 +8,6 @@ use sift_pg_bm25::kernels::{
 };
 use sift_pg_bm25::rank_search::sift_rank_next_k;
 use sift_pg_bm25::seg_abi::{CItemPointerData, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftSegHeaderData};
-use sift_pg_bm25::toast_decode::sift_toast_decode;
 
 #[test]
 fn abi_struct_layouts_match_c() {
@@ -93,98 +91,4 @@ fn rank_next_k_growth() {
     assert_eq!(sift_rank_next_k(10), 160);
     assert_eq!(sift_rank_next_k(1024), 16384);
     assert_eq!(sift_rank_next_k(4096), 16384);
-}
-
-struct SliceIn<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-unsafe extern "C" fn slice_read(arg: *mut c_void, dst: *mut u8, len: c_int) -> bool {
-    // SAFETY: `arg` points to `SliceIn`.
-    let inp = unsafe { &mut *arg.cast::<SliceIn<'_>>() };
-    let n = len as usize;
-    if n > inp.data.len() - inp.pos {
-        return false;
-    }
-    // SAFETY: `dst` has at least `n` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(inp.data.as_ptr().add(inp.pos), dst, n) };
-    inp.pos += n;
-    true
-}
-
-unsafe extern "C" fn vec_write(arg: *mut c_void, src: *const u8, len: c_int) {
-    // SAFETY: `arg` points to `Vec<u8>`.
-    let out = unsafe { &mut *arg.cast::<Vec<u8>>() };
-    // SAFETY: `src` has `len` readable bytes.
-    let slice = unsafe { core::slice::from_raw_parts(src, len as usize) };
-    out.extend_from_slice(slice);
-}
-
-#[test]
-fn toast_decode_pglz_and_lz4_roundtrip_and_guards() {
-    // PGLZ: 4 literals "abcd", then match dist=4 len=6 -> "abcdabcdab"
-    // control byte = 0b0001_0000 (bits 0..3 literals, bit 4 match)
-    // tag: dist=4 (hi=0, lo=4), count-3 = 3 => tag[0]=0x03, tag[1]=0x04
-    let pglz_in: &[u8] = &[0x10, b'a', b'b', b'c', b'd', 0x03, 0x04];
-    let mut history = vec![0u8; 4096];
-    let mut chunk = vec![0u8; 8192];
-    let mut inp = SliceIn { data: pglz_in, pos: 0 };
-    let mut out: Vec<u8> = Vec::new();
-    // SAFETY: valid buffers and callbacks.
-    let ok = unsafe {
-        sift_toast_decode(
-            0,
-            10,
-            history.as_mut_ptr(),
-            chunk.as_mut_ptr(),
-            slice_read,
-            (&raw mut inp).cast(),
-            vec_write,
-            (&raw mut out).cast(),
-        )
-    };
-    assert!(ok);
-    assert_eq!(out, b"abcdabcdab");
-
-    // Trailing garbage byte must fail.
-    let pglz_extra: &[u8] = &[0x10, b'a', b'b', b'c', b'd', 0x03, 0x04, 0x00];
-    let mut inp2 = SliceIn { data: pglz_extra, pos: 0 };
-    let mut out2: Vec<u8> = Vec::new();
-    // SAFETY: valid buffers and callbacks.
-    let ok2 = unsafe {
-        sift_toast_decode(
-            0,
-            10,
-            history.as_mut_ptr(),
-            chunk.as_mut_ptr(),
-            slice_read,
-            (&raw mut inp2).cast(),
-            vec_write,
-            (&raw mut out2).cast(),
-        )
-    };
-    assert!(!ok2);
-
-    // LZ4: 4 literals "xyzw", match dist=4 len=4 ("xyzw"), then 5 trailing literals "12345".
-    // token1 = (4 << 4) | 0 = 0x40; offset = 4,0; token2 = (5 << 4) | 0 = 0x50.
-    let lz4_in: &[u8] = &[0x40, b'x', b'y', b'z', b'w', 4, 0, 0x50, b'1', b'2', b'3', b'4', b'5'];
-    let mut history_lz4 = vec![0u8; 65536];
-    let mut inp3 = SliceIn { data: lz4_in, pos: 0 };
-    let mut out3: Vec<u8> = Vec::new();
-    // SAFETY: valid buffers and callbacks.
-    let ok3 = unsafe {
-        sift_toast_decode(
-            1,
-            13,
-            history_lz4.as_mut_ptr(),
-            chunk.as_mut_ptr(),
-            slice_read,
-            (&raw mut inp3).cast(),
-            vec_write,
-            (&raw mut out3).cast(),
-        )
-    };
-    assert!(ok3);
-    assert_eq!(out3, b"xyzwxyzw12345");
 }

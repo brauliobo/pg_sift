@@ -267,7 +267,6 @@ opaque_handle!(
     SiftF2StageStats,
     SiftF2Store,
     SiftF2Trace,
-    SiftFacetRecheck,
     SiftFfiFrame,
     SiftFilter,
     SiftFreeStats,

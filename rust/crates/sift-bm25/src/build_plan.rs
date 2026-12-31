@@ -326,8 +326,8 @@ pub fn derive_key_field_names(attnames: &[&[u8]], max_bytes: usize) -> Vec<u8> {
     out
 }
 
-/// Host callbacks for decoding a binary PostgreSQL `tsvector` datum into text (`build/keys.c`).
-pub trait TsvectorHost {
+/// A value of the database that is read by offset and written as text.
+pub trait ValueHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError>;
     fn read_datum(&mut self, off: i32, dst: &mut [u8]) -> Result<(), SiftError>;
     fn write_text(&mut self, bytes: &[u8]) -> Result<(), SiftError>;
@@ -385,7 +385,7 @@ pub fn format_tsvec_positions(positions: &[u16]) -> Vec<u8> {
 }
 
 /// Streams a binary PostgreSQL `tsvector` datum into canonical `tsvector_out` text (`write_tsvector`).
-pub fn decode_tsvector<H: TsvectorHost>(host: &mut H) -> Result<(), SiftError> {
+pub fn decode_tsvector<H: ValueHost>(host: &mut H) -> Result<(), SiftError> {
     let mut hdr = [0u8; 4];
     host.read_datum(0, &mut hdr)?;
     let count = i32::from_ne_bytes(hdr);

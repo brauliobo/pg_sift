@@ -6,20 +6,17 @@ use crate::bm25::{
 use crate::consts::PROGRESS_DOCS;
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
 use crate::host::rs_register_drop;
-use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name};
-use crate::index_access::ranges_exec::check_st;
+use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info, bm25a_rel_name};
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek, EXCLUSIVE_LOCK,
-    ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, LockTuple,
-    OidOutputFunctionCall, PushActiveSnapshot, RelationGetNumberOfBlocksInFork, TUPLESORT_RANDOMACCESS, UnlockTuple,
-    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, sift_rel_must_exist, table_close,
-    table_open, tuplesort_begin_datum,
+    ACCESS_SHARE_LOCK, ACL_SELECT, EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit,
+    FreeExecutorState, LockTuple, OidOutputFunctionCall, RelationGetNumberOfBlocksInFork, UnlockTuple,
+    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, table_close,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSlot, SiftErrBuf};
+use sift_abi::{HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL, SIFT_FORMAT_MAJOR,
@@ -30,19 +27,11 @@ use sift_pg_core::sys::root::format_ux::{
     sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_ux_should_emit_build,
 };
 use sift_pg_sys::pg::{
-    GetUserId, PopActiveSnapshot, SpeculativeInsertionWait, check_enable_rls, getTypeOutputInfo, pg_mbcliplen,
+    GetUserId, SpeculativeInsertionWait, check_enable_rls, getTypeOutputInfo, pg_mbcliplen,
     pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
 };
 const XLTW_INSERT_INDEX: c_int = 5;
 /* ---- Sys / Doc / Extract Rust implementations ---- */
-pub(crate) unsafe fn table_open_rs(relid: u32, must_exist: bool, out: &mut *mut HostRel) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let oid = if must_exist { sift_rel_must_exist(relid) } else { relid };
-            *out = table_open(oid, ACCESS_SHARE_LOCK);
-        })
-    }
-}
 pub(crate) unsafe fn doc_deconstruct_array_rs(
     datum: u64,
     elemtype_out: &mut u32,
@@ -75,49 +64,6 @@ pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut HostSlot) 
             table_close(heap, ACCESS_SHARE_LOCK);
         })
     };
-}
-pub(crate) unsafe fn doctext_snap_swap_rs(pop_first: bool) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        if pop_first {
-            PopActiveSnapshot();
-        }
-        PushActiveSnapshot(GetTransactionSnapshot());
-    })
-}
-pub(crate) unsafe fn extract_buffile_read_at_rs(
-    bf: *mut sift_abi::HostBufFile,
-    off: i64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        let rc = BufFileSeek(bf, 0, off, 0);
-        if rc != 0 {
-            let mut eb = SiftErrBuf::default();
-            check_st(
-                bm25a_ereport_try(0, c"sift: could not seek in build text".as_ptr(), ptr::null(), ptr::null(), &mut eb),
-                &eb,
-            );
-        }
-        if !dst.is_empty() {
-            BufFileReadExact(bf, dst.as_mut_ptr().cast(), dst.len());
-        }
-    })
-}
-pub(crate) unsafe fn extract_tsort_begin_rs(
-    kb: c_int,
-    random_access: bool,
-) -> Result<*mut sift_pg_base::sys::pg::Tuplesortstate, SiftError> {
-    guarded_call(|| unsafe {
-        tuplesort_begin_datum(
-            BYTEAOID,
-            BYTEA_LESS_OP,
-            0,
-            false,
-            kb,
-            ptr::null_mut(),
-            if random_access { TUPLESORT_RANDOMACCESS } else { 0 },
-        )
-    })
 }
 /* ---- Build & Ranges Rust implementations ---- */
 pub(crate) unsafe fn build_progress_start_rs(

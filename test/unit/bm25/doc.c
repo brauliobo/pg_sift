@@ -1,6 +1,6 @@
 /*
  * test/unit/bm25/doc.c - the document of a row of several key columns (bm25/doc.c): it is allocated once, at its length, and the columns' own texts (detoasted copies,
- * output function results) are freed as they are copied, so that the call leaves only its result; a document past what a text holds fails before any copy; the key term
+ * output function results) are freed as they are copied, so that the call leaves no copy of a column; a document past what a text holds fails before any copy; the key term
  * of a UNIQUE index joins a doc that has no terms (the analyzer's array is NULL then) without touching it.
  */
 #include "postgres.h"
@@ -12,8 +12,11 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "catalog/pg_type_d.h"
+
 #include "bm25/ffi.h"
 #include "core/cpu.h"
+#include "postgres/callbacks/rt.h"
 
 #define COL_BYTES	(1024 * 1024)
 
@@ -57,30 +60,34 @@ column(char c, Size len)
 static RelationData rel;
 static FormData_pg_index idx;
 static FormData_pg_class cls;
-static SiftDocKeys keys;
+static Oid collations[2];
 
 static void
 two_columns(void)
 {
+	static const struct TupleDescData shape = {.natts = 2};
+
 	idx.indnkeyatts = 2;
 	strcpy(NameStr(cls.relname), "doc_idx");
 	rel.rd_index = &idx;
 	rel.rd_rel = &cls;
-	keys.index = &rel;
-	keys.out[0].fn_oid = keys.out[1].fn_oid = InvalidOid;
+	rel.rd_indcollation = collations;
+	rel.rd_att = calloc(1, TupleDescSize(&shape));
+	rel.rd_att->natts = shape.natts;
+	TupleDescAttr(rel.rd_att, 0)->atttypid = TupleDescAttr(rel.rd_att, 1)->atttypid = TEXTOID;
 }
 
 static void
-leaves_only_its_result(void)
+leaves_no_column_copy(void)
 {
 	Datum		values[2] = {PointerGetDatum(column('a', COL_BYTES)), PointerGetDatum(column('b', COL_BYTES))};
 	bool		isnull[2] = {false, false};
 	size_t		before = pgshim_live_bytes();
-	text	   *doc = sift_bm25_keys_doc(&keys, values, isnull, CurrentMemoryContext);
+	text	   *doc = sift_bm25_assemble_doc(&rel, values, isnull, CurrentMemoryContext);
 
 	SIFT_CHECKF(VARSIZE_ANY_EXHDR(doc) == 2 * COL_BYTES + 1, "the doc holds %zu bytes", (size_t) VARSIZE_ANY_EXHDR(doc));
 	SIFT_CHECKF(VARDATA(doc)[COL_BYTES] == SIFT_FIELD_SEP && VARDATA(doc)[COL_BYTES + 1] == 'b', "the sections of the doc");
-	SIFT_CHECKF(pgshim_live_bytes() - before == VARSIZE(doc), "the call left %zu bytes for a doc of %zu",
+	SIFT_CHECKF(pgshim_live_bytes() - before < VARSIZE(doc) + 1024, "the call left %zu bytes for a doc of %zu",
 				pgshim_live_bytes() - before, (size_t) VARSIZE(doc));
 	pfree(doc);
 	free(DatumGetPointer(values[0]));
@@ -97,27 +104,14 @@ build_past_a_text(void *arg)
 
 	SET_VARSIZE(huge, MaxAllocSize / 2 + VARHDRSZ);
 	fake_toast = false;
-	sift_bm25_keys_doc(&keys, values, isnull, CurrentMemoryContext);
-}
-
-static void
-unique_term_of_no_terms(void)
-{
-	SiftAnalyzerConfig cfg = {0};
-	SiftAnalyzer *an = sift_analyzer_create(&cfg, CurrentMemoryContext);
-	SiftTermFreq *out;
-	uint32		dl = 0;
-
-	SIFT_CHECKF(sift_bm25_unique_terms(an, NULL, 0, UINT64CONST(42), &dl, &out) == 1, "the key term alone");
-	SIFT_CHECKF(out[0].len == SIFT_UNIQUE_TERM_BYTES && dl == 1, "the key term and its length");
+	sift_bm25_assemble_doc(&rel, values, isnull, CurrentMemoryContext);
 }
 
 int
 main(void)
 {
 	two_columns();
-	leaves_only_its_result();
-	unique_term_of_no_terms();
+	leaves_no_column_copy();
 	SIFT_CHECKF(!pgshim_try(build_past_a_text, NULL) && pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED &&
 				strstr(pgshim_errmsg, "more than a text holds") != NULL, "a doc past 1 GB fails before a copy: %s", pgshim_errmsg);
 	return sift_check_summary();

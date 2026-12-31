@@ -223,17 +223,14 @@ unsafe fn rust_query_to_c(
 }
 struct FfiAnalyzeHooks<'a> {
     an: &'a RsAnalyzer,
-    lim: SiftBm25Limits,
     compiled_res: Vec<(Vec<u8>, *mut c_void)>,
 }
 impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     fn tokenize(&mut self, _a: &Analyzer, text: &[u8]) -> Result<Vec<Token>, SiftError> {
-        self.an.check_fold_len(text.len() as i32, &self.lim, false)?;
-        self.an.scan_tokens_checked(text)
+        self.an.tokens(text)
     }
-    fn fold(&mut self, a: &Analyzer, text: &[u8]) -> Result<Vec<u8>, SiftError> {
-        self.an.check_fold_len(text.len() as i32, &self.lim, true)?;
-        Ok(a.analyze_fold(text))
+    fn fold(&mut self, _a: &Analyzer, text: &[u8]) -> Result<Vec<u8>, SiftError> {
+        self.an.fold(text)
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
         let mut nul = Vec::with_capacity(pat.len() + 1);
@@ -343,7 +340,7 @@ pub unsafe fn sift_rs_query_analyze(
             analyzed: raw_q.analyzed,
             needs_recheck: raw_q.needs_recheck,
         };
-        let mut hooks = FfiAnalyzeHooks { an, lim: limits, compiled_res: Vec::new() };
+        let mut hooks = FfiAnalyzeHooks { an, compiled_res: Vec::new() };
         let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &qlim, &mut hooks)?;
         let cq = rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)?;
         *out_q = cq;

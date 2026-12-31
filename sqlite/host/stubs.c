@@ -76,12 +76,6 @@ sift_ts_open(const char *config, MemoryContext mcxt)
 	return NULL;
 }
 
-int
-sift_ts_stem(SiftTsStem *ts, char *w, int len)
-{
-	return len;
-}
-
 /* ---------- INCLUDE columns (bm25/attr.c): the hosts keep none ---------- */
 
 SiftAttrSrc *

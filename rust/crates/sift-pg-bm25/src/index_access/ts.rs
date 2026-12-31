@@ -1,16 +1,16 @@
-use crate::analyze::sift_analyze_stemmer;
-use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};
+use crate::SiftAnalyzerConfig;
+use crate::analyze::builtin_stemmer;
+use crate::consts::ERR_INVALID_PARAM;
 use crate::guard::opt_slice;
 use crate::index_access::host::system::{
-    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try,
-    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
+    Bm25aLexRes, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try, bm25a_ts_regconfig_oid_try,
+    bm25a_ts_register_hooks,
 };
 use crate::index_access::requests::{ConfigMap, Lexize, Request};
 use crate::index_access::{pg_call, pg_ereport};
 use crate::lru_cache::lock_unpoison;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use sift_abi::handles::SiftTsStem;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use std::collections::HashMap;
@@ -209,26 +209,44 @@ fn ts_stem_impl(cfg: u32, input: &[u8]) -> Result<Option<Vec<u8>>, SiftError> {
     }
     Ok(result)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut sift_abi::HostMemCtx) -> *mut SiftTsStem {
-    pg_call(core::ptr::null_mut(), || {
-        let name = unsafe { sift_pg_base::guard::cstr_or_empty(config) };
-        let oid = ts_config_oid(name)?;
-        let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
-            bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
-        })?;
-        unsafe { raw.cast::<u32>().write_unaligned(oid) };
-        Ok(raw)
-    })
-    .cast()
+/// The dictionaries of a text search configuration.
+#[derive(Copy, Clone, Debug)]
+pub struct Lexemes {
+    config: u32,
+}
+
+impl Lexemes {
+    pub(crate) fn of(config: &SiftAnalyzerConfig) -> Result<Option<Self>, SiftError> {
+        let Some(name) = config.text_search_config() else {
+            return Ok(None);
+        };
+        let name = core::str::from_utf8(name).unwrap_or_default();
+        Ok(Some(Self { config: ts_config_oid(name)? }))
+    }
+
+    /// Makes room for the words of one text in the cache.
+    pub(crate) fn begin(self) {
+        ensure_memo_init();
+        let (generation, tick) = (MEMO_GEN.load(Ordering::Relaxed), bm25a_ts_cache_tick());
+        lock_unpoison(&TS_CACHE).touch_or_create(self.config, generation, tick);
+    }
+
+    /// Replaces the first `length` bytes of `word` by its lexeme. Returns the new length, -1 for a stop word.
+    pub(crate) fn stem(self, word: &mut [u8], length: usize) -> Result<i32, SiftError> {
+        let Some(lexeme) = ts_stem_impl(self.config, &word[..length])? else {
+            return Ok(LEX_STOP);
+        };
+        word[..lexeme.len()].copy_from_slice(&lexeme);
+        Ok(lexeme.len() as i32)
+    }
 }
 pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     unsafe {
         pg_call(core::ptr::null_mut(), || {
-            if sift_analyze_stemmer(name) != u32::from(SIFT_STEM_TS) {
+            let s = sift_pg_base::guard::cstr_or_empty(name);
+            if builtin_stemmer(s.as_bytes()).is_some() {
                 return Ok(());
             }
-            let s = sift_pg_base::guard::cstr_or_empty(name);
             let oid = ts_config_oid(s)?;
             let lenmap = bm25a_ts_config_lenmap_try(oid)?;
             if lenmap <= TokenKind::NumWord as c_int {
@@ -242,30 +260,6 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
             Ok(())
         });
     }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
-    if ts.is_null() {
-        return;
-    }
-    ensure_memo_init();
-    let cfg = unsafe { ts.cast::<u32>().read_unaligned() };
-    let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
-    let tick = bm25a_ts_cache_tick();
-    let mut cache = lock_unpoison(&TS_CACHE);
-    let _ = cache.touch_or_create(cfg, cur_gen, tick);
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_stem(ts: *mut SiftTsStem, w: *mut c_char, n: c_int) -> c_int {
-    pg_call(core::ptr::null_mut(), || {
-        let cfg = unsafe { ts.cast::<u32>().read_unaligned() };
-        let input = unsafe { opt_slice(w.cast::<u8>(), n.max(0) as usize) };
-        let Some(stem) = ts_stem_impl(cfg, input)? else {
-            return Ok(LEX_STOP);
-        };
-        unsafe { sift_pg_base::guard::write_slice(w.cast::<u8>(), &stem) };
-        Ok(stem.len() as c_int)
-    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
     map: *const c_char,

@@ -1,6 +1,5 @@
 use crate::eval_abi::CSiftGroupCounts;
 use crate::index_access::host::build::{Bm25aCScanPlanInfo, Bm25aColDesc};
-pub(crate) use crate::index_access::host::facet::*;
 use crate::index_access::requests;
 use crate::index_access::requests::Request;
 use core::ffi::{c_int, c_void};

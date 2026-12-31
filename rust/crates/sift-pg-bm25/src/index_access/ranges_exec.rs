@@ -14,8 +14,8 @@ use crate::host::{
 use crate::index_access::build::io::fmt_cstr_buf;
 pub(crate) use crate::index_access::build::io::{
     build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs, build_par_hand_over_rs,
-    build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs, build_unique_spool_export_rs,
-    build_unique_spool_write_rs, extract_doc_run_io_rs,
+    build_run_meta_rs, build_run_set_level_rs, build_unique_spool_export_rs, build_unique_spool_write_rs,
+    read_unique_part,
 };
 use crate::index_access::build::ranges::ranges_publish_impl;
 use crate::index_access::host::build::{Bm25aRangesInfo, BuildStorage, bm25a_ranges_info, bm25a_ranges_wait_try};

@@ -391,16 +391,6 @@ sift_host_limit_get(const char *name, int64_t def)
  * Diagnostics / Logging
  * ------------------------------------------------------------------------- */
 
-SiftStatus
-sift_host_ts_stem(void *ts, char *w, int len, int *out_len, SiftErrBuf *err)
-{
-	(void) ts;
-	(void) w;
-	(void) err;
-	*out_len = len;
-	return SIFT_STATUS_OK;
-}
-
 void
 sift_host_log(uint8_t level, const uint8_t *msg, size_t len)
 {

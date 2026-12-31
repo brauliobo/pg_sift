@@ -3,12 +3,11 @@ pub(crate) use crate::index_access::host::doc::*;
 pub(crate) use crate::index_access::host::funcs::*;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub(crate) use sift_bm25::index_access_host_system_records::{
-    Bm25aDirMeta, Bm25aDocTextState, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut,
+    Bm25aDirMeta, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut,
 };
 use sift_host::SiftError;
 use sift_pg_sys::pg::GetDatabaseEncoding;
@@ -56,7 +55,7 @@ unsafe extern "C" {
     );
     static work_mem: c_int;
 }
-use crate::pg::externs::{get_rel_name, index_close, table_close};
+use crate::pg::externs::get_rel_name;
 use crate::pg::server::cstring_to_text_with_len;
 pub use crate::pg::server::sift_vis_nblocks;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
@@ -67,7 +66,6 @@ pub(crate) use crate::host::pg_check_stack as bm25a_check_stack_try;
 pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
 pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;
 pub(crate) use crate::host::pg_mcxt_reset as bm25a_mcxt_reset;
-pub(crate) use crate::host::pg_repalloc as bm25a_repalloc_try;
 pub(crate) unsafe fn bm25a_pfree(ptr: *mut u8) {
     if !ptr.is_null() {
         unsafe { pg_pfree(ptr) };
@@ -178,22 +176,6 @@ pub(crate) unsafe fn bm25a_index_info(index: *mut HostRel, out: *mut Bm25aIndexI
     let a = requests::IndexInfo { relation: index.cast(), info: out.cast() };
     unsafe { a.invoke_infallible() };
 }
-pub(crate) unsafe fn bm25a_index_close(index: *mut HostRel, keep_lock: bool) {
-    let lock = if keep_lock {
-        sift_pg_base::pg::LockMode::NO_LOCK.as_raw()
-    } else {
-        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()
-    };
-    unsafe { index_close(index, lock) };
-}
-pub(crate) unsafe fn bm25a_table_close(rel: *mut HostRel, keep_lock: bool) {
-    let lock = if keep_lock {
-        sift_pg_base::pg::LockMode::NO_LOCK.as_raw()
-    } else {
-        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()
-    };
-    unsafe { table_close(rel, lock) };
-}
 pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out = sift_vis_nblocks(heap) })
 }
@@ -226,49 +208,6 @@ pub(crate) unsafe fn bm25a_datum_detoast_text_try(d: u64) -> Result<*mut sift_ab
 }
 pub(crate) fn bm25a_cstring_to_text_try(bytes: &[u8]) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     guarded_call(|| unsafe { cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() })
-}
-pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
-    index: *mut HostRel,
-    cfg: &mut SiftAnalyzerConfig,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::entry::misc_api::sift_analyzer_config_from_index(index, cfg) })
-}
-pub(crate) unsafe fn bm25a_analyzer_cfg_lookup_try(
-    indexoid: u32,
-    cfg: *mut SiftAnalyzerConfig,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::bm25::sift_analyzer_config_lookup_index(indexoid, cfg.cast()) })
-}
-pub(crate) unsafe fn bm25a_analyzer_create_try(
-    cfg: &SiftAnalyzerConfig,
-    cx: *mut HostMemCtx,
-) -> Result<*mut crate::analyze::RsAnalyzer, SiftError> {
-    guarded_call(|| unsafe { crate::analyze_api::sift_analyzer_create(cfg, cx) })
-}
-pub(crate) unsafe fn bm25a_analyze_doc_try(
-    an: *mut c_void,
-    text: *const u8,
-    len: c_int,
-    terms_out: &mut *mut SiftTermFreq,
-    dl_out: &mut u32,
-    nterms_out: &mut c_int,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        *nterms_out = crate::analyze_api::sift_analyze_doc(an.cast(), text.cast(), len, terms_out, dl_out)
-    })
-}
-pub(crate) unsafe fn bm25a_unique_terms_try(
-    an: *mut c_void,
-    terms: *const SiftTermFreq,
-    nterms: c_int,
-    key: u64,
-    dl_io: &mut u32,
-    out_terms: &mut *mut SiftTermFreq,
-    out_n: &mut c_int,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        *out_n = crate::entry::doc_api::sift_bm25_unique_terms(an.cast(), terms, nterms, key, dl_io, out_terms)
-    })
 }
 pub(crate) fn bm25a_ts_regconfig_oid_try(qualified: &core::ffi::CStr) -> Result<Option<u32>, SiftError> {
     let request = requests::RegConfig { name: qualified.as_ptr().cast_mut(), ..Default::default() };

@@ -391,33 +391,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_restore_datum(void *p0, void **out_p0, uint64 *
 	*out_u0 = nl;
 	*out_ret = (uint64) d;
 CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_facet_begin(void *p0, Relation p1, void *p2, Snapshot p3, uint64 u0, SiftErrBuf *err))
-	SiftFacetRecheck *r = p0;
-	r->index = p2;
-	r->estate = CreateExecutorState();
-	r->iinfo = BuildIndexInfo(r->index);
-	r->slot = table_slot_create(p1, NULL);
-	sift_vis_begin(&r->vis, p1, p3, r->index, (uint32) u0);
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_facet_verify(void *p0, ItemPointer p1, text **p2, uint64 u0, uint64 *out_ret, SiftErrBuf *err))
-	SiftFacetRecheck *r = p0;
-	Datum v[INDEX_MAX_KEYS];
-	bool nl[INDEX_MAX_KEYS];
-	if (!sift_vis_fetch(&r->vis, p1, r->slot)) {
-		*out_ret = 0;
-		goto done;
-	}
-	if (!u0) {
-		*out_ret = 1;
-		goto done;
-	}
-	ResetPerTupleExprContext(r->estate);
-	GetPerTupleExprContext(r->estate)->ecxt_scantuple = r->slot;
-	FormIndexDatum(r->iinfo, r->slot, r->estate, v, nl);
-	*p2 = sift_bm25_assemble_doc(r->index, v, nl, CurrentMemoryContext);
-	*out_ret = *p2 != NULL;
-done: ; CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_facet_end(SiftFacetRecheck *p0, SiftErrBuf *err), sift_vis_end(&p0->vis), ExecDropSingleTupleTableSlot(p0->slot), FreeExecutorState(p0->estate);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_begin(TIDBitmap *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) sift_tbm_begin(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_next(SiftTbmIter *p0, BlockNumber *p1, bool *p2, OffsetNumber *p3, int *p4, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_tbm_next(p0, p1, p2, p3, p4);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_end(SiftTbmIter *p0, SiftErrBuf *err), sift_tbm_end(p0);)

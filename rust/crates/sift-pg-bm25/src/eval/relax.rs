@@ -2,7 +2,7 @@ use crate::SiftTermInfo;
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL, EN_AND, EN_LEAF,
     EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT, SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX,
-    SQ_TERM, eval_dir_seg, eval_term_encode_field,
+    SQ_TERM, eval_dir_seg, field_term_in,
 };
 use crate::host::{alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
@@ -104,11 +104,12 @@ unsafe fn term_leaf(
 fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEvalNode, SiftError> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
     unsafe {
-        let term = pg_alloc_res::<u8>(p.mcxt, cap, false, false)?;
         if n.kind == SQ_TERM as i32 {
-            let len = eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
-            return term_leaf(p, n, term.cast(), len, at, ptr::null());
+            let word = opt_slice(n.text.cast(), n.textlen.max(0) as usize);
+            let (term, len) = field_term_in(p.mcxt, n.field, word)?;
+            return term_leaf(p, n, term, len, at, ptr::null());
         }
+        let term = pg_alloc_res::<u8>(p.mcxt, cap, false, false)?;
         let term_sl = opt_slice_mut(term, cap);
         let mut len = 0usize;
         if n.field != 0 {
@@ -149,9 +150,8 @@ fn relax_phrase(
             }
             seen.insert(bytes, i);
             let k = if n.field != 0 {
-                let fbuf = pg_alloc_res::<u8>(p.mcxt, (tlen as usize) + 1, false, false)?;
-                let flen = eval_term_encode_field(fbuf, n.field, tptr.cast(), tlen);
-                term_leaf(p, n, fbuf.cast(), flen, at, n)?
+                let (term, len) = field_term_in(p.mcxt, n.field, bytes)?;
+                term_leaf(p, n, term, len, at, n)?
             } else {
                 term_leaf(p, n, tptr, tlen, at, n)?
             };

@@ -25,16 +25,7 @@ extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
 #include "utils/relcache.h"
 extern text *sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate);
 extern text *sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, MemoryContext cx);
-typedef struct SiftDocKeys
-{
-	Relation	index;
-	FmgrInfo	out[INDEX_MAX_KEYS];	/* the output function of a column that is no text or varchar; fn_oid InvalidOid for those */
-	FmgrInfo	hash[INDEX_MAX_KEYS];	/* UNIQUE: the extended hash of the column's type, fn_oid InvalidOid when it has none */
-} SiftDocKeys;
-extern void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext cx);
-#define sift_bm25_keys_doc ((text *(*)(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx)) sift_vtbl_bm25_host_pg[4])
 #define SIFT_UNIQUE_TERM_BYTES 9
-#define sift_bm25_unique_terms ((int (*)(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out)) sift_vtbl_bm25_host_pg[5])
 extern IndexAmRoutine *sift_am_routine(int strategies, int support, bool multicol);
 extern IndexBulkDeleteResult *sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
@@ -48,39 +39,6 @@ typedef enum SiftPushdown
 extern PGDLLIMPORT int sift_filter_pushdown;
 extern PGDLLIMPORT const CustomPathMethods sift_fallback_path_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_fallback_plan_methods;
-typedef struct DocCursor
-{
-	Tuplesortstate *sort;
-	SiftKey		key;			/* of the doc last returned */
-	uint16		dl;
-	uint32		nterms;
-	SiftTermFreq *terms;		/* point into the sorted doc, valid until the next call */
-	uint32		maxterms;
-	bool		any;
-} DocCursor;
-typedef struct DocText
-{
-	bool		snapshot;		/* a snapshot is pushed: the text of the docs of a batch may be out of line, and a worker has none */
-	uint32		batch_left;		/* the docs the snapshot serves still */
-	Relation	index;
-	Relation	heap;
-	IndexInfo  *info;
-	EState	   *estate;
-	TupleTableSlot *slot;
-	IndexFetchTableData *fetch;
-	SiftAnalyzer *an;
-	SiftDocKeys keys;
-	BlockNumber nblocks;
-	bool		settle;			/* a row missed waits for the writers of the table first, once (doctext_fetch) */
-	MemoryContext wcx;
-	SiftKey    *wkey;
-	text	  **wtext;
-	uint64	   *wukey;
-	bool	   *whas_ukey;
-	uint32		nwin;
-	uint32		wpos;
-	uint32		wmax;			/* the docs of the next window: it doubles while the texts of a window take less than half of what they may, and halves when they take more */
-} DocText;
 #ifdef SIFT_TESTING
 extern uint64 sift_semi_cache_hits;
 #endif
@@ -92,35 +50,6 @@ extern PGDLLIMPORT int sift_test_fail_who;
 extern PGDLLIMPORT int sift_test_range_pieces;
 extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
-typedef bool (*SiftToastRead)(void *arg, uint8 *dst, int len);
-typedef void (*SiftToastWrite)(void *arg, const uint8 *src, int len);
-#define sift_toast_decode ((bool (*)(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output)) sift_vtbl_bm25_host[79])
-#ifdef SIFT_TESTING
-#define SIFT_FACET_STATS(X) \
-	X(binds) X(chunks) X(dict_chunks) X(superblocks) X(opens) X(docs) X(terms) \
-	X(ordered) X(consumed) X(order_mem_kb) X(order_disk_kb) X(peak_bytes) \
-	X(f2_chunks) X(f2_sbs) X(partials) X(visits) X(comparisons) X(emitted) X(nulls) \
-	X(sort_kb) X(handoff_bytes) X(partial_disk_kb) X(final_disk_kb)
-typedef struct SiftFacetStats
-{
-#define FACET_FIELD(name) uint64 name;
-	SIFT_FACET_STATS(FACET_FIELD)
-#undef FACET_FIELD
-} SiftFacetStats;
-extern SiftFacetStats sift_facet_stats;
-extern uint64 sift_facet_f2_hits;
-extern uint64 sift_facet_f2_fallbacks;
-#endif
-typedef struct SiftFacetRecheck
-{
-	Relation	index;
-	SiftVis		vis;
-	IndexInfo  *iinfo;
-	TupleTableSlot *slot;
-	EState	   *estate;
-} SiftFacetRecheck;
-extern void sift_facet_recheck_begin(SiftFacetRecheck *r, Relation heap, Relation index, Snapshot snapshot, uint32 dir_version);
-extern void sift_facet_recheck_end(SiftFacetRecheck *r);
 typedef /* Rows of a table whose keys a ranked scan tests an INCLUDE column against (SIFT_PRIV_SEMI) */
 #define SIFT_SEMI_MAX_SET	65536
 #define SIFT_KEYED_ROW_BYTES(nkeys)	(2 * (32 + (nkeys) * 9) + 2 * 8 + 64)
@@ -156,7 +85,7 @@ extern Node *sift_create_scan_state(CustomScan *cscan);
 extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
-#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[3])
+#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[2])
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
 extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
 extern bool rel_secured(PlannerInfo *root, RelOptInfo *rel);

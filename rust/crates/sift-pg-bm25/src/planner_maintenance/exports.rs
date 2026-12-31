@@ -3,6 +3,7 @@ use crate::SiftSegEntry;
 use crate::bm25::{DeadRows, RowIsDead};
 use crate::guard::run_ffi;
 use crate::pg::frame::{pg_rs_call, pg_rs_call_out};
+use crate::planner_maintenance::write_buffer::InsertCall;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
@@ -65,7 +66,7 @@ pub(super) use bm25_exports;
 bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> u64 => val(index, 0, wbuf::wbuf_seal(index, force));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 => val(index, 0, wbuf::wbuf_seal_vacuum(index));
-    pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(index.cast(), values.cast(), nulls.cast(), row.cast(), heap.cast(), info.cast(), i64::from(check_unique.0)));
+    pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(&InsertCall { index: index.cast(), heap: heap.cast(), values: values.cast(), nulls, tid: row.cast(), info: info.cast(), check: check_unique.0 as c_int }));
     pub unsafe extern "C" fn sift_wbuf_has_docs(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry) -> bool => val(index, false, wread::wbuf_has_docs(index, &*entry));
     pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(index, &*entry, DeadRows(cb, cbstate), stats.cast()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool => val(index, false, step::claim(index, seg_gen, wait));

@@ -3,6 +3,7 @@
 
 use sift_host::SiftError;
 
+use crate::build_plan::ValueHost;
 use crate::wbuf_pack::json_escape_into;
 
 const JB_CMASK: u32 = 0x0FFF_FFFF;
@@ -29,11 +30,7 @@ const fn jbe_advance(cur: i32, je: u32) -> i32 {
     if (je & JENTRY_HAS_OFF) != 0 { v } else { cur + v }
 }
 
-/// Host I/O callbacks for `walk_jsonb_slices` (`src/bm25/build/jsonb.c`).
-pub trait JsonbWalkHost {
-    fn check_interrupts(&mut self) -> Result<(), SiftError>;
-    fn read_datum(&mut self, off: i32, dst: &mut [u8]) -> Result<(), SiftError>;
-    fn write_text(&mut self, bytes: &[u8]) -> Result<(), SiftError>;
+pub trait JsonbWalkHost: ValueHost {
     fn emit_numeric(&mut self, off: i32, len: i32) -> Result<(), SiftError>;
 }
 

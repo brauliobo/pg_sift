@@ -4,8 +4,7 @@ pub(crate) use crate::index_access::host::scan::*;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::seg_abi::CSiftScoreRef;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 pub use sift_bm25::build_abi_types::{
@@ -39,30 +38,6 @@ pub(crate) struct BuildStorage {
     pub budget: usize,
     pub npart: c_int,
     pub f21: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct Bm25aVarlenaInfo {
-    pub kind: c_int,
-    pub raw_size: c_int,
-    pub ext_size: c_int,
-    pub codec: c_int,
-    pub toast_relid: u32,
-    pub toast_valueid: u32,
-    pub data_ptr: *const u8,
-    pub data_len: c_int,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct Bm25aHybridBatch {
-    pub n: c_int,
-    pub has_score: bool,
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub col_tag: *const u8,
-    pub col_isnull: *const bool,
-    pub col_s: *const *const c_char,
-    pub col_slen: *const u32,
 }
 unsafe extern "C" {
     pub(crate) fn bm25a_build_storage(shared: *const c_void, out: *mut BuildStorage);
@@ -130,50 +105,11 @@ pub(crate) unsafe fn bm25a_build_inv_after(inv: *mut crate::inv_api::CSiftInvBuf
     let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     unsafe { crate::inv_api::sift_inv_after(inv, tid.as_ptr().cast()) }
 }
-pub(crate) unsafe fn bm25a_build_inv_admit_try(
-    inv: *mut crate::inv_api::CSiftInvBuf,
-    terms: *const SiftTermFreq,
-    n: c_int,
-    avail: usize,
-) -> Result<bool, SiftError> {
-    unsafe { guarded_call(|| crate::inv_api::sift_inv_admit(inv, terms.cast_mut(), n, avail)) }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_inv_add_attrs_try(
-    inv: *mut crate::inv_api::CSiftInvBuf,
-    blk: u32,
-    off: u16,
-    terms: *const SiftTermFreq,
-    n: c_int,
-    dl: u32,
-    attrs: *const i64,
-    nulls: u8,
-) -> Result<bool, SiftError> {
-    let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
-    guarded_call(|| unsafe {
-        crate::inv_api::sift_inv_add_attrs(inv, tid.as_ptr().cast(), terms.cast_mut(), n, dl, attrs, nulls)
-    })
-}
 pub(crate) unsafe fn bm25a_build_inv_spill_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
     home: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home).cast() })
-}
-pub(crate) unsafe fn bm25a_build_analyzer_setup_try(
-    anctx: *mut HostMemCtx,
-    cfg: &SiftAnalyzerConfig,
-    positions: bool,
-    budget: usize,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let an = crate::analyze_api::sift_analyzer_create(cfg, anctx);
-            crate::analyze::sift_analyzer_set_positions(an, positions);
-            crate::analyze::sift_analyzer_set_build_budget(an, budget);
-            an.cast()
-        })
-    }
 }
 pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
@@ -214,9 +150,6 @@ pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
         )
     })
 }
-pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: usize) {
-    unsafe { crate::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
-}
 pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
     // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.
     unsafe {
@@ -237,19 +170,16 @@ pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     index: *mut HostRel,
-    keys: *const c_void,
     values: *const u64,
     isnull: *const bool,
     raw_sizes: *mut usize,
     toast_sizes: *mut usize,
     ext_comp: *mut bool,
     nvalid_out: &mut c_int,
-    convert_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
         requests::DocumentSizes {
             index: index.cast(),
-            keys: crate::host::ffi_input(keys),
             values: values.cast_mut(),
             nulls: isnull.cast_mut(),
             sizes: raw_sizes.cast(),
@@ -260,7 +190,6 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
         .invoke()
     }?;
     *nvalid_out = a.count as c_int;
-    *convert_out = a.external;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {

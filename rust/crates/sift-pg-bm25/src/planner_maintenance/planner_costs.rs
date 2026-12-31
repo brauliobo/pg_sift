@@ -1,13 +1,11 @@
 use super::host;
 use crate::SiftAnalyzerConfig;
-use crate::analyze::{sift_analyzer_config_agrees, sift_analyzer_config_default};
-use crate::analyze_api::sift_analyzer_config_set_synthetic;
 use crate::bm25::{
     sift_agg_asof_paths, sift_agg_fetch_cost, sift_agg_join_paths, sift_agg_materialize_inner,
     sift_agg_path_has_sift_op, sift_agg_rel_paths, sift_agg_rels_have_index, sift_agg_subquery_ordered,
     sift_agg_unnest_apply_rel, sift_quarantine_cost,
 };
-use crate::dispatch::live::pg_analyzer_cfg_from_index;
+use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pos_text_slice;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
@@ -149,12 +147,9 @@ pub(super) fn amcost_est(
         let out = sift_quarantine_cost(idx, ii_inf.pages as f64, &mut st, &mut tot, &mut sel, &mut cor, &mut pg);
         let mut other = false;
         if !out && ii_inf.nkeys > 1 {
-            let mut have = SiftAnalyzerConfig::default();
-            let mut dflt = SiftAnalyzerConfig::default();
-            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(idx, &mut have));
-            sift_analyzer_config_set_synthetic(&mut have, c_int::from(have.prefix_len), c"".as_ptr());
-            sift_analyzer_config_default(&mut dflt);
-            other = !sift_analyzer_config_agrees(&have, &dflt);
+            let mut config = crate::host::unwrap_or_raise(index_analyzer_config(idx));
+            config.clear_fields();
+            other = !config.agrees(&SiftAnalyzerConfig::default());
         }
         index_close(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
         if !out && !other {

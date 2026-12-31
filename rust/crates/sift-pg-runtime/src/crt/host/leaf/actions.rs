@@ -1,5 +1,7 @@
-use crate::bm25::analyze;
-use crate::crt::host::leaf::{actions, op, q_rt};
+use crate::bm25::SiftAnalyzerConfig;
+use crate::bm25::analyze::RsAnalyzer;
+use crate::bm25::entry::misc_api::index_analyzer_config;
+use crate::crt::host::leaf::{op, q_rt};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, initStringInfo, pfree, relation_close,
@@ -7,10 +9,11 @@ use crate::crt::host::pg_syms::{
 use crate::crt::host::{ERRCODE_TRIGGER_VIOLATED, pg_err};
 use crate::crt::host::{shm, sql_inspect};
 use crate::root::filter;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::{mem, ptr};
 use sift_abi::ffi::CStringInfoData;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 unsafe fn read_fc_text_arg(fc: *mut u8, arg_idx: i64) -> Result<CStringInfoData, SiftError> {
     let mut buf = <CStringInfoData as sift_pg_base::zero::FromZeros>::new_zeroed();
     unsafe {
@@ -209,9 +212,11 @@ pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<*mut u8, SiftError
         Ok(ptr::from_mut(s).cast())
     }
 }
-pub(crate) unsafe fn analyzer_lookup_idx(a_p0: *mut u8, a_u0: u64) -> Result<(), SiftError> {
+/// The analyzer options of the text index `index`, which this opens.
+pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
+    // SAFETY: the server checks the number, and the index stays open until its options are read.
     unsafe {
-        let verified = pg::sift_crt_pg_must_exist(a_u0)?;
+        let verified = pg::sift_crt_pg_must_exist(u64::from(index))?;
         let idx = op::open_index_lock(verified, ACCESS_SHARE_LOCK)?;
         let mut info_buf = [0u8; 80];
         pg::sift_crt_pg_relation_info(idx.cast_const().cast(), info_buf.as_mut_ptr().cast());
@@ -227,7 +232,7 @@ pub(crate) unsafe fn analyzer_lookup_idx(a_p0: *mut u8, a_u0: u64) -> Result<(),
                 None,
             ));
         }
-        let res = pg::sift_crt_pg_analyzer_config(idx.cast(), a_p0.cast());
+        let res = index_analyzer_config(idx.cast());
         crate::crt::host::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
         res
     }
@@ -239,10 +244,9 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
         if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 0) != 0 {
             return Ok(());
         }
-        let mut cfg = crate::bm25::SiftAnalyzerConfig::default();
-        let idx_is_null = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 1) != 0;
-        if idx_is_null {
-            analyze::sift_analyzer_config_default(&mut cfg);
+        let null = |arg| pg::sift_crt_pg_arg_null(fc.cast_const().cast(), arg) != 0;
+        let of_index = if null(1) {
+            SiftAnalyzerConfig::default()
         } else {
             let idx_oid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as u32;
             let verified = pg::sift_crt_pg_must_exist(u64::from(idx_oid))?;
@@ -250,68 +254,36 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
                 let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
                 inspect_acl_mask(u64::from(idx_oid), ac_u1)?;
             }
-            actions::analyzer_lookup_idx((&raw mut cfg).cast(), u64::from(idx_oid))?;
-        }
-        let keyword = cfg.keyword;
-        let mut stemmer: [c_char; 64] = [0; 64];
-        if cfg.stemmer == crate::bm25::consts::SIFT_STEM_TS {
-            let n = stemmer.len().min(cfg.tsconfig.len());
-            stemmer[..n].copy_from_slice(&cfg.tsconfig[..n]);
-            stemmer[n - 1] = 0;
-        } else if cfg.stemmer == 1 {
-            stemmer[0] = b'e' as c_char;
-            stemmer[1] = b'n' as c_char;
-        }
-        let case_fold = if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 3) != 0 {
-            cfg.case_fold
-        } else {
-            pg::sift_crt_pg_arg(fc.cast_const().cast(), 3) != 0
+            index_analyzer_options(idx_oid)?
         };
-        let accent_null = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 4) != 0;
-        let accent_fold =
-            if accent_null { cfg.accent_fold } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), 4) != 0 };
-        analyze::sift_analyzer_config_set(
-            &mut cfg,
-            case_fold,
-            accent_fold,
-            u32::from(crate::bm25::consts::SIFT_STEM_NONE),
-        );
-        if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 2) != 0 {
-            analyze::sift_analyzer_config_set_stemmer(&mut cfg, stemmer.as_ptr());
+        let flag =
+            |arg, of_index| if null(arg) { of_index } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), arg) != 0 };
+        let mut config = SiftAnalyzerConfig::new(flag(3, of_index.case_fold), flag(4, of_index.accent_fold));
+        if null(2) {
+            config.set_stemmer(of_index.stemmer_name());
         } else {
-            let sbuf = read_fc_text_arg(fc, 2)?;
-            analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
-            if !sbuf.data.is_null() {
-                pfree(sbuf.data.cast());
-            }
+            let name = read_fc_text_arg(fc, 2)?;
+            config.set_stemmer(opt_slice(name.data.cast_const().cast(), name.len as usize));
+            pfree(name.data.cast());
         }
-        if idx_is_null && accent_null && cfg.stemmer == crate::bm25::consts::SIFT_STEM_TS {
-            analyze::sift_analyzer_config_set_accent_fold(&mut cfg, false);
+        if null(1) && null(4) && config.text_search_config().is_some() {
+            config.set_accent_fold(false);
         }
-        analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
-        let an = pg::sift_crt_pg_analyzer_create(crate::ffi_ptr(&raw const cfg))?;
+        config.set_keyword(of_index.keyword);
+        let analyzer = RsAnalyzer::open(config)?;
         let buf = read_fc_text_arg(fc, 0)?;
-        let res = (|| -> Result<(), SiftError> {
-            let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();
-            let ntoks = pg::sift_crt_pg_tokens(an, buf.data.cast(), (&raw mut toks).cast(), buf.len as u64)? as usize;
-            let (mut byte, mut chr) = (0usize, 0i32);
-            for i in 0..ntoks {
-                let t = &*toks.add(i);
-                let (start, end) = (t.start as usize, t.end as usize);
-                chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as i32);
-                let start_chr = chr;
-                chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as i32);
-                byte = end;
-                let td = pg::sift_crt_pg_text_len(t.str.cast(), u64::from(t.len))?;
-                let vals = [td, t.pos as usize, start_chr as usize, chr as usize];
-                crate::crt::host::crt_put_srf_row(rsi.cast(), &vals, &[false; 4])?;
-            }
-            Ok(())
-        })();
-        if !buf.data.is_null() {
-            pfree(buf.data.cast());
+        let (mut byte, mut chr) = (0, 0);
+        for token in analyzer.tokens(opt_slice(buf.data.cast_const().cast(), buf.len as usize))? {
+            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(byte), (token.start - byte) as i32);
+            let start_chr = chr;
+            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(token.start), (token.end - token.start) as i32);
+            byte = token.end;
+            let text = pg::sift_crt_pg_text_len(token.term.as_ptr().cast(), token.term.len() as u64)?;
+            let vals = [text, token.pos as usize, start_chr as usize, chr as usize];
+            crate::crt::host::crt_put_srf_row(rsi.cast(), &vals, &[false; 4])?;
         }
-        res
+        pfree(buf.data.cast());
+        Ok(())
     }
 }
 pub(crate) unsafe fn filter_build(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {

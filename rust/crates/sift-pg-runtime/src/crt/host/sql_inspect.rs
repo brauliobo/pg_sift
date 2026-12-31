@@ -1,4 +1,5 @@
 use super::leaf::actions;
+use crate::bm25::SiftAnalyzerConfig;
 use crate::crt::cstr_or_empty;
 use crate::crt::host::pg;
 use crate::crt::host::{
@@ -365,35 +366,11 @@ pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_pg_sys::pg::Aggre
         })
     }
 }
-pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut u8) {
-    unsafe { pg_global::result(|| actions::analyzer_lookup_idx(cfg, u64::from(indexoid))) };
+pub fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
+    actions::index_analyzer_options(index)
 }
 pub(crate) unsafe fn sift_crt_tokenize(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     unsafe { actions::tokenize_exec(fcinfo.cast()) }
-}
-pub unsafe extern "C" fn sift_facet_recheck_begin(
-    r: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    dir_version: u32,
-) {
-    unsafe {
-        pg_result(index, || {
-            pg::sift_crt_pg_facet_begin(r.cast(), heap.cast(), index.cast(), snapshot.cast(), u64::from(dir_version))
-        });
-    }
-}
-pub unsafe fn sift_facet_recheck_verify(arg: *mut u8, tid: *mut u8, want_doc: bool, doc: *mut *mut u8) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_facet_verify(arg.cast(), tid.cast(), doc.cast(), u64::from(want_doc))? != 0;
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_facet_recheck_end(r: *mut c_void) {
-    unsafe { pg_global::result(|| pg::sift_crt_pg_facet_end(r.cast())) };
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {

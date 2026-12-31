@@ -23,19 +23,6 @@ pub struct Bm25aIndexInfo {
     pub b: f32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct Bm25aDocTextState {
-    pub snapshot: bool,
-    pub batch_left: u32,
-    pub nblocks: u32,
-    pub settle: bool,
-    pub has_window: bool,
-    pub nwin: u32,
-    pub wpos: u32,
-    pub wmax: u32,
-}
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Bm25aProbeRowOut {
     pub status: c_int,

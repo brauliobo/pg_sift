@@ -120,7 +120,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_quarantine_planned ((void (*)(Relation index)) sift_vtbl_agg_plan_host_pg[343])
 #define sift_scope_parse ((SiftScopeSpecs * (*)(const char *text, const char **err)) sift_vtbl_agg_plan_host_pg[378])
 #define sift_stats_index_advice ((void (*)(Oid rel, const char *slug, int64 units, const char *ddl)) sift_vtbl_agg_exec_host_pg[176])
-#define sift_store_deconstruct_array ((void (*)(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n)) sift_vtbl_runtime_crt_host[88])
+#define sift_store_deconstruct_array ((void (*)(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n)) sift_vtbl_runtime_crt_host[86])
 #define sift_store_granule_answered ((bool (*)(SiftStorePart *p, uint32 g)) sift_vtbl_f2_storage_host_pg[321])
 #define sift_store_ops_at ((const SiftStoreOps * (*)(int i)) sift_vtbl_runtime_csys[11])
 #define sift_store_ops_count ((int (*)(void)) sift_vtbl_runtime_csys[12])

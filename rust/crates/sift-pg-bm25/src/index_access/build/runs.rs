@@ -1,23 +1,26 @@
+use crate::SiftSegEntry;
 use crate::consts::{ERR_PROGRAM_LIMIT, KNOB_RANGE_BYTES};
-use crate::index_access::build::extract::{BuildTextBuf, build_document_run};
+use crate::index_access::build::document_run::{DocumentSource, build_document_run};
 use crate::index_access::build::progress::{build_progress_merge_rs, build_progress_write_rs};
 use crate::index_access::build::ranges::ranges_write;
 use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs, progress_phase,
 };
 use crate::index_access::host::build::{
-    Bm25aRunMeta, bm25a_build_analyzer_set_budget, bm25a_build_inv_add_attrs_try, bm25a_build_inv_admit_try,
-    bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_inv_write_tracked_try, bm25a_build_merge_limits,
-    bm25a_build_merge_to_run_try, bm25a_build_progress_mem, bm25a_build_runs_write_tracked_try,
-    bm25a_build_shrink_runs_try,
+    Bm25aRunMeta, bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_inv_write_tracked_try,
+    bm25a_build_merge_limits, bm25a_build_merge_to_run_try, bm25a_build_progress_mem,
+    bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
 };
 use crate::index_access::host::system::{
-    bm25a_analyze_doc_try, bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree,
-    bm25a_rel_name, bm25a_testing_knob, bm25a_unique_terms_try,
+    bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
+    bm25a_testing_knob,
 };
+use crate::index_access::pack_tid;
 use crate::index_access::ranges_exec::{build_home_merge_progress_rs, build_run_meta_rs, build_run_set_level_rs};
 use crate::index_access::{check_interrupts, pg_ereport, with_mcxt};
-use crate::{SiftSegEntry, SiftTermFreq};
+use crate::inv_api::inv_add;
+use crate::inv_api::inv_admit;
+use crate::inv_driver::RowAttributes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
@@ -25,14 +28,15 @@ use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const BUILD_SMALL_SCAN: usize = 1usize << 20;
 const LIMIT_MAX_SEGMENTS: c_int = 5;
 #[inline]
-pub(crate) fn build_scan_total(bs: &BuildCtx) -> usize {
+pub(crate) fn build_scan_total(bs: &BuildCtx<'_>) -> usize {
     bs.scan_budget * bs.nparticipants.max(1)
 }
 #[inline]
-pub(crate) fn build_group_docs(bs: &BuildCtx) -> u64 {
+pub(crate) fn build_group_docs(bs: &BuildCtx<'_>) -> u64 {
     let scan = build_scan_total(bs);
     if scan <= BUILD_SMALL_SCAN { (scan / 64) as u64 } else { u64::MAX }
 }
@@ -46,14 +50,14 @@ pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usiz
         .skip(1)
         .collect()
 }
-pub(crate) fn build_scan_left(bs: &mut BuildCtx) -> usize {
+pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
     unsafe {
         let inv_bytes = if bs.inv.is_null() { 0 } else { crate::inv_api::sift_inv_mem_bytes(&*bs.inv) };
         bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt, true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)
     }
 }
-fn next_seg_gen(bs: &mut BuildCtx) -> Result<u64, SiftError> {
+fn next_seg_gen(bs: &mut BuildCtx<'_>) -> Result<u64, SiftError> {
     if bs.segs.len() >= SIFT_DIR_WIDE_MAX {
         let rname = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
         return Err(SiftError::invariant(format!("sift: build of \"{rname}\" ran out of directory entries")));
@@ -62,7 +66,7 @@ fn next_seg_gen(bs: &mut BuildCtx) -> Result<u64, SiftError> {
     progress_write(bs)?;
     Ok(seg_gen)
 }
-impl BuildCtx {
+impl BuildCtx<'_> {
     pub(crate) fn inv_empty(&self) -> bool {
         self.inv.is_null() || unsafe { crate::inv_api::sift_inv_empty(self.inv) }
     }
@@ -81,11 +85,11 @@ impl BuildCtx {
         Ok(())
     }
 }
-struct CompactionHost<'a> {
-    bs: &'a mut BuildCtx,
+struct CompactionHost<'a, 'b> {
+    bs: &'a mut BuildCtx<'b>,
     budget: usize,
 }
-impl RunHost for CompactionHost<'_> {
+impl RunHost for CompactionHost<'_, '_> {
     fn park(&mut self) -> Result<usize, SiftError> {
         self.bs.park_inv()?;
         self.budget = self.bs.budget.min(build_scan_left(self.bs));
@@ -118,7 +122,7 @@ impl RunHost for CompactionHost<'_> {
         self.bs.unpark_inv()
     }
 }
-pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn build_add_run(bs: &mut BuildCtx<'_>, run: *mut c_void) -> Result<(), SiftError> {
     let mut rm = Bm25aRunMeta::default();
     unsafe { build_run_meta_rs(run.cast_const().cast(), &mut rm) };
     if rm.is_spilled {
@@ -135,7 +139,7 @@ pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), S
     host.bs.runs.truncate(metrics.len());
     Ok(())
 }
-pub(crate) fn spill(bs: &mut BuildCtx) -> Result<(), SiftError> {
+pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     let phase = bs.phase;
     bm25a_mem_sample();
     progress_phase(bs, PHASE_SPILL)?;
@@ -145,7 +149,7 @@ pub(crate) fn spill(bs: &mut BuildCtx) -> Result<(), SiftError> {
 }
 pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64) {
     unsafe {
-        let bs = &*(arg.cast::<BuildCtx>());
+        let bs = &*(arg.cast::<BuildCtx<'_>>());
         if !bs.scanned || bs.is_worker {
             return;
         }
@@ -168,7 +172,7 @@ unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
         crate::host::unwrap_or_raise(build_progress_merge_rs(done, total, false));
     }
 }
-fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
+fn spool_ranges(bs: &BuildCtx<'_>, runs: &[*mut c_void]) -> bool {
     if bs.shared.is_null() {
         return false;
     }
@@ -184,19 +188,19 @@ fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
     }
     false
 }
-fn group_fanin(bs: &BuildCtx, spool: bool) -> c_int {
+fn group_fanin(bs: &BuildCtx<'_>, spool: bool) -> c_int {
     let b = if spool { bs.shared_budget } else { bs.budget };
     let (mut _d, mut _b, mut _di, mut fanin) = (0u64, 0u64, 0u64, 0);
     bm25a_build_merge_limits(b, bs.f21, &mut _d, &mut _b, &mut _di, &mut fanin);
     fanin.max(1)
 }
-fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
+fn progress_write(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe { build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, 0, true) }?;
     }
     progress_phase(bs, PHASE_WRITE)
 }
-fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftError> {
+fn progress_written(bs: &mut BuildCtx<'_>, entry: &SiftSegEntry) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe {
             build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, entry.ndocs, false)
@@ -205,7 +209,7 @@ fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftE
     bs.written += entry.ndocs;
     Ok(())
 }
-pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
+pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     unsafe {
         let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
         bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
@@ -354,7 +358,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
         progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
     }
 }
-pub(crate) fn build_key_room(bs: &mut BuildCtx, needed: usize) -> Result<bool, SiftError> {
+pub(crate) fn build_key_room(bs: &mut BuildCtx<'_>, needed: usize) -> Result<bool, SiftError> {
     let left = build_scan_left(bs);
     let sp = bs.spill_space();
     if needed <= left.saturating_sub(sp) {
@@ -370,11 +374,9 @@ pub(crate) fn build_key_room(bs: &mut BuildCtx, needed: usize) -> Result<bool, S
     Ok(true)
 }
 pub(crate) fn build_stream_doc(
-    bs: &mut BuildCtx,
+    bs: &mut BuildCtx<'_>,
     doc: &PageDoc,
-    source: Option<&BuildTextBuf>,
-    values: *const u64,
-    isnull: *const bool,
+    source: DocumentSource<'_, '_>,
 ) -> Result<(), SiftError> {
     let phase = bs.phase;
     build_analyzer_reset(bs)?;
@@ -384,73 +386,52 @@ pub(crate) fn build_stream_doc(
     }
     bs.park_inv()?;
     progress_phase(bs, PHASE_SPILL)?;
-    let run = with_mcxt(bs.streamcxt, || build_document_run(bs, doc, source, values, isnull));
+    // SAFETY: the context is reset after everything in it has been dropped.
+    let cx = unsafe { McxtRef::from_raw(bs.streamcxt) };
+    let run = cx.switch(|| build_document_run(bs, doc, source, cx));
     unsafe { bm25a_mcxt_reset(bs.streamcxt) };
-    let _ = bs.unpark_inv();
+    let unparked = bs.unpark_inv();
     let run = run?;
-    build_add_run(bs, run)?;
+    unparked?;
+    build_add_run(bs, run.cast())?;
     progress_phase(bs, phase)
 }
-fn analyze_terms(bs: &mut BuildCtx, doc: &PageDoc, text: &[u8]) -> Result<(c_int, *mut SiftTermFreq, u32), SiftError> {
+/// Adds a document to the buffer and tells if that is full now, or returns `None` when it has no room.
+fn add_doc(bs: &mut BuildCtx<'_>, doc: &PageDoc, text: &[u8]) -> Result<Option<bool>, SiftError> {
+    let room = build_scan_left(bs).saturating_sub(bs.spill_space());
+    bs.analyzer.set_budget(room);
+    let Some(words) = bs.analyzer.document(text, doc.keyed.then_some(doc.key))? else {
+        return Ok(None);
+    };
+    let (key, attributes) = (pack_tid(doc.blk, doc.off_num), RowAttributes { values: &doc.attrs, nulls: doc.nulls });
+    let room = room.saturating_sub(words.terms.len() * 16);
+    // SAFETY: the build owns the buffer.
     unsafe {
-        let left = build_scan_left(bs);
-        let sp = bs.spill_space();
-        let active = bm25a_mcxt_mem_allocated(bs.anctx, false);
-        bm25a_build_analyzer_set_budget(bs.an, active + left.saturating_sub(sp));
-        let (mut terms, mut dl, mut n) = (ptr::null_mut(), 0u32, 0);
-        (bm25a_analyze_doc_try(bs.an, text.as_ptr(), text.len() as i32, &mut terms, &mut dl, &mut n))?;
-        if n >= 0 && doc.keyed {
-            (bm25a_unique_terms_try(bs.an, terms, n, doc.key, &mut dl, &mut terms, &mut n))?;
+        if !inv_admit(bs.inv, words.terms, room) {
+            return Ok(None);
         }
-        Ok((n, terms, dl))
+        inv_add(bs.inv, key, words.terms, words.length, attributes, true).map(Some)
     }
 }
-fn admit_terms(bs: &mut BuildCtx, terms: *const SiftTermFreq, n: c_int) -> Result<bool, SiftError> {
-    let left = build_scan_left(bs);
-    let sp = bs.spill_space();
-    let reserve = sp + (n.max(0) as usize) * 16;
-    unsafe { bm25a_build_inv_admit_try(bs.inv, terms, n, left.saturating_sub(reserve)) }
-}
-pub(crate) fn analyze_doc(bs: &mut BuildCtx, doc: &PageDoc, text: &[u8]) -> Result<(), SiftError> {
-    unsafe {
-        if !bm25a_build_inv_after(bs.inv, doc.blk, doc.off_num) {
-            spill(bs)?;
-        }
-        let (mut n, mut terms, mut dl) = analyze_terms(bs, doc, text)?;
-        let mut fits = n >= 0 && admit_terms(bs, terms, n)?;
-        let empty = bs.inv_empty();
-        if !fits && !empty {
-            spill(bs)?;
-            if n < 0 {
-                (n, terms, dl) = analyze_terms(bs, doc, text)?;
-            }
-            fits = n >= 0 && admit_terms(bs, terms, n)?;
-        }
-        if !fits {
-            let mut src = BuildTextBuf::new(text.len());
-            src.buf.extend_from_slice(text);
-            src.len = text.len();
-            build_stream_doc(bs, doc, Some(&src), ptr::null(), ptr::null())?;
-        } else {
-            let need_spill = bm25a_build_inv_add_attrs_try(
-                bs.inv,
-                doc.blk,
-                doc.off_num,
-                terms,
-                n,
-                dl,
-                doc.attrs.as_ptr(),
-                doc.nulls,
-            )?;
-            if need_spill {
-                spill(bs)?;
-            }
-        }
-        bs.indexed += 1.0;
-        Ok(())
+pub(crate) fn analyze_doc(bs: &mut BuildCtx<'_>, doc: &PageDoc, text: &[u8]) -> Result<(), SiftError> {
+    // SAFETY: the build owns the buffer.
+    if !unsafe { bm25a_build_inv_after(bs.inv, doc.blk, doc.off_num) } {
+        spill(bs)?;
     }
+    let mut added = add_doc(bs, doc, text)?;
+    if added.is_none() && !bs.inv_empty() {
+        spill(bs)?;
+        added = add_doc(bs, doc, text)?;
+    }
+    match added {
+        None => build_stream_doc(bs, doc, DocumentSource::Bytes(text))?,
+        Some(true) => spill(bs)?,
+        Some(false) => {}
+    }
+    bs.indexed += 1.0;
+    Ok(())
 }
-pub(crate) fn flush_page(bs: &mut BuildCtx) -> Result<(), SiftError> {
+pub(crate) fn flush_page(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     if !bs.docs.is_empty() {
         let mut need_sort = false;
         for i in 1..bs.docs.len() {

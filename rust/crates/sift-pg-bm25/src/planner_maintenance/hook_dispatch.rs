@@ -1,13 +1,12 @@
 use super::host;
-use crate::SiftAnalyzerConfig;
-use crate::analyze_api::sift_analyzer_config_from_options;
+use crate::analyze_api::config_of_options;
 use crate::bm25::{
     sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_damage_caught, sift_db_has_extension, sift_par_enter,
     sift_par_launch, sift_par_setup, sift_recycle, sift_store_meta_has_flag, sift_store_new_gen, sift_store_ops_any,
     sift_subxact_must_rethrow, sift_try_open_index, sift_wt_abort, sift_wt_begin,
 };
 use crate::host::rs_register_drop;
-use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
+use crate::host::unwrap_or_raise;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, BufferGetBlockNumber, GetTransactionSnapshot, PushActiveSnapshot,
     adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member,
@@ -102,9 +101,7 @@ pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOpti
         let inf = host::wbuf_options(index);
         let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
-            let mut cfg = SiftAnalyzerConfig::default();
-            sift_analyzer_config_from_options(inf.options.cast(), &mut cfg);
-            pos = !cfg.keyword;
+            pos = !unwrap_or_raise(config_of_options(inf.options.cast(), None)).keyword;
         }
         BufferOptions { narrow: inf.narrow, positions: pos, fields: inf.fields }
     })
@@ -116,14 +113,6 @@ pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
         UnlockReleaseBuffer(buf);
         block
     })
-}
-pub(super) fn sort_put(
-    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
-    data: *mut u8,
-    size: u64,
-) -> Result<(), SiftError> {
-    let (sort, raw, len) = (sort, data.cast::<u8>(), size as usize);
-    unsafe { bm25a_extract_tsort_bytea_put_try(sort, raw, len) }
 }
 pub(super) fn report_exhaustion(
     index: *mut sift_abi::HostRel,
@@ -479,6 +468,8 @@ pub(super) fn stats(fcinfo: *mut sift_abi::HostCallInfo, data: *mut u8, reset: b
         let (mut us, mut uh) = (0u64, 0u64);
         crate::bm25::sift_uniq_persist_stats(&mut us, &mut uh);
         host::read_stats(o.cast(), reset);
+        let facets = crate::index_access::facets::stats::read(reset);
+        o.copy_from_nonoverlapping(facets.as_ptr(), facets.len());
         *o.add(25) = us;
         *o.add(26) = uh;
         *o.add(31) = crate::entry::cache_api::sift_segcache_bytes() as u64;

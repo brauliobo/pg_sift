@@ -146,7 +146,7 @@ pub(crate) fn ranges_stitch_impl(
     }
 }
 pub(crate) fn ranges_write(
-    bs: &mut BuildCtx,
+    bs: &mut BuildCtx<'_>,
     first: usize,
     nruns: usize,
     spool: bool,

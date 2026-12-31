@@ -8,8 +8,7 @@ use super::wread::hdr_size;
 use super::{hook_dispatch, host};
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
-use crate::planner_maintenance::write_buffer;
-use core::ffi::c_void;
+use crate::planner_maintenance::write_buffer::{self, InsertCall, Prepared};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_bm25::wbuf_codec::{wbuf_fit_piece, wbuf_terms_pos_inlineable};
@@ -184,7 +183,7 @@ fn stage_append(
     loc: CRelFileLocator,
     subid: u32,
     tid: [u16; 3],
-    terms: &[SiftTermFreq],
+    terms: &[SiftTermFreq<'_>],
     dl: u32,
     fdl: &[u16],
     use_pos: bool,
@@ -316,62 +315,41 @@ fn stage_append(
     }
     wbuf_append(index, tid, terms, dl, fdl)
 }
-pub(crate) fn aminsert(
-    index: *mut sift_abi::HostRel,
-    values: *mut c_void,
-    isnull: *mut c_void,
-    heap_tid: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    index_info: *mut c_void,
-    check_unique: i64,
-) -> Result<bool, SiftError> {
-    let prep = write_buffer::prepare_insert(index, values, isnull, heap_tid, heap, index_info, check_unique)?;
-    if prep.done {
-        return Ok(prep.keyed);
-    }
-    let tid = unsafe { *heap_tid.cast::<[u16; 3]>() };
-    let terms = unsafe {
-        {
-            let ptr: *const SiftTermFreq = prep.terms.cast();
-            opt_slice(ptr, prep.terms_count.max(0) as usize)
-        }
+/// # Safety
+/// `call` must hold the arguments of `aminsert`.
+pub(super) unsafe fn aminsert(call: &InsertCall) -> Result<bool, SiftError> {
+    // SAFETY: the caller passes the arguments of `aminsert`, and nothing else uses the state meanwhile.
+    let (mut state, info) = match unsafe { write_buffer::insert_state(call) }? {
+        Ok(state) => state,
+        Err(skipped) => return Ok(skipped),
     };
-    let dl = prep.length as u32;
-    let nfields = prep.fields.max(0) as usize;
-    let fdl = unsafe {
-        {
-            let ptr: *const u16 = prep.lengths.cast();
-            opt_slice(ptr, nfields)
-        }
+    let state = state.get().ok_or_else(|| SiftError::invariant("the inserts have ended"))?;
+    // SAFETY: as above.
+    let row = match unsafe { write_buffer::prepare_insert(state, &info, call) }? {
+        Prepared::Write(row) => row,
+        Prepared::Answer(answer) => return Ok(answer),
     };
-    let keyed = prep.keyed;
-    let stage_ok = prep.stage;
-    let use_pos = prep.positions;
-    let relid = prep.relid as u32;
-    let subid = prep.subid as u32;
-    let stmt_docs = prep.docs as u32;
-    let mut deferred_seals = prep.seals as u8;
-    let unique_ret = prep.unique != 0;
-    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
-    let crossed = if keyed || !stage_ok {
-        wbuf_append(index, tid, terms, dl, fdl)?
+    let index = call.index;
+    let (terms, dl, lengths) = (&*row.document.terms, row.document.length, row.lengths);
+    let (unique, unique_key, stmt_docs, mut defer) = (row.unique, row.unique_key, row.stmt_docs, row.deferred_seals);
+    // SAFETY: the caller holds the index open and passes the address of the row.
+    let (tid, loc) = unsafe { (*call.tid.cast::<[u16; 3]>(), *crate::dispatch::io::pg_rel_locator(index)) };
+    let crossed = if unique_key.is_some() || !row.stage {
+        wbuf_append(index, tid, terms, dl, lengths)?
     } else {
-        stage_append(index, relid, loc, subid, tid, terms, dl, fdl, use_pos, stmt_docs, &mut deferred_seals)?
+        stage_append(index, row.relid, loc, row.subid, tid, terms, dl, lengths, row.positions, stmt_docs, &mut defer)?
     };
-    let mut defer = deferred_seals;
-    write_buffer::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;
+    // SAFETY: as above.
+    unsafe { write_buffer::finish_insert(state, call, unique_key) }?;
     if crossed {
         write_buffer::after_seal(index, stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
         if stmt_docs < SELF_PROMOTE_MIN_DOCS && defer < SELF_PROMOTE_SEALED {
             defer += 1;
         }
     }
-    if defer > 0 && stmt_docs >= SELF_PROMOTE_MIN_DOCS {
-        while defer > 0 {
-            defer -= 1;
-            write_buffer::promote(index)?;
-        }
+    if stmt_docs >= SELF_PROMOTE_MIN_DOCS {
+        (0..core::mem::take(&mut defer)).try_for_each(|_| write_buffer::promote(index))?;
     }
-    write_buffer::set_deferred(index_info.cast(), u64::from(defer))?;
-    Ok(unique_ret)
+    state.deferred_seals = defer;
+    Ok(unique)
 }

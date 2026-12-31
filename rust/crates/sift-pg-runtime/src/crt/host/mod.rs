@@ -122,7 +122,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<106> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<104> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),
     cache_prog::sift_cache_free as *const (),
     cache_prog::sift_cache_resync_context as *const (),
@@ -193,8 +193,6 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<106> = sift_pg_base
     sql::sift_inspect_maintain_table_acl as *const (),
     sql_inspect::sift_check_catalog_trigger as *const (),
     sql_inspect::sift_check_inspect as *const (),
-    sql_inspect::sift_facet_recheck_begin as *const (),
-    sql_inspect::sift_facet_recheck_end as *const (),
     sql_inspect::sift_fsm_struct_reuse_log as *const (),
     sql_inspect::sift_fsm_struct_reuse_redo as *const (),
     sql_inspect::sift_inspect_expect as *const (),

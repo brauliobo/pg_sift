@@ -5,10 +5,10 @@
 use crate::merge_policy::merge_tier;
 use crate::wbuf_asm::WbufDoc;
 
-pub(crate) const PACK_TERM: usize = 6;
-pub(crate) const PACK_TERM_POS: usize = 8;
+pub const PACK_TERM: usize = 6;
+pub const PACK_TERM_POS: usize = 8;
 pub(crate) const PACK_FLAG_POS: u32 = 0x8000_0000;
-pub(crate) const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
+pub const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
 
 /// Packs a document (without PostgreSQL's `VARHDRSZ`) so that the bytes sort by row address, then by `seq`.
 /// Without `with_terms` only its address and length go in.

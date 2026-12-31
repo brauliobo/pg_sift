@@ -1,6 +1,4 @@
-use crate::guard::opt_slice_mut;
-use core::ffi::{CStr, c_char, c_int};
-use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_key_field_names};
+use sift_bm25::build_plan::ParallelBuildLayout;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildParLayoutC {
@@ -29,40 +27,5 @@ impl From<ParallelBuildLayout> for SiftBuildParLayoutC {
             budget: r.budget,
             resident_budget: r.resident_budget,
         }
-    }
-}
-pub unsafe fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
-    if explicit.is_null() {
-        return 0;
-    }
-    let bytes = unsafe { CStr::from_ptr(explicit).to_bytes() };
-    count_explicit_fields(bytes) as i32
-}
-pub unsafe fn sift_rs_bm25_derive_key_fields(
-    attnames: &[*const c_char],
-    nkey: c_int,
-    out: *mut c_char,
-    cap: usize,
-) -> c_int {
-    unsafe {
-        if out.is_null() || cap == 0 {
-            return 0;
-        }
-        let n = nkey.max(0) as usize;
-        let ptrs = attnames;
-        let mut slices: Vec<&[u8]> = Vec::with_capacity(n);
-        for &p in ptrs {
-            if p.is_null() {
-                slices.push(b"");
-            } else {
-                slices.push(CStr::from_ptr(p).to_bytes());
-            }
-        }
-        let derived = derive_key_field_names(&slices, cap);
-        let write_len = derived.len().min(cap - 1);
-        let dst = opt_slice_mut(out.cast::<u8>(), cap);
-        dst[..write_len].copy_from_slice(&derived[..write_len]);
-        dst[write_len] = 0;
-        write_len as i32
     }
 }

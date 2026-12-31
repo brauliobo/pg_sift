@@ -102,6 +102,10 @@ AT(ScanKeyData, sk_func, 16)
 AT(ScanKeyData, sk_argument, 64)
 SIZE(IndexScanInstrumentation, 8)
 AT(IndexScanInstrumentation, nsearches, 0)
+SIZE(TuplesortInstrumentation, 16)
+AT(TuplesortInstrumentation, sortMethod, 0)
+AT(TuplesortInstrumentation, spaceType, 4)
+AT(TuplesortInstrumentation, spaceUsed, 8)
 SIZE(pairingheap_node, 24)
 AT(pairingheap_node, first_child, 0)
 AT(pairingheap_node, next_sibling, 8)
@@ -1089,6 +1093,8 @@ AT(dlist_node, prev, 0)
 AT(dlist_node, next, 8)
 SIZE(dlist_head, 16)
 AT(dlist_head, head, 0)
+SIZE(slist_node, 8)
+AT(slist_node, next, 0)
 SIZE(SMgrRelationData, 112)
 AT(SMgrRelationData, smgr_rlocator, 0)
 AT(SMgrRelationData, smgr_targblock, 16)
@@ -2649,6 +2655,14 @@ AT(VacuumCutoffs, MultiXactCutoff, 20)
 SIZE(pg_prng_state, 16)
 AT(pg_prng_state, s0, 0)
 AT(pg_prng_state, s1, 8)
+SIZE(SPITupleTable, 56)
+AT(SPITupleTable, tupdesc, 0)
+AT(SPITupleTable, vals, 8)
+AT(SPITupleTable, numvals, 16)
+AT(SPITupleTable, alloced, 24)
+AT(SPITupleTable, tuptabcxt, 32)
+AT(SPITupleTable, next, 40)
+AT(SPITupleTable, subid, 48)
 SIZE(CustomPathMethods, 24)
 AT(CustomPathMethods, CustomName, 0)
 AT(CustomPathMethods, PlanCustomPath, 8)
@@ -2880,6 +2894,10 @@ AT(SortCoordinateData, sharedsort, 8)
 VALUE(COMPARE_EQ, 3)
 VALUE(BackwardScanDirection, -1)
 VALUE(ForwardScanDirection, 1)
+VALUE(SORT_SPACE_TYPE_DISK, 0)
+VALUE(SORT_SPACE_TYPE_MEMORY, 1)
+VALUE(SORT_TYPE_STILL_IN_PROGRESS, 0)
+VALUE(SORT_TYPE_QUICKSORT, 2)
 VALUE(SNAPSHOT_MVCC, 0)
 VALUE(SNAPSHOT_SELF, 1)
 VALUE(SNAPSHOT_ANY, 2)
@@ -3154,6 +3172,8 @@ VALUE(RELOPT_TYPE_INT, 2)
 VALUE(RELOPT_TYPE_REAL, 3)
 VALUE(RELOPT_TYPE_ENUM, 4)
 VALUE(RELOPT_TYPE_STRING, 5)
+VALUE(TOAST_PGLZ_COMPRESSION_ID, 0)
+VALUE(TOAST_LZ4_COMPRESSION_ID, 1)
 VALUE(TOTAL_COST, 1)
 VALUE(UPPERREL_GROUP_AGG, 2)
 VALUE(UPPERREL_DISTINCT, 5)
@@ -3473,6 +3493,9 @@ VALUE(F_JSONB_ARRAY_LENGTH, 3207)
 #ifdef F_JSONB_OBJECT_FIELD_TEXT
 VALUE(F_JSONB_OBJECT_FIELD_TEXT, 3214)
 #endif
+#ifdef F_JSONB_OUT
+VALUE(F_JSONB_OUT, 3804)
+#endif
 #ifdef F_JSON_BUILD_OBJECT_ANY
 VALUE(F_JSON_BUILD_OBJECT_ANY, 3200)
 #endif
@@ -3500,8 +3523,17 @@ VALUE(F_ROW_NUMBER, 3100)
 #ifdef F_STRING_AGG_TEXT_TEXT
 VALUE(F_STRING_AGG_TEXT_TEXT, 3538)
 #endif
+#ifdef F_TEXTOUT
+VALUE(F_TEXTOUT, 47)
+#endif
+#ifdef F_TSVECTOROUT
+VALUE(F_TSVECTOROUT, 3611)
+#endif
 #ifdef F_UNNEST_ANYARRAY
 VALUE(F_UNNEST_ANYARRAY, 2331)
+#endif
+#ifdef F_VARCHAROUT
+VALUE(F_VARCHAROUT, 1047)
 #endif
 #ifdef FirstNormalObjectId
 VALUE(FirstNormalObjectId, 16384)
@@ -3950,7 +3982,6 @@ VALUE(TIMESTAMP_END_JULIAN, 109203528)
 #ifdef TIMETZOID
 VALUE(TIMETZOID, 1266)
 #endif
-VALUE(TOAST_PGLZ_COMPRESSION_ID, 0)
 #ifdef TTS_FLAG_EMPTY
 VALUE(TTS_FLAG_EMPTY, 2)
 #endif

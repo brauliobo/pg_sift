@@ -670,266 +670,73 @@ BM25_REQUEST_BEGIN(bm25_pg_column_info, Bm25PgColumnInfo)
 		a->type_id = att->atttypid;
 BM25_REQUEST_END
 
-typedef struct FctRls {
-	Relation heap;
-	SiftVis vis;
-	TupleTableSlot *slot;
-	char *query;
-} FctRls;
-typedef struct F2SinkWrap {
+typedef struct SiftFacetColumn {
+	Relation table;
+	Relation index;
+	const SiftStoreOps *ops;
+	void *quals;
 	int leaf;
-	void (*cb) (void *, const Bm25aHybridBatch *);
-	void *arg;
-} F2SinkWrap;
-static void f2_sink_tramp(void *arg, const SiftHybridBatch *b) {
-	F2SinkWrap *w = arg;
-	const ColView *cv = &((const ColView *) b->cols)[w->leaf];
-	Bm25aHybridBatch hb = {b->n, b->score != NULL, b->tid, b->live, cv->tag, cv->isnull, (const char *const *) cv->s, cv->slen};
-	w->cb(w->arg, &hb);
+} SiftFacetColumn;
+typedef struct SiftFacetBatch {
+	int count;
+	const uint64 *rows;
+	const uint64 *live;
+	const uint8 *out_of_line;
+	const bool *nulls;
+	const char *const *values;
+	const uint32 *lengths;
+} SiftFacetBatch;
+typedef struct FacetVisit {
+	int leaf;
+	void (*visit) (void *, const SiftFacetBatch *);
+	void *context;
+} FacetVisit;
+
+static void facet_visit_batch(void *arg, const SiftHybridBatch *b) {
+	FacetVisit *v = arg;
+	const ColView *cv = &((const ColView *) b->cols)[v->leaf];
+	SiftFacetBatch batch = {b->n, b->tid, b->live, cv->tag, cv->isnull, (const char *const *) cv->s, cv->slen};
+	v->visit(v->context, &batch);
 }
 
-BM25_REQUEST_BEGIN(bm25_pg_facet_stat, Bm25PgFacetStat)
-		#ifdef SIFT_TESTING
-		uint64 *st_add[21] = {&sift_facet_stats.binds,
-							  &sift_facet_stats.chunks,
-							  &sift_facet_stats.superblocks,
-							  &sift_facet_stats.dict_chunks,
-							  &sift_facet_stats.terms,
-							  NULL,
-							  &sift_facet_stats.f2_chunks,
-							  &sift_facet_stats.f2_sbs,
-							  &sift_facet_f2_hits,
-							  &sift_facet_f2_fallbacks,
-							  &sift_facet_stats.opens,
-							  &sift_facet_stats.docs,
-							  &sift_facet_stats.ordered,
-							  &sift_facet_stats.consumed,
-							  &sift_facet_stats.partials,
-							  &sift_facet_stats.emitted,
-							  &sift_facet_stats.visits,
-							  &sift_facet_stats.comparisons,
-							  &sift_facet_stats.nulls,
-							  NULL,
-							  &sift_facet_stats.handoff_bytes};
-		int k = (int) a->kind;
-		if (k == 5)
-			sift_facet_stats.peak_bytes = Max((Size) a->count, sift_facet_stats.peak_bytes);
-		else if (k == 19)
-			sift_facet_stats.sort_kb = Max(sift_facet_stats.sort_kb, a->count);
-		else if (k >= 0 && k < 21 && st_add[k])
-			*st_add[k] += a->count;
-#endif
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_rls_open, Bm25PgRlsOpen)
-		Relation h = a->heap;
-		a->state = NULL;
-		if (check_enable_rls(RelationGetRelid(h), InvalidOid, false) == RLS_ENABLED) {
-			FctRls *r = MemoryContextAllocZero(a->context, sizeof(FctRls));
-			*r = (FctRls) {.heap = h, .slot = table_slot_create(h, NULL), .query = MemoryContextStrdup(a->context, psprintf("SELECT ctid FROM ONLY %s WHERE ctid OPERATOR(pg_catalog.=) ANY ($1)", quote_qualified_identifier(get_namespace_name(RelationGetNamespace(h)), RelationGetRelationName(h))))};
-			sift_vis_begin(&r->vis, h, a->snapshot ? a->snapshot : GetActiveSnapshot(), NULL, 0);
-			a->state = r;
+bool sift_facet_column_of_table(SiftFacetColumn *column, AttrNumber att, MemoryContext cx) {
+	Oid id = RelationGetRelid(column->table);
+	SiftStoreSchema ts;
+	if (sift_index_quarantined(column->table) ||
+		!sift_store_ops_serves_hybrid(column->ops = sift_store_ops_for_oid(id, true)) ||
+		!column->ops->hybrid->facet_docvalues || !column->ops->zone ||
+		!column->ops->schema(id, true, &ts) || att > ts.natts ||
+		ts.att_first[att] < 0 || ts.leaves->cols[ts.att_first[att]].store != SIFT_COLS_STR)
+		return false;
+	column->leaf = ts.att_first[att];
+	column->quals = column->ops->zone->compile_quals(column->table, NIL, NIL, cx);
+	return true;
+}
+
+bool sift_facet_column_of_index(SiftFacetColumn *column, Relation ix, AttrNumber att) {
+	if (!ix->rd_index->indisvalid || !ix->rd_index->indisready ||
+		!heap_attisnull(ix->rd_indextuple, Anum_pg_index_indpred, NULL) || !sift_store_ops_may_own(ix->rd_rel->relam, false))
+		return false;
+	if (sift_index_quarantined(ix)) {
+		sift_quarantine_planned(ix);
+		return false;
+	}
+	if (!sift_store_ops_serves_hybrid(column->ops = sift_store_ops_for_oid(RelationGetRelid(ix), false)) || !column->ops->hybrid->facet_docvalues)
+		return false;
+	for (int i = 0; i < ix->rd_index->indnatts; i++) {
+		int leaf = sift_col_rel(ix)->first[i + 1];
+		if (ix->rd_index->indkey.values[i] == att && sift_col_rel(ix)->schema->cols[leaf].store == SIFT_COLS_STR) {
+			column->index = ix;
+			column->leaf = leaf;
+			return true;
 		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_rls_version, Bm25PgRlsVersion)
-		FctRls *r = a->state;
-		ItemPointerData tid;
-		ItemPointerSet(&tid, (BlockNumber) a->block, (OffsetNumber) a->offset);
-		a->version = sift_vis_fetch(&r->vis, &tid, r->slot) ? (((uint64) ItemPointerGetBlockNumber(&tid) << 16) | ItemPointerGetOffsetNumber(&tid)) : 0;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_rls_query, Bm25PgRlsQuery)
-		if (a->action == 0)
-			a->query = ((FctRls *) a->state)->query;
-		else {
-			uint64 *vs = a->query;
-			a->count = SPI_processed;
-			for (uint64 i = 0; i < SPI_processed; i++) {
-				bool isn;
-				ItemPointer tp = DatumGetItemPointer(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isn));
-				vs[i] = ((uint64) ItemPointerGetBlockNumber(tp) << 16) | ItemPointerGetOffsetNumber(tp);
-			}
-		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_rls_close, Bm25PgRlsClose)
-		FctRls *r = a->state;
-		*a = (Bm25PgRlsClose){.state = r, .visibility = &r->vis, .slot = r->slot, .query = r->query};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_facet_recheck, Bm25PgFacetRecheck)
-		int sub = (int) a->action;
-		if (sub == 0) {
-			Snapshot snap = GetActiveSnapshot();
-			SiftFacetRecheck *rc = palloc0(sizeof(*rc));
-			sift_facet_recheck_begin(rc, a->heap, a->index, snap, (uint32) a->value);
-			*a = (Bm25PgFacetRecheck){.heap = 0, .index = 0, .context = 0, .recheck = rc, .visibility = &rc->vis, .slot = snap};
-		} else if (sub == 1) {
-			sift_facet_recheck_end(a->heap);
-			pfree(a->heap);
-			a->heap = NULL;
-		} else if (sub == 2) {
-			Snapshot sn = GetActiveSnapshot();
-			PredicateLockRelation(a->heap, sn);
-			a->context = sn;
-		} else if (sub == 3) {
-			int leaf = (int) a->count;
-			const SiftStoreOps *ops = a->context;
-			SiftHybridScan sc = {.heap = a->heap, .index = a->index, .snap = a->visibility, .leaves = &leaf, .nleaves = 1, .bridge = a->slot, .quals = a->recheck};
-			F2SinkWrap sw = {leaf, (void (*) (void *, const Bm25aHybridBatch *)) a->query, a->state};
-			ops->hybrid->scan(&sc, f2_sink_tramp, &sw);
-		} else if (sub == 4)
-			a->index = palloc0(sizeof(SiftVis));
-		else if (sub == 5)
-			ResetPerTupleExprContext((EState *) a->heap);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_facet_sort, Bm25PgFacetSort)
-		int sub = (int) a->action;
-		if (sub == 0) {
-			if (a->descriptor)
-				sift_tupdesc_finalize(a->descriptor);
-			a->ops = (void *) &TTSOpsVirtual;
-			a->slot = (void *) &TTSOpsMinimalTuple;
-		} else if (sub == 1 || sub == 2) {
-			TupleTableSlot *put = a->descriptor;
-			char raw[VARHDRSZ + 8 + SIFT_MAX_TERM_BYTES] pg_attribute_aligned(MAXIMUM_ALIGNOF);
-			if (sub == 1) {
-				Size		clen = Min((Size) a->column, (Size) (8 + SIFT_MAX_TERM_BYTES));
-				SET_VARSIZE(raw, VARHDRSZ + clen);
-				if (clen > 0 && a->ops != NULL)
-					memcpy(VARDATA(raw), a->ops, clen);
-				ExecClearTuple(put);
-				put->tts_values[0] = PointerGetDatum(raw);
-				put->tts_isnull[0] = false;
-			} else {
-				put->tts_values[0] = PointerGetDatum(a->ops);
-				put->tts_values[1] = Int64GetDatum(a->column);
-				put->tts_isnull[0] = a->ops == NULL;
-				put->tts_isnull[1] = false;
-			}
-			ExecStoreVirtualTuple(put);
-			if (sub == 1)
-				tuplesort_puttupleslot(a->sort, put);
-		} else if (sub == 3)
-			ExecClearTuple(a->descriptor);
-		else if (sub == 4) {
-#ifdef SIFT_TESTING
-			TuplesortInstrumentation ti;
-			tuplesort_get_stats(a->descriptor, &ti);
-			if (a->column == 0)
-				*(ti.spaceType == SORT_SPACE_TYPE_DISK ? &sift_facet_stats.order_disk_kb : &sift_facet_stats.order_mem_kb) += ti.spaceUsed;
-			else if (ti.spaceType == SORT_SPACE_TYPE_DISK) {
-				*(a->column == 1 ? &sift_facet_stats.partial_disk_kb : &sift_facet_stats.final_disk_kb) += ti.spaceUsed;
-				if (a->column == 1)
-					SIFT_SPILL_GATE(SIFT_TEST_PHASE_FACET_SPILL);
-			}
-#endif
-		} else if (sub == 5) {
-			bool isn;
-			Datum v = slot_getattr(a->descriptor, 1, &isn);
-			struct varlena *vl = DatumGetByteaPP(v);
-			int ln = VARSIZE_ANY_EXHDR(vl);
-			int cp = Min(ln, (int) a->column);
-			if (cp > 0 && a->ops != NULL)
-				memcpy(a->ops, VARDATA_ANY(vl), (Size) cp);
-			a->count = ln;
-			if (a->valid)
-				a->kind = DatumGetInt64(slot_getattr(a->descriptor, 2, &isn));
-			if ((Pointer) vl != DatumGetPointer(v))
-				pfree(vl);
-			if (!a->valid)
-				ExecClearTuple(a->descriptor);
-		} else if (sub == 6) {
-			Oid op0 = InvalidOid;
-			if (!a->valid)
-				get_sort_group_operators(INT8OID, false, false, true, NULL, NULL, &op0, NULL);
-			*a = (Bm25PgFacetSort){
-				.descriptor = a->descriptor,
-				.ops = ((ReturnSetInfo *) a->descriptor)->setDesc,
-				.slot = (void *) &TTSOpsVirtual,
-				.sort = (void *) &TTSOpsMinimalTuple,
-				.data = ((ReturnSetInfo *) a->descriptor)->setResult,
-				.value = op0,
-				.size = TextLessOperator,
-				.oid = C_COLLATION_OID,
-				.action = 0,
-				.column = TUPLESORT_ALLOWBOUNDED
-			};
-		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_find_store, Bm25PgFindStore)
-		Relation h = a->heap, fidx = a->index, cidx = NULL;
-		const SiftStoreOps *ops = NULL;
-		int leaf = -1;
-		bool ok = false, ist = false;
-		a->found = false;
-		if (IndexRelationGetNumberOfKeyAttributes(fidx) == 1 && fidx->rd_index->indkey.values[0] > 0) {
-			AttrNumber att = fidx->rd_index->indkey.values[0];
-			Oid typ = TupleDescAttr(RelationGetDescr(h), att - 1)->atttypid;
-			if (typ == TEXTOID || typ == VARCHAROID) {
-				if (sift_tbl_is_table(h)) {
-					SiftStoreSchema ts;
-					if (!sift_index_quarantined(h) &&
-						sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(RelationGetRelid(h), true)) &&
-						ops->hybrid->facet_docvalues && ops->zone &&
-						ops->schema(RelationGetRelid(h), true, &ts) && att <= ts.natts &&
-						ts.att_first[att] >= 0 && ts.leaves->cols[ts.att_first[att]].store == SIFT_COLS_STR)
-					{
-						leaf = ts.att_first[att];
-						ist = ok = true;
-					}
-				} else {
-					List *indexes = RelationGetIndexList(h);
-					SIFT_LINEAR_WALK(walk, list_length(indexes));
-					foreach_oid(id, indexes) {
-						Relation ix = index_open(id, AccessShareLock);
-						SIFT_WALK_STEP(walk);
-						if (ix->rd_index->indisvalid && ix->rd_index->indisready && heap_attisnull(ix->rd_indextuple, Anum_pg_index_indpred, NULL) && sift_store_ops_may_own(ix->rd_rel->relam, false)) {
-							if (sift_index_quarantined(ix))
-								sift_quarantine_planned(ix);
-							else if (sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(id, false)) && ops->hybrid->facet_docvalues)
-								for (int i = 0; i < ix->rd_index->indnatts; i++)
-									if (ix->rd_index->indkey.values[i] == att && sift_col_rel(ix)->schema->cols[sift_col_rel(ix)->first[i + 1]].store == SIFT_COLS_STR) {
-										leaf = sift_col_rel(ix)->first[i + 1];
-										cidx = ix;
-										ok = true;
-										break;
-									}
-						}
-						if (ok)
-							break;
-						index_close(ix, AccessShareLock);
-					}
-				}
-				if (ok) {
-					SiftAnalyzerConfig cfg;
-					sift_analyzer_config_from_options(sift_index_options(fidx), &cfg);
-					PredicateLockRelation(h, GetActiveSnapshot());
-					*a = (Bm25PgFindStore){
-						.heap = h,
-						.index = fidx,
-						.store = a->store,
-						.ops = cidx,
-						.context = (void *) ops,
-						.relation = ist ? ops->zone->compile_quals(h, NIL, NIL, a->store) : NULL,
-						.data = sift_analyzer_create(&cfg, a->store),
-						.leaf = att,
-						.column = leaf,
-						.found = true
-					};
-				}
-			}
-		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_fetch_tag, Bm25PgFetchTag)
-		SiftFacetRecheck *rc = a->recheck;
-		ItemPointerData tid;
-		a->tag = NULL;
-		a->found = false;
-		sift_f2_tid_set(&tid, a->tid);
-		if (sift_vis_fetch(&rc->vis, &tid, rc->slot)) {
-			bool isn;
-			Datum d = slot_getattr(rc->slot, (AttrNumber) a->column, &isn);
-			if (!isn) {
-				text *t = DatumGetTextPP(d);
-				a->tag = t;
-				a->found = (Pointer) t != DatumGetPointer(d);
-			}
-		}
-BM25_REQUEST_END
+	}
+	return false;
+}
+
+void sift_facet_scan_column(const SiftFacetColumn *column, SiftTidBridge *rows, void (*visit) (void *, const SiftFacetBatch *), void *context) {
+	int leaf = column->leaf;
+	SiftHybridScan scan = {.heap = column->table, .index = column->index, .snap = GetActiveSnapshot(), .leaves = &leaf, .nleaves = 1, .bridge = rows, .quals = column->quals};
+	FacetVisit v = {leaf, visit, context};
+	column->ops->hybrid->scan(&scan, facet_visit_batch, &v);
+}

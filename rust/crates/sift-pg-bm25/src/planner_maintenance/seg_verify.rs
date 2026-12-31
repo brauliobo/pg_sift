@@ -1,29 +1,26 @@
 use super::seg_sql::{meta_ref_from_snap, open_seg_rs, seg_walk_op};
 use super::wread::{WbufReader, wbuf_verify};
 use super::{host, sql_workers};
-use crate::analyze::{RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop};
-use crate::analyze_doc::{
-    SiftRsAnalyzeDocArgs, sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
-};
+use crate::SiftTermFreq;
+use crate::analyze::RsAnalyzer;
 use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::{pg_dir_segs, seg_maint_budget};
-use crate::dispatch::live::pg_analyzer_cfg_from_index;
-use crate::dispatch::{pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8, sift_bm25_host_ts_open};
+use crate::dispatch::live::index_analyzer_config;
+use crate::dispatch::{pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset};
 use crate::guard::opt_slice;
+use crate::index_access::unpack_tid;
 use crate::liveness::seg_page_live_rs;
 use crate::livestream::sift_rs_r3_seg_stream;
 use crate::planner_maintenance::{maintenance, write_buffer};
-use crate::query_api::read_bm25_limits;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegSink, CSiftSegment};
 use crate::segment::{seg_docs_next_rs, sift_seg_close};
 use crate::walk_api::CSiftSegStats;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use crate::{SiftSegEntry, SiftTermInfo};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_bm25::highlight::SeenBlocks;
+use sift_bm25::varint::term_hash64;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
 use sift_pg_base::zero::FromZeros;
@@ -261,11 +258,10 @@ pub(crate) fn verify_step_totals(
     }
     Ok(())
 }
-struct HeapDumpCtx {
+pub(super) struct HeapDumpCtx {
     bf: VerifyBloom,
     th: u64,
-    an: *mut RsAnalyzer,
-    pfx_an: *mut RsAnalyzer,
+    analyzer: RsAnalyzer,
     err: Option<SiftError>,
 }
 unsafe extern "C" fn dump_docs_cb(arg: *mut c_void, keys: *const u64, _dl: *const u16, _fdl: *const u16, n: c_int) {
@@ -280,7 +276,7 @@ unsafe extern "C" fn dump_term_cb(arg: *mut c_void, term: *const u8, len: c_int,
     unsafe {
         let d = &mut *arg.cast::<HeapDumpCtx>();
         let bytes = opt_slice(term, len.max(0) as usize);
-        d.th = sift_bm25::varint::term_hash64(bytes);
+        d.th = term_hash64(bytes);
     }
 }
 unsafe extern "C" fn dump_post_cb(
@@ -301,62 +297,26 @@ unsafe extern "C" fn dump_post_cb(
         }
     })
 }
-pub(crate) unsafe fn bm25_heap_check_doc_cb(
-    arg: *mut c_void,
-    tid: *const CItemPointerData,
-    text_ptr: *const c_char,
-    text_len: c_int,
-) -> bool {
-    unsafe {
-        let d = &mut *arg.cast::<HeapDumpCtx>();
-        if d.err.is_some() {
-            return false;
-        }
-        let t = *tid;
-        let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-        let key = (u64::from(blk) << 16) | u64::from(t.ip_posid);
-        if d.bf.lacks(0, key, 0) {
-            d.err = Some(SiftError::corrupt_index(format!(
-                "Live heap tuple ({blk},{}) is absent from the index.",
-                t.ip_posid
-            )));
-            return false;
-        }
-        let lim = read_bm25_limits();
-        let (mut terms, mut dl, mut nt) = (ptr::null_mut(), 0u32, 0i32);
-        let r = sift_pg_base::guard::call_host(|__err| {
-            sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
-                a: d.an,
-                text: text_ptr,
-                len: text_len,
-                lim: &raw const lim,
-                out: &raw mut terms,
-                dl: &raw mut dl,
-                out_nterms: &raw mut nt,
-                err: __err,
-            })
-        });
-        if let Err(e) = r {
-            d.err = Some(e);
-            return false;
-        }
-        let ts = opt_slice(terms, nt.max(0) as usize);
-        for tf in ts {
-            let tb = opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
-            let th = sift_bm25::varint::term_hash64(tb);
-            if d.bf.lacks(th, key, tf.tf) {
-                sift_analyzer_reset(d.an);
-                d.err = Some(SiftError::corrupt_index(format!(
-                    "Term \"{}\" (tf {}) of heap tuple ({blk},{}) is absent from the index.",
-                    String::from_utf8_lossy(tb),
-                    tf.tf,
-                    t.ip_posid
-                )));
-                return false;
-            }
-        }
-        sift_analyzer_reset(d.an);
-        true
+/// Tells the first document of the table that the index lacks.
+fn find_missing(d: &mut HeapDumpCtx, key: u64, text: &[u8]) -> Result<(), SiftError> {
+    let (block, offset) = unpack_tid(key);
+    if d.bf.lacks(0, key, 0) {
+        return Err(SiftError::corrupt_index(format!("Live heap tuple ({block},{offset}) is absent from the index.")));
+    }
+    let Some(document) = d.analyzer.document(text, None)? else { return Ok(()) };
+    match document.terms.iter().find(|word| d.bf.lacks(term_hash64(word.term()), key, word.tf)) {
+        None => Ok(()),
+        Some(word) => Err(SiftError::corrupt_index(format!(
+            "Term \"{}\" (tf {}) of heap tuple ({block},{offset}) is absent from the index.",
+            String::from_utf8_lossy(word.term()),
+            word.tf
+        ))),
+    }
+}
+pub(super) fn check_heap_doc(d: &mut HeapDumpCtx, key: u64, text: &[u8]) {
+    if d.err.is_none() {
+        d.err = find_missing(d, key, text).err();
+        d.analyzer.reset();
     }
 }
 pub(crate) fn verify_step_heap(
@@ -368,26 +328,17 @@ pub(crate) fn verify_step_heap(
 ) -> Result<(), SiftError> {
     unsafe {
         let vctx = &*vctx_ptr.cast::<VerifyCtx>();
-        let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
-        pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
-        let utf8 = sift_bm25_host_is_utf8();
-        let ts = if cfg.stemmer == 2 { sift_bm25_host_ts_open(cfg.tsconfig.as_ptr(), cxt)? } else { ptr::null_mut() };
-        let an = sift_rs_analyzer_create(&raw const cfg, utf8, ts);
-        if an.is_null() {
-            return Err(SiftError::oom("failed to allocate verify analyzer", String::new()));
-        }
+        let config = index_analyzer_config(index)?;
         let budget_kb = seg_maint_budget() / 1024;
         let mut ctx = HeapDumpCtx {
             bf: VerifyBloom::new(vctx.nelems, budget_kb),
             th: 0,
-            an,
-            pfx_an: if cfg.prefix_len != 0 { an } else { ptr::null_mut() },
+            analyzer: RsAnalyzer::open(config)?,
             err: None,
         };
         let mut nsegs: c_int = 0;
         let segs = opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize).to_vec();
-        let lim = read_bm25_limits();
-        let res = (|| -> Result<(), SiftError> {
+        {
             let sink = CSiftSegSink {
                 docs: Some(dump_docs_cb),
                 term: Some(dump_term_cb),
@@ -419,52 +370,23 @@ pub(crate) fn verify_step_heap(
                         if doc.deleted {
                             continue;
                         }
-                        let nt = doc.hashes.len();
                         ctx.bf.add(0, doc.key, 0);
-                        if ctx.pfx_an.is_null() || nt == 0 {
-                            for t in doc.terms() {
-                                ctx.bf.add(sift_bm25::varint::term_hash64(t.term), doc.key, t.tf);
-                            }
+                        if config.prefix_len == 0 {
+                            doc.terms().for_each(|t| ctx.bf.add(term_hash64(t.term), doc.key, t.tf));
                             continue;
                         }
-                        let spare = sift_analyzer_spare_terms(ctx.pfx_an, nt);
-                        for (i, t) in doc.terms().enumerate() {
-                            *spare.add(i) = SiftTermFreq {
-                                term: t.term.as_ptr().cast(),
-                                len: t.term.len() as _,
-                                tf: t.tf,
-                                hash: t.hash,
-                                pos: ptr::null(),
-                                poslen: 0,
-                                r#ref: 0,
-                            };
+                        let mut terms: Vec<_> =
+                            doc.terms().map(|t| SiftTermFreq::new(t.term, t.hash, t.tf, &[])).collect();
+                        for word in ctx.analyzer.expand_prefixes(&mut terms)? {
+                            ctx.bf.add(term_hash64(word.term()), doc.key, word.tf);
                         }
-                        let (mut out_t, mut out_n) = (ptr::null_mut(), 0i32);
-                        host_status!(
-                            sift_rs_analyzer_expand_prefixes,
-                            ctx.pfx_an,
-                            spare,
-                            nt as i32,
-                            &raw const lim,
-                            &raw mut out_t,
-                            &raw mut out_n
-                        )?;
-                        for tf in opt_slice(out_t, out_n.max(0) as usize) {
-                            let tb = opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
-                            ctx.bf.add(sift_bm25::varint::term_hash64(tb), doc.key, tf.tf);
-                        }
-                        sift_analyzer_reset(ctx.pfx_an);
+                        ctx.analyzer.reset();
                     }
                 }
             }
-            sql_workers::verify_heap(index, snapshot, cxt, (&raw mut ctx).cast())?;
-            if let Some(e) = ctx.err.take() {
-                return Err(e);
-            }
-            Ok(())
-        })();
-        sift_rs_analyzer_drop(an.cast());
-        res
+            sql_workers::verify_heap(index, snapshot, cxt, &mut ctx)?;
+            ctx.err.map_or(Ok(()), Err)
+        }
     }
 }
 pub(crate) fn bm25_check(ck: *mut u8, indexoid: u32, heapallindexed: bool) -> Result<(), SiftError> {

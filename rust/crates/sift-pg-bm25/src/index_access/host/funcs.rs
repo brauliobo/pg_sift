@@ -1,5 +1,5 @@
 use crate::SiftQuery;
-use crate::entry::highlight::SiftTokenC;
+use crate::analyze::RsAnalyzer;
 use crate::index_access::host::system::{Bm25aFuncArgs, Bm25aSupportInfo};
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
@@ -23,17 +23,16 @@ pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: *mut sift_abi::HostCallInfo,
     let mut a = requests::FunctionExtra { call: fcinfo.cast(), extra: extra.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
-pub(crate) unsafe fn bm25a_query_parse_analyze_try(
-    text: *const u8,
-    len: c_int,
-    analyzer: *mut crate::analyze::RsAnalyzer,
+/// The query of `text`, in the current context.
+pub(crate) fn bm25a_query_parse_analyze_try(
+    text: &[u8],
+    analyzer: &mut RsAnalyzer,
 ) -> Result<*mut SiftQuery, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let raw = crate::query_api::sift_query_parse(text.cast(), len);
-            crate::query_api::sift_query_analyze(raw, analyzer)
-        })
-    }
+    // SAFETY: the parser reads the text, and the query it returns is the one that is analyzed.
+    guarded_call(|| unsafe {
+        let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
+        crate::query_api::sift_query_analyze(raw, analyzer)
+    })
 }
 pub(crate) unsafe fn bm25a_query_deparse_try(q: *const SiftQuery) -> Result<*mut c_char, SiftError> {
     guarded_call(|| unsafe { crate::query_api::sift_query_deparse(q) })
@@ -53,31 +52,16 @@ pub(crate) unsafe fn bm25a_query_weigh_try(
         })
     }
 }
-pub(crate) unsafe fn bm25a_validate_fields_try(joined: *const c_char) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::analyze_api::sift_analyze_validate_fields(joined) })
-}
+/// # Safety
+/// `query` must be an analyzed query.
 pub(crate) unsafe fn bm25a_query_match_doc_try(
-    q: *const SiftQuery,
-    an: *mut crate::analyze::RsAnalyzer,
-    doc: *const u8,
-    len: c_int,
+    query: *const SiftQuery,
+    analyzer: &mut RsAnalyzer,
+    document: &[u8],
 ) -> Result<bool, SiftError> {
-    guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(q, an, doc.cast(), len) })
-}
-pub(crate) unsafe fn bm25a_analyze_tokens_try(
-    an: *mut crate::analyze::RsAnalyzer,
-    doc: *const u8,
-    len: c_int,
-    toks_out: &mut *const SiftTokenC,
-    ntok_out: &mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let mut toks = ptr::null_mut();
-            *ntok_out = crate::analyze_api::sift_analyze_tokens(an, doc.cast(), len, &mut toks);
-            *toks_out = toks.cast();
-        })
-    }
+    let (text, length) = (document.as_ptr().cast(), document.len() as c_int);
+    // SAFETY: the caller passes an analyzed query.
+    guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(query, analyzer, text, length) })
 }
 pub(crate) unsafe fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
     let a = unsafe {

@@ -128,8 +128,6 @@ pub(crate) fn set_index_cache(index: *mut HostRel, cache: *mut c_void) {
     }
 }
 checked!(heap_committed(relation: *mut HostRel, tid: *mut c_void) -> bool);
-checked!(alloc_doc_keys(context: *mut HostMemCtx) -> *mut c_void);
-leaf!(insert_cache(info: *mut c_void) -> *mut c_void);
 leaf!(decoded(index: *mut HostRel, snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, generation: u64) -> u64);
 record!(NoteDecoded, now: i64, naptime: i64, oid: u64, enabled: bool);
 guarded!(note_decoded(index: *mut HostRel, generation: u64, docs: u64) -> NoteDecoded);
@@ -554,15 +552,16 @@ leaf!(first_arg(fcinfo: *mut HostCallInfo) -> u64);
 record!(Metadata, minor: u64, high_water: u64, docs: u64, length: u64);
 leaf!(metadata(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot) -> Metadata);
 checked!(verify(check: *mut c_void, index: *mut HostRel, context: *mut c_void, heap: bool));
+pub(super) type HeapCheckCallback =
+    unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut usize, *mut bool, bool, *mut c_void);
 checked!(
     heap_check(
         index: *mut HostRel,
         heap: *mut HostRel,
         info: *mut c_void,
         snapshot: *mut HostSnap,
-        row_context: *mut c_void,
+        callback: HeapCheckCallback,
         state: *mut c_void,
-        context: *mut HostMemCtx,
     )
 );
 checked!(check_options(index: *mut HostRel, snapshot: *mut HostSnap, config: *mut c_void, layout: u64));
@@ -604,6 +603,5 @@ leaf!(test_merge() -> TestMerge);
 leaf!(watch_merge(context: *mut c_void) -> ());
 #[cfg(feature = "testing")]
 guarded!(cancel_merge());
-leaf!(analyzer(doc: *mut c_void) -> *mut c_void);
-record!(SortStats, space: u64, k1: f64, b: f64, quick: bool);
-leaf!(sort_stats(index: *mut HostRel, sort: *mut sift_pg_base::sys::pg::Tuplesortstate) -> SortStats);
+record!(ScoreOptions, k1: f32, b: f32);
+leaf!(score_options(index: *mut HostRel) -> ScoreOptions);

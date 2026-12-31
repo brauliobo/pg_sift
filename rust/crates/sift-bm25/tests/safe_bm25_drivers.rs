@@ -6,6 +6,7 @@ use sift_abi::SiftStatus;
 use sift_bm25::bitmap::combinator::{
     CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim, pages_empty, seek_eq,
 };
+use sift_bm25::build_plan::ValueHost;
 use sift_bm25::dict::block::DecodedTermMeta;
 use sift_bm25::dict::driver::{
     DictIterState, DictReadHost, DictReaderState, DictWriteHost, DictWriterState, SQ_FUZZY, SQ_PREFIX, SQ_TERM,
@@ -361,21 +362,17 @@ fn facet_chunk_state_and_kway_merge() {
 
     let mut streams: Vec<Vec<(&[u8], i64)>> =
         vec![vec![(b"apple", 2), (b"cherry", 4)], vec![(b"apple", 3), (b"banana", 5)]];
-    let cur = std::cell::RefCell::new(vec![None, None]);
+    let mut current = vec![None, None];
     let mut emitted = Vec::new();
     merge_facet_dicts(
+        &mut current,
         2,
-        |s| {
-            if streams[s].is_empty() {
-                cur.borrow_mut()[s] = None;
-                Ok(None)
-            } else {
-                let (t, c) = streams[s].remove(0);
-                cur.borrow_mut()[s] = Some(c);
-                Ok(Some(t.to_vec()))
-            }
+        |current, s| {
+            let next = (!streams[s].is_empty()).then(|| streams[s].remove(0));
+            current[s] = next.map(|(_, count)| count);
+            Ok(next.map(|(term, _)| term.to_vec()))
         },
-        |s| Ok(cur.borrow()[s].unwrap_or(0)),
+        |current, s| Ok(current[s].unwrap_or(0)),
         |t, total| {
             emitted.push((String::from_utf8(t.to_vec()).unwrap(), total));
             Ok(())
@@ -733,7 +730,7 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
         raw: Vec<u8>,
         out: Vec<u8>,
     }
-    impl JsonbWalkHost for MockJsonb {
+    impl ValueHost for MockJsonb {
         fn check_interrupts(&mut self) -> Result<(), SiftError> {
             Ok(())
         }
@@ -746,6 +743,8 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
             self.out.extend_from_slice(bytes);
             Ok(())
         }
+    }
+    impl JsonbWalkHost for MockJsonb {
         fn emit_numeric(&mut self, _off: i32, _len: i32) -> Result<(), SiftError> {
             self.out.extend_from_slice(b"42");
             Ok(())

@@ -21,16 +21,6 @@
 #include "postgres/reset.h"
 #define ULL(x)			((unsigned long long) (x))
 #define WBUF_LEN		(SIFT_MAX_TERM_BYTES + 1)
-#define sift_rs_analyzer_ts ((void *(*)(const SiftAnalyzer *a)) sift_vtbl_bm25_host[59])
-static inline void analyzer_ts_begin(SiftAnalyzer *a) {
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-	void	   *ts = sift_rs_analyzer_ts(a);
-	if (ts != NULL)
-		sift_ts_begin((SiftTsStem *) ts);
-#else
-	(void) a;
-#endif
-}
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define R3_TRY_BEGIN() \
 	do { \
@@ -297,19 +287,6 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_encoding, (int64 arg_i0, bool *arg_b0, void *arg_
 	int sub = (int) arg_i0;
 	if (sub == 0)
 		(*arg_b0) = GetDatabaseEncoding() == PG_UTF8;
-	else if (sub == 1)
-		analyzer_ts_begin((SiftAnalyzer *) arg_p0);
-	else if (sub == 2) {
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-		if (arg_p0 != NULL)
-			sift_ts_begin((SiftTsStem *) arg_p0);
-#endif
-	} else if (sub == 3)
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-		(*arg_p2) = sift_ts_open((const char *) arg_p0, (MemoryContext) (*arg_p1));
-#else
-		(*arg_p2) = NULL;
-#endif
 	else if (sub == 4) {
 		int			enc = GetDatabaseEncoding();
 		if (enc != PG_UTF8 && enc != PG_SQL_ASCII)

@@ -643,28 +643,6 @@ typedef struct
 extern SiftStatus bm25_pg_cache_action(Bm25PgCacheAction *a, SiftErrBuf *err);
 typedef struct
 {
-	bool valid;
-	void *index;
-	void *keys;
-	void *analyzer;
-} Bm25PgInitKeys;
-extern SiftStatus bm25_pg_init_keys(Bm25PgInitKeys *a, SiftErrBuf *err);
-typedef struct
-{
-	void *keys;
-	void *index;
-} Bm25PgKeyIndex;
-extern SiftStatus bm25_pg_key_index(Bm25PgKeyIndex *a, SiftErrBuf *err);
-typedef struct
-{
-	bool valid;
-	int64 column;
-	void *keys;
-	void *output;
-} Bm25PgKeyOutput;
-extern SiftStatus bm25_pg_key_output(Bm25PgKeyOutput *a, SiftErrBuf *err);
-typedef struct
-{
 	void *slot;
 	void *info;
 	void *heap;
@@ -673,13 +651,6 @@ typedef struct
 	void *nulls;
 } Bm25PgFormKeys;
 extern SiftStatus bm25_pg_form_keys(Bm25PgFormKeys *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 column;
-	void *keys;
-	uint64 value, hash, seed;
-} Bm25PgHashKey;
-extern SiftStatus bm25_pg_hash_key(Bm25PgHashKey *a, SiftErrBuf *err);
 typedef struct
 {
 	void *array;
@@ -721,79 +692,8 @@ typedef struct
 extern SiftStatus bm25_pg_read_attributes(Bm25PgReadAttributes *a, SiftErrBuf *err);
 typedef struct
 {
-	bool enabled;
-	void *heap;
-} Bm25PgStagesRows;
-extern SiftStatus bm25_pg_stages_rows(Bm25PgStagesRows *a, SiftErrBuf *err);
-typedef struct
-{
 	bool wait, conflict;
 	uint64 relation;
 } Bm25PgLockConflicts;
 extern SiftStatus bm25_pg_lock_conflicts(Bm25PgLockConflicts *a, SiftErrBuf *err);
-typedef struct
-{
-	bool snapshot, window;
-	void *index;
-	void *heap;
-	void *analyzer;
-	void *keys;
-	void *state;
-	void *context;
-	void *slot;
-	void *info;
-} Bm25PgOpenText;
-extern SiftStatus bm25_pg_open_text(Bm25PgOpenText *a, SiftErrBuf *err);
-typedef struct
-{
-	bool snapshot;
-	void *state;
-	void *context;
-	void *slot;
-	void *estate;
-	void *heap;
-} Bm25PgCloseText;
-extern SiftStatus bm25_pg_close_text(Bm25PgCloseText *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	void *heap;
-	void *context;
-	void *keys;
-	void *texts;
-	void *unique_keys;
-	void *has_keys;
-	void *order;
-	uint64 value;
-} Bm25PgTextState;
-extern SiftStatus bm25_pg_text_state(Bm25PgTextState *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	void *info;
-} Bm25PgSetTextState;
-extern SiftStatus bm25_pg_set_text_state(Bm25PgSetTextState *a, SiftErrBuf *err);
-typedef struct
-{
-	bool found;
-	void *state;
-	uint64 block, offset;
-} Bm25PgFetchText;
-extern SiftStatus bm25_pg_fetch_text(Bm25PgFetchText *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	void *values;
-	void *nulls;
-	void *context;
-	void *keys;
-	void *analyzer;
-} Bm25PgTextKeys;
-extern SiftStatus bm25_pg_text_keys(Bm25PgTextKeys *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	uint64 block, offset, order;
-} Bm25PgFetchOrder;
-extern SiftStatus bm25_pg_fetch_order(Bm25PgFetchOrder *a, SiftErrBuf *err);
 #endif

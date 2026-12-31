@@ -1,9 +1,9 @@
 use super::host;
-use crate::SiftAnalyzerConfig;
 use crate::bm25::{
     sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level,
     sift_agg_upper_paths, sift_query_touches_sift,
 };
+use crate::dispatch::live::index_analyzer_config;
 use crate::planner_maintenance::pg_syms::{
     CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
@@ -108,38 +108,8 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
             crate::bm25::sift_store_verify(idx);
             let snap = crate::bm25::sift_dir_read(idx);
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
-            let mut cfg = SiftAnalyzerConfig::default();
-            crate::entry::misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
+            let cfg = crate::host::unwrap_or_raise(index_analyzer_config(idx));
             host::check_options(idx, snap.cast(), crate::host::ffi_input(cfg.tsconfig.as_ptr()), u64::from(cfg.hash));
-        })
-    });
-}
-pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
-    _index: *mut sift_abi::HostRel,
-    tid: *mut c_void,
-    values: *mut usize,
-    isnull: *mut bool,
-    alive: bool,
-    state: *mut c_void,
-) {
-    if !alive {
-        return;
-    }
-    crate::index_access::pg_call(ptr::null_mut(), || {
-        pg_try(|| unsafe {
-            let fields = state.cast::<*mut c_void>();
-            let keys = *fields;
-            let rowcx = *fields.add(1);
-            let rs_ctx = *fields.add(2);
-            crate::dispatch::pg_mcxt_reset(rowcx.cast());
-            let t = crate::index_access::doc::sift_bm25_keys_doc(keys.cast(), values.cast(), isnull, rowcx.cast());
-            if !t.is_null() {
-                let mut ptr = ptr::null();
-                let mut len: c_int = 0;
-                crate::dispatch::pos_text_slice(t, &mut ptr, &mut len);
-                let _ =
-                    crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(rs_ctx.cast(), tid.cast(), ptr, len);
-            }
         })
     });
 }

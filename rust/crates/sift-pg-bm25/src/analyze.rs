@@ -1,559 +1,334 @@
-use crate::consts::{SIFT_STEM_NONE, SIFT_STEM_TS};
-use crate::guard::opt_slice;
-use crate::{
-    SiftAnalyzerConfig, SiftBm25Limits, SiftTermFreq, SiftToken, SiftTokenStream, c_array_bytes, c_str_bytes,
-    write_c_array,
-};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::analyze::stem::stem_en_in_place;
+use crate::analyze_api::TokensForC;
+use crate::consts::{SIFT_STEM_NONE, SIFT_STEM_TS, SIFT_UNIQUE_TERM_BYTES};
+use crate::dispatch::sift_bm25_host_check_encoding;
+use crate::query_api::{max_doc_length, max_fold_bytes};
+use crate::terms::{SiftTermFreq, TermBuffer};
+use crate::{SiftAnalyzerConfig, c_array_bytes, write_c_array};
 use sift_bm25::analyze::{
     Analyzer, AnalyzerConfig, DocBagScratch, SIFT_ANALYZER_VERSION, Stemmer, Token, check_folded, field_term_index,
-    parse_and_validate_fields_max, term_encode_field_lim,
 };
-use sift_bm25::varint::{term_hash, term_hash64};
-use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
+use sift_bm25::varint::term_hash;
+use sift_bm25::{SIFT_MAX_DL, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
+
+#[cfg(feature = "host-pg")]
+pub use crate::index_access::ts::Lexemes;
+
 const SIFT_STEM_EN: u8 = 1;
 const KEEP_BYTES: usize = 1024 * 1024;
-unsafe extern "C" {
-    pub(crate) fn sift_host_ts_stem(
-        ts: *mut sift_abi::handles::SiftTsStem,
-        w: *mut c_char,
-        len: c_int,
-        out_len: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-#[derive(Debug)]
-pub struct RsAnalyzer {
-    pub inner: Analyzer,
-    pub c_cfg: SiftAnalyzerConfig,
-    ts: *mut c_void,
-    pub build_budget: usize,
-    pub buf: Vec<u8>,
-    pub pfx_buf: Vec<u8>,
-    pub fold_buf: Vec<u8>,
-    pub toks: Vec<SiftToken>,
-    pub terms: Vec<SiftTermFreq>,
-    pub spare: Vec<SiftTermFreq>,
-    pub pbuf: Vec<u8>,
-    pub scratch: Vec<u8>,
-    pub doc_scratch: DocBagScratch,
-}
-impl RsAnalyzer {
-    pub fn live_buffer_bytes(&self) -> usize {
-        self.buf.capacity()
-            + self.pfx_buf.capacity()
-            + self.fold_buf.capacity()
-            + self.toks.capacity() * core::mem::size_of::<SiftToken>()
-            + self.terms.capacity() * core::mem::size_of::<SiftTermFreq>()
-            + self.spare.capacity() * core::mem::size_of::<SiftTermFreq>()
-            + self.pbuf.capacity()
-            + self.scratch.capacity()
-            + self.doc_scratch.buffer_bytes()
+
+/// The dictionaries of a text search configuration, which only PostgreSQL has.
+#[cfg(not(feature = "host-pg"))]
+#[derive(Copy, Clone, Debug)]
+pub enum Lexemes {}
+
+#[cfg(not(feature = "host-pg"))]
+impl Lexemes {
+    const fn of(_config: &SiftAnalyzerConfig) -> Result<Option<Self>, SiftError> {
+        Ok(None)
     }
-    pub fn budget_exceeded(&self, extra: usize) -> bool {
-        self.build_budget > 0 && self.live_buffer_bytes().saturating_add(extra) > self.build_budget
+
+    const fn begin(self) {
+        match self {}
     }
-    pub fn check_fold_len(&self, len: c_int, limits: &SiftBm25Limits, always: bool) -> Result<(), SiftError> {
-        if always || (self.c_cfg.keyword && (self.c_cfg.case_fold || self.c_cfg.accent_fold)) {
-            check_folded(len.max(0) as usize, limits.fold_bytes.max(0) as usize)?;
-        }
-        Ok(())
-    }
-    pub(crate) fn has_ts(&self) -> bool {
-        !self.ts.is_null()
-    }
-    pub fn scan_tokens_checked(&self, src: &[u8]) -> Result<Vec<Token>, SiftError> {
-        if !self.has_ts() {
-            return Ok(self.inner.analyze_tokens(src));
-        }
-        let mut out = Vec::new();
-        let mut off = 0usize;
-        let mut pos = 0u32;
-        let mut scratch = Vec::with_capacity(64);
-        let mut ts_err: Option<SiftError> = None;
-        loop {
-            let prev = off;
-            let mut gap = 0u32;
-            let mut cb = |w: &mut [u8], n: usize| self.call_ts_stem(w, n, &mut ts_err);
-            let start = self.inner.scan_token_with_ts(src, &mut off, &mut scratch, &mut gap, Some(&mut cb));
-            if let Some(e) = ts_err.take() {
-                return Err(e);
-            }
-            let Some(start) = start else {
-                break;
-            };
-            gap = gap.wrapping_add(self.inner.section_gap_bytes(&src[prev..start]));
-            pos = pos.wrapping_add(gap);
-            out.push(Token { term: scratch.clone(), pos, start, end: off });
-            pos = pos.wrapping_add(1);
-        }
-        Ok(out)
-    }
-    pub(crate) fn call_ts_stem(&self, w: &mut [u8], n: usize, err_slot: &mut Option<SiftError>) -> i32 {
-        if !self.has_ts() || err_slot.is_some() {
-            return n as i32;
-        }
-        let w = &mut w[..n.max(SIFT_MAX_TERM_BYTES)];
-        let mut out_len: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_host_ts_stem(self.ts.cast(), w.as_mut_ptr().cast::<c_char>(), n as i32, &mut out_len, &mut eb)
-        };
-        if !st.is_ok() {
-            *err_slot = Some(sift_pg_base::guard::err_from_buf(st, &eb));
-            return 0;
-        }
-        out_len
+
+    const fn stem(self, _word: &mut [u8], _length: usize) -> Result<i32, SiftError> {
+        match self {}
     }
 }
-fn c_cfg_to_rust(cfg: &SiftAnalyzerConfig) -> AnalyzerConfig {
-    let stemmer = match cfg.stemmer {
-        SIFT_STEM_EN => Stemmer::En,
-        SIFT_STEM_TS => {
-            let s = String::from_utf8_lossy(c_array_bytes(&cfg.tsconfig)).into_owned();
-            Stemmer::Ts(s)
-        }
-        _ => Stemmer::None,
-    };
-    let fields_str = String::from_utf8_lossy(c_array_bytes(&cfg.field_names));
-    let fields: Vec<String> =
-        if fields_str.is_empty() { Vec::new() } else { fields_str.split(',').map(str::to_owned).collect() };
-    let mut out = AnalyzerConfig {
-        case_fold: cfg.case_fold,
-        accent_fold: cfg.accent_fold,
-        stemmer,
-        prefix_len: cfg.prefix_len,
-        fields,
-        keyword: cfg.keyword,
-        hash: cfg.hash,
-    };
-    out.refresh_hash();
-    out
-}
-pub(crate) fn refresh_c_config_hash(cfg: &mut SiftAnalyzerConfig) {
-    let mut key = Vec::with_capacity(16 + 128);
-    key.push(SIFT_ANALYZER_VERSION);
-    key.push(u8::from(cfg.case_fold));
-    key.push(u8::from(cfg.accent_fold));
-    key.push(cfg.stemmer);
-    if cfg.stemmer == SIFT_STEM_TS {
-        key.extend_from_slice(c_array_bytes(&cfg.tsconfig));
-        key.push(0);
-    }
-    if cfg.prefix_len != 0 {
-        key.push(2);
-        key.push(cfg.prefix_len);
-    }
-    if cfg.nfields != 0 {
-        key.push(3);
-        key.push(cfg.nfields);
-    }
-    if cfg.keyword {
-        key.push(4);
-    }
-    cfg.hash = term_hash(&key);
-}
-fn builtin_stemmer(name: &[u8]) -> Option<u8> {
+
+/// The options of a stemmer name, or `None` when it names a text search configuration.
+pub(crate) fn builtin_stemmer(name: &[u8]) -> Option<u8> {
     Stemmer::builtin(name).map(|stemmer| stemmer.code())
 }
-pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u64 {
-    if len <= 0 || term.is_null() {
-        return term_hash64(&[]);
+
+impl SiftAnalyzerConfig {
+    pub fn new(case_fold: bool, accent_fold: bool) -> Self {
+        let mut config = Self {
+            case_fold,
+            accent_fold,
+            stemmer: SIFT_STEM_NONE,
+            prefix_len: 0,
+            nfields: 0,
+            field_names: [0; _],
+            tsconfig: [0; _],
+            keyword: false,
+            hash: 0,
+        };
+        config.refresh_hash();
+        config
     }
-    let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
-    term_hash64(bytes)
-}
-pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 {
-    if len <= 0 || term.is_null() {
-        return term_hash(&[]);
+
+    pub fn set_keyword(&mut self, keyword: bool) {
+        self.keyword = keyword;
+        self.refresh_hash();
     }
-    let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
-    term_hash(bytes)
-}
-pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_int {
-    if len <= 0 || w.is_null() {
-        return len.max(0);
+
+    pub fn set_accent_fold(&mut self, accent_fold: bool) {
+        self.accent_fold = accent_fold;
+        self.refresh_hash();
     }
-    let buf = unsafe { sift_pg_base::guard::opt_slice_mut(w.cast::<u8>(), len.max(0) as usize) };
-    stem_en_in_place(buf, len as usize) as i32
-}
-#[cfg(feature = "host-pg")]
-pub fn sift_analyze_init() {}
-pub unsafe fn sift_analyze_stemmer(name: *const c_char) -> u32 {
-    let bytes = unsafe { c_str_bytes(name) };
-    u32::from(builtin_stemmer(bytes).unwrap_or(SIFT_STEM_TS))
-}
-pub unsafe extern "C" fn sift_analyzer_config_default(cfg: *mut SiftAnalyzerConfig) {
-    unsafe { sift_analyzer_config_set(cfg, true, true, u32::from(SIFT_STEM_NONE)) };
-}
-pub unsafe extern "C" fn sift_analyzer_config_set(
-    cfg: *mut SiftAnalyzerConfig,
-    case_fold: bool,
-    accent_fold: bool,
-    stemmer: u32,
-) {
-    let Some(c) = (unsafe { cfg.as_mut() }) else {
-        return;
-    };
-    c.case_fold = case_fold;
-    c.accent_fold = accent_fold;
-    c.stemmer = stemmer as u8;
-    c.prefix_len = 0;
-    c.nfields = 0;
-    c.field_names.fill(0);
-    c.tsconfig.fill(0);
-    c.keyword = false;
-    refresh_c_config_hash(c);
-}
-pub unsafe fn sift_analyzer_config_set_keyword(cfg: *mut SiftAnalyzerConfig, keyword: bool) {
-    let Some(c) = (unsafe { cfg.as_mut() }) else {
-        return;
-    };
-    c.keyword = keyword;
-    refresh_c_config_hash(c);
-}
-pub unsafe fn sift_analyzer_config_set_accent_fold(cfg: *mut SiftAnalyzerConfig, accent_fold: bool) {
-    let Some(c) = (unsafe { cfg.as_mut() }) else {
-        return;
-    };
-    c.accent_fold = accent_fold;
-    refresh_c_config_hash(c);
-}
-pub unsafe fn sift_analyzer_config_set_stemmer(cfg: *mut SiftAnalyzerConfig, name: *const c_char) {
-    let Some(c) = (unsafe { cfg.as_mut() }) else {
-        return;
-    };
-    let bytes = unsafe { c_str_bytes(name) };
-    if let Some(id) = builtin_stemmer(bytes) {
-        c.tsconfig[0] = 0;
-        c.stemmer = id;
-    } else {
-        c.stemmer = SIFT_STEM_TS;
-        write_c_array(&mut c.tsconfig, bytes);
+
+    pub fn set_stemmer(&mut self, name: &[u8]) {
+        let builtin = builtin_stemmer(name);
+        self.stemmer = builtin.unwrap_or(SIFT_STEM_TS);
+        write_c_array(&mut self.tsconfig, if builtin.is_some() { &[] } else { name });
+        self.refresh_hash();
     }
-    refresh_c_config_hash(c);
-}
-pub unsafe fn sift_analyzer_config_agrees(a: *const SiftAnalyzerConfig, b: *const SiftAnalyzerConfig) -> bool {
-    let (Some(a), Some(b)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
-        return false;
-    };
-    a.case_fold == b.case_fold
-        && a.accent_fold == b.accent_fold
-        && a.stemmer == b.stemmer
-        && c_array_bytes(&a.tsconfig) == c_array_bytes(&b.tsconfig)
-        && a.keyword == b.keyword
-        && c_array_bytes(&a.field_names) == c_array_bytes(&b.field_names)
-}
-pub unsafe fn sift_rs_analyze_validate_fields(
-    names: *const c_char,
-    max_fields: c_int,
-) -> Result<(), sift_host::SiftError> {
-    let bytes = unsafe { c_str_bytes(names) };
-    let name_str = String::from_utf8_lossy(bytes);
-    let _ = parse_and_validate_fields_max(&name_str, max_fields.max(0) as usize)?;
-    Ok(())
-}
-pub unsafe fn sift_rs_analyzer_config_set_synthetic(
-    cfg: *mut SiftAnalyzerConfig,
-    prefix_len: c_int,
-    fields: *const c_char,
-    max_fields: c_int,
-) -> Result<(), sift_host::SiftError> {
-    let c =
-        unsafe { cfg.as_mut() }.ok_or_else(|| SiftError::invalid("sift_analyzer_config_set_synthetic: null config"))?;
-    let bytes = unsafe { c_str_bytes(fields) };
-    c.prefix_len = prefix_len as u8;
-    write_c_array(&mut c.field_names, bytes);
-    let stored = c_array_bytes(&c.field_names);
-    let max_f = max_fields.max(0) as usize;
-    let mut n = 0usize;
-    if !stored.is_empty() {
-        for part in stored.split(|&b| b == b',') {
-            n += 1;
-            if part.is_empty() || n > max_f {
-                let s = String::from_utf8_lossy(stored);
-                return Err(SiftError::limit(
-                    format!("sift fields \"{s}\" name an empty section or more than {max_f} sections"),
-                    format!("Recreate the index with at most {max_f} field names and no empty one."),
-                ));
-            }
+
+    pub fn set_prefix_len(&mut self, length: u8) {
+        self.prefix_len = length;
+        self.refresh_hash();
+    }
+
+    /// Sets the names of the sections, separated by commas.
+    pub fn set_fields(&mut self, names: &[u8], limit: usize) -> Result<(), SiftError> {
+        write_c_array(&mut self.field_names, names);
+        let stored = c_array_bytes(&self.field_names);
+        let count = if stored.is_empty() { 0 } else { stored.split(|&b| b == b',').count() };
+        if count > limit || (count > 0 && stored.split(|&b| b == b',').any(<[u8]>::is_empty)) {
+            let names = String::from_utf8_lossy(stored);
+            return Err(SiftError::limit(
+                format!("sift fields \"{names}\" name an empty section or more than {limit} sections"),
+                format!("Recreate the index with at most {limit} field names and no empty one."),
+            ));
         }
-    }
-    c.nfields = n as u8;
-    refresh_c_config_hash(c);
-    Ok(())
-}
-pub unsafe fn sift_rs_analyzer_create(cfg: *const SiftAnalyzerConfig, utf8: bool, ts: *mut c_void) -> *mut RsAnalyzer {
-    let Some(c_cfg) = (unsafe { cfg.as_ref() }).copied() else {
-        return ptr::null_mut();
-    };
-    let rust_cfg = c_cfg_to_rust(&c_cfg);
-    let inner = Analyzer::with_encoding(rust_cfg, utf8);
-    Box::into_raw(Box::new(RsAnalyzer {
-        inner,
-        c_cfg,
-        ts,
-        build_budget: 0,
-        buf: Vec::new(),
-        pfx_buf: Vec::new(),
-        fold_buf: Vec::new(),
-        toks: Vec::new(),
-        terms: Vec::new(),
-        spare: Vec::new(),
-        pbuf: Vec::new(),
-        scratch: Vec::new(),
-        doc_scratch: DocBagScratch::default(),
-    }))
-}
-pub unsafe extern "C" fn sift_rs_analyzer_drop(a: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(a.cast::<RsAnalyzer>()) };
-}
-pub unsafe extern "C" fn sift_rs_analyzer_ts(a: *const RsAnalyzer) -> *mut c_void {
-    unsafe { a.as_ref() }.map_or(ptr::null_mut(), |an| an.ts)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_prefix_len(a: *const RsAnalyzer) -> c_int {
-    unsafe { a.as_ref() }.map_or(0, |an| c_int::from(an.c_cfg.prefix_len))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_nfields(a: *const RsAnalyzer) -> c_int {
-    unsafe { a.as_ref() }.map_or(0, |an| c_int::from(an.c_cfg.nfields))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_field_names(a: *const RsAnalyzer) -> *const c_char {
-    unsafe { a.as_ref() }.map_or(c"".as_ptr(), |an| an.c_cfg.field_names.as_ptr())
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_field(a: *const RsAnalyzer, name: *const c_char, len: c_int) -> c_int {
-    let Some(an) = (unsafe { a.as_ref() }) else {
-        return 0;
-    };
-    if len <= 0 || name.is_null() {
-        return 0;
-    }
-    let needle = unsafe { opt_slice(name.cast::<u8>(), len.max(0) as usize) };
-    let stored = c_array_bytes(&an.c_cfg.field_names);
-    if stored.is_empty() {
-        return 0;
-    }
-    for (idx, part) in stored.split(|&b| b == b',').enumerate() {
-        if part.len() == needle.len() && part.eq_ignore_ascii_case(needle) {
-            return (idx + 1) as i32;
-        }
-    }
-    0
-}
-pub unsafe extern "C" fn sift_analyzer_set_positions(a: *mut RsAnalyzer, on: bool) {
-    if let Some(an) = unsafe { a.as_mut() } {
-        an.inner.set_positions(on);
-    }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_analyzer_set_build_budget(a: *mut RsAnalyzer, budget: usize) {
-    if let Some(an) = unsafe { a.as_mut() } {
-        an.build_budget = budget;
-    }
-}
-pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
-    let Some(an) = (unsafe { a.as_mut() }) else {
-        return;
-    };
-    if an.buf.capacity() > KEEP_BYTES {
-        an.buf = Vec::new();
-    }
-    if an.pfx_buf.capacity() > KEEP_BYTES {
-        an.pfx_buf = Vec::new();
-    }
-    if an.fold_buf.capacity() > KEEP_BYTES {
-        an.fold_buf = Vec::new();
-    }
-    if an.toks.capacity() * core::mem::size_of::<SiftToken>() > KEEP_BYTES {
-        an.toks = Vec::new();
-    }
-    if an.terms.capacity() * core::mem::size_of::<SiftTermFreq>() > KEEP_BYTES {
-        an.terms = Vec::new();
-    }
-    if an.spare.capacity() * core::mem::size_of::<SiftTermFreq>() > KEEP_BYTES {
-        an.spare = Vec::new();
-    }
-    if an.pbuf.capacity() > KEEP_BYTES {
-        an.pbuf = Vec::new();
-    }
-    an.doc_scratch.shrink_if_over(KEEP_BYTES);
-}
-pub unsafe fn sift_rs_field_dl(terms: &[SiftTermFreq], nterms: c_int, nfields: c_int, dl: *mut u16, max_dl: u32) {
-    unsafe {
-        if nfields <= 0 || dl.is_null() {
-            return;
-        }
-        let nf = nfields as usize;
-        let dl_slice = sift_pg_base::guard::opt_slice_mut(dl, nf);
-        dl_slice.fill(0);
-        if nterms <= 0 || terms.is_empty() {
-            return;
-        }
-        let cap_dl = max_dl.min(u32::from(SIFT_MAX_DL));
-        let slice = terms;
-        for t in slice {
-            if t.len > 1 && !t.term.is_null() {
-                let b = opt_slice(t.term.cast::<u8>(), usize::from(t.len));
-                if let Some(fi) = field_term_index(b[0], nf)
-                    && b[1] != SIFT_PREFIX_SEP
-                {
-                    let v = (u32::from(dl_slice[fi]) + u32::from(t.tf)).min(cap_dl);
-                    dl_slice[fi] = v as u16;
-                }
-            }
-        }
-    }
-}
-pub unsafe fn sift_rs_term_encode_field(
-    dst: *mut c_char,
-    field: c_int,
-    word: *const c_char,
-    n: c_int,
-    utf8: bool,
-    max_term_bytes: c_int,
-) -> c_int {
-    if dst.is_null() || field <= 0 || field > SIFT_MAX_FIELDS as i32 || n < 0 {
-        return 0;
-    }
-    let w = unsafe { opt_slice(word.cast::<u8>(), n.max(0) as usize) };
-    let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
-    let enc = term_encode_field_lim(field as u8, w, utf8, lim);
-    unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };
-    enc.len() as i32
-}
-pub unsafe extern "C" fn sift_analyze_begin(ts: *mut SiftTokenStream, text: *const c_char, len: c_int) {
-    if let Some(s) = unsafe { ts.as_mut() } {
-        *s = SiftTokenStream { text, len, off: 0, pos: 0 };
-    }
-}
-pub unsafe fn sift_rs_analyze_tokens(
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-    lim: *const SiftBm25Limits,
-    out: *mut *mut SiftToken,
-    out_ntok: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_tokens: null analyzer"))?;
-        let limits = lim.as_ref().copied().unwrap_or_default();
-        let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
-        an.check_fold_len(len, &limits, false)?;
-        let tokens = an.tokens(src)?;
-        sift_pg_base::guard::write_opt(out, tokens.as_mut_ptr());
-        *out_ntok = tokens.len() as c_int;
+        self.nfields = count as u8;
+        self.refresh_hash();
         Ok(())
     }
-}
-impl RsAnalyzer {
-    fn tokens(&mut self, src: &[u8]) -> Result<&mut [SiftToken], SiftError> {
-        let toks = self.scan_tokens_checked(src)?;
-        self.buf.clear();
-        self.toks.clear();
-        let mut offs: Vec<(usize, u16, u32, u32, u32)> = Vec::with_capacity(toks.len());
-        for t in toks {
-            let boff = self.buf.len();
-            self.buf.extend_from_slice(&t.term);
-            offs.push((boff, t.term.len() as u16, t.pos, t.start as u32, t.end as u32));
+
+    pub fn clear_fields(&mut self) {
+        self.field_names.fill(0);
+        self.nfields = 0;
+        self.refresh_hash();
+    }
+
+    /// Tells if both make the same words of a text.
+    pub fn agrees(&self, other: &Self) -> bool {
+        self.case_fold == other.case_fold
+            && self.accent_fold == other.accent_fold
+            && self.stemmer == other.stemmer
+            && c_array_bytes(&self.tsconfig) == c_array_bytes(&other.tsconfig)
+            && self.keyword == other.keyword
+            && c_array_bytes(&self.field_names) == c_array_bytes(&other.field_names)
+    }
+
+    pub fn text_search_config(&self) -> Option<&[u8]> {
+        (self.stemmer == SIFT_STEM_TS).then(|| c_array_bytes(&self.tsconfig))
+    }
+
+    /// The name that [`Self::set_stemmer`] takes.
+    pub fn stemmer_name(&self) -> &[u8] {
+        if self.stemmer == SIFT_STEM_EN { b"en" } else { c_array_bytes(&self.tsconfig) }
+    }
+
+    fn refresh_hash(&mut self) {
+        let flags = [SIFT_ANALYZER_VERSION, self.case_fold.into(), self.accent_fold.into(), self.stemmer];
+        let mut key = Vec::with_capacity(16 + self.tsconfig.len());
+        key.extend_from_slice(&flags);
+        if let Some(name) = self.text_search_config() {
+            key.extend_from_slice(name);
+            key.push(0);
         }
-        self.toks.reserve(offs.len());
-        for (boff, tlen, tpos, start, end) in offs {
-            let ptr = self.buf[boff..].as_ptr().cast();
-            self.toks.push(SiftToken { str: ptr, len: tlen, pos: tpos, start, end });
+        if self.prefix_len != 0 {
+            key.extend_from_slice(&[2, self.prefix_len]);
         }
-        Ok(&mut self.toks)
+        if self.nfields != 0 {
+            key.extend_from_slice(&[3, self.nfields]);
+        }
+        if self.keyword {
+            key.push(4);
+        }
+        self.hash = term_hash(&key);
+    }
+
+    fn to_analyzer(self) -> AnalyzerConfig {
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let stemmer = match self.stemmer {
+            SIFT_STEM_EN => Stemmer::En,
+            SIFT_STEM_TS => Stemmer::Ts(text(c_array_bytes(&self.tsconfig))),
+            _ => Stemmer::None,
+        };
+        let names = text(c_array_bytes(&self.field_names));
+        let mut config = AnalyzerConfig {
+            case_fold: self.case_fold,
+            accent_fold: self.accent_fold,
+            stemmer,
+            prefix_len: self.prefix_len,
+            fields: if names.is_empty() { Vec::new() } else { names.split(',').map(str::to_owned).collect() },
+            keyword: self.keyword,
+            hash: self.hash,
+        };
+        config.refresh_hash();
+        config
     }
 }
-pub unsafe fn sift_rs_analyze_next(
-    a: *mut RsAnalyzer,
-    ts: *mut SiftTokenStream,
-    tok: *mut SiftToken,
-    lim: *const SiftBm25Limits,
-    has_next: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_next: null analyzer"))?;
-            let st = ts.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_next: null stream"))?;
-            let limits = lim.as_ref().copied().unwrap_or_default();
-            *has_next = false;
-            an.check_fold_len(st.len, &limits, false)?;
-            let src = opt_slice(st.text.cast::<u8>(), st.len.max(0) as usize);
-            if let Some(next) = an.next_token(src, st)? {
-                sift_pg_base::guard::write_opt(tok, next);
-                *has_next = true;
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+
+impl Default for SiftAnalyzerConfig {
+    fn default() -> Self {
+        Self::new(true, true)
     }
 }
+
+/// Makes words and terms of texts. The buffers stay from one text to the next.
+#[derive(Debug)]
+pub struct RsAnalyzer {
+    pub(crate) inner: Analyzer,
+    pub(crate) config: SiftAnalyzerConfig,
+    pub(crate) prefix_bytes: Vec<u8>,
+    pub(crate) document: DocBagScratch,
+    pub(crate) terms: TermBuffer,
+    pub(crate) key_term: [u8; SIFT_UNIQUE_TERM_BYTES],
+    pub(crate) budget: Option<usize>,
+    pub(crate) tokens_for_c: TokensForC,
+    lexemes: Option<Lexemes>,
+}
+
+/// A place in a text, whose next word [`RsAnalyzer::next_word`] reads.
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct WordStream {
+    pub at: usize,
+    pub position: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Word {
+    pub position: u32,
+    pub start: usize,
+    pub end: usize,
+}
+
 impl RsAnalyzer {
-    pub(crate) fn next_token(&mut self, src: &[u8], st: &mut SiftTokenStream) -> Result<Option<SiftToken>, SiftError> {
-        let prev = st.off.max(0) as usize;
-        let mut off = prev;
-        let mut gap = 0u32;
-        let mut ts_err: Option<SiftError> = None;
-        let mut scratch = core::mem::take(&mut self.scratch);
-        let start = if self.has_ts() {
-            let mut cb = |w: &mut [u8], n: usize| self.call_ts_stem(w, n, &mut ts_err);
-            self.inner.scan_token_with_ts(src, &mut off, &mut scratch, &mut gap, Some(&mut cb))
-        } else {
-            self.inner.scan_token_with_ts::<fn(&mut [u8], usize) -> i32>(src, &mut off, &mut scratch, &mut gap, None)
-        };
-        self.scratch = scratch;
-        if let Some(e) = ts_err {
-            return Err(e);
+    pub fn new(config: SiftAnalyzerConfig, utf8: bool, lexemes: Option<Lexemes>) -> Self {
+        Self {
+            inner: Analyzer::with_encoding(config.to_analyzer(), utf8),
+            config,
+            prefix_bytes: Vec::new(),
+            document: DocBagScratch::default(),
+            terms: TermBuffer::default(),
+            key_term: [0; _],
+            budget: None,
+            tokens_for_c: TokensForC::default(),
+            lexemes,
         }
+    }
+
+    /// An analyzer for texts of this database.
+    pub fn open(config: SiftAnalyzerConfig) -> Result<Self, SiftError> {
+        Ok(Self::new(config, sift_bm25_host_check_encoding()?, Lexemes::of(&config)?))
+    }
+
+    pub fn set_positions(&mut self, on: bool) {
+        self.inner.set_positions(on);
+    }
+
+    /// Limits the memory of the terms of one text.
+    pub fn set_budget(&mut self, bytes: usize) {
+        self.budget = Some(bytes);
+    }
+
+    /// Gives back what a long text needed.
+    pub fn reset(&mut self) {
+        if self.prefix_bytes.capacity() > KEEP_BYTES {
+            self.prefix_bytes = Vec::new();
+        }
+        self.terms.shrink_if_over(KEEP_BYTES);
+        self.tokens_for_c = TokensForC::default();
+        self.document.shrink_if_over(KEEP_BYTES);
+    }
+
+    /// Prepares the cache of the dictionaries for one text.
+    pub(crate) fn begin(&self) {
+        if let Some(lexemes) = self.lexemes {
+            lexemes.begin();
+        }
+    }
+
+    /// Runs `scan` with the dictionaries, whose first error becomes the result.
+    pub(crate) fn with_lexemes<R>(
+        lexemes: Option<Lexemes>,
+        scan: impl FnOnce(Option<&mut dyn FnMut(&mut [u8], usize) -> i32>) -> R,
+    ) -> Result<R, SiftError> {
+        let Some(lexemes) = lexemes else {
+            return Ok(scan(None));
+        };
+        let mut failed = None;
+        let mut stem = |word: &mut [u8], length: usize| match failed {
+            Some(_) => length as i32,
+            None => lexemes.stem(word, length).unwrap_or_else(|error| {
+                failed = Some(error);
+                0
+            }),
+        };
+        let result = scan(Some(&mut stem));
+        failed.map_or(Ok(result), Err)
+    }
+
+    pub(crate) const fn lexemes(&self) -> Option<Lexemes> {
+        self.lexemes
+    }
+
+    fn folds_whole_text(&self) -> bool {
+        self.config.keyword && (self.config.case_fold || self.config.accent_fold)
+    }
+
+    pub(crate) fn check_length(&self, length: usize) -> Result<(), SiftError> {
+        if self.folds_whole_text() { check_folded(length, max_fold_bytes()) } else { Ok(()) }
+    }
+
+    pub fn fold(&self, text: &[u8]) -> Result<Vec<u8>, SiftError> {
+        check_folded(text.len(), max_fold_bytes())?;
+        Ok(self.inner.analyze_fold(text))
+    }
+
+    pub fn tokens(&self, text: &[u8]) -> Result<Vec<Token>, SiftError> {
+        self.check_length(text.len())?;
+        if self.lexemes.is_none() {
+            return Ok(self.inner.analyze_tokens(text));
+        }
+        self.begin();
+        let (mut tokens, mut stream, mut term) = (Vec::new(), WordStream::default(), Vec::with_capacity(64));
+        while let Some(word) = self.next_word(text, &mut stream, &mut term)? {
+            tokens.push(Token { term: term.clone(), pos: word.position, start: word.start, end: word.end });
+        }
+        Ok(tokens)
+    }
+
+    /// Reads the next word of `text` into `term`.
+    pub(crate) fn next_word(
+        &self,
+        text: &[u8],
+        stream: &mut WordStream,
+        term: &mut Vec<u8>,
+    ) -> Result<Option<Word>, SiftError> {
+        let (before, mut gap) = (stream.at, 0);
+        let start = Self::with_lexemes(self.lexemes, |mut stem| {
+            self.inner.scan_token_with_ts(text, &mut stream.at, term, &mut gap, stem.as_mut())
+        })?;
         let Some(start) = start else {
-            st.off = off as i32;
             return Ok(None);
         };
-        gap = gap.wrapping_add(self.inner.section_gap_bytes(&src[prev..start]));
-        st.pos = st.pos.wrapping_add(gap);
-        st.off = off as i32;
-        let tok = SiftToken {
-            str: self.scratch.as_ptr().cast(),
-            len: self.scratch.len() as u16,
-            pos: st.pos,
-            start: start as u32,
-            end: off as u32,
-        };
-        st.pos = st.pos.wrapping_add(1);
-        Ok(Some(tok))
+        gap = gap.wrapping_add(self.inner.section_gap_bytes(&text[before..start]));
+        let position = stream.position.wrapping_add(gap);
+        stream.position = position.wrapping_add(1);
+        Ok(Some(Word { position, start, end: stream.at }))
     }
 }
-pub unsafe fn sift_rs_analyze_fold(
-    a: *mut RsAnalyzer,
-    s: *const c_char,
-    len: c_int,
-    lim: *const SiftBm25Limits,
-    out: *mut *mut c_char,
-    out_len: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_fold: null analyzer"))?;
-        let limits = lim.as_ref().copied().unwrap_or_default();
-        an.check_fold_len(len, &limits, true)?;
-        let src = opt_slice(s.cast::<u8>(), len.max(0) as usize);
-        let folded = an.fold(src);
-        sift_pg_base::guard::write_opt(out, folded.as_mut_ptr().cast());
-        *out_len = (folded.len() - 1) as c_int;
-        Ok(())
+
+/// Counts the words of each section in `lengths`.
+pub fn field_lengths(terms: &[SiftTermFreq<'_>], lengths: &mut [u16]) {
+    if lengths.is_empty() {
+        return;
     }
-}
-impl RsAnalyzer {
-    fn fold(&mut self, src: &[u8]) -> &mut [u8] {
-        self.fold_buf = self.inner.analyze_fold(src);
-        self.fold_buf.push(0);
-        &mut self.fold_buf
+    let limit = max_doc_length().min(u32::from(SIFT_MAX_DL));
+    lengths.fill(0);
+    for term in terms {
+        if let &[field, first, ..] = term.term()
+            && first != SIFT_PREFIX_SEP
+            && let Some(field) = field_term_index(field, lengths.len())
+        {
+            lengths[field] = (u32::from(lengths[field]) + u32::from(term.tf)).min(limit) as u16;
+        }
     }
 }

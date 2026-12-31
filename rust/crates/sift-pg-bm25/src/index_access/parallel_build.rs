@@ -11,16 +11,17 @@ use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
 };
 use crate::index_access::ranges_exec::{
-    build_par_hand_over_rs, build_run_meta_rs, build_unique_part_read_rs, build_unique_spool_export_rs,
+    build_par_hand_over_rs, build_run_meta_rs, build_unique_spool_export_rs, read_unique_part,
 };
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::with_mcxt;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::HostRel;
 use sift_bm25::merge_policy::{RunLimits, RunMetric};
 use sift_host::SiftError;
-pub(crate) fn export_keys(bs: &mut BuildCtx) -> Result<(), SiftError> {
+use sift_pg_base::pg::{McxtOps, McxtRef};
+pub(crate) fn export_keys(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     for p in 0..bs.unique_partitions {
         if !bs.unique_keys[p].is_null() {
             let sp = bs.unique_keys[p];
@@ -29,13 +30,6 @@ pub(crate) fn export_keys(bs: &mut BuildCtx) -> Result<(), SiftError> {
         }
     }
     Ok(())
-}
-unsafe extern "C" fn unique_part_add_cb(ctx: *mut c_void, key: u64, blk: u32, off: u16) -> SiftStatus {
-    let ub = unsafe { &mut *(ctx.cast::<UniqueBuilder>()) };
-    match ub.add(blk, off, key) {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => e.status(),
-    }
 }
 pub(crate) fn build_unique_partition(
     shared: *mut c_void,
@@ -48,20 +42,19 @@ pub(crate) fn build_unique_partition(
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
         let cxt = crate::index_access::create_sub_mcxt(c"sift unique build partition", true)?;
         let res = with_mcxt(cxt, || {
-            let mut ub = UniqueBuilder::begin(heap, index, cxt, sinfo.budget)?;
-            let nsources = sinfo.nparticipants;
-            for src in 0..nsources {
-                build_unique_part_read_rs(shared, src, partition, unique_part_add_cb, (&raw mut ub).cast())?;
+            let mut keys = UniqueBuilder::begin(heap, index, McxtRef::from_raw(cxt), sinfo.budget)?;
+            for source in 0..sinfo.nparticipants {
+                read_unique_part(shared, source, partition, |key, blk, off| keys.add(blk, off, key))?;
                 bm25a_mem_sample();
             }
-            ub.finish()
+            keys.finish()
         });
         bm25a_mcxt_delete(cxt);
         bm25a_mem_sample();
         res
     }
 }
-fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
+fn shrink_by_group(bs: &mut BuildCtx<'_>, target: usize) -> Result<(), SiftError> {
     let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
     bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
     let lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
@@ -90,7 +83,7 @@ fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
     bs.runs.truncate(kept);
     Ok(())
 }
-fn hand_over_runs(bs: &mut BuildCtx, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
+fn hand_over_runs(bs: &mut BuildCtx<'_>, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
     with_mcxt(bs.cxt, || {
         let empty = bs.inv_empty();
         if !empty {

@@ -5,26 +5,18 @@
 mod no_server;
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
 use sift_bm25::dict::fst::FstView;
 use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_SIMD_AVX2, SIFT_SIMD_SCALAR, SiftErrBuf, SiftRsCpu, SiftStatus};
-use sift_bm25::analyze::encode_pos_record;
-use sift_pg_bm25::analyze::{
-    sift_analyze_begin, sift_analyze_stem_en, sift_analyze_stemmer, sift_analyzer_config_agrees,
-    sift_analyzer_config_default, sift_analyzer_config_set_keyword, sift_analyzer_config_set_stemmer,
-    sift_analyzer_field, sift_analyzer_nfields, sift_analyzer_prefix_len, sift_analyzer_reset,
-    sift_analyzer_set_positions, sift_rs_analyze_fold, sift_rs_analyze_next, sift_rs_analyze_tokens,
-    sift_rs_analyze_validate_fields, sift_rs_analyzer_config_set_synthetic, sift_rs_analyzer_create,
-    sift_rs_analyzer_drop, sift_rs_field_dl, sift_rs_term_encode_field, sift_term_hash, sift_term_hash64,
-};
-use sift_pg_bm25::analyze_doc::{SiftRsAnalyzeDocArgs, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
+use sift_bm25::SIFT_MAX_TERM_BYTES;
+use sift_bm25::analyze::{encode_pos_record, term_encode_field_lim};
+use sift_pg_bm25::analyze::{RsAnalyzer, field_lengths};
+use sift_pg_bm25::analyze_api::validate_fields;
 use sift_pg_bm25::bmw128::{
     SiftLive2BoundEntryC, sift_live2_bounds_checksum, sift_post_bmw128_ub_scan, sift_post_init,
     sift_rs_live2_apply_bounds,
@@ -44,10 +36,7 @@ use sift_pg_bm25::query_match::{
     sift_rs_doc_recheck, sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix, sift_rs_query_leaf_match,
     sift_rs_query_match_doc,
 };
-use sift_pg_bm25::{
-    SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode, SiftQuery, SiftTermFreq, SiftToken,
-    SiftTokenStream,
-};
+use sift_pg_bm25::{SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode, SiftQuery};
 use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
 
@@ -94,19 +83,28 @@ pub unsafe extern "C" fn sift_host_free(ptr: *mut c_void) {
     }
 }
 
-/// # Safety
-/// Test-only no-op TS stemmer stub.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_ts_stem(
-    _ts: *mut c_void,
-    _w: *mut c_char,
-    len: c_int,
-    out_len: *mut c_int,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller provides writable `out_len`.
-    unsafe { *out_len = len };
-    SiftStatus::Ok
+extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
+    def
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn bm25a_ts_register_hooks(
+    _inval: unsafe extern "C" fn(u64, c_int, u32),
+    _oldest: unsafe extern "C" fn(*mut c_void) -> u64,
+    _evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
+    _bytes: unsafe extern "C" fn(*mut c_void) -> usize,
+) {
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn bm25_pg_lexize(_request: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+    SiftStatus::ErrUnsupported
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn bm25_pg_config_map(_request: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+    SiftStatus::ErrUnsupported
 }
 
 #[unsafe(no_mangle)]
@@ -160,140 +158,132 @@ unsafe extern "C" fn sift_bm25_pg_float(value: f64, output: *mut c_void, _err: *
     SiftStatus::Ok
 }
 
+fn analyzer(prefix_len: u8, fields: &[u8]) -> RsAnalyzer {
+    let mut config = SiftAnalyzerConfig::default();
+    config.set_prefix_len(prefix_len);
+    config.set_fields(fields, 14).unwrap();
+    RsAnalyzer::new(config, true, None)
+}
+
 #[test]
-fn bm25_analyze_config_tokenize_doc_and_prefixes() {
-    let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
-    // SAFETY: `cfg` is a valid record.
-    unsafe { sift_analyzer_config_default(&raw mut cfg) };
-    assert!(cfg.case_fold && cfg.accent_fold && cfg.stemmer == 0);
+fn bm25_analyzer_options() {
+    let config = SiftAnalyzerConfig::default();
+    assert!(config.case_fold && config.accent_fold && config.stemmer_name().is_empty());
 
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: valid C strings and config pointer.
-    let st = unsafe { sift_rs_analyze_validate_fields(c"title,body".as_ptr(), 14) };
-    assert!(st.is_ok());
-    // SAFETY: valid invalid field name.
-    let st_bad = unsafe { sift_rs_analyze_validate_fields(c"BadName".as_ptr(), 14) };
-    assert!(matches!(
-        st_bad.as_ref().map_err(sift_host::SiftError::kind),
-        Err(sift_host::SiftErrorKind::InvalidParam { .. })
-    ));
+    let mut stemmed = config;
+    stemmed.set_stemmer(b"english");
+    assert_eq!(stemmed.stemmer_name(), b"en");
+    assert!(!stemmed.agrees(&config));
+    let mut keyword = config;
+    keyword.set_keyword(true);
+    assert!(!keyword.agrees(&config));
+    keyword.set_keyword(false);
+    assert!(keyword.agrees(&config) && keyword.hash == config.hash);
+    stemmed.set_stemmer(b"my_config");
+    assert_eq!(stemmed.text_search_config(), Some(&b"my_config"[..]));
+}
 
-    // SAFETY: valid pointers.
-    unsafe {
-        sift_analyzer_config_set_stemmer(&mut cfg, c"en".as_ptr());
-        assert_eq!(sift_analyze_stemmer(c"english".as_ptr()), 1);
-        assert!(sift_rs_analyzer_config_set_synthetic(&mut cfg, 3, c"title,body".as_ptr(), 14).is_ok());
+#[test]
+fn bm25_field_names() {
+    const FOURTEEN: &str = "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13,f14";
+    for (names, valid) in [
+        ("a,b", true),
+        ("a", true),
+        ("a,b,", false),
+        (",a", false),
+        ("a,,b", false),
+        ("a,a", false),
+        ("BadName", false),
+        (FOURTEEN, true),
+        (&format!("{FOURTEEN},"), false),
+    ] {
+        assert_eq!(validate_fields(names.as_bytes()).is_ok(), valid, "{names}");
     }
-    let mut cfg2 = cfg;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(sift_analyzer_config_agrees(&cfg, &cfg2));
-        sift_analyzer_config_set_keyword(&mut cfg2, true);
-        assert!(!sift_analyzer_config_agrees(&cfg, &cfg2));
-    }
+    assert!(SiftAnalyzerConfig::default().set_fields(format!("{FOURTEEN},").as_bytes(), 14).is_err());
+}
 
-    // SAFETY: valid config; drops cleanly at end of test.
-    let an = unsafe { sift_rs_analyzer_create(&cfg, true, ptr::null_mut()) };
-    assert!(!an.is_null());
-    // SAFETY: valid analyzer pointer.
-    unsafe {
-        assert_eq!(sift_analyzer_prefix_len(an), 3);
-        assert_eq!(sift_analyzer_nfields(an), 2);
-        assert_eq!(sift_analyzer_field(an, c"TITLE".as_ptr(), 5), 1);
-        assert_eq!(sift_analyzer_field(an, c"body".as_ptr(), 4), 2);
-        sift_analyzer_set_positions(an, true);
-    }
+#[test]
+fn bm25_analyzer_reads_a_document() {
+    let mut analyzer = analyzer(3, b"title,body");
+    analyzer.set_positions(true);
+    let text = "Caf\u{e9} Stra\u{df}e\x1DRunning fast".as_bytes();
+    let tokens = analyzer.tokens(text).unwrap();
+    assert_eq!(
+        tokens.iter().map(|token| token.term.as_slice()).collect::<Vec<_>>(),
+        [&b"cafe"[..], b"strasse", b"running", b"fast"]
+    );
+    assert_eq!(analyzer.fold("Caf\u{e9}".as_bytes()).unwrap(), b"cafe");
 
-    // Stem + hash checks
-    let mut word = *b"running";
-    // SAFETY: mutable buffer of 7 bytes.
-    let slen = unsafe { sift_analyze_stem_en(word.as_mut_ptr().cast::<c_char>(), 7) };
-    assert_eq!(&word[..slen as usize], b"run");
-    // SAFETY: valid static byte slice.
-    let h64 = unsafe { sift_term_hash64(c"hospitality".as_ptr(), 11) };
-    // SAFETY: valid static byte slice.
-    let h32 = unsafe { sift_term_hash(c"hospitality".as_ptr(), 11) };
-    assert_eq!(h32, (h64 >> 32) as u32);
+    let mut expander = self::analyzer(3, b"title,body");
+    let document = analyzer.document(text, None).unwrap().unwrap();
+    assert_eq!(document.length, 4);
+    let mut lengths = [0; 2];
+    field_lengths(document.terms, &mut lengths);
+    assert_eq!(lengths, [2, 2]);
+    let count = document.terms.len();
+    assert_eq!(expander.expand_prefixes(document.terms).unwrap().len(), count);
+}
 
-    // Tokenize + streaming next + fold + doc bag
-    let lim = SiftBm25Limits::default();
-    let doc = "Café Straße\x1DRunning fast";
-    let mut toks: *mut SiftToken = ptr::null_mut();
-    let mut ntok: c_int = 0;
-    // SAFETY: valid pointers.
-    let st = unsafe {
-        sift_rs_analyze_tokens(an, doc.as_ptr().cast::<c_char>(), doc.len() as i32, &lim, &mut toks, &mut ntok)
+#[test]
+fn bm25_analyzer_adds_the_unique_term() {
+    let mut analyzer = analyzer(0, b"");
+    let document = analyzer.document(b"", Some(42)).unwrap().unwrap();
+    assert_eq!((document.length, document.terms.len()), (1, 1));
+    assert_eq!(document.terms[0].term(), [0, 0, 0, 0, 0, 0, 0, 0, 42]);
+    let document = analyzer.document(b"one two", Some(7)).unwrap().unwrap();
+    assert_eq!((document.length, document.terms.len()), (2, 3));
+    assert!(document.terms.is_sorted_by_key(|term| (term.hash, term.term())));
+}
+
+#[test]
+fn bm25_analyzer_budget() {
+    let mut analyzer = analyzer(0, b"");
+    analyzer.set_budget(100);
+    assert!(analyzer.document(&[b'x'; 101], None).unwrap().is_none());
+    assert!(analyzer.document(b"one two three four five", None).unwrap().is_none());
+    assert_eq!(analyzer.document(b"one", None).unwrap().unwrap().terms.len(), 1);
+}
+
+#[test]
+fn bm25_long_words_of_fields_stay_apart() {
+    let mut analyzer = analyzer(0, b"a,b");
+    let text = [&[b'x'; 300][..], b"\x1D", &[b'y'; 300]].concat();
+    let long = analyzer.tokens(&text[..300]).unwrap().remove(0).term;
+    assert_eq!(long.len(), SIFT_MAX_TERM_BYTES);
+    let encode = |field, word: &[u8]| term_encode_field_lim(field, word, true, SIFT_MAX_TERM_BYTES);
+    let encoded = encode(1, &long);
+    let document = analyzer.document(&text, None).unwrap().unwrap();
+    assert!(document.terms.iter().any(|term| term.term() == encoded));
+    let mut lengths = [0; 2];
+    field_lengths(document.terms, &mut lengths);
+    assert_eq!(lengths, [1, 1]);
+    let other = [&[b'x'; 299][..], b"z"].concat();
+    assert_eq!(encode(1, &other).len(), SIFT_MAX_TERM_BYTES);
+    assert_ne!(encode(1, &other), encoded);
+    assert_eq!(encode(2, b"ab"), b"\x11ab");
+}
+
+#[test]
+fn bm25_word_that_folds_past_the_limit_is_hashed() {
+    let analyzer = analyzer(0, b"");
+    let folded = |c: char| analyzer.fold(c.to_string().as_bytes()).unwrap().len();
+    let growing = ('\u{80}'..'\u{30000}')
+        .find(|&c| {
+            let text = c.to_string();
+            (5..=9).contains(&folded(c))
+                && folded(c) >= text.len() + 3
+                && matches!(&analyzer.tokens(text.as_bytes()).unwrap()[..], [token] if token.term.len() == folded(c))
+        })
+        .unwrap();
+    let term = |tail: &str| {
+        let word = "a".repeat(256 - folded(growing)) + &growing.to_string() + &tail.repeat(10);
+        let mut tokens = analyzer.tokens(word.as_bytes()).unwrap();
+        assert_eq!(tokens.len(), 1);
+        tokens.remove(0).term
     };
-    assert!(st.is_ok());
-    assert_eq!(ntok, 4);
-
-    let mut ts = MaybeUninit::<SiftTokenStream>::zeroed();
-    let mut tok = MaybeUninit::<SiftToken>::zeroed();
-    let mut stream_cnt = 0;
-    // SAFETY: valid pointers.
-    unsafe {
-        sift_analyze_begin(ts.as_mut_ptr(), doc.as_ptr().cast::<c_char>(), doc.len() as i32);
-        let ts_ref = ts.assume_init_mut();
-        loop {
-            let mut has_next = false;
-            assert_eq!(
-                sift_rs_analyze_next(an, ts_ref, tok.as_mut_ptr(), &lim, &mut has_next, &mut eb),
-                SiftStatus::Ok
-            );
-            if !has_next {
-                break;
-            }
-            stream_cnt += 1;
-        }
-    }
-    assert_eq!(stream_cnt, 4);
-
-    let mut fold_out: *mut c_char = ptr::null_mut();
-    let mut fold_len: c_int = 0;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(
-            sift_rs_analyze_fold(an, "Café".as_ptr().cast::<c_char>(), 5, &lim, &mut fold_out, &mut fold_len).is_ok()
-        );
-        assert_eq!(slice::from_raw_parts(fold_out.cast::<u8>(), fold_len as usize), b"cafe");
-    }
-
-    let mut terms: *mut SiftTermFreq = ptr::null_mut();
-    let mut dl: u32 = 0;
-    let mut nterms: c_int = 0;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert_eq!(
-            sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
-                a: an,
-                text: doc.as_ptr().cast::<c_char>(),
-                len: doc.len() as i32,
-                lim: &lim,
-                out: &mut terms,
-                dl: &mut dl,
-                out_nterms: &mut nterms,
-                err: &mut eb
-            }),
-            SiftStatus::Ok
-        );
-        assert_eq!(dl, 4);
-        assert!(nterms > 4);
-        let mut fdl = [0u16; 2];
-        sift_rs_field_dl(opt_slice(terms, nterms as usize), nterms, 2, fdl.as_mut_ptr(), u32::from(u16::MAX));
-        assert_eq!(fdl, [2, 2]);
-        let mut enc_buf: [c_char; 255] = [0; 255];
-        let elen = sift_rs_term_encode_field(enc_buf.as_mut_ptr(), 1, c"cafe".as_ptr(), 4, true, 255);
-        assert_eq!(elen, 5);
-        let mut expanded: *mut SiftTermFreq = ptr::null_mut();
-        let mut nexp: c_int = 0;
-        assert_eq!(
-            sift_rs_analyzer_expand_prefixes(an, terms, nterms, &lim, &mut expanded, &mut nexp, &mut eb),
-            SiftStatus::Ok
-        );
-        assert_eq!(nexp, nterms);
-        sift_analyzer_reset(an);
-        sift_rs_analyzer_drop(an.cast::<c_void>());
-    }
+    let (first, second) = (term("b"), term("c"));
+    assert!(first[..first.len() - 16].ends_with("\u{ffff}".as_bytes()));
+    assert_ne!(first, second);
 }
 
 #[test]
@@ -337,16 +327,10 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
 
 #[test]
 fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
-    let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
     let mut eb = SiftErrBuf::default();
     let lim = SiftBm25Limits::default();
-    // SAFETY: valid pointers.
-    let an = unsafe {
-        sift_analyzer_config_default(&raw mut cfg);
-        let cfg = &mut cfg;
-        assert!(sift_rs_analyzer_config_set_synthetic(cfg, 0, c"title,body".as_ptr(), 14).is_ok());
-        sift_rs_analyzer_create(cfg, true, ptr::null_mut())
-    };
+    let mut an = analyzer(0, b"title,body");
+    let an = &raw mut an;
 
     let qtext = r#"title:"fast search"^2 AND body:eng* AND NOT legacy~1"#;
     let mut raw: *mut SiftQuery = ptr::null_mut();
@@ -392,9 +376,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
 
         // SiftDoc open/recheck/term_tf/field_dl/leaf_tf
         let mut doc_ptr = ptr::null_mut();
-        assert!(
-            sift_rs_doc_open(an, ok_doc.as_ptr().cast::<c_char>(), ok_doc.len() as i32, &lim, &mut doc_ptr).is_ok()
-        );
+        assert!(sift_rs_doc_open(an, ok_doc.as_ptr().cast::<c_char>(), ok_doc.len() as i32, &mut doc_ptr).is_ok());
         assert_eq!(sift_doc_ntokens(doc_ptr), 3);
         assert_eq!(sift_doc_field_dl(doc_ptr, 1), 2);
         assert_eq!(sift_doc_field_dl(doc_ptr, 2), 1);
@@ -448,8 +430,6 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
         assert_eq!(sift_rs_query_leaf_match(&fz, c"serch".as_ptr(), 5, true, &mut matched, &mut eb), SiftStatus::Ok);
         assert!(matched);
         assert!(sift_rs_query_leaf_dead_prefix(&fz, c"szzzzzz".as_ptr(), 7, true) > 0);
-
-        sift_rs_analyzer_drop(an.cast::<c_void>());
     }
 }
 

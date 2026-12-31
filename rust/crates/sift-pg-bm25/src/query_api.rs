@@ -1,6 +1,6 @@
 use crate::analyze::RsAnalyzer;
 use crate::c::sift_host_limit_get;
-use crate::dispatch::{sift_bm25_host_analyzer_ts_begin, sift_bm25_host_is_utf8, sift_bm25_host_verify_mbstr_try};
+use crate::dispatch::{sift_bm25_host_is_utf8, sift_bm25_host_verify_mbstr_try};
 use crate::host::{bm25_raise, pg_mcxt_current, pg_raise_err, rs_register_drop};
 #[cfg(feature = "host-pg")]
 use crate::query::sift_rs_query_weigh;
@@ -10,48 +10,48 @@ use crate::query_match::{
     sift_rs_doc_term_tf, sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
+fn limit(name: &CStr, default: i64) -> i64 {
+    // SAFETY: the function reads the name.
+    unsafe { sift_host_limit_get(name.as_ptr(), default) }
+}
 pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();
-    unsafe {
-        SiftBm25Limits {
-            fields: sift_host_limit_get(c"fields".as_ptr(), i64::from(d.fields)) as i32,
-            fold_bytes: sift_host_limit_get(c"fold_bytes".as_ptr(), i64::from(d.fold_bytes)) as i32,
-            doc_terms: sift_host_limit_get(c"doc_terms".as_ptr(), i64::from(d.doc_terms)) as i32,
-            doc_length: sift_host_limit_get(c"doc_length".as_ptr(), i64::from(d.doc_length)) as u32,
-            term_tf: sift_host_limit_get(c"term_tf".as_ptr(), i64::from(d.term_tf)) as u32,
-            term_bytes: sift_host_limit_get(c"term_bytes".as_ptr(), i64::from(d.term_bytes)) as i32,
-            query_bytes: sift_host_limit_get(c"query_bytes".as_ptr(), d.query_bytes),
-            query_any_bytes: sift_host_limit_get(c"query_any_bytes".as_ptr(), d.query_any_bytes),
-            query_leaves: sift_host_limit_get(c"query_leaves".as_ptr(), i64::from(d.query_leaves)) as i32,
-            query_depth: sift_host_limit_get(c"query_depth".as_ptr(), i64::from(d.query_depth)) as i32,
-            phrase_terms: sift_host_limit_get(c"phrase_terms".as_ptr(), i64::from(d.phrase_terms)) as i32,
-            regex_bytes: sift_host_limit_get(c"regex_bytes".as_ptr(), i64::from(d.regex_bytes)) as i32,
-            boost: sift_host_limit_get(c"boost".as_ptr(), d.boost as i64) as f64,
-        }
+    SiftBm25Limits {
+        fields: limit(c"fields", i64::from(d.fields)) as i32,
+        query_bytes: limit(c"query_bytes", d.query_bytes),
+        query_any_bytes: limit(c"query_any_bytes", d.query_any_bytes),
+        query_leaves: limit(c"query_leaves", i64::from(d.query_leaves)) as i32,
+        query_depth: limit(c"query_depth", i64::from(d.query_depth)) as i32,
+        phrase_terms: limit(c"phrase_terms", i64::from(d.phrase_terms)) as i32,
+        regex_bytes: limit(c"regex_bytes", i64::from(d.regex_bytes)) as i32,
+        boost: limit(c"boost", d.boost as i64) as f64,
+        ..read_doc_analyze_limits()
     }
 }
-#[inline]
 pub(crate) fn read_doc_analyze_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();
-    unsafe {
-        SiftBm25Limits {
-            fold_bytes: sift_host_limit_get(c"fold_bytes".as_ptr(), i64::from(d.fold_bytes)) as i32,
-            doc_terms: sift_host_limit_get(c"doc_terms".as_ptr(), i64::from(d.doc_terms)) as i32,
-            doc_length: sift_host_limit_get(c"doc_length".as_ptr(), i64::from(d.doc_length)) as u32,
-            term_tf: sift_host_limit_get(c"term_tf".as_ptr(), i64::from(d.term_tf)) as u32,
-            term_bytes: sift_host_limit_get(c"term_bytes".as_ptr(), i64::from(d.term_bytes)) as i32,
-            ..d
-        }
+    SiftBm25Limits {
+        fold_bytes: max_fold_bytes() as i32,
+        doc_terms: limit(c"doc_terms", i64::from(d.doc_terms)) as i32,
+        doc_length: max_doc_length(),
+        term_tf: limit(c"term_tf", i64::from(d.term_tf)) as u32,
+        term_bytes: max_term_bytes(),
+        ..d
     }
 }
-#[inline]
+pub(crate) fn max_fold_bytes() -> usize {
+    limit(c"fold_bytes", i64::from(SiftBm25Limits::default().fold_bytes)).max(0) as usize
+}
+pub(crate) fn max_doc_length() -> u32 {
+    limit(c"doc_length", i64::from(SiftBm25Limits::default().doc_length)) as u32
+}
 pub(crate) fn max_term_bytes() -> c_int {
-    unsafe { sift_host_limit_get(c"term_bytes".as_ptr(), SIFT_MAX_TERM_BYTES as i64) as i32 }
+    limit(c"term_bytes", SIFT_MAX_TERM_BYTES as i64) as i32
 }
 #[inline]
 pub(crate) fn is_utf8() -> bool {
@@ -172,24 +172,12 @@ pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAna
         let lim = read_bm25_limits();
         let mut q = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        sift_bm25_host_analyzer_ts_begin(a.cast());
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_query_analyze(raw, a, &lim, &mut q));
         if st != SiftStatus::Ok {
-            const PREFIX: &[u8] = b"sift query: unknown field ";
-            if st == SiftStatus::ErrSyntax && (eb.msg_len as usize) >= PREFIX.len() {
-                let mut matches = true;
-                for (i, &b) in PREFIX.iter().enumerate() {
-                    if eb.msg[i] != b {
-                        matches = false;
-                        break;
-                    }
-                }
-                if matches {
-                    let hint = "Fields come from the fields option of the sift index; a literal colon is written \\:.";
-                    let cap = SIFT_RS_ERR_HINT_CAP;
-                    debug_assert!(eb.hint.len() == cap);
-                    copy_c_field(&mut eb.hint, &mut eb.hint_len, hint);
-                }
+            if st == SiftStatus::ErrSyntax && eb.msg.starts_with(b"sift query: unknown field ") {
+                let hint = "Fields come from the fields option of the sift index; a literal colon is written \\:.";
+                debug_assert!(eb.hint.len() == SIFT_RS_ERR_HINT_CAP);
+                copy_c_field(&mut eb.hint, &mut eb.hint_len, hint);
             }
             bm25_raise(st, &eb);
         }
@@ -221,10 +209,8 @@ pub unsafe extern "C" fn sift_query_leaf_match(leaf: *const SiftQNode, term: *co
 }
 pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
     unsafe {
-        let lim = read_bm25_limits();
         let mut d = ptr::null_mut();
-        sift_bm25_host_analyzer_ts_begin(a.cast());
-        bm25_call(|eb| crate::guard::run_ffi(eb, || sift_rs_doc_open(a, text, len, &lim, &mut d)));
+        bm25_call(|eb| crate::guard::run_ffi(eb, || sift_rs_doc_open(a, text, len, &mut d)));
         rs_register_drop(pg_mcxt_current(), d.cast(), sift_rs_doc_drop);
         d
     }
@@ -256,7 +242,6 @@ pub unsafe extern "C" fn sift_query_match_doc(
     unsafe {
         let lim = read_bm25_limits();
         let mut matched = false;
-        sift_bm25_host_analyzer_ts_begin(a.cast());
         bm25_call(|eb| crate::guard::run_ffi(eb, || sift_rs_query_match_doc(q, a, text, len, &lim, &mut matched)));
         matched
     }

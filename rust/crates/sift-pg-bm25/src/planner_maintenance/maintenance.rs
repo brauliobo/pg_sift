@@ -1,54 +1,52 @@
 use crate::SiftSegEntry;
-use crate::analyze::sift_analyzer_reset;
-use crate::analyze_api::{sift_analyzer_create, sift_analyzer_expand_prefixes};
+use crate::SiftTermFreq;
+use crate::analyze::RsAnalyzer;
 use crate::bm25::{
     maint_unlock_mode, sift_dir_free, sift_dir_read, sift_dir_version, sift_index_known_out, sift_log_maint,
     sift_maint_register_worker, sift_maint_replace, sift_maint_request_worker, sift_maint_worker_stay,
-    sift_mem_allocset_create, sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_par_budget, sift_par_end,
-    sift_par_stop, sift_par_wait, sift_quarantine_stopped, sift_recycle, sift_store_meta_has_flag, sift_store_new_gen,
-    sift_subxact_rethrow, sift_worker_ok, sift_wt_finish,
+    sift_mem_allocset_create, sift_mem_budget_bytes, sift_mem_par_budget, sift_par_end, sift_par_stop, sift_par_wait,
+    sift_quarantine_stopped, sift_recycle, sift_store_meta_has_flag, sift_store_new_gen, sift_subxact_rethrow,
+    sift_worker_ok, sift_wt_finish,
 };
 use crate::caches_api::{sift_merge_pick, sift_merge_pick_dead};
 use crate::consts::MAX_RANGES;
 use crate::dispatch::eval::eval_dir_k1_b;
-use crate::dispatch::live::{pg_analyzer_cfg_from_index, pg_dir_segs};
+use crate::dispatch::live::index_analyzer_config;
+use crate::dispatch::live::pg_dir_segs;
 use crate::fielddl_api::sift_seg_index_nfields;
-use crate::host::{check_interrupts_err, pg_mcxt_current, pg_mem_sample, pg_repalloc, unwrap_or_raise};
+use crate::host::{check_interrupts_err, pg_mcxt_current, pg_mem_sample, unwrap_or_raise};
 use crate::index_access::build::io::fmt_cstr_buf;
 use crate::index_access::build::ranges::{ranges_close_impl, ranges_publish_impl, ranges_stitch_impl};
-use crate::index_access::doc::{
-    sift_doc_next, sift_doctext_close, sift_doctext_exists, sift_doctext_open, sift_doctext_prime, sift_doctext_terms,
-    sift_doctext_writers_busy,
-};
 use crate::index_access::host::build::BuildStorage;
-use crate::index_access::host::doc::{CDocCursor, bm25a_doctext_get_state};
-use crate::index_access::host::system::{Bm25aDocTextState, bm25a_ereport_try};
-use crate::index_access::ranges_exec::{build_storage, check_st};
+use crate::index_access::host::system::bm25a_ereport_try;
+use crate::index_access::ranges_exec::build_storage;
+use crate::index_access::row_texts::RowTexts;
+use crate::index_access::sorted_docs::SortedDocs;
+use crate::inv_api::inv_add;
 use crate::inv_api::{
-    CSiftInvBuf, sift_inv_add, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields, sift_inv_fits,
-    sift_inv_full, sift_inv_small_doc, sift_inv_spill, sift_inv_write,
+    CSiftInvBuf, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields, sift_inv_fits, sift_inv_full,
+    sift_inv_small_doc, sift_inv_spill, sift_inv_write,
 };
+use crate::inv_driver::RowAttributes;
 use crate::merge::{SiftMergePolicy, SiftMergeQueue, sift_merge_exclude};
 use crate::planner_maintenance::exports::{bm25_merge_step_cb, bm25_promote_step_cb};
 use crate::planner_maintenance::host;
 use crate::planner_maintenance::pg_syms::{
-    BYTEA_LESS_OP, BYTEAOID, FreeErrorData, MemoryContextDelete, ROW_EXCLUSIVE_LOCK, SIFT_SEG_WBUF_SEALED,
-    TUPLESORT_RANDOMACCESS, index_close, palloc0, pfree, pg_try, sift_vacuum_delay_point, tuplesort_begin_datum,
-    tuplesort_end, tuplesort_performsort,
+    FreeErrorData, MemoryContextDelete, ROW_EXCLUSIVE_LOCK, SIFT_SEG_WBUF_SEALED, index_close, palloc0, pfree, pg_try,
+    sift_vacuum_delay_point,
 };
 use crate::runs::entry::sift_runs_write;
 use crate::runs::segs_api::{sift_run_from_segment, sift_segs_cuts, sift_segs_write_docs};
 use crate::runs::{CSiftRun, CSiftTermCut};
-use crate::seg_abi::{CItemPointerData, CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SEG_POSITIONS};
+use crate::seg_abi::{CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SEG_POSITIONS};
 use crate::seg_api::sift_seg_open_once;
 use crate::seg_live_api::sift_seg_stream;
 use crate::segment::sift_seg_close;
 use crate::writer::sift_segw_score_ref;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostMemTracker, HostRel, HostWriteTarget, PgErrorData, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostMemTracker, HostRel, HostWriteTarget, PgErrorData};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftMaintInputs};
@@ -62,82 +60,64 @@ unsafe fn mem_assert_within_opt(t: *mut HostMemTracker) {
     #[cfg(not(feature = "testing"))]
     let _ = t;
 }
-struct HealCtx {
-    dt: *mut c_void,
+/// Documents gathered in memory and the sorted runs that they went to when it was full.
+struct Runs {
     inv: *mut CSiftInvBuf,
-    run: *mut *mut CSiftRun,
-    n: c_int,
-    max: c_int,
+    runs: Vec<*mut CSiftRun>,
+}
+struct Healer<'h, 'a> {
+    texts: &'h mut RowTexts<'a>,
+    runs: &'h mut Runs,
 }
 pub(super) unsafe fn merge_budget_for_cb(n: c_int) -> usize {
     sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, n, 1)
 }
-unsafe fn runlist_add(h: &mut HealCtx, r: *mut CSiftRun) {
-    unsafe {
-        if h.n == h.max {
-            h.max *= 2;
-            let mut eb = SiftErrBuf::default();
-            let mut ptr_io = h.run.cast();
-            check_st(
-                pg_repalloc(
-                    ptr_io,
-                    (h.max as usize) * size_of::<*mut CSiftRun>(),
-                    false,
-                    (&raw mut ptr_io).cast(),
-                    &mut eb,
-                ),
-                &eb,
-            );
-            h.run = ptr_io.cast();
-        }
-        *h.run.add(h.n as usize) = r;
-        h.n += 1;
+impl Runs {
+    const fn new() -> Self {
+        Self { inv: ptr::null_mut(), runs: Vec::new() }
     }
-}
-unsafe fn inv_add_one(
-    h: &mut HealCtx,
-    dt: *mut c_void,
-    tid: *const CItemPointerData,
-    t: *mut SiftTermFreq,
-    n: c_int,
-    dl: u32,
-    len: c_int,
-) {
-    unsafe {
-        if !dt.is_null()
-            && (len as usize) >= sift_inv_small_doc(&*h.inv)
-            && !sift_inv_empty(h.inv)
-            && !sift_inv_fits(h.inv, n, len.max(0) as usize)
-        {
-            let sp = sift_inv_spill(h.inv);
-            runlist_add(h, sp);
-        }
-        sift_inv_add(h.inv, tid, t, n, dl);
-        if !dt.is_null() {
-            let analyzer = host::analyzer(dt);
-            if !analyzer.is_null() {
-                sift_analyzer_reset(analyzer.cast());
+    /// # Safety
+    /// `inv` must be live. Can raise an error.
+    unsafe fn spill(&mut self) {
+        let run = unsafe { sift_inv_spill(self.inv) };
+        self.runs.push(run);
+    }
+    /// Adds a document. A large one that was read from the table goes to a buffer that has room for it.
+    ///
+    /// # Safety
+    /// As [`Self::spill`].
+    unsafe fn add(&mut self, key: u64, terms: &mut [SiftTermFreq<'_>], dl: u32, text_len: Option<usize>) {
+        unsafe {
+            if let Some(length) = text_len
+                && length >= sift_inv_small_doc(&*self.inv)
+                && !sift_inv_empty(self.inv)
+                && !sift_inv_fits(self.inv, terms.len() as c_int, length)
+            {
+                self.spill();
             }
+            unwrap_or_raise(inv_add(self.inv, key, terms, dl, RowAttributes::default(), false));
         }
-        if sift_inv_full(h.inv) {
-            let sp = sift_inv_spill(h.inv);
-            runlist_add(h, sp);
+    }
+    /// # Safety
+    /// As [`Self::spill`].
+    unsafe fn spill_when_full(&mut self) {
+        unsafe {
+            if sift_inv_full(self.inv) {
+                self.spill();
+            }
         }
     }
 }
 unsafe extern "C" fn heal_docs_cb(arg: *mut c_void, keys: *const u64, _dl: *const u16, _fdl: *const u16, n: c_int) {
+    // SAFETY: `heal` passes its healer, and the stream `n` keys.
     unsafe {
-        let h = &mut *arg.cast::<HealCtx>();
-        for i in 0..(n.max(0) as usize) {
+        let Healer { texts, runs } = &mut *arg.cast::<Healer<'_, '_>>();
+        for &key in crate::guard::opt_slice(keys, n.max(0) as usize) {
             unwrap_or_raise(check_interrupts_err());
-            let k = *keys.add(i);
-            let tid = CItemPointerData::new((k >> 16) as u32, (k & 0xFFFF) as u16);
-            let mut terms = ptr::null_mut();
-            let (mut nt, mut len) = (0i32, 0i32);
-            let mut doclen = 0u32;
-            if sift_doctext_terms(h.dt, (&raw const tid).cast(), (&raw mut terms), &mut nt, &mut doclen, &mut len) {
-                inv_add_one(h, h.dt, &tid, terms, nt, doclen, len);
-            }
+            let Some(row) = unwrap_or_raise(texts.terms(key)) else { continue };
+            runs.add(key, row.terms, row.dl, Some(row.text_len));
+            texts.reset_analyzer();
+            runs.spill_when_full();
         }
     }
 }
@@ -145,8 +125,7 @@ unsafe fn inv_create_for(index: *mut HostRel, budget: usize, cx: *mut HostMemCtx
     unsafe {
         let inv = sift_inv_create(budget, cx, positions);
         sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
-        let mut cfg = SiftAnalyzerConfig::default();
-        crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(index, &mut cfg));
+        let cfg = unwrap_or_raise(index_analyzer_config(index));
         if cfg.nfields > 0 {
             sift_inv_fields(inv, c_int::from(cfg.nfields));
         }
@@ -313,17 +292,12 @@ pub(super) fn finish_ranges(
         MemoryContextDelete(context);
     })
 }
-pg_function!(begin_sort() -> *mut sift_pg_base::sys::pg::Tuplesortstate =>
-    tuplesort_begin_datum(BYTEAOID, BYTEA_LESS_OP, 0, false, sift_mem_maint_kb() / 2, ptr::null_mut(), TUPLESORT_RANDOMACCESS));
-pg_function!(perform_sort(sort: *mut sift_pg_base::sys::pg::Tuplesortstate) -> () => tuplesort_performsort(sort));
-pg_function!(open_docs(index: *mut HostRel, positions: bool, heap: bool) -> *mut c_void =>
-    sift_doctext_open(index, positions, heap));
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_promotion(
     index: *mut HostRel,
     writer: *mut HostWriteTarget,
-    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
-    docs: *mut c_void,
+    mut docs: SortedDocs<'_>,
+    mut texts: Option<RowTexts<'_>>,
     tracker: *mut HostMemTracker,
     pages: *mut c_void,
     sealed: *mut SiftSegEntry,
@@ -331,90 +305,72 @@ pub(super) fn finish_promotion(
     start: i64,
     positions: bool,
 ) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
-        let sealed = &*sealed.cast::<SiftSegEntry>();
+    let mut runs = Runs::new();
+    let mut prefixes = if positions || texts.is_none() {
+        // SAFETY: the caller holds the index open.
+        let config = unsafe { index_analyzer_config(index) }?;
+        (config.prefix_len > 0).then(|| RsAnalyzer::open(config)).transpose()?
+    } else {
+        None
+    };
+    let score = pg_try(|| unsafe {
         mem_assert_within_opt(tracker);
-        let info = host::sort_stats(index, sort);
-        let mut rf = CSiftScoreRef {
-            k1: info.k1 as f32,
-            b: info.b as f32,
-            avgdl: 0.0,
-            avgdl_ref: [0.0; sift_bm25::SIFT_MAX_FIELDS],
-        };
+        let (options, space) = (host::score_options(index), docs.space());
         let mut bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-        bud = if info.quick { bud - (bud - bud / 4).min((info.space as usize) * 1024) } else { bud / 2 };
-        let mut h = HealCtx {
-            dt: docs,
-            inv: inv_create_for(index, bud, pg_mcxt_current(), !docs.is_null() || positions),
-            run: palloc0(size_of::<*mut CSiftRun>()).cast(),
-            n: 0,
-            max: 1,
-        };
-        let mut dc = CDocCursor {
-            sort,
-            key: 0,
-            dl: 0,
-            nterms: 0,
-            terms: palloc0(size_of::<SiftTermFreq>()).cast(),
-            maxterms: 1,
-            any: false,
-        };
-        let mut pfx_an = ptr::null_mut();
-        if positions || docs.is_null() {
-            let mut cfg = SiftAnalyzerConfig::default();
-            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(index, &mut cfg));
-            if cfg.prefix_len > 0 {
-                pfx_an = sift_analyzer_create(&cfg, pg_mcxt_current());
-            }
-        }
+        bud = if space.quick { bud - (bud - bud / 4).min(space.kb as usize * 1024) } else { bud / 2 };
+        runs.inv = inv_create_for(index, bud, pg_mcxt_current(), texts.is_some() || positions);
         loop {
-            if !docs.is_null() && !positions {
-                let mut ds = Bm25aDocTextState::default();
-                bm25a_doctext_get_state(docs, &mut ds);
-                if ds.has_window && ds.wpos == ds.nwin {
-                    sift_doctext_prime(docs, (&raw mut dc).cast());
-                }
+            if let Some(texts) = texts.as_mut().filter(|_| !positions) {
+                unwrap_or_raise(texts.prime(&mut docs));
             }
-            if !sift_doc_next((&raw mut dc).cast()) {
-                break;
-            }
+            let Some(doc) = unwrap_or_raise(docs.next()) else { break };
             unwrap_or_raise(check_interrupts_err());
-            let (mut terms, mut nt, mut dl) = (dc.terms, dc.nterms as c_int, u32::from(dc.dl));
-            let mut len: c_int = 0;
-            let tid = CItemPointerData::new((dc.key >> 16) as u32, (dc.key & 0xFFFF) as u16);
-            if positions {
-                if !docs.is_null() && !sift_doctext_exists(docs, (&raw const tid).cast()) {
-                    continue;
+            let (key, mut terms, mut dl, mut text_len) = (doc.key, doc.terms, u32::from(doc.dl), None);
+            if let Some(texts) = &mut texts {
+                if positions {
+                    if !unwrap_or_raise(texts.exists(key)) {
+                        continue;
+                    }
+                } else {
+                    let Some(row) = unwrap_or_raise(texts.terms(key)) else { continue };
+                    (terms, dl, text_len) = (row.terms, row.dl, Some(row.text_len));
                 }
-            } else if !docs.is_null()
-                && !sift_doctext_terms(docs, (&raw const tid).cast(), (&raw mut terms), &mut nt, &mut dl, &mut len)
-            {
-                continue;
             }
-            if !pfx_an.is_null() {
-                nt = sift_analyzer_expand_prefixes(&mut *pfx_an, terms, nt, &mut terms);
+            if let Some(prefixes) = &mut prefixes {
+                terms = unwrap_or_raise(prefixes.expand_prefixes(terms));
             }
-            inv_add_one(&mut h, if positions { ptr::null_mut() } else { docs }, &tid, terms, nt, dl, len);
-            if !pfx_an.is_null() {
-                sift_analyzer_reset(pfx_an);
+            runs.add(key, terms, dl, text_len);
+            if let Some(texts) = texts.as_mut().filter(|_| text_len.is_some()) {
+                texts.reset_analyzer();
+            }
+            runs.spill_when_full();
+            if let Some(prefixes) = &mut prefixes {
+                prefixes.reset();
             }
         }
-        sift_doctext_close(docs);
+        CSiftScoreRef { k1: options.k1, b: options.b, avgdl: 0.0, avgdl_ref: [0.0; sift_bm25::SIFT_MAX_FIELDS] }
+    })?;
+    texts.map(RowTexts::close).transpose()?;
+    let written = pg_try(|| unsafe {
         let mut neu = SiftSegEntry::default();
-        let any = h.n > 0 || !sift_inv_empty(h.inv);
-        if any {
-            if h.n == 0 {
-                sift_inv_write(h.inv, writer, sift_store_new_gen(index), (&raw mut rf), &mut neu);
-            } else {
-                if !sift_inv_empty(h.inv) {
-                    let sp = sift_inv_spill(h.inv);
-                    runlist_add(&mut h, sp);
-                }
-                sift_runs_write(h.run, h.n, writer, sift_store_new_gen(index), &rf, &mut neu);
+        let mut score = score;
+        let empty = sift_inv_empty(runs.inv);
+        let any = !runs.runs.is_empty() || !empty;
+        if runs.runs.is_empty() && any {
+            sift_inv_write(runs.inv, writer, sift_store_new_gen(index), &raw mut score, &mut neu);
+        } else if any {
+            if !empty {
+                runs.spill();
             }
+            let (list, count) = (runs.runs.as_mut_ptr(), runs.runs.len() as c_int);
+            sift_runs_write(list, count, writer, sift_store_new_gen(index), &raw const score, &mut neu);
         }
         mem_assert_within_opt(tracker);
-        tuplesort_end(sort);
+        any.then_some(neu)
+    })?;
+    drop(docs);
+    pg_try(|| unsafe {
+        let sealed = &*sealed;
         sift_wt_finish(writer);
         let old_gen = sealed.seg_gen;
         sift_maint_replace(
@@ -422,7 +378,7 @@ pub(super) fn finish_promotion(
             writer,
             &old_gen,
             1,
-            if any { (&raw const neu).cast() } else { ptr::null() },
+            written.as_ref().map_or(ptr::null(), |entry| ptr::from_ref(entry).cast()),
             pages.cast(),
             count as c_int,
             c"promoted a sealed segment of".as_ptr(),
@@ -431,7 +387,6 @@ pub(super) fn finish_promotion(
         );
     })
 }
-pg_function!(safe writers_busy(index: *mut HostRel) -> bool => sift_doctext_writers_busy(index));
 pub(super) fn exhausted(index: *mut HostRel, bytes: u64, count: i64, total: i64) -> Result<(), SiftError> {
     let rname = unsafe { crate::index_access::host::system::bm25a_rel_name(index) };
     let name_s =
@@ -509,50 +464,45 @@ pub(super) fn heal(
     index: *mut HostRel,
     writer: *mut HostWriteTarget,
     entries: *mut SiftSegEntry,
-    docs: *mut c_void,
+    mut texts: RowTexts<'_>,
     score: *mut HostMemCtx,
     output: *mut c_void,
     context: *mut sift_abi::HostMemCtx,
     count: i64,
 ) -> Result<bool, SiftError> {
-    let mut output_value: bool = Default::default();
+    let mut runs = Runs::new();
+    let mut healer = Healer { texts: &mut texts, runs: &mut runs };
     pg_try(|| unsafe {
-        let n = count as c_int;
-        let inp = entries;
         let half = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2;
-        let mut h = HealCtx {
-            dt: docs,
-            inv: inv_create_for(index, half, score, true),
-            run: palloc0((n.max(1) as usize) * size_of::<*mut CSiftRun>()).cast(),
-            n: 0,
-            max: n.max(1),
-        };
-        for i in 0..(n.max(0) as usize) {
-            let en = inp.add(i);
+        healer.runs.inv = inv_create_for(index, half, score, true);
+        for i in 0..(count.max(0) as usize) {
+            let en = entries.add(i);
             let seg = sift_seg_open_once(index, en, score);
             if ((*en).flags & SIFT_SEG_POSITIONS) == 0 {
                 let mut sink = <CSiftSegSink as sift_pg_base::zero::FromZeros>::new_zeroed();
                 sink.docs = Some(heal_docs_cb);
-                sift_seg_stream(seg, half, &sink, (&raw mut h).cast());
-                if !sift_inv_empty(h.inv) {
-                    let sp = sift_inv_spill(h.inv);
-                    runlist_add(&mut h, sp);
+                sift_seg_stream(seg, half, &sink, (&raw mut healer).cast());
+                if !sift_inv_empty(healer.runs.inv) {
+                    healer.runs.spill();
                 }
             } else {
                 let run = sift_run_from_segment(seg, output.cast(), score);
                 if !run.is_null() {
-                    runlist_add(&mut h, run);
+                    healer.runs.runs.push(run);
                 }
             }
             sift_seg_close(seg);
         }
-        sift_doctext_close(h.dt);
-        output_value = h.n > 0;
-        if output_value {
-            sift_runs_write(h.run, h.n, writer, sift_store_new_gen(index), output.cast(), context.cast());
-        }
     })?;
-    Ok(output_value)
+    texts.close()?;
+    let written = !runs.runs.is_empty();
+    if written {
+        pg_try(|| unsafe {
+            let (list, count) = (runs.runs.as_mut_ptr(), runs.runs.len() as c_int);
+            sift_runs_write(list, count, writer, sift_store_new_gen(index), output.cast(), context.cast());
+        })?;
+    }
+    Ok(written)
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_merge(

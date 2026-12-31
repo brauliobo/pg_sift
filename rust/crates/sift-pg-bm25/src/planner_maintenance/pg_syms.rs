@@ -10,14 +10,13 @@ pub(crate) use crate::pg::externs::{
     get_rel_relkind, index_close, pfree, relation_close, table_close, try_relation_open,
 };
 pub(crate) use crate::pg::server::{
-    BufFileReadExact, BufFileSeek, ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc,
-    ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList,
-    ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, TupleDescInitEntry,
-    add_path, bms_add_member, contain_subplans, contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len,
-    equal, estimate_num_groups, exprCollation, exprType, fmgr_info, get_commutator, get_func_namespace,
-    get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int, list_concat, list_concat_copy,
-    list_copy, list_copy_head, list_member, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create,
-    shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+    ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
+    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext,
+    MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
+    contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
+    get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int,
+    list_concat, list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, relation_open,
+    shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;
@@ -26,11 +25,9 @@ pub(crate) use sift_pg_base::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, TIDOID,
 };
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
-use sift_pg_sys::pg::{SPI_connect, SPI_finish};
 pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
 pub(crate) const BYTEA_LESS_OP: u32 = 1957;
-pub(crate) const TUPLESORT_RANDOMACCESS: c_int = 1;
 pub use crate::pg::server::{
     BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot, InitMaterializedSRF,
     PredicateLockRelation, RelationGetNumberOfBlocksInFork, aclcheck_error, add_column_to_pathtarget,
@@ -136,28 +133,8 @@ unsafe extern "C" {
         numparents: *mut *mut sift_abi::PgList,
     ) -> *mut sift_abi::PgList;
     pub(crate) fn pull_vars_of_level(node: *mut sift_abi::PgNode, levelsup: c_int) -> *mut sift_abi::PgList;
-    pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
-    pub(crate) fn tuplesort_set_bound(state: *mut sift_pg_sys::pg::Tuplesortstate, bound: i64);
-    pub(crate) fn tuplestore_rescan(state: *mut sift_pg_sys::pg::Tuplestorestate);
-    fn SPI_execute_with_args(
-        src: *const c_char,
-        nargs: c_int,
-        argtypes: *mut u32,
-        values: *mut usize,
-        nulls: *const c_char,
-        read_only: bool,
-        tcount: i64,
-    ) -> c_int;
+    pub(crate) fn tuplestore_rescan(state: *mut sift_pg_base::sys::pg::Tuplestorestate);
     pub fn get_relkind_objtype(relkind: c_char) -> c_int;
-    pub(crate) fn tuplesort_begin_datum(
-        datum_type: u32,
-        sort_op: u32,
-        sort_coll: u32,
-        nulls_first: bool,
-        work_mem: c_int,
-        coord: *mut c_void,
-        sortopt: c_int,
-    ) -> *mut sift_pg_base::sys::pg::Tuplesortstate;
     pub fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
     pub fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
     pub(crate) fn get_typlenbyvalalign(typid: u32, typlen: *mut i16, typbyval: *mut bool, typalign: *mut c_char);
@@ -195,26 +172,6 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
     }
 }
 pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
-#[inline]
-pub(crate) unsafe fn spi_connect_try() -> Result<c_int, sift_host::SiftError> {
-    unsafe { crate::pg::pg_try_call(|| SPI_connect()) }
-}
-#[inline]
-pub(crate) unsafe fn spi_execute_with_args_try(
-    src: *const c_char,
-    nargs: c_int,
-    argtypes: *mut u32,
-    values: *mut usize,
-    nulls: *const c_char,
-    read_only: bool,
-    tcount: i64,
-) -> Result<c_int, sift_host::SiftError> {
-    unsafe { crate::pg::pg_try_call(|| SPI_execute_with_args(src, nargs, argtypes, values, nulls, read_only, tcount)) }
-}
-#[inline]
-pub(crate) unsafe fn spi_finish_try() -> Result<c_int, sift_host::SiftError> {
-    unsafe { crate::pg::pg_try_call(|| SPI_finish()) }
-}
 #[inline]
 pub(crate) fn palloc(size: usize) -> *mut u8 {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }

@@ -77,3 +77,8 @@ void sift_shim_check_interrupts(void)
 {
 	CHECK_FOR_INTERRUPTS();
 }
+
+void sift_shim_table_relation_fetch_toast_slice(Relation toast, Oid value, int32 size, int32 offset, int32 length, struct varlena *slice)
+{
+	table_relation_fetch_toast_slice(toast, value, size, offset, length, slice);
+}

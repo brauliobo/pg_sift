@@ -17,6 +17,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::varint::term_hash;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
@@ -93,7 +94,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let l = &mut *l_ptr;
             if node_ref.kind == SQ_TERM as i32 {
                 l.m = ptr::null_mut();
-                l.hash = crate::analyze::sift_term_hash(node_ref.text, node_ref.textlen);
+                l.hash = term_hash(opt_slice(node_ref.text.cast(), node_ref.textlen.max(0) as usize));
             } else {
                 l.m = crate::host::own_box(
                     crate::host::pg_mcxt_current(),

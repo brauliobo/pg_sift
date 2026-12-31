@@ -458,99 +458,6 @@ typedef struct
 extern SiftStatus bm25_pg_column_info(Bm25PgColumnInfo *a, SiftErrBuf *err);
 typedef struct
 {
-	int64 kind;
-	uint64 count;
-} Bm25PgFacetStat;
-extern SiftStatus bm25_pg_facet_stat(Bm25PgFacetStat *a, SiftErrBuf *err);
-typedef struct
-{
-	void *heap;
-	void *snapshot;
-	void *context;
-	void *state;
-} Bm25PgRlsOpen;
-extern SiftStatus bm25_pg_rls_open(Bm25PgRlsOpen *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	uint64 block;
-	uint64 offset;
-	uint64 version;
-} Bm25PgRlsVersion;
-extern SiftStatus bm25_pg_rls_version(Bm25PgRlsVersion *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 action;
-	void *state;
-	void *query;
-	uint64 count;
-} Bm25PgRlsQuery;
-extern SiftStatus bm25_pg_rls_query(Bm25PgRlsQuery *a, SiftErrBuf *err);
-typedef struct
-{
-	void *state;
-	void *visibility;
-	void *slot;
-	void *query;
-} Bm25PgRlsClose;
-extern SiftStatus bm25_pg_rls_close(Bm25PgRlsClose *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 action;
-	int64 count;
-	void *heap;
-	void *index;
-	void *context;
-	void *recheck;
-	void *visibility;
-	void *slot;
-	void *query;
-	void *state;
-	uint64 value;
-} Bm25PgFacetRecheck;
-extern SiftStatus bm25_pg_facet_recheck(Bm25PgFacetRecheck *a, SiftErrBuf *err);
-typedef struct
-{
-	bool valid;
-	int64 action;
-	int64 column;
-	int64 count;
-	int64 kind;
-	void *descriptor;
-	void *ops;
-	void *slot;
-	void *sort;
-	void *data;
-	uint64 value;
-	uint64 size;
-	uint64 oid;
-} Bm25PgFacetSort;
-extern SiftStatus bm25_pg_facet_sort(Bm25PgFacetSort *a, SiftErrBuf *err);
-typedef struct
-{
-	bool found;
-	int64 leaf;
-	int64 column;
-	void *heap;
-	void *index;
-	void *store;
-	void *ops;
-	void *context;
-	void *relation;
-	void *data;
-} Bm25PgFindStore;
-extern SiftStatus bm25_pg_find_store(Bm25PgFindStore *a, SiftErrBuf *err);
-typedef struct
-{
-	bool found;
-	int64 column;
-	void *recheck;
-	void *tag;
-	uint64 tid;
-} Bm25PgFetchTag;
-extern SiftStatus bm25_pg_fetch_tag(Bm25PgFetchTag *a, SiftErrBuf *err);
-typedef struct
-{
 	void *call;
 	void *args;
 } Bm25PgFunctionArgs;
@@ -709,33 +616,6 @@ extern SiftStatus bm25_pg_index_keys(Bm25PgIndexKeys *a, SiftErrBuf *err);
 /* === bm25_pg_a.h (part 2) === */
 typedef struct
 {
-	bool unread, has_key;
-	void *state;
-	void *text;
-	uint64 position, key, size;
-} Bm25PgStoreText;
-extern SiftStatus bm25_pg_store_text(Bm25PgStoreText *a, SiftErrBuf *err);
-typedef struct
-{
-	void *info;
-	uint64 datum;
-} Bm25PgInspectDatum;
-extern SiftStatus bm25_pg_inspect_datum(Bm25PgInspectDatum *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 column, kind;
-	void *keys;
-} Bm25PgOutputKind;
-extern SiftStatus bm25_pg_output_kind(Bm25PgOutputKind *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 length;
-	void *data;
-	void *text;
-} Bm25PgNumericText;
-extern SiftStatus bm25_pg_numeric_text(Bm25PgNumericText *a, SiftErrBuf *err);
-typedef struct
-{
 	void *heap;
 } Bm25PgCheckHeap;
 extern SiftStatus bm25_pg_check_heap(Bm25PgCheckHeap *a, SiftErrBuf *err);
@@ -751,10 +631,8 @@ typedef struct
 extern SiftStatus bm25_pg_build_notice(Bm25PgBuildNotice *a, SiftErrBuf *err);
 typedef struct
 {
-	bool external;
 	int64 count;
 	void *index;
-	void *keys;
 	void *values;
 	void *nulls;
 	void *sizes;

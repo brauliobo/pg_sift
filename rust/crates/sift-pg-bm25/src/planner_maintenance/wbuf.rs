@@ -2,13 +2,14 @@ use super::wbuf_open::{wbuf_open_add, wbuf_stamp_summary};
 pub(super) use super::wread::{HDR_BASE, HDR_FIELD, WbufFieldHeader, WbufPageHeader, WbufWideHeader, hdr_size};
 use super::{hook_dispatch, host};
 use crate::SiftSegEntry;
+use crate::SiftTermFreq;
 pub(super) use crate::consts::{
     SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
 };
+use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pg_check_interrupts;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::planner_maintenance::write_buffer;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -24,7 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_LANES;
 const WBUF_SPLIT_ROOM: usize = 1024;
 const WBUF_VACUUM_SEAL_PAGES: u32 = 8;
-const WBUF_POS_LEN_MASK: u32 = 0x3FFF;
+const WBUF_POS_LEN_MASK: u16 = 0x3FFF;
 pub(super) const STAGE_HDR: usize = HDR_BASE;
 pub(super) const STAGE_BYTES: usize = SIFT_PAGE_PAYLOAD - HDR_FIELD;
 const _: () = assert!(STAGE_HDR == 48);
@@ -58,14 +59,13 @@ pub(super) struct StageState {
 sift_pg_base::pg_backend_local! {
     pub(super) static STAGES: RefCell<StageState> = const { RefCell::new(StageState { slots: Vec::new() }) };
 }
-pub(crate) struct PieceFill {
+pub(crate) struct PieceFill<'t> {
     tid: [u16; 3],
     dl: u32,
     fdl: [u16; SIFT_MAX_FIELDS],
     nfields: usize,
     cont: bool,
-    terms: *const SiftTermFreq,
-    n: usize,
+    terms: &'t [SiftTermFreq<'t>],
     termbytes: usize,
     store_pos: bool,
     posbytes: u32,
@@ -100,8 +100,8 @@ fn recsize_pos(nterms: usize, termbytes: usize, nfields: usize, posbytes: u32, h
     (rec_raw_size(nterms, termbytes, nfields) + 2 + bmap + posbytes as usize + 3) & !3
 }
 #[inline]
-fn term_pos_len(t: &SiftTermFreq) -> u16 {
-    if !t.pos.is_null() && t.poslen <= WBUF_POS_LEN_MASK { t.poslen as u16 } else { 0 }
+fn term_pos_len(term: &SiftTermFreq<'_>) -> u16 {
+    term.positions().map_or(0, <[u8]>::len).try_into().ok().filter(|&len| len <= WBUF_POS_LEN_MASK).unwrap_or(0)
 }
 fn new_format(index: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
     let r = hook_dispatch::buffer_options(index)?;
@@ -177,8 +177,8 @@ pub(super) fn lock_open_tail(index: *mut sift_abi::HostRel, h: &mut WbufHint) ->
     loop {
         unsafe { host_status!(pg_check_interrupts) }?;
         if h.seg_gen == 0 {
-            let mut cfg = SiftAnalyzerConfig::default();
-            unsafe { crate::dispatch::io::pg_analyzer_cfg_from_index(index, &raw mut cfg) }?;
+            // SAFETY: the caller holds the index open.
+            let cfg = unsafe { index_analyzer_config(index) }?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(
                 index,
@@ -199,7 +199,7 @@ pub(super) fn lock_open_tail(index: *mut sift_abi::HostRel, h: &mut WbufHint) ->
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn page_put_piece(
+pub(super) unsafe fn page_put_piece<'t>(
     page_ptr: *mut c_void,
     pdata: *mut u8,
     used: usize,
@@ -208,7 +208,7 @@ pub(super) unsafe fn page_put_piece(
     dl: u32,
     fdl: &[u16],
     cont: bool,
-    terms: &[SiftTermFreq],
+    terms: &[SiftTermFreq<'t>],
     termbytes: usize,
     store_pos: bool,
     posbytes: u32,
@@ -225,12 +225,9 @@ pub(super) unsafe fn page_put_piece(
         }
         let (ph, out) =
             (&mut *pdata.cast::<WbufPageHeader>(), opt_slice_mut(pdata.add(used), SIFT_PAGE_PAYLOAD - used));
-        let make_pack = |t: &SiftTermFreq| -> WbufPackTerm<'_> {
-            let (tb, pb) = (
-                opt_slice(t.term.cast::<u8>(), usize::from(t.len)),
-                if store_pos && !t.pos.is_null() { opt_slice(t.pos, t.poslen as usize) } else { &[] },
-            );
-            WbufPackTerm { hash: t.hash, tf: t.tf, term: tb, pos: pb }
+        let make_pack = |t: &SiftTermFreq<'t>| {
+            let pos = t.positions().filter(|_| store_pos).unwrap_or_default();
+            WbufPackTerm { hash: t.hash, tf: t.tf, term: t.term(), pos }
         };
         let mut stack_terms = [WbufPackTerm { hash: 0, tf: 0, term: &[], pos: &[] }; 64];
         let heap_terms: Vec<WbufPackTerm<'_>>;
@@ -268,7 +265,7 @@ pub(super) unsafe fn compute_wide_bloom(
     pdata: *const u8,
     used: usize,
     format: u16,
-    extra: &[SiftTermFreq],
+    extra: &[SiftTermFreq<'_>],
     wide: &mut [u64; SIFT_WBUF_WIDE_WORDS],
 ) {
     let hs = hdr_size(format);
@@ -276,14 +273,13 @@ pub(super) unsafe fn compute_wide_bloom(
     let hashes: Vec<u32> = extra.iter().map(|t| t.hash).collect();
     wbuf_build_wide_bloom(rslice, &hashes, wide);
 }
-pub(crate) fn fill_piece_cb(page: *mut u8, data: *mut u8, arg: *mut PieceFill, size: u64) -> Result<(), SiftError> {
+pub(crate) fn fill_piece_cb(page: *mut u8, data: *mut u8, arg: *mut PieceFill<'_>, size: u64) -> Result<(), SiftError> {
     unsafe {
         let cp = page;
         let pdata = data.cast::<u8>();
         let used = size as usize;
-        let a = &*arg.cast::<PieceFill>();
+        let a = &*arg;
         if a.place {
-            let tslice = opt_slice(a.terms, a.n);
             page_put_piece(
                 cp.cast(),
                 pdata,
@@ -293,7 +289,7 @@ pub(crate) fn fill_piece_cb(page: *mut u8, data: *mut u8, arg: *mut PieceFill, s
                 a.dl,
                 &a.fdl[..a.nfields],
                 a.cont,
-                tslice,
+                a.terms,
                 a.termbytes,
                 a.store_pos,
                 a.posbytes,
@@ -362,8 +358,15 @@ pub(crate) fn fill_stage_cb(
         append_recs(np, np_data, np_used, f.format, recs, f.ndocs, f.sum_dl, &f.bloom)
     }
 }
-pub(super) fn with_term_sizes<R>(terms: &[SiftTermFreq], f: impl FnOnce(&[WbufTermSize]) -> R) -> R {
-    let to_size = |t: &SiftTermFreq| WbufTermSize { term_len: t.len, pos_len: t.poslen, has_pos_ptr: !t.pos.is_null() };
+pub(super) fn with_term_sizes<R>(terms: &[SiftTermFreq<'_>], f: impl FnOnce(&[WbufTermSize]) -> R) -> R {
+    let to_size = |t: &SiftTermFreq<'_>| {
+        let positions = t.positions();
+        WbufTermSize {
+            term_len: t.term().len() as u16,
+            pos_len: positions.map_or(0, <[u8]>::len) as u32,
+            has_pos_ptr: positions.is_some(),
+        }
+    };
     let mut stack = [WbufTermSize::default(); 64];
     if terms.len() <= stack.len() {
         for (dst, t) in stack.iter_mut().zip(terms.iter()) {
@@ -382,7 +385,7 @@ fn write_doc(
     lane: i32,
     mut cur: i32,
     tid: [u16; 3],
-    terms: &[SiftTermFreq],
+    terms: &[SiftTermFreq<'_>],
     dl: u32,
     fdl: &[u16],
 ) -> Result<(bool, u32), SiftError> {
@@ -393,7 +396,7 @@ fn write_doc(
         let mut whole_pos = 0u32;
         let mut whole_empty = false;
         for t in terms {
-            whole_bytes += usize::from(t.len);
+            whole_bytes += t.term().len();
             if store_pos {
                 let pl = term_pos_len(t);
                 whole_pos += u32::from(pl);
@@ -439,7 +442,7 @@ fn write_doc(
                 break;
             }
             let fits_fresh = if store_pos {
-                whole_pos <= WBUF_POS_LEN_MASK
+                whole_pos <= u32::from(WBUF_POS_LEN_MASK)
                     && recsize_pos(terms.len(), whole_bytes, fdl.len(), whole_pos, whole_empty)
                         <= SIFT_PAGE_PAYLOAD - hs
             } else {
@@ -453,8 +456,7 @@ fn write_doc(
                 fdl: fdl_arr,
                 nfields: fdl.len(),
                 cont: !first,
-                terms: unsafe { terms.as_ptr().add(i) },
-                n: n_u,
+                terms: &terms[i..i + n_u],
                 termbytes: fit.term_bytes,
                 store_pos,
                 posbytes: fit.pos_bytes,
@@ -503,7 +505,7 @@ fn write_doc(
 pub(super) fn wbuf_append(
     index: *mut sift_abi::HostRel,
     tid: [u16; 3],
-    terms: &[SiftTermFreq],
+    terms: &[SiftTermFreq<'_>],
     dl: u32,
     fdl: &[u16],
 ) -> Result<bool, SiftError> {
@@ -516,4 +518,5 @@ pub(super) fn wbuf_append(
         Ok(crossed)
     }
 }
-pub(crate) use super::wbuf_stage::{aminsert, flush_all_stages, stage_subxact};
+pub(super) use super::wbuf_stage::aminsert;
+pub(crate) use super::wbuf_stage::{flush_all_stages, stage_subxact};

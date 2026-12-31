@@ -1,4 +1,5 @@
 use super::host;
+use super::seg_verify::{HeapDumpCtx, check_heap_doc};
 #[cfg(feature = "testing")]
 use crate::bm25::sift_store_meta_upgrade_bm25_f21;
 use crate::bm25::{
@@ -10,7 +11,7 @@ use crate::bm25::{
 use crate::dispatch::live::pg_dir_segs;
 use crate::host::pg_mcxt_current;
 use crate::index_access::build::ranges::ranges_worker_impl;
-use crate::index_access::doc::sift_doctext_open;
+use crate::index_access::document::KeyColumns;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
@@ -25,6 +26,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{RELKIND_INDEX, SIFT_BUDGET_MAINT_MEM, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::engine::CSiftMaintInputs;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_sys::pg::{CommitTransactionCommand, IndexGetRelation, pg_verifymbstr};
 const ALLOCSET_SMALL_MIN: usize = 0;
 const ALLOCSET_SMALL_INIT: usize = 1024;
@@ -320,17 +322,15 @@ pub(super) struct BeginMerge {
     pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
     pub inputs: *mut c_void,
-    pub docs: *mut c_void,
 }
 pub(super) fn begin_merge(
     index: *mut sift_abi::HostRel,
     writer: *mut sift_abi::HostWriteTarget,
     entries: *mut c_void,
     count: i64,
-    need_docs: bool,
 ) -> Result<BeginMerge, SiftError> {
     pg_try(|| unsafe {
-        let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as c_int, need_docs);
+        let (idx, wt, in_segs, n) = (index, writer, entries, count as c_int);
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift merge".as_ptr());
         let guard = crate::dispatch::PgMcxtGuard::switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
@@ -344,13 +344,11 @@ pub(super) fn begin_merge(
             sift_vacuum_delay_point();
             sift_wt_charge(wt, (*segs.add(i)).bytes / 8192);
         }
-        let dt = if need_dt { sift_doctext_open(idx, false, false) } else { ptr::null_mut() };
         BeginMerge {
             context: cx.cast(),
             guard,
             tracker: aux.tracker,
             inputs: mi_ptr.cast(),
-            docs: dt,
             start: GetCurrentTimestamp(),
             k1: aux.k1,
             b: aux.b,
@@ -503,18 +501,50 @@ pub(super) fn verify_heap(
     index: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
     row_context: *mut sift_abi::HostMemCtx,
-    state: *mut c_void,
+    docs: &mut HeapDumpCtx,
 ) -> Result<(), SiftError> {
+    // SAFETY: the caller holds the index open, and the context lives until the check has ended.
+    let keys = unsafe { KeyColumns::open(index, McxtRef::from_raw(row_context)) }?;
     pg_try(|| unsafe {
         let mut info = Bm25aIndexInfo::default();
         bm25a_index_info(index, &mut info);
         let heap = table_open(IndexGetRelation(info.relid, false), ACCESS_SHARE_LOCK);
         let ii = BuildIndexInfo(index);
-        let rowcx = sift_mem_allocset_create(row_context, c"sift verify heap row".as_ptr());
-        host::heap_check(index, heap, ii.cast(), snapshot, rowcx.cast(), state, row_context);
-        MemoryContextDelete(rowcx.cast());
+        let row = sift_mem_allocset_create(row_context, c"sift verify heap row".as_ptr());
+        let mut check = HeapCheck { keys, row, docs: &raw mut *docs };
+        host::heap_check(index, heap, ii.cast(), snapshot, heap_check_cb, (&raw mut check).cast());
+        MemoryContextDelete(row.cast());
         table_close(heap, ACCESS_SHARE_LOCK);
     })
+}
+struct HeapCheck<'a> {
+    keys: KeyColumns<'a>,
+    row: *mut sift_abi::HostMemCtx,
+    docs: *mut HeapDumpCtx,
+}
+unsafe extern "C" fn heap_check_cb(
+    _index: *mut sift_abi::HostRel,
+    tid: *mut c_void,
+    values: *mut usize,
+    isnull: *mut bool,
+    alive: bool,
+    state: *mut c_void,
+) {
+    if !alive {
+        return;
+    }
+    crate::index_access::pg_call(ptr::null_mut(), || {
+        // SAFETY: the scan passes the state of `verify_heap` and a value for each column of the index.
+        unsafe {
+            let check = &*state.cast::<HeapCheck<'_>>();
+            crate::dispatch::pg_mcxt_reset(check.row);
+            let row = check.keys.row(values, isnull);
+            if let Some(document) = row.document(McxtRef::from_raw(check.row))? {
+                check_heap_doc(&mut *check.docs, crate::inv_api::tid_to_key(tid.cast()), document.bytes());
+            }
+        }
+        Ok(())
+    });
 }
 #[cfg(feature = "testing")]
 pub(super) struct TestUpgrade {

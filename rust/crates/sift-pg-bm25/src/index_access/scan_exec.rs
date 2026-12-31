@@ -1,7 +1,7 @@
 pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
 use crate::dispatch::eval::{eval_dir_read, eval_vis_filter_page, eval_vis_sb_mask, rank_work_mem_kb};
 use crate::entry::cache_api::{
-    CSiftHitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish, sift_hitspill_next, sift_hitspill_put,
+    HitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish, sift_hitspill_next, sift_hitspill_put,
 };
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan};
@@ -44,8 +44,8 @@ pub(crate) struct CScanHead {
     pub kfilter: *mut SiftFilter,
     pub rank: *mut RankHandle,
     pub it: *mut CSiftMatchIter,
-    pub ktie_in: *mut CSiftHitSpill,
-    pub kties: *mut CSiftHitSpill,
+    pub ktie_in: *mut HitSpill,
+    pub kties: *mut HitSpill,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
     pub heapslot: *mut sift_abi::HostSlot,

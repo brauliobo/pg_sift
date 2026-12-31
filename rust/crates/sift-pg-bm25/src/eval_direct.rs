@@ -1,10 +1,11 @@
-use crate::analyze_api::sift_term_encode_field;
+use crate::analyze_api::field_term;
 use crate::bitmap_api::{sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq};
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CEvalLeaf, CSegCurs, CSiftIndexState, CSiftPlan, CSiftQuery, EN_AND, eval_cs_append};
 use crate::eval_api::sift_leaf_ub_weight;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
+use crate::host::pg_alloc_res;
 use crate::host::{alloc_cur_pair, alloc_typed, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::livebounds_api::seg_post_open_local;
 use crate::phrase_api::{doc_pass, phrases_hold, posctx_create, posctx_group};
@@ -56,9 +57,22 @@ pub(crate) unsafe fn eval_state_query_any(
         Ok(sift_query_analyze(parsed, (&*st).analyzer.cast()).cast())
     }
 }
-#[inline]
-pub(crate) unsafe fn eval_term_encode_field(dst: *mut u8, field: u8, text: *const u8, len: c_int) -> c_int {
-    unsafe { sift_term_encode_field(dst.cast(), c_int::from(field), text.cast(), len) }
+/// The term of `word` in the section `field`, in the context of the plan.
+///
+/// # Safety
+/// `cx` must be a memory context.
+pub(crate) unsafe fn field_term_in(
+    cx: *mut HostMemCtx,
+    field: u8,
+    word: &[u8],
+) -> Result<(*mut c_char, c_int), SiftError> {
+    let term = field_term(field, word);
+    // SAFETY: the allocation holds the whole term.
+    unsafe {
+        let copy = pg_alloc_res::<u8>(cx, term.len(), false, false)?;
+        crate::guard::write_slice(copy, &term);
+        Ok((copy.cast(), term.len() as c_int))
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_postw_mem_begin(rf: *const CSiftScoreRef, cx: *mut HostMemCtx, field: c_int) -> *mut c_void {

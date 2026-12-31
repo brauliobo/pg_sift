@@ -59,21 +59,6 @@ pub struct FacetChunkState {
 }
 
 impl FacetChunkState {
-    pub fn reset(&mut self) {
-        self.qsb = Vec::new();
-        self.qsb_cap = 0;
-        self.rows = Vec::new();
-        self.row_cap = 0;
-        self.viewbytes = 0;
-        self.chunk_cut = false;
-        self.cutoff_sb = 0;
-        self.total = 0;
-        self.dirty.clear();
-        self.views.clear();
-        self.viewed.clear();
-        self.use_query.clear();
-    }
-
     pub fn mem_bytes(&self) -> usize {
         self.qsb_cap * core::mem::size_of::<FacetQSb>()
             + self.qsb.len() * GRP_SIZEOF
@@ -154,10 +139,11 @@ impl FacetChunkState {
     }
 
     /// Computes a filtered live view for `qsb[i]` against one dirty segment.
-    /// `probe_sb(sb)` returns `None` if absent, `Some(false)` if clean, `Some(true)` if dirty.
-    /// `page_live(page)` fills the live offset mask for `page`.
-    pub fn build_live_view<P, L>(
+    /// `probe_sb(segment, sb)` returns `None` if absent, `Some(false)` if clean, `Some(true)` if dirty.
+    /// `page_live(segment, page)` returns the live offset mask for `page`.
+    pub fn build_live_view<S, P, L>(
         &mut self,
+        segment: &mut S,
         i: usize,
         work_mem_kb: usize,
         check_budget: bool,
@@ -165,13 +151,13 @@ impl FacetChunkState {
         mut page_live: L,
     ) -> Result<(Option<LiveView>, bool, usize), SiftError>
     where
-        P: FnMut(u32) -> Result<Option<bool>, SiftError>,
-        L: FnMut(i32) -> Result<[u64; SIFT_OFFMASK_WORDS], SiftError>,
+        P: FnMut(&mut S, u32) -> Result<Option<bool>, SiftError>,
+        L: FnMut(&mut S, usize) -> Result<[u64; SIFT_OFFMASK_WORDS], SiftError>,
     {
         let sb = self.qsb[i].sb;
         let q_pages = self.qsb[i].pages;
         let row_base = self.qsb[i].row as usize;
-        let Some(is_dirty) = probe_sb(sb)? else {
+        let Some(is_dirty) = probe_sb(segment, sb)? else {
             return Ok((None, false, 0));
         };
         if !is_dirty {
@@ -183,8 +169,8 @@ impl FacetChunkState {
         for (wd, &pw) in q_pages.iter().enumerate() {
             let mut m = pw;
             while m != 0 {
-                let page = (wd * 64 + m.trailing_zeros() as usize) as i32;
-                let live = page_live(page)?;
+                let page = wd * 64 + m.trailing_zeros() as usize;
+                let live = page_live(segment, page)?;
                 let src = self.rows[row_base + idx];
                 let mut row = [0u64; SIFT_OFFMASK_WORDS];
                 let mut any = 0u64;
@@ -399,30 +385,31 @@ impl PartialOrd for HeapItem {
 }
 
 /// K-way min-heap merge across `nseg` dictionary streams (`count_dict` in `facet.c`).
-/// `next_term(seg)` advances segment `seg` and returns `Some(term_bytes)`.
-/// `count_current(seg)` counts matching docs for segment `seg`'s current term.
+/// `next_term(streams, seg)` advances segment `seg` and returns `Some(term_bytes)`.
+/// `count_current(streams, seg)` counts matching docs for segment `seg`'s current term.
 /// `emit(term, total_count)` outputs a term whose summed count > 0.
-pub fn merge_facet_dicts<N, C, E>(
+pub fn merge_facet_dicts<S, N, C, E>(
+    streams: &mut S,
     nseg: usize,
     mut next_term: N,
     mut count_current: C,
     mut emit: E,
 ) -> Result<(), SiftError>
 where
-    N: FnMut(usize) -> Result<Option<Vec<u8>>, SiftError>,
-    C: FnMut(usize) -> Result<i64, SiftError>,
+    N: FnMut(&mut S, usize) -> Result<Option<Vec<u8>>, SiftError>,
+    C: FnMut(&mut S, usize) -> Result<i64, SiftError>,
     E: FnMut(&[u8], i64) -> Result<(), SiftError>,
 {
     let mut heap = BinaryHeap::with_capacity(nseg);
     for s in 0..nseg {
-        if let Some(term) = next_term(s)? {
+        if let Some(term) = next_term(streams, s)? {
             heap.push(HeapItem { term, seg: s });
         }
     }
     while let Some(first) = heap.pop() {
         let cur_term = first.term;
-        let mut total = count_current(first.seg)?;
-        if let Some(nt) = next_term(first.seg)? {
+        let mut total = count_current(streams, first.seg)?;
+        if let Some(nt) = next_term(streams, first.seg)? {
             heap.push(HeapItem { term: nt, seg: first.seg });
         }
         while let Some(top) = heap.peek() {
@@ -432,8 +419,8 @@ where
             let Some(item) = heap.pop() else {
                 break;
             };
-            total += count_current(item.seg)?;
-            if let Some(nt) = next_term(item.seg)? {
+            total += count_current(streams, item.seg)?;
+            if let Some(nt) = next_term(streams, item.seg)? {
                 heap.push(HeapItem { term: nt, seg: item.seg });
             }
         }

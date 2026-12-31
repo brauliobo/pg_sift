@@ -1,6 +1,7 @@
-use crate::SiftAnalyzerConfig;
-use crate::analyze_api::sift_analyzer_create;
-use crate::dispatch::io::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
+use crate::analyze::RsAnalyzer;
+use crate::analyze_api::analyzer_in;
+use crate::dispatch::io::{bm25_budget_check, host_phase_visit};
+use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::{host_try, rs_register_drop};
 use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
@@ -201,10 +202,9 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             #[cfg(not(feature = "host-pg"))]
             if !dir.is_null() { embed_dir_copy(dir.cast()) } else { embed_dir_read_memo(index) }
         })?;
-        let mut cfg = SiftAnalyzerConfig::default();
-        pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
+        let cfg = index_analyzer_config(index)?;
         pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: dir_ptr, u0: u64::from(cfg.hash)).try_call()?;
-        let analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
+        let analyzer = analyzer_in(RsAnalyzer::open(cfg)?, mcxt).cast();
         let nsegs = eval_dir_nsegs(dir_ptr.cast()).max(1) as usize;
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
         s.write(CSiftIndexState {

@@ -22,23 +22,6 @@ pub struct SiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
-sift_pg_base::from_zeros!(SiftAnalyzerConfig);
-impl Default for SiftAnalyzerConfig {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            case_fold: false,
-            accent_fold: false,
-            stemmer: 0,
-            prefix_len: 0,
-            nfields: 0,
-            field_names: [0; SIFT_FIELDS_BYTES],
-            tsconfig: [0; SIFT_TSCONFIG_BYTES],
-            keyword: false,
-            hash: 0,
-        }
-    }
-}
 /// C-ABI mirror of `SiftToken` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,27 +31,6 @@ pub struct SiftToken {
     pub pos: u32,
     pub start: u32,
     pub end: u32,
-}
-/// C-ABI mirror of `SiftTermFreq` in `src/bm25/query/query.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTermFreq {
-    pub term: *const c_char,
-    pub len: u16,
-    pub tf: u8,
-    pub hash: u32,
-    pub pos: *const u8,
-    pub poslen: u32,
-    pub r#ref: u32,
-}
-/// C-ABI mirror of `SiftTokenStream` in `src/bm25/query/query.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTokenStream {
-    pub text: *const c_char,
-    pub len: c_int,
-    pub off: c_int,
-    pub pos: u32,
 }
 /// C-ABI mirror of `SiftQNode` in `src/bm25/query/query.h`.
 #[repr(C)]

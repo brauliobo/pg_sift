@@ -21,8 +21,8 @@ pub(crate) fn raise_sift_err(e: SiftError) -> ! {
     unsafe { pg_raise_err(st, &eb) }
 }
 #[inline]
-pub(crate) fn unwrap_or_raise<T>(res: Result<T, SiftError>) -> T {
-    res.unwrap_or_else(|e| raise_sift_err(e))
+pub(crate) fn unwrap_or_raise<T, E: Into<SiftError>>(res: Result<T, E>) -> T {
+    res.unwrap_or_else(|e| raise_sift_err(e.into()))
 }
 #[inline]
 pub(crate) unsafe fn pg_alloc_res<T>(

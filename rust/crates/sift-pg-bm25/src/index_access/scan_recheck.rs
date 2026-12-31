@@ -1,9 +1,7 @@
 use crate::SiftAnalyzerConfig;
-use crate::analyze::sift_analyzer_config_default;
 use crate::analyze_api::sift_analyzer_create;
 use crate::bm25::{
-    sift_analyzer_config_lookup_index, sift_explain_begin, sift_explain_end, sift_explain_index, sift_explain_int,
-    sift_vis_fetch,
+    index_analyzer_options, sift_explain_begin, sift_explain_end, sift_explain_index, sift_explain_int, sift_vis_fetch,
 };
 #[cfg(feature = "testing")]
 use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub};
@@ -15,6 +13,7 @@ use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
 use crate::guard::opt_slice;
 use crate::host::pg_mcxt_reset;
+use crate::host::unwrap_or_raise;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::guarded_status;
@@ -336,11 +335,9 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
             let mut cfg = SiftAnalyzerConfig::default();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
-            if idx_oid == 0 {
-                sift_analyzer_config_default(&mut cfg);
-            } else {
+            if idx_oid != 0 {
                 let ix = index_open(sift_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK);
-                sift_analyzer_config_lookup_index(idx_oid, (&raw mut cfg).cast());
+                cfg = unwrap_or_raise(index_analyzer_options(idx_oid));
                 let kb = requests::BindClause::run_checked(|r| {
                     r.action = -1;
                     r.scan = ix.cast();

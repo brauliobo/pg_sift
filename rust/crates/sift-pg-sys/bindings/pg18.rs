@@ -2967,6 +2967,11 @@ pub struct dlist_head {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct slist_node {
+    pub next: *mut slist_node,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct SMgrRelationData {
     pub smgr_rlocator: RelFileLocatorBackend,
     pub smgr_targblock: BlockNumber,
@@ -3726,6 +3731,13 @@ pub struct relopt_parse_elt {
     pub offset: ::core::ffi::c_int,
     pub isset_offset: ::core::ffi::c_int,
 }
+impl ToastCompressionId {
+    pub const TOAST_PGLZ_COMPRESSION_ID: ToastCompressionId = ToastCompressionId(0);
+    pub const TOAST_LZ4_COMPRESSION_ID: ToastCompressionId = ToastCompressionId(1);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct ToastCompressionId(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct instr_time {
@@ -4281,6 +4293,27 @@ pub struct SortCoordinateData {
     pub sharedsort: *mut Sharedsort,
 }
 pub type SortCoordinate = *mut SortCoordinateData;
+impl TuplesortMethod {
+    pub const SORT_TYPE_STILL_IN_PROGRESS: TuplesortMethod = TuplesortMethod(0);
+    pub const SORT_TYPE_QUICKSORT: TuplesortMethod = TuplesortMethod(2);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct TuplesortMethod(pub ::core::ffi::c_uint);
+impl TuplesortSpaceType {
+    pub const SORT_SPACE_TYPE_DISK: TuplesortSpaceType = TuplesortSpaceType(0);
+    pub const SORT_SPACE_TYPE_MEMORY: TuplesortSpaceType = TuplesortSpaceType(1);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct TuplesortSpaceType(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TuplesortInstrumentation {
+    pub sortMethod: TuplesortMethod,
+    pub spaceType: TuplesortSpaceType,
+    pub spaceUsed: int64,
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct Tuplestorestate {
@@ -5566,6 +5599,17 @@ pub struct pg_prng_state {
     pub s1: uint64,
 }
 pub type Portal = *mut PortalData;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct SPITupleTable {
+    pub tupdesc: TupleDesc,
+    pub vals: *mut HeapTuple,
+    pub numvals: uint64,
+    pub alloced: uint64,
+    pub tuptabcxt: MemoryContext,
+    pub next: slist_node,
+    pub subid: SubTransactionId,
+}
 pub type pg_wchar = ::core::ffi::c_uint;
 impl BackendType {
     pub const B_BACKEND: BackendType = BackendType(1);
@@ -6221,6 +6265,7 @@ unsafe extern "C-unwind" {
     pub fn psprintf(fmt: *const ::core::ffi::c_char, ...) -> *mut ::core::ffi::c_char;
     pub fn fmgr_info(functionId: Oid, finfo: *mut FmgrInfo);
     pub fn fmgr_info_cxt(functionId: Oid, finfo: *mut FmgrInfo, mcxt: MemoryContext);
+    pub fn fmgr_info_copy(dstinfo: *mut FmgrInfo, srcinfo: *mut FmgrInfo, destcxt: MemoryContext);
     pub fn pg_detoast_datum(datum: *mut varlena) -> *mut varlena;
     pub fn pg_detoast_datum_copy(datum: *mut varlena) -> *mut varlena;
     pub fn pg_detoast_datum_slice(datum: *mut varlena, first: int32, count: int32) -> *mut varlena;
@@ -6548,6 +6593,7 @@ unsafe extern "C-unwind" {
     pub fn detoast_external_attr(attr: *mut varlena) -> *mut varlena;
     pub fn detoast_attr(attr: *mut varlena) -> *mut varlena;
     pub fn toast_raw_datum_size(value: Datum) -> Size;
+    pub fn toast_datum_size(value: Datum) -> Size;
     pub fn pg_next_dst_boundary(
         timep: *const pg_time_t,
         before_gmtoff: *mut ::core::ffi::c_long,
@@ -6759,6 +6805,7 @@ unsafe extern "C-unwind" {
         relopt_elems: *const relopt_parse_elt,
         num_relopt_elems: ::core::ffi::c_int,
     ) -> *mut ::core::ffi::c_void;
+    pub fn toast_get_compression_id(attr: *mut varlena) -> ToastCompressionId;
     pub static mut pgBufferUsage: BufferUsage;
     pub static mut pgWalUsage: WalUsage;
     pub fn InstrEndLoop(instr: *mut Instrumentation);
@@ -6780,6 +6827,7 @@ unsafe extern "C-unwind" {
     pub fn tuplesort_set_bound(state: *mut Tuplesortstate, bound: int64);
     pub fn tuplesort_performsort(state: *mut Tuplesortstate);
     pub fn tuplesort_end(state: *mut Tuplesortstate);
+    pub fn tuplesort_get_stats(state: *mut Tuplesortstate, stats: *mut TuplesortInstrumentation);
     pub fn tuplesort_rescan(state: *mut Tuplesortstate);
     pub fn tuplesort_markpos(state: *mut Tuplesortstate);
     pub fn tuplesort_restorepos(state: *mut Tuplesortstate);
@@ -7139,6 +7187,8 @@ unsafe extern "C-unwind" {
         runtimeKeys: *mut IndexRuntimeKeyInfo,
         numRuntimeKeys: ::core::ffi::c_int,
     );
+    pub static mut SPI_processed: uint64;
+    pub static mut SPI_tuptable: *mut SPITupleTable;
     pub fn SPI_connect() -> ::core::ffi::c_int;
     pub fn SPI_finish() -> ::core::ffi::c_int;
     pub fn SPI_execute(
@@ -7155,6 +7205,8 @@ unsafe extern "C-unwind" {
         read_only: bool,
         tcount: ::core::ffi::c_long,
     ) -> ::core::ffi::c_int;
+    pub fn SPI_getbinval(tuple: HeapTuple, tupdesc: TupleDesc, fnumber: ::core::ffi::c_int, isnull: *mut bool)
+    -> Datum;
     pub fn BlessTupleDesc(tupdesc: TupleDesc) -> TupleDesc;
     pub fn InitMaterializedSRF(fcinfo: FunctionCallInfo, flags: bits32);
     pub fn pg_mblen(mbstr: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
@@ -8149,6 +8201,7 @@ pub const F_INT8GT: Oid = 470;
 pub const F_INT8LT: Oid = 469;
 pub const F_JSONB_ARRAY_LENGTH: Oid = 3207;
 pub const F_JSONB_OBJECT_FIELD_TEXT: Oid = 3214;
+pub const F_JSONB_OUT: Oid = 3804;
 pub const F_JSON_BUILD_OBJECT_ANY: Oid = 3200;
 pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
 pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
@@ -8158,7 +8211,10 @@ pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
 pub const F_RANGE_OVERLAPS: Oid = 3857;
 pub const F_ROW_NUMBER: Oid = 3100;
 pub const F_STRING_AGG_TEXT_TEXT: Oid = 3538;
+pub const F_TEXTOUT: Oid = 47;
+pub const F_TSVECTOROUT: Oid = 3611;
 pub const F_UNNEST_ANYARRAY: Oid = 2331;
+pub const F_VARCHAROUT: Oid = 1047;
 pub const FirstNormalObjectId: Oid = 16384;
 pub const FirstNormalTransactionId: u32 = 3;
 pub const FirstOffsetNumber: u16 = 1;
@@ -8312,7 +8368,6 @@ pub const TIMESTAMPOID: Oid = 1114;
 pub const TIMESTAMPTZOID: Oid = 1184;
 pub const TIMESTAMP_END_JULIAN: i32 = 109203528;
 pub const TIMETZOID: Oid = 1266;
-pub const TOAST_PGLZ_COMPRESSION_ID: i32 = 0;
 pub const TTS_FLAG_EMPTY: i32 = 2;
 pub const TUPLESORT_ALLOWBOUNDED: i32 = 2;
 pub const TUPLESORT_RANDOMACCESS: i32 = 1;
@@ -8492,6 +8547,7 @@ layout!(ReindexStmt, 32, 8, [type_ 0, kind 4, relation 8, name 16, params 24]);
 layout!(ObjectAddress, 12, 4, [classId 0, objectId 4, objectSubId 8]);
 layout!(dlist_node, 16, 8, [prev 0, next 8]);
 layout!(dlist_head, 16, 8, [head 0]);
+layout!(slist_node, 8, 8, [next 0]);
 layout!(SMgrRelationData, 112, 8, [smgr_rlocator 0, smgr_targblock 16, smgr_cached_nblocks 20, smgr_which 36, md_num_open_segs 40, md_seg_fds 56, pincount 88, node 96]);
 layout!(Trigger, 88, 8, [tgoid 0, tgname 8, tgfoid 16, tgtype 20, tgenabled 22, tgisinternal 23, tgisclone 24, tgconstrrelid 28, tgconstrindid 32, tgconstraint 36, tgdeferrable 40, tginitdeferred 41, tgnargs 42, tgnattr 44, tgattr 48, tgargs 56, tgqual 64, tgoldtable 72, tgnewtable 80]);
 layout!(LockRelId, 8, 4, [relId 0, dbId 4]);
@@ -8568,6 +8624,7 @@ layout!(FileSet, 44, 4, [creator_pid 0, number 4, ntablespaces 8, tablespaces 12
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(TypeCacheEntry, 496, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typarray 28, typcollation 32, btree_opf 36, btree_opintype 40, hash_opf 44, hash_opintype 48, eq_opr 52, lt_opr 56, gt_opr 60, cmp_proc 64, hash_proc 68, hash_extended_proc 72, eq_opr_finfo 80, cmp_proc_finfo 128, hash_proc_finfo 176, hash_extended_proc_finfo 224, tupDesc 272, tupDesc_identifier 280, rngelemtype 288, rng_opfamily 296, rng_collation 300, rng_cmp_proc_finfo 304, rng_canonical_finfo 352, rng_subdiff_finfo 400, rngtype 448, domainBaseType 456, domainBaseTypmod 460, domainData 464, flags 472, enumData 480, nextDomain 488]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
+layout!(TuplesortInstrumentation, 16, 8, [sortMethod 0, spaceType 4, spaceUsed 8]);
 layout!(ExprState, 120, 8, [type_ 0, flags 4, resnull 5, resvalue 8, resultslot 16, steps 24, evalfunc 32, expr 40, evalfunc_private 48, steps_len 56, steps_alloc 60, parent 64, ext_params 72, innermost_caseval 80, innermost_casenull 88, innermost_domainval 96, innermost_domainnull 104, escontext 112]);
 layout!(IndexInfo, 200, 8, [type_ 0, ii_NumIndexAttrs 4, ii_NumIndexKeyAttrs 8, ii_IndexAttrNumbers 12, ii_Expressions 80, ii_ExpressionsState 88, ii_Predicate 96, ii_PredicateState 104, ii_ExclusionOps 112, ii_ExclusionProcs 120, ii_ExclusionStrats 128, ii_UniqueOps 136, ii_UniqueProcs 144, ii_UniqueStrats 152, ii_Unique 160, ii_NullsNotDistinct 161, ii_ReadyForInserts 162, ii_CheckedUnchanged 163, ii_IndexUnchanged 164, ii_Concurrent 165, ii_BrokenHotChain 166, ii_Summarizing 167, ii_WithoutOverlaps 168, ii_ParallelWorkers 172, ii_Am 176, ii_AmCache 184, ii_Context 192]);
 layout!(ExprContext, 144, 8, [type_ 0, ecxt_scantuple 8, ecxt_innertuple 16, ecxt_outertuple 24, ecxt_per_query_memory 32, ecxt_per_tuple_memory 40, ecxt_param_exec_vals 48, ecxt_param_list_info 56, ecxt_aggvalues 64, ecxt_aggnulls 72, caseValue_datum 80, caseValue_isNull 88, domainValue_datum 96, domainValue_isNull 104, ecxt_oldtuple 112, ecxt_newtuple 120, ecxt_estate 128, ecxt_callbacks 136]);
@@ -8647,6 +8704,7 @@ layout!(ExplainState, 112, 8, [str_ 0, verbose 8, analyze 9, costs 10, buffers 1
 layout!(VacuumParams, 56, 8, [options 0, freeze_min_age 4, freeze_table_age 8, multixact_freeze_min_age 12, multixact_freeze_table_age 16, is_wraparound 20, log_min_duration 24, index_cleanup 28, truncate 32, toast_parent 36, max_eager_freeze_failure_rate 40, nworkers 48]);
 layout!(VacuumCutoffs, 24, 4, [relfrozenxid 0, relminmxid 4, OldestXmin 8, OldestMxact 12, FreezeLimit 16, MultiXactCutoff 20]);
 layout!(pg_prng_state, 16, 8, [s0 0, s1 8]);
+layout!(SPITupleTable, 56, 8, [tupdesc 0, vals 8, numvals 16, alloced 24, tuptabcxt 32, next 40, subid 48]);
 layout!(CustomPathMethods, 24, 8, [CustomName 0, PlanCustomPath 8, ReparameterizeCustomPathByChild 16]);
 layout!(CustomScanMethods, 16, 8, [CustomName 0, CreateCustomScanState 8]);
 layout!(CustomExecMethods, 104, 8, [CustomName 0, BeginCustomScan 8, ExecCustomScan 16, EndCustomScan 24, ReScanCustomScan 32, MarkPosCustomScan 40, RestrPosCustomScan 48, EstimateDSMCustomScan 56, InitializeDSMCustomScan 64, ReInitializeDSMCustomScan 72, InitializeWorkerCustomScan 80, ShutdownCustomScan 88, ExplainCustomScan 96]);

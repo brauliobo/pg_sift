@@ -103,10 +103,9 @@ impl core::fmt::Debug for DocTok {
     }
 }
 impl RsDoc {
-    fn open(an: &RsAnalyzer, text: &[u8], lim: SiftBm25Limits) -> Result<Self, SiftError> {
-        an.check_fold_len(text.len() as i32, &lim, false)?;
-        let raw_toks = an.scan_tokens_checked(text)?;
-        let nfields = usize::from(an.c_cfg.nfields);
+    fn open(an: &RsAnalyzer, text: &[u8]) -> Result<Self, SiftError> {
+        let raw_toks = an.tokens(text)?;
+        let nfields = usize::from(an.config.nfields);
         let mut sep = if nfields > 0 && text.contains(&SIFT_FIELD_SEP) {
             text.iter().position(|&b| b == SIFT_FIELD_SEP)
         } else {
@@ -276,14 +275,11 @@ pub unsafe fn sift_rs_doc_open(
     a: *mut RsAnalyzer,
     text: *const c_char,
     len: c_int,
-    lim: *const SiftBm25Limits,
     out_doc: &mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
     let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
-
-    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-    let doc = RsDoc::open(an, src, limits)?;
+    let doc = RsDoc::open(an, src)?;
     *out_doc = Box::into_raw(Box::new(doc));
     Ok(())
 }
@@ -469,7 +465,7 @@ pub unsafe fn sift_rs_query_match_doc(
         }
         let limits = lim.as_ref().copied().unwrap_or_default();
         let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
-        let mut doc = RsDoc::open(an, src, limits)?;
+        let mut doc = RsDoc::open(an, src)?;
         let m = doc.eval_node(root, (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))?;
         *out_match = m;
         Ok(())

@@ -1,27 +1,31 @@
-use sift_pg_base::zero::FromZeros;
 pub mod am;
 pub mod build;
+pub(crate) mod byte_sort;
 pub(crate) mod custom_scan;
 pub(crate) mod doc;
-pub(crate) mod facet;
-pub(crate) mod facet_access;
-pub(crate) mod facet_exec;
-pub(crate) mod facet_f2;
-pub(crate) mod facet_reduce;
+pub(crate) mod document;
+pub(crate) mod facets;
 pub(crate) mod fallback;
 pub(crate) mod funcs;
 pub mod host;
 pub(crate) mod index_support;
+pub(crate) mod key_values;
 pub(crate) mod keyed_scan;
 pub(crate) mod parallel_build;
 pub(crate) mod requests;
 pub use crate::index_access::host::system as host_a;
 pub(crate) mod ranges_exec;
+pub(crate) mod row_texts;
 pub(crate) mod scan_exec;
 pub(crate) mod scan_init;
 pub(crate) mod scan_recheck;
+pub(crate) mod sorted_docs;
+pub(crate) mod sqlstate;
+pub(crate) mod stored;
+pub(crate) mod temp_file;
 pub mod ts;
 pub(crate) mod unique;
+pub(crate) mod visible_rows;
 use crate::pg::externs::sift_pg_raise_status;
 use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 use core::ffi::{c_char, c_int};
@@ -71,10 +75,6 @@ pub(crate) fn block_sb(blk: u32) -> u32 {
     blk >> sift_bm25::SIFT_SB_SHIFT
 }
 #[inline]
-pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
-    FromZeros::new_zeroed()
-}
-#[inline]
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     if crate::c::sift_host_interrupt_pending() {
         unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_interrupts_try()) }?;
@@ -95,6 +95,14 @@ fn create_child_mcxt(
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
+}
+pub(crate) fn child_context<'p>(
+    parent: sift_pg_base::pg::McxtRef<'p>,
+    name: &'static core::ffi::CStr,
+) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
+    let cx = create_child_mcxt(parent.as_ptr(), name, true)?;
+    // SAFETY: the new context belongs to this owner, and its parent lives for `'p`.
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
 }
 #[inline]
 pub(crate) fn with_mcxt<T>(cx: *mut HostMemCtx, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {

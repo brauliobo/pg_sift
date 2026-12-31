@@ -194,14 +194,6 @@ typedef struct Bm25aIndexInfo
 	int analyzer_kind, build_segments;
 	float4 k1, b;
 } Bm25aIndexInfo;
-typedef struct Bm25aDocTextState
-{
-	bool snapshot;
-	uint32 batch_left;
-	BlockNumber nblocks;
-	bool settle, has_window;
-	uint32 nwin, wpos, wmax;
-} Bm25aDocTextState;
 typedef struct Bm25aDirMeta
 {
 	uint32 version;
@@ -265,13 +257,6 @@ typedef struct Bm25aRangesInfo
 	bool is_worker;
 	int worker_num;
 } Bm25aRangesInfo;
-typedef struct Bm25aVarlenaInfo
-{
-	int kind, raw_size, ext_size, codec;
-	Oid toast_relid, toast_valueid;
-	const uint8 *data_ptr;
-	int data_len;
-} Bm25aVarlenaInfo;
 typedef struct Bm25aCScanPlanInfo
 {
 	Oid indexoid, heapoid;
@@ -288,16 +273,6 @@ typedef struct Bm25aColDesc
 {
 	int kind, attno, gidx;
 } Bm25aColDesc;
-typedef struct Bm25aHybridBatch
-{
-	int n;
-	bool has_score;
-	const uint64 *tid, *live;
-	const uint8 *col_tag;
-	const bool *col_isnull;
-	const char *const *col_s;
-	const uint32 *col_slen;
-} Bm25aHybridBatch;
 typedef struct SiftBuildParLayoutC
 {
 	Size participants, partitions, unique_offset, parts_offset, spool_offset, spool_budget, queue_offset, shared_size, budget, resident_budget;

@@ -132,26 +132,6 @@ sift_host_limit_get(const char *name, int64_t def)
 	return def;
 }
 
-SiftStatus
-sift_host_ts_stem(void *ts, char *w, int len, int *out_len, SiftErrBuf *err)
-{
-	SiftStatus	st;
-	int			res = len;
-
-	if (ts == NULL)
-	{
-		*out_len = len;
-		return SIFT_STATUS_OK;
-	}
-	RS_SHIM_TRY(err, st)
-	{
-		res = sift_ts_stem((SiftTsStem *) ts, w, len);
-	}
-	RS_SHIM_CATCH();
-	*out_len = res;
-	return st;
-}
-
 void
 sift_host_log(uint8_t level, const uint8_t *msg, size_t len)
 {

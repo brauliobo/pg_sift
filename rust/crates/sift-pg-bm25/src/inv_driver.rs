@@ -1,5 +1,4 @@
 use crate::SiftTermFreq;
-use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost, SpillRunMeta};
@@ -9,17 +8,15 @@ use sift_host::SiftError;
 #[derive(Debug)]
 pub struct RsInvBuf(pub(crate) InvDriver);
 
-fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
-    // SAFETY: each `SiftTermFreq` carries valid `term`/`len` and optional `pos`/`poslen` buffers.
-    unsafe {
-        let mut out = Vec::with_capacity(terms.len());
-        for t in terms {
-            let tbytes = opt_slice(t.term.cast::<u8>(), t.len as usize);
-            let pos = if t.pos.is_null() { None } else { Some(opt_slice(t.pos, t.poslen as usize)) };
-            out.push(InvTermInput { term: tbytes, hash: t.hash, tf: t.tf, pos, r#ref: t.r#ref });
-        }
-        out
-    }
+/// Runs `add` with the terms, and keeps in them where the buffer found each one.
+fn with_inputs<R>(terms: &mut [SiftTermFreq<'_>], add: impl FnOnce(&mut [InvTermInput<'_>]) -> R) -> R {
+    let mut inputs: Vec<_> = terms
+        .iter()
+        .map(|t| InvTermInput { term: t.term(), hash: t.hash, tf: t.tf, pos: t.positions(), r#ref: t.r#ref })
+        .collect();
+    let result = add(&mut inputs);
+    terms.iter_mut().zip(&inputs).for_each(|(term, input)| term.r#ref = input.r#ref);
+    result
 }
 
 pub fn sift_rs_ib_new(
@@ -97,64 +94,44 @@ pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> boo
     unsafe { (*b).0.write_fits(available) }
 }
 
-pub unsafe fn sift_rs_ib_admit(
-    b: *const RsInvBuf,
-    terms: &mut [SiftTermFreq],
-    nterms: c_int,
+pub fn sift_rs_ib_admit(
+    b: &RsInvBuf,
+    terms: &mut [SiftTermFreq<'_>],
     pool_max: u32,
     small_overhead: usize,
     available: usize,
 ) -> bool {
-    let _nu = nterms.max(0) as usize;
-    // SAFETY: caller provides valid `b`.
-    let d = unsafe { &(*b).0 };
-    let (ok, refs) = {
-        let mut inputs = build_inputs(terms);
-        let ok = d.admit(&mut inputs, pool_max, small_overhead, available);
-        let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
-        (ok, refs)
-    };
-    for (t, r) in terms.iter_mut().zip(refs) {
-        t.r#ref = r;
-    }
-    ok
+    with_inputs(terms, |inputs| b.0.admit(inputs, pool_max, small_overhead, available))
+}
+
+/// The columns that an index includes, for one row.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct RowAttributes<'v> {
+    pub values: &'v [i64],
+    pub nulls: u8,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_ib_add(
+pub fn sift_rs_ib_add(
     b: &mut RsInvBuf,
     host: &mut impl InvHost,
     key: u64,
-    terms: &mut [SiftTermFreq],
-    nterms: c_int,
+    terms: &mut [SiftTermFreq<'_>],
     dl: u32,
-    attrs: *const i64,
-    nulls: u8,
+    attributes: RowAttributes<'_>,
     resolve_first: bool,
     pool_max: u32,
     run_docs_limit: u32,
     dict_max: u64,
 ) -> Result<bool, SiftError> {
-    let _nu = nterms.max(0) as usize;
-    let d = &mut b.0;
-    let na = d.nattrs();
-    // SAFETY: `attrs` has `na` elements when non-null.
-    let attr_s = unsafe { opt_slice(attrs, na) };
-    if resolve_first {
-        let mut inputs = build_inputs(terms);
-        d.resolve_only(&mut inputs);
-        return d.add_attrs(host, key, &mut inputs, dl, attr_s, nulls, pool_max, run_docs_limit, dict_max);
-    }
-    let (full, refs) = {
-        let mut inputs = build_inputs(terms);
-        let full = d.add_attrs(host, key, &mut inputs, dl, attr_s, nulls, pool_max, run_docs_limit, dict_max)?;
-        let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
-        (full, refs)
-    };
-    for (t, r) in terms.iter_mut().zip(refs) {
-        t.r#ref = r;
-    }
-    Ok(full)
+    let RowAttributes { values, nulls } = attributes;
+    let values = &values[..values.len().min(b.0.nattrs())];
+    with_inputs(terms, |inputs| {
+        if resolve_first {
+            b.0.resolve_only(inputs);
+        }
+        b.0.add_attrs(host, key, inputs, dl, values, nulls, pool_max, run_docs_limit, dict_max)
+    })
 }
 
 pub fn sift_rs_ib_write(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<(), SiftError> {

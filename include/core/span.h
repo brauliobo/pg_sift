@@ -96,7 +96,6 @@ void		sift_host_stringinfo_reset(void *si);
 int32_t		sift_host_stringinfo_len(const void *si);
 int64_t		sift_host_limit_get(const char *name, int64_t def);
 void		sift_host_log(uint8_t level, const uint8_t *msg, size_t len);
-SiftStatus	sift_host_ts_stem(void *ts, char *w, int len, int *out_len, SiftErrBuf *err);
 uint32_t	sift_rs_abi_version(void);
 SiftStatus	sift_rs_init(const SiftRsCpu *cpu, SiftErrBuf *err);
 void		sift_rs_cpu_rebind(const SiftRsCpu *cpu);

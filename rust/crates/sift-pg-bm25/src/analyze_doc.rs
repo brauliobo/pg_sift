@@ -1,214 +1,117 @@
 use crate::analyze::RsAnalyzer;
-use crate::guard::{opt_slice, run_ffi};
-use crate::{SiftBm25Limits, SiftTermFreq};
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use crate::query_api::read_doc_analyze_limits;
+use crate::terms::SiftTermFreq;
 use sift_bm25::analyze::field_term_index;
 use sift_bm25::varint::term_hash;
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
 use std::collections::HashMap;
+
+/// The terms of one text, in the order of their hashes. They live until the analyzer reads the next one.
 #[derive(Debug)]
-pub struct SiftRsAnalyzeDocArgs {
-    pub a: *mut RsAnalyzer,
-    pub text: *const c_char,
-    pub len: c_int,
-    pub lim: *const SiftBm25Limits,
-    pub out: *mut *mut SiftTermFreq,
-    pub dl: *mut u32,
-    pub out_nterms: *mut c_int,
-    pub err: *mut SiftErrBuf,
+pub struct DocTerms<'t> {
+    pub terms: &'t mut [SiftTermFreq<'t>],
+    pub length: u32,
 }
-pub unsafe fn sift_rs_analyze_doc(
-    SiftRsAnalyzeDocArgs { a, text, len, lim, out, dl, out_nterms, err }: SiftRsAnalyzeDocArgs,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_doc: null analyzer"))?;
-            let limits = lim.as_ref().copied().unwrap_or_default();
-            an.check_fold_len(len, &limits, false)?;
-            let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
-            if let Some((terms, length)) = an.document(src, &limits)? {
-                sift_pg_base::guard::write_opt(dl, length);
-                sift_pg_base::guard::write_opt(out, terms.as_mut_ptr());
-                sift_pg_base::guard::write_opt(out_nterms, terms.len() as c_int);
-            } else {
-                sift_pg_base::guard::write_opt(out_nterms, -1);
-            }
-            Ok(())
-        };
-        run_ffi(err, _f)
+
+/// The term that stands for the hash of the keys of a row.
+pub(crate) fn unique_term(key: u64) -> [u8; crate::consts::SIFT_UNIQUE_TERM_BYTES] {
+    let mut term = [0; _];
+    term[1..].copy_from_slice(&key.to_be_bytes());
+    term
+}
+
+fn is_prefix_term(term: &[u8], fields: usize) -> bool {
+    match *term {
+        [SIFT_PREFIX_SEP, ..] => true,
+        [field, SIFT_PREFIX_SEP, ..] => field_term_index(field, fields).is_some(),
+        _ => false,
     }
 }
+
 impl RsAnalyzer {
-    fn document(
-        &mut self,
-        src: &[u8],
-        limits: &SiftBm25Limits,
-    ) -> Result<Option<(&mut [SiftTermFreq], u32)>, SiftError> {
-        if self.build_budget > 0 && src.len() > self.build_budget {
+    /// The terms of `text`, and the one of the unique `key` of its row. Returns `None` when they need more
+    /// memory than the budget.
+    pub fn document(&mut self, text: &[u8], key: Option<u64>) -> Result<Option<DocTerms<'_>>, SiftError> {
+        self.check_length(text.len())?;
+        let budget = self.budget.unwrap_or(usize::MAX);
+        if text.len() > budget {
             return Ok(None);
         }
-        let max_terms = limits.doc_terms.max(1) as usize;
-        let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
-        let max_dl = u64::from(limits.doc_length.min(u32::from(SIFT_MAX_DL)));
-        let max_term_bytes = (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
-        let mut ts_err: Option<SiftError> = None;
-        let doc_len = if self.has_ts() {
-            let mut ts_scratch = core::mem::take(&mut self.doc_scratch);
-            let mut cb = |w: &mut [u8], n: usize| self.call_ts_stem(w, n, &mut ts_err);
-            let res = self.inner.analyze_doc_into_scratch(
-                src,
-                Some(&mut cb),
-                max_terms,
-                max_term_bytes,
-                max_tf,
-                max_dl,
-                &mut ts_scratch,
-            );
-            self.doc_scratch = ts_scratch;
-            if let Some(e) = ts_err.take() {
-                return Err(e);
-            }
-            res?
-        } else {
-            self.inner.analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
-                src,
-                None,
-                max_terms,
-                max_term_bytes,
-                max_tf,
-                max_dl,
-                &mut self.doc_scratch,
-            )?
-        };
-        let est_bytes = self.doc_scratch.term_bytes.len()
-            + self.doc_scratch.pos_bytes.len()
-            + self.doc_scratch.out.len() * core::mem::size_of::<SiftTermFreq>();
-        if self.build_budget > 0 && est_bytes > self.build_budget {
+        self.begin();
+        let limits = read_doc_analyze_limits();
+        let words = Self::with_lexemes(self.lexemes(), |mut stem| {
+            self.inner.analyze_doc_into_scratch(
+                text,
+                stem.as_mut(),
+                limits.doc_terms.max(1) as usize,
+                (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
+                limits.term_tf.min(u32::from(SIFT_MAX_TF)),
+                u64::from(limits.doc_length.min(u32::from(SIFT_MAX_DL))),
+                &mut self.document,
+            )
+        })??;
+        let (scratch, count) = (&self.document, self.document.out.len() + usize::from(key.is_some()));
+        if scratch.term_bytes.len() + scratch.pos_bytes.len() + count * size_of::<SiftTermFreq<'_>>() > budget {
             return Ok(None);
         }
-        self.terms.clear();
-        self.terms.reserve(self.doc_scratch.out.len());
-        for s in &self.doc_scratch.out {
-            let tptr = self.doc_scratch.term_bytes[s.term_off as usize..].as_ptr().cast();
-            let pptr =
-                if s.pos_len > 0 { self.doc_scratch.pos_bytes[s.pos_off as usize..].as_ptr() } else { ptr::null() };
-            self.terms.push(SiftTermFreq {
-                term: tptr,
-                len: s.term_len,
-                tf: s.tf,
-                hash: s.hash,
-                pos: pptr,
-                poslen: s.pos_len,
-                r#ref: 0,
-            });
+        let terms = self.terms.start();
+        terms.reserve(count);
+        terms.extend(scratch.out.iter().map(|span| {
+            let term = &scratch.term_bytes[span.term_off as usize..][..usize::from(span.term_len)];
+            let positions = &scratch.pos_bytes[span.pos_off as usize..][..span.pos_len as usize];
+            SiftTermFreq::new(term, span.hash, span.tf, positions)
+        }));
+        let mut length = u32::from(words);
+        if let Some(key) = key {
+            self.key_term = unique_term(key);
+            let term = SiftTermFreq::new(&self.key_term, term_hash(&self.key_term), 1, &[]);
+            let at = terms.partition_point(|other| (other.hash, other.term()) < (term.hash, term.term()));
+            terms.insert(at, term);
+            length = length.max(1);
         }
-        Ok(Some((&mut self.terms, u32::from(doc_len))))
+        Ok(Some(DocTerms { terms, length }))
     }
-}
-pub unsafe extern "C" fn sift_analyzer_spare_terms(a: *mut RsAnalyzer, n: usize) -> *mut SiftTermFreq {
-    let Some(an) = (unsafe { a.as_mut() }) else {
-        return ptr::null_mut();
-    };
-    let need = n.max(1);
-    if need > an.spare.capacity() {
-        let extra = (need - an.spare.capacity()) * core::mem::size_of::<SiftTermFreq>();
-        if an.budget_exceeded(extra) {
-            return ptr::null_mut();
+
+    /// Adds the prefixes of the words in `terms`, which it makes anew.
+    pub fn expand_prefixes<'t>(
+        &'t mut self,
+        terms: &'t mut [SiftTermFreq<'t>],
+    ) -> Result<&'t mut [SiftTermFreq<'t>], SiftError> {
+        if self.config.prefix_len == 0 || terms.is_empty() {
+            return Ok(terms);
         }
-        an.spare.resize(
-            need,
-            SiftTermFreq { term: ptr::null(), len: 0, tf: 0, hash: 0, pos: ptr::null(), poslen: 0, r#ref: 0 },
-        );
-    }
-    an.spare.as_mut_ptr()
-}
-pub unsafe fn sift_rs_analyzer_expand_prefixes(
-    a: *mut RsAnalyzer,
-    input: *const SiftTermFreq,
-    nterms: c_int,
-    lim: *const SiftBm25Limits,
-    out: *mut *mut SiftTermFreq,
-    out_nterms: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyzer_expand_prefixes: null analyzer"))?;
-            if an.c_cfg.prefix_len == 0 || nterms <= 0 || input.is_null() {
-                sift_pg_base::guard::write_opt(out, input.cast_mut());
-                sift_pg_base::guard::write_opt(out_nterms, nterms.max(0));
-                return Ok(());
-            }
-            let limits = lim.as_ref().copied().unwrap_or_default();
-            let input = opt_slice(input, nterms as usize)
-                .iter()
-                .map(|item| (*item, opt_slice(item.term.cast::<u8>(), usize::from(item.len))));
-            (an.pfx_buf, an.terms) = an.expand_prefixes(input, &limits)?;
-            sift_pg_base::guard::write_opt(out, an.terms.as_mut_ptr());
-            sift_pg_base::guard::write_opt(out_nterms, an.terms.len() as c_int);
-            Ok(())
-        };
-        run_ffi(err, _f)
-    }
-}
-impl RsAnalyzer {
-    fn expand_prefixes<'a>(
-        &self,
-        input: impl ExactSizeIterator<Item = (SiftTermFreq, &'a [u8])>,
-        limits: &SiftBm25Limits,
-    ) -> Result<(Vec<u8>, Vec<SiftTermFreq>), SiftError> {
-        let max_terms = limits.doc_terms.max(1) as usize;
-        let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
-        let nfields = usize::from(self.c_cfg.nfields);
-        let mut pfx_map: HashMap<Vec<u8>, usize> = HashMap::new();
-        let mut pfx_entries: Vec<(usize, u16, u32, u32)> = Vec::new();
-        let mut pfx_buf = Vec::new();
-        let mut kept = Vec::with_capacity(input.len());
-        for (item, b) in input {
-            if b.is_empty() {
-                continue;
-            }
-            if b[0] == SIFT_PREFIX_SEP
-                || (field_term_index(b[0], nfields).is_some() && b.len() > 1 && b[1] == SIFT_PREFIX_SEP)
-            {
-                continue;
-            }
-            kept.push(item);
-            self.inner.for_each_prefix(b, |pfx| {
-                if let Some(&idx) = pfx_map.get(pfx) {
-                    pfx_entries[idx].2 = pfx_entries[idx].2.saturating_add(u32::from(item.tf));
+        let limits = read_doc_analyze_limits();
+        let (max_terms, max_tf) = (limits.doc_terms.max(1) as usize, limits.term_tf.min(u32::from(SIFT_MAX_TF)));
+        let fields = usize::from(self.config.nfields);
+        let words = || terms.iter().filter(|term| !term.term().is_empty() && !is_prefix_term(term.term(), fields));
+        let (mut seen, mut prefixes): (HashMap<Vec<u8>, usize>, Vec<(usize, u32)>) = Default::default();
+        self.prefix_bytes.clear();
+        for word in words() {
+            self.inner.for_each_prefix(word.term(), |prefix| {
+                if let Some(&at) = seen.get(prefix) {
+                    prefixes[at].1 = prefixes[at].1.saturating_add(u32::from(word.tf));
                 } else {
-                    let (idx, off) = (pfx_entries.len(), pfx_buf.len());
-                    pfx_buf.extend_from_slice(pfx);
-                    let h32 = term_hash(pfx);
-                    pfx_map.insert(pfx.to_vec(), idx);
-                    pfx_entries.push((off, pfx.len() as u16, u32::from(item.tf), h32));
+                    seen.insert(prefix.to_vec(), prefixes.len());
+                    self.prefix_bytes.extend_from_slice(prefix);
+                    prefixes.push((self.prefix_bytes.len(), u32::from(word.tf)));
                 }
             });
         }
-        let total = kept.len() + pfx_entries.len();
-        if total > max_terms {
+        let expanded = self.terms.start();
+        expanded.extend(words());
+        if expanded.len() + prefixes.len() > max_terms {
             return Err(SiftError::limit(
                 format!("sift: document has more than {max_terms} distinct terms"),
                 "Index smaller documents.",
             ));
         }
-        kept.reserve(pfx_entries.len());
-        for (off, plen, tf, hash) in pfx_entries {
-            let tptr = pfx_buf[off..].as_ptr().cast();
-            kept.push(SiftTermFreq {
-                term: tptr,
-                len: plen,
-                tf: tf.min(max_tf) as u8,
-                hash,
-                pos: ptr::null(),
-                poslen: 0,
-                r#ref: 0,
-            });
-        }
-        Ok((pfx_buf, kept))
+        let mut start = 0;
+        expanded.extend(prefixes.iter().map(|&(end, tf)| {
+            let prefix = &self.prefix_bytes[start..end];
+            start = end;
+            SiftTermFreq::new(prefix, term_hash(prefix), tf.min(max_tf) as u8, &[])
+        }));
+        Ok(expanded)
     }
 }

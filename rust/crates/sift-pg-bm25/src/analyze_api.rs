@@ -1,245 +1,190 @@
-use crate::analyze::{
-    RsAnalyzer, sift_analyzer_config_set, sift_analyzer_config_set_accent_fold, sift_analyzer_config_set_keyword,
-    sift_analyzer_config_set_stemmer, sift_rs_analyze_fold, sift_rs_analyze_next, sift_rs_analyze_tokens,
-    sift_rs_analyze_validate_fields, sift_rs_analyzer_config_set_synthetic, sift_rs_analyzer_create,
-    sift_rs_analyzer_drop, sift_rs_analyzer_ts, sift_rs_field_dl, sift_rs_term_encode_field,
-};
-use crate::analyze_doc::{SiftRsAnalyzeDocArgs, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
-use crate::c::sift_host_limit_get;
+use crate::analyze::RsAnalyzer;
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_STEM_NONE, SIFT_STEM_TS};
-use crate::dispatch::{
-    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
-};
-use crate::host::rs_register_drop;
-use crate::query_api::{check_bm25, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits, read_doc_analyze_limits};
-use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
+use crate::dispatch::sift_bm25_host_options_read;
+use crate::host::{rs_register_drop, unwrap_or_raise};
+use crate::query_api::{is_utf8, max_term_bytes, read_bm25_limits};
+use crate::terms::SiftTermFreq;
+use crate::{SiftAnalyzerConfig, SiftToken, c_str_bytes};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_FIELDS;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
-#[inline]
-pub(crate) unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
-    unsafe {
-        let ts = sift_rs_analyzer_ts(a);
-        if !ts.is_null() {
-            sift_bm25_host_ts_begin(ts);
+use sift_bm25::SIFT_MAX_TERM_BYTES;
+use sift_bm25::analyze::{Token, parse_and_validate_fields_max, term_encode_field_lim};
+use sift_host::{SiftError, SiftErrorKind};
+use sift_pg_base::guard::{opt_slice, write_opt};
+
+const ERRCODE_INVALID_PARAMETER_VALUE: u32 = 0x0308_0082;
+
+pub(crate) fn invalid_option(msg: impl Into<String>, hint: &str) -> SiftError {
+    SiftError::host_sqlstate(ERRCODE_INVALID_PARAMETER_VALUE, msg).with_hint(hint)
+}
+
+fn max_fields() -> usize {
+    read_bm25_limits().fields.max(0) as usize
+}
+
+pub fn validate_fields(names: &[u8]) -> Result<(), SiftError> {
+    let Err(error) = parse_and_validate_fields_max(&String::from_utf8_lossy(names), max_fields()) else {
+        return Ok(());
+    };
+    Err(match error.kind() {
+        SiftErrorKind::InvalidParam { msg } if msg.starts_with("invalid sift field names") => {
+            invalid_option(msg, "Use lowercase identifiers separated by commas.")
         }
-    }
+        _ => error,
+    })
 }
-#[inline]
-fn max_fields_limit() -> c_int {
-    unsafe { sift_host_limit_get(c"fields".as_ptr(), SIFT_MAX_FIELDS as i64) as i32 }
-}
+
+/// Checks the option `fields` of an index.
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || sift_rs_analyze_validate_fields(names, max_fields_limit()));
-        if st != SiftStatus::Ok {
-            if st == SiftStatus::ErrInvalidParam && eb.msg.len() >= 24 && &eb.msg[..24] == b"invalid sift field names" {
-                copy_c_field(&mut eb.hint, &mut eb.hint_len, "Use lowercase identifiers separated by commas.");
-            }
-            check_bm25(st, &eb);
-        }
+    // SAFETY: the caller passes the value of the option.
+    unwrap_or_raise(validate_fields(unsafe { c_str_bytes(names) }));
+}
+
+/// The analyzer options of an index whose sections are `fields`, or those of the options.
+///
+/// # Safety
+/// `options` must be the options of a text index.
+pub(crate) unsafe fn config_of_options(
+    options: *const c_void,
+    fields: Option<&[u8]>,
+) -> Result<SiftAnalyzerConfig, SiftError> {
+    let (mut case_fold, mut accent_fold, mut accent_fold_set) = (false, false, false);
+    let (mut prefix_len, mut kind) = (0, 0);
+    let (mut stemmer, mut own_fields) = (ptr::null(), ptr::null());
+    // SAFETY: the caller passes options, whose strings live as long as they do.
+    let (stemmer, own_fields) = unsafe {
+        sift_bm25_host_options_read(
+            options,
+            &mut case_fold,
+            &mut accent_fold,
+            &mut accent_fold_set,
+            &mut prefix_len,
+            &mut kind,
+            &mut stemmer,
+            &mut own_fields,
+        );
+        (c_str_bytes(stemmer), c_str_bytes(own_fields))
+    };
+    let mut config = SiftAnalyzerConfig::new(case_fold, accent_fold);
+    config.set_stemmer(stemmer);
+    if config.stemmer == SIFT_STEM_TS && !accent_fold_set {
+        config.set_accent_fold(false);
     }
-}
-pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
-    cfg: *mut SiftAnalyzerConfig,
-    prefix_len: c_int,
-    fields: *const c_char,
-) {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_analyzer_config_set_synthetic(cfg, prefix_len, fields, max_fields_limit())
-        });
-        check_bm25(st, &eb);
-    }
-}
-struct OptionsSnapshot {
-    case_fold: bool,
-    accent_fold: bool,
-    accent_fold_set: bool,
-    prefix_index: c_int,
-    analyzer: c_int,
-    stemmer: *const c_char,
-    fields: *const c_char,
-}
-sift_pg_base::from_zeros!(OptionsSnapshot);
-impl OptionsSnapshot {
-    unsafe fn load(opts: *const c_void) -> Self {
-        unsafe {
-            let mut s: Self = FromZeros::new_zeroed();
-            sift_bm25_host_options_read(
-                opts,
-                &mut s.case_fold,
-                &mut s.accent_fold,
-                &mut s.accent_fold_set,
-                &mut s.prefix_index,
-                &mut s.analyzer,
-                &mut s.stemmer,
-                &mut s.fields,
-            );
-            s
+    config.set_prefix_len(prefix_len as u8);
+    config.set_fields(fields.unwrap_or(own_fields), max_fields())?;
+    if kind == SIFT_ANALYZER_KEYWORD {
+        if config.stemmer != SIFT_STEM_NONE || config.prefix_len != 0 || config.nfields != 0 {
+            return Err(invalid_option(
+                "analyzer = keyword cannot be combined with stemmer, prefix_index or fields",
+                "Use analyzer = 'text' for stemming, prefixes or weighted fields, or drop those options for exact keyword matching.",
+            ));
         }
+        config.set_keyword(true);
     }
+    Ok(config)
 }
-pub unsafe fn sift_analyzer_config_with_fields(
-    opts: *const c_void,
-    fields: *const c_char,
-    cfg: *mut SiftAnalyzerConfig,
-) {
-    unsafe {
-        let s = OptionsSnapshot::load(opts.cast());
-        sift_analyzer_config_set(cfg, s.case_fold, s.accent_fold, u32::from(SIFT_STEM_NONE));
-        sift_analyzer_config_set_stemmer(cfg, s.stemmer);
-        if (*cfg).stemmer == SIFT_STEM_TS && !s.accent_fold_set {
-            sift_analyzer_config_set_accent_fold(cfg, false);
-        }
-        sift_analyzer_config_set_synthetic(cfg, s.prefix_index, fields);
-        if s.analyzer == SIFT_ANALYZER_KEYWORD {
-            if (*cfg).stemmer != SIFT_STEM_NONE || (*cfg).prefix_len != 0 || (*cfg).nfields != 0 {
-                let mut eb = SiftErrBuf::default();
-                eb.status = SiftStatus::ErrInvalidParam as u32;
-                copy_c_field(
-                    &mut eb.msg,
-                    &mut eb.msg_len,
-                    "analyzer = keyword cannot be combined with stemmer, prefix_index or fields",
-                );
-                copy_c_field(
-                    &mut eb.hint,
-                    &mut eb.hint_len,
-                    "Use analyzer = 'text' for stemming, prefixes or weighted fields, or drop those options for exact keyword matching.",
-                );
-                check_bm25(SiftStatus::ErrInvalidParam, &eb);
-            }
-            sift_analyzer_config_set_keyword(cfg, true);
-        }
-    }
+
+/// The term of `word` in the section `field`, which counts from 1.
+pub(crate) fn field_term(field: u8, word: &[u8]) -> Vec<u8> {
+    term_encode_field_lim(field, word, is_utf8(), (max_term_bytes().max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
+
 pub unsafe extern "C" fn sift_analyzer_config_from_options(
-    opts: *const sift_abi::handles::SiftOptions,
-    cfg: *mut SiftAnalyzerConfig,
+    options: *const sift_abi::handles::SiftOptions,
+    config: *mut SiftAnalyzerConfig,
 ) {
-    unsafe {
-        let s = OptionsSnapshot::load(opts.cast());
-        sift_analyzer_config_with_fields(opts.cast(), s.fields, cfg);
-    }
+    // SAFETY: the caller passes the options of an index and a place for the result.
+    unsafe { config.write(unwrap_or_raise(config_of_options(options.cast(), None))) };
 }
+
+unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
+    // SAFETY: the context calls this once, for the analyzer that `sift_analyzer_create` gave it.
+    unsafe { sift_pg_base::guard::drop_raw_box(analyzer.cast::<RsAnalyzer>()) };
+}
+
+/// Moves an analyzer into `context`, for structs that C lays out.
+///
+/// # Safety
+/// `context` must be a memory context. Can raise an error.
+pub(crate) unsafe fn analyzer_in(analyzer: RsAnalyzer, context: *mut sift_abi::HostMemCtx) -> *mut RsAnalyzer {
+    let analyzer = Box::into_raw(Box::new(analyzer));
+    // SAFETY: the context owns the value from here on.
+    unsafe { rs_register_drop(context, analyzer.cast(), drop_analyzer) };
+    analyzer
+}
+
 pub unsafe extern "C" fn sift_analyzer_create(
-    cfg: *const SiftAnalyzerConfig,
-    mcxt: *mut sift_abi::HostMemCtx,
+    config: *const SiftAnalyzerConfig,
+    context: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
+    // SAFETY: the caller passes a configuration and a memory context.
+    unsafe { analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context) }
+}
+
+pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
+    // SAFETY: the caller passes its analyzer, and reads none of its terms any more.
+    unsafe { (*analyzer).reset() };
+}
+
+pub unsafe extern "C" fn sift_analyzer_set_positions(analyzer: *mut RsAnalyzer, on: bool) {
+    // SAFETY: the caller passes its analyzer.
+    unsafe { (*analyzer).set_positions(on) };
+}
+
+pub unsafe extern "C" fn sift_analyze_doc(
+    analyzer: *mut RsAnalyzer,
+    text: *const c_char,
+    length: c_int,
+    out: *mut *mut SiftTermFreq<'_>,
+    words: *mut u32,
+) -> c_int {
+    // SAFETY: the caller passes its analyzer, a text, and places for the results, which it reads before the next text.
     unsafe {
-        let utf8 = crate::host::unwrap_or_raise(sift_bm25_host_check_encoding());
-        let ts = if (*cfg).stemmer == SIFT_STEM_TS {
-            crate::host::unwrap_or_raise(sift_bm25_host_ts_open((*cfg).tsconfig.as_ptr(), mcxt))
-        } else {
-            ptr::null_mut()
+        let text = opt_slice(text.cast(), length.max(0) as usize);
+        let Some(document) = unwrap_or_raise((*analyzer).document(text, None)) else {
+            return -1;
         };
-        let a = sift_rs_analyzer_create(cfg, utf8, ts);
-        rs_register_drop(mcxt, a.cast(), sift_rs_analyzer_drop);
-        a
+        write_opt(words, document.length);
+        write_opt(out, document.terms.as_mut_ptr().cast());
+        document.terms.len() as c_int
     }
 }
-pub unsafe extern "C" fn sift_field_dl(terms: *const SiftTermFreq, nterms: c_int, nfields: c_int, dl: *mut u16) {
-    let lim = read_bm25_limits();
-    unsafe { sift_rs_field_dl(opt_slice(terms, nterms.max(0) as usize), nterms, nfields, dl, lim.doc_length) };
+
+/// Owns the tokens that C reads after [`sift_analyze_tokens`].
+#[derive(Debug, Default)]
+pub(crate) struct TokensForC {
+    words: Vec<Token>,
+    tokens: Vec<SiftToken>,
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_term_encode_field(
-    dst: *mut c_char,
-    field: c_int,
-    word: *const c_char,
-    n: c_int,
-) -> c_int {
-    unsafe { sift_rs_term_encode_field(dst, field, word, n, is_utf8(), max_term_bytes()) }
+
+impl TokensForC {
+    fn set(&mut self, words: Vec<Token>) -> &mut [SiftToken] {
+        self.words = words;
+        self.tokens.clear();
+        self.tokens.extend(self.words.iter().map(|word| SiftToken {
+            str: word.term.as_ptr().cast(),
+            len: word.term.len() as u16,
+            pos: word.pos,
+            start: word.start as u32,
+            end: word.end as u32,
+        }));
+        &mut self.tokens
+    }
 }
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_tokens(
-    a: *mut RsAnalyzer,
+    analyzer: *mut RsAnalyzer,
     text: *const c_char,
-    len: c_int,
+    length: c_int,
     out: *mut *mut SiftToken,
 ) -> c_int {
-    let lim = read_bm25_limits();
-    let mut ntok: c_int = 0;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        analyzer_ts_begin_local(a);
-        crate::guard::run_ffi(&mut eb, || sift_rs_analyze_tokens(a, text, len, &lim, out, &mut ntok))
-    };
-    check_bm25(st, &eb);
-    ntok
-}
-pub unsafe extern "C" fn sift_analyze_next(a: *mut RsAnalyzer, ts: *mut SiftTokenStream, tok: *mut SiftToken) -> bool {
-    let lim = read_bm25_limits();
-    let mut has_next = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        if (*ts).off == 0 {
-            analyzer_ts_begin_local(a);
-        }
-        sift_rs_analyze_next(a, ts, tok, &lim, &mut has_next, &mut eb)
-    };
-    check_bm25(st, &eb);
-    has_next
-}
-pub unsafe extern "C" fn sift_analyze_doc(
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-    out: *mut *mut SiftTermFreq,
-    dl: *mut u32,
-) -> c_int {
-    let lim = read_doc_analyze_limits();
-    let mut nterms: c_int = 0;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        analyzer_ts_begin_local(a);
-        sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
-            a,
-            text,
-            len,
-            lim: &lim,
-            out,
-            dl,
-            out_nterms: &mut nterms,
-            err: &mut eb,
-        })
-    };
-    check_bm25(st, &eb);
-    nterms
-}
-pub unsafe fn sift_analyzer_expand_prefixes(
-    a: &mut RsAnalyzer,
-    in_terms: *const SiftTermFreq,
-    nterms: c_int,
-    out: &mut *mut SiftTermFreq,
-) -> c_int {
+    // SAFETY: as in `sift_analyze_doc`.
     unsafe {
-        let lim = read_bm25_limits();
-        let mut nout: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb);
-        check_bm25(st, &eb);
-        nout
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyze_fold(
-    a: *mut RsAnalyzer,
-    s: *const c_char,
-    len: c_int,
-    out: *mut *mut c_char,
-) -> c_int {
-    unsafe {
-        let lim = read_bm25_limits();
-        let mut flen: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen));
-        check_bm25(st, &eb);
-        flen
+        let analyzer = &mut *analyzer;
+        let words = unwrap_or_raise(analyzer.tokens(opt_slice(text.cast(), length.max(0) as usize)));
+        let tokens = analyzer.tokens_for_c.set(words);
+        write_opt(out, tokens.as_mut_ptr());
+        tokens.len() as c_int
     }
 }

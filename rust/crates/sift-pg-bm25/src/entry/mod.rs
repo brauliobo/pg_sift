@@ -3,11 +3,7 @@ pub mod build_plan;
 #[cfg(feature = "host-pg")]
 pub mod cache_api;
 #[cfg(feature = "host-pg")]
-pub mod doc_api;
-#[cfg(feature = "host-pg")]
 pub mod helpers;
-#[cfg(feature = "host-pg")]
-pub mod highlight;
 #[cfg(feature = "host-pg")]
 pub mod misc_api;
 #[cfg(feature = "host-pg")]

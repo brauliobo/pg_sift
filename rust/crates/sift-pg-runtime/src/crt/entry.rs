@@ -1,6 +1,5 @@
 pub(crate) use crate::abi::consts::PG_NOTICE;
 pub use crate::abi::sift_types::{CSiftCatalog, CSiftMaintOptions};
-use crate::bm25::analyze::sift_analyze_init;
 use crate::bm25::bitmap_api::sift_init;
 use crate::bm25::bmw128::sift_post_init;
 use crate::bm25::kernels::sift_kernels_init;
@@ -336,7 +335,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_quarantine_plan_init();
         sift_kernels_init();
         sift_sbbf_init();
-        sift_analyze_init();
         sift_seg_init();
         sift_wbuf_init();
         sift_post_init();

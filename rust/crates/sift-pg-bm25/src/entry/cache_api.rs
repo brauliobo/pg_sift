@@ -3,7 +3,7 @@ use crate::host::{
     alloc_aligned, alloc_typed, pg_alloc_res, pg_mcxt_current, pg_pfree, pg_spool_close, rs_register_drop,
     spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise,
 };
-use crate::index_access::build::progress::extract_tsort_begin_rs;
+use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::requests::Request;
 use crate::seg_abi::CSiftStreamReader;
 use core::ffi::{c_char, c_int, c_void};
@@ -12,6 +12,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[cfg(feature = "testing")]
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;
 use sift_pg_core::sys::shm::bm25_cache::{
@@ -23,12 +24,17 @@ use sift_pg_core::sys::shm::bm25_cache::{
 };
 const HIT_BYTES: usize = 20;
 use crate::consts::SIFT_SIMD_ALIGN;
-#[repr(C)]
+/// The hits of a search that has more of them than fit in memory.
 #[derive(Debug)]
-pub struct CSiftHitSpill {
-    pub sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
-    pub ordered: *mut c_void,
-    pub remaining: u64,
+pub struct HitSpill {
+    hits: Hits,
+}
+#[derive(Debug)]
+enum Hits {
+    Unsorted(ByteSort<'static>),
+    Sorted(SortedBytes<'static>),
+    InOrder { spool: *mut c_void, remaining: u64 },
+    Failed,
 }
 #[inline]
 unsafe fn memory_context_alloc_aligned(
@@ -69,22 +75,6 @@ unsafe fn pg_cache_alloc_aligned_no_oom(cx: *mut sift_abi::HostMemCtx, size: usi
     unsafe { memory_context_alloc_aligned(cx.cast(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM).cast() }
 }
 #[inline]
-unsafe fn pg_tsort_get_bytes(
-    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
-    dst: *mut u8,
-    len: usize,
-) -> Result<bool, SiftError> {
-    let Some((ptr_out, len_out)) =
-        (unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(sort)? })
-    else {
-        return Ok(false);
-    };
-    if len_out >= len {
-        unsafe { sift_pg_base::guard::copy_opt(ptr_out, dst, len) };
-    }
-    Ok(true)
-}
-#[inline]
 unsafe fn pg_semi_snapshot_ok(snap: *mut sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 1;
@@ -121,70 +111,107 @@ pub(crate) fn pg_misc_stat_inc(kind: c_int) {
 /* =========================================================================
  * 3. HitSpill (`bm25/tbc_pg_host.c` part 1)
  * ========================================================================= */
+/// # Safety
+/// `mcxt` must live until [`sift_hitspill_end`], and so must the result not be used after it.
 pub(crate) unsafe fn hitspill_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
-) -> Result<*mut CSiftHitSpill, SiftError> {
+) -> Result<*mut HitSpill, SiftError> {
+    // SAFETY: the caller's.
+    let cx = unsafe { McxtRef::<'static>::from_raw(mcxt) };
+    let hits = if ordered {
+        // SAFETY: the spool belongs to this value until the end.
+        let spool = cx.switch(|| unsafe { spool_budget((work_mem_kb.max(0) as usize) * 1024) })?;
+        Hits::InOrder { spool, remaining: 0 }
+    } else {
+        Hits::Unsorted(ByteSort::begin(work_mem_kb, Reads::Once, cx)?)
+    };
+    // SAFETY: the new chunk has room for the value.
     unsafe {
-        let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-        let res = (|| -> Result<*mut CSiftHitSpill, SiftError> {
-            let s_ptr = alloc_typed::<CSiftHitSpill>(mcxt, 1, true, false)?;
-            let s = &mut *s_ptr;
-            if ordered {
-                s.ordered = spool_budget((work_mem_kb.max(0) as usize) * 1024)?;
-            } else {
-                s.sort = extract_tsort_begin_rs(work_mem_kb, false)?;
+        let spill = alloc_typed::<HitSpill>(mcxt, 1, false, false)?;
+        spill.write(HitSpill { hits });
+        Ok(spill)
+    }
+}
+impl HitSpill {
+    fn put(&mut self, key: u64, root: u64, score: f32) -> Result<(), SiftError> {
+        let mut hit = [0u8; HIT_BYTES];
+        // SAFETY: the buffer has the size of a hit.
+        unsafe { sift_rs_hitspill_encode(key, root, score, hit.as_mut_ptr()) };
+        match &mut self.hits {
+            Hits::Unsorted(sort) => sort.put(&hit)?,
+            Hits::InOrder { spool, remaining } => {
+                // SAFETY: the spool is open.
+                unsafe { spool_write(*spool, hit.as_ptr().cast(), HIT_BYTES) }?;
+                *remaining += 1;
             }
-            Ok(s_ptr)
-        })();
-        drop(_mcxt);
-        res
+            Hits::Sorted(_) | Hits::Failed => {
+                return Err(SiftError::invariant("sift: hits are added after their sort"));
+            }
+        }
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<(), SiftError> {
+        self.hits = match core::mem::replace(&mut self.hits, Hits::Failed) {
+            Hits::Unsorted(sort) => Hits::Sorted(sort.finish()?),
+            Hits::InOrder { spool, remaining } => {
+                // SAFETY: the spool is open.
+                let rewound = unsafe { spool_rewind(spool) };
+                self.hits = Hits::InOrder { spool, remaining };
+                return rewound;
+            }
+            hits => hits,
+        };
+        Ok(())
+    }
+    /// The next key, root and score.
+    fn next(&mut self) -> Result<Option<(u64, u64, f32)>, SiftError> {
+        let mut hit = [0u8; HIT_BYTES];
+        match &mut self.hits {
+            Hits::Sorted(sort) => match sort.next()? {
+                Some(bytes) => hit.copy_from_slice(bytes),
+                None => return Ok(None),
+            },
+            Hits::InOrder { spool, remaining } if *remaining > 0 => {
+                // SAFETY: the spool is open, and the buffer has the size of a hit.
+                unsafe { spool_read(*spool, hit.as_mut_ptr().cast(), HIT_BYTES) }?;
+                *remaining -= 1;
+            }
+            _ => return Ok(None),
+        }
+        let (mut key, mut root, mut score) = (0, 0, 0.0);
+        // SAFETY: the buffer has the size of a hit.
+        unsafe { sift_rs_hitspill_decode(hit.as_ptr(), &raw mut key, &raw mut root, &raw mut score) };
+        Ok(Some((key, root, score)))
     }
 }
-pub(crate) unsafe fn hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) -> Result<(), SiftError> {
-    let mut raw = [0u8; HIT_BYTES];
-    unsafe {
-        let s = &mut *s;
-        sift_rs_hitspill_encode(key, root, score, raw.as_mut_ptr());
-        if !s.ordered.is_null() {
-            spool_write(s.ordered, raw.as_ptr().cast(), HIT_BYTES)?;
-            s.remaining += 1;
-            Ok(())
-        } else {
-            crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try(s.sort, raw.as_ptr(), HIT_BYTES)
+impl Drop for HitSpill {
+    fn drop(&mut self) {
+        if let Hits::InOrder { spool, .. } = self.hits {
+            // SAFETY: this value owns the spool.
+            unsafe { pg_spool_close(spool) };
         }
     }
 }
-pub(crate) unsafe fn hitspill_finish(s: *mut CSiftHitSpill) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*s;
-        if !s.ordered.is_null() {
-            spool_rewind(s.ordered)
-        } else {
-            crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(s.sort, false)
-        }
-    }
+pub(crate) unsafe fn hitspill_put(s: *mut HitSpill, key: u64, root: u64, score: f32) -> Result<(), SiftError> {
+    unsafe { (*s).put(key, root, score) }
+}
+pub(crate) unsafe fn hitspill_finish(s: *mut HitSpill) -> Result<(), SiftError> {
+    unsafe { (*s).finish() }
 }
 pub(crate) unsafe fn hitspill_next_pair(
-    s: *mut CSiftHitSpill,
+    s: *mut HitSpill,
     key: *mut u64,
     root: *mut u64,
     score: *mut f32,
 ) -> Result<bool, SiftError> {
-    let mut raw = [0u8; HIT_BYTES];
+    let Some(hit) = (unsafe { (*s).next() })? else { return Ok(false) };
     unsafe {
-        let s = &mut *s;
-        if !s.ordered.is_null() {
-            if s.remaining == 0 {
-                return Ok(false);
-            }
-            spool_read(s.ordered, raw.as_mut_ptr().cast(), HIT_BYTES)?;
-            s.remaining -= 1;
-        } else if !pg_tsort_get_bytes(s.sort, raw.as_mut_ptr(), HIT_BYTES)? {
-            return Ok(false);
+        if !key.is_null() {
+            *key = hit.0;
         }
-        sift_rs_hitspill_decode(raw.as_ptr(), key, root, score);
+        (*root, *score) = (hit.1, hit.2);
     }
     Ok(true)
 }
@@ -192,34 +219,24 @@ pub(crate) unsafe fn sift_hitspill_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
-) -> *mut CSiftHitSpill {
+) -> *mut HitSpill {
     unwrap_or_raise(unsafe { hitspill_begin(mcxt, work_mem_kb, ordered) })
 }
-pub(crate) unsafe fn sift_hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) {
+pub(crate) unsafe fn sift_hitspill_put(s: *mut HitSpill, key: u64, root: u64, score: f32) {
     unwrap_or_raise(unsafe { hitspill_put(s, key, root, score) });
 }
-pub(crate) unsafe fn sift_hitspill_finish(s: *mut CSiftHitSpill) {
+pub(crate) unsafe fn sift_hitspill_finish(s: *mut HitSpill) {
     unwrap_or_raise(unsafe { hitspill_finish(s) });
 }
-pub(crate) unsafe fn sift_hitspill_next_pair(
-    s: *mut CSiftHitSpill,
-    key: *mut u64,
-    root: *mut u64,
-    score: &mut f32,
-) -> bool {
+pub(crate) unsafe fn sift_hitspill_next_pair(s: *mut HitSpill, key: *mut u64, root: *mut u64, score: &mut f32) -> bool {
     unwrap_or_raise(unsafe { hitspill_next_pair(s, key, root, score) })
 }
-pub(crate) unsafe fn sift_hitspill_next(s: *mut CSiftHitSpill, key: *mut u64, score: &mut f32) -> bool {
+pub(crate) unsafe fn sift_hitspill_next(s: *mut HitSpill, key: *mut u64, score: &mut f32) -> bool {
     unsafe { sift_hitspill_next_pair(s, ptr::null_mut(), key, score) }
 }
-pub(crate) unsafe fn sift_hitspill_end(s: *mut CSiftHitSpill) {
+pub(crate) unsafe fn sift_hitspill_end(s: *mut HitSpill) {
     unsafe {
-        let s_ref = &*s;
-        if !s_ref.ordered.is_null() {
-            pg_spool_close(s_ref.ordered);
-        } else {
-            crate::index_access::host::ranges::bm25a_extract_tsort_end(s_ref.sort);
-        }
+        s.drop_in_place();
         pg_pfree(s);
     }
 }

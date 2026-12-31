@@ -418,22 +418,6 @@ pub(crate) fn sift_bm25_host_is_utf8() -> bool {
     unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 0).run() }.b0
 }
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_analyzer_ts_begin(a: *mut c_void) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 1, p0: a).run() };
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_ts_begin(ts: *mut c_void) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 2, p0: ts).run() };
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_ts_open(
-    tsconfig: *const c_char,
-    mcxt: *mut HostMemCtx,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 3, p0: tsconfig.cast_mut(), p1: mcxt).try_run()? };
-    Ok(c.p2)
-}
-#[inline]
 pub(crate) fn sift_bm25_host_check_encoding() -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 4).try_run()? };
     Ok(c.b0)

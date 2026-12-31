@@ -71,14 +71,14 @@ extern bool sift_may_inspect_as(Oid user, Oid heap);
 extern bool sift_may_read_stats(void);
 extern void sift_require_stats_reader(const char *fn);
 extern void sift_require_acl(Oid relid, AclMode any_of);
-#define sift_open_target ((Relation (*)(Oid relid, LOCKMODE lock, AclMode any_of)) sift_vtbl_runtime_crt_host[80])
+#define sift_open_target ((Relation (*)(Oid relid, LOCKMODE lock, AclMode any_of)) sift_vtbl_runtime_crt_host[78])
 extern Relation sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy);
 extern Relation sift_try_index_open_nowait(Oid relid, LOCKMODE lock, bool *busy);
 extern void sift_require_writable(const char *fn);
 extern bool sift_may_inspect_rel(Oid rel);
 extern void sift_check_catalog_trigger(FunctionCallInfo fcinfo, const char *fn, const char *catalog);
 extern void sift_check_inspect(Oid relid);
-#define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[74])
+#define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[72])
 extern void sift_refuse_partitioned_index(bool partitioned, const char *name);
 extern void sift_inspect_require_ready(Relation index);
 static inline int64
@@ -604,7 +604,7 @@ typedef struct SiftSegEntry SiftSegEntry;
 extern bool sift_maint_lock(Relation index, bool wait);
 extern void sift_maint_unlock(Relation index);
 extern void sift_maint_options_written(Relation index);
-#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[6])
+#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[3])
 extern bool sift_maint_request_worker(Relation index, SiftWorkerKind kind);
 typedef enum SiftStepResult
 {

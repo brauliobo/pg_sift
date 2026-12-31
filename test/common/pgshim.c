@@ -506,24 +506,6 @@ sift_options_stemmer(const SiftOptions *opts)
 	pgshim_unreached("sift_options_stemmer");
 }
 
-SiftTsStem *
-sift_ts_open(const char *config, MemoryContext mcxt)
-{
-	pgshim_unreached("sift_ts_open");
-}
-
-void
-sift_ts_begin(SiftTsStem *ts)
-{
-	pgshim_unreached("sift_ts_begin");
-}
-
-int
-sift_ts_stem(SiftTsStem *ts, char *w, int len)
-{
-	pgshim_unreached("sift_ts_stem");
-}
-
 const char *
 sift_options_fields(const SiftOptions *opts)
 {

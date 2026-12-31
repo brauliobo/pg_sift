@@ -1,7 +1,6 @@
 use crate::bm25::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::entry::build_plan::SiftBuildParLayoutC;
 use crate::entry::misc_api::sift_estimate_cached;
-use crate::host::pg_mcxt_reset;
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
 };
@@ -9,12 +8,11 @@ use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState, MemoryContextDelete,
-    OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind,
-    index_close, index_open, lappend, list_copy, make_func_expr, make_opclause, memory_context_alloc_zero,
-    pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open, set_opfuncid, shm_mq_attach,
-    shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init,
-    table_close, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
+    ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
+    fmgr_info_cxt, get_rel_relkind, index_close, index_open, lappend, list_copy, make_func_expr, make_opclause,
+    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
+    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender,
+    sift_spool_arena_init, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -22,7 +20,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
-use sift_pg_sys::pg::{PopActiveSnapshot, getTypeOutputInfo};
+use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
     mcxt: *mut HostMemCtx,
@@ -112,13 +110,6 @@ pub(crate) unsafe fn build_info_srf_rs(fcinfo: *mut sift_abi::HostCallInfo) -> R
             tuplestore_putvalues(res.cast(), desc.cast(), vs.as_mut_ptr(), ns.as_mut_ptr());
         }
     })
-}
-pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void) -> Result<(), SiftError> {
-    let a = unsafe { requests::TextState::run_ok(|r| r.state = dt.cast()) }?;
-    if !a.context.is_null() {
-        unsafe { pg_mcxt_reset(a.context.cast()) };
-    }
-    Ok(())
 }
 pub(super) enum QueueEndpoint {
     Receiver { context: *mut c_void, worker: c_int },
@@ -225,22 +216,6 @@ pub(crate) unsafe fn build_mem_tracker_rs(
                 #[cfg(not(feature = "testing"))]
                 let _ = slot;
             }
-        })
-    }
-}
-pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::CloseText::run_checked(|r| r.state = dt.cast());
-            if a.snapshot {
-                PopActiveSnapshot();
-            }
-            if !a.context.is_null() {
-                MemoryContextDelete(a.context.cast());
-            }
-            ExecDropSingleTupleTableSlot(a.slot.cast());
-            FreeExecutorState(a.estate.cast());
-            table_close(a.heap.cast(), ACCESS_SHARE_LOCK);
         })
     }
 }
@@ -491,92 +466,6 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
                 *out_shared = init_a.shared.cast();
                 *out_pcxt = init_a.scan.cast();
             }
-        })
-    }
-}
-pub(crate) unsafe fn extract_key_outfn_rs(
-    keys: *mut c_void,
-    col: c_int,
-    val: u64,
-    out_cstr: &mut *mut c_char,
-    space_out: &mut usize,
-    scratch_out: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::KeyOutput::run_checked(|r| {
-                r.column = i64::from(col);
-                r.keys = keys.cast();
-            });
-            let cur = crate::index_access::host::system::bm25a_mcxt_current();
-            let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
-                cur.cast(),
-                c"sift build key output".as_ptr(),
-                0,
-                1024,
-                8192,
-            );
-            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(sc);
-            let s = OutputFunctionCall(a.output.cast(), val as usize);
-            drop(_old_mcxt);
-            *out_cstr = s;
-            *space_out = sift_pg_sys::pg::GetMemoryChunkSpace(s.cast());
-            *scratch_out = sc;
-        })
-    }
-}
-pub(crate) unsafe fn doc_key_to_text_rs(
-    keys: *mut c_void,
-    col: c_int,
-    val: u64,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::KeyOutput::run_checked(|r| {
-                r.column = i64::from(col);
-                r.keys = keys.cast();
-            });
-            if a.valid {
-                let s = OutputFunctionCall(a.output.cast(), val as usize);
-                *out = cstring_to_text(s).cast();
-                crate::planner_maintenance::pg_syms::pfree(s.cast());
-            } else {
-                *out = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(val as usize));
-            }
-        })
-    }
-}
-pub(crate) unsafe fn doctext_open_rs(
-    index: *mut HostRel,
-    cfg: &crate::SiftAnalyzerConfig,
-    settle: bool,
-    windowed: bool,
-    out_dt: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let mut info = Bm25aIndexInfo::default();
-            bm25a_index_info(index, &mut info);
-            let h = table_open(info.heap_relid, ACCESS_SHARE_LOCK);
-            let ii = crate::planner_maintenance::pg_syms::BuildIndexInfo(index);
-            let es = crate::planner_maintenance::pg_syms::CreateExecutorState();
-            let sl = table_slot_create(h, ptr::null_mut());
-            let cur = crate::index_access::host::system::bm25a_mcxt_current();
-            let an = crate::analyze_api::sift_analyzer_create(cfg, cur);
-            crate::analyze::sift_analyzer_set_positions(an, true);
-            let a = requests::OpenText::run_checked(|r| {
-                r.index = index.cast();
-                r.heap = h.cast();
-                r.analyzer = ii.cast();
-                r.keys = es.cast();
-                r.state = sl.cast();
-                r.context = an.cast();
-                r.snapshot = settle;
-                r.window = windowed;
-            });
-            crate::index_access::doc::sift_bm25_doc_keys(index, a.info.cast(), cur);
-            *out_dt = a.slot.cast();
         })
     }
 }

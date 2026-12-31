@@ -1,6 +1,6 @@
 use super::{
-    Datum, ExprContext, ExprState, IndexFetchTableData, ItemPointer, MinimalTuple, Relation, ScanDirection,
-    ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc, TableScanDescData, TupleTableSlot,
+    Datum, ExprContext, ExprState, IndexFetchTableData, ItemPointer, MinimalTuple, Oid, Relation, ScanDirection,
+    ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc, TableScanDescData, TupleTableSlot, varlena,
 };
 use core::ffi::c_int;
 use core::ptr::null_mut;
@@ -167,4 +167,16 @@ unsafe extern "C-unwind" {
     pub fn ExecEvalExprSwitchContext(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum;
     #[link_name = "sift_shim_check_interrupts"]
     pub fn CHECK_FOR_INTERRUPTS();
+    /// # Safety
+    /// `toast` must be open, `length` bytes from `offset` must be inside the `size` bytes of `value`, and `slice` must
+    /// have room for a header and for them. Can raise an error.
+    #[link_name = "sift_shim_table_relation_fetch_toast_slice"]
+    pub fn table_relation_fetch_toast_slice(
+        toast: Relation,
+        value: Oid,
+        size: i32,
+        offset: i32,
+        length: i32,
+        slice: *mut varlena,
+    );
 }

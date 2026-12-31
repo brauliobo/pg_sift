@@ -1,3 +1,6 @@
+#[cfg(not(feature = "host-pg"))]
+use crate::SiftAnalyzerConfig;
+use crate::SiftSegEntry;
 #[cfg(feature = "host-pg")]
 use crate::bm25::{
     sift_live_clear, sift_live_copy, sift_live_dirty, sift_live_ndead, sift_live2_bounds_header,
@@ -9,7 +12,6 @@ use crate::bmw128::SiftLive2BoundEntryC;
 use crate::dispatch::host_try;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader};
-use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -161,9 +163,6 @@ crate::dispatch::bm25_dual_try! {
     void pg_live2_dead_all(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u32)
         => pg: sift_live2_dead_all(l.cast(), h.cast(), out);
            embed: embed_live2_dead_all(l, h, out);
-    void pg_analyzer_cfg_from_index(index: *mut HostRel, cfg: *mut SiftAnalyzerConfig)
-        => pg: crate::entry::misc_api::sift_analyzer_config_from_index(index, cfg);
-           embed: embed_analyzer_config_from_index(index, cfg);
 }
 crate::dispatch::bm25_dual_try! {
     out seg_live_ndead(l: *const CSiftLive) -> u64
@@ -293,6 +292,18 @@ pub(crate) unsafe fn pg_dir_segs(
         c.p1.cast()
     }
 }
+#[cfg(feature = "host-pg")]
+pub(crate) use crate::entry::misc_api::index_analyzer_config;
+
+/// # Safety
+/// `index` must be an index of the host.
+#[cfg(not(feature = "host-pg"))]
+pub(crate) unsafe fn index_analyzer_config(index: *mut HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
+    let mut config = SiftAnalyzerConfig::default();
+    // SAFETY: the host fills in the options of its index.
+    unsafe { host_try(|| embed_analyzer_config_from_index(index, &raw mut config)) }?;
+    Ok(config)
+}
 #[inline]
 pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
     #[cfg(feature = "host-pg")]
@@ -307,11 +318,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(index: *mut HostRel) -> Result<c_int, SiftError> {
-    unsafe {
-        let mut cfg = SiftAnalyzerConfig::default();
-        pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
-        Ok(c_int::from(cfg.nfields))
-    }
+    unsafe { Ok(c_int::from(index_analyzer_config(index)?.nfields)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_budget_check_label(

@@ -1,5 +1,7 @@
+use crate::SiftTermInfo;
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
+use crate::dispatch::live::index_analyzer_config;
 use crate::fielddl_api::{sift_seg_doc_field_dl, sift_seg_field_avgdl_ref, sift_seg_verify_fields};
 use crate::host::{
     check_interrupts_err, host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete,
@@ -26,7 +28,6 @@ use crate::seg_abi::{
 use crate::segment::{docmap_rs, expand_row_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs};
 use crate::walk_post::{sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
-use crate::{SiftAnalyzerConfig, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -72,10 +73,10 @@ pub type SiftWalkVisitFn = Option<
         c_int,
     ),
 >;
-use crate::dispatch::io::{pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget};
 pub(super) use crate::dispatch::io::{
     pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
 };
+use crate::dispatch::io::{pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget};
 #[inline]
 pub(super) const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
@@ -461,8 +462,7 @@ pub unsafe extern "C" fn sift_seg_walk(
         ref_s.avgdl = hdr.avgdl_ref;
         let mut stops = false;
         if !seg_index.is_null() {
-            let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
-            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(seg_index, &mut cfg));
+            let cfg = crate::host::unwrap_or_raise(index_analyzer_config(seg_index));
             stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
         }
         let cur = pg_mcxt_current();

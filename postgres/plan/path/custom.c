@@ -55,9 +55,8 @@ typedef struct Bm25VerifyWrap {
 	void *rs_vctx;
 	SiftErrCtx errctx;
 } Bm25VerifyWrap;
-#define bm25_returning_lookup_rs ((Node *(*)(Node *node, List **seen, List *tlist)) sift_vtbl_bm25_host_pg[1])
+#define bm25_returning_lookup_rs ((Node *(*)(Node *node, List **seen, List *tlist)) sift_vtbl_bm25_host_pg[0])
 extern void bm25_v_step_store_rs(void *arg);
-#define bm25_heap_check_tramp_rs ((void (*)(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)) sift_vtbl_bm25_host_pg[0])
 extern void bm25_v_step_seg(void *arg);
 extern void bm25_v_step_totals(void *arg);
 extern void bm25_v_step_heap(void *arg);
@@ -733,13 +732,9 @@ BM25_TRY(bm25_pg_verify, (void *check, Relation index, MemoryContext context, bo
 	*bv = (Bm25VerifyWrap) {.index = index, .rs_vctx = context};
 	sift_f1_verify_run(check, index, heap, &bm25_vops, bv, &bv->snap, &bv->seg, &bv->cxt, &bv->snapshot, &bv->errctx);
 } BM25_END
-BM25_TRY(bm25_pg_heap_check, (Relation index, void *heap, IndexInfo *info, void *snapshot, void *row_context, void *state, MemoryContext context, SiftErrBuf *err)) {
-	SiftDocKeys keys;
-	void *st[3] = {&keys, row_context, state};
-	IndexInfo *ii = info;
-	sift_bm25_doc_keys(index, &keys, context);
-	ii->ii_Concurrent = true;
-	table_index_build_scan(heap, index, ii, true, false, bm25_heap_check_tramp_rs, st, table_beginscan_strat(heap, snapshot, 0, NULL, true, false));
+BM25_TRY(bm25_pg_heap_check, (Relation index, void *heap, IndexInfo *info, void *snapshot, IndexBuildCallback callback, void *state, SiftErrBuf *err)) {
+	info->ii_Concurrent = true;
+	table_index_build_scan(heap, index, info, true, false, callback, state, table_beginscan_strat(heap, snapshot, 0, NULL, true, false));
 } BM25_END
 BM25_TRY(bm25_pg_check_options, (Relation index, void *snapshot, void *config, uint64 layout, SiftErrBuf *err)) {
 	const SiftOptions *opts = sift_index_options(index);
@@ -825,13 +820,11 @@ BM25_TRY(bm25_pg_bridge_args, (FunctionCallInfo fcinfo, BridgeArgs *result, Sift
 } BM25_END
 BM25_LEAF(void, bm25_pg_read_stats, (uint64 *output, bool reset)) {
 	uint64 *o = output;
-	const uint64 mid[] = {sift_facet_f2_hits, sift_facet_f2_fallbacks, 0, 0, sift_docdir_stats.loads, sift_docdir_stats.hits, sift_docdir_stats.bytes_read, sift_semi_cache_hits, 0, 0, sift_segcache_stats.evicted, sift_segcache_stats.refused};
-	memcpy(o, &sift_facet_stats, sizeof(sift_facet_stats));
-	memcpy(o + 23, mid, sizeof(mid));
+	const uint64 mid[] = {0, 0, sift_docdir_stats.loads, sift_docdir_stats.hits, sift_docdir_stats.bytes_read, sift_semi_cache_hits, 0, 0, sift_segcache_stats.evicted, sift_segcache_stats.refused};
+	memcpy(o + 25, mid, sizeof(mid));
 	memcpy(o + 35, &sift_preagg_read_stats, sizeof(sift_preagg_read_stats));
 	if (reset) {
-		sift_semi_cache_hits = sift_facet_f2_hits = sift_facet_f2_fallbacks = 0;
-		memset(&sift_facet_stats, 0, sizeof(sift_facet_stats));
+		sift_semi_cache_hits = 0;
 		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
 		memset(&sift_segcache_stats, 0, sizeof(sift_segcache_stats));
 		memset(&sift_preagg_read_stats, 0, sizeof(sift_preagg_read_stats));
@@ -864,18 +857,13 @@ BM25_LEAF(void, bm25_pg_watch_merge, (MemoryContext context)) {
 }
 BM25_TRY(bm25_pg_cancel_merge, (SiftErrBuf *err)) { ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to sift.test_fail_merge"))); } BM25_END
 #endif
-BM25_LEAF(void *, bm25_pg_analyzer, (void *doc)) { return ((DocText *) doc)->an; }
 typedef struct {
-	uint64 space;
-	double k1;
-	double b;
-	bool quick;
-} SortStats;
-BM25_LEAF(SortStats, bm25_pg_sort_stats, (Relation index, Tuplesortstate *sort)) {
+	float4 k1;
+	float4 b;
+} ScoreOptions;
+BM25_LEAF(ScoreOptions, bm25_pg_score_options, (Relation index)) {
 	const SiftOptions *opts = sift_index_options(index);
-	TuplesortInstrumentation tst;
-	tuplesort_get_stats(sort, &tst);
-	return (SortStats) {.space = (uint64) tst.spaceUsed, .k1 = (double) (float4) opts->k1, .b = (double) (float4) opts->b, .quick = tst.sortMethod == SORT_TYPE_QUICKSORT};
+	return (ScoreOptions) {.k1 = (float4) opts->k1, .b = (float4) opts->b};
 }
 BM25_TRY(bm25_pg_row, (FunctionCallInfo fcinfo, const uint8 *kd, const uint64 *rw, const bool *nl, int count, uint64 *result, SiftErrBuf *err)) {
  Datum v[20];

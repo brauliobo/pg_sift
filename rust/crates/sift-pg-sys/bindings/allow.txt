@@ -321,6 +321,7 @@ F_INT8GT
 F_INT8LT
 F_JSONB_ARRAY_LENGTH
 F_JSONB_OBJECT_FIELD_TEXT
+F_JSONB_OUT
 F_JSON_BUILD_OBJECT_ANY
 F_PERCENTILE_CONT_FLOAT8_FLOAT8
 F_PERCENTILE_DISC_FLOAT8_ANYELEMENT
@@ -330,7 +331,10 @@ F_RANGE_CONTAINS_ELEM
 F_RANGE_OVERLAPS
 F_ROW_NUMBER
 F_STRING_AGG_TEXT_TEXT
+F_TEXTOUT
+F_TSVECTOROUT
 F_UNNEST_ANYARRAY
+F_VARCHAROUT
 FieldSelect
 File
 FileSet
@@ -894,6 +898,10 @@ SNAPSHOT_DIRTY
 SNAPSHOT_MVCC
 SNAPSHOT_NON_VACUUMABLE
 SNAPSHOT_SELF
+SORT_SPACE_TYPE_DISK
+SORT_SPACE_TYPE_MEMORY
+SORT_TYPE_QUICKSORT
+SORT_TYPE_STILL_IN_PROGRESS
 SO_ALLOW_PAGEMODE
 SO_ALLOW_STRAT
 SO_ALLOW_SYNC
@@ -901,12 +909,16 @@ SO_TEMP_SNAPSHOT
 SO_TYPE_ANALYZE
 SO_TYPE_SEQSCAN
 SO_TYPE_TIDRANGESCAN
+SPITupleTable
 SPI_OK_CONNECT
 SPI_OK_SELECT
 SPI_connect
 SPI_execute
 SPI_execute_with_args
 SPI_finish
+SPI_getbinval
+SPI_processed
+SPI_tuptable
 SQLValueFunction
 SS_make_initplan_from_plan
 SS_make_initplan_output_param
@@ -992,6 +1004,7 @@ TM_FailureData
 TM_IndexDelete
 TM_IndexDeleteOp
 TM_IndexStatus
+TOAST_LZ4_COMPRESSION_ID
 TOAST_PGLZ_COMPRESSION_ID
 TOTAL_COST
 TTSOpsBufferHeapTuple
@@ -1043,6 +1056,7 @@ TidStoreSetBlockOffsets
 Timestamp
 TimestampDifferenceExceeds
 TimestampTz
+ToastCompressionId
 TopMemoryContext
 TopTransactionContext
 TopTransactionResourceOwner
@@ -1063,6 +1077,7 @@ TupleDescInitEntry
 TupleDescInitEntryCollation
 TupleTableSlot
 TupleTableSlotOps
+TuplesortInstrumentation
 Tuplesortstate
 Tuplestorestate
 Type
@@ -1374,6 +1389,7 @@ float8pl
 float_overflow_error
 float_to_shortest_decimal_buf
 fmgr_info
+fmgr_info_copy
 fmgr_info_cxt
 format_type
 format_type_be
@@ -1776,6 +1792,8 @@ timestamptz_timestamp
 timestamptz_trunc
 timestamptz_trunc_zone
 tlist_member
+toast_datum_size
+toast_get_compression_id
 toast_raw_datum_size
 try_index_open
 try_relation_open
@@ -1783,6 +1801,7 @@ try_table_open
 tuplesort_begin_datum
 tuplesort_begin_heap
 tuplesort_end
+tuplesort_get_stats
 tuplesort_getdatum
 tuplesort_gettupleslot
 tuplesort_markpos

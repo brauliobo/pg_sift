@@ -15,24 +15,15 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<80> = sift_pg_base::FnTable([
-    crate::analyze::sift_analyze_begin as *const (),
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<67> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
-    crate::analyze_api::sift_analyze_next as *const (),
-    crate::analyze::sift_analyze_stem_en as *const (),
-    crate::analyze_api::sift_analyze_validate_fields as *const (),
-    crate::analyze::sift_analyzer_config_default as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
-    crate::analyze::sift_analyzer_config_set as *const (),
-    crate::analyze_api::sift_analyzer_config_set_synthetic as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
-    crate::analyze::sift_analyzer_reset as *const (),
-    crate::analyze::sift_analyzer_set_positions as *const (),
-    crate::analyze_doc::sift_analyzer_spare_terms as *const (),
+    crate::analyze_api::sift_analyzer_reset as *const (),
+    crate::analyze_api::sift_analyzer_set_positions as *const (),
     crate::eval_api::sift_eval_count as *const (),
     crate::eval_api::sift_eval_count_ranges as *const (),
     crate::eval_api::sift_eval_pages as *const (),
-    crate::analyze_api::sift_field_dl as *const (),
     crate::inv_api::sift_inv_add as *const (),
     crate::inv_api::sift_inv_create as *const (),
     crate::inv_api::sift_inv_empty as *const (),
@@ -75,7 +66,6 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<80> = sift_pg_base::FnTabl
     crate::query_api::sift_query_recheck_doc as *const (),
     crate::rank_api::sift_rank_dead_tid as *const (),
     crate::rank_api::sift_rank_parallel as *const (),
-    crate::analyze::sift_rs_analyzer_ts as *const (),
     crate::runs::segs_api::sift_run_from_segment as *const (),
     crate::runs::entry::sift_runs_write as *const (),
     crate::segment::sift_seg_close as *const (),
@@ -93,19 +83,13 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<80> = sift_pg_base::FnTabl
     crate::seg_api::sift_segw_end_term as *const (),
     crate::seg_api::sift_segw_finish as *const (),
     crate::wbind::scoring::sift_shared_dir as *const (),
-    crate::analyze::sift_term_hash as *const (),
-    crate::analyze::sift_term_hash64 as *const (),
-    crate::toast_decode::sift_toast_decode as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<23> = sift_pg_base::FnTable([
-    crate::planner_maintenance::hook_callbacks::bm25_heap_check_tramp_rs as *const (),
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<20> = sift_pg_base::FnTable([
     crate::planner_maintenance::hook_callbacks::bm25_returning_lookup_rs as *const (),
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
     crate::index_access::funcs::sift_bm25_call_quiet as *const (),
-    crate::index_access::doc::sift_bm25_keys_doc as *const (),
-    crate::entry::doc_api::sift_bm25_unique_terms as *const (),
     crate::planner_maintenance::hook_callbacks::sift_maint_worker_failed as *const (),
     crate::planner_maintenance::sql_workers::sift_rs_bm25_merge_worker as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_score_planner_prep as *const (),
@@ -113,7 +97,7 @@ pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<23> = sift_pg_base::FnT
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_stage_xact as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_upper_paths as *const (),
     crate::index_access::build::sift_rs_bm25a_build_worker as *const (),
-    crate::index_access::facet::sift_rs_bm25a_facet_counts as *const (),
+    crate::index_access::facets::sift_rs_bm25a_facet_counts as *const (),
     crate::index_access::fallback::sift_rs_bm25a_fb_begin as *const (),
     crate::index_access::fallback::sift_rs_bm25a_fb_end as *const (),
     crate::index_access::fallback::sift_rs_bm25a_fb_exec as *const (),
