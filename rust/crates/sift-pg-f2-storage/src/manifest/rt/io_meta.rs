@@ -418,8 +418,8 @@ fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found:
 /// Reports damage for its index, which callers above may no longer know.
 pub(crate) fn report_damage(rel: *mut HostRel, found: SiftError) -> SiftError {
     match found.kind() {
-        SiftErrorKind::CorruptIndex { msg, .. } => {
-            let msg = CString::new(msg.as_str()).unwrap_or_default();
+        SiftErrorKind::CorruptIndex { .. } => {
+            let msg = CString::new(found.damage_text().as_ref()).unwrap_or_default();
             cd_corrupt(rel, msg.as_ptr(), 0, false)
         }
         _ => found,

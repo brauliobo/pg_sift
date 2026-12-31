@@ -3,7 +3,6 @@ use crate::host::f1::{
     sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect, sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows,
     sift_rs_test_wbuf_set_small, sift_rs_test_wbuf_special,
 };
-use crate::leaves::testing;
 use crate::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::test::scope_sql_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
@@ -13,7 +12,7 @@ use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col}
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::{CallArgs, OnRelation};
 pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mut bool) -> Result<usize, SiftError> {
     unsafe {
         match id {
@@ -149,13 +148,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                         }
                     }
                 })();
-                let work = match work {
-                    Err(err) if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) => {
-                        let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
-                        host_result!(testing::sift_cm_test_corrupt(index, cmsg.as_ptr() as *mut _))
-                    }
-                    other => other,
-                };
+                let work = work.on_relation(&*index.cast());
                 crate::pg_prim::sift_cpg_index_close(index.cast(), lock as i32);
                 work?;
                 Ok(out)

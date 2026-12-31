@@ -378,7 +378,6 @@ static const struct {
 } wt_cbs = {wt_lock_busy, wt_unlock_busy, wt_fail_grow, wt_lane_blocks, wt_page_head, wt_lanes_used, wt_rand_u64};
 SiftStatus sift_cm_test_clear_floor(void *idx, SiftErrBuf *eb) { CF_TRY(eb, sift_dir_update(idx, &(SiftDirChange) {.fn = clear_floor, .arg = NULL, .extra = InvalidBuffer})); }
 SiftStatus sift_cm_test_connect(void *ch, void *heap, void *pa, SiftErrBuf *eb) { CF_TRY(eb, sift_conn_connect(ch, heap, pa)); }
-SiftStatus sift_cm_test_corrupt(void *p0, void *cmsg, SiftErrBuf *eb) { CF_TRY(eb, SIFT_CORRUPT((Relation) p0, "%s", (const char *) cmsg)); }
 SiftStatus sift_cm_test_damage_switch(uint64 u0, void *raw, void *p3, void *idx, SiftErrBuf *eb) {
 	CF_TRY(eb, PartDamage d = {.gen = u0};
 		   memcpy(&d.entry, raw, sizeof(SiftSegEntry)), memcpy(d.lo, p3, SIFT_BOUND_BYTES),

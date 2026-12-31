@@ -341,7 +341,6 @@ sift_cm_stored_layout
 sift_cm_take_leaves
 sift_cm_test_clear_floor
 sift_cm_test_connect
-sift_cm_test_corrupt
 sift_cm_test_damage_switch
 sift_cm_test_dir_parts
 sift_cm_test_eq_selectivity

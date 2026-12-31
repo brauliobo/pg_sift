@@ -11,22 +11,13 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_f2_preagg::maint_common_consts::*;
-pub(crate) fn host_err_from_buf(st: sift_abi::SiftStatus, eb: &sift_abi::SiftErrBuf) -> sift_host::SiftError {
-    let n = (eb.msg_len as usize).min(eb.msg.len());
-    let msg = core::str::from_utf8(&eb.msg[..n]).unwrap_or("host callback error").to_owned();
-    if st == sift_abi::SiftStatus::ErrCorruptIndex {
-        sift_host::SiftError::corrupt_index(msg)
-    } else {
-        sift_host::SiftError::invalid(msg)
-    }
-}
 #[inline]
 pub(crate) fn try_host_status(
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();
     let rc = f(&mut eb);
-    rc.into_result().map_err(|err| host_err_from_buf(err, &eb))
+    sift_pg_base::guard::check_status(rc, &eb)
 }
 #[inline]
 pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {

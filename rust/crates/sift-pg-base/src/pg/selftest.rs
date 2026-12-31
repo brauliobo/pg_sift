@@ -359,6 +359,12 @@ fn damaged(case: i32, calls: Calls) -> Result<i64, PgError> {
         33 => SiftError::corrupt_index("bad page"),
         34 => SiftError::corrupt_data("bad value"),
         35 => SiftError::limit("too many", "Use fewer."),
+        42 => SiftError::corrupt_index("bad page").with_detail("byte 7"),
+        43 => SiftError::corrupt_index("sift index \"x\" is corrupted").with_detail("byte 7 of a bad page"),
+        44 => {
+            let named = Err(SiftError::corrupt_index("bad page")).on_relation(rel);
+            return named.map_err(|error| PgError::from(error).detail("byte 7, found later"));
+        }
         36 => calls.raise().err().map_or_else(|| SiftError::invalid("not raised"), SiftError::from),
         _ => return Err(PgError::from(SiftError::corrupt_data("bad value"))).on_relation(rel),
     };
@@ -422,7 +428,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         30 => fails_after_a_handled_error(|| Err(SiftError::limit("too many", "Use fewer.")))?,
         31 => fails_after_a_handled_error(refused_entry)?,
         32 => raise_from_a_buffer(calls)?,
-        33..=37 => damaged(case, calls)?,
+        33..=37 | 42..=44 => damaged(case, calls)?,
         38 => return Err(from_text_fields(calls.arg as u32).into()),
         29 => i64::from(guard_fails_after_a_raising_destructor()?),
         39 => budget_with_forgotten_charge(calls)?,

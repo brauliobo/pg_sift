@@ -31,7 +31,7 @@ fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found:
         }
     }
     match found.kind() {
-        SiftErrorKind::CorruptIndex { msg, .. } => page_corrupt(rel, id.kind, msg.clone()),
+        SiftErrorKind::CorruptIndex { .. } => page_corrupt(rel, id.kind, found.damage_text().into_owned()),
         _ => found,
     }
 }

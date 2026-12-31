@@ -4,6 +4,7 @@
 //! pure-Rust deterministic test double (`MemHost`).
 
 use core::fmt;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -367,6 +368,23 @@ impl SiftError {
             SiftErrorKind::ArenaFull { .. } => "scratch arena exhausted",
             SiftErrorKind::SerialFallback => "parallel worker serial fallback",
         }
+    }
+
+    /// What is damaged, for a report that names the index itself: a message that only names it gives way to the detail.
+    pub fn damage_text(&self) -> Cow<'_, str> {
+        match (self.message(), self.detail()) {
+            (msg, "") => msg.into(),
+            (msg, detail) if msg.starts_with("sift index \"") => detail.into(),
+            (msg, detail) => format!("{msg} ({detail})").into(),
+        }
+    }
+
+    /// The error of `eb` with its [`damage_text`](Self::damage_text) as the only text.
+    pub fn damage_of(eb: &SiftErrBuf) -> SiftErrBuf {
+        let status = SiftStatus::from_u32(eb.status);
+        let mut damage = SiftErrBuf::zero();
+        damage.set(status, &Self::from_buf_text(status, eb).damage_text(), "", "");
+        damage
     }
 
     /// Writes what fits in the text fields. `sift_pg_base::guard::write_error` also hands the report over.
