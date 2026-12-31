@@ -75,7 +75,13 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     cx: *mut sift_abi::HostMemCtx,
     o: *mut sift_abi::handles::SiftAggJsonValue,
 ) -> u32 {
-    (planner_entry(|| Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, pl.cast(), ln, cx, o.cast())? as u64))) as u32
+    (planner_entry(|| {
+        let (payload, cx_ref) = unsafe {
+            use sift_pg_base::pg::McxtOps as _;
+            (sift_pg_base::guard::opt_slice(pl.cast::<u8>(), ln as usize), sift_pg_base::pg::McxtRef::from_raw(cx))
+        };
+        Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, payload, cx_ref, o.cast())? as u64)
+    })) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ty: u32,
@@ -87,7 +93,13 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_exc_raise(pl.cast(), cx, ty, jc, ln))
 }
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32 {
-    (planner_entry(|| crate::plan::pb::qual_fuse::json_float_int_rs(ty, f, o.cast()).map(u64::from))) as u32
+    (planner_entry(|| {
+        let (st, val) = crate::plan::pb::qual_fuse::json_float_int_rs(ty, f)?;
+        if let Some(v) = val {
+            unsafe { *o = v };
+        }
+        Ok(u64::from(st))
+    })) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f))
@@ -288,8 +300,14 @@ pub unsafe fn sift_agg_win_frame(
     hf: *mut sift_abi::PgNode,
     fr: *mut sift_abi::PgNode,
 ) -> bool {
-    (planner_entry(|| Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(wc.cast(), rg.cast(), hf.cast(), fr)))))
-        != 0
+    (planner_entry(|| {
+        Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
+            wc.cast(),
+            unsafe { &mut *rg.cast() },
+            unsafe { &mut *hf.cast() },
+            fr,
+        )))
+    })) != 0
 }
 pub unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_pg_sys::pg::WindowClause, o: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc.cast(), o))
@@ -299,7 +317,21 @@ pub unsafe fn sift_agg_win_compatible_order(
     te: *mut sift_abi::PgList,
     bo: *mut sift_abi::PgNode,
 ) -> bool {
-    (planner_entry(|| crate::plan::pb::range_win::win_compat_order_rs(wcs, te.cast(), bo.cast()).map(u64::from))) != 0
+    (planner_entry(|| {
+        let (wcs_l, te_l) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgListRef::from_raw(wcs.cast()),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(te.cast()),
+            )
+        };
+        match crate::plan::pb::range_win::win_compat_order_rs(wcs_l, te_l)? {
+            Some(best) => {
+                unsafe { *bo.cast::<*const sift_abi::PgNode>() = best };
+                Ok(1u64)
+            }
+            None => Ok(0u64),
+        }
+    })) != 0
 }
 pub unsafe fn sift_agg_window_alloc(sp: *mut sift_abi::PgNode, np: c_int, no: c_int, nf: c_int) {
     planner_entry(|| crate::plan::host::exec::bridge::allocate_window(sp, i64::from(np), i64::from(no), i64::from(nf)));

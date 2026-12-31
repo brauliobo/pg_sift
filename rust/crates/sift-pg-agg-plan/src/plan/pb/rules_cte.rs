@@ -204,19 +204,19 @@ fn const_of(mut e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     }
     if node_tag(e) == TAG_CONST { e } else { ptr::null() }
 }
-fn ref_in_all_sets(sets: *const PgList, ref_id: u32) -> bool {
-    if sets.is_null() {
+fn ref_in_all_sets(sets: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>, ref_id: u32) -> bool {
+    if sets.is_empty() {
         return false;
     }
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sets).cast()) } {
-        if !list_member_int(item.cast(), ref_id as i32) {
+    for item in sets.iter().flatten() {
+        if !list_member_int(item.as_ptr().cast(), ref_id as i32) {
             return false;
         }
     }
     true
 }
 fn output_grouping(
-    sets: *const PgList,
+    sets: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     ref_id: u32,
     key: *const sift_abi::PgNode,
     scan_tlist: *mut PgList,
@@ -250,7 +250,14 @@ pub fn const_keys_as_written_rs(p: *const sift_abi::PgNode) -> Result<bool, Sift
             continue;
         }
         let sg = backend::run::sort_group_ref(target, i as i64);
-        if !output_grouping(gsets, sg as u32, k, scan_tlist.cast())?.is_null() {
+        if !output_grouping(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(gsets.cast()) },
+            sg as u32,
+            k,
+            scan_tlist.cast(),
+        )?
+        .is_null()
+        {
             return Ok(false);
         }
     }
@@ -318,7 +325,7 @@ pub(crate) fn const_keys_number(p: *mut sift_abi::PgNode, nexprs: i32) -> i32 {
 }
 pub(super) fn const_key_groupings_rs(
     p: *mut sift_abi::PgNode,
-    out: *mut *mut sift_abi::PgNode,
+    out: &mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         let api = query::node_fields::aggplan_info(p);
@@ -390,18 +397,19 @@ fn phv_mut(node: *mut sift_abi::PgNode, phvs: *mut sift_abi::PgNode) -> Result<*
 }
 pub(super) fn const_keys_output_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    tlist: *mut PgList,
+    tlist: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     scan_tlist: *mut PgList,
-    qual: *mut *mut sift_abi::PgNode,
+    qual: &mut *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = query::planner_info(root);
     let ql = query::query_lists(pi.parse);
-    let gsets = ql.grouping_sets;
-    if gsets.is_null() {
-        return Ok(tlist.cast());
+    let gsets = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ql.grouping_sets.cast()) };
+    if gsets.is_empty() {
+        return Ok(tlist.as_ptr().cast());
     }
     let mut phvs: *mut sift_abi::PgNode = ptr::null_mut();
-    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>((tlist).cast()) } {
+    for te in tlist.iter().flatten() {
+        let te: *mut sift_abi::PgNode = te.as_ptr().cast();
         let ti = query::tail::tle_info(te);
         let k = const_of(ti.expr);
         let gf = output_grouping(gsets, ti.sort_ref as u32, k, scan_tlist)?;
@@ -418,10 +426,8 @@ pub(super) fn const_keys_output_rs(
         }
         query::node_fields::set_target_expr(te, out_expr);
     }
-    let q_in = unsafe { *qual };
-    let q_out = phv_mut(q_in, phvs)?;
-    unsafe { *qual = q_out };
-    phv_mut(tlist.cast(), phvs)
+    *qual = phv_mut(*qual, phvs)?;
+    phv_mut(tlist.as_ptr().cast(), phvs)
 }
 fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftError> {
     if att < 0 {

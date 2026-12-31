@@ -70,14 +70,14 @@ pub(super) fn plan_cte_alt_rs(
     w: *mut PgNode,
     caller: *mut sift_abi::HostMemCtx,
     cx: *mut sift_abi::HostMemCtx,
-    plain_out: *mut *mut PgNode,
-    plain_cx: *mut *mut sift_abi::HostMemCtx,
-    best_cx: *mut *mut sift_abi::HostMemCtx,
+    plain_out: &mut *mut PgNode,
+    plain_cx: &mut *mut sift_abi::HostMemCtx,
+    best_cx: &mut *mut sift_abi::HostMemCtx,
     postgres: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let (alt, fences) = prepare_fences(alt_orig, w)?;
-    let mut plain = unsafe { *plain_out };
+    let mut plain = *plain_out;
     let mut trial = CteTrial { cx, ..Default::default() };
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
@@ -112,31 +112,31 @@ pub(super) fn plan_cte_alt_rs(
             true,
         )?;
         if trial.has_agg {
-            unsafe { *best_cx = trial.cx };
+            *best_cx = trial.cx;
             return Ok(trial.stmt.cast());
         }
         drop(_cx_guard);
         trial_discard(&mut trial, None, 0, 0.0)?;
-        unsafe { *best_cx = ptr::null_mut() };
+        *best_cx = ptr::null_mut();
         if plain.is_null() {
             plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, ptr::null_mut(), false, false)?;
-            unsafe { *plain_out = plain };
+            *plain_out = plain;
         }
         return Ok(plain);
     }
     drop(_cx_guard);
     if !rewrites.1 || !changed {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        unsafe { *best_cx = ptr::null_mut() };
+        *best_cx = ptr::null_mut();
         if plain.is_null() {
             plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_null(), false)?;
-            unsafe { *plain_out = plain };
+            *plain_out = plain;
         }
         return Ok(plain);
     }
     if plain.is_null() {
         plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_null(), true)?;
-        unsafe { *plain_out = plain };
+        *plain_out = plain;
     }
     let mut plain_trial = CteTrial::default();
     trial_refresh(&mut plain_trial, plain.cast())?;
@@ -144,7 +144,7 @@ pub(super) fn plan_cte_alt_rs(
         || (rewrites.3 && !rewrites.2 && found == 0 && plain_trial.has_scope)
     {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        unsafe { *best_cx = ptr::null_mut() };
+        *best_cx = ptr::null_mut();
         return Ok(plain);
     }
     let alt_retry =
@@ -201,14 +201,14 @@ pub(super) fn plan_cte_alt_rs(
         false
     };
     if take {
-        unsafe { *best_cx = trial.cx };
+        *best_cx = trial.cx;
         return Ok(trial.stmt.cast());
     }
     let adaptive_ok = union_collapsed && fences.is_null() && !full_join_order && raising_empty && !agg_force;
     if order_ok && adaptive_ok && (!rewrites.3 || trial.has_scope) {
         let routed = plan_adaptive_alt(pp, w, false, trial.cx, caller, plain, trial.stmt.cast_const().cast())?;
         if !routed.is_null() {
-            unsafe { *best_cx = trial.cx };
+            *best_cx = trial.cx;
             return Ok(routed);
         }
     }
@@ -230,7 +230,7 @@ pub(super) fn plan_cte_alt_rs(
         0
     };
     trial_discard(&mut trial, cost_arm, prop, plain_cost)?;
-    unsafe { *best_cx = ptr::null_mut() };
+    *best_cx = ptr::null_mut();
     Ok(plain)
 }
 pub(super) fn plan_dim_alt_rs(
@@ -240,8 +240,8 @@ pub(super) fn plan_dim_alt_rs(
     mark_dimensions: bool,
     cx: *mut sift_abi::HostMemCtx,
     mut plain: *mut PgNode,
-    plain_out: *mut *mut PgNode,
-    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    plain_out: Option<&mut *mut PgNode>,
+    plain_cx: Option<&mut *mut sift_abi::HostMemCtx>,
 ) -> Result<*mut PgNode, SiftError> {
     let mut trial = CteTrial { cx, ..Default::default() };
     let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
@@ -278,8 +278,8 @@ pub(super) fn plan_dim_alt_rs(
     )?;
     let mut own_plain = false;
     if plain.is_null() {
-        if !plain_out.is_null() && !unsafe { *plain_out }.is_null() {
-            plain = unsafe { *plain_out };
+        if let Some(p) = plain_out.as_deref().copied().filter(|p| !p.is_null()) {
+            plain = p;
             own_plain = true;
         } else {
             if alternative_order_ok(w.cast(), ptr::null(), &trial)?
@@ -301,11 +301,9 @@ pub(super) fn plan_dim_alt_rs(
                 plan_in_cx(PlannerParams { parse: orig_parse.cast_mut(), ..pp }, caller, "sift plain plan", true)?;
             plain = p_stmt;
             own_plain = true;
-            if !plain_out.is_null() && !plain_cx.is_null() {
-                unsafe {
-                    *plain_out = plain;
-                    *plain_cx = p_cx.cast();
-                }
+            if let (Some(po), Some(pc)) = (plain_out, plain_cx) {
+                *po = plain;
+                *pc = p_cx.cast();
             } else {
                 pcx = p_cx.cast();
             }

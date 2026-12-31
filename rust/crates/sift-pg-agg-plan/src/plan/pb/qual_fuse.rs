@@ -293,7 +293,7 @@ pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
         _ => Ok(pg_pstrdup(&format!(" (per {} seconds)", us / USECS_PER_SEC))?),
     }
 }
-pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
+pub(super) fn json_float_int_rs(typid: u32, f: f64) -> Result<(u32, Option<u64>), SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
         return Err(SiftError::invalid("the float8 cast to an integer reads an integer type".to_string()));
     }
@@ -306,19 +306,17 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     };
     let (st, v) = json_float_to_int(bits, f);
     if st == 2 {
-        return Ok(3); // SAGG_JX_INEXACT
+        return Ok((3, None)); // SAGG_JX_INEXACT
     }
     if st == 1 {
-        return Ok(2); // SAGG_JX_RAISES
+        return Ok((2, None)); // SAGG_JX_RAISES
     }
-    unsafe {
-        *out = match typid {
-            INT8OID => v as u64,
-            INT4OID => (v as i32) as i64 as u64,
-            _ => (v as i16) as i64 as u64,
-        };
-    }
-    Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
+    let out = match typid {
+        INT8OID => v as u64,
+        INT4OID => (v as i32) as i64 as u64,
+        _ => (v as i16) as i64 as u64,
+    };
+    Ok((crate::plan::consts::SAGG_JX_VALUE_ID, Some(out)))
 }
 pub(super) fn export_step_open(
     cx: *mut sift_abi::HostMemCtx,

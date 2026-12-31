@@ -352,7 +352,7 @@ pub unsafe fn sift_agg_const_key_groupings(
     p: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    rules_cte::const_key_groupings_rs(p.cast(), o.cast())
+    rules_cte::const_key_groupings_rs(p.cast(), unsafe { &mut *o.cast() })
 }
 pub unsafe fn sift_agg_const_keys_output(
     r: *mut sift_abi::PgNode,
@@ -360,7 +360,8 @@ pub unsafe fn sift_agg_const_keys_output(
     s: *mut sift_abi::PgNode,
     q: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    Ok(crate::plan::pb::rules_cte::const_keys_output_rs(r.cast(), t.cast(), s.cast(), q.cast())?.cast())
+    let tlist = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(t.cast()) };
+    Ok(crate::plan::pb::rules_cte::const_keys_output_rs(r.cast(), tlist, s.cast(), unsafe { &mut *q.cast() })?.cast())
 }
 pub unsafe fn sift_agg_lookup_keys_guess(
     r: *mut sift_abi::PgNode,

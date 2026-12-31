@@ -295,7 +295,13 @@ pub unsafe fn sift_agg_series_rte(
     l: *mut sift_abi::HostRelOptInfo,
     fn_: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_star::series_rte_rs(r.cast(), f, l, fn_.cast())
+    match crate::plan::pb::join_star::series_rte_rs(r.cast(), f, l)? {
+        Some(node) => {
+            unsafe { *fn_.cast::<*const sift_abi::PgNode>() = node };
+            Ok(true)
+        }
+        None => Ok(false),
+    }
 }
 pub unsafe fn sift_agg_series_seed(
     p: *mut sift_abi::PgNode,

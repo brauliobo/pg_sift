@@ -6,19 +6,20 @@ use crate::plan::consts::{RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgListRef, PgSet};
+use sift_pg_sys::pg::Node;
 fn dim_clauses(
-    rinfos: *const sift_abi::PgList,
-    rels: *mut sift_abi::PgBitmapset,
+    rinfos: PgListRef<'_, Node>,
+    rels: PgSet<'_>,
     mut clauses: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
-        let rii = query::restrict_info(item.cast());
-        if !crate::plan::host::client::bitmap(rii.clause_relids).subset(crate::plan::host::client::bitmap(rels)) {
+    let rels_bm = crate::plan::host::client::bitmap(rels.as_ptr().cast());
+    for item in rinfos.iter().flatten() {
+        let rii = query::restrict_info(item.as_ptr().cast());
+        if !crate::plan::host::client::bitmap(rii.clause_relids).subset(rels_bm) {
             continue;
         }
-        if (rii.flags & 1) != 0
-            && !crate::plan::host::client::bitmap(rii.required_relids).subset(crate::plan::host::client::bitmap(rels))
-        {
+        if (rii.flags & 1) != 0 && !crate::plan::host::client::bitmap(rii.required_relids).subset(rels_bm) {
             continue;
         }
         clauses = pg_lappend(clauses.cast(), rii.clause.cast())?.cast();
@@ -40,8 +41,15 @@ pub fn join_rel_raises_impl(
         RTE_CTE => rte,
         _ => ptr::null_mut(),
     };
-    let c1 = dim_clauses(rli.restrictions, rels, ptr::null_mut())?;
-    let c2 = dim_clauses(rli.joins.cast(), rels, c1.cast())?;
+    let (rest_l, joins_l, rels_s) = unsafe {
+        (
+            PgListRef::from_raw(rli.restrictions.cast()),
+            PgListRef::from_raw(rli.joins.cast()),
+            PgSet::from_raw(rels.cast()),
+        )
+    };
+    let c1 = dim_clauses(rest_l, rels_s, ptr::null_mut())?;
+    let c2 = dim_clauses(joins_l, rels_s, c1.cast())?;
     let pair = pg_list_make2(c2.cast(), scanned)?;
     backend::jstar_fuse::rte_safety(
         root.cast(),
@@ -54,11 +62,11 @@ pub fn join_rel_raises_impl(
 }
 fn rinfos_memoize_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const sift_abi::PgList,
+    rinfos: PgListRef<'_, Node>,
 ) -> Result<bool, SiftError> {
     let mut raises = false;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
-        let rii = query::restrict_info(item.cast());
+    for item in rinfos.iter().flatten() {
+        let rii = query::restrict_info(item.as_ptr().cast());
         if (rii.flags & 1) == 0 && node_tag(rii.clause.cast()) != TAG_SUBPLAN {
             raises |= backend::jstar_fuse::join_inputs::expression_safety(root.cast(), rii.clause.cast())?;
         }
@@ -71,8 +79,10 @@ pub fn join_memoize_params_may_raise_impl(
 ) -> Result<bool, SiftError> {
     let si = backend::jstar_fuse::join_inputs::join_tests(sh.cast_mut());
     let pi = query::planner_info(root);
-    if rinfos_memoize_may_raise(root, si.resid.cast())?
-        || rinfos_memoize_may_raise(root, si.fact_ji.cast())?
+    let (resid_l, fact_ji_l) =
+        unsafe { (PgListRef::from_raw(si.resid.cast()), PgListRef::from_raw(si.fact_ji.cast())) };
+    if rinfos_memoize_may_raise(root, resid_l)?
+        || rinfos_memoize_may_raise(root, fact_ji_l)?
         || super::join_star::join_eclasses_raise_rs(root, pi.base_rels)?
     {
         return Ok(true);
@@ -83,7 +93,7 @@ pub fn join_memoize_params_may_raise_impl(
         }
     } else if !si.elem.is_null() {
         let eli = query::rel_lists(si.elem.cast());
-        if rinfos_memoize_may_raise(root, eli.joins.cast())? {
+        if rinfos_memoize_may_raise(root, unsafe { PgListRef::from_raw(eli.joins.cast()) })? {
             return Ok(true);
         }
         let eri = query::rel_info(si.elem.cast());
@@ -103,7 +113,8 @@ pub fn join_memoize_params_may_raise_impl(
     let pquals = backend::jstar_fuse::join_inputs::probe_quals(root.cast(), sh.cast_mut())?;
     for d in 0..si.nd {
         let (on, ji, nk) = backend::jstar_fuse::join_inputs::dimension(sh.cast_mut(), d);
-        if rinfos_memoize_may_raise(root, on.cast())? || rinfos_memoize_may_raise(root, ji.cast())? {
+        let (on_l, ji_l) = unsafe { (PgListRef::from_raw(on.cast()), PgListRef::from_raw(ji.cast())) };
+        if rinfos_memoize_may_raise(root, on_l)? || rinfos_memoize_may_raise(root, ji_l)? {
             return Ok(true);
         }
         for k in 0..nk {

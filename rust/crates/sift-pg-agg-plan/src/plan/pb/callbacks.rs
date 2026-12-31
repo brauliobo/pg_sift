@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
         let _f = || {
             let value = {
                 let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
-                cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w.cast(), pg.cast(), si, iso)
+                cte::cte_plan_plain_in_rs(pp, ca.cast(), &mut *pcx.cast(), w.cast(), pg.cast(), si, iso)
             }?;
             *out = value.cast();
             Ok(())
@@ -179,9 +179,9 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
                 w.cast(),
                 ca.cast(),
                 cx,
-                po.cast(),
-                pcx.cast(),
-                bcx.cast(),
+                &mut *po.cast(),
+                &mut *pcx.cast(),
+                &mut *bcx.cast(),
                 pg.cast(),
             )
         })
@@ -221,7 +221,16 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
 ) -> SiftStatus {
     unsafe {
         plan_alt_entry(parse, query_string, cursor_options, bound_params, out, err, |pp| {
-            cte_alt::plan_dim_alt_rs(pp, op.cast(), w.cast(), md, cx, pl.cast(), po.cast(), pcx.cast())
+            cte_alt::plan_dim_alt_rs(
+                pp,
+                op.cast(),
+                w.cast(),
+                md,
+                cx,
+                pl.cast(),
+                po.cast::<*mut PgNode>().as_mut(),
+                pcx.cast::<*mut sift_abi::HostMemCtx>().as_mut(),
+            )
         })
     }
 }

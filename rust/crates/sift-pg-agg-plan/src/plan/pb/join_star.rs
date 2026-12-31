@@ -169,38 +169,35 @@ pub(super) fn series_rte_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const sift_abi::HostRelOptInfo,
     rel: *const sift_abi::HostRelOptInfo,
-    fn_out: *mut *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     let fri = query::rel_info(fact.cast());
     let ri = query::rel_info(rel.cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta);
     if ri.kind != RELOPT_BASEREL || rti.kind != RTE_FUNCTION || (rti.flags & 8) != 0 || list_len(rti.functions) != 1 {
-        return Ok(false);
+        return Ok(None);
     }
     if u64::from(
         crate::plan::host::client::bitmap(ri.lateral_relids).equals(crate::plan::host::client::bitmap(fri.relids)),
     ) == 0
     {
-        return Ok(false);
+        return Ok(None);
     }
-    let mi = query::node_fields::range_function(list_first(rti.functions));
-    let f = mi;
+    let f = query::node_fields::range_function(list_first(rti.functions));
     if node_tag(f) != TAG_FUNCEXPR {
-        return Ok(false);
+        return Ok(None);
     }
     let fi = query::tail::op_func_info(f);
     if !matches!(fi.function, F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3) {
-        return Ok(false);
+        return Ok(None);
     }
     if !series_bound_ok(root, fri.relids, list_first(fi.args))?
         || !series_bound_ok(root, fri.relids, list_nth(fi.args, 1))?
         || series_step_of(f).is_none()
     {
-        return Ok(false);
+        return Ok(None);
     }
-    unsafe { *fn_out = f };
-    Ok(true)
+    Ok(Some(f))
 }
 pub(super) fn semi_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,

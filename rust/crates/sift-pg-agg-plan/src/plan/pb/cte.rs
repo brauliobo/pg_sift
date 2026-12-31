@@ -216,7 +216,7 @@ pub fn alt_agg_ok(
 pub fn cte_plan_plain_in_rs(
     pp: PlannerParams,
     caller: *mut sift_abi::HostMemCtx,
-    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    plain_cx: &mut *mut sift_abi::HostMemCtx,
     w: *mut sift_abi::PgNode,
     postgres: *mut sift_abi::PgNode,
     scope_inline: bool,
@@ -224,7 +224,7 @@ pub fn cte_plan_plain_in_rs(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let _mcxt = if isolate {
         let cx = backend::cte_gsets::named_context(caller, "sift plain plan")?;
-        unsafe { *plain_cx = cx };
+        *plain_cx = cx;
         Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) })
     } else {
         None

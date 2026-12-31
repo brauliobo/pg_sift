@@ -3,12 +3,14 @@ use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{bms_is_member, list_first, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete};
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 fn int_of_const(e: *const sift_abi::PgNode) -> Option<i64> {
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
@@ -30,18 +32,15 @@ fn lead_var(n: *const sift_abi::PgNode, att: i32) -> bool {
     let vi = query::var_info(n.cast());
     vi.varno == INDEX_VAR as u64 && vi.attno == att as i64
 }
-fn bounded_keys_rs(
-    quals: *const sift_abi::PgList,
-    att: i32,
-    family: u32,
-) -> Result<Option<Vec<(i64, i64)>>, SiftError> {
+fn bounded_keys_rs(quals: PgListRef<'_, Node>, att: i32, family: u32) -> Result<Option<Vec<(i64, i64)>>, SiftError> {
     let mut lo = i64::MIN;
     let mut hi = i64::MAX;
     let mut slo = [0i64; SIFT_FUSE_MAX_SPANS];
     let mut shi = [0i64; SIFT_FUSE_MAX_SPANS];
     let mut sn = 0usize;
     let mut has_array = false;
-    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for q in quals.iter().flatten() {
+        let q: *mut sift_abi::PgNode = q.as_ptr().cast();
         let tag = node_tag(q.cast());
         if tag == TAG_OPEXPR {
             let oi = query::tail::op_func_info(q);
@@ -104,11 +103,11 @@ pub struct QualSet {
     pub ents: Vec<(u64, *const sift_abi::PgNode)>,
 }
 impl QualSet {
-    fn build(quals: *const sift_abi::PgList) -> Result<Self, SiftError> {
-        let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(quals.cast()) };
-        let mut ents = Vec::with_capacity(iter.len());
-        for q in iter {
-            let h = backend::sift_range::index_paths::node_hash(q.cast())?;
+    fn build(quals: PgListRef<'_, Node>) -> Result<Self, SiftError> {
+        let mut ents = Vec::with_capacity(quals.len());
+        for q in quals.iter().flatten() {
+            let q: *mut sift_abi::PgNode = q.as_ptr().cast();
+            let h = backend::sift_range::index_paths::node_hash(q)?;
             ents.push((h, q.cast_const()));
         }
         sift_host::sort::sort_by_key(&mut ents[..], |&(hash, _)| hash);
@@ -132,8 +131,9 @@ pub fn may_union_rs(a_arm: *const sift_abi::PgNode, b_arm: *const sift_abi::PgNo
     if info.lead_a > 0 && info.lead_a == info.lead_b && info.keys_a > 0 && info.keys_b > 0 {
         return Ok(true);
     }
-    let qa = QualSet::build(info.quals_a.cast())?;
-    let qb = QualSet::build(info.quals_b.cast())?;
+    let (qa_l, qb_l) = unsafe { (PgListRef::from_raw(info.quals_a.cast()), PgListRef::from_raw(info.quals_b.cast())) };
+    let qa = QualSet::build(qa_l)?;
+    let qb = QualSet::build(qb_l)?;
     for &(h, q) in &qa.ents {
         if qb.has(h, q)? {
             return Ok(true);
@@ -160,7 +160,7 @@ pub fn fuse_describe_rs(
         }
     }
     if !lead.is_null()
-        && let Some(spans) = bounded_keys_rs(lead.cast(), lead_att, opf)?
+        && let Some(spans) = bounded_keys_rs(unsafe { PgListRef::from_raw(lead.cast()) }, lead_att, opf)?
     {
         let mut lo_v = [0i64; SIFT_FUSE_MAX_SPANS];
         let mut hi_v = [0i64; SIFT_FUSE_MAX_SPANS];
@@ -217,13 +217,13 @@ pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> 
             let (spec, quals, piped) = backend::jstar_fuse::fuse::cohort_arm(c.cast_mut(), i);
             all_lookup &= piped;
             specs.push(spec);
-            qsets.push(QualSet::build(quals)?);
+            qsets.push(QualSet::build(unsafe { PgListRef::from_raw(quals.cast()) })?);
         }
         let common = common_quals_from_sets(&qsets)?;
         if narms > 1 && !same_keys && union_n == 0 && common.is_null() && !all_lookup {
             return Ok(false);
         }
-        let shared = QualSet::build(common.cast())?;
+        let shared = QualSet::build(unsafe { PgListRef::from_raw(common.cast()) })?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
             if crate::plan::host::exec::bridge::make_clause(cx.cast(), own, specs[i].cast())? == 0 {
@@ -252,7 +252,7 @@ pub fn fuse_prep_pass_rs(
     if !same_keys {
         for i in 0..narms {
             let iq = backend::jstar_fuse::fuse::fuse_scan_arm(c, arms, i, is_part);
-            qsets.push(QualSet::build(iq.cast())?);
+            qsets.push(QualSet::build(unsafe { PgListRef::from_raw(iq.cast()) })?);
         }
         common = common_quals_from_sets(&qsets)?;
         quals = if !is_part {
@@ -269,31 +269,30 @@ pub fn fuse_prep_pass_rs(
         nkeys_out.cast(),
         u64::from(same_keys),
     )?;
-    let shared = if !same_keys { Some(QualSet::build(common.cast())?) } else { None };
+    let shared = if !same_keys { Some(QualSet::build(unsafe { PgListRef::from_raw(common.cast()) })?) } else { None };
     for i in 0..narms {
         let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { ptr::null_mut() };
         crate::plan::host::exec::bridge::set_arm_gate(cx.cast(), arms, own, i as i64)?;
     }
     Ok(keys.cast())
 }
-pub fn json_exc_read_rs(
+pub(super) fn json_exc_read_rs(
     typid: u32,
     jsonb_cast: bool,
-    payload: *const c_char,
-    len: u32,
-    cx: *mut sift_abi::HostMemCtx,
+    payload: &[u8],
+    cx: McxtRef<'_>,
     out: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<u32, SiftError> {
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
         let v = crate::plan::host::exec::bridge::extract_json(
-            payload as *mut sift_abi::PgNode,
+            payload.as_ptr() as *mut sift_abi::PgNode,
             out,
             typid as u64,
             (cls as u64) | (u64::from(jsonb_cast) << 8),
-            len as u64,
+            payload.len() as u64,
         )?;
         Ok(v as u32)
     })();

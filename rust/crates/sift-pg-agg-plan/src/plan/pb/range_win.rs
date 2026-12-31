@@ -22,9 +22,9 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
@@ -200,8 +200,8 @@ fn win_frame_off_const(n: *const sift_abi::PgNode) -> Option<i64> {
 }
 pub(super) fn win_frame_rs(
     wc: *const sift_abi::PgNode,
-    range_out: *mut c_int,
-    has_frame_out: *mut bool,
+    range_out: &mut c_int,
+    has_frame_out: &mut bool,
     fr_out: *mut sift_abi::PgNode,
 ) -> bool {
     let wi = query::node_fields::window(wc.cast_mut());
@@ -228,7 +228,7 @@ pub(super) fn win_rolling_frame_rs(wc: *const sift_abi::PgNode, out: *mut sift_a
     let mut range: c_int = 0;
     let mut custom = false;
     let mut fr = [0u64; 8];
-    if !win_frame_rs(wc, &raw mut range, &raw mut custom, fr.as_mut_ptr().cast()) {
+    if !win_frame_rs(wc, &mut range, &mut custom, fr.as_mut_ptr().cast()) {
         return Ok(false);
     }
     let (mut fstart, mut fend) = (0i32, 0i32);
@@ -246,13 +246,16 @@ pub(super) fn win_rolling_frame_rs(wc: *const sift_abi::PgNode, out: *mut sift_a
     )?;
     Ok(true)
 }
-fn win_clause_prefix_of(pref: *const sift_abi::PgNode, full: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if list_len(pref) > list_len(full) {
+fn win_clause_prefix_of(
+    pref: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    full: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<bool, SiftError> {
+    if pref.len() > full.len() {
         return Ok(false);
     }
-    for (p, f) in
-        unsafe { list_iter_ptr::<sift_abi::PgNode>(pref.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(full.cast())) }
-    {
+    for (p, f) in pref.iter().zip(full.iter()) {
+        let p = p.map_or(ptr::null(), |n| n.as_ptr().cast());
+        let f = f.map_or(ptr::null(), |n| n.as_ptr().cast());
         if !pg_equal(p, f)? {
             return Ok(false);
         }
@@ -260,17 +263,17 @@ fn win_clause_prefix_of(pref: *const sift_abi::PgNode, full: *const sift_abi::Pg
     Ok(true)
 }
 pub(super) fn win_compat_order_rs(
-    wcs: *const PgList,
-    target_exprs: *const PgList,
-    best_out: *mut *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let mut best = list_first(wcs.cast());
+    wcs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    target_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
+    let mut best = wcs.get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let get_wc = |w: *mut sift_abi::PgNode| {
         let wi = query::node_fields::window(w);
         (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
     let mut best_ord_len = list_len(get_wc(best).1);
-    for wc in unsafe { list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) }.skip(1) {
+    for wc in wcs.iter().flatten().skip(1) {
+        let wc = wc.as_ptr().cast();
         let olen = list_len(get_wc(wc).1);
         if olen > best_ord_len {
             best = wc;
@@ -278,17 +281,19 @@ pub(super) fn win_compat_order_rs(
         }
     }
     let (_, best_ord, best_part, _) = get_wc(best);
-    for wc in unsafe { list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) } {
-        let (fopts, ord, part, winref) = get_wc(wc);
-        if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord, best_ord)? {
-            return Ok(false);
+    let best_ord_l = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(best_ord.cast()) };
+    for wc in wcs.iter().flatten() {
+        let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());
+        let ord_l = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ord.cast()) };
+        if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord_l, best_ord_l)? {
+            return Ok(None);
         }
-        if list_len(ord) < best_ord_len {
+        if ord_l.len() < best_ord_len as usize {
             let rows_frame = (fopts & FRAMEOPTION_ROWS) != 0;
             if ord.is_null() {
-                return Ok(false);
+                return Ok(None);
             }
-            let ex = backend::run::window_vars(target_exprs as *mut sift_abi::PgNode)?;
+            let ex = backend::run::window_vars(target_exprs.as_ptr().cast())?;
             let wfs = ex;
             for e in unsafe { list_iter_ptr::<sift_abi::PgNode>((wfs).cast()) } {
                 if node_tag(e) != TAG_WINDOWFUNC {
@@ -305,13 +310,12 @@ pub(super) fn win_compat_order_rs(
                     ptr::null_mut()
                 };
                 if !unsafe { sift_rs_win_prefix_func_ok(name, rows_frame) } {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
         }
     }
-    unsafe { *best_out = best };
-    Ok(true)
+    Ok(Some(best))
 }
 fn scope_i32_to_list(v: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l: *mut sift_abi::PgNode = ptr::null_mut();
