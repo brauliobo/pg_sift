@@ -2,7 +2,6 @@ use crate::abi::vec::SVEC_DICT32;
 use crate::group::cmp::{CSiftCompact, sstr_put};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
-use core::ffi::c_void;
 use core::ptr;
 use sift_agg_group::keytab::{compact_str_find_off, compact_str_probe, compact_str_tag, hash_dict32_compact_batch};
 #[inline]
@@ -31,24 +30,9 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
         c.tab.add(base)
     }
 }
-pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec, n: u16) {
+/// Adds the rows `sel` of a text column to the groups of `t` and leaves the tag of each row in `hashes`, 0 for a null.
+pub unsafe fn sstr_batch(t: &mut CSiftCompact, vec: &CSiftVec, sel: &[u16], hashes: &mut [u64]) {
     unsafe {
-        let n_u = usize::from(n);
-        let (t, vec, sel, hashes) = {
-            let g_base = g_raw.cast::<u8>();
-            (
-                &mut *c,
-                kv,
-                {
-                    let ptr: *const u16 = g_base.add(1472).cast();
-                    crate::guard::opt_slice(ptr, n_u)
-                },
-                {
-                    let ptr: *mut u64 = g_base.add(5584).cast();
-                    crate::guard::opt_slice_mut(ptr, n_u)
-                },
-            )
-        };
         let max_row = sel.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
         let vv = VecView::with_len(vec, max_row);
         let valid = vv.valid();

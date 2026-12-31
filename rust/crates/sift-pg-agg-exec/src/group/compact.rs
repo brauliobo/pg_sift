@@ -457,7 +457,8 @@ pub unsafe fn sift_rs_group_compact_batch(
         return Ok((0, 3));
     }
     if c.strm {
-        unsafe { sstr_batch(c, g_raw.cast(), first, n) };
+        let rows = usize::from(n);
+        unsafe { sstr_batch(c, first, &g.sel[..rows], &mut g.hash[..rows]) };
         c.rows += u64::from(n);
         return Ok((0, 1));
     }
