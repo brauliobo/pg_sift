@@ -19,7 +19,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::varint::term_hash;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
     // SAFETY: `l.nterms` and `l.terms` are valid for `p.nsegs` segments.
     unsafe {
@@ -342,7 +342,8 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 p.st = st;
                 p.exp_budget = eval_limit_plan_expansions();
                 p.bridge = bridge;
-                p.queries = queries;
+                p.queries = alloc_typed::<*mut CSiftQuery>(mcxt, nq.max(1), false, false)?;
+                copy_opt(queries, p.queries, nq);
                 p.nqueries = nqueries;
                 p.mcxt = mcxt;
                 p.nfields = st_ref.nfields;
