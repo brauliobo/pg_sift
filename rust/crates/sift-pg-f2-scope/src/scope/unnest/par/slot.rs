@@ -175,9 +175,10 @@ pub(super) unsafe fn fill_slot_elem_vec(
     width: usize,
     type_id: u32,
     dict_ptr: *const c_void,
-) {
+) -> Result<(), sift_host::SiftError> {
     let (vtype, w) = if !dict_ptr.is_null() { (SVEC_DICT32, size_of::<u32>()) } else { (type_id, width) };
-    // SAFETY: `sl.base.edata[c]` and `sl.base.evalid[c]` are allocated for the slot; `len = 0`.
+    // SAFETY: next_chunk caps nelems at SIFT_UN_CHUNK_ELEMS. The slot owns the copied data,
+    // initialized validity bitmap and dictionary snapshot until the worker finishes.
     unsafe {
         if nelems > 0 {
             sift_pg_base::guard::copy_opt(src.cast::<u8>().add(first * w), sl.base.edata[c].cast::<u8>(), nelems * w);
@@ -186,7 +187,7 @@ pub(super) unsafe fn fill_slot_elem_vec(
             data: sl.base.edata[c].cast(),
             valid: sl.base.evalid[c],
             sel: ptr::null_mut(),
-            len: 0,
+            len: nelems as u16,
             all_valid: false,
             dense: true,
             r#type: vtype,
@@ -196,9 +197,9 @@ pub(super) unsafe fn fill_slot_elem_vec(
             typid: 0,
             typlen: 0,
             typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(vtype));
+        })?;
     }
+    Ok(())
 }
 #[inline]
 pub(super) fn bit_ptr(m: *const u64, i: u32) -> bool {

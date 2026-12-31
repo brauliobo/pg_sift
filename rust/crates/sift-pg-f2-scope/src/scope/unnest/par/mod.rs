@@ -241,16 +241,6 @@ impl UnParState {
                 }
                 let type_id = self.types[self.ncols + c];
                 let dict_ptr = self.slot_snaps[slot_idx][c].as_ref().map_or(ptr::null(), |s| ptr::addr_of!(s.c_dict));
-                fill_slot_elem_vec(
-                    sl,
-                    c,
-                    es.child_data[c].cast(),
-                    first as usize,
-                    nelems as usize,
-                    self.widths[self.ncols + c],
-                    type_id,
-                    dict_ptr.cast(),
-                );
                 let dst_words = (nelems as usize).div_ceil(64) + 1;
                 let dst_sl = sift_pg_base::guard::opt_slice_mut(sl.base.evalid[c], dst_words);
                 let src_sl = if es.child_valid[c].is_null() {
@@ -260,6 +250,19 @@ impl UnParState {
                     Some(crate::guard::opt_slice(es.child_valid[c], total))
                 };
                 copy_valid_bits(dst_sl, src_sl, false, first as usize, nelems as usize);
+                if let Err(e) = fill_slot_elem_vec(
+                    sl,
+                    c,
+                    es.child_data[c].cast(),
+                    first as usize,
+                    nelems as usize,
+                    self.widths[self.ncols + c],
+                    type_id,
+                    dict_ptr.cast(),
+                ) {
+                    self.cb_err = Some(e);
+                    return;
+                }
             }
             let mut at = ptr::null_mut::<u8>();
             let mut left = 0usize;
