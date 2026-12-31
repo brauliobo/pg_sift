@@ -526,6 +526,7 @@ impl EmCubeReader {
         inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
         if !self.opened {
+            *inexact = true;
             return Ok(false);
         }
         unsafe {
@@ -608,7 +609,7 @@ impl EmCubeReader {
                     crate::scope::exec::run::pg::scube_free(out);
                 }
                 let use_span = span.unwrap_or_else(|| {
-                    if mo_lo == sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH {
+                    if mo_lo <= sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH + 1 || mo_hi >= i32::MAX {
                         sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL
                     } else {
                         sift_f2_agg::scope::exec_ext::ScopeSpanC {

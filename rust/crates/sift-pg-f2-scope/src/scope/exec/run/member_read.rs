@@ -8,9 +8,8 @@ use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::member_partial::read_member_partial;
 use crate::scope::exec::run::pg::{
-    scope_entity_month_cube, scope_entity_months_vec, scope_l2_find, scope_overlay_classify_checked,
-    scube_add_row_checked, scube_copy, scube_dset_ids, scube_free, scube_init, scube_merge, scube_take_out,
-    smonth_add_row,
+    scope_entity_months_vec, scope_l2_find, scope_overlay_classify_checked, scube_add_row_checked, scube_copy,
+    scube_dset_ids, scube_free, scube_init, scube_merge, scube_take_out, smonth_add_row,
 };
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
@@ -159,20 +158,24 @@ unsafe fn fold_member_row(
 }
 
 unsafe fn load_member_cube_with_delta(
-    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    reader: &mut EmCubeReader,
+    sc: &ScopeHandle,
     eid: i64,
-    mo_lo: i32,
-    mo_hi: i32,
+    months: (i32, i32),
     incl_excl: bool,
     em_sh: SiftScopeShapeC,
     qn: &CSiftScopeQueryNeeds,
-    gone_c: *const SiftScopeCubeAccC,
-    added_c: *const SiftScopeCubeAccC,
+    deltas: (*const SiftScopeCubeAccC, *const SiftScopeCubeAccC),
     acc: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let has = scope_entity_month_cube(meta, eid, mo_lo, mo_hi, true, incl_excl, em_sh, acc)?;
+        let (mo_lo, mo_hi) = months;
+        let (gone_c, added_c) = deltas;
+        let has = reader.read_cube(sc, eid, mo_lo, mo_hi, incl_excl, None, acc, inexact)?;
+        if *inexact {
+            return Ok(());
+        }
         if !has {
             scube_init(acc, em_sh)?;
         }
@@ -295,6 +298,7 @@ where
             bin_meas: ps.bin_meas,
             nrollups: ps.nrollups,
             minmax: ps.minmax,
+            dim_bins: ps.dim_bins,
             rollup: ps.rollup,
             ..SiftScopeShapeC::default()
         };
@@ -321,7 +325,9 @@ where
                 &mut got,
             )?;
             if got {
-                if base_all.0.shape.ndsets == 0 || (!base_all.0.dset[0].is_null() && (*base_all.0.dset[0]).overflow) {
+                if base_all.0.row_count > 0
+                    && (base_all.0.shape.ndsets == 0 || base_all.0.dset[0].is_null() || (*base_all.0.dset[0]).overflow)
+                {
                     let Some(live) = fetch_scope_live_members(sc, sp, key, ptr::null_mut())? else {
                         *inexact = true;
                         return Ok(false);
@@ -503,6 +509,13 @@ where
             run_res?;
             return Ok(!*inexact);
         }
+        let mut em_need = to_cube_need(qn.need);
+        em_need.distinct = false;
+        em_need.dset_mask = 0;
+        let mut reader = EmCubeReader::open(sc.meta(), em_need)?;
+        let mut load_cube = |eid, months, deltas, acc: &mut SiftScopeCubeAccC, inexact: &mut bool| {
+            load_member_cube_with_delta(&mut reader, sc, eid, months, incl_excl, em_sh, &qn, deltas, acc, inexact)
+        };
         let run_res = (|| -> Result<(), SiftError> {
             for (mi, &eid) in members.iter().enumerate() {
                 if *inexact {
@@ -510,24 +523,16 @@ where
                 }
                 check_interrupts_rs()?;
                 if !sp.by_month {
-                    let mo_lo = if w.ranged { if w.has_lo { w.first } else { i32::MIN } } else { SIFT_SCOPE_NO_MONTH };
+                    let mo_lo = if w.ranged {
+                        if w.has_lo { w.first } else { SIFT_SCOPE_NO_MONTH + 1 }
+                    } else {
+                        SIFT_SCOPE_NO_MONTH
+                    };
                     let mo_hi = if w.ranged { if w.hi_max { i32::MAX } else { w.last } } else { SIFT_SCOPE_NO_MONTH };
                     let mut acc = OwnedCube::default();
                     let gc = if delta.gone_all.is_empty() { ptr::null() } else { &raw const delta.gone_all[mi] };
                     let ac = if delta.added_all.is_empty() { ptr::null() } else { &raw const delta.added_all[mi] };
-                    load_member_cube_with_delta(
-                        sc.meta(),
-                        eid,
-                        mo_lo,
-                        mo_hi,
-                        incl_excl,
-                        em_sh,
-                        &qn,
-                        gc,
-                        ac,
-                        &mut acc.0,
-                        inexact,
-                    )?;
+                    load_cube(eid, (mo_lo, mo_hi), (gc, ac), &mut acc.0, inexact)?;
                     if *inexact {
                         break;
                     }
@@ -572,19 +577,7 @@ where
                         let gm = smonth_find_at(&delta.gone_months, mi, mo);
                         let ac = smonth_find_at(&delta.added_months, mi, mo);
                         let mut acc = OwnedCube::default();
-                        load_member_cube_with_delta(
-                            sc.meta(),
-                            eid,
-                            mo,
-                            mo,
-                            incl_excl,
-                            em_sh,
-                            &qn,
-                            gm,
-                            ac,
-                            &mut acc.0,
-                            inexact,
-                        )?;
+                        load_cube(eid, (mo, mo), (gm, ac), &mut acc.0, inexact)?;
                         if *inexact {
                             break;
                         }
@@ -595,25 +588,25 @@ where
                     }
                     if !*inexact && !w.ranged {
                         let mut all_c = OwnedCube::default();
-                        let has_all = scope_entity_month_cube(
-                            sc.meta(),
+                        let has_all = load_cube(
                             eid,
-                            SIFT_SCOPE_NO_MONTH,
-                            SIFT_SCOPE_NO_MONTH,
-                            true,
-                            incl_excl,
-                            em_sh,
+                            (SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH),
+                            (ptr::null(), ptr::null()),
                             &mut all_c.0,
-                        )?;
-                        let mut all_rows = if has_all { all_c.0.row_count } else { 0 };
-                        if !delta.gone_all.is_empty() {
-                            all_rows = all_rows.wrapping_sub(delta.gone_all[mi].row_count);
-                        }
-                        if !delta.added_all.is_empty() {
-                            all_rows = all_rows.wrapping_add(delta.added_all[mi].row_count);
-                        }
-                        if all_rows != in_months {
-                            *inexact = true;
+                            inexact,
+                        );
+                        has_all?;
+                        if !*inexact {
+                            let mut all_rows = all_c.0.row_count;
+                            if !delta.gone_all.is_empty() {
+                                all_rows = all_rows.wrapping_sub(delta.gone_all[mi].row_count);
+                            }
+                            if !delta.added_all.is_empty() {
+                                all_rows = all_rows.wrapping_add(delta.added_all[mi].row_count);
+                            }
+                            if all_rows != in_months {
+                                *inexact = true;
+                            }
                         }
                     }
                 }
