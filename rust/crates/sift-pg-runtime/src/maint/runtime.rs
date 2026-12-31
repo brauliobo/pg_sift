@@ -8,8 +8,8 @@ use super::sched::{
 };
 use super::step_drain::sift_maint_spawn_dynamic;
 use super::{
-    B_BACKEND, PGC_S_DATABASE, PGC_S_USER, SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE,
-    fetch_shmem_ptrs, maintenance_reads, my_db_id, my_proc_pid, now_ts, pg_call, recovery_in_progress, server_host_ptr,
+    PGC_S_DATABASE, PGC_S_USER, SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, fetch_shmem_ptrs,
+    maintenance_reads, my_db_id, my_proc_pid, now_ts, pg_call, recovery_in_progress, server_host_ptr,
     sift_maint_shmem_init, sift_maint_shmem_size,
 };
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_legacy_active};
@@ -34,6 +34,7 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_maint_rescan_database, sift_rs_maint_acct_take_last_yielded, sift_rs_maint_blocker_slug,
 };
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::BackendType;
 const SIFT_BGW_SAMPLE_TTL_US: i64 = 1_000_000;
 const SIFT_MK_BUILD: u32 = 14;
 pub(super) const SIFT_PHASE_WAITING_PACE: u32 = 5;
@@ -139,7 +140,7 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
                 && !lreg
                 && maintenance_reads::is_under_postmaster() != 0
                 && maintenance_reads::my_proc() != 0
-                && maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND)
+                && maintenance_reads::my_backend_type() == BackendType::B_BACKEND
                 && !sift_maint_idle(tbl.cast())
             {
                 sift_maint_dispatch(tbl.cast(), server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
@@ -175,7 +176,7 @@ fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u
             && !lreg
             && maintenance_reads::is_under_postmaster() != 0
             && maintenance_reads::my_proc() != 0
-            && maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND)
+            && maintenance_reads::my_backend_type() == BackendType::B_BACKEND
         {
             let m = sift_maint_table();
             if !m.is_null() && !sift_maint_idle(m) {
@@ -240,7 +241,7 @@ pub extern "C" fn sift_rs_maint_host_spawn(db: u32, mut t: CMaintTicket) -> bool
     });
     t.session_launched = if sift_worker_in_queue() {
         wt_sl
-    } else if maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND) {
+    } else if maintenance_reads::my_backend_type() == BackendType::B_BACKEND {
         u8::from(async_on && async_guc_source() >= PGC_S_USER)
     } else {
         u8::from(!async_on)

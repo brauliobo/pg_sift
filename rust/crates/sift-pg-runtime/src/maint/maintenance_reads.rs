@@ -1,9 +1,10 @@
-use crate::abi::consts::{B_AUTOVAC_WORKER, SIFT_MAINT_LOCK_BLKNO};
+use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 use crate::abi::pg_types::CErrorDataHead;
 use crate::shm::maint::types;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::pg::{externs, server};
 use sift_pg_base::sys;
+use sift_pg_sys::pg::{BackendType, MyBackendType};
 
 macro_rules! safe_reads {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {
@@ -14,9 +15,9 @@ safe_reads! {
     my_database_id() -> u64 => u64::from(externs::MyDatabaseId);
     my_proc_pid() -> u64 => externs::MyProcPid as i64 as u64;
     my_proc_number() -> u64 => sift_pg_sys::pg::MyProcNumber as i64 as u64;
-    my_backend_type() -> u64 => externs::MyBackendType as i64 as u64;
+    my_backend_type() -> BackendType => MyBackendType;
     is_under_postmaster() -> u64 => u64::from(externs::IsUnderPostmaster);
-    am_auto_vacuum_worker_process() -> u64 => u64::from(externs::MyBackendType == B_AUTOVAC_WORKER);
+    am_auto_vacuum_worker_process() -> u64 => u64::from(MyBackendType == BackendType::B_AUTOVAC_WORKER);
     active_snapshot_set() -> u64 => u64::from(server::ActiveSnapshotSet());
     max_worker_processes() -> u64 => externs::max_worker_processes as i64 as u64;
     pg_wal_usage() -> u64 => externs::pgWalUsage.wal_bytes;

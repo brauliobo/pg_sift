@@ -6,8 +6,8 @@ use super::runtime::{sift_maint_step_active, sift_maint_table, sift_maint_waitin
 use super::sched::{sift_maint_begin, sift_maint_end};
 use super::step_drain::{sift_maint_step_cap_yield, sift_maint_step_lock_waiter};
 use super::{
-    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, maintenance_reads, my_proc_pid, now_ts,
-    pg_call, sift_part_lock_held, wal_bytes_now,
+    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, maintenance_reads, my_proc_pid, now_ts, pg_call,
+    sift_part_lock_held, wal_bytes_now,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
@@ -27,6 +27,7 @@ use core::ptr;
 use core::sync::atomic;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
 use sift_pg_base::guard;
+use sift_pg_sys::pg::BackendType;
 /// Mirror of `SiftParPace` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -398,9 +399,9 @@ fn pace_should_yield() -> bool {
 fn reload_pending() -> Result<(), sift_host::SiftError> {
     let reload = maintenance_reads::config_reload_pending() != 0;
     let in_par = maintenance_reads::is_in_parallel_mode();
-    let btype = maintenance_reads::my_backend_type() as i64;
+    let is_bgworker = maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER;
     let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
-    if reload && !in_par && (btype == B_BG_WORKER || is_av) {
+    if reload && !in_par && (is_bgworker || is_av) {
         pg::process_config_file(true)?;
     }
     Ok(())

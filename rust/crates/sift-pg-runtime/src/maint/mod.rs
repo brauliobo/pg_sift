@@ -14,7 +14,7 @@ pub mod step_drain;
 pub mod step_drain_ops;
 pub mod vacuum;
 pub(crate) use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, B_BACKEND, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
+    ACCESS_SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
     SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_REL_HOLDS,
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
     SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
@@ -25,7 +25,6 @@ use ::core::ptr;
 use sift_host::SiftError;
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) use sift_pg_table::types::RELPERSISTENCE_TEMP;
-pub(crate) const B_BG_WORKER: i64 = 5;
 pub(crate) const PGC_S_DATABASE: u64 = 6;
 pub(crate) const PGC_S_USER: u64 = 7;
 pub(crate) const SIFT_MAINT_SLOTS: usize = 65_536;
@@ -160,7 +159,7 @@ pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
         if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } == 0
-            || act.btype != B_BG_WORKER as i32
+            || act.btype != sift_pg_sys::pg::BackendType::B_BG_WORKER.0 as i32
         {
             continue;
         }

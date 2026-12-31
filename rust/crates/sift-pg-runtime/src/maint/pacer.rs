@@ -25,6 +25,7 @@ use sift_maint::pacer_telemetry::{
     PacerDbSlot, PacerFg, PacerTelemetry, PacerWorker, SIFT_TIERS_COUNT as SIFT_TIERS, find_or_alloc_db_slot,
     slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
 };
+use sift_pg_sys::pg::BackendType;
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
 const WAL_REL_WINDOW_US: i64 = 10_000_000;
@@ -111,7 +112,7 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
     n
 }
 pub fn sift_pacer_running_backends(db: u32) -> c_int {
-    count_backends_matching(|s| s.btype == super::B_BACKEND && (db == 0 || s.db == db) && s.running)
+    count_backends_matching(|s| s.btype == BackendType::B_BACKEND.0 as i32 && (db == 0 || s.db == db) && s.running)
 }
 fn db_slot(t: &PacerTelemetry, db: u32, create: bool) -> Option<&PacerDbSlot> {
     let start = sift_rs_pacer_db_slot_start(db) as usize;
@@ -145,7 +146,7 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
     {
         let since = now - SAMPLE_US;
         let running = count_backends_matching(|s| {
-            s.btype == super::B_BACKEND
+            s.btype == BackendType::B_BACKEND.0 as i32
                 && (db == 0 || s.db == db)
                 && (s.running || (s.activity_at != 0 && s.activity_at >= since))
         }) as u32;
@@ -182,7 +183,7 @@ pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
         };
         let last = w.last_sample_ts.load(Ordering::Relaxed);
         if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
-            let obs = maintenance_reads::my_backend_type() == 1;
+            let obs = maintenance_reads::my_backend_type() == BackendType::B_BACKEND;
             let _ = current_for_db(t, db, obs);
         }
         *out = CPacerSnapshot {

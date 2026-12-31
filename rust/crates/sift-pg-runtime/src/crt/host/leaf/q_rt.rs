@@ -306,7 +306,7 @@ pub(crate) fn standby_floor() -> u64 {
 pub(crate) fn maint_autovac() -> u64 {
     unsafe {
         u64::from(
-            crate::crt::host::pg_syms::MyBackendType == crate::crt::host::pg_syms::B_AUTOVAC_WORKER
+            sift_pg_sys::pg::MyBackendType == sift_pg_sys::pg::BackendType::B_AUTOVAC_WORKER
                 && autovacuum_work_mem != -1,
         )
     }

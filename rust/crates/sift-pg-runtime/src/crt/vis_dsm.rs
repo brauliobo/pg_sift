@@ -5,7 +5,6 @@ use crate::crt::entry::{
 };
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
-use crate::pg::externs::MyBackendType;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -498,8 +497,7 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
     }
 }
 pub(crate) fn dsm_host_is_bgworker() -> bool {
-    // PostgreSQL `B_BG_WORKER` (enum BackendType: B_BG_WORKER == 5 in PG 17/18/19).
-    unsafe { MyBackendType == 5 }
+    unsafe { sift_pg_sys::pg::MyBackendType == sift_pg_sys::pg::BackendType::B_BG_WORKER }
 }
 pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
     #[cfg(feature = "testing")]

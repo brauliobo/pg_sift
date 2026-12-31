@@ -8,10 +8,10 @@ use super::sched::{
     host_lock_shared, host_max_derived_workers, host_unlock, sift_maint_release_pid, sift_maint_step_interrupted,
 };
 use super::{
-    B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR, SIFT_SKIP_CAP_REACHED,
-    SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED,
-    SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads,
-    my_db_id, now_ts, pg_call, sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
+    ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR,
+    SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
+    SIFT_SKIP_STANDBY_STREAM, SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
+    sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
@@ -40,6 +40,7 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_step_watch_list,
 };
 use sift_pg_base::guard;
+use sift_pg_sys::pg::BackendType;
 sift_pg_base::pg_backend_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
     pub(super) static DRAIN_HOOKED: Cell<bool> = const { Cell::new(false) };
@@ -66,7 +67,8 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         if sift_maint_step_lock_yielded() {
             return true;
         }
-        if maintenance_reads::config_reload_pending() != 0 && maintenance_reads::my_backend_type() as i64 == B_BG_WORKER
+        if maintenance_reads::config_reload_pending() != 0
+            && maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER
         {
             if maintenance_reads::is_in_parallel_mode() {
                 sift_maint_skip(SIFT_SKIP_PAUSED);

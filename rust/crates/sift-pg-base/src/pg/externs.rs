@@ -263,7 +263,6 @@ unsafe extern "C" {
     pub static mut InterruptPending: c_int;
     pub static mut error_context_stack: *mut sift_abi::handles::ErrorContextCallback;
     pub static mut IsUnderPostmaster: bool;
-    pub static mut MyBackendType: c_int;
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut pgBufferUsage: CBufferUsageHead;
     pub(crate) static sift_maint_ring: *mut BufferAccessStrategyData;

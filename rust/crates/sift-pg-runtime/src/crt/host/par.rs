@@ -17,7 +17,9 @@ use sift_shm::morsel::MorselHead;
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
-        pg_syms::IsUnderPostmaster && pg_syms::MyBackendType == pg_syms::B_BACKEND && pg_syms::ParallelWorkerNumber < 0
+        pg_syms::IsUnderPostmaster
+            && sift_pg_sys::pg::MyBackendType == sift_pg_sys::pg::BackendType::B_BACKEND
+            && pg_syms::ParallelWorkerNumber < 0
     }
 }
 #[inline]
