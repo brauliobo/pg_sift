@@ -98,6 +98,7 @@ jobs:
       - name: Check the workspace and its tests
         run: cargo check --manifest-path rust/Cargo.toml --workspace --all-targets
 
+      # sift-ffi/... also switches on the optional sift-ffi of sift-mariadb, and with it the embedded host for every crate; the check above covers that crate
       - name: Check the PostgreSQL library and its tests
         if: ${{ !cancelled() }}
         run: cargo check --manifest-path rust/Cargo.toml --workspace --exclude sift-mariadb --all-targets --no-default-features --features sift-ffi/host-pg,sift-ffi/testing
