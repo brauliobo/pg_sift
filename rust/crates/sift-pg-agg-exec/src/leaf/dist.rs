@@ -10,7 +10,6 @@ use crate::distinct::exports::{
 use crate::distinct::fused_spill::{sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem, sift_rs_fused_spill_stats};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
 use crate::pg::externs::sift_rs_owned_drop;
@@ -212,7 +211,7 @@ pub(crate) unsafe fn dist_group_state(
                 upsert_batch(&mut *ht, &hash, &key, 1, &mut slot)?;
             }
         }
-        *out = sift_ht_ext_ptr(ht, slot);
+        *out = (*ht).state_ptr(slot);
         Ok(())
     }
 }

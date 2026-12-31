@@ -56,7 +56,6 @@ struct Cand {
 type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::common::sift_r3_mcxt_reset;
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::leaf::{sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release};
 impl Cand {
     unsafe fn keys(&mut self, want: u32) -> Result<(), SiftError> {
@@ -234,17 +233,17 @@ impl GroupOffer {
                 result?;
             } else {
                 let ht = &set.ht;
-                let mut iter = crate::common::ht_occupied_iter(ht).peekable();
+                let mut iter = ht.groups().peekable();
                 while iter.peek().is_some() {
                     check_interrupts()?;
-                    let mut run = [ptr::null::<CSiftAggSlot64>(); TOPK_RUN];
+                    let mut run = [None; TOPK_RUN];
                     let mut n = 0;
-                    for at in iter.by_ref().take(TOPK_RUN) {
-                        run[n] = ht.slots.add(at as usize);
+                    for slot in iter.by_ref().take(TOPK_RUN) {
+                        run[n] = Some(slot);
                         n += 1;
                     }
-                    for &slot in &run[..n] {
-                        self.group(r, slot, ptr::null(), sift_ht_ext_ptr(ht, slot).cast())?;
+                    for slot in run.into_iter().flatten() {
+                        self.group(r, slot, ptr::null(), (*ht).state_ptr(slot).cast())?;
                     }
                 }
             }

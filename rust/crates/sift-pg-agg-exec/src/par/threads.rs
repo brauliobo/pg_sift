@@ -4,8 +4,8 @@ pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_exec::par::threads_pack::{
-    UnpackedAcc, decode_dist_keys, par_add_leaf_slot, par_distinct_why_code, unpack_dist_accs, unpack_grp_accs,
-    unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
+    UnpackedAcc, decode_dist_keys, par_distinct_why_code, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys,
+    unpack_pin_fold_accs, unpack_pin_word_keys,
 };
 #[inline]
 fn copy_str_keys(nku: usize, strs_mask: u32, rs: &[CSiftStrRef], so: &mut [CSiftAggStrIn]) -> [u32; 64] {
@@ -115,31 +115,6 @@ pub fn sift_rs_par_unpack_dist_accs(
         };
         ao[j] = CSiftAggAccIn { n: u.n, v0: u.v0, v1: u.v1, str_ptr: sp, len: sl, fsum: false, _pad: [0; 3], aux: 0 };
     }
-}
-pub unsafe fn sift_rs_par_add_leaf(
-    leaves: *mut c_int,
-    codes: *mut bool,
-    nleaves: *mut c_int,
-    cap: c_int,
-    leaf: c_int,
-    use_codes: bool,
-) -> c_int {
-    if leaf < 0 {
-        return -1;
-    }
-    if leaves.is_null() {
-        return 0;
-    }
-    let cap_u = cap.max(0) as usize;
-    let (ls, cs, nl_ref) = unsafe {
-        (crate::guard::opt_slice_mut(leaves, cap_u), crate::guard::opt_slice_mut(codes, cap_u), &mut *nleaves)
-    };
-    let mut n = (*nl_ref).max(0) as usize;
-    let Some(idx) = par_add_leaf_slot(ls, cs, &mut n, leaf, use_codes) else {
-        return -2;
-    };
-    *nl_ref = n as i32;
-    idx as i32
 }
 pub unsafe fn sift_rs_par_pin_fold_accs(
     naggs: c_int,

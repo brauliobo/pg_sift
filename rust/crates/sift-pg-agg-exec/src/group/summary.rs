@@ -1,6 +1,6 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS};
-use crate::common::{budget_update, ht_bytes};
+use crate::common::budget_update;
 use crate::consts::{SIFT_AMEM_DIST, SIFT_AMEM_GROUP};
 use crate::group::compact_emit::group_compact_bytes;
 use crate::group::rec::group_bulk_bytes;
@@ -13,11 +13,10 @@ use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_agg_group::filter::next_occupied_ctrl;
 #[inline]
 fn set_bytes(set: &CAggSet) -> u64 {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
-    if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { ht_bytes(&set.ht) }
+    if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { set.ht.bytes() }
 }
 pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
@@ -151,18 +150,14 @@ pub unsafe fn sift_rs_group_tlht_next_slot(
             return false;
         };
         let (mut bucket, mut emit_at) = (set.tlht_bucket, set.emit_at);
-        let mut bht: *const CSiftSaltedHT = ptr::null();
+        let mut found = None;
         while (bucket as usize) < SIFT_TWOLEVEL_BUCKETS {
             if tlht.bucket_init[bucket as usize] {
-                let cand: *const CSiftSaltedHT = &tlht.buckets[bucket as usize];
-                let found = {
-                    let cand = &*cand;
-                    let ctrl = crate::guard::opt_slice(cand.ctrl, cand.capacity as usize);
-                    next_occupied_ctrl(ctrl, emit_at as usize)
-                };
-                if let Some(next) = found {
-                    emit_at = next as u64;
-                    bht = cand;
+                let table = &tlht.buckets[bucket as usize];
+                let at = table.next_occupied(emit_at as u32);
+                if let Some(slot) = table.slot(at) {
+                    emit_at = u64::from(at);
+                    found = Some((table, slot));
                     break;
                 }
             }
@@ -171,15 +166,12 @@ pub unsafe fn sift_rs_group_tlht_next_slot(
         }
         set.tlht_bucket = bucket;
         set.emit_at = emit_at;
-        if bht.is_null() {
+        let Some((table, slot)) = found else {
             return false;
-        }
+        };
         set.emit_at = emit_at + 1;
-        {
-            let slot = (*bht).slots.add(emit_at as usize);
-            *bht_out = bht;
-            *slot_out = slot;
-        }
+        *bht_out = table;
+        *slot_out = slot;
         true
     }
 }

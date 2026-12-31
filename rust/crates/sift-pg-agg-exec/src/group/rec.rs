@@ -4,7 +4,6 @@ use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
 use crate::common::agg_class_of_oid;
 use crate::consts::{SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_SUM, SAGG_SUM_DISTINCT};
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -75,7 +74,7 @@ pub(crate) unsafe fn group_rec_state(
         if tl.is_null() {
             let ht = &raw mut (*set).ht;
             let slot = group_slot_of(g, set, ht, key, strings.cast(), nulls)?;
-            return Ok(sift_ht_ext_ptr(ht, slot));
+            return Ok((*ht).state_ptr(slot));
         }
         prepare_inline_key(g, set, key, nulls);
         crate::hash::twolevel::upsert_batch(
@@ -87,7 +86,7 @@ pub(crate) unsafe fn group_rec_state(
         )?;
         let slot = (*g).slots[0];
         let ht = if (*tl).two_level { &(*tl).buckets[((*slot).hash64 >> 56) as usize] } else { &(*tl).single };
-        Ok(sift_ht_ext_ptr(ht, slot))
+        Ok((*ht).state_ptr(slot))
     }
 }
 #[inline]
@@ -194,8 +193,11 @@ pub unsafe fn sift_rs_group_bulk_needs_flush(g_raw: *const CSiftAggGroup) -> boo
             return false;
         }
         let set0 = &*g.set;
-        let cnt =
-            if !set0.tlht.is_null() { (*set0.tlht.cast::<CSiftTwoLevelHT>()).count } else { u64::from(set0.ht.count) };
+        let cnt = if !set0.tlht.is_null() {
+            (*set0.tlht.cast::<CSiftTwoLevelHT>()).count
+        } else {
+            u64::from(set0.ht.count())
+        };
         let cmp_cnt = if set0.cmp.is_null() { 0 } else { (*set0.cmp).count };
         cnt != 0 || cmp_cnt != 0 || g.spilled
     }

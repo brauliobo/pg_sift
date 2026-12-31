@@ -130,8 +130,6 @@ pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
 pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {
     spec.keys[k as usize].typid
 }
-pub(crate) use crate::common::ht_bytes;
-pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
 pub(super) use crate::par::fold::group_is_gen as is_gen_call;
 pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;
 #[inline]
@@ -239,7 +237,7 @@ pub unsafe fn all_keyed(g: *const CSiftAggGroup) -> bool {
         for s in 0..nsets {
             let set = set_at(g, s);
             let set = &*set;
-            let (nk, lock_at) = (set.nk, set.ht.lock_at);
+            let (nk, lock_at) = (set.nk, set.ht.lock_at());
             if nk == 0 || lock_at != 0 {
                 return false;
             }

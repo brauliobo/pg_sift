@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         let kd = &*v.dict.cast::<CSiftKeyDict>();
         let src_bytes = *kd.d.off.add(kd.d.n as usize);
         let slot_idx = (*g.dslot.add(j as usize)) as usize;
-        let (ndist, cx, ht_gen) = (g.ndist as usize, g.cx, set.ht.gen_id);
+        let (ndist, cx, ht_gen) = (g.ndist as usize, g.cx, set.ht.gen_id());
         let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             dpairs = pg_alloc_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true)?.cast();

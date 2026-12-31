@@ -18,7 +18,7 @@ use crate::par::tseries::CSiftErr;
 use crate::par::win_slots::{
     sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new, sift_rs_par_win_seal_slot,
     sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n, sift_rs_par_win_slot_shrink, sift_rs_par_win_start_part,
-    sift_rs_par_win_starts_part, sift_rs_par_win_wanted, spill_trailing,
+    sift_rs_par_win_starts_part, spill_trailing,
 };
 use crate::par::winpart::{CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run};
 use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop, work_mem};
@@ -42,6 +42,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_agg_exec::par::win_slots::par_win_wanted;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -407,7 +408,7 @@ pub unsafe fn sift_agg_par_win_wanted(spec: *const CSiftAggWindowSpec, inp: *con
             fok[f] = sift_par_win_func_ok(ptr::from_ref(fn_s).cast());
             frf[f] = fn_s.range_frame;
         }
-        sift_rs_par_win_wanted(
+        par_win_wanted(
             !spec.winx.is_null(),
             spec.partsort,
             win.mode,

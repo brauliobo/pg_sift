@@ -551,9 +551,9 @@ pub(crate) unsafe fn wide_dict_upsert(
         let (dc, htr) = (&mut *b.dcache, &*ht);
         let mut reset = dc.epoch == 0
             || dc.ht != ht.cast_const()
-            || dc.ht_gen != htr.gen_id
-            || dc.ht_cap != u64::from(htr.capacity)
-            || dc.ht_lock_at != u64::from(htr.lock_at)
+            || dc.ht_gen != htr.gen_id()
+            || dc.ht_cap != u64::from(htr.capacity())
+            || dc.ht_lock_at != u64::from(htr.lock_at())
             || dc.nk != nk;
         if !reset {
             for (i, kv_opt) in kviews.iter().enumerate().take(nk_usize) {
@@ -578,9 +578,9 @@ pub(crate) unsafe fn wide_dict_upsert(
                 dc.epoch = 1;
             }
             dc.ht = ht;
-            dc.ht_gen = htr.gen_id;
-            dc.ht_cap = u64::from(htr.capacity);
-            dc.ht_lock_at = u64::from(htr.lock_at);
+            dc.ht_gen = htr.gen_id();
+            dc.ht_cap = u64::from(htr.capacity());
+            dc.ht_lock_at = u64::from(htr.lock_at());
             dc.nk = nk;
             for (i, kv_opt) in kviews.iter().enumerate().take(nk_usize) {
                 if let Some(vv) = kv_opt
@@ -671,7 +671,7 @@ pub(crate) unsafe fn str_batch_upsert(
     unsafe {
         let views = v_ref.data.cast::<CSiftStrView>();
         let valid = if v_ref.all_valid { ptr::null() } else { v_ref.valid.cast_const() };
-        let gen0 = (*ht).gen_id;
+        let gen0 = (*ht).gen_id();
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
@@ -681,7 +681,7 @@ pub(crate) unsafe fn str_batch_upsert(
         let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
         let slots_s = crate::guard::opt_slice_mut(slots, n_usize);
         upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, Some(nh))?;
-        if (*ht).gen_id != gen0 {
+        if (*ht).gen_id() != gen0 {
             return upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, None);
         }
         Ok(())

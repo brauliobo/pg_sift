@@ -3,7 +3,7 @@ use crate::guard::opt_slice;
 use crate::hooks::{
     group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
-use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
+use crate::hooks::{fold_ext_row, group_sum_f64_batch, sift_rs_group_ext_plain};
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
@@ -170,7 +170,7 @@ pub unsafe fn fold_row_inner(
             return Ok(());
         }
         if is_ext_call(call.kind, call.arg.typid) {
-            return sift_pg_base::host_result!(sift_rs_group_ext_fold_row(g.cast(), a.cast(), acc_p, v_p, r));
+            return fold_ext_row(&mut (*g).tx, call, acc, v, r);
         }
         match call.kind {
             SAGG_COUNT => acc.n += 1,

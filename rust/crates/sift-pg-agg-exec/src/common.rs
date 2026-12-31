@@ -403,31 +403,9 @@ pub unsafe fn pg_realloc_bytes(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8
     Ok(p)
 }
 #[inline]
-pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
-    (ht.capacity as u64) * (core::mem::size_of::<crate::abi::vec::CSiftAggSlot64>() as u64 + 1)
-        + (ht.ext_cap as u64) * (ht.ext_stride as u64)
-        + ht.arena_cap
-}
-#[inline]
 pub fn set_err(err: *mut SiftErrBuf, status: sift_abi::SiftStatus, msg: &str) {
     crate::abi::vec::write_err_buf(err, status, msg, None, None);
 }
 pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     result.map_or_else(|e| unsafe { crate::guard::write_error(err, &e) }, |()| SiftStatus::Ok)
-}
-#[inline]
-pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, pos: u32) -> u32 {
-    for p in (pos..ht.capacity).step_by(8) {
-        let word = unsafe { ht.ctrl.add(p as usize).cast::<u64>().read_unaligned() };
-        let occupied = u64::from_le(word) & 0x8080_8080_8080_8080;
-        if occupied != 0 {
-            return (p + occupied.trailing_zeros() / 8).min(ht.capacity);
-        }
-    }
-    ht.capacity
-}
-#[inline]
-pub(crate) fn ht_occupied_iter(ht: &crate::abi::vec::CSiftSaltedHT) -> impl Iterator<Item = u32> + '_ {
-    core::iter::successors(Some(ht_next_occupied(ht, 0)), move |&idx| Some(ht_next_occupied(ht, idx + 1)))
-        .take_while(move |&idx| idx < ht.capacity)
 }

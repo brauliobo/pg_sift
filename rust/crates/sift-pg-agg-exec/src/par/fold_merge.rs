@@ -8,7 +8,7 @@ use crate::abi::pg_leaves::{
     group_dist_dict_drain, group_dist_flush_set, group_dist_valued, group_keys_put, group_keys_take, group_reset_state,
     group_sets_settle, group_sets_unfold, group_spill_if_over, group_table_only, mcxt_alloc, mcxt_alloc0, my_proc_pid,
     pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op, sift_agg_topk_run_offer_groups, sift_hbytes_free,
-    sift_hbytes_init, sift_hbytes_reset, sift_ht_bytes, sift_ht_ext, sift_ht_wide_key, test_phase_gate,
+    sift_hbytes_init, sift_hbytes_reset, sift_ht_wide_key, test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
@@ -133,14 +133,8 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                     let fixed = !dk && !(*set_ptr).wide && !has_tail && sink.room.is_some();
                     let has_cmp = !(*set_ptr).cmp.is_null();
                     group_compact_flush(g_ptr, set_ptr)?;
-                    let cap = (*set_ptr).ht.capacity as usize;
-                    for idx in 0..cap {
-                        if *(*set_ptr).ht.ctrl.add(idx) == 0 {
-                            continue;
-                        }
-                        let slot_ptr = (*set_ptr).ht.slots.add(idx);
-                        let slot_hash = (*slot_ptr).hash64;
-                        let slot_key = (*slot_ptr).key;
+                    for slot in (*set_ptr).ht.groups() {
+                        let (slot_hash, slot_key) = (slot.hash64, slot.key);
                         let mut h = CSiftAggRecHdr {
                             len: 0,
                             set_idx: s as u16,
@@ -148,7 +142,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             hash64: slot_hash,
                             key: CSiftInlineKey16 { u64s: slot_key },
                         };
-                        let acc = sift_ht_ext(&raw const (*set_ptr).ht, slot_ptr).cast::<Acc>();
+                        let acc = (*set_ptr).ht.state_ptr(slot).cast::<Acc>();
                         if fixed {
                             let room_fn = sift_pg_base::guard::require_cb(sink.room, "room")?;
                             let rm = c_try(|| room_fn(sarg, slot_hash, base as u32))?;
@@ -175,7 +169,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                                 g_ptr.cast(),
                                 set_ptr.cast(),
                                 (&raw const (*set_ptr).ht).cast(),
-                                slot_ptr.cast(),
+                                slot,
                                 ky.as_mut_ptr(),
                                 st.as_mut_ptr().cast(),
                                 &raw mut nl,
@@ -189,7 +183,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                         } else {
                             let mut wl = 0u32;
                             let p = if (*set_ptr).wide {
-                                sift_ht_wide_key(&raw const (*set_ptr).ht, slot_ptr, &raw mut wl)
+                                sift_ht_wide_key(&raw const (*set_ptr).ht, slot, &raw mut wl)
                             } else {
                                 ptr::null()
                             };
@@ -238,10 +232,10 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                         }
                     }
                     sift_ht_clear(&raw mut (*set_ptr).ht);
-                    if (sift_ht_bytes(&(*set_ptr).ht) as u64) >= sift_agg_par_share((*e_ptr).hdr)
-                        && (*set_ptr).ht.capacity > SIFT_HT_MIN_SLOTS
+                    if ((*set_ptr).ht.bytes() as u64) >= sift_agg_par_share((*e_ptr).hdr)
+                        && (*set_ptr).ht.capacity() > SIFT_HT_MIN_SLOTS
                     {
-                        let target = ((*set_ptr).ht.capacity / 2).max(SIFT_HT_MIN_SLOTS);
+                        let target = ((*set_ptr).ht.capacity() / 2).max(SIFT_HT_MIN_SLOTS);
                         c_try(|| sift_ht_shrink_to(&raw mut (*set_ptr).ht, target))?;
                     }
                     if has_cmp {
@@ -306,7 +300,7 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
         } else {
             c_try(|| sift_ht_upsert(&raw mut set.ht, h.hash64, (&raw const h.key).cast(), &raw mut found))?
         };
-        let dst = sift_ht_ext(&raw const set.ht, slot).cast::<Acc>();
+        let dst = set.ht.state_ptr(slot).cast::<Acc>();
         combine_accs(l, dst, accs, tail)?;
         Ok(true)
     }
@@ -365,7 +359,7 @@ impl MBatch {
                 );
             })?;
             for i in 0..self.n {
-                let dst = sift_ht_ext(&raw const set.ht, self.slot[i]).cast::<Acc>();
+                let dst = set.ht.state_ptr(self.slot[i]).cast::<Acc>();
                 let src = self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
                 let tail = self.rec[i].add(size_of::<CSiftAggRecHdr>() + accs).cast::<c_char>();
                 combine_accs(l, dst, src, tail)?;
@@ -392,7 +386,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             while !rem.is_empty() {
                 let rp = rem.as_ptr();
                 let h = &*rp.cast::<CSiftAggRecHdr>();
-                if (h.flags & special) != 0 || (*(*g).set.add(h.set_idx as usize)).ht.lock_at != 0 {
+                if (h.flags & special) != 0 || (*(*g).set.add(h.set_idx as usize)).ht.lock_at() != 0 {
                     b.flush(l)?;
                     grps |= merge_rec(l, rp)?;
                 } else {

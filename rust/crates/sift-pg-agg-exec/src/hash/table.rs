@@ -4,7 +4,6 @@ use crate::abi::vec::{
     SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up, allocate, sift_host_current_mcxt,
 };
 use crate::c::sift_host_free;
-use crate::common::ht_bytes;
 use crate::hash::dist::sift_dist_free;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -526,7 +525,7 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
     }
     unsafe {
         let t = &mut *ht;
-        let bytes = ht_bytes(t);
+        let bytes = (*t).bytes();
         ht_free_sets(t);
         sift_host_free(t.ctrl);
         sift_host_free(t.slots);

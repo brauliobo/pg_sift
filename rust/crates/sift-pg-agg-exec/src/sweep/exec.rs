@@ -10,7 +10,6 @@ use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEV
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreParOps};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact_emit::{compact_upsert, group_compact_acc, sift_rs_compact_next_slot};
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
 use crate::host::{
@@ -82,16 +81,9 @@ unsafe fn rec_absorb_table(
     let mut nulls = 0u64;
     unsafe {
         let (ht_r, is_r) = (&*ht, &mut *is);
-        let cap = ht_r.capacity as usize;
-        let naggs = (&*(*into).spec).calls.len();
-        let aggs = &(&*(*into).spec).calls[..naggs];
-        let ctrls = opt_slice(ht_r.ctrl, cap);
-        let slots = opt_slice(ht_r.slots, cap);
-        for i in 0..cap {
-            if (ctrls[i] & 0x80) == 0 {
-                continue;
-            }
-            let s = &slots[i];
+        let aggs = &(&*(*into).spec).calls[..];
+        let naggs = aggs.len();
+        for s in ht_r.groups() {
             group_slot_keys(
                 from.cast(),
                 fs.cast(),
@@ -101,7 +93,7 @@ unsafe fn rec_absorb_table(
                 str_in.as_mut_ptr().cast(),
                 &raw mut nulls,
             );
-            let acc_ptr = sift_ht_ext_ptr(ht, s).cast::<Acc>();
+            let acc_ptr = (*ht).state_ptr(s).cast::<Acc>();
             let acc = opt_slice(acc_ptr, naggs);
             let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
                 if (*(*into).set).nk > 0 {
@@ -110,7 +102,7 @@ unsafe fn rec_absorb_table(
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
                 let slot = group_slot_of(into, is_r, &raw mut is_r.ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
-                sift_ht_ext_ptr(&raw const is_r.ht, slot).cast()
+                is_r.ht.state_ptr(slot).cast()
             };
             let dst = opt_slice_mut(dst_ptr, naggs);
             for j in 0..naggs {
@@ -134,7 +126,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
                 break;
             }
             let out_s = compact_upsert(g, into_r, c, slot)?;
-            let dst = opt_slice_mut(sift_ht_ext_ptr(&raw const into_r.ht, out_s).cast::<Acc>(), naggs);
+            let dst = opt_slice_mut(into_r.ht.state_ptr(out_s).cast::<Acc>(), naggs);
             group_compact_acc(from_r.owner.cast(), from.cast(), slot, acc);
             let acc_s = opt_slice(acc, naggs);
             for j in 0..naggs {

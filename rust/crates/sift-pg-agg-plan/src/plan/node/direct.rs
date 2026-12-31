@@ -378,7 +378,7 @@ pub(crate) fn ht_init_radix(ht: Ptr, shape: Ptr, cap: u32) -> Result<(), SiftErr
         let sh = &*shape.cast::<CSiftRadixShape>();
         c_try(|| {
             crate::hooks::sift_ht_init_ex(h, cap, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
-            (&mut *h).inline_ext = sh.inline_ext;
+            (&mut *h).set_inline_ext(sh.inline_ext);
         })
     }
 }

@@ -3,6 +3,7 @@ pub mod dist;
 pub mod fused;
 #[cfg(feature = "host-pg")]
 pub mod rec;
+pub mod salted;
 #[cfg(feature = "host-pg")]
 pub mod table;
 #[cfg(feature = "host-pg")]

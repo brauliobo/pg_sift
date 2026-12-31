@@ -1,7 +1,7 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
-use crate::common::{agg_col_class, ht_bytes};
+use crate::common::agg_col_class;
 use crate::consts::{
     SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX,
     SAGG_MIN, SAGG_SUM,
@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *m
         let (budget, tx_cap, stride) = (g.budget, g.tx.cap, u64::from(g.stride));
         let use_parts = g.dist_put.is_none()
             && (!fine.spill.is_null()
-                || (!g.fold_off && fine.nk > 0 && fine_ht.count > 0 && ht_bytes(fine_ht) + tx_cap > budget / nsets));
+                || (!g.fold_off && fine.nk > 0 && fine_ht.count() > 0 && (*fine_ht).bytes() + tx_cap > budget / nsets));
         if use_parts {
             let min_table =
                 2 * u64::from(SIFT_HT_MIN_SLOTS) * (core::mem::size_of::<CSiftAggSlot64>() as u64 + 1 + stride);
@@ -58,12 +58,12 @@ pub unsafe fn sift_rs_group_sets_parent(g_raw: *const CSiftAggGroup, t: c_int, d
     let best = if nsets <= 64 {
         for (i, s) in sets.iter().enumerate() {
             masks[i] = s.mask;
-            groups[i] = if s.nk == 0 { 1 } else { s.ht.count };
+            groups[i] = if s.nk == 0 { 1 } else { s.ht.count() };
         }
         find_smallest_parent_set(t_mask, &masks[..nsets], &groups[..nsets], done_s)
     } else {
         let mv: Vec<u32> = sets.iter().map(|s| s.mask).collect();
-        let gv: Vec<u32> = sets.iter().map(|s| if s.nk == 0 { 1 } else { s.ht.count }).collect();
+        let gv: Vec<u32> = sets.iter().map(|s| if s.nk == 0 { 1 } else { s.ht.count() }).collect();
         find_smallest_parent_set(t_mask, &mv, &gv, done_s)
     };
     best.map_or(-1, |idx| idx as i32)

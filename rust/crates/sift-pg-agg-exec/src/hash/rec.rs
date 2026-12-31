@@ -6,7 +6,6 @@ use crate::abi::vec::{
     PG_MAX_ALLOC_SIZE, SIFT_HT_NO_EXT, align_up, sift_host_current_mcxt,
 };
 use crate::abi::vec::{allocate, resize};
-use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext_ptr;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -80,7 +79,7 @@ unsafe fn build_state(
         let mut at = REC_STATE_FIXED;
         if ht.ext_stride != 0 {
             let stride = ht.ext_stride as usize;
-            buf[at..at + stride].copy_from_slice(sift_pg_base::guard::opt_slice(ht_ext_ptr(ht, s), stride));
+            buf[at..at + stride].copy_from_slice(ht.state(&*s));
             if sh.ext_dist_off != SIFT_HT_NO_EXT {
                 let off = at + sh.ext_dist_off as usize;
                 buf[off..off + size_of::<*mut u8>()].fill(0);
@@ -159,18 +158,14 @@ pub(crate) unsafe fn flush(
             let send: unsafe extern "C" fn(*mut c_void, u64, *const u8, u32) = fn_ptr(put.cast());
             c_try(|| send(arg, hash, bytes, len))
         };
-        for i in 0..t.capacity as usize {
-            if *t.ctrl.add(i) & 0x80 == 0 {
-                continue;
-            }
-            let slot = t.slots.add(i);
-            let hash = (*slot).hash64;
+        for slot in t.groups() {
+            let hash = slot.hash64;
             let len = build_state(b, t, shape, slot)?;
             emit(hash, b.p, len)?;
             if shape.ext_dist_off == SIFT_HT_NO_EXT {
                 continue;
             }
-            let set = *ht_ext_ptr(t, slot).add(shape.ext_dist_off as usize).cast::<*const CSiftDistSet>();
+            let set = *(*t).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*const CSiftDistSet>();
             if set.is_null() {
                 continue;
             }
@@ -224,7 +219,7 @@ pub(crate) unsafe fn set_distinct_count(
         let (ht, offset) = (&*merge.ht, (*merge.shape).ext_dist_off as usize);
         let set = allocate(ht.cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
         (*set).final_count = count;
-        *ht_ext_ptr(ht, slot).add(offset).cast::<*mut CSiftDistSet>() = set;
+        *(*ht).state_ptr(slot).add(offset).cast::<*mut CSiftDistSet>() = set;
     }
     Ok(())
 }
@@ -256,7 +251,7 @@ unsafe fn upsert(
         } else {
             table::upsert_inline(ht, hash, key)?
         };
-        let dst = if ht.ext_stride == 0 { ptr::null_mut() } else { ht_ext_ptr(ht, slot) };
+        let dst = if ht.ext_stride == 0 { ptr::null_mut() } else { (*ht).state_ptr(slot) };
         Ok((slot, dst, !found))
     }
 }
@@ -314,7 +309,7 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
             initialize(shape, slot, dst)?;
         }
         let ht = &*m.ht;
-        let set = &mut *ht_ext_ptr(ht, slot).add(shape.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
+        let set = &mut *(*ht).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
         let before = if set.is_null() {
             *set = dist::new_set(ht.cxt)?;
             0

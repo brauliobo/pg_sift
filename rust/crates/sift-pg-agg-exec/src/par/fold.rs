@@ -5,8 +5,8 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::{
     c_try, elog_str, ereport_err, fold_error, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
     mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op,
-    sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
-    sift_mem_fits, sift_tslot_bytes, test_phase_gate,
+    sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_mem_fits,
+    sift_tslot_bytes, test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
@@ -24,7 +24,6 @@ use crate::host::{
 };
 use crate::par::dist::{check_record_size, sift_agg_par_dist_load, sift_agg_par_dist_out_new, sift_aggk_hash1};
 use crate::par::exec::sift_agg_par_share;
-use crate::par::exec_bridges::sift_rs_par_split_batch_half;
 use crate::par::node::sift_agg_src_par;
 use crate::par::shared::ParHdr;
 use crate::par::units::{par_begin_unit, par_read_unit};
@@ -36,6 +35,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
+use sift_agg_exec::par::exec::split_batch_mask_half;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -294,12 +294,12 @@ fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
             }
             let ht = &set.ht;
             gr += sift_rs_par_ht_growth(
-                ht.count,
-                ht.capacity,
-                ht.grow_at,
-                ht.inline_ext,
-                ht.ext_cap,
-                ht.ext_stride,
+                ht.count(),
+                ht.capacity(),
+                ht.grow_at(),
+                ht.inline_ext(),
+                ht.ext_cap(),
+                ht.ext_stride(),
                 rows,
             );
         }
@@ -341,15 +341,8 @@ unsafe fn batch_to_local_inner(
                 let mut sb: CSiftBatchSel = FromZeros::new_zeroed();
                 sa.n_raw = bs.n_raw;
                 sb.n_raw = bs.n_raw;
-                sift_rs_par_split_batch_half(
-                    bs.n_raw,
-                    bs.n_active,
-                    bs.mask.as_ptr(),
-                    sa.mask.as_mut_ptr(),
-                    sb.mask.as_mut_ptr(),
-                    &raw mut sa.n_active,
-                    &raw mut sb.n_active,
-                );
+                (sa.n_active, sb.n_active) =
+                    split_batch_mask_half(bs.n_raw, bs.n_active, &bs.mask, &mut sa.mask, &mut sb.mask);
                 if sa.n_active != 0 {
                     batch_to_local_inner(e, &sa, kv, av)?;
                 }
@@ -612,7 +605,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         }
         for set in opt_slice(g.set, g.nsets.max(0) as usize) {
             if set.nk > 0 {
-                b += (sift_ht_bytes(&set.ht) as u64) + group_compact_bytes(ptr::from_ref(set).cast());
+                b += (set.ht.bytes() as u64) + group_compact_bytes(ptr::from_ref(set).cast());
             }
         }
         b.max(MemoryContextMemAllocated(l.cx, true) as u64) + l.growth
@@ -621,7 +614,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
 pub unsafe extern "C" fn par_lgroups(loc: *const c_void) -> u64 {
     unsafe {
         let g = &*(*loc.cast::<CParLocal>()).g;
-        opt_slice(g.set, g.nsets.max(0) as usize).iter().map(|set| u64::from(set.ht.count)).sum()
+        opt_slice(g.set, g.nsets.max(0) as usize).iter().map(|set| u64::from(set.ht.count())).sum()
     }
 }
 pub use crate::par::fold_merge::*;

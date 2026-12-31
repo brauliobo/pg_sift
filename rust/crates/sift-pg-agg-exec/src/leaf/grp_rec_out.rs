@@ -9,7 +9,6 @@ use crate::consts::{
 };
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::sift_rs_group_table_only;
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::ext::sift_rs_group_ext_final;
 use crate::group::out::{
     CGroupKeyCol, group_call_may_overflow, sift_rs_group_decode_keys_direct, sift_rs_grouping_value,
@@ -256,7 +255,7 @@ pub unsafe fn sift_rs_group_tlht_next(
             return Ok(());
         }
         (sift_rs_group_key_datums(g, set, bht, &*s, values, isnull, AGG_KEYS_ALL))?;
-        *acc_out = sift_ht_ext_ptr(bht, s).cast();
+        *acc_out = (*bht).state_ptr(s).cast();
         Ok(())
     }
 }
@@ -481,12 +480,8 @@ pub(crate) unsafe fn native_group_ht_any(
     callback: super::GroupAccFn,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (ctrl, slots, capacity) = ((*ht).ctrl, (*ht).slots, (*ht).capacity as usize);
-        for i in 0..capacity {
-            if (*ctrl.add(i) & 0x80) == 0 {
-                continue;
-            }
-            let acc = sift_ht_ext_ptr(ht, slots.add(i));
+        for slot in (*ht).groups() {
+            let acc = (*ht).state_ptr(slot);
             if super::direct::try_pg(|| callback(g.cast(), mask, acc.cast()))? {
                 return Ok(true);
             }

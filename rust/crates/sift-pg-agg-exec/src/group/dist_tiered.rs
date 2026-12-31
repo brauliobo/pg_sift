@@ -16,18 +16,6 @@ pub const DIST_TIER_ACTIVE: u32 = 1;
 pub use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED};
 pub const DIST_PHASE_SPILLED: u32 = 1;
 pub const DIST_PHASE_FINISHED: u32 = 2;
-#[inline]
-pub unsafe fn sift_ht_ext_ptr(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64) -> *mut u8 {
-    unsafe {
-        let h = &*ht;
-        if h.inline_ext {
-            slot.cast::<u8>().add(core::mem::offset_of!(CSiftAggSlot64, agg_raw)).cast_mut()
-        } else {
-            let idx = (*slot).ext_idx as usize;
-            h.ext_slab.add(idx * h.ext_stride as usize)
-        }
-    }
-}
 pub use crate::group::dist_ops::sift_rs_group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
     group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats, sift_r3_dt_fused_emit_mask_to_dist,
@@ -145,7 +133,7 @@ pub unsafe fn nan_row(g: *mut CSiftAggGroup, set: *mut CAggSet, k: usize, j: usi
     unsafe {
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let g = &*g;
-        let acc = sift_ht_ext_ptr(ht, g.slots[k]).add(*g.off.add(j) as usize).cast::<Acc>();
+        let acc = (*ht).state_ptr(g.slots[k]).add(*g.off.add(j) as usize).cast::<Acc>();
         (*acc).aux += 1;
     }
 }
@@ -289,7 +277,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 continue;
             }
             let s = (*g).slots[k];
-            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<Acc>();
+            let acc = (*ht).state_ptr(s).add(agg_off).cast::<Acc>();
             if !vec_is_valid(v, usize::from(r)) {
                 if !v.nan.is_null() && ((*v.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
                     sift_r3_dt_tiered_add_nan(&mut *acc);
@@ -429,7 +417,6 @@ pub(crate) unsafe fn group_dist_tiered_finish(
         let (nk, phase) = ((*set).nk, (*set).dstate.phase);
         let tiers = opt_slice((*set).dstate.tier, nd);
         let has_gflat = !(*set).dstate.gflat.is_null();
-        let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let mut by_gid: *mut *const CSiftAggSlot64 = ptr::null_mut();
         let mut fail = Ok(());
         'done: {
@@ -446,13 +433,11 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     break 'done;
                 }
                 if active {
-                    let ht_ref = &*ht;
                     let agg_off = offs[j] as usize;
-                    let cap = ht_ref.capacity as usize;
-                    for (c, s) in opt_slice(ht_ref.ctrl, cap).iter().zip(opt_slice(ht_ref.slots, cap)) {
-                        if (*c & 0x80) != 0 {
-                            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<Acc>();
-                            crate::host::sift_tiered_finalize(acc.cast());
+                    let table = &mut (*set).ht;
+                    for at in 0..table.capacity() {
+                        if let Some(state) = table.state_mut(at) {
+                            crate::host::sift_tiered_finalize(state[agg_off..].as_mut_ptr().cast());
                         }
                     }
                 }

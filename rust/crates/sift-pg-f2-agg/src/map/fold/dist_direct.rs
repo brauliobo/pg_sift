@@ -159,7 +159,7 @@ unsafe fn resolve_cell_targets(
         let gr = &*gran;
         let csize = (*cd).cell_size();
         let nk = (*set0).nk;
-        let ht_slots_initial = if nk > 0 { (*set0).ht.slots } else { ptr::null_mut() };
+        let gen_initial = (*set0).ht.gen_id();
         let mut resolved: Vec<(u32, *mut CSiftAggSlot64, u32)> = Vec::with_capacity(nc);
         let mut row_cells = [0u32; VEC_LEN];
         let mut n = 0u32;
@@ -194,14 +194,12 @@ unsafe fn resolve_cell_targets(
         }
         (*m).has_period_row = false;
         let s0 = &*set0;
-        if nk > 0 && s0.ht.slots != ht_slots_initial {
+        if nk > 0 && s0.ht.gen_id() != gen_initial {
             let ht = &s0.ht;
-            let mut by_gid = vec![ptr::null_mut::<CSiftAggSlot64>(); ht.ext_used.max(1) as usize];
-            for (pos, &ctrl) in opt_slice(ht.ctrl, ht.capacity as usize).iter().enumerate() {
-                if (ctrl & 0x80) != 0 {
-                    let s = ht.slots.add(pos);
-                    by_gid[(*s).ext_idx as usize] = s;
-                }
+            let mut by_gid = vec![ptr::null_mut::<CSiftAggSlot64>(); ht.ext_used().max(1) as usize];
+            for at in ht.occupied() {
+                let s = ht.slot_ptr(at);
+                by_gid[(*s).ext_idx as usize] = s;
             }
             for entry in &mut resolved {
                 entry.1 = by_gid[entry.2 as usize];

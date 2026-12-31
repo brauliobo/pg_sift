@@ -8,7 +8,6 @@ use crate::consts::{
     SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use crate::filter::pivot::sift_fmasks_bits;
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
@@ -173,13 +172,13 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
         if !tlht.is_null() {
             let t = &*tlht;
             if !t.two_level {
-                sift_ht_ext_ptr(&t.single, slot)
+                t.single.state_ptr(slot)
             } else {
                 let b = ((*slot).hash64 >> 56) as usize;
-                sift_ht_ext_ptr(&t.buckets[b], slot)
+                t.buckets[b].state_ptr(slot)
             }
         } else {
-            sift_ht_ext_ptr(&set.ht, slot)
+            set.ht.state_ptr(slot)
         }
     }
 }

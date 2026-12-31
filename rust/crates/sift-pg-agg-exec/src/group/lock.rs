@@ -31,7 +31,7 @@ fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
 }
 #[inline]
 fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, packed: bool, ps: Option<&CSiftPackSpec>) -> Option<i64> {
-    if ht.key_is_wide {
+    if ht.key_is_wide() {
         if (slot.key[1] & 1) != 0 {
             return None;
         }
@@ -61,14 +61,9 @@ pub unsafe fn sift_lock_set_build(
         let (dst, table, pack_ref) = (&mut *ls, &*ht, ps.as_ref());
         let mut lock_set = LockSet::new();
         let (mut keys, mut ok) = (Vec::new(), int_key0);
-        if ok && !table.ctrl.is_null() && !table.slots.is_null() {
-            let cap = table.capacity as usize;
-            let (ctrl, slots) = (crate::guard::opt_slice(table.ctrl, cap), crate::guard::opt_slice(table.slots, cap));
-            for i in 0..cap {
-                if (ctrl[i] & 0x80) == 0 {
-                    continue;
-                }
-                match slot_key0(table, &slots[i], packed, pack_ref) {
+        if ok {
+            for slot in table.groups() {
+                match slot_key0(table, slot, packed, pack_ref) {
                     Some(x) => keys.push(Some(x)),
                     None => {
                         ok = false;

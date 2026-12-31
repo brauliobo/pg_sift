@@ -247,7 +247,7 @@ pub fn run_ht_text_groups(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> 
             let mut found = false;
             sift_ht_upsert_str(&mut ht, &v, &mut found);
         }
-        let groups = u64::from(ht.count);
+        let groups = u64::from(ht.count());
         sift_ht_destroy(&mut ht);
         Ok((groups, false))
     }

@@ -28,15 +28,12 @@ pub(crate) unsafe fn group_dist_slots_by_gid(
     ht: &CSiftSaltedHT,
 ) -> Result<*mut *const CSiftAggSlot64, sift_host::SiftError> {
     unsafe {
-        let n = ht.ext_used.max(1) as usize;
+        let n = ht.ext_used().max(1) as usize;
         let by_gid = crate::abi::vec::allocate(ptr::null_mut(), n * size_of::<*const CSiftAggSlot64>(), 8, false)?
             .cast::<*const CSiftAggSlot64>();
-        let cap = ht.capacity as usize;
-        let (ctrls, slots, out) = (opt_slice(ht.ctrl, cap), opt_slice(ht.slots, cap), opt_slice_mut(by_gid, n));
-        for (c, s) in ctrls.iter().zip(slots) {
-            if (*c & 0x80) != 0 {
-                out[s.ext_idx as usize] = s;
-            }
+        let out = opt_slice_mut(by_gid, n);
+        for s in ht.groups() {
+            out[s.ext_idx as usize] = s;
         }
         Ok(by_gid)
     }

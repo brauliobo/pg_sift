@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_r3_cells_table_only_pg(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
-        if (*set).tlht.is_null() && (*set).ht.count == 0 && !(*g).spilled {
+        if (*set).tlht.is_null() && (*set).ht.count() == 0 && !(*g).spilled {
             return crate::leaf::direct::try_pg(|| {
                 crate::host::group_presize_set(g, set);
             });

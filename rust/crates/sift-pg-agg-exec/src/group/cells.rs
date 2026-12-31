@@ -16,10 +16,9 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_vec::VEC_LEN;
 
 use crate::abi::inline::agg_exact_float;
-use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT};
+use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS};
 use crate::common::{
-    agg_kind_distinct, alloc_pg_bytes, batch_sel_all as all_rows, ht_bytes, opt_slice, set_err,
-    vec_is_nan as acc_nan_row,
+    agg_kind_distinct, alloc_pg_bytes, batch_sel_all as all_rows, opt_slice, set_err, vec_is_nan as acc_nan_row,
 };
 use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -29,8 +28,6 @@ use crate::group::abi::{CAggSet, CSiftAggGroup, call_fusable, group_dist_tiers};
 
 const SIFT_CELL_AGG_FILTER: u8 = 0;
 const SIFT_CELL_AGG_SKIP: u8 = 2;
-
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 
 #[inline]
 unsafe fn group_batch_chunk_cap(g: *const CSiftAggGroup) -> u16 {
@@ -73,10 +70,10 @@ pub(crate) unsafe fn native_group_table_only(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: updates `set->ht.lock_at`, `set->cmp_off` and calls PG trampoline.
+    // SAFETY: updates `set->ht.lock_at()`, `set->cmp_off` and calls PG trampoline.
     unsafe {
         let set = &mut *set;
-        set.ht.lock_at = 0;
+        set.ht.set_lock_at(0);
         crate::leaf::first_cells::sift_r3_cells_table_only_pg(g, set)?;
         set.cmp_off = true;
     }
@@ -121,7 +118,7 @@ pub(super) unsafe fn dist_nan(
         for k in 0..(n as usize) {
             let r = g_ref.sel[k];
             if acc_nan_row(vref, usize::from(r)) && group_row_takes_c(g, a, r) {
-                let acc = sift_ht_ext_ptr(ht, g_ref.slots[k]).add(agg_off).cast::<Acc>();
+                let acc = (*ht).state_ptr(g_ref.slots[k]).add(agg_off).cast::<Acc>();
                 sift_r3_cells_fold_row(g, a, acc, v, r)?;
             }
         }
@@ -129,59 +126,40 @@ pub(super) unsafe fn dist_nan(
     Ok(())
 }
 
-enum ExtLoc {
+enum ExtLoc<'a> {
     Plain(*mut Acc),
-    Inline,
-    Flat { slab: *mut u8, stride: usize },
-    TwoLevel(*const crate::abi::vec::CSiftTwoLevelHT),
+    Table(&'a CSiftSaltedHT),
+    TwoLevel(&'a [CSiftSaltedHT; SIFT_TWOLEVEL_BUCKETS]),
 }
 
-impl ExtLoc {
+impl<'a> ExtLoc<'a> {
     #[inline(always)]
-    fn from_ht(h: &CSiftSaltedHT) -> Self {
-        if h.inline_ext { Self::Inline } else { Self::Flat { slab: h.ext_slab, stride: h.ext_stride as usize } }
-    }
-
-    #[inline(always)]
-    unsafe fn resolve(set: &CAggSet) -> Self {
-        unsafe {
-            if set.nk == 0 {
-                return Self::Plain(set.plain);
-            }
-            let tlht = set.tlht.cast::<crate::abi::vec::CSiftTwoLevelHT>();
-            if let Some(t) = tlht.as_ref() {
-                if !t.two_level { Self::from_ht(&t.single) } else { Self::TwoLevel(tlht) }
-            } else {
-                Self::from_ht(&set.ht)
-            }
+    unsafe fn resolve(set: &'a CAggSet) -> Self {
+        if set.nk == 0 {
+            return Self::Plain(set.plain);
+        }
+        // SAFETY: the set owns its two-level table.
+        match unsafe { set.tlht.cast::<CSiftTwoLevelHT>().as_ref() } {
+            Some(t) if t.two_level => Self::TwoLevel(&t.buckets),
+            Some(t) => Self::Table(&t.single),
+            None => Self::Table(&set.ht),
         }
     }
 
     #[inline(always)]
-    unsafe fn fill_ext_ptrs(
-        &self,
-        slots: &[*mut crate::abi::vec::CSiftAggSlot64],
-        out: &mut [MaybeUninit<*mut u8>; VEC_LEN],
-    ) {
+    unsafe fn fill_ext_ptrs(&self, slots: &[*mut CSiftAggSlot64], out: &mut [MaybeUninit<*mut u8>; VEC_LEN]) {
+        // SAFETY: the slots are those of the rows of this batch, and it adds no more groups.
         unsafe {
-            match *self {
+            match self {
                 Self::Plain(_) => {}
-                Self::Inline => {
-                    let off = core::mem::offset_of!(crate::abi::vec::CSiftAggSlot64, agg_raw);
+                Self::Table(table) => {
                     for (dst, &slot) in out.iter_mut().zip(slots) {
-                        dst.write(slot.cast::<u8>().add(off));
+                        dst.write(table.state_ptr(slot));
                     }
                 }
-                Self::Flat { slab, stride } => {
+                Self::TwoLevel(buckets) => {
                     for (dst, &slot) in out.iter_mut().zip(slots) {
-                        dst.write(slab.add((*slot).ext_idx as usize * stride));
-                    }
-                }
-                Self::TwoLevel(tlht) => {
-                    let buckets = &(*tlht).buckets;
-                    for (dst, &slot) in out.iter_mut().zip(slots) {
-                        let b = ((*slot).hash64 >> 56) as usize;
-                        dst.write(sift_ht_ext_ptr(&buckets[b], slot));
+                        dst.write(buckets[((*slot).hash64 >> 56) as usize].state_ptr(slot));
                     }
                 }
             }
@@ -416,8 +394,8 @@ unsafe fn cells_for_chunks(
             let chunk = row_cap.min(n - off);
             let ht_b = sift_r3_agg_set_bytes(set);
             let ht = &(*set).ht;
-            let was_near = ht.count + u32::from(row_cap) > ht.grow_at;
-            if (*g).spilled && ht.count + u32::from(chunk) > ht.grow_at {
+            let was_near = ht.count() + u32::from(row_cap) > ht.grow_at();
+            if (*g).spilled && ht.count() + u32::from(chunk) > ht.grow_at() {
                 crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
             }
             if row_cap < n {
@@ -509,8 +487,8 @@ unsafe fn cells_update_inner(
                 continue;
             }
             let nk = (*set).nk;
-            let ht_b = if nk > 0 { ht_bytes(&(*set).ht) } else { 0 };
-            let was_near = nk > 0 && (*set).ht.count + u32::from(chunk_cap) > (*set).ht.grow_at;
+            let ht_b = if nk > 0 { (*set).ht.bytes() } else { 0 };
+            let was_near = nk > 0 && (*set).ht.count() + u32::from(chunk_cap) > (*set).ht.grow_at();
 
             let res = if nk == 0 {
                 (*set).plain_row |= const_groups;

@@ -143,7 +143,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
         || g.nfilters != 0
         || g.ndist > 0
         || set.nk == 0
-        || set.ht.lock_at != 0
+        || set.ht.lock_at() != 0
         || !g.gkeys.is_null()
     {
         return false;
@@ -186,7 +186,7 @@ unsafe fn cap_for(g: &CSiftAggGroup, sw: i32) -> u64 {
     cap
 }
 unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftCompact, SiftError> {
-    if g.spilled || set.ht.count != 0 || !set.tlht.is_null() || !set.spill.is_null() {
+    if g.spilled || set.ht.count() != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
     }
     let cx = g.cx;

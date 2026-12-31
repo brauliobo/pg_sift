@@ -1,7 +1,7 @@
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
-use crate::common::{ht_bytes, ht_occupied_iter, vec_int_at, vec_is_valid};
+use crate::common::{vec_int_at, vec_is_valid};
 use crate::consts::{AGG_KEYS_ALL, SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cmp::CSiftCompact;
@@ -11,7 +11,6 @@ use crate::group::compact_emit::{
     sift_rs_compact_slot_text,
 };
 use crate::group::dist_dict::sift_rs_group_dist_dict_filter;
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::gid_compact::sift_rs_group_compact_gid_fold;
 use crate::group::gid_fold::{CCompactFoldFallback, CSliceFoldFallback, sift_rs_group_gid_fold_slice};
 use crate::group::rec::CSiftAggStrIn;
@@ -95,23 +94,22 @@ pub(crate) unsafe fn sets_fold_into_rs(
         let h = &*ht;
         let to_nk = (*to).nk;
         let mut n = 0u32;
-        for i in ht_occupied_iter(h) {
+        for s in h.groups() {
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
             let mut nulls = 0u64;
-            let s = h.slots.add(i as usize);
             group_slot_keys(g, from, ht.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &mut nulls);
             let mut to_nulls = 0u64;
             for (k, &pk) in pos[..to_nk as usize].iter().enumerate() {
                 to_nulls |= ((nulls >> (pk as u32)) & 1) << k;
             }
-            let src_ptr: *const Acc = sift_ht_ext_ptr(ht, s).cast();
+            let src_ptr: *const Acc = (*ht).state_ptr(s).cast();
             let srcs = opt_slice(src_ptr, naggs);
             let dst_ptr = if to_nk == 0 {
                 (*to).plain
             } else {
                 let slot = group_slot_of(g, to, &raw mut (*to).ht, key.as_ptr(), str_in.as_ptr().cast(), to_nulls)?;
-                sift_ht_ext_ptr(&raw const (*to).ht, slot).cast::<Acc>()
+                (*to).ht.state_ptr(slot).cast::<Acc>()
             };
             let dsts = opt_slice_mut(dst_ptr, naggs);
             for j in 0..naggs {
@@ -120,7 +118,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
             n = n.wrapping_add(1);
             if (n & 31) == 0 {
                 crate::abi::pg_leaves::check_interrupts()?;
-                if to_nk > 0 && ht_bytes(&(*to).ht) + ((*g).tx.cap - (*g).tx.cap.min(arena_mark)) > limit {
+                if to_nk > 0 && (*to).ht.bytes() + ((*g).tx.cap - (*g).tx.cap.min(arena_mark)) > limit {
                     sets_fold_spill_rs(g, to)?;
                 }
             }
@@ -239,7 +237,7 @@ pub(crate) unsafe fn native_group_compact_flush(
                     break;
                 }
                 let ht_slot = compact_upsert(g, set, c, slot)?;
-                group_compact_acc(g.cast(), set.cast(), slot, sift_ht_ext_ptr(&raw const (*set).ht, ht_slot).cast());
+                group_compact_acc(g.cast(), set.cast(), slot, (*set).ht.state_ptr(ht_slot).cast());
                 if spill && sift_agg_group_bytes(g.cast()) >= spill_at {
                     crate::spill::group_ops::native_group_spill_sets(g)?;
                 }

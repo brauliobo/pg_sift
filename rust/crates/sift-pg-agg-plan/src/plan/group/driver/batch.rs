@@ -16,7 +16,6 @@ use crate::plan::group::node::{
     host_wide_upsert,
 };
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -35,18 +34,13 @@ use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn set_ht_bytes(set: &CAggSet) -> u64 {
-    if !set.tlht.is_null() {
-        unsafe { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) }
-    } else {
-        u64::from(set.ht.capacity) * (size_of::<CSiftAggSlot64>() as u64 + 1)
-            + u64::from(set.ht.ext_cap) * u64::from(set.ht.ext_stride)
-            + set.ht.arena_cap
-    }
+    if !set.tlht.is_null() { unsafe { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) } } else { set.ht.bytes() }
 }
 #[inline]
 fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bool, chunk_cap: u16) -> bool {
-    let near =
-        !set.frozen && !set_locked(set) && u64::from(set.ht.count) + u64::from(chunk_cap) > u64::from(set.ht.grow_at);
+    let near = !set.frozen
+        && !set_locked(set)
+        && u64::from(set.ht.count()) + u64::from(chunk_cap) > u64::from(set.ht.grow_at());
     set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
 }
 unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
@@ -150,7 +144,7 @@ unsafe fn grouped_slice_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
-        let hash = if st.frozen && st.ht.count == 0 {
+        let hash = if st.frozen && st.ht.count() == 0 {
             for slot in grp.slots.iter_mut().take(n as usize) {
                 *slot = ptr::null_mut();
             }
@@ -275,9 +269,9 @@ unsafe fn grouped_batch_inner(
             let ht_bytes = set_ht_bytes(st);
             let unfrozen = !st.frozen && !set_locked(st);
             let lim = if unfrozen { (row_cap as usize).min(rem) } else { rem };
-            let was_near = unfrozen && u64::from(st.ht.count) + u64::from(row_cap) > u64::from(st.ht.grow_at);
+            let was_near = unfrozen && u64::from(st.ht.count()) + u64::from(row_cap) > u64::from(st.ht.grow_at());
             let chunk = if wide_over { plan_wide_chunk(&row_bytes[off..off + lim], cap) } else { lim };
-            if grp.spilled && unfrozen && u64::from(st.ht.count) + (chunk as u64) > u64::from(st.ht.grow_at) {
+            if grp.spilled && unfrozen && u64::from(st.ht.count()) + (chunk as u64) > u64::from(st.ht.grow_at()) {
                 sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
             }
             grp.sel[..chunk].copy_from_slice(&saved[off..off + chunk]);
@@ -332,7 +326,7 @@ pub unsafe fn update_slice_inner(
                     let ht_bytes = set_ht_bytes(st);
                     let was_near = !st.frozen
                         && !set_locked(st)
-                        && u64::from(st.ht.count) + u64::from(chunk_cap) > u64::from(st.ht.grow_at);
+                        && u64::from(st.ht.count()) + u64::from(chunk_cap) > u64::from(st.ht.grow_at());
                     let tx_before = grp.tx.cap;
                     grouped_batch_inner(g, set_ptr, bs, keyvec, raw_keyvec, argvec)?;
                     if only < 0
@@ -392,7 +386,7 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
     }
 }
 fn set_locked(set: &CAggSet) -> bool {
-    set.ht.lock_at != 0 && !set.frozen && set.ht.count >= set.ht.lock_at
+    set.ht.lock_at() != 0 && !set.frozen && set.ht.count() >= set.ht.lock_at()
 }
 fn wide_row_bytes_at(
     g: *mut CSiftAggGroup,

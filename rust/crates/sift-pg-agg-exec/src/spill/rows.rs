@@ -323,7 +323,7 @@ pub(crate) unsafe fn native_group_freeze(g: *mut CSiftAggGroup) -> Result<(), si
             if (*set).nk > 0 {
                 crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
                 (*set).frozen = true;
-                (*set).ht.lock_at = (*set).ht.count.max(1);
+                (*set).ht.set_lock_at((*set).ht.count().max(1));
             }
         }
         (*rs).frozen_text_cap = (*g).tx.cap;
@@ -336,7 +336,7 @@ pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
         let g_r = &mut *g;
         for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
             set.frozen = false;
-            set.ht.lock_at = 0;
+            set.ht.set_lock_at(0);
         }
         g_r.frozen = false;
     }

@@ -208,13 +208,13 @@ pub unsafe fn sift_ht_init_str(
             .with_detail("The collation is not deterministic: strings of different bytes can be equal."));
         }
         table::init(ht, min_slots, true, ext_stride, ext_dist_off)?;
-        (*ht).key_is_text = true;
+        (*ht).set_key_is_text();
         Ok(())
     });
 }
 pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u32) {
     pg_run_void(|| unsafe {
-        if (*ht).count != 0 {
+        if (*ht).count() != 0 {
             return Err(SiftError::invariant("sift: a table shrinks only when it is cleared"));
         }
         table::shrink_to(&mut *ht, min_slots)
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
 pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe {
         let ht = &mut *ht;
-        if ht.lock_at != 0 && ht.count > ht.lock_at {
+        if ht.lock_at() != 0 && ht.count() > ht.lock_at() {
             return Err(SiftError::invariant("a locked group table holds more groups than its lock"));
         }
         table::reserve_batch(&mut *ht, n)
@@ -281,7 +281,7 @@ pub unsafe fn sift_ht_upsert_str(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        if !(*ht).key_is_text {
+        if !(*ht).key_is_text() {
             return Err(SiftError::invariant("sift: sift_ht_upsert_str on a table not made by sift_ht_init_str"));
         }
         let (out, f) = table::upsert_str(&mut *ht, &*v)?;
@@ -298,9 +298,9 @@ pub unsafe fn sift_ht_upsert_batch(
 ) -> u32 {
     pg_run(0, || unsafe {
         let t = &mut *ht;
-        let before = t.count;
+        let before = t.count();
         table::upsert_batch(t, hashes, keys, n, out)?;
-        Ok(t.count - before)
+        Ok(t.count() - before)
     })
 }
 pub unsafe extern "C" fn sift_tlht_init(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, min_slots: u32) {
@@ -355,7 +355,7 @@ unsafe fn spill_bucket(
 ) -> Result<(), SiftError> {
     unsafe {
         let bucket = &raw mut (*tl).buckets[b as usize];
-        if (*bucket).count > 0 {
+        if (*bucket).count() > 0 {
             c_try(|| crate::host::sift_gspill_put_bucket_ht(sp.cast(), b, bucket))?;
         }
         sift_rs_tlht_finish_evict_bucket(&mut *tl, b, eviction);
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
     pg_run_void(|| unsafe {
         let t = &mut *tl;
         if !t.two_level {
-            if !only_spilled && t.single.count > 0 {
+            if !only_spilled && t.single.count() > 0 {
                 c_try(|| crate::host::sift_gspill_put_ht(sp, &raw mut t.single))?;
                 sift_ht_clear(&raw mut t.single);
                 t.count = 0;

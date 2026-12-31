@@ -16,7 +16,7 @@ pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presi
     unsafe {
         let (set, g) = (&*set.cast::<CAggSet>(), &*g.cast::<CSiftAggGroup>());
         let sbytes = SIZEOF_SLOT64 + 1;
-        let per_group = sbytes + if set.ht.inline_ext { 0 } else { g.stride as u64 };
+        let per_group = sbytes + if set.ht.inline_ext() { 0 } else { g.stride as u64 };
         let avail = g.budget.saturating_sub(g.dist_budget);
         let nsets = (g.nsets as u64).max(1);
         let cap_bytes = if g.budget == u64::MAX {
@@ -74,7 +74,7 @@ unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
         g.nsets == 1
             && set.nk > 0
             && !set.wide
-            && set.ht.lock_at == 0
+            && set.ht.lock_at() == 0
             && set.cmp.is_null()
             && !g.own_recs
             && g.ndist == 0
@@ -104,7 +104,8 @@ pub(crate) unsafe fn native_group_try_twolevel(
                 false
             } else {
                 let ht = &set_r.ht;
-                ht.count >= 4096 && ((ht.count as u64) >= SIFT_TWOLEVEL_THRESHOLD as u64 || ht_bytes(ht) >= avail / 3)
+                ht.count() >= 4096
+                    && ((ht.count() as u64) >= SIFT_TWOLEVEL_THRESHOLD as u64 || (*ht).bytes() >= avail / 3)
             }
         };
         if !eligible {
@@ -142,16 +143,14 @@ pub(crate) unsafe fn release_set_text(
         let g_r = &mut *g;
         let calls = &*(*g_r.spec).calls;
         let offsets = opt_slice(g_r.off, calls.len());
-        let slots = (*ht).slots;
         let tx = (&raw mut g_r.tx).cast();
         for (call, &offset) in calls.iter().zip(offsets) {
             if !is_text_slot(call) {
                 continue;
             }
             let jo = offset as usize;
-            for i in crate::common::ht_occupied_iter(&*ht) {
-                let s = slots.add(i as usize);
-                let ts = ptr::read(ht_ext(ht, s).add(jo).cast::<SiftTextSlot>());
+            for s in (*ht).groups() {
+                let ts = ptr::read_unaligned((*ht).state(s)[jo..].as_ptr().cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
                     crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
                         tx,
@@ -186,11 +185,11 @@ pub(crate) unsafe fn native_group_spill_set(
             (*g).spilled = true;
             return Ok(());
         }
-        if (*set).nk == 0 || (*set).ht.lock_at != 0 {
+        if (*set).nk == 0 || (*set).ht.lock_at() != 0 {
             return Ok(());
         }
-        if (*set).ht.count == 0 {
-            if (*set).ht.capacity > cap {
+        if (*set).ht.count() == 0 {
+            if (*set).ht.capacity() > cap {
                 return crate::hash::table::shrink_to(&mut (*set).ht, cap);
             }
             return Ok(());
@@ -225,7 +224,7 @@ pub(crate) unsafe fn native_group_spill_sets(g: *mut CSiftAggGroup) -> Result<()
                     continue;
                 }
                 let ht = &mut set.ht;
-                if set.nk > 0 && ht.lock_at == 0 && ht.count == 0 && ht.capacity > cap {
+                if set.nk > 0 && ht.lock_at() == 0 && ht.count() == 0 && ht.capacity() > cap {
                     crate::hash::table::shrink_to(ht, cap)?;
                 }
             }
@@ -255,7 +254,7 @@ unsafe fn group_payload(g: &CSiftAggGroup) -> u64 {
         let mut bytes = if g.own_recs { values_held(g) } else { 0 };
         for set in opt_slice(g.set, g.nsets.max(0) as usize) {
             if set.nk > 0 {
-                bytes += (set.ht.ext_cap as u64) * (set.ht.ext_stride as u64) + set.ht.arena_cap;
+                bytes += (set.ht.ext_cap() as u64) * (set.ht.ext_stride() as u64) + set.ht.arena_cap();
             }
         }
         bytes
@@ -265,7 +264,7 @@ unsafe fn arena_full(g: &CSiftAggGroup) -> bool {
     unsafe {
         let limit = sift_r3_sp_arena_limit();
         limit < MAX_ALLOC_SIZE as u64 / 2
-            && opt_slice(g.set, g.nsets.max(0) as usize).iter().any(|set| set.nk > 0 && set.ht.arena_cap >= limit)
+            && opt_slice(g.set, g.nsets.max(0) as usize).iter().any(|set| set.nk > 0 && set.ht.arena_cap() >= limit)
     }
 }
 unsafe fn in_local_tables(g: &CSiftAggGroup) -> bool {
@@ -283,7 +282,7 @@ unsafe fn in_local_tables(g: &CSiftAggGroup) -> bool {
                 continue;
             }
             let ht = &set.ht;
-            if ht.capacity > cap || (ht.capacity >= cap && ht.count + chunk > ht.grow_at) {
+            if ht.capacity() > cap || (ht.capacity() >= cap && ht.count() + chunk > ht.grow_at()) {
                 return false;
             }
         }

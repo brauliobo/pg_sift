@@ -1,10 +1,10 @@
 use super::batch::{pack_plan_set, presize_set_inner};
 use super::{CGrpArgs, exact_float};
 use crate::c::sift_host_free;
-use crate::guard::{call_host, opt_slice, opt_slice_mut};
+use crate::guard::{call_host, opt_slice_mut};
 use crate::hooks::{
     group_bulk_free, group_call_may_overflow, group_compact_eligible, group_compact_free, group_filter_free,
-    group_note_peak, sift_agg_spec_fold_set, sift_ht_ext_ptr, sift_mem_end, sift_tlht_destroy, sift_wide_batch_free,
+    group_note_peak, sift_agg_spec_fold_set, sift_mem_end, sift_tlht_destroy, sift_wide_batch_free,
 };
 use crate::hooks::{group_dist_free, sift_rs_group_dist_finish};
 use crate::hooks::{
@@ -88,7 +88,7 @@ pub unsafe fn group_new_run(
             let mut sa = CGrpArgs { g, set: set_ptr, ..CGrpArgs::default() };
             host_set_init_alloc(&mut sa)?;
             if sp.sets.count() == 0 && grp.ndist == 0 && st.nk > 0 {
-                st.ht.lock_at = sp.lock_k;
+                st.ht.set_lock_at(sp.lock_k);
             }
         }
         let mut fin = CGrpArgs { g, ptr_a: spec as *mut _, ..CGrpArgs::default() };
@@ -159,32 +159,6 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
     Ok(ha.flag_a)
 }
 #[inline]
-fn ht_next_occupied(ht: &CSiftSaltedHT, mut pos: u32) -> u32 {
-    let cap = ht.capacity;
-    if pos >= cap || ht.ctrl.is_null() {
-        return cap;
-    }
-    let ctrl = unsafe { opt_slice(ht.ctrl, cap as usize) };
-    while pos + 8 <= cap {
-        let idx = pos as usize;
-        let w = u64::from_le_bytes([
-            ctrl[idx],
-            ctrl[idx + 1],
-            ctrl[idx + 2],
-            ctrl[idx + 3],
-            ctrl[idx + 4],
-            ctrl[idx + 5],
-            ctrl[idx + 6],
-            ctrl[idx + 7],
-        ]);
-        let occ = w & 0x8080_8080_8080_8080;
-        if occ != 0 {
-            return pos + (occ.trailing_zeros() >> 3);
-        }
-        pos += 8;
-    }
-    ctrl[pos as usize..cap as usize].iter().position(|&b| (b & 0x80) != 0).map_or(cap, |d| pos + d as u32)
-}
 pub(crate) unsafe fn tables_next_inner(
     g: *mut CSiftAggGroup,
     values: *mut u64,
@@ -222,8 +196,8 @@ pub(crate) unsafe fn tables_next_inner(
                     let mut ht_ptr: *const CSiftSaltedHT = if !st.it.is_null() { st.out } else { &st.ht };
                     loop {
                         if !ht_ptr.is_null() {
-                            st.emit_at = u64::from(ht_next_occupied(&*ht_ptr, st.emit_at as u32));
-                            if st.emit_at < u64::from((&*ht_ptr).capacity) {
+                            st.emit_at = u64::from((*ht_ptr).next_occupied(st.emit_at as u32));
+                            if st.emit_at < u64::from((*ht_ptr).capacity()) {
                                 break;
                             }
                         }
@@ -237,22 +211,23 @@ pub(crate) unsafe fn tables_next_inner(
                             break;
                         }
                     }
-                    if ht_ptr.is_null() {
-                        ptr::null()
-                    } else {
-                        let slot_idx = st.emit_at as usize;
+                    let Some((ht, slot)) = ht_ptr.as_ref().and_then(|ht| Some((ht, ht.slot(st.emit_at as u32)?)))
+                    else {
+                        grp.cur += 1;
+                        continue;
+                    };
+                    {
                         st.emit_at += 1;
-                        let slot_ptr = (&*ht_ptr).slots.add(slot_idx);
                         sift_rs_group_key_datums(
                             g.cast(),
                             set_ptr.cast(),
                             ht_ptr.cast(),
-                            &*slot_ptr.cast(),
+                            slot,
                             values,
                             isnull,
                             u32::MAX,
                         )?;
-                        sift_ht_ext_ptr(ht_ptr, slot_ptr).cast::<Acc>()
+                        ht.state(slot).as_ptr().cast::<Acc>()
                     }
                 };
                 if acc_ptr.is_null() {

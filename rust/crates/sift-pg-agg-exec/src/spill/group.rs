@@ -31,12 +31,12 @@ pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
                 bytes += sift_tlht_bytes(set.tlht.cast());
             } else {
                 let ht = &set.ht;
-                bytes += ht_bytes(ht);
-                if ht.count + chunk > ht.grow_at {
-                    bytes += 2 * (ht.capacity as u64) * (SIZEOF_SLOT64 + 1);
+                bytes += (*ht).bytes();
+                if ht.count() + chunk > ht.grow_at() {
+                    bytes += 2 * (ht.capacity() as u64) * (SIZEOF_SLOT64 + 1);
                 }
-                if !ht.inline_ext && ht.count + chunk > ht.ext_cap {
-                    bytes += 2 * (ht.ext_cap as u64) * (ht.ext_stride as u64);
+                if !ht.inline_ext() && ht.count() + chunk > ht.ext_cap() {
+                    bytes += 2 * (ht.ext_cap() as u64) * (ht.ext_stride() as u64);
                 }
             }
         }
@@ -316,16 +316,14 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             let out_r = &mut *out_ptr;
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-            let slots = (*ht).slots;
             let gen_agg = if !agen.is_null() {
                 opt_slice((*agen.cast::<crate::generic::eval::CAggGen>()).agg, calls_s.len())
             } else {
                 &[]
             };
-            for idx in crate::common::ht_occupied_iter(&*ht) {
+            for s in (*ht).groups() {
                 crate::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
-                let s = slots.add(idx as usize);
-                let ext = ht_ext(ht, s);
+                let ext = (*ht).state(s).as_ptr();
                 let mut nulls = 0u64;
                 group_slot_keys(owner, set, ht.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr(), &mut nulls);
                 out_r.len = 0;
@@ -400,13 +398,13 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             let merge = &mut *m;
             let mut ext_copy: *mut u8 = merge.ext_copy.cast();
             if ext_copy.is_null() {
-                ext_copy = crate::common::pg_alloc_bytes((*merge.ht).cxt, stride as usize, 16, false)?;
+                ext_copy = crate::common::pg_alloc_bytes((*merge.ht).cxt(), stride as usize, 16, false)?;
                 merge.ext_copy = ext_copy.cast();
             }
             opt_slice_mut(ext_copy, stride as usize).copy_from_slice(opt_slice(rec.add(OWN_HDR), stride as usize));
             let mut at = rec.add(OWN_HDR + stride as usize).cast::<c_char>();
             let slot = group_keys_take(owner, set, merge.ht, nulls, &mut at)?;
-            let dst = ht_ext(merge.ht, slot);
+            let dst = (*merge.ht).state_ptr(slot);
             let first = at;
             for (j, call) in calls_s.iter().enumerate() {
                 let s_acc = ext_copy.add(j * SIZEOF_AGG_ACC);
@@ -536,7 +534,7 @@ pub(crate) unsafe fn native_values_reset(g: *mut CSiftAggGroup) -> Result<(), si
         let g_r = &*g;
         if opt_slice(g_r.set, g_r.nsets.max(0) as usize)
             .iter()
-            .any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count > 0))
+            .any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0))
         {
             return Ok(());
         }

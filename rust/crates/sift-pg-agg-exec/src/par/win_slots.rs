@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
+use sift_agg_exec::par::win_slots::ParWinSlotRing;
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
 #[repr(C)]
@@ -20,31 +20,6 @@ pub struct CParWinItem {
     pub otag: *mut u64,
     pub res: *mut c_void,
     pub res_nulls: *mut bool,
-}
-pub fn sift_rs_par_win_wanted(
-    has_winx: bool,
-    partsort: bool,
-    mode: u32,
-    topk_active: bool,
-    needs_frame_buf: bool,
-    pool_threads: c_int,
-    part_types: &[u32],
-    ord_types: &[u32],
-    func_ok: &[bool],
-    func_range_frame: &[bool],
-) -> bool {
-    par_win_wanted(
-        has_winx,
-        partsort,
-        mode,
-        topk_active,
-        needs_frame_buf,
-        pool_threads,
-        part_types,
-        ord_types,
-        func_ok,
-        func_range_frame,
-    )
 }
 #[derive(Debug)]
 pub struct RsParWinRing {

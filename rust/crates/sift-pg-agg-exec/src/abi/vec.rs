@@ -131,32 +131,7 @@ pub struct CSiftBytes {
     pub cap: u32,
 }
 sift_pg_base::from_zeros!(CSiftBytes);
-/// C-ABI mirror of `SiftSaltedHT` (`src/agg/planning.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSaltedHT {
-    pub ctrl: *mut u8,
-    pub slots: *mut CSiftAggSlot64,
-    pub capacity: u32,
-    pub mask: u32,
-    pub count: u32,
-    pub grow_at: u32,
-    pub lock_at: u32,
-    pub gen_id: u32,
-    pub cxt: *mut HostMemCtx,
-    pub key_is_wide: bool,
-    pub key_is_text: bool,
-    pub ext_stride: u32,
-    pub ext_dist_off: u32,
-    pub ext_used: u32,
-    pub ext_cap: u32,
-    pub ext_slab: *mut u8,
-    pub arena_used: u64,
-    pub arena_cap: u64,
-    pub arena: *mut c_void,
-    pub inline_ext: bool,
-}
-sift_pg_base::from_zeros!(CSiftSaltedHT);
+pub use crate::hash::salted::CSiftSaltedHT;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistSet {
@@ -192,7 +167,7 @@ pub struct CSiftRadixShape {
 }
 /// C-ABI mirror of `SiftTwoLevelHT` (`src/agg/planning.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftTwoLevelHT {
     pub shape: CSiftRadixShape,
     pub cxt: *mut HostMemCtx,

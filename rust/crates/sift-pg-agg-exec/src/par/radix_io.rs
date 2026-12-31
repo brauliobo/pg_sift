@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::{
     BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek, BufFileWrite, MyLatch,
     ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err, fast_barrier, invariant_check, mcxt_alloc,
     mcxt_alloc_huge, mcxt_create_small, mcxt_cur, palloc0, par_worker_num, pwt_pg_entry, repalloc_huge_try,
-    shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
+    shm_mq_receive, shm_mq_send, sift_rec_table_init,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::abi::win_topn::CSiftRecBuf;
@@ -188,9 +188,9 @@ unsafe fn local_flush(l: *mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
 }
 unsafe fn local_room(l: *mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
     unsafe {
-        let count = (*l).ht.count;
-        let grow_at = (*l).ht.grow_at;
-        let arena_used = (*l).ht.arena_used;
+        let count = (*l).ht.count();
+        let grow_at = (*l).ht.grow_at();
+        let arena_used = (*l).ht.arena_used();
         let local_cap = (*l).writer.coord().local_cap;
         if count >= grow_at
             || (*l).dist_elems >= SIFT_PAR_LOCAL_DIST_MAX
@@ -249,23 +249,23 @@ unsafe fn call_shape_init(l: &CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64) -> Re
     unsafe {
         let view = &*l.shape.cast::<ShapeInitView>();
         if let Some(init_fn) = view.init {
-            let ext = if l.ht.ext_stride != 0 { sift_ht_ext(&raw const l.ht, s) } else { ptr::null_mut() };
+            let ext = if l.ht.ext_stride() != 0 { l.ht.state_ptr(s) } else { ptr::null_mut() };
             c_try(|| init_fn(l.shape, s, ext))?;
         }
     }
     Ok(())
 }
 pub unsafe fn sift_radix_local_ext(l: *mut CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64) -> *mut u8 {
-    unsafe { sift_ht_ext(&raw const (*l).ht, s) }
+    unsafe { (*l).ht.state_ptr(s) }
 }
 pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64, v: u64) {
     unsafe {
         pwt_pg_entry(|| {
             let l = &mut *l;
-            let ext = sift_ht_ext(&raw const l.ht, s);
+            let ext = l.ht.state_ptr(s);
             let setp = ext.add((*l.shape).ext_dist_off as usize).cast::<*mut u8>();
             if (*setp).is_null() {
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(l.ht.cxt);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(l.ht.cxt());
                 let r = c_try(|| sift_dist_new());
                 drop(_old_mcxt);
                 *setp = r?.cast();

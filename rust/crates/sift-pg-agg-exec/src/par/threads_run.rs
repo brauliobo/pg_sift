@@ -6,8 +6,8 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    agg_exact_float, c_try, elog_str, fast_natts, invariant_check, list_len, mcxt_alloc, mcxt_alloc0, mcxt_cur,
-    ordering_op_properties, palloc, pwt_pg_entry, sift_collate_is_c,
+    agg_exact_float, c_try, elog_str, fast_natts, list_len, mcxt_alloc, mcxt_alloc0, mcxt_cur, ordering_op_properties,
+    palloc, pwt_pg_entry, sift_collate_is_c,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CParQual;
@@ -27,7 +27,7 @@ use crate::par::pin::par_quals_of;
 use crate::par::rows::{CSiftParOps, par_run_ring};
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
 use crate::par::run_fill::sift_rs_par_grp_fill;
-use crate::par::threads::{sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit};
+use crate::par::threads::sift_rs_par_unpack_grp_emit;
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::shared::plan::par_compute::CParSizes;
@@ -36,6 +36,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_agg_exec::par::threads_pack::par_add_leaf_slot;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -47,9 +48,18 @@ pub unsafe fn par_add_leaf(sh: *mut CParShape, leaf: c_int, codes: bool) -> c_in
     unsafe {
         pwt_pg_entry(|| {
             let sh = &mut *sh;
-            let r = sift_rs_par_add_leaf(sh.leaf, sh.codes, &raw mut sh.nleaves, sh.leaf_cap, leaf, codes);
-            invariant_check(r != -2, "parallel scan: more leaves than relation columns")?;
-            Ok(r)
+            if leaf < 0 {
+                return Ok(-1);
+            }
+            if sh.leaf.is_null() {
+                return Ok(0);
+            }
+            let (cap, mut n) = (sh.leaf_cap.max(0) as usize, sh.nleaves.max(0) as usize);
+            let (leaves, coded) = (opt_slice_mut(sh.leaf, cap), opt_slice_mut(sh.codes, cap));
+            let at = par_add_leaf_slot(leaves, coded, &mut n, leaf, codes)
+                .ok_or_else(|| SiftError::invariant("parallel scan: more leaves than relation columns"))?;
+            sh.nleaves = n as c_int;
+            Ok(at as c_int)
         })
     }
 }

@@ -79,7 +79,7 @@ pub struct CAggDistState {
 sift_pg_base::from_zeros!(CAggDistState);
 /// C-ABI mirror of `AggSet` (`src/agg/gen/gen.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CAggSet {
     pub owner: *mut CSiftAggGroup,
     pub mask: u32,

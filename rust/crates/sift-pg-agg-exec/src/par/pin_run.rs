@@ -24,7 +24,6 @@ use crate::host::{
     sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit, sift_rs_pin_fit_threads, sift_text_qual_holds, sift_text_qual_of,
 };
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
-use crate::par::exec_bridges::sift_rs_par_apply_int_qual;
 use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
@@ -41,6 +40,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftPinWin;
+use sift_agg_exec::par::exec::apply_int_qual_mask;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -579,18 +579,18 @@ pub unsafe fn par_quals_apply(
             }
             let cv = &*ld.cv.add(q.at as usize);
             if q.kind == PQK_INT {
-                if !sift_rs_par_apply_int_qual(
-                    ld.n,
-                    ld.active,
-                    cv.isnull.cast(),
-                    cv.tag,
-                    cv.i,
-                    q.op as u32,
-                    q.ival,
-                    &raw mut ld.nact,
-                ) {
+                let kept = if ld.active.is_null() || cv.isnull.is_null() || cv.i.is_null() {
+                    None
+                } else {
+                    let active = opt_slice_mut(ld.active, nwords);
+                    let (isnull, vals) = (opt_slice(cv.isnull.cast(), n), opt_slice(cv.i, n));
+                    let tags = (!cv.tag.is_null()).then(|| opt_slice(cv.tag, n));
+                    apply_int_qual_mask(ld.n, active, isnull, tags, vals, q.op as u32, q.ival)
+                };
+                let Some(kept) = kept else {
                     return par_serial(err, c"a value the leaf holds out of line in a qual".as_ptr());
-                }
+                };
+                ld.nact = kept;
                 continue;
             }
             let memo: &mut [u8] = if !cv.dcode.is_null() {

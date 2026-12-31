@@ -4,7 +4,7 @@ use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
-use crate::group::dist_tiered::{DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes, sift_ht_ext_ptr};
+use crate::group::dist_tiered::{DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes};
 use crate::group::summary::group_dist_note_peak;
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
@@ -91,11 +91,7 @@ unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
     unsafe {
         let c = &*arg.cast::<DrainCtx>();
         let ht = &(*c.set).ht;
-        let st = if !c.by_gid.is_null() {
-            sift_ht_ext_ptr(ht, *c.by_gid.add(gid as usize))
-        } else {
-            ht.ext_slab.add((gid as usize) * (ht.ext_stride as usize))
-        };
+        let st = if !c.by_gid.is_null() { (*ht).state_ptr(*c.by_gid.add(gid as usize)) } else { ht.state_ptr_at(gid) };
         let acc = st.add(c.off as usize).cast::<Acc>();
         let acc = &mut *acc;
         acc.v0 = acc.v0.wrapping_add(count);
@@ -108,10 +104,10 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
             let st = if (*c.set).nk == 0 {
                 (*c.set).plain.cast::<u8>()
             } else if !c.by_gid.is_null() {
-                sift_ht_ext_ptr(&(*c.set).ht, *c.by_gid.add(gid as usize))
+                (*c.set).ht.state_ptr(*c.by_gid.add(gid as usize))
             } else {
                 let ht = &(*c.set).ht;
-                ht.ext_slab.add((gid as usize) * (ht.ext_stride as usize))
+                ht.state_ptr_at(gid)
             };
             while mask != 0 {
                 let bit = mask.trailing_zeros() as usize;
@@ -271,12 +267,9 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                 st: Ok(()),
             };
             let ht = &(*set).ht;
-            for i in 0..ht.capacity as usize {
-                if (*ht.ctrl.add(i) & 0x80) == 0 {
-                    continue;
-                }
-                let s = ht.slots.add(i);
-                let acc = sift_ht_ext_ptr(ht, s).add(*(*g).off.add(j) as usize).cast::<Acc>();
+            for at in ht.occupied() {
+                let s = ht.slot_ptr(at);
+                let acc = (*ht).state_ptr(s).add(*(*g).off.add(j) as usize).cast::<Acc>();
                 let tag = tiered_tag(acc);
                 if groups_in_pairs && tag == 0 {
                     let st = crate::group::dist_ops::group_dist_note_group(g, set, s);
@@ -373,7 +366,7 @@ pub(crate) unsafe fn dt_gflat_emit(
         try_run_emit_with_by_gid(
             g,
             set,
-            (*set).ht.inline_ext,
+            (*set).ht.inline_ext(),
             by_gid_io,
             true,
             (*(*set).dstate.gflat.add(k as usize)).cast(),
@@ -395,7 +388,7 @@ pub(crate) unsafe fn dt_fused_finish_one(
         try_run_emit_with_by_gid(
             g,
             set,
-            (*set).nk > 0 && (*set).ht.inline_ext,
+            (*set).nk > 0 && (*set).ht.inline_ext(),
             by_gid_io,
             false,
             (*(*set).dstate.fused.add(f as usize)).cast(),

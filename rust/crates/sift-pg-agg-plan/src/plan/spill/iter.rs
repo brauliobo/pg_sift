@@ -532,12 +532,12 @@ fn bf_read_exact(f: *mut HostBufFile, dst: *mut u8, len: usize) -> Result<(), Si
 fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
     spill_ht_peak_bytes(SpillHtPeakBytesArgs {
         slot_size: size_of::<CSiftAggSlot64>() as u64,
-        capacity: ht.capacity,
-        count: ht.count,
-        grow_at: ht.grow_at,
-        ext_cap: ht.ext_cap,
-        ext_stride: ht.ext_stride,
-        arena_cap: ht.arena_cap,
-        inline_ext: ht.inline_ext,
+        capacity: ht.capacity(),
+        count: ht.count(),
+        grow_at: ht.grow_at(),
+        ext_cap: ht.ext_cap(),
+        ext_stride: ht.ext_stride(),
+        arena_cap: ht.arena_cap(),
+        inline_ext: ht.inline_ext(),
     })
 }

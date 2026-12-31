@@ -3,8 +3,6 @@ use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT,
     SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD, sift_host_current_mcxt,
 };
-use crate::common::ht_bytes;
-use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext_ptr;
 use core::ptr;
 use sift_host::SiftError;
 use sift_ht::hash::hash_radix;
@@ -58,10 +56,10 @@ unsafe fn copy_slot_into(
         if dst_ref.inline_ext || dst_ref.ext_stride == 0 {
             ns.agg_raw = slot_ref.agg_raw;
         } else {
-            sift_pg_base::guard::copy_opt(ht_ext_ptr(src, s), ht_ext_ptr(dst_ref, ns), dst_ref.ext_stride as usize);
+            sift_pg_base::guard::copy_opt((*src).state_ptr(s), (*dst_ref).state_ptr(ns), dst_ref.ext_stride as usize);
         }
         if src.ext_dist_off != SIFT_HT_NO_EXT && !src.inline_ext {
-            let src_set = ht_ext_ptr(src, s).add(src.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
+            let src_set = (*src).state_ptr(s).add(src.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
             *src_set = ptr::null_mut();
         }
     }
@@ -86,27 +84,25 @@ pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
         return Ok(());
     }
     let mut per_bucket = [0u32; SIFT_TWOLEVEL_BUCKETS];
-    let single = t.single;
-    unsafe {
-        let occupied = || {
-            (0..single.capacity as usize).filter(|&i| *single.ctrl.add(i) & 0x80 != 0).map(|i| {
-                let slot = single.slots.add(i);
-                (tlht_bucket_of((*slot).hash64), slot)
-            })
-        };
-        for (bucket, _) in occupied() {
-            per_bucket[bucket] += 1;
-        }
-        t.epoch += 1;
-        for (b, slot) in occupied() {
-            let want = (u64::from(per_bucket[b]) * 8 / 7 + 1) as u32;
-            let dst = ensure_bucket(t, b, want.next_power_of_two())?;
-            copy_slot_into(dst, &single, slot)?;
-            t.bucket_epoch[b] = t.epoch;
-        }
-        t.count = u64::from(single.count);
-        sift_ht_destroy(&mut t.single);
+    for slot in t.single.groups() {
+        per_bucket[tlht_bucket_of(slot.hash64)] += 1;
     }
+    t.epoch += 1;
+    let mut single = core::mem::take(&mut t.single);
+    let moved = single.groups().try_for_each(|slot| {
+        let b = tlht_bucket_of(slot.hash64);
+        let want = (u64::from(per_bucket[b]) * 8 / 7 + 1) as u32;
+        let dst = ensure_bucket(t, b, want.next_power_of_two())?;
+        unsafe { copy_slot_into(dst, &single, slot) }?;
+        t.bucket_epoch[b] = t.epoch;
+        Ok(())
+    });
+    if moved.is_err() {
+        t.single = single;
+        return moved;
+    }
+    t.count = u64::from(single.count());
+    unsafe { sift_ht_destroy(&mut single) };
     t.two_level = true;
     Ok(())
 }
@@ -119,9 +115,8 @@ pub(crate) unsafe fn init_from_ht(
         sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         (*tl).shape = *shape;
         (*tl).cxt = if !(*src).cxt.is_null() { (*src).cxt } else { sift_host_current_mcxt() };
-        (*tl).single = *src;
-        (*tl).count = u64::from((*src).count);
-        sift_pg_base::guard::opt_slice_mut(src.cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
+        (*tl).single = core::mem::take(&mut *src);
+        (*tl).count = u64::from((*tl).single.count());
         convert(&mut *tl)
     }
 }
@@ -194,12 +189,12 @@ pub unsafe extern "C" fn sift_tlht_bytes(tl: *const CSiftTwoLevelHT) -> u64 {
         return 0;
     };
     if !t.two_level {
-        return ht_bytes(&t.single);
+        return t.single.bytes();
     }
     let mut total = 0u64;
     for b in 0..SIFT_TWOLEVEL_BUCKETS {
         if t.bucket_init[b] {
-            total += ht_bytes(&t.buckets[b]);
+            total += t.buckets[b].bytes();
         }
     }
     total
@@ -218,7 +213,7 @@ pub(crate) fn plan_evict(
     let mut ncand = 0usize;
     for b in 0..SIFT_TWOLEVEL_BUCKETS {
         if t.bucket_init[b] && t.buckets[b].count > 0 {
-            cands[ncand] = (b as u32, t.bucket_epoch[b], ht_bytes(&t.buckets[b]));
+            cands[ncand] = (b as u32, t.bucket_epoch[b], t.buckets[b].bytes());
             ncand += 1;
         }
     }

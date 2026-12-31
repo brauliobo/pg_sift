@@ -1,11 +1,6 @@
 use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
-use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::hash::dist::sift_dist_count;
 use crate::hash::table::sift_ht_destroy;
-use crate::par::exec_bridges::{
-    CRadixOutRec, CSiftI128Radix, CSiftStateSum128, sift_rs_radix_test_gen_row, sift_rs_radix_test_verify,
-    sift_rs_radix_test_wide_key,
-};
 use crate::test::leaves::{
     check_attach, check_detach, check_drain, check_finish, check_groups_out, check_launch, check_rows_scanned,
 };
@@ -14,6 +9,8 @@ use crate::vexpr::host::sift_ht_init_ex;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_agg_exec::par::exec::{RadixGenRow, RadixOutRec, radix_test_gen_row, radix_test_verify, radix_test_wide_key};
+use sift_agg_exec::par_exec_bridges_wire_types::{CRadixOutRec, CSiftI128Radix, CSiftStateSum128};
 use sift_ht::{hash_bytes, hash1};
 const MODE_WIDE: u32 = 1;
 const MODE_DISTINCT: u32 = 2;
@@ -139,10 +136,7 @@ unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixPar
             let end = u64::from(first + n) * (SIFT_GRANULE_ROWS as u64);
             for r in start..end {
                 rows += 1;
-                let mut gid = 0u64;
-                let mut gv = 0i64;
-                let mut gd = 0u64;
-                sift_rs_radix_test_gen_row(p.seed, p.groups, p.mode, r, &mut gid, &mut gv, &mut gd);
+                let RadixGenRow { id: gid, v: gv, d: gd } = radix_test_gen_row(p.seed, p.groups, p.mode, r);
                 let mut found = false;
                 if p.mode == MODE_UNGROUPED {
                     let k = [gd, gd.wrapping_mul(7).wrapping_add(1)];
@@ -150,9 +144,7 @@ unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixPar
                     continue;
                 }
                 let s = if p.mode == MODE_WIDE {
-                    let mut kb = [0u8; 24];
-                    let mut nulls = 0u64;
-                    sift_rs_radix_test_wide_key(gid, kb.as_mut_ptr(), &mut nulls);
+                    let (kb, nulls) = radix_test_wide_key(gid);
                     sift_radix_local_upsert_wide(l, wide_hash(&kb, nulls), kb.as_ptr().cast(), 24, nulls, &mut found)
                 } else {
                     let k = [gid, gid.wrapping_mul(7).wrapping_add(1)];
@@ -198,12 +190,12 @@ unsafe fn radix_merge_parts(
             let mut ht = CSiftSaltedHT::default();
             let mut m = CRecMerge { shape: sh, ht: &mut ht, dist_bytes: 0, ext_copy: 0 };
             sift_ht_init_ex(&mut ht, SIFT_HT_MIN_SLOTS, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
-            ht.inline_ext = sh.inline_ext;
+            ht.set_inline_ext(sh.inline_ext);
             radix_scan_part_inner(c, ptr::null_mut(), part, radix_merge_block_cb, (&raw mut m).cast())?;
             if p.mode == MODE_UNGROUPED {
                 let o = CRadixOutRec {
                     id: 0,
-                    cnt: i64::from(ht.count),
+                    cnt: i64::from(ht.count()),
                     sum: 0,
                     mn: 0,
                     mx: 0,
@@ -213,13 +205,9 @@ unsafe fn radix_merge_parts(
                 };
                 sift_radix_sink_put(sink.cast(), (&raw const o).cast(), size_of::<CRadixOutRec>() as u32);
             } else {
-                for i in 0..(ht.capacity as usize) {
-                    if ((*ht.ctrl.add(i)) & 0x80) == 0 {
-                        continue;
-                    }
-                    let s = &*ht.slots.add(i);
-                    let e = if ht.ext_stride != 0 {
-                        &*sift_ht_ext_ptr(&ht, s).cast::<RadixExt>()
+                for s in ht.groups() {
+                    let e = if ht.ext_stride() != 0 {
+                        &*ht.state_ptr(s).cast::<RadixExt>()
                     } else {
                         continue;
                     };
@@ -229,9 +217,7 @@ unsafe fn radix_merge_parts(
                             let klen = ptr::read_unaligned(ref_ptr.cast::<u32>());
                             let kbytes = ref_ptr.add(4);
                             let id = ptr::read_unaligned(kbytes.cast::<u64>());
-                            let mut kb = [0u8; 24];
-                            let mut nulls = 0u64;
-                            sift_rs_radix_test_wide_key(id, kb.as_mut_ptr(), &mut nulls);
+                            let (kb, nulls) = radix_test_wide_key(id);
                             let ok = klen == 24
                                 && crate::guard::opt_slice(kbytes, 24) == kb
                                 && s.key[1] == nulls
@@ -266,7 +252,7 @@ unsafe fn radix_merge_parts(
                     sift_radix_sink_put(sink.cast(), (&raw const o).cast(), size_of::<CRadixOutRec>() as u32);
                 }
             }
-            check_groups_out(c.as_ptr().cast(), u64::from(ht.count));
+            check_groups_out(c.as_ptr().cast(), u64::from(ht.count()));
             sift_ht_destroy(&mut ht);
         }
     }
@@ -295,6 +281,20 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
             radix_leave(c)?;
             check_detach(mqh as usize as u64)
         })
+    }
+}
+fn out_rec(r: &CRadixOutRec) -> RadixOutRec {
+    RadixOutRec {
+        id: r.id,
+        cnt: r.cnt,
+        sum: r.sum,
+        mn: r.mn,
+        mx: r.mx,
+        s_n: r.s.n,
+        s_lo: r.s.sum.lo,
+        s_hi: r.s.sum.hi,
+        dist: r.dist,
+        key_ok: r.key_ok,
     }
 }
 unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, len: u32) {
@@ -353,7 +353,8 @@ pub fn run_radix_par(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
         let n_parts = n_parts as u32;
         let spilled = spilled as i32;
         let nrows = granules.wrapping_mul(SIFT_GRANULE_ROWS as u32);
-        let bad = sift_rs_radix_test_verify(p.seed, p.groups, p.mode, nrows, n_parts, total_rows, &got);
+        let mut got: Vec<RadixOutRec> = got.iter().map(out_rec).collect();
+        let bad = radix_test_verify(p.seed, p.groups, p.mode, nrows, n_parts, total_rows, &mut got);
         let vals = [
             launched as u64,
             total_groups,

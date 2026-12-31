@@ -288,17 +288,7 @@ unsafe fn string_append(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_group_ext_fold_row(
-    g_raw: *mut CSiftAggGroup,
-    a_raw: *const c_void,
-    acc_raw: *mut Acc,
-    v_raw: *const CSiftVec,
-    r: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { status(fold_row(&mut (*g_raw).tx, &*a_raw.cast(), &mut *acc_raw, &*v_raw, r), err) }
-}
-unsafe fn fold_row(
+pub unsafe fn fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     acc: &mut Acc,

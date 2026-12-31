@@ -275,25 +275,7 @@ pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftR
             });
         }
         sift_ht_init_ex(ht, slots, s.wide_key, s.ext_stride, s.ext_dist_off);
-        (*ht).inline_ext = s.inline_ext;
-    }
-}
-#[inline]
-pub fn sift_ht_bytes(ht: &CSiftSaltedHT) -> usize {
-    let h = ht;
-    (h.capacity as usize) * (size_of::<CSiftAggSlot64>() + 1)
-        + (h.ext_cap as usize) * (h.ext_stride as usize)
-        + (h.arena_cap as usize)
-}
-#[inline]
-pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64) -> *mut u8 {
-    unsafe {
-        let (h, s) = (&*ht, &*slot);
-        if h.inline_ext {
-            s.agg_raw.as_ptr().cast_mut()
-        } else {
-            h.ext_slab.add((s.ext_idx as usize) * (h.ext_stride as usize))
-        }
+        (*ht).set_inline_ext(s.inline_ext);
     }
 }
 #[repr(C)]

@@ -13,13 +13,13 @@ use crate::host::{
     sift_card_mean, sift_par_pool_threads, sift_rs_par_granule_worker_budget, sift_rs_par_pick_workers,
     sift_rs_par_threads_share, sift_store_ops_for_oid,
 };
-use crate::par::exec_bridges::{sift_rs_par_scan_ms, sift_rs_par_unnest_threads_ok};
 use crate::par::pin_workers::sift_agg_pin_wanted;
 use crate::par::threads_run::sift_agg_par_wanted;
 use crate::pg::externs::bms_is_member;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_agg_exec::par::exec::{par_scan_and_serial_ms, par_unnest_threads_ok};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_sys::pg::{max_parallel_workers_per_gather, parallel_leader_participation};
@@ -308,7 +308,7 @@ pub unsafe fn scan_ms_of(
                 }
             }
         }
-        Ok(sift_rs_par_scan_ms(tups, tq, pr, ns, ens, rr, rscale, groups, 0.0, ptr::null_mut()))
+        Ok(par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, 0.0).0)
     }
 }
 pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
@@ -379,7 +379,8 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             ab[j] = a.fclause != 0 || a.nxcols != 0 || (a.kind != sift_abi::agg::SAGG_COUNT_STAR && a.arg.derive > 0);
         }
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), 4) as i32;
-        sift_rs_par_unnest_threads_ok(
+        let (ndims, nkeys, naggs) = (x.ndims as usize, sp_r.keys.len(), sp_r.calls.len());
+        par_unnest_threads_ok(
             x.unnest,
             sp_r.is_table,
             sp_r.nparts,
@@ -391,14 +392,13 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             sp_r.keys.count(),
             SIFT_PAR_WORD_AGGS as i32,
             max_keys,
-            x.ndims,
-            dm.as_ptr(),
-            db.as_ptr(),
-            kc.as_ptr(),
-            kb.as_ptr(),
-            ak.as_ptr(),
-            at.as_ptr(),
-            ab.as_ptr(),
+            &dm[..ndims],
+            &db[..ndims],
+            &kc[..nkeys],
+            &kb[..nkeys],
+            &ak[..naggs],
+            &at[..naggs],
+            &ab[..naggs],
             agg_exact_float(),
         )
     }
