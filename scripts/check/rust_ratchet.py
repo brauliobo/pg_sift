@@ -2,6 +2,7 @@
 
 A baseline row is `crate<TAB>count...`; the row TOTAL holds the ceiling of each count over all crates. Only a crate of EDGE, where
 Rust meets PostgreSQL, may exceed its row, and only while the total stays within the ceiling: unsafe code moves there from the others.
+Another crate rises only for code that moved there from a crate that the landing names: rust-moved.py.
 """
 
 TOTAL = "TOTAL"
@@ -19,6 +20,14 @@ def lower(counts, limits):
     """The new rows of one count: a row only falls, except of a crate that `over` lets rise."""
     refused = {c for c, _, _ in over(counts, limits)}
     return {c: limits.get(c, 0) if c in refused else n for c, n in counts.items()}
+
+
+def moved(counts, limits, to, source):
+    """How much `to` counts more than its row for code that moved there from `source`. ValueError when the move does not explain it."""
+    rise, fall = (counts.get(to, 0) - limits.get(to, 0), limits.get(source, 0) - counts.get(source, 0))
+    if to == source or rise > 0 and fall < rise:
+        raise ValueError(f"{to} counts {rise} more and {source} only {fall} less: remove the new ones instead of raising the baseline")
+    return max(rise, 0)
 
 
 def read_rows(path):
@@ -79,3 +88,12 @@ def selftest(tmp):
     assert write_rows(path, "test", [{"b": 14}]) and read_rows(path) == rows, "an update may not raise a common crate"
     assert write_rows(path, "test", [{"b": 5, "sift-pg-sys": 9}]) is None and read_rows(path) == {TOTAL: (14,), "b": (5,), "sift-pg-sys": (9,)}
     assert [v["file"] for v in growth("x", {"a": 1}, {"a": (0,)}, 0, "r")] == ["rust/crates/a/src"], "without a total every rise fails"
+    assert moved({"a": 6, "b": 8}, before, "b", "a") == 3, "moved code raises the crate it went to"
+    assert moved({"a": 6, "b": 4}, before, "b", "a") == 0, "a crate that falls needs no raise"
+    for counts, to, source, why in (({"a": 8, "b": 8}, "b", "a", "a rise above the fall of the named crate"), ({"a": 6, "b": 8}, "b", "c", "the wrong name"),
+                                    ({"a": 10, "b": 8}, "b", "a", "a higher total"), ({"a": 6, "b": 8}, "b", "b", "a move inside a crate")):
+        try:
+            moved(counts, before, to, source)
+        except ValueError:
+            continue
+        raise AssertionError(f"{why} passes")
