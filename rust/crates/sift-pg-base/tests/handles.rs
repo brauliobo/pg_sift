@@ -5,7 +5,7 @@ use sift_abi::HostRel;
 #[inline(never)]
 fn write(object: &HostRel, value: u64) {
     // SAFETY: the test passes a handle of a `u64`.
-    unsafe { core::ptr::from_ref(object).cast_mut().cast::<u64>().write(value) };
+    unsafe { object.as_ptr().cast::<u64>().write(value) };
 }
 
 #[test]

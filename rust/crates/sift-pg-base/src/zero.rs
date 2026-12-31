@@ -83,3 +83,5 @@ from_zeros!(
 );
 from_zeros!(sift_abi::ffi::CItemPointerData);
 from_zeros!(sift_abi::ffi::CSiftGranuleDesc);
+#[cfg(feature = "host-pg")]
+from_zeros!(sift_pg_sys::pg::ScanKeyData);

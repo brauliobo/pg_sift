@@ -58,6 +58,7 @@ pub unsafe trait TaggedNode {
 
 of_live! {
     lfirst<T>(cell: *const ListCell) -> *mut T => (*cell).ptr_value.cast();
+    lfirst_int(cell: *const ListCell) -> c_int => (*cell).int_value;
 }
 
 /// The cells of a list. Like foreach, it sees cells appended while it runs.

@@ -3,9 +3,16 @@ use super::externs::{
     CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset,
 };
-use core::{ffi::c_void, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
+use super::{PgError, guard};
+use core::{
+    ffi::{CStr, c_void},
+    marker::PhantomData,
+    mem::ManuallyDrop,
+    ptr::NonNull,
+};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_sys::pg;
 #[inline]
 pub unsafe fn mcxt_current() -> *mut HostMemCtx {
     unsafe { CurrentMemoryContext }
@@ -76,6 +83,16 @@ impl<'a> McxtRef<'a> {
         // SAFETY: this borrow keeps the context alive and pins the caller to the backend thread.
         let _restore = unsafe { PgMcxtGuard::switch(self.cx) };
         body()
+    }
+
+    /// Makes a context that PostgreSQL deletes together with this one, or earlier when its user deletes it.
+    pub fn child(self, name: &'static CStr) -> Result<McxtRef<'a>, PgError> {
+        // SAFETY: this borrow keeps the parent alive, the name is static, and the guard catches an error.
+        let cx = guard(|| unsafe {
+            let sizes = (pg::ALLOCSET_DEFAULT_MINSIZE, pg::ALLOCSET_DEFAULT_INITSIZE, pg::ALLOCSET_DEFAULT_MAXSIZE);
+            pg::AllocSetContextCreateInternal(self.cx.cast(), name.as_ptr(), sizes.0 as _, sizes.1 as _, sizes.2 as _)
+        })?;
+        Ok(Self { cx: cx.cast(), borrow: PhantomData })
     }
 }
 

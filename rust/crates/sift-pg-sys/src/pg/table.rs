@@ -1,6 +1,6 @@
 use super::{
-    Datum, Relation, ScanDirection, ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc,
-    TableScanDescData, TupleTableSlot,
+    Datum, ExprContext, ExprState, IndexFetchTableData, ItemPointer, MinimalTuple, Relation, ScanDirection,
+    ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc, TableScanDescData, TupleTableSlot,
 };
 use core::ffi::c_int;
 use core::ptr::null_mut;
@@ -105,7 +105,7 @@ pub unsafe fn slot_getattr(slot: *mut TupleTableSlot, attribute: c_int, is_null:
 /// # Safety
 /// `slot` must be live and `attribute` at most its attribute count. Can raise an error.
 #[inline(always)]
-unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attribute: c_int) {
+pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attribute: c_int) {
     // SAFETY: the caller passes a live slot.
     unsafe {
         if c_int::from((*slot).tts_nvalid) >= attribute {
@@ -116,4 +116,33 @@ unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attribute: c_int) {
         #[cfg(not(feature = "pg19"))]
         super::slot_getsomeattrs_int(slot, attribute);
     }
+}
+
+// SAFETY: every pointer must address a live object of its type. All of them can raise an error.
+unsafe extern "C-unwind" {
+    #[link_name = "sift_shim_index_fetch_begin"]
+    pub fn table_index_fetch_begin(table: Relation) -> *mut IndexFetchTableData;
+    #[link_name = "sift_shim_index_fetch_end"]
+    pub fn table_index_fetch_end(fetch: *mut IndexFetchTableData);
+    #[link_name = "sift_shim_index_fetch_tuple"]
+    pub fn table_index_fetch_tuple(
+        fetch: *mut IndexFetchTableData,
+        tid: ItemPointer,
+        snapshot: Snapshot,
+        slot: *mut TupleTableSlot,
+        again: *mut bool,
+        all_dead: *mut bool,
+    ) -> bool;
+    #[link_name = "sift_shim_clear_slot"]
+    pub fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
+    #[link_name = "sift_shim_copy_slot"]
+    pub fn ExecCopySlot(to: *mut TupleTableSlot, from: *mut TupleTableSlot) -> *mut TupleTableSlot;
+    #[link_name = "sift_shim_copy_minimal"]
+    pub fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple;
+    #[link_name = "sift_shim_qual"]
+    pub fn ExecQual(qual: *mut ExprState, context: *mut ExprContext) -> bool;
+    #[link_name = "sift_shim_eval_expr"]
+    pub fn ExecEvalExprSwitchContext(state: *mut ExprState, context: *mut ExprContext, is_null: *mut bool) -> Datum;
+    #[link_name = "sift_shim_check_interrupts"]
+    pub fn CHECK_FOR_INTERRUPTS();
 }

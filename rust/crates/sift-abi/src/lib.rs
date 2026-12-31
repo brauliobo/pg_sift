@@ -71,6 +71,15 @@ macro_rules! opaque_handle {
             #[repr(C)]
             pub struct $name {
                 _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
+                _backend_thread: core::marker::PhantomData<*mut ()>,
+            }
+
+            impl $name {
+                /// The pointer that PostgreSQL and C take.
+                #[inline(always)]
+                pub const fn as_ptr(&self) -> *mut Self {
+                    core::ptr::from_ref(self).cast_mut()
+                }
             }
 
             impl fmt::Debug for $name {

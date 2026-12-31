@@ -11,10 +11,14 @@ pub mod catalog;
 #[cfg(feature = "host-pg")]
 mod caught;
 #[cfg(feature = "host-pg")]
+pub mod custom_scan;
+#[cfg(feature = "host-pg")]
 pub mod entry;
 pub mod error;
 #[cfg(feature = "host-pg")]
 pub mod exec;
+#[cfg(feature = "host-pg")]
+pub mod executor;
 #[cfg(feature = "host-pg")]
 pub mod externs;
 pub mod float4;

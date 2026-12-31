@@ -6086,6 +6086,7 @@ unsafe extern "C-unwind" {
     pub fn IsInParallelMode() -> bool;
     pub static TTSOpsVirtual: TupleTableSlotOps;
     pub static TTSOpsMinimalTuple: TupleTableSlotOps;
+    pub static TTSOpsBufferHeapTuple: TupleTableSlotOps;
     pub fn MakeSingleTupleTableSlot(tupdesc: TupleDesc, tts_ops: *const TupleTableSlotOps) -> *mut TupleTableSlot;
     pub fn ExecDropSingleTupleTableSlot(slot: *mut TupleTableSlot);
     pub fn ExecStoreHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, shouldFree: bool) -> *mut TupleTableSlot;
@@ -6445,6 +6446,7 @@ unsafe extern "C-unwind" {
         rti: Index,
         inputslot: *mut TupleTableSlot,
     ) -> *mut TupleTableSlot;
+    pub fn ExecInitNode(node: *mut Plan, estate: *mut EState, eflags: ::core::ffi::c_int) -> *mut PlanState;
     pub fn ExecEndNode(node: *mut PlanState);
     pub fn ExecShutdownNode(node: *mut PlanState);
     pub fn ExecInitExpr(node: *mut Expr, parent: *mut PlanState) -> *mut ExprState;
@@ -6463,12 +6465,14 @@ unsafe extern "C-unwind" {
         accessMtd: ExecScanAccessMtd,
         recheckMtd: ExecScanRecheckMtd,
     ) -> *mut TupleTableSlot;
+    pub fn ExecScanReScan(node: *mut ScanState);
     pub fn ExecInitExtraTupleSlot(
         estate: *mut EState,
         tupledesc: TupleDesc,
         tts_ops: *const TupleTableSlotOps,
     ) -> *mut TupleTableSlot;
     pub fn ExecTypeFromTL(targetList: *mut List) -> TupleDesc;
+    pub fn UpdateChangedParamSet(node: *mut PlanState, newchg: *mut Bitmapset);
     pub fn CreateExecutorState() -> *mut EState;
     pub fn FreeExecutorState(estate: *mut EState);
     pub fn CreateExprContext(estate: *mut EState) -> *mut ExprContext;
@@ -7402,6 +7406,9 @@ unsafe extern "C-unwind" {
 pub const ACL_MAINTAIN: i32 = 16384;
 pub const ACL_SELECT: i32 = 2;
 pub const AGGKIND_NORMAL: ::core::ffi::c_char = 110;
+pub const ALLOCSET_DEFAULT_INITSIZE: i32 = 8192;
+pub const ALLOCSET_DEFAULT_MAXSIZE: i32 = 8388608;
+pub const ALLOCSET_DEFAULT_MINSIZE: i32 = 0;
 pub const ALLOCSET_SMALL_INITSIZE: i32 = 1024;
 pub const ALLOCSET_SMALL_MAXSIZE: i32 = 8192;
 pub const ALLOCSET_SMALL_MINSIZE: i32 = 0;
@@ -7633,6 +7640,7 @@ pub const TIMESTAMP_END_JULIAN: i32 = 109203528;
 pub const TIMETZOID: Oid = 1266;
 pub const TOAST_PGLZ_COMPRESSION_ID: i32 = 0;
 pub const TTS_FLAG_EMPTY: i32 = 2;
+pub const TUPLESORT_ALLOWBOUNDED: i32 = 2;
 pub const TUPLESORT_RANDOMACCESS: i32 = 1;
 pub const TYPALIGN_DOUBLE: ::core::ffi::c_char = 100;
 pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
