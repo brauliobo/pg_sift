@@ -164,11 +164,9 @@ fn check_stats_row(
 }
 /* ---- Exported C helpers ---- */
 pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
-    let mut buf: [c_char; 256] = [0; 256];
+    let mut buf = [0u8; 256];
     let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-    if unsafe { sift_rs_maint_worker_blocker_fmt(&*diag, recovery_in_progress(), mwp, buf.as_mut_ptr(), buf.len()) }
-        == 0
-    {
+    if sift_rs_maint_worker_blocker_fmt(unsafe { &*diag }, recovery_in_progress(), mwp, &mut buf) == 0 {
         return ptr::null();
     }
     let mut out = ptr::null();
@@ -176,7 +174,7 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
         // SAFETY: `buf` is a NUL-terminated C string; duplicates into `CurrentMemoryContext`.
         let dup = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::mcxt_current(), buf.as_ptr())
+                sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::mcxt_current(), buf.as_ptr().cast())
             })
         }?;
         out = dup.cast_const();
@@ -189,7 +187,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel
         let mut n = 0usize;
         pg_call(|| {
             let diag = sift_maint_diag();
-            let mut buf: [c_char; 256] = [0; 256];
+            let mut buf = [0u8; 256];
             let mut push = |p: *const c_char| -> Result<(), SiftError> {
                 let d = cstr_datum(p)?;
                 *out.add(n) = d;
@@ -206,8 +204,8 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel
                 push(c"temporary table".as_ptr())?;
             }
             let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-            if sift_rs_maint_capacity_blocker(&diag, recovery_in_progress(), mwp, buf.as_mut_ptr(), buf.len()) > 0 {
-                push(buf.as_ptr())?;
+            if sift_rs_maint_capacity_blocker(&diag, recovery_in_progress(), mwp, &mut buf) > 0 {
+                push(buf.as_ptr().cast())?;
             }
             Ok(())
         });
@@ -279,7 +277,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 cstr_datum(sqlst)?,
                 q.live.wal_bytes as usize,
                 q.live.object_bytes as usize,
-                cstr_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
+                text_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
                 q.live.aux_workers as isize as usize,
                 q.not_before as usize,
                 text_datum(skip_name(q.blocker))?,
@@ -328,8 +326,8 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             };
             let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
             let _ = maintenance_reads::resource_id(4);
-            let mut rbuf: [c_char; 128] = [0; 128];
-            let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, rbuf.as_mut_ptr(), rbuf.len());
+            let mut rbuf = [0u8; 128];
+            let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, &mut rbuf);
             let shrink_skip = sift_api_shrink_blocked_by(e.shrink_blocked);
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
@@ -341,9 +339,9 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 { c"maintain" } else { job_name(u32::from(e.kind)) };
             v[2] = text_datum(job_p)?;
             v[3] = text_datum(outcome_name(u32::from(e.step)))?;
-            nulls[4] = trig.is_null();
-            if !trig.is_null() {
-                v[4] = cstr_datum(trig)?;
+            nulls[4] = trig.is_none();
+            if let Some(t) = trig {
+                v[4] = text_datum(t)?;
             }
             v[5] = e.started_at as usize;
             v[6] = e.finished_at as usize;
@@ -364,7 +362,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             }
             nulls[16] = rlen == 0;
             if rlen > 0 {
-                v[16] = cstr_datum(rbuf.as_ptr())?;
+                v[16] = cstr_datum(rbuf.as_ptr().cast())?;
             }
             nulls[17] = shrink_skip.is_null();
             if !shrink_skip.is_null() {
@@ -410,7 +408,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     let diag = sift_maint_diag();
                     v[0] = status.workers_active as usize;
                     v[1] = if diag.mode >= SIFT_MAINT_MODE_DYNAMIC { diag.effective_max as isize as usize } else { 0 };
-                    v[2] = cstr_datum(sift_rs_maint_pacer_mode_name(pace.mode))?;
+                    v[2] = text_datum(sift_rs_maint_pacer_mode_name(pace.mode))?;
                     v[3] = pace.delay_ms as isize as usize;
                     v[4] = pace.active_oltp as usize;
                     emit_row(4, fc, &v, &nulls)?
@@ -466,9 +464,9 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     v[3] = obs.total_ms as usize;
                     v[4] = obs.reused_batches as usize;
                     v[5] = obs.rebuilt_batches as usize;
-                    nulls[6] = trig.is_null();
-                    if !trig.is_null() {
-                        v[6] = cstr_datum(trig)?;
+                    nulls[6] = trig.is_none();
+                    if let Some(t) = trig {
+                        v[6] = text_datum(t)?;
                     }
                     nulls[7] = next_run == 0;
                     if next_run != 0 {

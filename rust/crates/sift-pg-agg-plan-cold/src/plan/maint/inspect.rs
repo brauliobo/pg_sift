@@ -3,8 +3,7 @@ use crate::hooks::{
     with_queue,
 };
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
+use core::ffi::{CStr, c_int};
 use core::sync::atomic::Ordering;
 pub use sift_maint::maint_inspect_abi_types::{CRssReleaseReport, SiftMaintHistoryNoteStepArgs};
 use sift_maint::sched::observe::{CMaintHistoryEntry, CMaintRelObs};
@@ -171,37 +170,26 @@ pub fn sift_maint_history_note_step(
     host_fill_progress(rel, &mut e);
     with_queue(&mut |queue| queue.note_step(e));
 }
-pub fn sift_rs_maint_derived_trigger_name(trigger: u32) -> *const c_char {
-    const BASE_DV: &CStr = c"base_dv";
-    const BASE_L0: &CStr = c"base_l0";
-    const LOOKUP_JOURNAL: &CStr = c"lookup_journal";
-    const SCOPE_PAIRS: &CStr = c"scope_pairs";
-    const MANUAL: &CStr = c"manual";
+pub fn sift_rs_maint_derived_trigger_name(trigger: u32) -> Option<&'static CStr> {
     match derived_trigger_name(trigger as u8) {
-        Some("base_dv") => BASE_DV.as_ptr(),
-        Some("base_l0") => BASE_L0.as_ptr(),
-        Some("lookup_journal") => LOOKUP_JOURNAL.as_ptr(),
-        Some("scope_pairs") => SCOPE_PAIRS.as_ptr(),
-        Some("manual") => MANUAL.as_ptr(),
-        _ => ptr::null(),
+        Some("base_dv") => Some(c"base_dv"),
+        Some("base_l0") => Some(c"base_l0"),
+        Some("lookup_journal") => Some(c"lookup_journal"),
+        Some("scope_pairs") => Some(c"scope_pairs"),
+        Some("manual") => Some(c"manual"),
+        _ => None,
     }
 }
-pub fn sift_rs_maint_pacer_mode_name(mode: u32) -> *const c_char {
-    const FULL: &CStr = c"full";
-    const MODERATE: &CStr = c"moderate";
-    const THROTTLED: &CStr = c"throttled";
-    const DEFERRED: &CStr = c"deferred";
+pub fn sift_rs_maint_pacer_mode_name(mode: u32) -> &'static CStr {
     match pacer_mode_name(mode) {
-        "moderate" => MODERATE.as_ptr(),
-        "throttled" => THROTTLED.as_ptr(),
-        "deferred" => DEFERRED.as_ptr(),
-        _ => FULL.as_ptr(),
+        "moderate" => c"moderate",
+        "throttled" => c"throttled",
+        "deferred" => c"deferred",
+        _ => c"full",
     }
 }
-pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_char {
-    const FAST: &CStr = c"fast";
-    const HEAVY: &CStr = c"heavy";
-    if maint_pool_name(pid, live_pool, tier) == "fast" { FAST.as_ptr() } else { HEAVY.as_ptr() }
+pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> &'static CStr {
+    if maint_pool_name(pid, live_pool, tier) == "fast" { c"fast" } else { c"heavy" }
 }
 fn mode_from_u32(v: u32) -> MaintMode {
     match v {
@@ -211,20 +199,18 @@ fn mode_from_u32(v: u32) -> MaintMode {
         _ => MaintMode::Off,
     }
 }
-fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usize {
+fn write_opt_cstr(msg: Option<String>, buf: &mut [u8]) -> usize {
     let Some(s) = msg else {
         return 0;
     };
-    let out = unsafe { sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), buf_len) };
-    sift_pg_base::cstr::write_cstr_buf(out, s.as_bytes())
+    sift_pg_base::cstr::write_cstr_buf(buf, s.as_bytes())
 }
 type BlockerFmtFn = fn(CapacityBlockerMessageArgs) -> Option<String>;
 fn format_diag_blocker(
     d: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
-    buf: *mut c_char,
-    buf_len: usize,
+    buf: &mut [u8],
     fmt: BlockerFmtFn,
 ) -> usize {
     let msg = fmt(CapacityBlockerMessageArgs {
@@ -237,26 +223,24 @@ fn format_diag_blocker(
         other_bgworkers: d.other_bgworkers,
         max_worker_processes,
     });
-    write_opt_cstr(msg, buf, buf_len)
+    write_opt_cstr(msg, buf)
 }
-pub fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
-    write_opt_cstr(format_rebuild_reasons(mask), buf, buf_len)
+pub fn sift_rs_maint_rebuild_reasons(mask: u16, buf: &mut [u8]) -> usize {
+    write_opt_cstr(format_rebuild_reasons(mask), buf)
 }
 pub fn sift_rs_maint_capacity_blocker(
     diag: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
-    buf: *mut c_char,
-    buf_len: usize,
+    buf: &mut [u8],
 ) -> usize {
-    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, buf_len, capacity_blocker_message)
+    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, capacity_blocker_message)
 }
 pub fn sift_rs_maint_worker_blocker_fmt(
     diag: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
-    buf: *mut c_char,
-    buf_len: usize,
+    buf: &mut [u8],
 ) -> usize {
-    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, buf_len, worker_blocker_message)
+    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, worker_blocker_message)
 }
