@@ -1,14 +1,22 @@
 use super::two_level::{InnerCol, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use super::two_level_arm::DirectArmResult;
-use super::two_level_union::{MappedArm, bms_iter_u64, non_resjunk_tlist};
+use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use crate::plan::scope::periods::{PlannedRel, period_groups};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
+    TryAuxCtx, bms_count, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_LEFT;
+
+pub(super) struct OuterAdShape {
+    root: *mut sift_abi::HostPlannerInfo,
+    ad_rti: i32,
+    ad_rel: *mut sift_abi::PgNode,
+    join_pairs: Vec<(i16, i16)>,
+    left_join: bool,
+}
 
 pub(super) struct OuterAd {
     pub(super) ad_rti: i32,
@@ -121,103 +129,84 @@ fn match_var_eq_pair(clause: u64, r1: i32, r2: i32) -> Result<Option<(i16, i16)>
     }
 }
 
-pub(super) fn detect_outer_ad_and_sub(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: u64,
-) -> Result<Option<(i32, Option<OuterAd>)>, SiftError> {
-    let n = bms_count(rels)?;
-    if n == 1 {
-        let sub_rti = bms_iter_u64(rels).next().unwrap_or(-1);
-        let sub_rel = rel_at(root.cast(), sub_rti)?;
-        if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
-            return Ok(None);
-        }
-        let rte = rte_fetch(root.cast(), sub_rti as u32)?;
-        if (scope_pg::range_entry(rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
-            return Ok(None);
-        }
-        return Ok(Some((sub_rti, None)));
+pub(super) fn is_plain_subquery_rel(tc: &TryAuxCtx, rti: i32) -> Result<bool, SiftError> {
+    let sub_rel = rel_at(tc.root.cast(), rti)?;
+    if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
+        return Ok(false);
     }
-    if n != 2 {
+    let rte = rte_fetch(tc.root.cast(), rti as u32)?;
+    Ok((scope_pg::range_entry(rte)?.0 & 0xF) == RTE_KIND_SUBQUERY)
+}
+
+pub(super) fn detect_outer_ad_shape(
+    tc: &TryAuxCtx,
+    ad_rti: i32,
+    sub_rti: i32,
+) -> Result<Option<OuterAdShape>, SiftError> {
+    let root = tc.root;
+    let ad_rel = rel_at(root.cast(), ad_rti)?;
+    let sub_rel = rel_at(root.cast(), sub_rti)?;
+    if ad_rel.is_null() || !is_plain_subquery_rel(tc, sub_rti)? {
         return Ok(None);
     }
-    let mut it = bms_iter_u64(rels);
-    let a = it.next().unwrap_or(-1);
-    let b = it.next().unwrap_or(-1);
-    for swap in 0..2 {
-        let (ad_rti, sub_rti) = if swap == 0 { (a, b) } else { (b, a) };
-        let ad_rel = rel_at(root.cast(), ad_rti)?;
-        let sub_rel = rel_at(root.cast(), sub_rti)?;
-        if ad_rel.is_null() || sub_rel.is_null() {
-            continue;
-        }
-        let sub_rte = rte_fetch(root.cast(), sub_rti as u32)?;
-        if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY
-            || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0
+    let jinfo = scope_pg::planner_join_info(root.cast())?.1;
+    let nj = list_len(jinfo)?;
+    let left_join = if nj == 0 {
+        false
+    } else if nj == 1 {
+        let sj = nodes::specialjoininfo_jointype_fields(list_nth(jinfo, 0)?)?;
+        if sj.0 == JOIN_LEFT
+            && bms_count(sj.1)? == 1
+            && bms_is_member(sub_rti, sj.1)?
+            && bms_count(sj.2)? == 1
+            && bms_is_member(sub_rti, sj.2)?
         {
-            continue;
-        }
-        let Some(rows) = (PlannedRel { root, rel: ad_rel }).listed_rows()? else {
-            continue;
-        };
-        let jinfo = scope_pg::planner_join_info(root.cast())?.1;
-        let nj = list_len(jinfo)?;
-        let left_join = if nj == 0 {
-            false
-        } else if nj == 1 {
-            let sj = nodes::specialjoininfo_jointype_fields(list_nth(jinfo, 0)?)?;
-            if sj.0 == JOIN_LEFT
-                && bms_count(sj.1)? == 1
-                && bms_is_member(sub_rti, sj.1)?
-                && bms_count(sj.2)? == 1
-                && bms_is_member(sub_rti, sj.2)?
-            {
-                true
-            } else {
-                continue;
-            }
+            true
         } else {
-            continue;
-        };
+            return Ok(None);
+        }
+    } else {
+        return Ok(None);
+    };
 
-        let mut join_pairs: Vec<(i16, i16)> = Vec::new();
-        let mut bad_qual = false;
-        let sub_ji = scope_pg::relation_shape(sub_rel)?.2;
-        for ri in crate::plan::scope::pg_leaf::list_ptrs(sub_ji) {
-            let rinfo = nodes::restrict_info_fields(ri)?;
-            if let Some(pair) = match_var_eq_pair(rinfo.0, ad_rti, sub_rti)? {
-                if !join_pairs.contains(&pair) {
-                    join_pairs.push(pair);
-                }
-            } else {
-                bad_qual = true;
-                break;
+    let mut join_pairs: Vec<(i16, i16)> = Vec::new();
+    let sub_ji = scope_pg::relation_shape(sub_rel)?.2;
+    for ri in crate::plan::scope::pg_leaf::list_ptrs(sub_ji) {
+        let rinfo = nodes::restrict_info_fields(ri)?;
+        let Some(pair) = match_var_eq_pair(rinfo.0, ad_rti, sub_rti)? else {
+            return Ok(None);
+        };
+        if !join_pairs.contains(&pair) {
+            join_pairs.push(pair);
+        }
+    }
+    if !left_join {
+        for pair in find_ec_join_pairs(root, ad_rti, sub_rti)? {
+            if !join_pairs.contains(&pair) {
+                join_pairs.push(pair);
             }
         }
-        if bad_qual {
-            continue;
-        }
-        if !left_join {
-            for pair in find_ec_join_pairs(root, ad_rti, sub_rti)? {
-                if !join_pairs.contains(&pair) {
-                    join_pairs.push(pair);
-                }
-            }
-        }
-        if !(1..=2).contains(&join_pairs.len())
-            || (join_pairs.len() == 2 && (join_pairs[0].0 == join_pairs[1].0 || join_pairs[0].1 == join_pairs[1].1))
-        {
-            continue;
-        }
-        let key_cols: Vec<usize> = join_pairs.iter().map(|&(a, _)| (a - 1) as usize).collect();
+    }
+    if !(1..=2).contains(&join_pairs.len())
+        || (join_pairs.len() == 2 && (join_pairs[0].0 == join_pairs[1].0 || join_pairs[0].1 == join_pairs[1].1))
+    {
+        return Ok(None);
+    }
+    Ok(Some(OuterAdShape { root, ad_rti, ad_rel, join_pairs, left_join }))
+}
+
+impl OuterAdShape {
+    pub(super) fn load_rows(self) -> Result<Option<OuterAd>, SiftError> {
+        let Some(rows) = (PlannedRel { root: self.root, rel: self.ad_rel }).listed_rows()? else {
+            return Ok(None);
+        };
+        let key_cols: Vec<usize> = self.join_pairs.iter().map(|&(a, _)| (a - 1) as usize).collect();
         if rows.iter().any(|r| key_cols.iter().any(|&ja| ja >= r.len())) {
-            continue;
+            return Ok(None);
         }
-        let mut keys_ok = true;
         for (i, r) in rows.iter().enumerate() {
             if key_cols.iter().any(|&ja| scope_pg::constant(r[ja], 0).map_or(true, |k| k[0] != 0)) {
-                keys_ok = false;
-                break;
+                return Ok(None);
             }
             for prev in &rows[..i] {
                 let mut all_eq = true;
@@ -228,23 +217,19 @@ pub(super) fn detect_outer_ad_and_sub(
                     }
                 }
                 if all_eq {
-                    keys_ok = false;
-                    break;
+                    return Ok(None);
                 }
             }
-            if !keys_ok {
-                break;
-            }
         }
-        if !keys_ok {
-            continue;
-        }
-        return Ok(Some((
-            sub_rti,
-            Some(OuterAd { ad_rti, join_pairs, ad_date_att: 0, period_row_idxs: Vec::new(), rows, left_join }),
-        )));
+        Ok(Some(OuterAd {
+            ad_rti: self.ad_rti,
+            join_pairs: self.join_pairs,
+            ad_date_att: 0,
+            period_row_idxs: Vec::new(),
+            rows,
+            left_join: self.left_join,
+        }))
     }
-    Ok(None)
 }
 
 fn arm0_period_att_idx(arm0: &MappedArm, sub_period_att: i16, period_rel_rti: u64) -> Result<Option<usize>, SiftError> {

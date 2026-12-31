@@ -1,13 +1,14 @@
 use super::two_level::{
     InnerCol, KIND_PERIOD, RTE_KIND_SUBQUERY, SLC_FLT_ROLLUP_ARM, ST_RTREF, ST_SETOP, ST_VAR, addr_ptr,
-    emit_two_level_cand, lc_where_str_mask, ptr_addr, query_plain_agg_shape, query_plain_select_shape, resolve_sub_var,
-    strip_oj_relids, two_level_summary_covered,
+    emit_two_level_cand, lc_where_str_mask, open_scope_candidate, ptr_addr, query_plain_agg_shape,
+    query_plain_select_shape, resolve_sub_var, strip_oj_relids, two_level_summary_covered,
 };
-use super::two_level_ad::{ad_col_label_vals, detect_outer_ad_and_sub, is_ad_date_var};
+use super::two_level_ad::{OuterAd, ad_col_label_vals, detect_outer_ad_shape, is_ad_date_var, is_plain_subquery_rel};
 use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
 use crate::plan::abi::scope::{CScopeListCubeFilter, CScopePlan, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
+use crate::plan::scope::match_driver::read_layout;
 use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
@@ -15,6 +16,7 @@ use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_count, expr_eq, lappend, list_len, list_nth, rel_at, rte_fetch, strip_relabel, tag,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
+use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
@@ -441,24 +443,114 @@ pub(super) fn merge_inner_col_slices(
     Ok(Some(merged))
 }
 
-pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
-    if try_two_level_union_list_cube_ex(tc, false)? {
-        return Ok(true);
-    }
-    try_two_level_union_list_cube_ex(tc, true)
+struct OuterUnionCtx {
+    sub_rti: i32,
+    sub_ncols: usize,
+    arms: Vec<MappedArm>,
+    outer_ad: Option<OuterAd>,
 }
 
-fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result<bool, SiftError> {
-    if !query_plain_agg_shape(tc.root)? {
+fn arm_has_list_cube_index(tc: &TryAuxCtx, arm: &MappedArm) -> Result<bool, SiftError> {
+    let subroot = arm.root;
+    let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
+    if bms_count(inner_base)? < 3 {
         return Ok(false);
     }
+    let mut base: Option<Box<CScopePlan>> = None;
+    for r in bms_iter_u64(inner_base) {
+        let fact = rel_at(subroot.cast(), r)?;
+        if fact.is_null() || !fact_ok(subroot, fact.cast())? {
+            continue;
+        }
+        let ixs = scope_pg::relation_size(fact)?[2];
+        if ixs == 0 {
+            continue;
+        }
+        let p = base.get_or_insert_with(|| {
+            let mut p = Box::new(<CScopePlan as sift_pg_base::zero::FromZeros>::new_zeroed());
+            p.scope = tc.scope.cast();
+            p.root = subroot;
+            p
+        });
+        p.fact = fact.cast();
+        for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+            let Some((mut cand, nscopes)) = open_scope_candidate(p, fact, addr_ptr(item))? else {
+                continue;
+            };
+            let has_lc = !cand.summary.is_null()
+                && (0..nscopes).any(|ord| read_layout(&mut cand, ord) && cand.layout.nlist_cubes > 0);
+            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+            if has_lc {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn prepare_outer_union(tc: &TryAuxCtx) -> Result<Option<OuterUnionCtx>, SiftError> {
+    if !query_plain_agg_shape(tc.root)? {
+        return Ok(None);
+    }
     let rels = strip_oj_relids(tc.root, ptr_addr(unsafe { (*tc.semi).rels }))?;
-    let Some((sub_rti, mut outer_ad)) = detect_outer_ad_and_sub(tc.root, rels)? else {
+    let n = bms_count(rels)?;
+    if n == 1 {
+        let sub_rti = bms_iter_u64(rels).next().unwrap_or(-1);
+        if !is_plain_subquery_rel(tc, sub_rti)? {
+            return Ok(None);
+        }
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root, sub_rti)? else {
+            return Ok(None);
+        };
+        if !arm_has_list_cube_index(tc, &arms[0])? {
+            return Ok(None);
+        }
+        return Ok(Some(OuterUnionCtx { sub_rti, sub_ncols, arms, outer_ad: None }));
+    }
+    if n != 2 {
+        return Ok(None);
+    }
+    let mut it = bms_iter_u64(rels);
+    let a = it.next().unwrap_or(-1);
+    let b = it.next().unwrap_or(-1);
+    for swap in 0..2 {
+        let (ad_rti, sub_rti) = if swap == 0 { (a, b) } else { (b, a) };
+        let Some(shape) = detect_outer_ad_shape(tc, ad_rti, sub_rti)? else {
+            continue;
+        };
+        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root, sub_rti)? else {
+            continue;
+        };
+        if !arm_has_list_cube_index(tc, &arms[0])? {
+            continue;
+        }
+        let Some(outer_ad) = shape.load_rows()? else {
+            continue;
+        };
+        return Ok(Some(OuterUnionCtx { sub_rti, sub_ncols, arms, outer_ad: Some(outer_ad) }));
+    }
+    Ok(None)
+}
+
+pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    let Some(mut ctx) = prepare_outer_union(tc)? else {
         return Ok(false);
     };
-    let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.root, sub_rti)? else {
-        return Ok(false);
-    };
+    if try_two_level_union_list_cube_ex(tc, &mut ctx, false)? {
+        return Ok(true);
+    }
+    try_two_level_union_list_cube_ex(tc, &mut ctx, true)
+}
+
+fn try_two_level_union_list_cube_ex(
+    tc: &TryAuxCtx,
+    ctx: &mut OuterUnionCtx,
+    member_mode: bool,
+) -> Result<bool, SiftError> {
+    let sub_rti = ctx.sub_rti;
+    let sub_ncols = ctx.sub_ncols;
+    let arms = &ctx.arms;
+    let outer_ad = &mut ctx.outer_ad;
 
     let Some(arm0) = (unsafe {
         if member_mode {
@@ -537,7 +629,7 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
     };
 
     // Verify period (and optional month) alignment between `arm0` and `outer_ad`.
-    if let Some(ref mut ad) = outer_ad
+    if let Some(ad) = outer_ad.as_mut()
         && !ad.verify_alignment(&arms[0], &compiled[0], &merged_cols)?
     {
         let _ = crate::plan::host::scope::summary::scope_close((&raw mut *compiled[0].cand).cast());
@@ -642,7 +734,7 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
             }
             continue;
         }
-        if let Some(ref ad) = outer_ad {
+        if let Some(ad) = outer_ad.as_ref() {
             if is_ad_date_var(ad, gaddr)? {
                 outer_by_month = true;
                 cand.spec.by_month = true;
@@ -696,7 +788,7 @@ fn try_two_level_union_list_cube_ex(tc: &TryAuxCtx, member_mode: bool) -> Result
                     {
                         return Ok(labels.add_or_find(plan, var_node, vec![c; nperiods])?.is_some());
                     }
-                    if let Some(ref ad) = outer_ad {
+                    if let Some(ad) = outer_ad.as_ref() {
                         if is_ad_date_var(ad, var_node)? {
                             return Ok(plan.spec.by_month);
                         }

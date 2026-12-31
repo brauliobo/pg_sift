@@ -530,7 +530,7 @@ pub(super) unsafe fn init_base_scope_plan(
     Ok(p)
 }
 
-pub(super) unsafe fn open_scope_candidate(
+pub(super) fn open_scope_candidate(
     base: &CScopePlan,
     fact: *mut sift_abi::PgNode,
     ixinfo: *mut sift_abi::PgNode,
