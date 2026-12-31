@@ -56,7 +56,6 @@
 9	fn	alloc_zero_holder
 5	fn	anchor_flags_of
 5	fn	append_inpl_fast
-3	fn	apply_enc
 6	fn	as_mut_slice
 8	fn	bits_any
 4	fn	cast_fn_ptr
@@ -67,9 +66,7 @@
 5	fn	cd_xid_did_abort
 3	fn	cleanup_on_error
 8	fn	coarse_modes
-8	fn	col_f64
 8	fn	col_isnull_slice
-8	fn	col_str
 7	fn	col_str_of
 3	fn	cpoint_pos
 3	fn	crun_key
@@ -83,7 +80,6 @@
 5	fn	drop_sort
 3	fn	dvd_part_takes
 12	fn	empty_col_value
-4	fn	encode_pos_chunk_vec
 2	fn	entry
 6	fn	esc_dir_lock
 5	fn	esc_eff_caps_local
@@ -131,7 +127,6 @@
 10	fn	sift_col_delta_scan_begin
 15	fn	sift_cpoint_build_tids
 5	fn	sift_cset_pres_leaf_ok
-11	fn	sift_epq_ack_matches
 2	fn	sift_esc_drop_db
 3	fn	sift_esc_drop_rel
 6	fn	sift_esc_note_tier1_release
@@ -159,9 +154,7 @@
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
-2	fn	sift_rs_util_val_forget
-8	fn	sift_rs_vm_clear_release
-3	fn	sift_rs_vm_resv_clear
+3	fn	sift_rs_util_val_forget
 12	fn	sift_tbl_blob_read
 22	fn	sift_tbl_cd_fo_prepare
 12	fn	sift_tbl_f2_fetch_filter_page

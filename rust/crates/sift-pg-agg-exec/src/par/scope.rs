@@ -33,7 +33,7 @@ use crate::par::node::{
     sift_agg_par_node_begin, sift_agg_par_node_end, sift_agg_par_node_estimate_planned, sift_agg_par_node_initialize,
     sift_agg_par_node_list_units,
 };
-use crate::par::radix::{radix_local_new_raw, sift_par_worker_attach_custom};
+use crate::par::radix::{attach_worker, radix_local_new_raw};
 use crate::par::shared::ParHdr;
 use crate::pg::externs::{UnregisterSnapshot, index_close, table_close};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -68,38 +68,39 @@ struct ScopeWtsHdr {
 pub unsafe fn sift_agg_scope_member_key(k: *mut u8, col: i16, m: *mut u8) {
     unsafe { sift_pwt_search(k.cast(), i32::from(col), m.cast()) };
 }
-pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
+/// Whether several processes can each aggregate a part of the rows and merge their states.
+pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {
+    // SAFETY: the trees of a spec are live as long as the spec.
     unsafe {
-        pwt_pg_entry(|| {
-            let s = &*sp;
-            if !s.ext.is_null()
-                || s.tid_range
-                || s.constant_groups
-                || c_try(|| sift_agg_pgexpr_exec(s.vqual))?
-                || c_try(|| sift_agg_pgexpr_exec(s.filter))?
-            {
+        if !s.ext.is_null()
+            || s.tid_range
+            || s.constant_groups
+            || c_try(|| sift_agg_pgexpr_exec(s.vqual))?
+            || c_try(|| sift_agg_pgexpr_exec(s.filter))?
+        {
+            return Ok(false);
+        }
+        for it in list_iter_ptr::<u8>(s.pgexpr.cast()) {
+            let first = list_nth_ptr(it.cast(), 0);
+            if c_try(|| sift_agg_pgexpr_exec(first.cast_const().cast()))? {
                 return Ok(false);
             }
-            for it in list_iter_ptr::<u8>(s.pgexpr.cast()) {
-                let first = list_nth_ptr(it.cast(), 0);
-                if c_try(|| sift_agg_pgexpr_exec(first.cast_const().cast()))? {
-                    return Ok(false);
-                }
+        }
+        for k in &*s.keys {
+            if sift_agg_key_generic(s, k) {
+                return Ok(false);
             }
-            for k in &*s.keys {
-                if sift_agg_key_generic(sp, k) {
-                    return Ok(false);
-                }
+        }
+        for a in &*s.calls {
+            if !sift_rs_par_scope_mergeable(a.kind, crate::common::agg_class_of_oid(a.arg.typid), agg_exact_float()) {
+                return Ok(false);
             }
-            for a in &*s.calls {
-                if !sift_rs_par_scope_mergeable(a.kind, crate::common::agg_class_of_oid(a.arg.typid), agg_exact_float())
-                {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })
+        }
+        Ok(true)
     }
+}
+pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
+    pwt_pg_entry(|| shareable(unsafe { &*sp }))
 }
 fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
     unsafe {
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 sift_pwt_search(kptr.cast(), i32::from((*inp).member_col), mem.cast());
             }
             if let Some(coord) = ParHdr::from_raw(hdr).coord() {
-                c_try(|| sift_par_worker_attach_custom(coord.as_ptr(), seg))?;
+                attach_worker(coord, seg.cast())?;
             }
             let mut eng: CSiftAggParEngine = FromZeros::new_zeroed();
             let cur_cx = mcxt_cur();
@@ -331,7 +332,7 @@ pub unsafe fn sift_agg_par_run(
                 *why = c"its snapshot is no MVCC snapshot".as_ptr();
                 return Ok(0);
             }
-            if !sift_agg_par_shareable(src_r.spec) {
+            if !shareable(&*src_r.spec)? {
                 *why = c"an aggregate, a group key or an expression it computes has no merge of the partial states of workers".as_ptr();
                 return Ok(0);
             }

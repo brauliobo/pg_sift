@@ -280,7 +280,7 @@
 12	fn	dirty_next
 6	fn	dup_cstr_in_cx
 9	fn	dyn_part_mcxt_cb
-9	fn	element_view
+8	fn	element_view
 9	fn	emit_one
 31	fn	emit_row_from_snap
 18	fn	empty_batch

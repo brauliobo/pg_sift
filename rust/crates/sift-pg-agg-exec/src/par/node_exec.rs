@@ -17,7 +17,7 @@ use crate::par::exec::{
 };
 use crate::par::fold::{sift_agg_par_engine_end, sift_agg_par_engine_make};
 use crate::par::node::*;
-use crate::par::radix::sift_par_worker_attach_custom;
+use crate::par::radix::attach_worker;
 use crate::par::shared::ParHdr;
 use crate::par::units::{par_begin_unit, par_read_unit, par_reader, par_reader_close, par_unit_excluded};
 use crate::pg::externs::MemoryContextMemAllocated;
@@ -141,7 +141,7 @@ pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut u8)
             let alone = h.alone.load(Ordering::Relaxed);
             if let Some(coord) = h.coord().filter(|_| !alone) {
                 let seg = c_try(|| dsm_find_mapping(h.seg_handle))?;
-                c_try(|| sift_par_worker_attach_custom(coord.as_ptr(), seg.cast()))?;
+                attach_worker(coord, seg.cast())?;
             }
             pn.hdr = h_ptr;
             if !pn.star.is_null() && !alone {

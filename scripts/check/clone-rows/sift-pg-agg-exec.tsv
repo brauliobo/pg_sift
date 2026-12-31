@@ -119,7 +119,7 @@
 4	fn	cast_vk_fn
 4	fn	cmp_slot_words
 2	fn	col_is_plain_date
-12	fn	collect_matching_accs
+11	fn	collect_matching_accs
 10	fn	comp_bool
 18	fn	comp_bool_case
 3	fn	const_fields
@@ -184,7 +184,6 @@
 11	fn	pwt_type
 8	fn	query_slot
 7	fn	radix_relief_cb
-11	fn	radix_reserve
 9	fn	read_part_key
 3	fn	read_sysfs_u32
 3	fn	read_u64_ne
@@ -347,8 +346,6 @@
 7	struct	CSiftPartCursor
 7	struct	CSiftPreaggOps
 13	struct	CSiftPred
-8	struct	CSiftRadixOut
-5	struct	CSiftRadixStream
 6	struct	CSiftRecMerge
 11	struct	CSiftScopeWeights
 12	struct	CSiftSipFilter

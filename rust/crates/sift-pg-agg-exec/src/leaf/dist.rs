@@ -1,4 +1,5 @@
 use crate::abi::agg::CSiftDistinctStats;
+use crate::abi::par::SIFT_BUDGET_HASH_MEM;
 use crate::abi::spec::CSiftAggCall;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
@@ -11,6 +12,7 @@ use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
+use crate::host::sift_mem_raw_bytes;
 use crate::pg::externs::sift_rs_owned_drop;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::group_keys_take;
@@ -19,7 +21,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
-use sift_pg_sys::pg::get_hash_memory_limit;
 #[derive(Debug)]
 pub struct DistinctWrap {
     cx: *mut HostMemCtx,
@@ -173,8 +174,7 @@ pub(crate) unsafe fn try_call_dist_put(
     }
 }
 pub fn sift_r3_dist_hash_budget() -> u64 {
-    // SAFETY: only this backend writes its settings.
-    unsafe { get_hash_memory_limit() as u64 }
+    sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64
 }
 pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {
     unsafe { crate::host::genkeys_sift_agg_genkeys_is(gkeys, k) }

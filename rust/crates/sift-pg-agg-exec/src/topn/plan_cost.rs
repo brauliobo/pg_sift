@@ -27,16 +27,17 @@ use crate::host::{
     sift_agg_source_usable, sift_agg_spec_pack, sift_agg_spec_unpack, sift_agg_stage_target, sift_agg_topk_offset_cost,
     sift_agg_var_clustered, sift_store_ops_for_oid, sift_store_order_ops,
 };
-use crate::par::path::sift_agg_par_rows_serial_why;
+use crate::par::path_add::rows_serial_why;
 use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::plan::*;
 use crate::vexpr::host::sift_agg_col_order_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
@@ -413,7 +414,10 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                         || index_walk_rows(&p, plan_rows(p.spec.limit.cast(), p.spec.offset.cast())?, true)? < 0.0)
                 {
                     p.spec.desc = c_try(|| sift_agg_topn_desc(root, nsort))?.cast();
-                    p.spec.serial_because = c_try(|| sift_agg_par_rows_serial_why(root, input_rel.cast(), false))?;
+                    p.spec.serial_because = PgRef::from_raw(root.cast())
+                        .zip(PgRef::from_raw(input_rel.cast()))
+                        .and_then(|(root, rel)| rows_serial_why(root, rel, false))
+                        .map_or(ptr::null(), CStr::as_ptr);
                     topn_add_path(&mut p)?;
                 }
             }

@@ -74,7 +74,7 @@ pub extern "C" fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u3
 }
 pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     let share = if strategy == SAGG_P_TWO_STAGE { 0.5 } else { 1.0 };
-    let pool_cap = (unsafe { get_hash_memory_limit() } as f64).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as f64);
+    let pool_cap = (sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as f64).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as f64);
     let capped = (expected_bytes * share).min(pool_cap);
     dsm_chunks((capped / SIFT_RADIX_CHUNK_SIZE as f64).max(1.0) as u32)
 }

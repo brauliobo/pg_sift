@@ -1,6 +1,6 @@
 use crate::abi::par::{
-    CSiftParCoord, SIFT_MAX_RADIX_PARTS, SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN, SIFT_RADIX_CHUNK_SIZE,
-    SIFT_RADIX_NO_CHUNK,
+    CSiftParCoord, SIFT_BUDGET_HASH_MEM, SIFT_MAX_RADIX_PARTS, SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN,
+    SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
@@ -9,8 +9,8 @@ use crate::abi::pg_leaves::{
     shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
 };
 use crate::host::{
-    sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom, sift_rs_par_mq_size_for,
-    sift_rs_par_stage_cap,
+    sift_mem_raw_bytes, sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
+    sift_rs_par_mq_size_for, sift_rs_par_stage_cap,
 };
 use crate::par::shared::ParCoord;
 use crate::pg::externs::{BarrierAttach, BarrierDetach, BarrierInit};
@@ -21,7 +21,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_agg_exec::par::chunk_pool::head_word;
 use sift_host::SiftError;
 use sift_pg_core::sys::runtime::shm_morsel::morsel_queue_sized;
-use sift_pg_sys::pg::{WaitEventExtensionNew, get_hash_memory_limit};
+use sift_pg_sys::pg::WaitEventExtensionNew;
 use sift_shm::morsel::{Morsel, MorselHead};
 static RADIX_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
 pub static RADIX_DRAIN_EV: AtomicU32 = AtomicU32::new(0);
@@ -45,7 +45,7 @@ pub fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
     sift_rs_par_coord_size(size_of::<CSiftParCoord>(), MorselHead::size_for(1), SIFT_PAR_SHM_ALIGN, mc, nw)
 }
 fn hash_memory_limit() -> u64 {
-    unsafe { get_hash_memory_limit() as u64 }
+    sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64
 }
 pub fn sift_par_budget_chunks() -> u32 {
     sift_rs_par_budget_chunks(hash_memory_limit())
@@ -157,13 +157,15 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
         });
     }
 }
+/// Lets this worker read and write the spill files of the run.
+///
+/// # Safety
+/// `seg` is the segment that `c` lies in.
+pub unsafe fn attach_worker(c: ParCoord<'_>, seg: *mut sift_abi::handles::DsmSegment) -> Result<(), SiftError> {
+    unsafe { c_try(|| SharedFileSetAttach(c.files().cast(), seg.cast())) }
+}
 pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let files = ParCoord::from_raw(c).files();
-            c_try(|| SharedFileSetAttach(files.cast(), seg.cast()))
-        });
-    }
+    pwt_pg_entry(|| unsafe { attach_worker(ParCoord::from_raw(c), seg.cast()) });
 }
 pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut c_void) -> *mut c_void {
     unsafe {

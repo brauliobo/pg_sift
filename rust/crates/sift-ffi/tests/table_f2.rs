@@ -3,7 +3,7 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
 use sift_pg_base::guard::opt_slice;
@@ -11,7 +11,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use std::alloc::{Layout, alloc, alloc_zeroed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_table::am::col_opts::{
     CSiftKeyOrderItem, sift_col_paths_auto, sift_rs_col_key_cut_strip, sift_rs_col_paths_strip,
     sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse, sift_skip_index_syntax,

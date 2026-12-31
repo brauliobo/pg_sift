@@ -28,7 +28,9 @@ use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 const F_FLOAT8NE: u32 = 294;
 const F_FLOAT8LT: u32 = 295;
 const F_FLOAT8LE: u32 = 296;
@@ -300,54 +302,55 @@ pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -
     })
 }
 /* ---- 3. sift_agg_pct_cont_of, sift_agg_pct_disc_of ---- */
-fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {
-    let r = crate::shared::fields::aggregate((a as *const u8).cast());
-    let dargs = r[0];
-    let ord = r[1];
-    if pg_list_len(dargs) != 1 || pg_list_len(ord) != 1 {
-        return Ok(false);
+type Aggref<'a> = PgRef<'a, sys::Aggref>;
+/// The descending flag of a percentile with a constant fraction from 0 to 1, `None` for any other aggregate.
+fn agg_pct_of(agg: Aggref<'_>, function: u32, float8_only: bool) -> Result<Option<bool>, SiftError> {
+    let (fractions, order) = (agg.aggdirectargs(), agg.aggorder());
+    if agg.aggfnoid() != function || fractions.len() != 1 || order.len() != 1 {
+        return Ok(None);
     }
-    let c = pg_list_nth(dargs, 0);
-    if node_tag(c)? != TAG_CONST {
-        return Ok(false);
+    let fraction = fractions.get(0).and_then(PgRef::cast::<sys::Const>).and_then(PgRef::value);
+    if !fraction.is_some_and(|value| (0.0..=1.0).contains(&f64::from_bits(value as u64))) {
+        return Ok(None);
     }
-    let (_, cnull, cval) = const_fields(c)?;
-    if cnull {
-        return Ok(false);
+    let Some(sort) = order.get(0).and_then(PgRef::cast::<sys::SortGroupClause>) else {
+        return Ok(None);
+    };
+    let mut desc = false;
+    if !float8_only || sort.sortop() != PG_FLOAT8_LESS_OP {
+        // SAFETY: both functions read the catalog by OID.
+        let same_order = unsafe {
+            let equal = c_try(|| get_equality_op_for_ordering_op(sort.sortop(), &raw mut desc))?;
+            equal != 0 && (!float8_only || c_try(|| get_opcode(equal))? == F_FLOAT8EQ as u32)
+        };
+        if !same_order {
+            return Ok(None);
+        }
     }
-    let f = f64::from_bits(cval);
-    Ok((0.0..=1.0).contains(&f))
+    Ok(Some(desc))
 }
-unsafe fn agg_pct_of(
-    a: *const u8,
-    expected_fnoid: u32,
-    require_float8: bool,
-    desc: *mut bool,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let fnoid = native_ast::agg_info(a as *const _) as u32;
-        if fnoid != expected_fnoid || !pct_frac_ok(p_u64(a))? {
-            return Ok(false);
+/// `percentile_cont` over float8: whether its order is descending.
+pub fn pct_cont_of(agg: Aggref<'_>) -> Result<Option<bool>, SiftError> {
+    agg_pct_of(agg, F_PERCENTILE_CONT_FLOAT8_FLOAT8, true)
+}
+/// `percentile_disc`: whether its order is descending.
+pub fn pct_disc_of(agg: Aggref<'_>) -> Result<Option<bool>, SiftError> {
+    agg_pct_of(agg, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false)
+}
+unsafe fn pct_entry(a: *const c_void, desc: *mut bool, of: fn(Aggref<'_>) -> Result<Option<bool>, SiftError>) -> bool {
+    pwt_pg_entry(|| unsafe {
+        let found = PgRef::from_raw(a.cast()).map_or(Ok(None), of)?;
+        if let Some(found) = found {
+            sift_pg_base::guard::write_opt(desc, found);
         }
-        let ord = crate::shared::fields::aggregate(a.cast())[1];
-        let sgc = pg_list_nth(ord, 0);
-        let sortop = crate::shared::fields::sort_group((sgc as *const u8).cast())[0] as u32;
-        let mut is_desc = false;
-        if !require_float8 || sortop != PG_FLOAT8_LESS_OP {
-            let eqop = c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut is_desc))?;
-            if eqop == 0 || (require_float8 && c_try(|| get_opcode(eqop))? != F_FLOAT8EQ as u32) {
-                return Ok(false);
-            }
-        }
-        sift_pg_base::guard::write_opt(desc, is_desc);
-        Ok(true)
-    }
+        Ok(found.is_some())
+    })
 }
 pub unsafe extern "C" fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
-    unsafe { pwt_pg_entry(|| agg_pct_of(a.cast(), F_PERCENTILE_CONT_FLOAT8_FLOAT8, true, desc)) }
+    unsafe { pct_entry(a, desc, pct_cont_of) }
 }
 pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
-    unsafe { pwt_pg_entry(|| agg_pct_of(a.cast(), F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc)) }
+    unsafe { pct_entry(a, desc, pct_disc_of) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
 pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_void) -> u32 {

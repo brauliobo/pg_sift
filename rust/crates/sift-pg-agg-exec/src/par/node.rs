@@ -18,6 +18,7 @@ use crate::host::{
 };
 use crate::par::dist::sift_agg_par_dist_lean;
 use crate::par::dsm::{sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts};
+use crate::par::path::is_distinct_kind;
 use crate::par::shared::ParHdr;
 use crate::par::units::{delete_units, par_stream_rebalance, sift_agg_par_stream_units};
 use crate::pg::externs::pfree;
@@ -232,41 +233,41 @@ pub unsafe extern "C" fn sift_agg_par_node_summary(pn: *const CSiftAggParNode, o
         );
     }
 }
+/// The shape of a parallel aggregate before its parts, children and lookup tables are known.
+pub fn par_shape(spec: &CSiftAggSpec, strategy: u32, nworkers: c_int, expected_bytes: f64) -> CSiftAggParShape {
+    let naggs = spec.calls.len();
+    CSiftAggParShape {
+        strategy,
+        nworkers,
+        n_aggs: naggs as u32,
+        n_dist: spec.calls.iter().filter(|call| is_distinct_kind(call.kind)).count() as u32,
+        max_chunks: sift_agg_par_chunks(strategy, expected_bytes),
+        radix_nparts: sift_agg_par_radix_parts(strategy, nworkers),
+        plain_slot_bytes: (size_of::<CSiftAggRecHdr>() + naggs.max(1) * size_of::<Acc>()) as u32,
+        mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
+        ..Default::default()
+    }
+}
 pub unsafe extern "C" fn sift_agg_par_shape_fill(
     sh: *mut CSiftAggParShape,
     sp: *const CSiftAggSpec,
     st: u32,
     nw: c_int,
-    np: u32,
-    prb: usize,
-    nc: u32,
-    nsd: u32,
+    n_parts: u32,
+    part_ref_bytes: usize,
+    n_children: u32,
+    n_staged_dead: u32,
     bgt: f64,
-    lkb: usize,
+    lookup_bytes: usize,
 ) {
     unsafe {
-        let naggs = (*sp).calls.count();
         *sh = CSiftAggParShape {
-            strategy: st,
-            nworkers: nw,
-            n_parts: np,
-            _pad0: 0,
-            part_ref_bytes: prb,
-            n_children: nc,
-            n_staged_dead: nsd,
-            n_aggs: naggs as u32,
-            n_dist: sift_agg_par_count_distinct(sp.cast()),
-            granules_total: 0,
-            max_chunks: sift_agg_par_chunks(st, bgt),
-            radix_nparts: sift_agg_par_radix_parts(st, nw),
-            plain_slot_bytes: (size_of::<CSiftAggRecHdr>() + (naggs.max(1) as usize) * size_of::<Acc>()) as u32,
-            lookup_bytes: lkb,
-            mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
-            prefix_bytes: 0,
-            leader_bytes: 0,
-            shared_bytes: 0,
-            consumers: 0,
-            _pad1: 0,
+            n_parts,
+            part_ref_bytes,
+            n_children,
+            n_staged_dead,
+            lookup_bytes,
+            ..par_shape(&*sp, st, nw, bgt)
         };
     }
 }
@@ -488,18 +489,14 @@ unsafe fn estimate_shape(
             size_of::<Acc>(),
             get_hash_memory_limit() as u64,
         );
-        sift_agg_par_shape_fill(
-            &raw mut pn.shape,
-            pn.spec,
-            st,
-            nw,
-            pn.plan.nrefs,
-            pn.plan.ref_bytes,
-            pn.nsources as u32,
-            pn.plan.nstaged,
-            bgt,
-            lkb,
-        );
+        pn.shape = CSiftAggParShape {
+            n_parts: pn.plan.nrefs,
+            part_ref_bytes: pn.plan.ref_bytes,
+            n_children: pn.nsources as u32,
+            n_staged_dead: pn.plan.nstaged,
+            lookup_bytes: lkb,
+            ..par_shape(&*pn.spec, st, nw, bgt)
+        };
         pn.shape.leader_bytes = ldr;
         if !sift_agg_par_admit_fits((&raw const pn.shape).cast(), pn.plan_window) {
             pn.alone = true;

@@ -1,10 +1,6 @@
 10	block	sbbf_probe_word_neon
 9	block	sift_rs_crash_reap_leftovers
-1	const	ARENA_ALIGN
 1	const	BUDGET_MAINT_MEM
-1	const	RADIX_BLOCK_FIRST
-1	const	RADIX_LINE
-1	const	RADIX_PARTS
 1	const	SIFT_COL_ARR_NOIMAGE
 1	const	SIFT_ERR_LIMIT
 1	const	SIFT_GROUP_PAGES
@@ -52,7 +48,6 @@
 20	fn	sift_like_find_neon
 19	fn	sift_like_fold_ascii_neon
 18	fn	sift_like_has_high_neon
-9	fn	sift_radix_mark
 11	fn	sift_rs_crash_end
 13	fn	sift_rs_par_next_range
 6	fn	sift_rs_quar_find
@@ -62,15 +57,11 @@
 12	fn	sift_sbbf_probe_all_at
 6	fn	sift_tidbridge_probe_tid
 14	fn	spill_add
-11	fn	topk_sift_up
 18	fn	vblock_load16_avx512
 8	fn	wide_and_count_k
 6	struct	CConnItem
 8	struct	CNameChange
 7	struct	CPaceLoad
-10	struct	CParTopK
-7	struct	CRadixOut
-5	struct	CRadixStream
 7	struct	CScopeRel
 6	struct	CShmArena
 7	struct	CShmErr

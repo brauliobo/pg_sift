@@ -31,14 +31,15 @@ use crate::par::path::*;
 use crate::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
 use crate::par::threads::sift_rs_par_distinct_why;
 use crate::par::units::sift_agg_par_stream_size;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_OSA;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
-use sift_pg_sys::pg::{get_hash_memory_limit, max_parallel_workers_per_gather};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg::{self as sys, get_hash_memory_limit, max_parallel_workers_per_gather};
 unsafe fn unsafe_wk(
     r: *mut sift_abi::HostPlannerInfo,
     sp: &CSiftAggSpec,
@@ -69,39 +70,42 @@ pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *
         sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.sets.count(), max_d)
     }
 }
-unsafe fn stmt_ser_why(
-    r: *const sift_abi::HostPlannerInfo,
+type Root<'a> = PgRef<'a, sys::PlannerInfo>;
+type Rel<'a> = PgRef<'a, sys::RelOptInfo>;
+fn no_workers_planned(root: Root<'_>, rel: Rel<'_>) -> bool {
+    !rel.consider_parallel() || !root.glob().is_some_and(|glob| glob.parallel_mode_ok())
+}
+fn statement_serial_why(root: Root<'_>, rel: Rel<'_>) -> Option<&'static CStr> {
+    no_workers_planned(root, rel).then_some(c"PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor")
+}
+unsafe fn planned<'a>(
+    root: *const sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
-) -> Result<*const c_char, SiftError> {
-    let rf = node_fields(17, rel.cast())?;
-    let rtf = node_fields(19, r.cast())?;
-    if rf[3] == 0 || rtf[1] == 0 {
-        Ok(c"PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor".as_ptr())
-    } else {
-        Ok(ptr::null())
+) -> Result<(Root<'a>, Rel<'a>), SiftError> {
+    unsafe { PgRef::from_raw(root.cast()).zip(PgRef::from_raw(rel.cast())) }
+        .ok_or_else(|| SiftError::invariant("a path without a planner or a relation"))
+}
+/// Why the rows of a table are read by one process, when workers are allowed at all.
+pub fn rows_serial_why(root: Root<'_>, rel: Rel<'_>, joins: bool) -> Option<&'static CStr> {
+    // SAFETY: a setting of this backend.
+    if unsafe { max_parallel_workers_per_gather } <= 0 {
+        return None;
     }
+    Some(statement_serial_why(root, rel).unwrap_or(if joins {
+        c"the lookup tables of its joins are loaded by the process that runs the scan"
+    } else {
+        c"a Top-N of rows reads its units in one process"
+    }))
 }
 pub unsafe extern "C" fn sift_agg_par_rows_serial_why(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
     joins: bool,
 ) -> *const c_char {
-    unsafe {
-        pwt_pg_entry(|| {
-            if max_parallel_workers_per_gather <= 0 {
-                return Ok(ptr::null());
-            }
-            let w = stmt_ser_why(r, rel)?;
-            if !w.is_null() {
-                return Ok(w);
-            }
-            Ok(if joins {
-                c"the lookup tables of its joins are loaded by the process that runs the scan".as_ptr()
-            } else {
-                c"a Top-N of rows reads its units in one process".as_ptr()
-            })
-        })
-    }
+    pwt_pg_entry(|| {
+        let (root, rel) = unsafe { planned(r, rel) }?;
+        Ok(rows_serial_why(root, rel, joins).map_or(ptr::null(), CStr::as_ptr))
+    })
 }
 unsafe fn quals_subp(ri: *const sift_abi::PgList) -> Result<bool, SiftError> {
     let mut h = false;
@@ -326,9 +330,9 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             if max_parallel_workers_per_gather <= 0 {
                 return Ok(ptr::null());
             }
-            let why = stmt_ser_why(root, rel)?;
-            if !why.is_null() {
-                return Ok(why);
+            let (planner, scanned) = planned(root, rel)?;
+            if let Some(why) = statement_serial_why(planner, scanned) {
+                return Ok(why.as_ptr());
             }
             let pf = node_fields(15, path.cast())?;
             let pe = node_fields(16, path.cast())?;
@@ -439,9 +443,9 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if sp.derived_preagg != 0 && (sp.ext.is_null() || !(*sp.ext).unnest) {
                 return Ok(c"this preagg mode can only be folded by the leader".as_ptr());
             }
-            let w_stmt = stmt_ser_why(root, rel)?;
-            if !w_stmt.is_null() {
-                return Ok(w_stmt);
+            let (planner, scanned) = planned(root, rel)?;
+            if let Some(why) = statement_serial_why(planner, scanned) {
+                return Ok(why.as_ptr());
             }
             let cp = par_safe_ch(root, cp_in.cast(), sp.ext)?;
             if !sp.ext.is_null() {
@@ -674,6 +678,45 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
         })
     }
 }
+/// Whether a worker may run a join above the scan of `spec`, whose results `out` returns.
+pub fn join_parallel_safe(
+    root: Root<'_>,
+    rel: Rel<'_>,
+    out: Rel<'_>,
+    spec: &CSiftAggSpec,
+    having: Option<PgRef<'_, sys::Node>>,
+    child_paths: PgListRef<'_, sys::Path>,
+) -> Result<bool, SiftError> {
+    let host_root = root.as_ptr().cast();
+    let having: *mut sys::Node = having.map_or(ptr::null_mut(), PgRef::as_ptr);
+    if no_workers_planned(root, rel) || spec.text_indexoid != 0 || spec.nparts > 0 {
+        return Ok(false);
+    }
+    // SAFETY: the planner object and the trees of the spec are live while the plan is made.
+    unsafe {
+        if c_try(|| agg_query_has_rls(host_root))?
+            || (agg_exact_float() && sift_agg_has_float_sum_avg(ptr::from_ref(spec).cast()))
+            || !c_try(|| sift_agg_spec_serial_why(host_root, ptr::from_ref(spec).cast()))?.is_null()
+            || unsafe_wk(host_root, spec, out.as_ptr().cast(), having.cast())?
+        {
+            return Ok(false);
+        }
+        let target = out.reltarget().map_or(ptr::null_mut(), |target| (*target.as_ptr()).exprs);
+        let check = c_try(|| lappend(lappend(lappend(ptr::null_mut(), spec.indexqual), target.cast()), having.cast()))?;
+        if c_try(|| agg_node_has_exec_param(check.cast()))? {
+            return Ok(false);
+        }
+        for a in list_iter_ptr::<u8>(spec.gen_written.cast()) {
+            if !c_try(|| sift_agg_gen_serial_why(host_root, a.cast()))?.is_null() {
+                return Ok(false);
+            }
+        }
+        if !spec.ext.is_null() && (*spec.ext).unnest && spec.is_table {
+            return Ok(false);
+        }
+    }
+    Ok(child_paths.iter().flatten().all(|path| path.parallel_safe() && path.param_info().is_none()))
+}
 pub unsafe extern "C" fn sift_agg_join_parallel_safe(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRel,
@@ -682,41 +725,8 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
     hv: *mut c_void,
     cp: *mut sift_abi::PgList,
 ) -> bool {
-    unsafe {
-        pwt_pg_entry(|| {
-            let rtf = node_fields(19, root.cast())?;
-            let rf = node_fields(17, rel.cast())?;
-            let of = node_fields(18, out.cast())?;
-            if rtf[1] == 0
-                || rf[3] == 0
-                || c_try(|| agg_query_has_rls(root))?
-                || (*sp).text_indexoid != 0
-                || (*sp).nparts > 0
-                || (agg_exact_float() && sift_agg_has_float_sum_avg(sp.cast()))
-                || !c_try(|| sift_agg_spec_serial_why(root, sp.cast()))?.is_null()
-                || unsafe_wk(root, &*(sp), out, hv)?
-            {
-                return Ok(false);
-            }
-            let check_list = c_try(|| lappend(lappend(lappend(ptr::null_mut(), (*sp).indexqual), u64_p(of[1])), hv))?;
-            if c_try(|| agg_node_has_exec_param(check_list.cast()))? {
-                return Ok(false);
-            }
-            for a in list_iter_ptr::<u8>((*sp).gen_written.cast()) {
-                if !c_try(|| sift_agg_gen_serial_why(root, a.cast()))?.is_null() {
-                    return Ok(false);
-                }
-            }
-            if !(*sp).ext.is_null() && (*(*sp).ext).unnest && (*sp).is_table {
-                return Ok(false);
-            }
-            for ch in list_iter_ptr::<u8>(cp.cast()) {
-                let cf = node_fields(15, ch)?;
-                if cf[4] == 0 || cf[3] != 0 {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })
-    }
+    pwt_pg_entry(|| unsafe {
+        let ((root, rel), (_, out)) = (planned(root, rel)?, planned(root, out.cast())?);
+        join_parallel_safe(root, rel, out, &*sp, PgRef::from_raw(hv.cast()), PgListRef::from_raw(cp.cast()))
+    })
 }
