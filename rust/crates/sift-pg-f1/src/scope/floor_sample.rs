@@ -5,9 +5,10 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
-    SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
-    sift_rs_scope_fill_expand, sift_rs_scope_fill_member, sift_scope_fill_stamps, sift_scope_stamp_older,
+    ScopeFillState, SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end, sift_rs_scope_fill_member,
+    sift_scope_fill_stamps, sift_scope_stamp_older,
 };
+use crate::scope::fill_expand::expand_scope_count;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -239,9 +240,6 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
             let snap = guard(|| RegisterSnapshot(GetTransactionSnapshot()))?;
             let table = TableRows::new(heap.cast(), snap);
             let mut members = ScopeMembers::default();
-            let mut row: *mut u32 = ptr::null_mut();
-            let mut key: *mut i64 = ptr::null_mut();
-            let mut rowcap = 0u32;
             let run_res = (|| -> Result<(), SiftError> {
                 for s in 0..(nscopes as usize) {
                     let attribute = scope_attribute(index, heap, s as c_int)?;
@@ -264,19 +262,9 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
                         if nrows == 0 {
                             continue;
                         }
-                        let ent = sift_pg_base::guard::result_out(0u32, |output| {
-                            sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                                f: fill,
-                                scope: s as c_int,
-                                fk: members.keys.as_ptr().cast_mut(),
-                                nulls: members.nulls.as_ptr().cast_mut(),
-                                nrows,
-                                row_out: &mut row,
-                                key_out: &mut key,
-                                cap_io: &mut rowcap,
-                                out_n: output,
-                            })
-                        })?;
+                        let st = &mut *(*fill).state.cast::<ScopeFillState>();
+                        let nulls = (!members.nulls.is_empty()).then_some(members.nulls.as_slice());
+                        let ent = expand_scope_count(st, s, &members.keys, nulls)?;
                         runs[n] = (nrows, ent);
                         rows_sum += f64::from(nrows);
                         entries_sum += f64::from(ent);
