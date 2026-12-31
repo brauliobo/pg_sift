@@ -233,8 +233,11 @@ pub(crate) unsafe fn bind_index_quals(
     } else {
         ptr::null_mut()
     };
-    unsafe { *p_arr.add(1) = vq.cast() };
-    ok = ok && (ispec.vqual.is_null() || !vq.is_null());
+    let bound = unsafe {
+        *p_arr.add(1) = vq.cast();
+        vq.as_ref()
+    };
+    ok = ok && (ispec.vqual.is_null() || bound.is_some_and(|vq| vq.nexcl == 0 && vq.ndpred == 0));
     Ok((i64::from(parsed.count), ok))
 }
 pub(crate) unsafe fn storage_read_step(

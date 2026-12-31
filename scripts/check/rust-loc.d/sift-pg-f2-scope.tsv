@@ -1,6 +1,7 @@
-37891
+37894
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec
 +50	unsafe removal, pass A
 +2	bug fix: an unnest arm with its own filters takes no verdicts of the shared scan
++3	bug fix: apply NOT IN and LIKE on a dimension of a stored scope summary

@@ -413,6 +413,7 @@ TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_text_codes_lagged
 TESTING_REGRESS += col/f2/scope_topk_multiblock_refresh
 TESTING_REGRESS += col/f2/scope_two_level_costing
+TESTING_REGRESS += col/f2/scope_two_level_filters
 TESTING_REGRESS += col/f2/scope_twohop_redundant_via
 TESTING_REGRESS += col/f2/scope_unmaintained_delta_overlay
 TESTING_REGRESS += col/f2/scope_unreferenced_col_handoff
