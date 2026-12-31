@@ -58,7 +58,7 @@ test/expected/agg/explain_sift_telemetry_1.out	18d9ed51dfa24c1aa3f6c552dcd5f201b
 test/expected/agg/explain_sift_telemetry_1.out	45388f07c6602bcda61aa1722dda80e4deea8b69	17	
 test/expected/agg/explain_sift_telemetry_1.out	4cc39a0ebeec01ba4d10f438a3870ff10d671694	17	sift_lines
 test/expected/agg/explain_sift_telemetry_1.out	4ef2d4974848c05720948a2238a9a5cad4a33dc9	17	
-test/expected/agg/explain_sift_telemetry_1.out	733deff58f575c8aa3efa0b76f5d0f09af2371f5	17	
+test/expected/agg/explain_sift_telemetry_1.out	70adcbbf734d90a79c99f8e22e6abb8ac936bf21	17	
 test/expected/agg/explain_sift_telemetry_1.out	88688399a4a125fc8f86eb56ac429a79a2c331f3	17	3           | 400          | 0
 test/expected/agg/explain_sift_telemetry_1.out	c7efad14408d103cbc9434754000f41c749dfcce	17	
 test/expected/agg/explain_sift_telemetry_1.out	e9dd907c1ebaad8b550b5478dee5453c0c1adf45	17	sift_lines
@@ -296,12 +296,9 @@ test/expected/agg/scope/refusals_3.out	5cca99ee72c276414267a4779d1cb9694ccc3e0e	
 test/expected/agg/scope/refusals_3.out	6331434bb0658854fc3aeb6bcc995e64a547aa91	18	nested IN, the scope relation inside the sub-select     | scope read
 test/expected/agg/scope/refusals_3.out	89376a7e46a2c6b9f06cedc08227d66180a77a04	18	MATERIALIZED CTE                                        | scope read
 test/expected/agg/scope/refusals_3.out	a55f8a2d3a066de7aabafc5ff813ea8d7b6ce2e6	18	a join and an IN over the scope relation                | scope read
-test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8bcf	17	built | member of an object    | t    | scope read | read
-test/expected/agg/scope/virtual_leaf_1.out	85bcd02130e3285b7589cd782f7000b6686de6da	17	write buffer | member of an object    | t    | scope read | read
-test/expected/agg/scope/virtual_leaf_1.out	b554fa5d1940b59969ec11de079d4eb838edd4e0	17	pairs moved | member of an object    | t    | scope read | read
-test/expected/agg/scope/virtual_leaf_2.out	3dcd2dce48d195797200539eb3c72b877e499c52	17	state    |         shape          | same |    node    | scope
-test/expected/agg/scope/virtual_leaf_2.out	9bb086a562fc28cd0a7dbea70a142b417ef68677	17	state     |         shape          | same |    node    | scope
-test/expected/agg/scope/virtual_leaf_2.out	cbb4667fd9c6ac679eb80b2fba74a9b7403de0b9	17	state |         shape          | same |    node    | scope
+test/expected/agg/scope/virtual_leaf_2.out	0b1eae081b765c7db7af36209b2759e46520b14e	17	state     |         shape          | same |    node    | scope
+test/expected/agg/scope/virtual_leaf_2.out	0b7137411b2fe776e26e3fde7710ef5ef93861cc	17	state |         shape          | same |    node    | scope
+test/expected/agg/scope/virtual_leaf_2.out	771b7f1c6ef711f414638a96124defc6e64b7d0e	17	state    |         shape          | same |    node    | scope
 test/expected/agg/semi_same_table_1.out	acd646fad5b5064d8b12e1fac7cc927ed7357775	17 19	0 | f
 test/expected/agg/spill_context_1.out	b5baa3c8ff9473ed7d1774d9f629ee41e3d38c5f	17	spill_over_the_li
 test/expected/agg/spill/contexts_1.out	a1a88f183c421b68450005b5a927dbb44c767626	17	kind     | select_ | insert_ | volatile_
