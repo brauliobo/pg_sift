@@ -264,7 +264,7 @@ fn finish_result(rc: &mut RunCtx<'_>) -> u32 {
     }
 }
 fn keep_best(c: &mut [GpuCandidate], k: usize, desc: bool, nulls_first: bool) -> usize {
-    if c.len() <= k {
+    if c.len() < k {
         return c.len();
     }
     if k > 0 {
