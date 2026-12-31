@@ -495,8 +495,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
-          restore-keys: pg-assert-18-
+          key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh', 'scripts/build/pg-assert-fill.patch') }}
       - name: Build PostgreSQL 18 with assertions
         id: pg-prefix
         run: |

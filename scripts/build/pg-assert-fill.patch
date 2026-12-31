@@ -1,0 +1,31 @@
+--- a/src/backend/utils/mmgr/memdebug.c
++++ b/src/backend/utils/mmgr/memdebug.c
+@@ -74,17 +74,24 @@
+ void
+ randomize_mem(char *ptr, size_t size)
+ {
++	static unsigned char pattern[251 * 32];
+ 	static int	save_ctr = 1;
+ 	size_t		remaining = size;
+ 	int			ctr;
+ 
+ 	ctr = save_ctr;
+ 	VALGRIND_MAKE_MEM_UNDEFINED(ptr, size);
+-	while (remaining-- > 0)
++	if (pattern[0] == 0)
++		for (size_t i = 0; i < sizeof(pattern); i++)
++			pattern[i] = i % 251 + 1;
++	while (remaining > 0)
+ 	{
+-		*ptr++ = ctr;
+-		if (++ctr > 251)
+-			ctr = 1;
++		size_t		chunk = Min(remaining, sizeof(pattern) - (ctr - 1));
++
++		memcpy(ptr, pattern + ctr - 1, chunk);
++		ptr += chunk;
++		remaining -= chunk;
++		ctr = (ctr - 1 + chunk) % 251 + 1;
+ 	}
+ 	VALGRIND_MAKE_MEM_UNDEFINED(ptr - size, size);
+ 	save_ctr = ctr;

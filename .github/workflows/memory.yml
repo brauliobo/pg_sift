@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
+          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh', 'scripts/build/pg-assert-fill.patch') }}
       - name: Build PostgreSQL 18 for valgrind
         run: echo "$(PG_ASSERT_MAJOR=18 scripts/build/pg-assert.sh --valgrind)/bin" >> "$GITHUB_PATH"
       - name: Memcheck over the curated list
@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
+          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh', 'scripts/build/pg-assert-fill.patch') }}
       - name: Build PostgreSQL 18 for valgrind
         run: echo "$(PG_ASSERT_MAJOR=18 scripts/build/pg-assert.sh --valgrind)/bin" >> "$GITHUB_PATH"
       - name: Massif over the slope cases

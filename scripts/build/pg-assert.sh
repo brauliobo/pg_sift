@@ -12,9 +12,9 @@
 # --inject: a prefix of its own (<version>-assert-inject) built with --enable-injection-points, with the injection_points test module installed (the TAP tests that stop a
 # worker at a named point of its code, no sleeps: test/t/*inject*)
 #
-# ICU is built in (the locale tests, the "en-x-icu" collation and the nondeterministic ones need it; the prefix name has it so that a build in use keeps its own).
+# ICU is built in (the locale tests, the "en-x-icu" collation and the nondeterministic ones need it).
 # The pinned minors are the ones of the distribution server this was written against (18.7; 17.11 for the 17 branch, 19.0 for the 19 one), the tarball is
-# checked against the sha256 below. Prefix: $SIFT_PG_CACHE (default ${XDG_CACHE_HOME:-~/.cache}/sift/pg)/<version>-assert[-valgrind]; the
+# checked against the sha256 below. Prefix: $SIFT_PG_CACHE (default ${XDG_CACHE_HOME:-~/.cache}/sift/pg)/<version>-assert[-valgrind][-inject]-<recipe>; the
 # tarballs are kept in $SIFT_PG_CACHE/src. A build takes about five minutes (nice, 4 jobs, the install and the contrib modules too); it is not repeated while the recipe (version,
 # flags) is the same, and concurrent callers wait for each other. The prefix has the pgxs tree, pg_regress, the TAP perl modules, the
 # contrib modules the tests use and share/valgrind.supp (src/tools/valgrind.supp of the same tree). Needs: curl, bzip2, gcc, make, flex, bison, perl.
@@ -46,10 +46,13 @@ SUM=${PG_ASSERT_SHA256:-${SHA256[$V]:-}}
 [[ -n $SUM ]] || { echo "pg-assert: no sha256 for PostgreSQL $V (PG_ASSERT_SHA256)" >&2; exit 1; }
 
 CACHE=${SIFT_PG_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/pg}
-PREFIX=$CACHE/$V-assert-icu${VALGRIND:+-valgrind}${INJECT:+-inject}
 CPP="-DRANDOMIZE_ALLOCATED_MEMORY -DCATCACHE_FORCE_RELEASE${VALGRIND:+ -DUSE_VALGRIND}"
 CFLAGS_="-O1 -ggdb -fno-omit-frame-pointer"
-RECIPE="$V sha256=$SUM cassert debug tap icu CPPFLAGS=[$CPP] CFLAGS=[$CFLAGS_] contrib=[$CONTRIB]${INJECT:+ injection-points}"
+# RANDOMIZE_ALLOCATED_MEMORY writes its pattern byte by byte, 70% of the time of a test that plans many statements (every catalog scan allocates about 27 kB): the patch copies the same bytes in blocks
+FILL_PATCH=$(cd "$(dirname "$0")" && pwd)/pg-assert-fill.patch
+RECIPE="$V sha256=$SUM cassert debug tap icu CPPFLAGS=[$CPP] CFLAGS=[$CFLAGS_] contrib=[$CONTRIB]${INJECT:+ injection-points} fill=$("$(dirname "$0")/sha256.sh" "$FILL_PATCH" | cut -c1-64)"
+# a recipe has a prefix of its own: a server another checkout runs from an older one stays
+PREFIX=$CACHE/$V-assert${VALGRIND:+-valgrind}${INJECT:+-inject}-$("$(dirname "$0")/sha256.sh" <<<"$RECIPE" | cut -c1-8)
 
 mkdir -p "$CACHE/src"
 exec 9>"$CACHE/.lock"
@@ -69,6 +72,7 @@ trap 'rm -rf "$WORK"' EXIT
 {
 	tar -xjf "$TARBALL" -C "$WORK"
 	cd "$WORK/postgresql-$V"
+	patch -s -F0 -p1 <"$FILL_PATCH"
 	# IPC::Run, which --enable-tap-tests needs, comes from the cache scripts/run/tap.sh fills
 	export PERL5LIB="${XDG_CACHE_HOME:-$HOME/.cache}/sift/perl5${PERL5LIB:+:$PERL5LIB}"
 	rm -rf "$PREFIX"

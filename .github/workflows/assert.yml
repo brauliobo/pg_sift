@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-assert-${{ matrix.pg }}-${{ hashFiles('scripts/build/pg-assert.sh') }}
+          key: pg-assert-${{ matrix.pg }}-${{ hashFiles('scripts/build/pg-assert.sh', 'scripts/build/pg-assert-fill.patch') }}
 
       - name: Build PostgreSQL ${{ matrix.pg }} with assertions
         run: |
@@ -129,7 +129,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
+          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh', 'scripts/build/pg-assert-fill.patch') }}
 
       - name: Build PostgreSQL 18 for valgrind
         run: |
