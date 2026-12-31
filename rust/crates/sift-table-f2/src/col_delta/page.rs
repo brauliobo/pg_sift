@@ -80,6 +80,19 @@ pub fn decode_head_page_stamp(page: &[u8]) -> Option<HeadPageStamp> {
     })
 }
 
+/// The place of a column delta page in its chain: `chain_pages` counts the page and those before it.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CdPageLink {
+    pub gen_id: u64,
+    pub prev_blk: u32,
+    pub chain_pages: u16,
+}
+
+pub fn decode_cd_page_link(page: &[u8; SIFT_RS_BLCKSZ]) -> CdPageLink {
+    let d = &page[PAGE_DATA_OFF..];
+    CdPageLink { gen_id: u64_at(page, OPAQUE_GEN_OFF), prev_blk: u32_at(d, 12), chain_pages: u16_at(d, 18) }
+}
+
 /// Decoded `(prev_blk, min_xid, max_xid)` from a `SiftColDeltaPageData` page (`dir_pg.c`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CdPagePrevXids {

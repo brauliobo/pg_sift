@@ -1,3 +1,4 @@
+use crate::cd::decoded::PointRec;
 use crate::common::init_page_recs;
 use crate::host::{sift_col_delta_collector_page, sift_col_delta_decode_col};
 use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
@@ -12,16 +13,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::PAGE_DATA_OFF;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::page;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPointRecInfo {
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub row_ordinal: u16,
-    pub pad: u16,
-    pub move_tid: u64,
-}
-const _: () = assert!(size_of::<CPointRecInfo>() == 24);
 pub unsafe fn sift_rs_cdc_page_recs_extract(
     page: *const c_char,
     idx: c_int,
@@ -98,36 +89,27 @@ pub unsafe fn sift_rs_cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, nco
     }
     true
 }
-pub unsafe fn sift_rs_cdp_scan_page_postings(
-    page: *const c_char,
-    out: *mut *mut CPointRecInfo,
-    n_out: &mut u32,
-) -> Result<(), SiftError> {
-    let mut items: Vec<CPointRecInfo> = Vec::with_capacity(64);
+/// # Safety
+/// `page` is a checked column delta page.
+pub unsafe fn page_point_recs(page: *const c_char) -> Vec<PointRec> {
+    let mut recs = Vec::with_capacity(64);
     unsafe {
         let (_, mut it) = init_page_recs(page, true);
         let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
-            let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) { mv.new_tid } else { 0 };
-            items.push(CPointRecInfo {
+            let move_tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) { mv.new_tid } else { 0 };
+            recs.push(PointRec {
                 part_gen: h.part_gen,
+                move_tid,
                 granule_id: h.granule_id,
+                xmin: h.xmin,
+                cid: h.cid,
                 row_ordinal: h.row_ordinal,
-                pad: 0,
-                move_tid: tid,
             });
         }
-        let buf = host_alloc(ptr::null_mut(), items.len().max(1) * size_of::<CPointRecInfo>(), 8, false)
-            .cast::<CPointRecInfo>();
-        if buf.is_null() {
-            return Err(SiftError::oom("out of memory allocating point postings array", String::new()));
-        }
-        sift_pg_base::guard::write_slice(buf, items.as_ref());
-        *out = buf;
-        *n_out = items.len() as u32;
     }
-    Ok(())
+    recs
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVisitPageStats {

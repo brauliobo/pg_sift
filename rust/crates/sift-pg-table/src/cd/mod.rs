@@ -2,6 +2,7 @@ pub mod api;
 pub mod api_io;
 pub mod bridge;
 pub mod compact;
+pub mod decoded;
 pub mod delta_events;
 pub mod dir_cov;
 pub mod dir_cov_pg;

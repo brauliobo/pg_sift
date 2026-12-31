@@ -7,7 +7,7 @@ use crate::cd::io::{
     sift_rs_col_delta_load_map_pruned, sift_rs_col_delta_part_att_bloom, sift_rs_col_delta_read_captured_chain,
 };
 use crate::cd::mapcache_ops::{ColDeltaMapcacheGetReq, sift_rs_col_delta_mapcache_get};
-use crate::cd::point::{CSiftColDeltaTarget, sift_rs_col_delta_data_head, sift_rs_col_delta_point};
+use crate::cd::point::{CSiftColDeltaTarget, sift_rs_col_delta_point};
 use crate::cd::scan::{
     SiftColDeltaScanRs, sift_rs_col_delta_scan_attach, sift_rs_col_delta_scan_begin, sift_rs_col_delta_scan_granule,
 };
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_col_delta_data_head(d: *mut CSiftColDeltaDiskReade
     unsafe {
         let dr = &*d;
         crate::common::tbl_pg_out(dr.rel, INVALID_BLOCK_NUMBER, |o| {
-            sift_rs_col_delta_data_head(dr.rel, dr.part_id, dr.snap_manifest_ver, tv.cast(), o)
+            crate::leaf::cd_exec::cdp_read_dir_head_try(dr.rel, dr.part_id, dr.snap_manifest_ver, tv.cast(), o)
         })
     }
 }

@@ -403,6 +403,7 @@ TESTING_REGRESS += col/track/own_statement_reads
 TESTING_REGRESS += col/track/rebaseline
 TESTING_REGRESS += col/track/same_xact_repeat
 TESTING_REGRESS += col/track/trigger_names
+TESTING_REGRESS += col/track/update_all_scattered
 TESTING_REGRESS += col/track/update_skip
 TESTING_REGRESS += col/track/update_visibility
 TESTING_REGRESS += col/track/updates_supersede

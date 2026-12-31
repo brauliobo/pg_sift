@@ -87,6 +87,7 @@ installcheck-col/scope/map_key_frequency_rank
 installcheck-col/scope/build_ordered_fanout_runs
 installcheck-col/scope/build_member_proj_em
 installcheck-col/track/same_xact_repeat
+installcheck-col/track/update_all_scattered
 installcheck-col/f2/pull_prune_zone_preload
 installcheck-col/hybrid_array_ops_default_index
 # Creates base index with Format 2 preagg='basic' and sift_scope (d6f9e980d2).

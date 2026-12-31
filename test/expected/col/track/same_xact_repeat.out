@@ -1,5 +1,5 @@
 -- One transaction updates the same rows of two granules again and again, after its earlier updates have spilled to the column delta chain of the index. Each update looks up the
--- published row in that chain: it reads only the records of the row's granule, the pages and records it reads per lookup stay the same from pass to pass (they do not grow with the
+-- published row in that chain: a page of the chain is decoded once and not for each lookup, the pages and records it reads per lookup stay the same from pass to pass (they do not grow with the
 -- changes the transaction made before), and the answers match a table without sift.
 \pset format unaligned
 SET client_min_messages = warning;
@@ -11,11 +11,10 @@ INSERT INTO rep SELECT i, i % 10, i FROM generate_series(1, 16384) i;
 INSERT INTO rep_plain SELECT * FROM rep;
 CREATE INDEX rep_c ON rep USING sift_col (id, tenant_id, counter_a) WITH (track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) rep, rep_plain;
-CREATE TEMP TABLE passes (pass int, lookups int8, pages int8, records int8, skipped int8, granule int8);
+CREATE TEMP TABLE passes (pass int, lookups int8, pages int8, records int8);
 CREATE FUNCTION lookup_work() RETURNS int8[] LANGUAGE sql AS $$
 	SELECT ARRAY[max(backend_visits) FILTER (WHERE resource_id = 'col_delta_point.visits'), max(backend_visits) FILTER (WHERE resource_id = 'visit_page.visits'),
-	             max(backend_visits) FILTER (WHERE resource_id = 'visit_page.records'), max(backend_visits) FILTER (WHERE resource_id = 'visit_page.batches_skipped'),
-	             max(backend_visits) FILTER (WHERE resource_id = 'visit_page.granule_records')]
+	             max(backend_visits) FILTER (WHERE resource_id = 'visit_page.records')]
 	FROM sift._test_phases() WHERE phase_id = 'table.delta.lookup' $$;
 CREATE FUNCTION pass(n int, q text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE a int8[] := lookup_work(); b int8[];
@@ -23,7 +22,7 @@ BEGIN
 	EXECUTE format(q, 'rep');
 	EXECUTE format(q, 'rep_plain');
 	b := lookup_work();
-	INSERT INTO passes VALUES (n, b[1] - a[1], b[2] - a[2], b[3] - a[3], b[4] - a[4], b[5] - a[5]);
+	INSERT INTO passes VALUES (n, b[1] - a[1], b[2] - a[2], b[3] - a[3]);
 END $$;
 DO $$ BEGIN
 	PERFORM pass(0, 'UPDATE %I SET counter_a = counter_a + 1 WHERE id > 8192');
@@ -32,15 +31,15 @@ DO $$ BEGIN
 	PERFORM pass(3, 'UPDATE %I SET counter_a = counter_a + 3 WHERE id %% 8192 BETWEEN 1 AND 1024');
 	PERFORM pass(4, 'UPDATE %I SET counter_a = counter_a + 4 WHERE id %% 8192 BETWEEN 1 AND 1024');
 END $$;
--- every pass after the initial spill (pass 0 uses the cached remap map while the chain is unindexed, 04da8a5bda) looked rows up in the chain. A lookup by address reads the
--- records of its own granule, and of a batch of another granule only the header it passes the batch over by. From the third pass on every row's earlier update is in the chain,
+-- every pass after the initial spill (pass 0 uses the cached remap map while the chain is unindexed, 04da8a5bda) looked rows up in the chain. A page of
+-- the chain is decoded once for all lookups, so few records are decoded for each of them. From the third pass on every row's earlier update is in the chain,
 -- and the next pass reads no more pages or records per lookup than the third.
 SELECT bool_and(lookups > 0) FILTER (WHERE pass > 0) AS looked_up,
-	bool_and(records <= granule + skipped) AS reads_own_granule,
+	bool_and(records <= 4 * lookups) AS few_records_per_lookup,
 	max(pages::numeric / lookups) FILTER (WHERE pass > 3) <= 1.1 * max(pages::numeric / lookups) FILTER (WHERE pass = 3) AS pages_per_lookup_flat,
 	max(records::numeric / lookups) FILTER (WHERE pass > 3) <= 1.1 * max(records::numeric / lookups) FILTER (WHERE pass = 3) AS records_per_lookup_flat
 FROM passes;
-looked_up|reads_own_granule|pages_per_lookup_flat|records_per_lookup_flat
+looked_up|few_records_per_lookup|pages_per_lookup_flat|records_per_lookup_flat
 t|t|t|t
 (1 row)
 -- the answers: the index read without and with sift, against the table without sift
