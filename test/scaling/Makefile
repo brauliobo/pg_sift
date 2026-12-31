@@ -46,6 +46,7 @@ $(patsubst %.c,$(OUT)/%.o,$(CASES)): $(OUT)/%.o: %.c op_counters.h
 	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 # the server leaves the crates call, as the unit harness builds them: not counted
+$(OUT)/pg/postgres/rt/guard.o: HOST_CFLAGS += -fexceptions
 $(HOST_PG_OBJS): $(OUT)/pg/%.o: $(ROOT)/%.c | $(OUT)/core/code_id.h
 	@mkdir -p $(@D)
 	@echo CC $<
