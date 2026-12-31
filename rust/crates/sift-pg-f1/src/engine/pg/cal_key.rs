@@ -2,7 +2,7 @@ use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::engine::stored::{Column, Groups};
+use crate::engine::stored::{Groups, VectorColumn};
 use crate::engine::{
     SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR, SVEC_I64,
     sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
@@ -197,8 +197,8 @@ impl CalendarKey {
         unsafe { opt_slice_mut(k.in_buf, SIFT_VEC_LEN)[row] = cal_group_value(k.typid, h, group) };
     }
     /// The keys of the first `n` rows; the next batch starts empty.
-    pub(crate) fn column(&mut self, n: usize) -> Result<Column<'_>, SiftError> {
-        unsafe { Ok(Column::new(*cal_key_vec(self.0, n as c_int)?)) }
+    pub(crate) fn column(&mut self, n: usize) -> Result<VectorColumn<'_>, SiftError> {
+        unsafe { Ok(VectorColumn::new(*cal_key_vec(self.0, n as c_int)?)) }
     }
 }
 unsafe fn cal_key_vec(ck: *mut SiftF1CalKeyC, n: c_int) -> Result<*mut SiftVecC, SiftError> {

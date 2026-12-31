@@ -116,13 +116,13 @@ impl<'a> Groups<'a> {
 
 /// One of the columns that a rollup groups by.
 #[derive(Debug)]
-pub(crate) struct Dim<'a> {
+pub(crate) struct GroupDim<'a> {
     pub(crate) leaf: c_int,
     key: &'a [i64],
     isnull: Option<&'a [u8]>,
     pub(crate) dict: Option<Dict<'a>>,
 }
-impl<'a> Dim<'a> {
+impl<'a> GroupDim<'a> {
     pub(crate) fn code(&self, tuple: usize) -> Option<i64> {
         (!self.isnull.is_some_and(|nulls| nulls[tuple] != 0)).then(|| self.key[tuple])
     }
@@ -136,14 +136,14 @@ impl<'a> Dim<'a> {
 #[derive(Debug)]
 pub(crate) struct Rollup<'a> {
     pub(crate) count: &'a [u32],
-    pub(crate) dims: Vec<Dim<'a>>,
+    pub(crate) dims: Vec<GroupDim<'a>>,
     pub(crate) measures: Vec<Measure<'a>>,
 }
 impl<'a> Rollup<'a> {
     unsafe fn of(r: &SiftSrcRollupC) -> Self {
         let n = r.ntuples as usize;
         unsafe {
-            let dims = (0..r.ndims.max(0) as usize).map(|j| Dim {
+            let dims = (0..r.ndims.max(0) as usize).map(|j| GroupDim {
                 leaf: r.dim[j],
                 key: opt_slice(r.key[j], n),
                 isnull: stored(r.isnull[j], n),
@@ -344,24 +344,29 @@ impl GroupTable {
         unsafe { cube_rd::sift_cpg_f1_agg_takes_cells(self.0) }
     }
     /// Merges `n` groups: a key of each column, none for the only group of a query without keys, and the aggregates of one group after the other.
-    pub(crate) fn merge(self, keys: &mut [Column<'_>], states: &[Acc], n: usize) -> Result<(), SiftError> {
+    pub(crate) fn merge(self, keys: &mut [VectorColumn<'_>], states: &[Acc], n: usize) -> Result<(), SiftError> {
         let mut columns: Vec<*mut SiftVecC> = keys.iter_mut().map(|key| ptr::from_mut(&mut key.vector)).collect();
         let columns = if columns.is_empty() { ptr::null() } else { columns.as_mut_ptr().cast_const() };
         unsafe { cube_rd::sift_cpg_f1_agg_merge_cells(self.0, columns, states.as_ptr(), n as u16) }
     }
     /// Merges `n` values into the distinct aggregate `aggregate` of the only group.
-    pub(crate) fn merge_distinct(self, aggregate: usize, mut values: Column<'_>, n: usize) -> Result<(), SiftError> {
+    pub(crate) fn merge_distinct(
+        self,
+        aggregate: usize,
+        mut values: VectorColumn<'_>,
+        n: usize,
+    ) -> Result<(), SiftError> {
         unsafe { cube_rd::sift_cpg_f1_agg_merge_dist(self.0, aggregate as c_int, &mut values.vector, n as u16) }
     }
 }
 
 /// A column of a batch for the group table.
 #[derive(Debug)]
-pub(crate) struct Column<'a> {
+pub(crate) struct VectorColumn<'a> {
     pub(crate) vector: SiftVecC,
     values: PhantomData<&'a mut [u8]>,
 }
-impl Column<'_> {
+impl VectorColumn<'_> {
     /// # Safety
     /// The pointers of `vector` hold its values as long as the column lives.
     pub(crate) const unsafe fn new(vector: SiftVecC) -> Self {
@@ -371,13 +376,13 @@ impl Column<'_> {
 
 /// The values of a batch: integers or texts. The texts are borrowed from the unit they come from and merged before it closes.
 #[derive(Debug)]
-pub(crate) struct Batch {
+pub(crate) struct VectorBatch {
     text: bool,
     ints: Vec<i64>,
     texts: Vec<SiftStrViewC>,
     valid: [u64; SIFT_VEC_WORDS + 1],
 }
-impl Batch {
+impl VectorBatch {
     pub(crate) const fn new() -> Self {
         Self { text: false, ints: Vec::new(), texts: Vec::new(), valid: [0; SIFT_VEC_WORDS + 1] }
     }
@@ -413,7 +418,7 @@ impl Batch {
     pub(crate) fn put_ints(&mut self, values: &[i64]) {
         self.ints[..values.len()].copy_from_slice(values);
     }
-    pub(crate) fn column(&mut self, n: usize, all_valid: bool) -> Column<'_> {
+    pub(crate) fn column(&mut self, n: usize, all_valid: bool) -> VectorColumn<'_> {
         let (data, kind) = if self.text {
             (self.texts.as_mut_ptr().cast(), SVEC_STRVIEW)
         } else {
@@ -422,6 +427,6 @@ impl Batch {
         let valid = if all_valid { ptr::null_mut() } else { self.valid.as_mut_ptr() };
         let vector =
             SiftVecC { data, valid, len: n as u16, all_valid, dense: true, r#type: kind as c_int, ..zero_vec() };
-        unsafe { Column::new(vector) }
+        unsafe { VectorColumn::new(vector) }
     }
 }

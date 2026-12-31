@@ -102,7 +102,8 @@ impl ViewBuf {
         }
         match v.r#type as u32 {
             SVEC_STRVIEW => {
-                let texts = unsafe { opt_slice(v.data.cast::<SiftStrViewC>(), n) };
+                let data: *const SiftStrViewC = v.data.cast();
+                let texts = unsafe { opt_slice(data, n) };
                 (self.texts, self.lengths) = texts.iter().map(text_parts).unzip();
                 view.kind = SIFT_CELL_STR as c_int;
                 (view.s, view.slen) = (self.texts.as_ptr(), self.lengths.as_ptr());

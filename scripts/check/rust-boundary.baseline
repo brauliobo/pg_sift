@@ -8,7 +8,7 @@ sift-pg-base	2	2
 sift-pg-bm25	207	140
 sift-pg-col	43	31
 sift-pg-core	15	84
-sift-pg-f1	375	221
+sift-pg-f1	364	205
 sift-pg-f2-agg	16	94
 sift-pg-f2-scope	37	29
 sift-pg-f2-scope-maint	138	232

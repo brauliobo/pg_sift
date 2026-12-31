@@ -3,7 +3,7 @@ use crate::engine::cube_abi::{SiftF1UnitSinkC, UnitOffer, register_box, zero_vec
 use crate::engine::cube_sinks::{GroupRef, SegCountState};
 use crate::engine::pg::unnest::{CellSinkSpec, ElementEmitter};
 use crate::engine::pred::{Pred, could_leave_out, zone_tests_net};
-use crate::engine::stored::{Batch, Rollup, ScanStats, Scratch, UnitReader, Value};
+use crate::engine::stored::{Rollup, ScanStats, Scratch, UnitReader, Value, VectorBatch};
 use crate::engine::unnest_orch::{RollupBinding, TupleSink, bind_rollup, fold_tuples};
 use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe};
 use crate::root::pg_callbacks::cur_mcxt;
@@ -35,13 +35,13 @@ pub(crate) struct UnCubeState {
     row_preds: Vec<Pred>,
     scratch: Scratch,
     states: Vec<Acc>,
-    columns: Vec<Batch>,
+    columns: Vec<VectorBatch>,
 }
 struct ElementSink<'s, 'a> {
     rollup: &'s Rollup<'a>,
     types: &'s [c_int],
     scratch: &'s Scratch,
-    columns: &'s mut [Batch],
+    columns: &'s mut [VectorBatch],
     emitter: &'s mut ElementEmitter,
 }
 impl TupleSink for ElementSink<'_, '_> {
@@ -60,7 +60,7 @@ impl TupleSink for ElementSink<'_, '_> {
             *vector = SiftVecC { r#type: kind, ..batch.column(n, false).vector };
         }
         self.emitter.emit(&mut vectors[..self.types.len()], states, n)?;
-        self.columns.iter_mut().for_each(Batch::clear);
+        self.columns.iter_mut().for_each(VectorBatch::clear);
         Ok(())
     }
 }
@@ -89,7 +89,7 @@ impl UnCubeState {
             aggregates,
             row_preds,
             scratch: unsafe { Scratch::new(cur_mcxt(), c"sift f1 unnest rollup") }?,
-            columns: (0..columns).map(|_| Batch::new()).collect(),
+            columns: (0..columns).map(|_| VectorBatch::new()).collect(),
         })
     }
     fn takes(&self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {

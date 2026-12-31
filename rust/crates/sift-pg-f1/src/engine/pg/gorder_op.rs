@@ -5,9 +5,10 @@ use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::gorder::GWalkRunSpec;
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::gorder::{
-    COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, GORD_SCAN_MIN, GORD_SCAN_MULT, GORD_ZONE_TESTS, RowReader, RowSlot,
-    SIFT_AGG_MAX_KEYS, SIFT_CMP_GT, SIFT_CRUN_HEAD_MAX, SiftF1GOrdKeepC, SiftRowsKeepC, SiftStoreQualsC, WalkHost,
-    WalkShape, Winners, cmp_clause, gord_answered, int_key_type, int_leaf, pin_values, ucol_add, walk_shape_init,
+    COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, GORD_SCAN_MIN, GORD_SCAN_MULT, GORD_ZONE_TESTS, HeapRowSlot,
+    RowReader, SIFT_AGG_MAX_KEYS, SIFT_CMP_GT, SIFT_CRUN_HEAD_MAX, SiftF1GOrdKeepC, SiftRowsKeepC, SiftStoreQualsC,
+    WalkHost, WalkShape, Winners, cmp_clause, gord_answered, int_key_type, int_leaf, pin_values, ucol_add,
+    walk_shape_init,
 };
 use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
@@ -189,9 +190,9 @@ pub(crate) unsafe fn begin_walk<'a>(
         uquals: true,
         quals: ptr::null_mut(),
         econtext: ptr::null_mut(),
-        stored: unsafe { RowSlot::for_values(heap)? },
-        confirmed: unsafe { RowSlot::for_table(heap)? },
-        exact: unsafe { RowSlot::for_table(heap)? },
+        stored: unsafe { HeapRowSlot::for_values(heap)? },
+        confirmed: unsafe { HeapRowSlot::for_table(heap)? },
+        exact: unsafe { HeapRowSlot::for_table(heap)? },
         reader: unsafe { RowReader::open(heap, snap)? },
         nblocks,
     });

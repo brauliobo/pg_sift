@@ -107,7 +107,8 @@ unsafe fn array_elements(array: u64) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let rd = pg::datum_get_array_type_p(array, true)?;
         let n = rd.6.max(0) as usize;
-        let (values, nulls) = (opt_slice(rd.4.cast::<u64>(), n), opt_slice(rd.5.cast::<bool>(), n));
+        let values: *const u64 = rd.4.cast();
+        let (values, nulls) = (opt_slice(values, n), opt_slice(rd.5.cast::<bool>(), n));
         Ok(values.iter().zip(nulls).filter(|&(_, &null)| !null).map(|(&value, _)| value).collect())
     }
 }

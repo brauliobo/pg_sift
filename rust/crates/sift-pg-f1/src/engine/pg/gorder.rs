@@ -77,8 +77,8 @@ impl Winners {
 }
 /// A slot for rows of a table. Dropping it gives it back.
 #[derive(Debug)]
-pub(crate) struct RowSlot(*mut HostSlot);
-impl RowSlot {
+pub(crate) struct HeapRowSlot(*mut HostSlot);
+impl HeapRowSlot {
     /// # Safety
     /// `heap` is open and stays so, like the current context, until the slot is dropped.
     pub(crate) unsafe fn for_table(heap: *mut HostRel) -> Result<Self, SiftError> {
@@ -105,13 +105,14 @@ impl RowSlot {
             let columns = row.i32s_2 as usize;
             let nulls = opt_slice_mut(row.p2.cast::<bool>(), columns);
             nulls.fill(true);
-            fill(opt_slice_mut(row.p1.cast::<usize>(), columns), nulls);
+            let values: *mut usize = row.p1.cast();
+            fill(opt_slice_mut(values, columns), nulls);
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0, b2: true).try_run()?;
         }
         Ok(())
     }
 }
-impl Drop for RowSlot {
+impl Drop for HeapRowSlot {
     fn drop(&mut self) {
         let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.0, b1: true).try_run() };
     }
@@ -130,7 +131,7 @@ impl RowReader {
         Ok(Self { fetch: fetch.p1.cast(), snapshot })
     }
     /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
-    pub(crate) fn read(&self, tid: &CItemPointerData, slot: &RowSlot) -> Result<bool, SiftError> {
+    pub(crate) fn read(&self, tid: &CItemPointerData, slot: &HeapRowSlot) -> Result<bool, SiftError> {
         let (block, offset) = (entry_block(tid), u32::from(tid.ip_posid));
         let read =
             pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot.0, u32s_0: block, u32s_1: offset);
@@ -182,11 +183,11 @@ pub(crate) struct WalkHost<'a> {
     pub quals: *mut sift_abi::PgList,
     pub econtext: *mut sift_abi::PgExprContext,
     /// The row of a unit, made of stored values.
-    pub stored: RowSlot,
+    pub stored: HeapRowSlot,
     /// The row that was read to confirm an entry.
-    pub confirmed: RowSlot,
+    pub confirmed: HeapRowSlot,
     /// The row of an exact entry.
-    pub exact: RowSlot,
+    pub exact: HeapRowSlot,
     pub reader: RowReader,
     pub nblocks: u32,
 }
@@ -407,7 +408,7 @@ impl WalkHost<'_> {
         Ok((true, holds))
     }
     /// The row of an entry that is known to be current.
-    pub(crate) fn exact_row(&self, t: &CItemPointerData) -> Result<&RowSlot, SiftError> {
+    pub(crate) fn exact_row(&self, t: &CItemPointerData) -> Result<&HeapRowSlot, SiftError> {
         if self.read(t, &self.exact)? {
             return Ok(&self.exact);
         }
@@ -418,7 +419,7 @@ impl WalkHost<'_> {
             t.ip_posid
         )))
     }
-    pub(crate) fn passes(&self, row: &RowSlot) -> Result<bool, SiftError> {
+    pub(crate) fn passes(&self, row: &HeapRowSlot) -> Result<bool, SiftError> {
         let test =
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals, p1: self.econtext, p2: row.0);
         Ok(unsafe { test.try_run() }?.b0)
@@ -428,7 +429,7 @@ impl WalkHost<'_> {
         &self,
         lead: Option<usize>,
         value: impl Fn(usize) -> Option<i64>,
-    ) -> Result<&RowSlot, SiftError> {
+    ) -> Result<&HeapRowSlot, SiftError> {
         self.stored.store(|values, nulls| {
             let at = (self.heap_att - 1) as usize;
             (nulls[at], values[at]) = (lead.is_none(), lead.unwrap_or(0));
@@ -443,7 +444,7 @@ impl WalkHost<'_> {
     /// Adds the keys of a row, copied into the current context.
     pub(crate) fn push_keys(
         &self,
-        row: &RowSlot,
+        row: &HeapRowSlot,
         values: &mut Vec<usize>,
         nulls: &mut Vec<bool>,
     ) -> Result<(), SiftError> {
@@ -466,7 +467,7 @@ impl WalkHost<'_> {
         }
         Ok(unsafe { pg::f4_datum(0, false, 0.0, true, text.as_ptr().cast(), text.len() as u32, false, 0)? } as usize)
     }
-    fn read(&self, t: &CItemPointerData, slot: &RowSlot) -> Result<bool, SiftError> {
+    fn read(&self, t: &CItemPointerData, slot: &HeapRowSlot) -> Result<bool, SiftError> {
         Ok(entry_block(t) < self.nblocks && self.reader.read(t, slot)?)
     }
 }

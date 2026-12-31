@@ -5,7 +5,7 @@ use crate::engine::pg::cal_key::CalendarKey;
 use crate::engine::pg::cube::{CubeBinding, bind_cube, leaf_type};
 use crate::engine::preagg_orch::{CubeAggregate, GroupFold, fold_groups};
 use crate::engine::pred::{Pred, could_leave_out, keep_cells, with_unit_verdicts};
-use crate::engine::stored::{Batch, GroupTable, Groups, ScanStats, Scratch, UnitReader};
+use crate::engine::stored::{GroupTable, Groups, ScanStats, Scratch, UnitReader, VectorBatch};
 use crate::engine::{F1P_NOTNULL, F1P_NULL, SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
 pub(crate) use crate::pagg::types::SIFT_PAGG_CAL_GROUPS;
 use core::ffi::{c_int, c_void};
@@ -43,8 +43,8 @@ pub struct CubeState {
     pub(super) need: SiftSrcRollupNeedC,
     scratch: Scratch,
     acc: Vec<Acc>,
-    keys: Batch,
-    values: Batch,
+    keys: VectorBatch,
+    values: VectorBatch,
 }
 /// The tests that a group of one column has to pass.
 #[derive(Copy, Clone)]
@@ -71,7 +71,7 @@ struct KeyedFold<'s, 'a> {
     tests: Option<GroupTests<'s>>,
     keyed: bool,
     cal_key: Option<&'s mut CalendarKey>,
-    keys: &'s mut Batch,
+    keys: &'s mut VectorBatch,
     group: GroupTable,
 }
 impl GroupFold for KeyedFold<'_, '_> {
@@ -408,8 +408,8 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             nprune,
             need,
             scratch: Scratch::new(cx, c"sift f1 cube sketches")?,
-            keys: Batch::new(),
-            values: Batch::new(),
+            keys: VectorBatch::new(),
+            values: VectorBatch::new(),
         };
         let raw = register_box(cx, state)?;
         (*raw).sink.arg = raw.cast();

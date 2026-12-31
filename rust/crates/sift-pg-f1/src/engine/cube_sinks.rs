@@ -4,7 +4,9 @@ use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::cube::bind_dict_count;
 use crate::engine::preagg_orch::GroupFold;
 use crate::engine::pred::{Pred, rollup_passes};
-use crate::engine::stored::{Batch, GroupTable, Groups, Presence, Rollup, ScanStats, SegmentId, UnitReader, Value};
+use crate::engine::stored::{
+    GroupTable, Groups, Presence, Rollup, ScanStats, SegmentId, UnitReader, Value, VectorBatch,
+};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
@@ -71,7 +73,7 @@ pub(super) struct RollupState {
     key_text: Vec<bool>,
     key_dims: Vec<c_int>,
     pred_dims: Vec<c_int>,
-    keys: Vec<Batch>,
+    keys: Vec<VectorBatch>,
 }
 impl RollupState {
     pub(super) fn open(key: &[c_int], key_text: &[bool], preds: &[Pred], need: &SiftSrcRollupNeedC) -> Option<Self> {
@@ -85,7 +87,7 @@ impl RollupState {
             key_text: key_text.to_vec(),
             key_dims: Vec::new(),
             pred_dims: Vec::new(),
-            keys: key.iter().map(|_| Batch::new()).collect(),
+            keys: key.iter().map(|_| VectorBatch::new()).collect(),
         })
     }
     pub(super) fn read<'a>(&mut self, unit: &UnitReader<'a>, preds: &[Pred]) -> Result<Option<Rollup<'a>>, SiftError> {
@@ -134,7 +136,7 @@ impl GroupFold for RollupFold<'_, '_> {
     fn flush(&mut self, states: &[Acc], n: usize) -> Result<(), SiftError> {
         let mut columns: Vec<_> = self.state.keys.iter_mut().map(|keys| keys.column(n, false)).collect();
         self.group.merge(&mut columns, states, n)?;
-        self.state.keys.iter_mut().for_each(Batch::clear);
+        self.state.keys.iter_mut().for_each(VectorBatch::clear);
         Ok(())
     }
 }
@@ -144,7 +146,7 @@ pub(super) fn merge_group_values(
     aggregate: usize,
     h: &Groups<'_>,
     text: bool,
-    values: &mut Batch,
+    values: &mut VectorBatch,
     keeps: impl Fn(usize) -> Result<bool, SiftError>,
 ) -> Result<(), SiftError> {
     values.start(text);
@@ -169,7 +171,7 @@ pub(super) fn merge_presence(
     table: GroupTable,
     aggregate: usize,
     presence: &Presence<'_>,
-    values: &mut Batch,
+    values: &mut VectorBatch,
 ) -> Result<(), SiftError> {
     values.start(false);
     let (keys, words, mut merged) = (presence.keys, presence.words, Ok(()));

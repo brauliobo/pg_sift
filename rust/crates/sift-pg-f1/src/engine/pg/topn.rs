@@ -3,9 +3,9 @@ use crate::common::key_to_tid;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg::gorder::{
-    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, RowReader, RowSlot, SIFT_CORDER_MAX_ROWS, SiftF1GOrdKeepC, SiftRowsKeepC,
-    TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, WalkShape, Winners, btree_strategy, gord_answered,
-    int_key_type, walk_shape_init,
+    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, HeapRowSlot, RowReader, SIFT_CORDER_MAX_ROWS, SiftF1GOrdKeepC,
+    SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, WalkShape, Winners, btree_strategy,
+    gord_answered, int_key_type, walk_shape_init,
 };
 use crate::engine::pg::gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
@@ -186,7 +186,7 @@ struct TopNSrc {
     winners: Winners,
     fetched: u64,
     reader: RowReader,
-    slot: RowSlot,
+    slot: HeapRowSlot,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let indkey = opt_slice(im.indkey, im.natts as usize);
             let keys = sh.keys.iter().map(|key| (key.typid, indkey[(key.attno - 1) as usize])).collect();
             let (skipped, fetched) = (winners.skipped, winners.fetched);
-            let (reader, slot) = (RowReader::open(heap, snap.cast())?, RowSlot::for_table(heap)?);
+            let (reader, slot) = (RowReader::open(heap, snap.cast())?, HeapRowSlot::for_table(heap)?);
             let s = Box::new(TopNSrc { cx, heap, keys, winners, fetched, reader, slot });
             index_close(index, NO_LOCK)?;
             let raw = Box::into_raw(s);

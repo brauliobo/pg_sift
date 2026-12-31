@@ -296,7 +296,8 @@ pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                 let n = s.unit.nrow as usize;
                 let (rows, overflow) = (opt_slice_mut(s.bits, n.div_ceil(64)), opt_slice(v.ovf, n.div_ceil(64)));
                 let pass = opt_slice(s.texts[ti].pass, d.n as usize);
-                if !keep_codes(rows, overflow, opt_slice(v.isnull, n), opt_slice(v.data.cast(), n), pass) {
+                let codes: *const u32 = v.data.cast();
+                if !keep_codes(rows, overflow, opt_slice(v.isnull, n), opt_slice(codes, n), pass) {
                     out = false;
                     return Ok(());
                 }

@@ -26,7 +26,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggScanStats;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
@@ -155,11 +155,12 @@ impl HybridSource {
             let mut tags = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: self.hot.cast_mut(), p1: b.tag.cast_mut(), i32s_3: c_int::from(b.n), p3: roots.as_mut_ptr(), b1: true);
             tags.try_call()?;
             let columns = self.columns.iter().filter_map(|column| column.slot).max().map_or(0, |last| last + 1);
+            let vectors: *const SiftVecC = b.col.cast();
             Ok(Some(HybridBatch {
                 n,
                 mask: (!b.mask.is_null()).then(|| opt_slice(b.mask, n.div_ceil(64))),
                 rows: tags.p2.cast(),
-                columns: opt_slice(b.col.cast(), columns),
+                columns: opt_slice(vectors, columns),
             }))
         }
     }
@@ -408,7 +409,7 @@ pub(crate) unsafe fn scope_key_pairs<'a>(
 pub(crate) fn palloc_copy<T: Copy>(values: &[T]) -> Result<*mut T, SiftError> {
     unsafe {
         let copy = palloc_cur(size_of_val(values).max(size_of::<T>()), false)?.cast::<T>();
-        ptr::copy_nonoverlapping(values.as_ptr(), copy, values.len());
+        write_slice(copy, values);
         Ok(copy)
     }
 }
