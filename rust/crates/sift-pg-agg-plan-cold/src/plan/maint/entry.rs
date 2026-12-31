@@ -13,8 +13,6 @@ use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
-#[repr(C, align(8))]
-struct MaintenanceErrorContext([u8; 256]);
 /* ---- Maintenance orchestration entrypoints ---- */
 pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const core::ffi::c_void {
     let mut ops: Option<&'static sift_abi::HostMaintOps> = None;
@@ -64,18 +62,28 @@ pub unsafe extern "C" fn sift_mops_promote(
     wait: bool,
     limit: c_int,
 ) -> c_int {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut n = 0;
-    unsafe { pg_result(index, || sift_rs_mops_promote(ops, index, wait, limit, (&raw mut ctx).cast(), &mut n)) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe {
+        pg_result(index, || {
+            n = sift_rs_mops_promote(&*ops, &*index, wait, limit)?;
+            Ok(())
+        });
+    }
     n
 }
 pub unsafe extern "C" fn sift_mops_make_room(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) -> bool {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut room = false;
-    unsafe { pg_result(index, || sift_rs_mops_make_room(ops, index, (&raw mut ctx).cast(), &mut room)) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe {
+        pg_result(index, || {
+            room = sift_rs_mops_make_room(&*ops, &*index)?;
+            Ok(())
+        });
+    }
     room
 }
 pub unsafe extern "C" fn sift_mops_merge_step(
@@ -83,9 +91,14 @@ pub unsafe extern "C" fn sift_mops_merge_step(
     index: *mut sift_abi::HostRel,
     wait: bool,
 ) -> bool {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut merged = false;
-    unsafe { pg_result(index, || sift_rs_mops_merge_step(ops, index, wait, (&raw mut ctx).cast(), &mut merged)) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe {
+        pg_result(index, || {
+            merged = sift_rs_mops_merge_step(&*ops, &*index, wait)?;
+            Ok(())
+        });
+    }
     merged
 }
 pub unsafe extern "C" fn sift_mops_after_seal(
@@ -93,32 +106,45 @@ pub unsafe extern "C" fn sift_mops_after_seal(
     index: *mut sift_abi::HostRel,
     allow_self_promote: bool,
 ) {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
-    unsafe {
-        pg_result(index, || sift_rs_mops_after_seal(ops, index, true, allow_self_promote, (&raw mut ctx).cast()))
-    };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe { pg_result(index, || sift_rs_mops_after_seal(&*ops, &*index, true, allow_self_promote)) };
 }
 pub unsafe extern "C" fn sift_mops_self_promote(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
-    unsafe { pg_result(index, || sift_rs_mops_after_seal(ops, index, false, true, (&raw mut ctx).cast())) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe { pg_result(index, || sift_rs_mops_after_seal(&*ops, &*index, false, true)) };
 }
 pub unsafe fn sift_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     promoted: *mut c_int,
 ) -> c_int {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut n = -1;
-    unsafe { pg_result(index, || sift_rs_mops_rewrite_ex(ops, index, (&raw mut ctx).cast(), promoted, &mut n)) };
+    // SAFETY: `ops`, `index`, and optional `promoted` are valid for this entry call.
+    unsafe {
+        pg_result(index, || {
+            let (rewritten, sealed) = sift_rs_mops_rewrite_ex(&*ops, &*index)?;
+            if let (Some(po), Some(val)) = (promoted.as_mut(), sealed) {
+                *po = val;
+            }
+            n = rewritten;
+            Ok(())
+        });
+    }
     n
 }
 pub unsafe extern "C" fn sift_mops_rewrite(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) -> c_int {
+    // SAFETY: `ops` and `index` are valid references for this entry call.
     unsafe { sift_mops_rewrite_ex(ops, index, ptr::null_mut()) }
 }
 pub unsafe fn sift_mops_f1_step(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) -> u32 {
-    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut res = 0;
-    unsafe { pg_result(index, || sift_rs_mops_f1_step(ops, index, (&raw mut ctx).cast(), &mut res)) };
+    // SAFETY: `ops` and `index` are valid references for this entry call.
+    unsafe {
+        pg_result(index, || {
+            res = sift_rs_mops_f1_step(&*ops, &*index)?;
+            Ok(())
+        });
+    }
     res as u32
 }
 /* ---- Quarantine orchestration entrypoints ---- */

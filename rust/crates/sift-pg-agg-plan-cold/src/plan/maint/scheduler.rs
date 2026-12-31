@@ -22,50 +22,29 @@ use sift_maint::orch::{
 };
 use sift_maint::types::MaintMode;
 use sift_pg_base::abi::engine::CSiftSegEntry;
-use sift_pg_base::host_result;
 sift_pg_base::pg_backend_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
 }
-pub unsafe fn sift_rs_mops_f1_step(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-    errctx_buf: *mut sift_abi::PgNode,
-    out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let began = sift_maint_host_now_us();
-        let snap = read_dir_snap_info(&*index)?;
-        let backoff_active = if snap.nsealed > 0 { snap.in_p0 } else { snap.in_bo };
-        if f1_step_should_defer(snap.flags, backoff_active) {
-            host_result!(sift_maint_host_schedule_f1_retry_try(index, snap.retry_at))?;
-            if let Some(o) = out.as_mut() {
-                *o = SIFT_MSTEP_DEFERRED;
-            }
-            return Ok(());
-        }
-        let mut promoted = 0;
-        sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted)?;
-        if promoted > 0 {
-            sift_pg_base::host_result!(sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began))?;
-            if let Some(o) = out.as_mut() {
-                *o = SIFT_MSTEP_MORE;
-            }
-            return Ok(());
-        }
-        let mut merged = false;
-        sift_rs_mops_merge_step(ops, index, false, errctx_buf, &mut merged)?;
-        if merged {
-            host_result!(sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began))?;
-            if let Some(o) = out.as_mut() {
-                *o = SIFT_MSTEP_MORE;
-            }
-            return Ok(());
-        }
-        if let Some(o) = out.as_mut() {
-            *o = SIFT_MSTEP_DONE;
-        }
-        Ok(())
+pub fn sift_rs_mops_f1_step(
+    ops: &sift_abi::HostMaintOps,
+    index: &sift_abi::HostRel,
+) -> Result<c_int, sift_host::SiftError> {
+    let began = sift_maint_host_now_us();
+    let snap = read_dir_snap_info(index)?;
+    let backoff_active = if snap.nsealed > 0 { snap.in_p0 } else { snap.in_bo };
+    if f1_step_should_defer(snap.flags, backoff_active) {
+        sift_maint_host_schedule_f1_retry_try(index, snap.retry_at)?;
+        return Ok(SIFT_MSTEP_DEFERRED);
     }
+    if sift_rs_mops_promote(ops, index, false, 1)? > 0 {
+        sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began)?;
+        return Ok(SIFT_MSTEP_MORE);
+    }
+    if sift_rs_mops_merge_step(ops, index, false)? {
+        sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began)?;
+        return Ok(SIFT_MSTEP_MORE);
+    }
+    Ok(SIFT_MSTEP_DONE)
 }
 pub fn sift_rs_maint_vacuum_merge(
     ops: &sift_abi::HostMaintOps,
