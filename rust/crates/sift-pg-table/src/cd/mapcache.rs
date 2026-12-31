@@ -212,7 +212,11 @@ pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_h
 pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
 pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
 pub(super) use crate::leaf::cd_maint::{mc_xid_in_snap, mc_xid_settled_status};
-pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> Result<bool, SiftError> {
+pub(super) unsafe fn slot_settled_for(
+    s: &MapSlot,
+    info: &CMapCacheReqInfo,
+    vis: *mut c_void,
+) -> Result<bool, SiftError> {
     unsafe {
         if info.snap_type != SNAPSHOT_MVCC {
             return Ok(true);
@@ -239,7 +243,7 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
         Ok(true)
     }
 }
-pub(super) fn slot_hit(
+pub(super) unsafe fn slot_hit(
     s: &MapSlot,
     entry: *const c_void,
     info: &CMapCacheReqInfo,

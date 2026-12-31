@@ -212,7 +212,7 @@ pub unsafe fn sift_col_delta_scan_part_map(ds: *const SiftColDeltaScanRs) -> *mu
     let s = unsafe { &*ds };
     s.cur_key.and_then(|k| s.parts.get(&k)).map_or(ptr::null_mut(), |sp| sp.map)
 }
-fn scan_granule_impl(
+unsafe fn scan_granule_impl(
     s: &mut SiftColDeltaScanRs,
     entry: *const c_void,
     pin: *const c_void,

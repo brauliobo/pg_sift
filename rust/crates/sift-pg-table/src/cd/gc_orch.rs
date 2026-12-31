@@ -144,7 +144,10 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                         if !why.is_null() {
                             sift_pg_cd_corrupt_why(g.rel, why, g.pid);
                         }
-                        sift_rs_trail_set_from(g.t.rs.cast(), lo);
+                        sift_rs_trail_set_from(
+                            g.t.rs.cast::<sift_table_f2::col_delta::trail::TrailState>().as_mut(),
+                            lo,
+                        );
                         sift_pg_cd_manifest_read_cd(g.rel, g.e.as_ptr().cast(), &mut g.shrink_prefix);
                         g.shrink_prefix.delta_head_blkno = sift_rs_trail_dir_blk_at(g.t.rs.cast(), 1);
                         g.shrink_prefix.npages = lo as u16;
@@ -402,7 +405,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             let t_from = f.pre.npages - 1;
             let mut skip_n = 0u32;
             let _ = sift_rs_trail_page_meta(f.pre.rs.cast(), t_from, &mut skip_n);
-            sift_rs_trail_set_from(t.rs.cast(), t_from);
+            sift_rs_trail_set_from(t.rs.cast::<sift_table_f2::col_delta::trail::TrailState>().as_mut(), t_from);
             src = CSiftColDeltaPageSource {
                 ctx: (&raw mut t).cast(),
                 npages: t.npages - t_from,
@@ -432,7 +435,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             }
             f.stripped = f.stripped.max(plan.stripped);
             pl = fo_carry_plan(f, sift_pg_cd_entry_part_id(e.cast()), out, nout, &plan, &src, next);
-            sift_rs_trail_set_from(t.rs.cast(), 0);
+            sift_rs_trail_set_from(t.rs.cast::<sift_table_f2::col_delta::trail::TrailState>().as_mut(), 0);
             sift_col_delta_compact_plan_free(&mut plan);
         }
         sift_host_free(live);

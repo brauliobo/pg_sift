@@ -192,11 +192,8 @@ impl DiskDirHost for PgDiskDirHost {
         let _ = self.call_op(CdDiskOp::UnlockHead as i32, &mut arg);
     }
     fn parts_summary(&mut self, at: usize, len: usize) -> (u64, u64, u16) {
-        let (mut lo, mut hi, mut tb) = (0u64, 0u64, 0u16);
-        unsafe {
-            sift_rs_cddir_parts_summary(self.parts.add(at), len as i32, &mut lo, &mut hi, &mut tb);
-        }
-        (lo, hi, tb)
+        let slice = unsafe { opt_slice(self.parts.add(at), len) };
+        sift_rs_cddir_parts_summary(slice)
     }
     fn test_fault_commit(&mut self) -> Result<(), SiftError> {
         let mut arg = CDiskOpArg { i32_a: 0, ..CDiskOpArg::default() };

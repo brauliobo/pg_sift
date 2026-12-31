@@ -58,45 +58,33 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cddir_parts_summary(
-    parts: *const CSiftColDeltaBatch,
-    n: c_int,
-    lo_out: &mut u64,
-    hi_out: &mut u64,
-    tbits_out: &mut u16,
-) {
+pub fn sift_rs_cddir_parts_summary(parts: &[CSiftColDeltaBatch]) -> (u64, u64, u16) {
     let (mut lo, mut hi, mut tbits) = (0u64, 0u64, 0u16);
-    let _ = (core::mem::size_of::<CSiftColDeltaAnchor>(), ptr::null::<u8>());
-    if !parts.is_null() && n > 0 {
-        let slice = unsafe { opt_slice(parts, n.max(0) as usize) };
-        for p in slice {
-            lo = fxid_older(lo, p.min_xid);
-            if p.max_xid > hi {
-                hi = p.max_xid;
-            }
-            let pf = p.page_flags;
-            if (pf & SIFT_CDPG_DIRTY_TIME0) != 0 {
-                tbits |= 1 << 2;
-            }
-            if (pf & SIFT_CDPG_DIRTY_TIME1) != 0 {
-                tbits |= 1 << 3;
-            }
-            if (pf & SIFT_CDPG_DIRTY_SCOPE) != 0 {
-                tbits |= 1 << 4;
-            }
-            if (pf & SIFT_CDPG_LEAVES) != 0 {
-                tbits |= 1 << 5;
-            } else {
-                tbits |= 1 << 6;
-            }
+    for p in parts {
+        lo = fxid_older(lo, p.min_xid);
+        if p.max_xid > hi {
+            hi = p.max_xid;
         }
-        if (tbits & (1 << 5)) != 0 {
-            tbits &= !(1 << 6);
+        let pf = p.page_flags;
+        if (pf & SIFT_CDPG_DIRTY_TIME0) != 0 {
+            tbits |= 1 << 2;
+        }
+        if (pf & SIFT_CDPG_DIRTY_TIME1) != 0 {
+            tbits |= 1 << 3;
+        }
+        if (pf & SIFT_CDPG_DIRTY_SCOPE) != 0 {
+            tbits |= 1 << 4;
+        }
+        if (pf & SIFT_CDPG_LEAVES) != 0 {
+            tbits |= 1 << 5;
+        } else {
+            tbits |= 1 << 6;
         }
     }
-    *lo_out = lo;
-    *hi_out = hi;
-    *tbits_out = tbits;
+    if (tbits & (1 << 5)) != 0 {
+        tbits &= !(1 << 6);
+    }
+    (lo, hi, tbits)
 }
 pub unsafe fn sift_rs_cddir_cov_batches_extract(
     rel: *mut HostRel,

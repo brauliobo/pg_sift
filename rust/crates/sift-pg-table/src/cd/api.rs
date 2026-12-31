@@ -27,7 +27,7 @@ use core::ptr;
 use sift_abi::handles::{SiftPartTailView, SiftPartitionEntry};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{page_init, page_seal};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
@@ -206,11 +206,9 @@ pub unsafe fn sift_cddir_cov_page_append(
         let _ = sift_cddir_cov_page_room;
         cd_cddir_cov_append_prep(page, ents.as_ptr(), ents.len() as c_int, cov.len() as u32, ep);
         if !sift_rs_cddir_cov_page_append(
-            page,
-            ents.as_ptr(),
-            ents.len() as c_int,
-            cov.as_ptr(),
-            cov.len() as u32,
+            opt_slice_mut(page.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ),
+            ents,
+            cov,
             lo.value,
             hi.value,
         ) {
@@ -224,7 +222,10 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         if !sift_cddir_page_is_v2(p) || (*b).nbytes == 0 {
             return;
         }
-        if !sift_rs_cddir_cov_page_widen_last(p, opt_slice((*b).bytes, (*b).nbytes as usize)) {
+        if !sift_rs_cddir_cov_page_widen_last(
+            opt_slice_mut(p.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ),
+            opt_slice((*b).bytes, (*b).nbytes as usize),
+        ) {
             cd_invariant_fail(c"CDDIR v2 widen_last overflowed page".as_ptr());
         }
         page_seal(&mut *p.cast());

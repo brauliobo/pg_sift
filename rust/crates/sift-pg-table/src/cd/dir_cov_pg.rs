@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             return ERR_ROOM.as_ptr();
         }
         if v2 {
-            let cwhy = sift_cddir_cov_page_check(page);
+            let cwhy = sift_cddir_cov_page_check(opt_slice(page.cast::<u8>(), BLCKSZ));
             if !cwhy.is_null() {
                 return cwhy;
             }

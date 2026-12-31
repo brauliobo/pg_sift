@@ -133,8 +133,8 @@ pub unsafe fn sift_rs_trail_info(ptr: *const TrailState) -> TrailInfo {
         prefix_held: t.prefix_held,
     }
 }
-pub unsafe fn sift_rs_trail_set_from(ptr: *mut TrailState, from: c_int) {
-    if let Some(t) = unsafe { ptr.cast::<TrailState>().as_mut() } {
+pub fn sift_rs_trail_set_from(t: Option<&mut TrailState>, from: c_int) {
+    if let Some(t) = t {
         t.from = from.max(0) as usize;
     }
 }

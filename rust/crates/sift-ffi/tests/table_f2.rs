@@ -269,19 +269,15 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     ];
     let merged = sift_cddir_cov_sort_merge(&mut cov);
     assert_eq!(merged, 1);
-    // SAFETY: `cov` and `wanted` are valid slices.
-    unsafe {
-        let mut cnt = 0u32;
-        assert!(!sift_cddir_cov_for_gen(cov.as_ptr(), merged, 7, &mut cnt).is_null());
-        assert_eq!(cnt, 1);
-        assert!(sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 5));
-        assert!(!sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 3));
-        let mut wanted = [0u8; 4];
-        assert_eq!(cov_mark_pages(&cov[..merged as usize], 7, true, 4, 6, &mut wanted), 1);
-        assert_eq!(wanted, [0, 1, 0, 0]);
-        let mut empty_out = [CSiftCdCoverage::default(); 4];
-        assert_eq!(sift_cddir_cov_extract_records(&[], 0, opt_slice_mut(empty_out.as_mut_ptr(), 4),), 0);
-    }
+    let cov_merged = &cov[..merged as usize];
+    assert_eq!(sift_cddir_cov_for_gen(cov_merged, 7).len(), 1);
+    assert!(sift_cddir_cov_granule_dirty(cov_merged, 7, 5));
+    assert!(!sift_cddir_cov_granule_dirty(cov_merged, 7, 3));
+    let mut wanted = [0u8; 4];
+    assert_eq!(cov_mark_pages(cov_merged, 7, true, 4, 6, &mut wanted), 1);
+    assert_eq!(wanted, [0, 1, 0, 0]);
+    let mut empty_out = [CSiftCdCoverage::default(); 4];
+    assert_eq!(sift_cddir_cov_extract_records(&[], 0, &mut empty_out), 0);
 
     // FoldIdx
     let gens = [10u64, 20u64];
@@ -304,49 +300,44 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     let mut fw = CSiftColDeltaWatch::default();
     let mut need = false;
     let mut sorted = 0;
-    // SAFETY: valid pointers.
-    unsafe {
-        sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
-            loc: &loc,
-            part_id: 1,
-            part_gen: 10,
-            granule: 0,
-            tx_xmin: 50,
-            primary: true,
-            appends: 1,
-            tick: 100,
-            watch_out: &mut fw,
-            need_follow_out: &mut need,
-            sorted_out: &mut sorted,
-        });
-        sift_rs_foreign_begin_follow();
-        let h1 = CSiftColDeltaEntryHdr {
-            part_gen: 10,
-            granule_id: 0,
-            tid_blk: 1,
-            tid_off: 1,
-            row_ordinal: 0,
-            rec_bytes: 32,
-            ncols: 1,
-            flags: 0,
-            xmin: 60,
-            cid: 1,
-        };
-        let h2 = CSiftColDeltaEntryHdr { tid_off: 2, row_ordinal: 1, ..h1 };
-        sift_rs_foreign_keep(&h1);
-        sift_rs_foreign_keep(&h2);
-        sift_rs_foreign_finish(true, sorted, &fw, 1, true, 101);
+    sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
+        loc: &loc,
+        part_id: 1,
+        part_gen: 10,
+        granule: 0,
+        tx_xmin: 50,
+        primary: true,
+        appends: 1,
+        tick: 100,
+        watch_out: Some(&mut fw),
+        need_follow_out: &mut need,
+        sorted_out: &mut sorted,
+    });
+    sift_rs_foreign_begin_follow();
+    let h1 = CSiftColDeltaEntryHdr {
+        part_gen: 10,
+        granule_id: 0,
+        tid_blk: 1,
+        tid_off: 1,
+        row_ordinal: 0,
+        rec_bytes: 32,
+        ncols: 1,
+        flags: 0,
+        xmin: 60,
+        cid: 1,
+    };
+    let h2 = CSiftColDeltaEntryHdr { tid_off: 2, row_ordinal: 1, ..h1 };
+    sift_rs_foreign_keep(&h1);
+    sift_rs_foreign_keep(&h2);
+    sift_rs_foreign_finish(true, sorted, Some(&fw), 1, true, 101);
 
-        let mut seen_count = 0u32;
-        extern "C" fn count_cb(ctx: *mut c_void, _hdr: *const CSiftColDeltaEntryHdr) -> bool {
-            // SAFETY: `ctx` points to `seen_count`.
-            unsafe { *ctx.cast::<u32>() += 1 };
-            false
-        }
-        sift_rs_foreign_scan_writers((1u64 << 16) | 2, count_cb, (&mut seen_count as *mut u32).cast::<c_void>());
-        assert_eq!(seen_count, 1);
-        sift_col_delta_foreign_forget(loc);
-    }
+    let mut seen_count = 0u32;
+    sift_rs_foreign_scan_writers((1u64 << 16) | 2, |_hdr| {
+        seen_count += 1;
+        false
+    });
+    assert_eq!(seen_count, 1);
+    sift_col_delta_foreign_forget(loc);
 }
 
 /// Compaction freezes the xmin of a settled record. The log of foreign writers drops it like any record older than every snapshot.
@@ -369,33 +360,26 @@ fn foreign_log_drops_frozen_records_at_any_transaction_age() {
     for tx_xmin in [1_000, (1 << 31) - 1, (1 << 31) + 1_000, u32::MAX - 1_000] {
         let runs = |tx_xmin| {
             let (mut watch, mut need, mut runs) = (CSiftColDeltaWatch::default(), false, 0);
-            // SAFETY: every pointer addresses a live local.
-            unsafe {
-                sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
-                    loc: &loc,
-                    part_id: 1,
-                    part_gen: 10,
-                    granule: 0,
-                    tx_xmin,
-                    primary: true,
-                    appends: 1,
-                    tick: 100,
-                    watch_out: &mut watch,
-                    need_follow_out: &mut need,
-                    sorted_out: &mut runs,
-                });
-            }
+            sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
+                loc: &loc,
+                part_id: 1,
+                part_gen: 10,
+                granule: 0,
+                tx_xmin,
+                primary: true,
+                appends: 1,
+                tick: 100,
+                watch_out: Some(&mut watch),
+                need_follow_out: &mut need,
+                sorted_out: &mut runs,
+            });
             runs
         };
         assert_eq!(runs(tx_xmin), 0);
         sift_rs_foreign_begin_follow();
-        // SAFETY: `frozen` and the watch are live.
-        unsafe {
-            sift_rs_foreign_keep(&frozen);
-            sift_rs_foreign_finish(true, 0, &CSiftColDeltaWatch::default(), 1, true, 101);
-        }
+        sift_rs_foreign_keep(&frozen);
+        sift_rs_foreign_finish(true, 0, Some(&CSiftColDeltaWatch::default()), 1, true, 101);
         assert_eq!(runs(tx_xmin + 1), 0, "oldest running transaction {tx_xmin}");
-        // SAFETY: `loc` is live.
         sift_col_delta_foreign_forget(loc);
     }
 }

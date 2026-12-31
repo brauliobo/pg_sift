@@ -269,14 +269,14 @@ pub fn sift_col_delta_foreign_forget(target: RelFileLocator) {
         }
     });
 }
-pub fn sift_rs_foreign_oldest(used_in_xact: unsafe extern "C" fn(u64) -> bool) -> u64 {
+pub fn sift_rs_foreign_oldest(used_in_xact: impl Fn(u64) -> bool) -> u64 {
     FOREIGN.with(|cell| {
         let Ok(fc) = cell.try_borrow() else {
             return u64::MAX;
         };
         for &k in &fc.lru {
             if let Some(l) = fc.logs.get(&k) {
-                if fc.active != Some(k) || !unsafe { used_in_xact(l.tick) } {
+                if fc.active != Some(k) || !used_in_xact(l.tick) {
                     return l.tick;
                 }
             }
@@ -284,7 +284,7 @@ pub fn sift_rs_foreign_oldest(used_in_xact: unsafe extern "C" fn(u64) -> bool) -
         u64::MAX
     })
 }
-pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool) -> bool {
+pub fn sift_rs_foreign_evict_one(used_in_xact: impl Fn(u64) -> bool) -> bool {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
         let Ok(mut fc) = cell.try_borrow_mut() else {
@@ -294,7 +294,7 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
             .lru
             .iter()
             .copied()
-            .find(|&k| fc.logs.get(&k).is_some_and(|l| fc.active != Some(k) || !unsafe { used_in_xact(l.tick) }));
+            .find(|&k| fc.logs.get(&k).is_some_and(|l| fc.active != Some(k) || !used_in_xact(l.tick)));
         if let Some(k) = victim {
             fc.drop_key(k, host);
             true
@@ -303,8 +303,8 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
         }
     })
 }
-pub struct SiftRsForeignPrepareArgs<'a0, 'a1> {
-    pub loc: *const RelFileLocator,
+pub struct SiftRsForeignPrepareArgs<'a0, 'a1, 'a2, 'a3> {
+    pub loc: &'a0 RelFileLocator,
     pub part_id: u64,
     pub part_gen: u64,
     pub granule: u32,
@@ -312,16 +312,16 @@ pub struct SiftRsForeignPrepareArgs<'a0, 'a1> {
     pub primary: bool,
     pub appends: u64,
     pub tick: u64,
-    pub watch_out: *mut CSiftColDeltaWatch,
-    pub need_follow_out: &'a0 mut bool,
-    pub sorted_out: &'a1 mut c_int,
+    pub watch_out: Option<&'a1 mut CSiftColDeltaWatch>,
+    pub need_follow_out: &'a2 mut bool,
+    pub sorted_out: &'a3 mut c_int,
 }
-impl core::fmt::Debug for SiftRsForeignPrepareArgs<'_, '_> {
+impl core::fmt::Debug for SiftRsForeignPrepareArgs<'_, '_, '_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftRsForeignPrepareArgs").finish_non_exhaustive()
     }
 }
-pub unsafe fn sift_rs_foreign_prepare(
+pub fn sift_rs_foreign_prepare(
     SiftRsForeignPrepareArgs {
         loc,
         part_id,
@@ -334,40 +334,36 @@ pub unsafe fn sift_rs_foreign_prepare(
         watch_out,
         need_follow_out,
         sorted_out,
-    }: SiftRsForeignPrepareArgs<'_, '_>,
+    }: SiftRsForeignPrepareArgs<'_, '_, '_, '_>,
 ) {
-    unsafe {
-        let Some(&l) = loc.as_ref() else {
-            return;
-        };
-        let host = FOREIGN_HOST.with(Cell::get);
-        let key = ForeignKey { part_id, part_gen, loc: l, granule };
-        FOREIGN.with(|cell| {
-            let mut fc = cell.borrow_mut();
-            fc.logs.entry(key).or_insert_with(|| ForeignLog::new(host));
-            lru_touch(&mut fc.lru, key);
-            fc.active = Some(key);
-            if let Some(log) = fc.logs.get_mut(&key) {
-                if log.following {
-                    log.reset(host);
-                }
-                if log.xmin != tx_xmin {
-                    if xid_precedes(tx_xmin, log.xmin) {
-                        log.reset(host);
-                    } else {
-                        log.runs.retain(|r| !xid_precedes(r.xmin, tx_xmin));
-                    }
-                    log.xmin = tx_xmin;
-                }
-                log.tick = tick;
-                let need_meta = !primary || !log.counted || log.appends != appends;
-                sift_pg_base::guard::write_opt(watch_out, log.watch);
-                *need_follow_out = need_meta;
-
-                *sorted_out = log.runs.len() as i32;
+    let host = FOREIGN_HOST.with(Cell::get);
+    let key = ForeignKey { part_id, part_gen, loc: *loc, granule };
+    FOREIGN.with(|cell| {
+        let mut fc = cell.borrow_mut();
+        fc.logs.entry(key).or_insert_with(|| ForeignLog::new(host));
+        lru_touch(&mut fc.lru, key);
+        fc.active = Some(key);
+        if let Some(log) = fc.logs.get_mut(&key) {
+            if log.following {
+                log.reset(host);
             }
-        });
-    }
+            if log.xmin != tx_xmin {
+                if xid_precedes(tx_xmin, log.xmin) {
+                    log.reset(host);
+                } else {
+                    log.runs.retain(|r| !xid_precedes(r.xmin, tx_xmin));
+                }
+                log.xmin = tx_xmin;
+            }
+            log.tick = tick;
+            let need_meta = !primary || !log.counted || log.appends != appends;
+            if let Some(out) = watch_out {
+                *out = log.watch;
+            }
+            *need_follow_out = need_meta;
+            *sorted_out = log.runs.len() as i32;
+        }
+    });
 }
 pub fn sift_rs_foreign_begin_follow() {
     FOREIGN.with(|cell| {
@@ -379,7 +375,7 @@ pub fn sift_rs_foreign_begin_follow() {
         }
     });
 }
-pub unsafe fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDeltaWatch) {
+pub fn sift_rs_foreign_reset_active(watch_out: Option<&mut CSiftColDeltaWatch>) {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();
@@ -387,7 +383,9 @@ pub unsafe fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDeltaWatch) {
             && let Some(log) = fc.logs.get_mut(&k)
         {
             log.reset(host);
-            unsafe { sift_pg_base::guard::write_opt(watch_out, log.watch) };
+            if let Some(out) = watch_out {
+                *out = log.watch;
+            }
         }
     });
 }
@@ -401,47 +399,42 @@ pub fn sift_rs_foreign_advance_seq(delta: u64) {
         }
     });
 }
-pub unsafe fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
-    unsafe {
-        let Some(hdr_ref) = h.as_ref() else {
-            return;
-        };
-        let hdr = ForeignEntryHdr::from(hdr_ref);
-        let host = FOREIGN_HOST.with(Cell::get);
-        let room_need = FOREIGN.with(|cell| {
-            let fc = cell.borrow();
-            let k = fc.active?;
-            let log = fc.logs.get(&k)?;
-            if let Some(last) = log.runs.as_slice().last()
-                && last.continues(&hdr, log.seq)
-            {
-                return None;
-            }
-            log.runs.needs_grow_bytes()
-        });
-        if let (Some(need), Some(ops)) = (room_need, host) {
-            let _ = (ops.cache_room)(need);
+pub fn sift_rs_foreign_keep(h: &CSiftColDeltaEntryHdr) {
+    let hdr = ForeignEntryHdr::from(h);
+    let host = FOREIGN_HOST.with(Cell::get);
+    let room_need = FOREIGN.with(|cell| {
+        let fc = cell.borrow();
+        let k = fc.active?;
+        let log = fc.logs.get(&k)?;
+        if let Some(last) = log.runs.as_slice().last()
+            && last.continues(&hdr, log.seq)
+        {
+            return None;
         }
-        let grew = FOREIGN.with(|cell| {
-            let mut fc = cell.borrow_mut();
-            if let Some(k) = fc.active
-                && let Some(log) = fc.logs.get_mut(&k)
-            {
-                let seq = log.seq;
-                log.seq = log.seq.wrapping_add(1);
-                return log.keep(&hdr, seq, host);
-            }
-            false
-        });
-        if grew && let Some(ops) = host {
-            (ops.resync_cx)();
+        log.runs.needs_grow_bytes()
+    });
+    if let (Some(need), Some(ops)) = (room_need, host) {
+        let _ = unsafe { (ops.cache_room)(need) };
+    }
+    let grew = FOREIGN.with(|cell| {
+        let mut fc = cell.borrow_mut();
+        if let Some(k) = fc.active
+            && let Some(log) = fc.logs.get_mut(&k)
+        {
+            let seq = log.seq;
+            log.seq = log.seq.wrapping_add(1);
+            return log.keep(&hdr, seq, host);
         }
+        false
+    });
+    if grew && let Some(ops) = host {
+        unsafe { (ops.resync_cx)() };
     }
 }
-pub unsafe fn sift_rs_foreign_finish(
+pub fn sift_rs_foreign_finish(
     followed: bool,
     sorted: c_int,
-    watch: *const CSiftColDeltaWatch,
+    watch: Option<&CSiftColDeltaWatch>,
     appends: u64,
     primary: bool,
     tick: u64,
@@ -452,7 +445,7 @@ pub unsafe fn sift_rs_foreign_finish(
             && let Some(log) = fc.logs.get_mut(&k)
         {
             if followed {
-                if let Some(&w) = unsafe { watch.as_ref() } {
+                if let Some(&w) = watch {
                     log.watch = w;
                 }
                 merge_runs_tail(log.runs.as_mut_slice(), sorted.max(0) as usize);
@@ -464,11 +457,7 @@ pub unsafe fn sift_rs_foreign_finish(
         }
     });
 }
-pub unsafe fn sift_rs_foreign_scan_writers(
-    tid: u64,
-    emit: unsafe extern "C" fn(ctx: *mut core::ffi::c_void, hdr: *const CSiftColDeltaEntryHdr) -> bool,
-    emit_ctx: *mut core::ffi::c_void,
-) {
+pub fn sift_rs_foreign_scan_writers(tid: u64, mut emit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool) {
     let hdrs = FOREIGN.with(|cell| {
         let fc = cell.borrow();
         let Some(k) = fc.active else {
@@ -481,7 +470,7 @@ pub unsafe fn sift_rs_foreign_scan_writers(
     });
     for &h in hdrs.as_slice() {
         let ch = crate::cd::compact::CSiftColDeltaEntryHdr::from(h);
-        if unsafe { emit(emit_ctx, &ch) } {
+        if emit(&ch) {
             break;
         }
     }

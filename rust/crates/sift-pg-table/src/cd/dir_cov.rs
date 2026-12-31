@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::string_info;
 use sift_table_f2::col_delta::dir_cov;
 use sift_table_f2::col_delta::dir_cov::DIR_ENTRY_SIZE;
@@ -44,9 +44,8 @@ pub unsafe fn sift_cddir_cov_page_items(page: *const c_char) -> *const CSiftCdCo
         page.byte_add(items_off).cast::<CSiftCdCoverage>()
     }
 }
-pub unsafe fn sift_cddir_cov_page_check(page: *const c_char) -> *const c_char {
-    let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
-    match dir_cov::cov_page_check(buf) {
+pub fn sift_cddir_cov_page_check(page: &[u8]) -> *const c_char {
+    match dir_cov::cov_page_check(page) {
         Ok(()) => ptr::null(),
         Err(msg) => msg.as_ptr(),
     }
@@ -59,46 +58,30 @@ pub unsafe fn sift_rs_cddir_cov_can_widen_last(page: *const c_char, batch_bytes:
     let (buf, batch) = unsafe { (opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ), batch_bytes) };
     dir_cov::cov_can_widen_last(buf, batch)
 }
-pub unsafe fn sift_rs_cddir_cov_page_widen_last(page: *mut c_char, batch_bytes: &[u8]) -> bool {
-    let (buf, batch) = unsafe { (opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ), batch_bytes) };
-    dir_cov::cov_page_widen_last(buf, batch)
+pub fn sift_rs_cddir_cov_page_widen_last(page: &mut [u8], batch_bytes: &[u8]) -> bool {
+    dir_cov::cov_page_widen_last(page, batch_bytes)
 }
-pub unsafe fn sift_rs_cddir_cov_page_append(
-    page: *mut c_char,
-    ents: *const CSiftColDeltaDirEntry,
-    n: c_int,
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
+pub fn sift_rs_cddir_cov_page_append(
+    page: &mut [u8],
+    ents: &[CSiftColDeltaDirEntry],
+    cov: &[CSiftCdCoverage],
     min_xid: u64,
     max_xid: u64,
 ) -> bool {
-    if n <= 0 {
+    if ents.is_empty() {
         return false;
     }
-    let (n_entries, n_cov) = (n as usize, ncov as usize);
-    let (buf, ent_bytes, cov_bytes) = unsafe {
+    // SAFETY: `CSiftColDeltaDirEntry` and `CSiftCdCoverage` are packed `#[repr(C)]` wire types without padding.
+    let (ent_bytes, cov_bytes) = unsafe {
         (
-            opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ),
-            opt_slice(ents.cast::<u8>(), n_entries * DIR_ENTRY_SIZE),
-            opt_slice(cov.cast::<u8>(), n_cov * size_of::<CSiftCdCoverage>()),
+            opt_slice(ents.as_ptr().cast::<u8>(), ents.len() * DIR_ENTRY_SIZE),
+            opt_slice(cov.as_ptr().cast::<u8>(), cov.len() * size_of::<CSiftCdCoverage>()),
         )
     };
-    dir_cov::cov_page_append(buf, ent_bytes, n_entries, cov_bytes, n_cov, min_xid, max_xid)
+    dir_cov::cov_page_append(page, ent_bytes, ents.len(), cov_bytes, cov.len(), min_xid, max_xid)
 }
-pub unsafe fn sift_cddir_cov_for_gen(
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
-    part_gen: u64,
-    count_out: &mut u32,
-) -> *const CSiftCdCoverage {
-    unsafe {
-        let slice = opt_slice(cov, ncov as usize);
-        let range = dir_cov::cov_for_gen_range(slice, part_gen);
-
-        *count_out = range.len() as u32;
-
-        if range.is_empty() { ptr::null() } else { cov.add(range.start) }
-    }
+pub fn sift_cddir_cov_for_gen(cov: &[CSiftCdCoverage], part_gen: u64) -> &[CSiftCdCoverage] {
+    &cov[dir_cov::cov_for_gen_range(cov, part_gen)]
 }
 pub fn sift_cddir_cov_granule_dirty(cov: &[CSiftCdCoverage], part_gen: u64, granule_id: u32) -> bool {
     let slice = cov;

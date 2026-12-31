@@ -18,7 +18,7 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
             && from.head.generation == s.head.generation
             && from.head.used > s.head.used)
 }
-fn advance_slot(
+unsafe fn advance_slot(
     rel: *mut sift_abi::HostRel,
     entry_tail: (*const c_void, *const c_void),
     ver_vis: (u64, *mut c_void),

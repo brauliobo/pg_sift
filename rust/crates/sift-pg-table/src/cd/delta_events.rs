@@ -6,7 +6,6 @@ use crate::cd::fold_idx::{
     sift_rs_fold_idx_gran_digest, sift_rs_fold_idx_gran_state_from_gm, sift_rs_fold_idx_info, sift_rs_fold_idx_new,
     sift_rs_fold_idx_win_probe, sift_rs_fold_idx_win_set,
 };
-use crate::cd::foreign::CSiftColDeltaEntryHdr as ForeignEntryHdr;
 use crate::cd::foreign::{
     SiftRsForeignPrepareArgs, sift_rs_foreign_begin_follow, sift_rs_foreign_finish, sift_rs_foreign_prepare,
     sift_rs_foreign_reset_active, sift_rs_foreign_scan_writers, sift_rs_foreign_visit_page_recs,
@@ -320,17 +319,6 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
     }
     true
 }
-struct ForeignWriterEmit {
-    t: *const CSiftColDeltaTarget,
-    ops: *const c_void,
-    w: *mut c_void,
-}
-unsafe extern "C" fn foreign_emit_writer_cb(ctx: *mut c_void, h: *const ForeignEntryHdr) -> bool {
-    unsafe {
-        let e = &*ctx.cast::<ForeignWriterEmit>();
-        cd_foreign_emit_one(&*e.t, e.ops.cast(), e.w.cast(), &*h)
-    }
-}
 pub unsafe fn sift_tbl_cd_foreign_writers_into(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -358,7 +346,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             primary,
             appends,
             tick,
-            watch_out: (&raw mut watch),
+            watch_out: Some(&mut watch),
             need_follow_out: &mut need_meta,
             sorted_out: &mut sorted,
         });
@@ -387,7 +375,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             };
             if !read_watch(&watch, &mut vc, &mut r) {
                 let had_watch = watch.npages > 0;
-                sift_rs_foreign_reset_active((&raw mut watch));
+                sift_rs_foreign_reset_active(Some(&mut watch));
                 sorted = 0;
                 if !had_watch || !read_watch(&watch, &mut vc, &mut r) {
                     cd_corrupt_chain(rel, part_id);
@@ -397,8 +385,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             sift_col_delta_watch_release(&mut r);
         }
         cd_foreign_finish_commit(changed, &mut tick);
-        sift_rs_foreign_finish(changed, sorted, (&raw const watch), appends, primary, tick);
-        let mut emit_ctx = ForeignWriterEmit { t, ops, w: w_out };
-        sift_rs_foreign_scan_writers(tr.tid, foreign_emit_writer_cb, (&raw mut emit_ctx).cast());
+        sift_rs_foreign_finish(changed, sorted, Some(&watch), appends, primary, tick);
+        sift_rs_foreign_scan_writers(tr.tid, |h| cd_foreign_emit_one(tr, ops.cast(), w_out.cast(), h));
     }
 }
