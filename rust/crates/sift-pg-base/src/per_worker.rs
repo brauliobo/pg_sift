@@ -7,6 +7,9 @@ pub struct PerWorker<T> {
     entries: *mut T,
     n: usize,
 }
+// SAFETY: `&PerWorker<T>` only exposes `len()` and raw `*mut T` pointers via `own()`; dereferencing `own()` or
+// calling `sealed()` is unsafe and enforces disjoint per-thread writes and read-only sharing.
+unsafe impl<T: Send> Sync for PerWorker<T> {}
 impl<T> PerWorker<T> {
     /// # Safety
     /// `entries` points to `n` valid entries that live as long as the record holding this value, and nothing else
