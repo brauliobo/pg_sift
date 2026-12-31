@@ -9,4 +9,3 @@ BM25_PG_A_UNIT_LIB = postgres/am/text/build.c host_pg/core_f1_store_pg.c host_pg
 LIB_bm25/doc = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) postgres/am/col/granule.c
 LIB_bm25/bitmap_seek_lim = $(BITMAP_KERNELS) $(BM25_HOST_LIB)
 LIB_bm25/keyed = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) postgres/am/text/match.c postgres/am/col/granule.c
-

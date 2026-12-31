@@ -1,5 +1,6 @@
-58757
+63422
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
++4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
 +1	facets: the plan of a search keeps its own list of queries (use after free)
 +13	moved from C: the stored column of a facet search and the read order of a table
