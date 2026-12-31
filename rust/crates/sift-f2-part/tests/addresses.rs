@@ -26,3 +26,20 @@ fn an_address_noted_twice_is_found_however_little_fits() {
         }
     }
 }
+
+#[test]
+fn every_address_without_a_note_is_found_once_however_little_fits() {
+    let tid = |row: u64| (row / 200) << 16 | (row % 200 * 2 + 1);
+    let absent = [0, 199, 200, 1777, 3999];
+    for cap in [450, 1000, 10_000] {
+        let (mut tracker, mut lacking) = (HeapTidTracker::new(cap, 1), Vec::new());
+        loop {
+            (0..4000).filter(|row| !absent.contains(row)).for_each(|row| tracker.mark_live(tid(row)));
+            lacking.extend((0..4000).filter(|&row| tracker.lacks(tid(row))));
+            if !tracker.next_pass() {
+                break;
+            }
+        }
+        assert_eq!(lacking, absent, "{cap}");
+    }
+}

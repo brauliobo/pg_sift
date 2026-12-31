@@ -38,11 +38,7 @@ pub use server::get_commutator as op_commutator;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn op_strict(opno: u32) -> bool {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::op_strict(opno) }
-}
+pub use externs::op_strict;
 
 /// Returns the volatility category (`'i'`, `'s'`, `'v'`) of operator `opno`.
 ///
@@ -80,21 +76,13 @@ pub use externs::get_func_retset as func_retset;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn func_strict(funcid: u32) -> bool {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::func_strict(funcid) }
-}
+pub use externs::func_strict;
 
 /// Returns the element type OID of an array type, or `InvalidOid` (0).
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn element_type(typid: u32) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_element_type(typid) }
-}
+pub use externs::get_element_type as element_type;
 
 /// Returns the element type OID of an array type (unwrapping domains), or `InvalidOid` (0).
 ///
@@ -112,11 +100,7 @@ pub use server::get_opfamily_proc as opfamily_proc;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn op_in_opfamily(opno: u32, opfamily: u32) -> bool {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::op_in_opfamily(opno, opfamily) }
-}
+pub use externs::op_in_opfamily;
 
 /// Returns the `OidList` of mergejoinable btree opfamilies containing `opno`.
 ///
@@ -128,11 +112,7 @@ pub use externs::get_mergejoin_opfamilies as mergejoin_opfamilies;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn rel_tablespace(relid: u32) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_rel_tablespace(relid) }
-}
+pub use externs::get_rel_tablespace as rel_tablespace;
 
 /// Returns the type OID of attribute `(relid, attnum)`, or `InvalidOid` (0).
 ///

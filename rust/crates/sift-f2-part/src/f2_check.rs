@@ -320,6 +320,11 @@ impl HeapTidTracker {
         }
     }
 
+    /// Whether this pass keeps the address and no row was noted at it.
+    pub fn lacks(&self, tid: u64) -> bool {
+        (self.from..self.cut).contains(&((tid >> 16) as u32)) && !self.contains_tid(tid)
+    }
+
     /// The least address noted for more than one live row.
     pub const fn stored_twice(&self) -> Option<u64> {
         self.twice

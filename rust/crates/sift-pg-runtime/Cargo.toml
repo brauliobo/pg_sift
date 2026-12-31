@@ -50,6 +50,7 @@ sift-maint.workspace = true
 sift-col-api.workspace = true
 sift-col-am.workspace = true
 sift-f2-fsm.workspace = true
+sift-f2-part.workspace = true
 
 [lints.rust]
 unsafe_code = "allow"

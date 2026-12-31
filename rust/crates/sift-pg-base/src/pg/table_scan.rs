@@ -134,6 +134,18 @@ impl<'r> TableRow<'r> {
         (u32::from(address.ip_blkid.bi_hi) << 16 | u32::from(address.ip_blkid.bi_lo), address.ip_posid)
     }
 
+    /// The same as one number: the block above 16 bits of the offset.
+    #[inline]
+    pub fn tid(self) -> u64 {
+        let (block, offset) = self.address();
+        u64::from(block) << 16 | u64::from(offset)
+    }
+
+    /// Makes it the row that the expressions of `context` read.
+    pub(super) const fn read_by(self, context: &mut pg::ExprContext) {
+        context.ecxt_scantuple = self.slot;
+    }
+
     /// The values of all columns, with `None` for NULL.
     pub fn values(self, token: Pg<'_>) -> impl Iterator<Item = Option<RowValue<'r>>> {
         // SAFETY: the slot holds a row for the borrow.

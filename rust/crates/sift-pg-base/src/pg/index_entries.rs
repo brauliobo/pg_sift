@@ -1,46 +1,91 @@
-//! The entries of the btree indexes of a table, compared with its rows.
+//! The entries of the btree indexes of a table and its rows, compared with each other.
 
+use core::ops::ControlFlow;
 use core::ptr::null_mut;
 use sift_abi::{HostRel, HostSnap};
 use sift_pg_sys::pg::{self, InterruptPending, ItemPointerData, Relation, ScanDirection};
 
 use super::borrow::PgOidList;
-use super::{LockMode, OpenRel, PgError, guard};
+use super::{LockMode, OpenRel, PgError, TableRows, guard};
 
-/// Entries of an index that lead to a row with another key, or to no row on a page that says that every row is visible.
+/// Rows or entries of an index with the same fault.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct StrayEntries {
+pub struct Faults {
     pub count: u64,
-    /// The block and the offset of one of them.
-    pub first: (u32, u16),
+    /// The address of one of them: the block above 16 bits of the offset.
+    pub example: u64,
 }
 
-const fn place(row: ItemPointerData) -> (u32, u16) {
-    ((row.ip_blkid.bi_hi as u32) << 16 | row.ip_blkid.bi_lo as u32, row.ip_posid)
+impl Faults {
+    pub const fn add(&mut self, address: u64) {
+        *self = Self { count: self.count + 1, example: address };
+    }
 }
 
-/// Opens the indexes of a table.
-pub fn indexes_of(table: &HostRel) -> Result<Vec<OpenRel>, PgError> {
+const fn address(row: ItemPointerData) -> u64 {
+    (row.ip_blkid.bi_hi as u64) << 32 | (row.ip_blkid.bi_lo as u64) << 16 | row.ip_posid as u64
+}
+
+/// Opens the btree indexes of a table that queries can use.
+pub fn btrees_of(table: &HostRel) -> Result<Vec<OpenRel>, PgError> {
     // SAFETY: a `&HostRel` is an open relation; the list belongs to the current memory context.
     let list = guard(|| unsafe { PgOidList::from_raw(pg::RelationGetIndexList(table.as_ptr().cast())) })?;
-    list.iter().map(|index| OpenRel::index(index, LockMode::ACCESS_SHARE)).collect()
+    let mut indexes =
+        list.iter().map(|index| OpenRel::index(index, LockMode::ACCESS_SHARE)).collect::<Result<Vec<_>, _>>()?;
+    indexes.retain(|index| {
+        let index: Relation = index.as_ptr().cast();
+        // SAFETY: the index is open.
+        unsafe { (*(*index).rd_rel).relam == pg::BTREE_AM_OID && (*(*index).rd_index).indisvalid }
+    });
+    Ok(indexes)
 }
 
-/// Finds the entries of deleted rows: a query through the index would return a row that is gone or a wrong one.
-/// Only a btree that queries can use is read.
+/// Calls `each` with the address of every visible row that `index` must have an entry for.
+pub fn indexed_rows(
+    table: &HostRel,
+    index: &HostRel,
+    snapshot: &HostSnap,
+    mut each: impl FnMut(u64),
+) -> Result<(), PgError> {
+    // SAFETY: the table and the index stay open and the snapshot registered. The state belongs to the current memory
+    // context until it is freed after the scan. The row is in its slot while the predicate reads it, and the closure of
+    // the scan owns nothing.
+    unsafe {
+        let (executor, context, predicate) = guard(|| {
+            let (info, executor) = (pg::BuildIndexInfo(index.as_ptr().cast()), pg::CreateExecutorState());
+            let predicate = pg::ExecPrepareQual((*info).ii_Predicate, executor);
+            (executor, pg::MakePerTupleExprContext(executor), predicate)
+        })?;
+        TableRows::new(table.as_ptr().cast(), snapshot.as_ptr().cast()).scan(None, |_, row| {
+            row.read_by(&mut *context);
+            if pg::ExecQual(predicate, context) {
+                each(row.tid());
+            }
+            pg::ReScanExprContext(context);
+            ControlFlow::Continue(())
+        })?;
+        guard(|| pg::FreeExecutorState(executor))
+    }
+}
+
+/// Finds the entries of deleted rows: they lead to a row with another key, or to no row on a page that says that every
+/// row is visible, so a query through the btree would return a wrong row or one that is gone. Calls `sound` with the
+/// address of the row that any other entry leads to.
 ///
 /// The scan keeps its page of the index pinned, so that no VACUUM removes a row whose entry was just read.
-pub fn stray_entries(table: &HostRel, index: &HostRel, snapshot: &HostSnap) -> Result<StrayEntries, PgError> {
+pub fn stray_entries(
+    table: &HostRel,
+    index: &HostRel,
+    snapshot: &HostSnap,
+    mut sound: impl FnMut(u64),
+) -> Result<Faults, PgError> {
     const COLUMNS: usize = pg::INDEX_MAX_KEYS as usize;
-    let mut stray = StrayEntries::default();
+    let mut stray = Faults::default();
     let (table, index): (Relation, Relation) = (table.as_ptr().cast(), index.as_ptr().cast());
     let snapshot = snapshot.as_ptr().cast();
     // SAFETY: both relations stay open and the snapshot registered; a raised error gives up what the body opened. No
     // index has more columns than the arrays, and the slot holds a row when its values are read.
     guard(|| unsafe {
-        if (*(*index).rd_rel).relam != pg::BTREE_AM_OID || !(*(*index).rd_index).indisvalid {
-            return;
-        }
         let (mut map, slot) = (0, pg::table_slot_create(table, null_mut()));
         let (info, executor) = (pg::BuildIndexInfo(index), pg::CreateExecutorState());
         let context = pg::MakePerTupleExprContext(executor);
@@ -76,14 +121,16 @@ pub fn stray_entries(table: &HostRel, index: &HostRel, snapshot: &HostSnap) -> R
             if (&raw const InterruptPending).read_volatile() != 0 {
                 pg::ProcessInterrupts();
             }
-            let visible = i32::from(pg::visibilitymap_get_status(table, place(row).0, &raw mut map));
+            let visible = i32::from(pg::visibilitymap_get_status(table, (address(row) >> 16) as u32, &raw mut map));
             let (mut at, mut again, mut found) = (row, true, false);
             while again && !found {
                 again = false;
                 found = pg::table_index_fetch_tuple(fetch, &raw mut at, snapshot, slot, &raw mut again, null_mut());
             }
-            if if found { !same_values() } else { visible & pg::VISIBILITYMAP_ALL_VISIBLE != 0 } {
-                stray = StrayEntries { count: stray.count + 1, first: place(row) };
+            match found {
+                true if same_values() => sound(address((*slot).tts_tid)),
+                false if visible & pg::VISIBILITYMAP_ALL_VISIBLE == 0 => {}
+                _ => stray.add(address(row)),
             }
         }
         pg::index_endscan(scan);

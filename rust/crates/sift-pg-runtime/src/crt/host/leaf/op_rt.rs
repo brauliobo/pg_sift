@@ -1,4 +1,4 @@
-use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
+use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
 use crate::abi::pg_types;
 use crate::crt::errctx_extlock::{self, CCheck};
 use crate::crt::host::leaf::queries;
@@ -9,16 +9,19 @@ use crate::crt::host::pg_syms::{
 };
 use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
+use crate::crt::memtrack::sift_mem_budget_bytes;
 use crate::crt::{manifest_combiner, small};
 use crate::csys::shm_dsmreg::sift_rs_dsm_try;
 use crate::shm::combiner;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_fsm::wire;
+use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
 use sift_pg_base::cstr::cstring_lossy;
-use sift_pg_base::pg::index_entries::{indexes_of, stray_entries};
+use sift_pg_base::pg::index_entries::{Faults, btrees_of, indexed_rows, stray_entries};
 use sift_pg_base::pg::{LockMode, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -177,22 +180,49 @@ pub(crate) unsafe fn check_put_prob(
         crate::crt::host::crt_put_srf_row(ck.rows.cast(), &[ck.relid as usize, segment as usize, text, more], &nulls)
     }
 }
-/// Describes the indexes with entries of deleted rows, which lead a query to a row that is gone, or to the one that has
-/// its row id now.
-fn stray_indexes(relid: u32) -> Result<Vec<[String; 2]>, SiftError> {
+/// The entries of deleted rows in a btree, and the rows that have no entry in it. Both are read again for each part of
+/// the table whose addresses fit in `maintenance_work_mem`.
+fn index_faults(table: &HostRel, index: &HostRel, snapshot: &HostSnap) -> Result<[Faults; 2], SiftError> {
+    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
+    let (mut noted, mut lacking) = (HeapTidTracker::new(budget / size_of::<u64>(), 1), Faults::default());
+    loop {
+        let stray = stray_entries(table, index, snapshot, |row| noted.mark_live(row))?;
+        indexed_rows(table, index, snapshot, |row| {
+            if noted.lacks(row) {
+                lacking.add(row);
+            }
+        })?;
+        if !noted.next_pass() {
+            return Ok([stray, lacking]);
+        }
+    }
+}
+/// Describes the indexes that lead a query to a row that is gone, to the one that has its address now, or past a row.
+fn unsound_indexes(relid: u32) -> Result<Vec<[String; 2]>, SiftError> {
     let (table, snapshot) = (OpenRel::table(relid, LockMode::ACCESS_SHARE)?, RegisteredSnap::latest()?);
     let mut found = Vec::new();
-    for index in indexes_of(&table)? {
-        let (stray, name) = (stray_entries(&table, &index, &snapshot)?, index.name());
-        let ((block, offset), entries) = (stray.first, if stray.count == 1 { "entry" } else { "entries" });
+    for index in btrees_of(&table)? {
+        let ([stray, lacking], name) = (index_faults(&table, &index, &snapshot)?, index.name());
+        let place = |faults: Faults| format!("({},{})", faults.example >> 16, faults.example & 0xFFFF);
+        let count =
+            |faults: Faults, one, more| format!("{} {}", faults.count, if faults.count == 1 { one } else { more });
         if stray.count != 0 {
-            let message =
-                format!("index \"{name}\" has {} {entries} of deleted rows: REINDEX is required", stray.count);
-            let detail = format!(
-                "One leads to ({block},{offset}), where the table has no row or one with another key. REINDEX the other \
-                 indexes of the table too: an entry whose row id is not used again yet is not found."
-            );
-            found.push([message, detail]);
+            let entries = count(stray, "entry", "entries");
+            found.push([
+                format!("index \"{name}\" has {entries} of deleted rows: REINDEX is required"),
+                format!(
+                    "One leads to {}, where the table has no row or one with another key. REINDEX the other indexes of \
+                     the table too: an entry whose row id is not used again yet is not found.",
+                    place(stray)
+                ),
+            ]);
+        }
+        if lacking.count != 0 {
+            let rows = count(lacking, "row", "rows");
+            found.push([
+                format!("index \"{name}\" has no entry for {rows} of the table: REINDEX is required"),
+                format!("One is at {}. A query through the index does not find it.", place(lacking)),
+            ]);
         }
     }
     Ok(found)
@@ -204,7 +234,7 @@ pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> 
         let cat = &*sift_catalog();
         if am == cat.tbl_am {
             pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)?;
-            for [message, detail] in if a_u1 != 0 { stray_indexes(relid)? } else { Vec::new() } {
+            for [message, detail] in if a_u1 != 0 { unsound_indexes(relid)? } else { Vec::new() } {
                 let Some(ck) = a_p0.cast::<CCheck>().as_mut() else {
                     return Err(PgError::new(SqlState::new(b"XX002"), message).detail(detail).into());
                 };

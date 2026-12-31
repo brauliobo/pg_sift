@@ -233,11 +233,10 @@ fn expect_stored_once(tracker: &HeapTidTracker) -> Result<(), SiftError> {
     })
 }
 /// Whether the rows at an address differ in a column that both have: a copy of a row can lack its large values.
-unsafe fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError> {
+fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError> {
     let (mut known, mut differ) = (Vec::<Option<u64>>::new(), false);
     let compare = |token: Pg<'_>, row: TableRow<'_>| {
-        let (block, offset) = row.address();
-        if u64::from(block) << 16 | u64::from(offset) != tid {
+        if row.tid() != tid {
             return ControlFlow::Continue(());
         }
         for (at, value) in row.values(token).enumerate() {
@@ -252,7 +251,7 @@ unsafe fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, Si
         }
         if differ { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     };
-    // SAFETY: `compare` owns nothing, and the caller passes an open table.
+    // SAFETY: `compare` owns nothing.
     unsafe { rows.scan(None, compare) }?;
     Ok(differ)
 }
@@ -261,18 +260,18 @@ unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
     let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
     let mut tracker = HeapTidTracker::new(budget / size_of::<u64>(), 1);
     loop {
-        // SAFETY: the caller has the table open and locked, and a snapshot is active.
-        let rows = unsafe { TableRows::new(table.as_ptr().cast(), ptr::null_mut()) };
         let note = |_: Pg<'_>, row: TableRow<'_>| {
-            let (block, offset) = row.address();
-            tracker.mark_live(u64::from(block) << 16 | u64::from(offset));
+            tracker.mark_live(row.tid());
             ControlFlow::Continue(())
         };
-        // SAFETY: `note` owns nothing.
-        unsafe { rows.scan(None, note) }?;
-        // SAFETY: the table is still open.
+        // SAFETY: the caller has the table open and locked, a snapshot is active, and `note` owns nothing.
+        let rows = unsafe {
+            let rows = TableRows::new(table.as_ptr().cast(), ptr::null_mut());
+            rows.scan(None, note)?;
+            rows
+        };
         if let Some(tid) = tracker.stored_twice()
-            && unsafe { holds_different_rows(rows, tid) }?
+            && holds_different_rows(rows, tid)?
         {
             let (block, offset) = (tid >> 16, tid & 0xFFFF);
             return Err(corrupt_err(format!(

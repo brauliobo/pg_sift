@@ -174,7 +174,14 @@ SELECT * FROM sift.check('orders_rollup');      -- verifies a derived index agai
 SELECT * FROM sift.check('orders_col', true);     -- also cross-checks every row against heap
 ```
 
-Zero rows means sound. Passing `heapallindexed => true` compares index contents against the heap within `maintenance_work_mem`. On a `sift_table` it also reads its btree indexes and reports one that has entries of deleted rows (`index "x" has N entries of deleted rows: REINDEX is required`), which 6.0 release candidates could leave behind. Such an index leads queries, `UPDATE`, `DELETE`, `ON CONFLICT` and foreign key checks to wrong rows: `REINDEX` it. An entry whose row id is free and not used again yet is not found, so `REINDEX` the tables that a release candidate wrote even without a finding.
+Zero rows means sound. Passing `heapallindexed => true` compares index contents against the heap within `maintenance_work_mem`. On a `sift_table` it looks up every row in each btree index, and checks the Sift indexes of the table as `sift.check('<index>', true)` does. It reports a btree index in one of two ways:
+
+- `index "x" has N entries of deleted rows: REINDEX is required`: queries, `UPDATE`, `DELETE`, `ON CONFLICT` and foreign key checks can reach a wrong row. An entry whose row id is free and not used again yet is not found.
+- `index "x" has no entry for N rows of the table: REINDEX is required`: queries through the index miss the rows, and a unique index accepts their keys again. If `REINDEX` then fails with a duplicate key, remove one of the two rows first; a sequential scan (`SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off`) returns both.
+
+The 6.0 release candidates could leave both behind, so run `sift.check('<table>', true)` on the tables that one wrote, and `REINDEX` them even without a finding. Indexes of other kinds (hash, GIN, GiST, SP-GiST, BRIN) are not read: `REINDEX` those too.
+
+The check of the table and its btree indexes takes only the locks of a `SELECT`. For each btree index it reads the whole index, fetches the row of every entry, and scans the table once, so on a table larger than memory it costs as much as an index scan of all rows per index. Memory stays within `maintenance_work_mem`: when the row ids of the table do not fit in half of it, of which the check uses 256 MB at most, the index and the table are read again for each further part. Raise `maintenance_work_mem` for a large table, and run the check when the server has I/O to spare. Without `heapallindexed` no index is read.
 
 **`Address (b,o) holds different rows: VACUUM FULL gives each of them its own.`** and **`The row at address (b,o) is stored more than once.`** A table names each row by its address (`ctid`), so two live rows at one address are either one row stored twice or two different rows. The check compares the rows of the first such address only, and the repair of copies loses one of two different rows, so compare the keys of all of them first, and until then run no `UPDATE`, `DELETE` or `REINDEX` on the table:
 

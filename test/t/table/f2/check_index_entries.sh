@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# sift.check(table, true) finds the index entries that a deleted row left behind: an index-only scan returns the row, and once a new row has its row id, every scan of the index returns that one. REINDEX removes them.
+# sift.check(table, true) finds the index entries that a deleted row left behind: an index-only scan returns the row, and once a new row has its row id, every scan of the index returns that one. It also finds the rows that an index has no entry for, in btree and Sift indexes. REINDEX cures both.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 10
+plan 17
 node_init cie 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off"
@@ -28,4 +28,20 @@ check "the functions that raise the first problem name the index" grep -q 'ERROR
 sql cie "REINDEX INDEX t_v" >/dev/null || bail "REINDEX failed"
 check "REINDEX removes the entries" test -z "$(problems true)"
 check "an index-only scan returns the rows of the table" test "$(sql cie "$ONLY" "SELECT count(*) FROM t WHERE v > 0")" = 5000
+
+# not_ready INDEX STATEMENT...: an INSERT writes no entry to an index that is not ready
+not_ready() { sql cie "UPDATE pg_index SET indisready = false WHERE indexrelid = '$1'::regclass" "${@:2}" "UPDATE pg_index SET indisready = true WHERE indexrelid = '$1'::regclass" >/dev/null || bail "writing without $1 failed"; }
+sql cie "CREATE INDEX t_part ON t (v) WHERE id > 20000" >/dev/null || bail "CREATE INDEX failed"
+check "a partial index needs no entry for the other rows" test -z "$(problems true)"
+not_ready t_v "INSERT INTO t SELECT g, g FROM generate_series(15001, 15007) g"
+check "a query through the index misses the rows" test "$(sql cie "$ONLY" "SELECT count(*) FROM t WHERE v > 15000")" = 0
+check "sift.check names the index and the number of rows, and no other problem" test "$(problems true | cut -d'|' -f1)" = 'index "t_v" has no entry for 7 rows of the table: REINDEX is required'
+not_ready t_part "INSERT INTO t VALUES (15008, 15008), (20001, 20001)"
+check "a partial index lacks only the row of its predicate" grep -q '^index "t_part" has no entry for 1 row of the table' <<<"$(problems true)"
+sql cie "REINDEX INDEX t_v" "REINDEX INDEX t_part" >/dev/null || bail "REINDEX failed"
+check "REINDEX adds the entries" test -z "$(problems true)"
+sql cie "CREATE INDEX t_col ON t USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX failed"
+not_ready t_col "INSERT INTO t VALUES (15009, 15009)"
+check "the check of the table includes its Sift indexes" test "$(sql cie "SELECT DISTINCT index FROM sift.check('t', true)")" = t_col
+check "only with heapallindexed" test -z "$(problems false)"
 finish
