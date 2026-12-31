@@ -9,7 +9,7 @@ use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_rel_locator_hash};
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
     CGranViewWrap, CScopeRowsFull, count_member_first_skip, sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8,
-    sift_pg_w5a_granule_point_ints, sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, slot_part_open,
+    sift_pg_w5a_granule_point_ints, sift_pg_w5a_note_decoded, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::slot_rt::{
@@ -47,6 +47,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
@@ -115,10 +116,8 @@ pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
             let mut out_pm = ptr::null_mut();
             {
                 crate::pg_try_fn(p.rel, || {
-                    let mut snap = p.snap;
-                    if snap.is_null() {
-                        sift_pg_w5a_latest_snap(&mut snap)?;
-                    }
+                    let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None };
+                    let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr());
                     out_pm = load_pairs(&*p.heap, &*owner.cast(), sc, snap, p.km, false)?;
                     Ok(())
                 });

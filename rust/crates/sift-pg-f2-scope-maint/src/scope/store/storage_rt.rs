@@ -17,13 +17,13 @@ use crate::scope::store::cfg::hooks::{
     F2bScopeRefIdC, sift_rs_f2b_scope_refs_cas_match, sift_rs_f2b_scope_refs_superseded,
 };
 use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
+use crate::scope::store::pg::derived_relations::base_readiness;
 use crate::scope::store::types::{
-    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
-    sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans, sift_pg_fsm_release, sift_pg_gen_map_init,
-    sift_pg_gen_map_put, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
-    sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_meta_map,
-    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan, sift_pg_readiness_env,
-    sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
+    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_bridge_coverage, sift_pg_bulk_run_eligible,
+    sift_pg_fsm_note_orphans, sift_pg_fsm_release, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts,
+    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes,
+    sift_pg_manifest_read_scopes, sift_pg_meta_map, sift_pg_part_write_scope, sift_pg_plan_cache_get,
+    sift_pg_readiness_env, sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
@@ -33,6 +33,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     st_ptr: *const CSiftScopeStorage,
@@ -317,7 +318,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sum.is_null() {
-            return sift_pg_base_readiness_eval(base, snap, st_out);
+            *st_out = base_readiness(&*base, &*snap)?;
+            return Ok(());
         }
         if !sift_pg_index_ready_ok(sum.cast()) {
             *st_out = SIFT_SCOPE_STALE;
@@ -333,9 +335,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                 if found && hdr.derived_state == SIFT_DERIVED_STALE { SIFT_SCOPE_STALE } else { SIFT_SCOPE_READY };
             return Ok(());
         }
-        let mut pl_ptr = ptr::null();
-        let st = sift_pg_plan_cache_get_plan(base.cast(), &mut pl_ptr);
-        st?;
+        let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(base))?;
         if pl_ptr.is_null() || hdr.synced_base_manifest_version == (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version {
             *st_out = SIFT_SCOPE_READY;
             return Ok(());

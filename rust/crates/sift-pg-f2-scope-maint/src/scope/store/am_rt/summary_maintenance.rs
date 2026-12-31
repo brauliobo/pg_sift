@@ -1,6 +1,7 @@
 use super::*;
 use core::cell::Cell;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static STEP_NOTED_FULL_BUILD: Cell<bool> = const { Cell::new(false) };
@@ -100,17 +101,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         if build.trigger == NO_DERIVED_TRIGGER && (old.is_null() || !prev_staging.is_null()) {
             build.trigger = SIFT_DTRIG_SCOPE_PAIRS;
         }
-        let snap = sift_f2s_fresh_snapshot();
-        if snap.is_null() {
+        let Some(snap) = crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) else {
             return SIFT_MSTEP_MORE;
-        }
+        };
         let mut cfg = CScopeCfgFull::default();
         sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
-        if !sift_f2s_input_buildable(heap, base.rel, base.store.cast(), &cfg, &parts, snap, build.am_state) {
-            sift_pg_base::pg::frame::pg_result(index, || {
-                sift_pg_w5b_unregister_snapshot(snap);
-                Ok(())
-            });
+        if !sift_f2s_input_buildable(heap, base.rel, base.store.cast(), &cfg, &parts, snap.as_ptr(), build.am_state) {
             build.ledger.header.derived_state = SIFT_DERIVED_STALE;
             return SIFT_MSTEP_DONE;
         }
@@ -125,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 base.store,
                 &cfg,
                 &parts,
-                snap,
+                snap.as_ptr(),
                 &mut staging.part,
                 step_cap,
                 true,
@@ -149,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 base.store,
                 &cfg,
                 &parts,
-                snap,
+                snap.as_ptr(),
                 &mut record.part,
                 step_cap,
                 building,
@@ -219,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 &cfg,
                 &parts,
                 ptr::null_mut(),
-                snap,
+                snap.as_ptr(),
                 &mut target.part,
             );
             build.am_state = saved_state;
@@ -256,10 +252,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 result = SIFT_SCOPE_REFRESH_DEFERRED;
             }
         }
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_pg_w5b_unregister_snapshot(snap);
-            Ok(())
-        });
+        drop(snap);
         if result == SIFT_SCOPE_REFRESH_DEFERRED {
             if sift_pg_w6a_maint_step_lock_waiter() {
                 return SIFT_MSTEP_BUSY;
@@ -323,14 +316,23 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             build: build_ptr,
             publication_cost: build.publication_cost,
         };
-        let snap = sift_f2s_fresh_snapshot();
-        if snap.is_null() {
+        let Some(snap) = crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) else {
             return false;
-        }
+        };
         let mut cfg = CScopeCfgFull::default();
         sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
-        let mut res =
-            sift_scope_storage_refresh(&storage, heap, base.store, &cfg, &parts, snap, &mut root.part, 0, false, 0);
+        let mut res = sift_scope_storage_refresh(
+            &storage,
+            heap,
+            base.store,
+            &cfg,
+            &parts,
+            snap.as_ptr(),
+            &mut root.part,
+            0,
+            false,
+            0,
+        );
         if res == SIFT_SCOPE_REFRESH_REBUILD {
             let run = CF2ScopeRun {
                 workers: sift_f2s_par_bg_workers((&raw const storage).cast(), heap),
@@ -349,7 +351,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
                 &cfg,
                 &parts,
                 ptr::null_mut(),
-                snap,
+                snap.as_ptr(),
                 &mut root.part,
             );
             build.am_state = saved_state;
@@ -362,10 +364,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
                 res = SIFT_SCOPE_REFRESH_DEFERRED;
             }
         }
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_pg_w5b_unregister_snapshot(snap);
-            Ok(())
-        });
+        drop(snap);
         if res != SIFT_SCOPE_REFRESH_READY {
             return false;
         }

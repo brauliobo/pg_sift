@@ -18,7 +18,7 @@ use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::pack_open::sift_f2_scope_ref;
 use super::super::pg::{
     pg_try_copy, sift_pg_w4_pair_types, sift_pg_w4_plan_map_put, sift_pg_w4_scope_am_options,
-    sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact,
+    sift_pg_w4_scope_ready_check,
 };
 use super::super::pg_leaf::sift_pg_bms_add_member;
 use super::super::rt::scope_root_at;
@@ -39,6 +39,7 @@ use crate::f2::scope::common::{
 };
 use crate::host::{sift_f2_store_attr_leaves, sift_plan_scope_map_get, sift_scope_key_cube_mask};
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
+use crate::scope::store::pg::fact_table::FactTable;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -164,15 +165,9 @@ pub fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     sift_pg_w4_pair_types(member, key)
 }
 pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap {
-    let mut heap = ptr::null_mut();
     unsafe {
-        crate::pg_result(rel, || sift_pg_w4_table_open_fact(rel, &mut heap));
-        let spec = sift_pg_scope_spec_at(rel, ord);
-        let key_map = sift_f2s_key_map(heap, rel, spec.cast(), false);
-        if heap != rel {
-            sift_pg_w4_table_close_nolock(heap);
-        }
-        key_map
+        let fact = crate::pg_result_val(rel, || FactTable::of(&*rel));
+        sift_f2s_key_map(fact.as_ptr(), rel, sift_pg_scope_spec_at(rel, ord).cast(), false)
     }
 }
 pub(crate) unsafe fn sift_f2s_ready(rel: *mut HostRel, store: *const CF2Store, ord: i32) -> bool {

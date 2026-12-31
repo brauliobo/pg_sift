@@ -11,13 +11,12 @@ pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_D
 use crate::scope::store::delta::rt::{sift_pg_over_pairs_get, sift_pg_over_slot_part};
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners};
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind, sift_pg_over_decode_rows,
-    sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_granule_gone, sift_pg_over_key_runs,
-    sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_read_mask,
-    sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv,
-    sift_pg_over_slot_excl, sift_pg_over_slot_gdir, sift_pg_over_slot_of, sift_pg_part_dict_code,
-    sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step, sift_pg_preagg_ngranules,
-    sift_pg_xs_add_gone,
+    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink,
+    sift_pg_over_dv_meta_excludes, sift_pg_over_granule_gone, sift_pg_over_key_runs, sift_pg_over_owns_any_fkeys,
+    sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows,
+    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl,
+    sift_pg_over_slot_gdir, sift_pg_over_slot_of, sift_pg_part_dict_code, sift_pg_part_swap_read_page,
+    sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step, sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
@@ -361,16 +360,6 @@ pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
         sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)?;
         let rel = p_ptr.rel;
         sift_pg_granule_open_cols(rel, part, g, leaves, nleaves, nrows_out, v_buf)
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_leaf_store_kind(
-    p_ptr: &CScopeParts,
-    leaf: i32,
-    kind: *mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rel = p_ptr.rel;
-        sift_pg_leaf_store_kind(rel, leaf, kind)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_granule_decode_col(

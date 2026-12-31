@@ -1,4 +1,5 @@
 use super::map_rows::sift_scope_dict_code;
+use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::structs::ScopeHandle;
 use core::ffi::{c_char, c_int, c_void};
@@ -37,8 +38,8 @@ use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
 use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
 use super::query_rt::{
     sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col, sift_f2b_hook_granule_open_for_cells,
-    sift_f2b_hook_leaf_store_kind, sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
-    sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
+    sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code, sift_f2b_hook_map_strings_get_or_init,
+    sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
 };
 /* ---- 1. map_dispatch.c ---- */
 pub unsafe fn sift_rs_f2b_map_strings(
@@ -150,17 +151,14 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 .map(|()| __ho_val)
         }?;
         let n = gnrows.max(0) as usize;
+        let schema = &*(*p.store.cast::<CF2Store>()).schema;
         let mut iv: Vec<i64> = Vec::new();
         let mut fv: Vec<f64> = Vec::new();
         let mut sv: Vec<CSiftStrCell> = Vec::new();
         let mut nl: Vec<bool> = vec![false; n.max(1)];
         let mut tag: Vec<u8> = vec![0u8; n.max(1)];
         for (j, &leaf) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize).iter().enumerate() {
-            let kind = {
-                let mut __ho_val = 0i32;
-                let output = &mut __ho_val;
-                (sift_f2b_hook_leaf_store_kind(p, leaf, output)).map(|()| __ho_val)
-            }?;
+            let kind = i32::from((*schema.cols.add(leaf as usize)).store);
             let is_int = kind == i32::from(SIFT_COLS_INT);
             let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
             let is_str = kind == i32::from(SIFT_COLS_STR);

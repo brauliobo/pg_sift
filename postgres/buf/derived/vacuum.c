@@ -133,13 +133,6 @@ static void pg_pred_free(void *a)
 	FreeExecutorState(es);
 }
 static bool w5b_journal_row(void *arg, TupleTableSlot *slot) { return sift_rs_f2b_journal_row_cb(arg, slot); }
-static Relation f2s_table_open_fact_nowait(Relation rel)
-{
-	Oid			heap_oid = sift_scope_fact_oid(rel);
-	if (CheckRelationOidLockedByMe(heap_oid, AccessShareLock, true) || ConditionalLockRelationOid(heap_oid, AccessShareLock))
-		return table_open(heap_oid, NoLock);
-	return NULL;
-}
 static bool f2s_lock_heap_nowait(Relation index, Oid *heap_oid_out, Relation *heap_out, bool *locked_out)
 {
 	const Oid	heap_oid = index->rd_index->indrelid;
@@ -180,8 +173,6 @@ static List * f2s_pred_with_nonnull(Relation rel, Relation ix, AttrNumber key, A
 }
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
-PG_LEAF(SiftStatus sift_f2s_pg_table_open_w4_table_open_fact(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = ((Relation) p0)->rd_index == NULL ? p0 : table_open(sift_scope_fact_oid((Relation) p0), AccessShareLock);)
-PG_LEAF(SiftStatus sift_f2s_pg_f2s_table_open_fact_nowait(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = f2s_table_open_fact_nowait((Relation) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_heap_nowait(void *p0, void **out_p1, uint64 *out_u1, uint64 *out_u2,
 													SiftErrBuf *error),
 		Oid hoid = InvalidOid;
@@ -192,7 +183,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_heap_nowait(void *p0, void **out_p1, uin
 		(*out_p1) = heap;
 		(*out_u2) = locked;)
 PG_LEAF(SiftStatus sift_f2s_pg_table_open_collect_derived_vec(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = table_open(sift_rel_must_exist((Oid) u1), AccessShareLock);)
-PG_LEAF(SiftStatus sift_f2s_pg_try_index_open_nowait(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = sift_try_index_open_nowait((Oid) u1, AccessShareLock, NULL);)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_fact_oid(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_scope_fact_oid((Relation) p0);)
 #ifdef SIFT_TESTING
 #endif
@@ -252,15 +242,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_split_identifier_string(void *p0, void **out_p1, 
 		List *out = NIL;
 		(*out_u1) = SplitIdentifierString(pstrdup((const char *) p0), ',', &out);
 		(*out_p1) = out;)
-PG_LEAF(SiftStatus sift_f2s_pg_is_in_parallel_mode_register_latest_snap(void **out_p0, SiftErrBuf *error),
-		(*out_p0) = (IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL)
-										: RegisterSnapshot(GetLatestSnapshot()));)
-PG_LEAF(SiftStatus sift_f2s_pg_get_latest_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = GetLatestSnapshot();)
-PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_latest_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = RegisterSnapshot(GetLatestSnapshot());)
-PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_tx_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = RegisterSnapshot(GetTransactionSnapshot());)
-PG_LEAF(SiftStatus sift_f2s_pg_vacuum_maint_snap(uint64 u1, void **out_p0, SiftErrBuf *error),
-		Snapshot sn = sift_vacuum_maint_snap(true);
-		(*out_p0) = u1 != 0 && sn != NULL ? RegisterSnapshot(sn) : sn;)
 PG_LEAF(
 	SiftStatus sift_f2s_pg_stage_has_pending(void *p0, void *p1, int64 *out_i0, SiftErrBuf *error),
 	Relation base = (Relation) p0;

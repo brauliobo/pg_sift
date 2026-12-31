@@ -1,6 +1,9 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
+use crate::scope::store::pg::derived_relations::{ensure_key_stores, request_due_refresh};
+use crate::scope::store::pg::fact_table::FactTable;
 use sift_f2_scope_store::refresh::{Mode, RefreshRequest, Refreshed};
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
     if !m.chunk_reader.is_null() {
@@ -193,19 +196,10 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         if nscope <= 0 {
             return 0;
         }
-        let heap = if sift_pg_store_is_table(store) {
-            rel
-        } else {
-            let mut h = ptr::null_mut();
-            crate::pg_result(rel, || {
-                h = sift_pg_w6b_table_open_fact_nowait(rel)?;
-                Ok(())
-            });
-            if h.is_null() {
-                return 0;
-            }
-            h
+        let Some(fact) = crate::pg_result_val(rel, || FactTable::without_wait(&*rel)) else {
+            return 0;
         };
+        let heap = fact.as_ptr();
         let mut keystores_ensured = heap == rel;
         let budget = sift_pg_w6a_f2_step_budget();
         let mut nnews = 0i32;
@@ -218,7 +212,6 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             let mut needs_refresh = [false; crate::abi::consts::SIFT_SCOPE_MAX];
             let mut stale = 0i32;
             let mut no_snap = false;
-            let mut snap: *mut sift_abi::HostSnap = ptr::null_mut();
             pg_rs_call(rel, |eb| sift_host_check_interrupts(eb));
             crate::pg_result(rel, || sift_pg_w6b_fsm_reclaim(rel));
             let bridge_pin = sift_f2s_bridge_build_begin(rel);
@@ -236,13 +229,12 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                 });
             }
             if stale > 0 && got_mr {
-                snap = sift_f2s_fresh_snapshot();
-                if snap.is_null() {
-                    no_snap = true;
-                } else {
+                let snap = crate::pg_result_val(rel, || Ok(RegisteredSnap::fresh()?));
+                no_snap = snap.is_none();
+                if let Some(snap) = &snap {
                     let expect_all = sift_f2s_expect_refs(rel, nscope);
                     if !keystores_ensured {
-                        crate::pg_result(rel, || sift_pg_w6b_scope_keystores(heap, rel));
+                        crate::pg_result(rel, || ensure_key_stores(&fact, &*rel));
                         keystores_ensured = true;
                     }
                     let expect_all_s = sift_pg_base::guard::opt_slice(expect_all, (nscope) as usize);
@@ -257,7 +249,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                         sift_pg_w6b_maint_stage(SCOPE_REFRESH_PHASE, s, nscope);
                         crate::pg_result(rel, || sift_pg_w6b_vacuum_delay_point());
                         sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());
-                        let built = sift_f2s_build_scratch(build, heap, rel, store.cast(), &sc, &mr, snap);
+                        let built = sift_f2s_build_scratch(build, heap, rel, store.cast(), &sc, &mr, snap.as_ptr());
                         crate::pg_result(rel, || sift_pg_w6b_pace_pay());
                         if (built.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                             expect[n_built] = expect_all_s[s as usize];
@@ -267,12 +259,6 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     }
                     sift_pg_base::guard::free_opt(expect_all);
                 }
-            }
-            if !snap.is_null() {
-                sift_pg_base::pg::frame::pg_result(rel, || {
-                    sift_pg_w5b_unregister_snapshot(snap);
-                    Ok(())
-                });
             }
             sift_pg_w4_horizon_end(rel);
             if stale == 0 {
@@ -309,12 +295,9 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             }
         }
         if run_again || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
-            crate::pg_result(rel, || sift_pg_w6b_maint_request_refresh(rel));
+            crate::pg_result(rel, || request_due_refresh(&*rel));
         }
         sift_f2s_bridge_prune(rel);
-        if heap != rel {
-            sift_pg_w4_table_close_nolock(heap);
-        }
         let _ = sift_f2s_release_made_quiet;
         nnews
     }

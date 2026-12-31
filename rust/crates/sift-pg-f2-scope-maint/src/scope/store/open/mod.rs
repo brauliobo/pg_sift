@@ -17,8 +17,8 @@ use super::caches::CSiftScopeSpan;
 use super::common::host_palloc;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg::{
-    pg_try_copy, sift_pg_w4_readiness, sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact,
-    sift_pg_w4_xs_fallback, sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get,
+    pg_try_copy, sift_pg_w4_readiness, sift_pg_w4_table_close_nolock, sift_pg_w4_xs_fallback,
+    sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get,
 };
 use super::pg_leaf::sift_pg_mcxt_create;
 use super::scan_storage::CSiftScopeStorage;
@@ -29,6 +29,7 @@ use super::types::{sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end};
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::scope::store::cfg::maps::sift_f2s_supported;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
+use crate::scope::store::pg::fact_table::FactTable;
 use core::ffi::CStr;
 use core::mem::size_of;
 use core::ptr;
@@ -209,7 +210,8 @@ impl<'a> Opener<'a> {
                 self.heap = self.rel;
                 return Ok(());
             }
-            sift_pg_w4_table_open_fact(self.rel, &mut self.heap)
+            self.heap = FactTable::of(&*self.rel)?.into_raw();
+            Ok(())
         }
     }
     fn meta(&self) -> &SiftScopeMetaC {

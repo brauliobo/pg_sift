@@ -28,6 +28,7 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::{compute_flush_order, fuse_header_layout, plan_dim_pack_layout};
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
@@ -138,8 +139,7 @@ unsafe fn fuse_begin_inner(
         if sift_pg_store_is_table(store) || nranges < 2 || sift_pg_w6b_temp_file_limit() == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut snap = ptr::null_mut();
-        sift_pg_w6b_latest_snapshot(&mut snap)?;
+        let snap = RegisteredSnap::latest()?.into_raw();
         let max_p = max_participants.max(1);
         let nscope = sift_f2s_nscopes(store);
         let mut specs: Vec<CScopeBuildSpec> = vec![FromZeros::new_zeroed(); nscope.max(1) as usize];
@@ -464,12 +464,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
     who: i32,
 ) -> *mut CF2ScopeFuse {
     let fz = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true).cast::<CF2ScopeFuse>();
-    let mut snap = ptr::null_mut();
     unsafe {
-        crate::pg_result(index, || {
-            snap = sift_pg_w6b_tx_snapshot()?;
-            Ok(())
-        });
+        let snap = crate::pg_result_val(index, || Ok(RegisteredSnap::transaction()?)).into_raw();
         let fz = &mut *fz;
         fz.heap = heap;
         fz.index = index;

@@ -4,9 +4,7 @@ use super::super::ent_rt::sift_f2s_parts_new;
 use super::super::ops_api::{
     sift_f2s_mem_open, sift_f2s_mem_translate_stored, sift_f2s_mem_translate_transient, sift_f2s_parts_meta,
 };
-use super::super::pg::{
-    pg_try_copy, sift_pg_w5b_col_meta_manifest_ver, sift_pg_w5b_refresh_for_edits, sift_pg_w5b_xs_add_added,
-};
+use super::super::pg::{pg_try_copy, sift_pg_w5b_col_meta_manifest_ver, sift_pg_w5b_xs_add_added};
 use super::super::slot_meta_rt::sift_f2s_stored_visibility;
 use super::super::storage_api::sift_f2s_object_pairs;
 use super::super::twohop_rt::{load_pairs, probe_pairs};
@@ -34,6 +32,7 @@ use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::list::meas_rt::sift_f2s_lists_of;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
+use crate::scope::store::pg::derived_relations::request_refresh_for_edits;
 use crate::shared::SiftMeasMaskC;
 use core::ptr;
 use sift_f2_cube::SiftMeasMask as MeasMask;
@@ -233,7 +232,7 @@ impl ScopeOpenHost for Opener<'_> {
     }
     fn request_refresh(&mut self) -> Result<(), SiftError> {
         // SAFETY: the relation is open.
-        unsafe { sift_pg_w5b_refresh_for_edits(self.owner, true) }
+        request_refresh_for_edits(unsafe { &*self.owner }, true)
     }
     fn serves_null_filter(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `open_parts` made the parts.

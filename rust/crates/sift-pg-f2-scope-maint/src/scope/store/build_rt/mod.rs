@@ -1,3 +1,4 @@
+use crate::scope::store::pg::derived_relations::settle_table;
 use crate::scope::store::structs::CScopeSlot;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -433,10 +434,10 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut sift_abi::HostRel, 
         };
         let mut cfg = CScopeCfgFull::default();
         crate::pg_result(heap, || sift_pg_f2_store_open(heap, &mut store));
-        crate::pg_result(heap, || sift_pg_w6b_tbl_flush_and_fold(heap, false));
+        crate::pg_result(heap, || settle_table(&*heap, false));
         sift_f2s_storage_cfg((&raw const storage).cast(), store.cast(), 0, &mut cfg);
         if !sift_f2s_table_deltas_clear(heap, store.cast(), &cfg) {
-            crate::pg_result(heap, || sift_pg_w6b_tbl_flush_and_fold(heap, true));
+            crate::pg_result(heap, || settle_table(&*heap, true));
         }
     }
 }

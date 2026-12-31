@@ -28,13 +28,11 @@ use crate::host::{
     sift_pin_cache_fill, sift_pin_cache_pin, sift_pin_cache_unpin,
 };
 use crate::scope::store::cfg::maps::sift_f2s_supported;
-use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::cow::api::sift_f2_scope_open_part;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
-use crate::scope::store::pg::{
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w5b_colz_zstd_decomp, sift_pg_w5b_plan_get,
-    sift_pg_w5b_xs_mask,
-};
+use crate::scope::store::pg::fact_table::FactTable;
+use crate::scope::store::pg::{sift_pg_w5b_colz_zstd_decomp, sift_pg_w5b_plan_get, sift_pg_w5b_xs_mask};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::cell::RefCell;
@@ -414,29 +412,19 @@ pub(crate) unsafe fn sift_f2s_read_mask(
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }
-pub(super) unsafe fn named_parts_open(
-    rel: *mut HostRel,
+pub(super) unsafe fn named_parts_open<'r>(
+    rel: &'r HostRel,
     store: *mut CF2Store,
     plan: *const CPlanSnapshot,
     m: *const SiftScopeMetaC,
     cfg: &CScopeCfgFull,
     snap: *mut sift_abi::HostSnap,
-    heap_out: &mut *mut c_void,
-) -> *mut CScopeParts {
+) -> Option<(*mut CScopeParts, FactTable<'r>)> {
     unsafe {
-        let mut heap = rel;
-        if !sift_pg_store_is_table(store.cast()) {
-            crate::pg_result(rel, || sift_pg_w4_table_open_fact(rel, &mut heap));
-        }
-        *heap_out = heap.cast();
-        let p = sift_f2s_parts_new(rel, store.cast(), heap, cfg, snap, ptr::null_mut(), (*m).hdr.nparts as i32);
-        if crate::pg_result_val(rel, || add_named_parts(p, plan, m)).missing == 0 {
-            return p;
-        }
-        if heap != rel {
-            sift_pg_w4_table_close_nolock(heap);
-        }
-        ptr::null_mut()
+        let (fact, base) = (crate::pg_result_val(rel.as_ptr(), || FactTable::of(rel)), rel.as_ptr());
+        let nparts = (*m).hdr.nparts as i32;
+        let p = sift_f2s_parts_new(base, store.cast(), fact.as_ptr(), cfg, snap, ptr::null_mut(), nparts);
+        (crate::pg_result_val(base, || add_named_parts(p, plan, m)).missing == 0).then_some((p, fact))
     }
 }
 unsafe fn with_slot_pck2_cache(

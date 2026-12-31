@@ -1,7 +1,7 @@
 //! Opens and closes the scope that other modules read.
 use super::super::pg::{
     pg_try_copy, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
-    sift_pg_w4_try_index_open, sift_pg_w4_xs_fallback,
+    sift_pg_w4_xs_fallback,
 };
 use super::super::types::sift_pg_horizon_vac_end;
 use super::layout::sift_f2_scope_keymap;
@@ -16,6 +16,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
+use sift_pg_base::pg::{LockMode, OpenRel};
 /// An open scope. An error that ends the statement releases it with its memory context.
 #[derive(Debug)]
 pub struct OpenScope(ptr::NonNull<ScopeHandle>);
@@ -86,12 +87,11 @@ impl ScopeHandle {
     }
 }
 /// The relation of summary `oid`, `rel` itself without one; null when it was dropped.
-unsafe fn open_summary(rel: *mut HostRel, oid: u32) -> Result<*mut HostRel, SiftError> {
-    let mut summary = rel;
-    if oid != INVALID_OID {
-        unsafe { sift_pg_w4_try_index_open(oid, &mut summary) }?;
+fn open_summary(rel: *mut HostRel, oid: u32) -> Result<*mut HostRel, SiftError> {
+    if oid == INVALID_OID {
+        return Ok(rel);
     }
-    Ok(summary)
+    Ok(OpenRel::existing_index(oid, LockMode::ACCESS_SHARE)?.map_or(ptr::null_mut(), OpenRel::into_raw))
 }
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(rel: *mut HostRel, summary_oid: u32, ord: i32) -> *mut CSiftKeyMap {
     unsafe {

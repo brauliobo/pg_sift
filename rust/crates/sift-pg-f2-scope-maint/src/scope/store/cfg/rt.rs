@@ -2,6 +2,7 @@
 //! predicate dispatch (replaces 100% of `src/host_pg/f2_scope_pg_cfg.c`).
 
 use crate::scope::store::Phase;
+use crate::scope::store::pg::derived_relations::split_names;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -25,7 +26,7 @@ use crate::scope::store::cfg::structs::{
     base_measures_of, sift_pg_bad_opt_err, sift_pg_col_value_lanes, sift_pg_f2_delta_attnum, sift_pg_list_append_int,
     sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_pred_filter,
     sift_pg_pred_init, sift_pg_pred_slab, sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find,
-    sift_pg_rel_is_index, sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_split_ident, sift_pg_store_is_table,
+    sift_pg_rel_is_index, sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_store_is_table,
     sift_pg_unsupported_member_err,
 };
 use crate::scope::store::dims::rt::sift_f2s_dim_reads;
@@ -70,11 +71,13 @@ unsafe fn cstr_eq(a: *const c_char, b: *const c_char) -> bool {
 }
 
 #[inline]
-fn is_auto_opt(o: *const c_char) -> bool {
-    if o.is_null() {
-        return true;
-    }
-    unsafe { CStr::from_ptr(o) }.to_bytes().eq_ignore_ascii_case(b"auto")
+/// The value of an option that the user has set, `None` for null and for `auto`.
+///
+/// # Safety
+/// `value` is null or a C string that lives for `'a`.
+unsafe fn explicit_opt<'a>(value: *const c_char) -> Option<&'a CStr> {
+    let value = if value.is_null() { None } else { Some(unsafe { CStr::from_ptr(value) }) };
+    value.filter(|value| !value.to_bytes().eq_ignore_ascii_case(b"auto"))
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_plain_leaf(d: *const CColDef) -> bool {
@@ -340,16 +343,14 @@ unsafe fn parse_leaf_names(
     val: *const c_char,
     lim: i32,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    if is_auto_opt(val) {
+    let Some(value) = (unsafe { explicit_opt(val) }) else {
         return Ok(ptr::null_mut());
-    }
-    let mut list = ptr::null_mut();
-    let mut ok = false;
-    unsafe { sift_pg_split_ident(val, &mut list, &mut ok)? };
-    if !ok || unsafe { sift_pg_list_len(list.cast()) } > lim {
+    };
+    let (parsed, names) = split_names(value)?;
+    if !parsed || unsafe { sift_pg_list_len(names.cast()) } > lim {
         unsafe { sift_pg_bad_opt_err(opt, val)? };
     }
-    Ok(list)
+    Ok(names.cast())
 }
 
 unsafe fn parse_leaf_list(
@@ -445,9 +446,9 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         sc.topk = if opt.topk > 0 { opt.topk } else { SIFT_SCOPE_TOPK_CAP as i32 };
         sc.predicate = opt.predicate.cast();
         sc.store_l0 = true;
-        sc.explicit_dims = !is_auto_opt(opt.dims);
-        sc.explicit_measures = !is_auto_opt(opt.measures);
-        sc.explicit_rings = !is_auto_opt(opt.ring_cols);
+        sc.explicit_dims = explicit_opt(opt.dims).is_some();
+        sc.explicit_measures = explicit_opt(opt.measures).is_some();
+        sc.explicit_rings = explicit_opt(opt.ring_cols).is_some();
         cfg_auto(st_ptr, sc, !sc.explicit_dims, !sc.explicit_measures);
         if sc.explicit_dims
             && !parse_leaf_list(st, c"dims".as_ptr(), opt.dims, SIFT_SCOPE_DIMS_CAP as i32, mok, &mut sc.dims)?

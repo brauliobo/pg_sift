@@ -1,6 +1,7 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
@@ -370,10 +371,9 @@ unsafe fn build_all_inner(
     unsafe {
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
-        let mut snap = ptr::null_mut();
         sift_pg_f2_store_open(rel, &mut store)?;
         sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)?;
-        sift_pg_w6b_latest_snapshot(&mut snap)?;
+        let snap = RegisteredSnap::latest()?;
         let nscope = sift_f2s_nscopes(store);
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);
         let mut committed = false;
@@ -384,13 +384,13 @@ unsafe fn build_all_inner(
             let mut sc = CScopeCfgFull::default();
             sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());
             sc.run = core::ptr::from_ref(run).cast();
-            let mut r = sift_f2s_build_scratch(one, heap, rel, store.cast(), &sc, &mr, snap);
+            let mut r = sift_f2s_build_scratch(one, heap, rel, store.cast(), &sc, &mr, snap.as_ptr());
             r.flags = flags;
             refs.push(r);
         }
         let replaced = sift_f2s_commit_scopes(rel, refs.as_mut_ptr(), refs.len() as i32, &mut committed);
         drop(refs);
-        sift_pg_w5b_unregister_snapshot(snap);
+        drop(snap);
         let _ = sift_f2s_release_made_quiet;
         let _ = sift_pg_w6b_fsm_note_orphans;
         Ok(replaced)

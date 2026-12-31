@@ -20,8 +20,7 @@ use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
 use crate::scope::store::pg::{
-    sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
-    sift_pg_w5b_snap_fields,
+    sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_snap_fields,
 };
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
@@ -32,7 +31,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::cur_twohop_exec::journal_stamps_from_meta;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -472,31 +471,25 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
-    let mut snap = ptr::null_mut();
-    unsafe { pg_global::result(|| sift_pg_w5b_maint_snap(true, &mut snap)) };
-    snap
+    let snap = unsafe { crate::pg_result_val(ptr::null_mut(), || Ok(RegisteredSnap::fresh()?)) };
+    snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
 }
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {
     unsafe {
-        let snap = sift_f2s_fresh_snapshot();
-        if snap.is_null() {
+        let Some(snap) = crate::pg_result_val(rel, || Ok(RegisteredSnap::fresh()?)) else {
             return false;
-        }
+        };
+        let snap = snap.as_ptr();
         let mut store_raw = ptr::null_mut();
         crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store_raw));
         let store = store_raw.cast::<CF2Store>();
         let mut ok = false;
         crate::pg_try_fn(rel, || {
-            let s1 = sift_pg_w4_horizon_begin(rel);
-            if s1.is_err() {
-                sift_pg_w5b_unreg_snap(snap);
-                return s1;
-            }
+            sift_pg_w4_horizon_begin(rel)?;
             if sift_f2s_supported(rel.cast(), store_raw, ord) {
                 let mut plan_raw = ptr::null();
                 let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw);
                 if s2.is_err() {
-                    sift_pg_w5b_unreg_snap(snap);
                     sift_pg_w4_horizon_end(rel);
                     return s2;
                 }
@@ -513,7 +506,6 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                     sift_scope_meta_close(&mut m);
                 }
             }
-            sift_pg_w5b_unreg_snap(snap);
             sift_pg_w4_horizon_end(rel);
             Ok(())
         });

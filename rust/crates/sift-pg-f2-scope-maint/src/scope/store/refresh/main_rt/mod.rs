@@ -23,12 +23,12 @@ pub(crate) use crate::scope::store::build_rt::{
 };
 pub(crate) use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_maps_append};
 pub(crate) use crate::scope::store::cfg::maps::{sift_f2s_maps_bind_from, sift_f2s_nscopes};
-pub(crate) use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
+pub(crate) use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 pub(crate) use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 pub(crate) use crate::scope::store::cur_rt::{
-    sift_f2_scope_current, sift_f2s_fresh_snapshot, sift_f2s_object, sift_f2s_range_resume_clear,
-    sift_f2s_range_resume_record, sift_f2s_read_bloom, sift_f2s_refresh_edits,
+    sift_f2_scope_current, sift_f2s_object, sift_f2s_range_resume_clear, sift_f2s_range_resume_record,
+    sift_f2s_read_bloom, sift_f2s_refresh_edits,
 };
 pub(crate) use crate::scope::store::dims::rt::{sift_f2s_dims_append, sift_f2s_dims_of};
 pub(crate) use crate::scope::store::ent_cb_rt::sift_f2s_source;

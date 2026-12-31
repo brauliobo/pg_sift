@@ -9,6 +9,7 @@ mod storage;
 pub use sift_pg_agg_abi::externs::sift_scope_am_pairs;
 pub mod delta_keys;
 pub mod derived_relations;
+pub(crate) mod fact_table;
 pub mod granule_reads;
 pub(crate) mod header_patch;
 pub mod memory_context;

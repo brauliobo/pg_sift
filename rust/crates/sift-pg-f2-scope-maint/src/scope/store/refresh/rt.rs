@@ -7,14 +7,14 @@ use crate::f2::scope::store::common::CScopeNewPart;
 use crate::f2::scope::store::v3_rt::{CV3DiffPlan, sift_f2b_hook_v3_plan_diff_free, sift_f2b_hook_v3_plan_diff_run};
 use crate::scope::store::absorb_rt::{
     sift_f2b_hook_absorbable_rows, sift_f2s_diff_parts, sift_pg_f2_store_open, sift_pg_horizon_u64,
-    sift_pg_manifest_read_parts, sift_pg_snap_unregister,
+    sift_pg_manifest_read_parts,
 };
 use crate::scope::store::cfg::rt::{sift_f2b_hook_cfg_nscopes, sift_f2b_hook_cfg_supported};
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum, sift_rs_f2b_input_slice_take};
+use crate::scope::store::pg::derived_relations::request_scope_refresh;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_maint_request_scope, sift_pg_manifest_read_range, sift_pg_pair_edits_count, sift_pg_register_latest_snap,
-    sift_pg_scope_object_open,
+    sift_pg_manifest_read_range, sift_pg_pair_edits_count, sift_pg_scope_object_open,
 };
 #[cfg(feature = "testing")]
 use crate::scope::store::pg_leaf::sift_pg_debug1;
@@ -30,11 +30,13 @@ use crate::scope::store::types::{
 use crate::scope::store::{Phase, SIFT_PAGE_PAYLOAD};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostSnap;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::sorted::sort_dedup;
 use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::refresh::Tier;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::RegisteredSnap;
 const _: () = {
     assert!(size_of::<CV3DiffPlan>() == 64);
     assert!(size_of::<CScopeNewPart>() == 32);
@@ -177,28 +179,21 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(rel: *mut HostRel) -> Res
         let due = with_latest_snapshot(rel, |snap| scopes_tier(rel, store, nscope, snap));
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-        let (due, mut asked) = (due?, true);
-        if due != Tier::Fresh {
-            sift_pg_maint_request_scope(rel, due == Tier::Urgent, &mut asked)?;
+        match due? {
+            Tier::Fresh => Ok(true),
+            due => request_scope_refresh(&*rel, due == Tier::Urgent),
         }
-        Ok(asked)
     }
 }
 unsafe fn with_latest_snapshot<T>(
     rel: *mut HostRel,
-    read: impl FnOnce(*mut sift_abi::HostSnap) -> Result<T, sift_host::SiftError>,
+    read: impl FnOnce(Option<&HostSnap>) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
     unsafe {
-        let mut snap = ptr::null_mut();
-        sift_pg_register_latest_snap(&mut snap)?;
-        let got = sift_pg_horizon_vac_begin(rel).and_then(|()| {
-            let got = read(snap);
-            sift_pg_horizon_vac_end(rel);
-            got
-        });
-        if !snap.is_null() {
-            sift_pg_snap_unregister(snap);
-        }
+        let snap = RegisteredSnap::fresh()?;
+        sift_pg_horizon_vac_begin(rel)?;
+        let got = read(snap.as_deref());
+        sift_pg_horizon_vac_end(rel);
         got
     }
 }
@@ -207,7 +202,7 @@ unsafe fn scopes_tier(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     nscope: i32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&HostSnap>,
 ) -> Result<Tier, sift_host::SiftError> {
     unsafe {
         let mut mr: CManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -229,11 +224,9 @@ unsafe fn scopes_tier(
             let mut d = CSiftF2PartDiff::default();
             sift_f2s_diff_parts(rel, &raw const m, (&raw const mr).cast(), &mut d);
             let mut edits = 0u32;
-            let counted = if snap.is_null() {
-                Ok(())
-            } else {
-                sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap, &mut edits)
-            };
+            let counted = snap.map_or(Ok(()), |snap| {
+                sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap.as_ptr(), &mut edits)
+            });
             let closed = sift_rs_f2a_scope_meta_close(&mut m);
             counted?;
             closed?;

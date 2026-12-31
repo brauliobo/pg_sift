@@ -3,8 +3,8 @@ pub use self::summary_maintenance::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_rt::{sift_f2s_input_buildable, sift_f2s_prepare_table_build, sift_scope_storage_build};
 pub(super) use super::cur_rt::{
-    sift_f2s_checkpoint_changed, sift_f2s_delta_only, sift_f2s_fresh_snapshot, sift_f2s_named_rows,
-    sift_f2s_pair_journals_current, sift_f2s_pairs_unchanged,
+    sift_f2s_checkpoint_changed, sift_f2s_delta_only, sift_f2s_named_rows, sift_f2s_pair_journals_current,
+    sift_f2s_pairs_unchanged,
 };
 use super::cur_twohop::SCOPE_ROOT_CACHE;
 pub(super) use super::io_api::{sift_scope_dj_read_hdr, sift_scope_plan_synopsis_read_meta};
@@ -29,6 +29,7 @@ pub(super) use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan};
 pub(super) use crate::scope::store::cow::api::{
     sift_scope_cow_link, sift_scope_cow_needs_repack, sift_scope_cow_open, sift_scope_cow_repack,
 };
+use crate::scope::store::pg::derived_relations::{start_scope_build, validate_journals};
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
 pub(super) use crate::scope::store::refresh::main_rt::sift_scope_storage_refresh;
@@ -42,6 +43,7 @@ pub(super) use core::mem::size_of;
 pub(super) use core::ptr;
 pub(super) use sift_abi::SiftErrBuf;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::pg::RegisteredSnap;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 pub(super) use std::collections::HashMap;
@@ -165,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     let mut concurrent = false;
     unsafe {
         sift_pg_w6a_index_info_read(info, &mut workers, &mut concurrent);
-        crate::pg_result(index, || sift_pg_w6a_scope_resolve_start(heap, index, concurrent));
+        crate::pg_result(index, || start_scope_build(&*heap, &*index, concurrent));
         if !concurrent && sift_pg_w6a_rel_is_tbl_am(heap) {
             sift_f2s_prepare_table_build(heap, index);
         }
@@ -176,7 +178,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare_concurrent(
     index: *mut sift_abi::HostRel,
 ) {
     unsafe {
-        crate::pg_result(index, || sift_pg_w6a_journals_validate());
+        crate::pg_result(index, || validate_journals());
         if sift_pg_w6a_rel_is_tbl_am(heap) {
             sift_f2s_prepare_table_build(heap, index);
         }
@@ -372,27 +374,19 @@ pub unsafe extern "C" fn sift_scope_am_current(
         let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_result(base.cast(), || sift_pg_w4_plan_cache_get(base.cast(), &mut plan));
         crate::pg_result(summary.cast(), || sift_pg_w6a_derived_ledger_read(summary, &cm, &mut ledger, true));
-        let snap = sift_f2s_fresh_snapshot();
+        let snap = crate::pg_result_val(base, || Ok(RegisteredSnap::fresh()?));
         let mut has_l0 = false;
-        if !snap.is_null()
-            && ledger.header.derived_state == SIFT_DERIVED_READY
-            && !sift_pg_w6a_rel_is_index(base.cast())
+        if snap.is_some() && ledger.header.derived_state == SIFT_DERIVED_READY && !sift_pg_w6a_rel_is_index(base.cast())
         {
             crate::pg_result(base.cast(), || sift_pg_w6a_plan_has_l0(base, &mut plan, &mut has_l0));
         }
-        let current = !snap.is_null()
-            && ledger.header.derived_state == SIFT_DERIVED_READY
-            && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
-            && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
-                || sift_f2s_delta_only(base, summary.cast(), meta, plan))
-            && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap);
-        if !snap.is_null() {
-            sift_pg_base::pg::frame::pg_result(summary.cast(), || {
-                sift_pg_w5b_unregister_snapshot(snap);
-                Ok(())
-            });
-        }
-        current
+        snap.is_some_and(|snap| {
+            ledger.header.derived_state == SIFT_DERIVED_READY
+                && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
+                && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
+                    || sift_f2s_delta_only(base, summary.cast(), meta, plan))
+                && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap.as_ptr())
+        })
     }
 }
 pub(crate) unsafe fn sift_scope_am_links_base_rows(index: *mut sift_abi::HostRel) -> bool {
@@ -482,10 +476,9 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
     if prev.n == 0 || !unsafe { sift_pg_w6a_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null() {
         return true;
     }
-    let snap = unsafe { sift_f2s_fresh_snapshot() };
-    if snap.is_null() {
+    let Some(snap) = (unsafe { crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) }) else {
         return true;
-    }
+    };
     let r = summary_ref(unsafe { &*prev.records });
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut journal_lagged = false;
@@ -496,23 +489,22 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
             (&raw mut meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
         );
-        let mut changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap, for_refresh, &mut journal_lagged);
+        let mut changed =
+            !sift_f2s_pair_journals_current(index, 0, &meta, snap.as_ptr(), for_refresh, &mut journal_lagged);
         if !changed && restamp_journal && journal_lagged {
             changed = true;
         }
         if changed {
             let mut tmp = [CScopeStampImage::default(); 3];
             let mut why = 0i32;
-            crate::pg_result(index, || sift_pg_w6a_scope_take(index, 0, snap, tmp.as_mut_ptr().cast(), &mut why));
+            crate::pg_result(index, || {
+                sift_pg_w6a_scope_take(index, 0, snap.as_ptr(), tmp.as_mut_ptr().cast(), &mut why)
+            });
             if why != SIFT_CONN_OK {
-                changed = checkpoint_pairs_changed(index, &meta, snap, for_refresh);
+                changed = checkpoint_pairs_changed(index, &meta, snap.as_ptr(), for_refresh);
             }
         }
         sift_scope_meta_close(&mut meta);
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_pg_w5b_unregister_snapshot(snap);
-            Ok(())
-        });
         changed
     }
 }

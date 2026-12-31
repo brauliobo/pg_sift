@@ -1,6 +1,7 @@
 //! An open relation. PostgreSQL rebuilds its relation cache entry in place, so every read returns a copy.
 
 use core::marker::PhantomData;
+use core::mem::ManuallyDrop;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
@@ -134,6 +135,10 @@ impl<R: RelKind> OpenRel<R> {
         self
     }
 
+    /// Gives the open relation away. Its lock stays until the transaction ends.
+    pub fn into_raw(self) -> *mut HostRel {
+        ManuallyDrop::new(self).rel.as_ptr()
+    }
     fn opened(
         with: unsafe extern "C-unwind" fn(Oid, LOCKMODE) -> Relation,
         oid: u32,

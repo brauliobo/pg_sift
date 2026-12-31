@@ -4,7 +4,7 @@ use crate::scope::store::abi::CScopeStorageFull;
 use crate::scope::store::impact_members::{CScopeMemberArrays, sift_rs_f2b_member_finish};
 use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::sift_pg_f2_store_open;
-use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_create_exact, sift_pg_snap_unregister};
+use crate::scope::store::pg::phase_stats::sift_pg_mcxt_create_exact;
 use crate::scope::store::pg::probe::AttrMeta;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
 use crate::scope::store::pg::{host_try_copy, sift_col_meta_read};
@@ -14,6 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap};
 pub(crate) unsafe fn sift_pg_collect_derived_list(
     rel: *mut HostRel,
     preagg: bool,
@@ -49,15 +50,12 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
-        let mut ix = ptr::null_mut();
-        crate::pg_result(c.base.cast(), || {
-            crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix)
-        });
-        if ix.is_null() {
+        let open = || Ok(OpenRel::existing_index(c.oid, LockMode::ACCESS_SHARE)?);
+        let Some(index) = crate::pg_result_val(c.base.cast(), open) else {
             return;
-        }
+        };
+        let ix = index.as_ptr();
         if !crate::scope::store::pg::phase_stats::sift_pg_index_ready_ok(ix) {
-            crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
             return;
         }
         crate::pg_result(ix, || crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix));
@@ -85,9 +83,9 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
             c.ok = true;
         });
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(ix.cast());
-        crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
+        drop(index);
         if st != SiftStatus::Ok {
-            sift_pg_base::pg::frame::pg_rs_call(ix, |out| {
+            sift_pg_base::pg::frame::pg_rs_call(c.base.cast(), |out| {
                 *out = eb;
                 st
             });
@@ -109,15 +107,11 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
 }
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
-    let mut ix = ptr::null_mut();
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix)
-        });
-    }
-    if ix.is_null() {
+    let open = || Ok(OpenRel::existing_index(c.oid, LockMode::ACCESS_SHARE)?);
+    let Some(index) = (unsafe { crate::pg_result_val(ptr::null_mut(), open) }) else {
         return;
-    }
+    };
+    let ix = index.as_ptr();
     if unsafe { crate::scope::store::pg::reads::sift_f2s_pg_index_quarantined(ix.cast()) != 0 } {
         c.q = true;
     } else if unsafe {
@@ -151,7 +145,6 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
         c.ok = true;
     }
-    unsafe { crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix) };
 }
 pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     base: *mut sift_abi::HostRel,
@@ -385,11 +378,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
             *busy_out = true;
             return Ok(());
         };
-        let mut snap: *mut HostSnap = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| {
-            snap = crate::scope::store::cur_rt::sift_f2s_fresh_snapshot();
-        })?;
-        if !snap.is_null() {
+        if let Some(snap) = RegisteredSnap::fresh()? {
             *have_snap_out = true;
             let mut changed: crate::scope::store::twohop_rt::CConnKeysFull =
                 sift_pg_base::zero::FromZeros::new_zeroed();
@@ -399,7 +388,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                         index,
                         0,
                         meta.cast(),
-                        snap,
+                        snap.as_ptr(),
                         max_edits,
                         &mut changed,
                         edits_out,
@@ -418,7 +407,6 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                 Ok(())
             })();
             crate::host::sift_conn_keys_free((&raw mut changed).cast());
-            sift_pg_snap_unregister(snap);
             edits_res?;
         }
         Ok(())

@@ -32,11 +32,8 @@ sift_pg_base::pg_try_status_fns! {
     pub(super) sift_f2s_pg_tuplesort_end(p0: *mut Tuplesortstate) => sift_pg_base::pg::server::tuplesort_end(p0);
 }
 sift_pg_base::pg_status! {
-    pub(super) fn sift_f2s_pg_table_open_w4_table_open_fact(p0: *mut sift_abi::HostRel, out_p1: *mut *mut sift_abi::HostRel);
-    pub(super) fn sift_f2s_pg_f2s_table_open_fact_nowait(p0: *mut sift_abi::HostRel, out_p1: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_f2s_lock_heap_nowait(p0: *mut sift_abi::HostRel, out_p1: *mut *mut sift_abi::HostRel, out_u1: *mut u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_table_open_collect_derived_vec(u1: u64, out_p0: *mut *mut sift_abi::HostRel);
-    pub(super) fn sift_f2s_pg_try_index_open_nowait(u1: u64, out_p0: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_scope_fact_oid(p0: *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_conn_relation_oid(p0: *const core::ffi::c_char, p1: *const core::ffi::c_char, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_relid_relam(u1: u64, out_u2: *mut u64);
@@ -59,11 +56,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_scope_relation(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *const SiftScopeSpec, out_i1: *mut i64, out_i2: *mut i64, out_p3: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_scope_relation_index(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *const SiftScopeSpec, out_i1: *mut i64, out_i2: *mut i64, out_p3: *mut *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_split_identifier_string(p0: *const core::ffi::c_char, out_p1: *mut *mut sift_abi::PgList, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_is_in_parallel_mode_register_latest_snap(out_p0: *mut *mut HostSnap);
-    pub(super) fn sift_f2s_pg_get_latest_snapshot(out_p0: *mut *mut HostSnap);
-    pub(super) fn sift_f2s_pg_register_snapshot_w6b_latest_snapshot(out_p0: *mut *mut HostSnap);
-    pub(super) fn sift_f2s_pg_register_snapshot_w6b_tx_snapshot(out_p0: *mut *mut sift_abi::HostSnap);
-    pub(super) fn sift_f2s_pg_vacuum_maint_snap(u1: u64, out_p0: *mut *mut HostSnap);
     pub(super) fn sift_f2s_pg_stage_has_pending(p0: *mut sift_abi::HostRel, p1: *mut HostSnap, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_derived_request_delayed(p0: *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_tbl_f2_fold_col_deltas(p0: *mut sift_abi::HostRel, u1: u64);
