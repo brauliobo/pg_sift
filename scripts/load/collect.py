@@ -248,14 +248,31 @@ def row3(t: str, i: int) -> str:
     return f"INSERT INTO {t} VALUES ({i}, {i % 64}, {i % 1000}, 'wire tail{i % 97}')"
 
 
+READ_PATHS = {'as planned': '', 'index': 'enable_bitmapscan enable_seqscan', 'bitmap': 'enable_indexscan enable_indexonlyscan enable_seqscan',
+              'plain read': 'enable_indexscan enable_indexonlyscan enable_bitmapscan sift.enable_agg sift.enable_col_scan sift.enable_scan'}
+
+
 def kept_by_path(db, t: str, ids: set, lo: int, hi: int) -> list:
-    """what the query of kept() did, and which ids T lacks or has too many when it is read through an index and as a whole"""
-    out, where = [], f'FROM {t} WHERE id >= {lo} AND id < {hi}'
-    for path, scans in (('as planned', 'on'), ('whole table', 'off')):
-        sets = '; '.join(f'SET LOCAL enable_{scan} = {scans}' for scan in ('indexscan', 'indexonlyscan', 'bitmapscan'))
-        have = {int(x) for x in db.run(f'BEGIN; {sets}; SELECT id {where}; COMMIT')}
-        out.append(f'{path}: lacks {sorted(ids - have)[:9]}, has too many {sorted(have - ids)[:9]}')
-    return out + db.run(f'EXPLAIN (COSTS OFF) SELECT count(*), count(DISTINCT id), sum(id) {where}')
+    """what kept() read, which ids T lacks or has too many on each path, where each of them is, whether the stored aggregates count other rows than T holds, and what sift.check finds"""
+    def read(sql: str, off: str = '') -> list:
+        rows, err, _ = db.q('BEGIN; ' + ''.join(f'SET LOCAL {guc} = off; ' for guc in off.split()) + sql + '; COMMIT')
+        return [f'failed: {err[0]} {err[1]}'] if err else rows
+
+    out, odd, where = [], set(), f'FROM {t} WHERE id >= {lo} AND id < {hi}'
+    for path, off in READ_PATHS.items():
+        have = {int(x) if x.isdigit() else x for x in read(f'SELECT id {where}', off)}
+        lacks, extra = sorted(ids - have), sorted(have - ids, key=str)
+        odd |= {x for x in lacks + extra if isinstance(x, int)}
+        out.append(f'{path}: lacks {lacks[:9]}, has too many {extra[:9]}')
+    for x in sorted(odd)[:5]:
+        for path, off in READ_PATHS.items():
+            scan = ' '.join(line.strip() for line in read(f'EXPLAIN (COSTS OFF) SELECT ctid, * FROM {t} WHERE id = {x}', off) if 'Scan' in line)
+            out.append(f'id {x}, {path}: {read(f"SELECT ctid, * FROM {t} WHERE id = {x}", off)} [{scan}]')
+    groups = f'SELECT grp, count(*), sum(v) FROM {t} GROUP BY grp ORDER BY grp'
+    stored, plain = read(groups), read(groups, READ_PATHS['plain read'])
+    out.append(f'GROUP BY: only as planned {sorted(set(stored) - set(plain))[:5]}, only plain {sorted(set(plain) - set(stored))[:5]}')
+    out += [f'sift.check: {row}' for row in read(f"SELECT * FROM sift.check('{t}', true)") or ['no problem']]
+    return out + read(f'EXPLAIN (COSTS OFF) SELECT count(*), count(DISTINCT id), sum(id) {where}')
 
 
 def kept(db, t: str, ids: set, lo: int, hi: int = 10 ** 8) -> dict:
