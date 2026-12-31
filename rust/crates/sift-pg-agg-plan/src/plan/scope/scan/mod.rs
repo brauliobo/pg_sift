@@ -9,7 +9,7 @@ use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MA
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_is_member, cost_snapshot, expr_type_mod_coll, guc_snapshot,
+    PG_LOCK_NO_LOCK, cost_snapshot, expr_type_mod_coll, guc_snapshot,
     list_first, list_len, list_nth, pg_alloc_typed, pg_free, p2u, scope_pg_call, u2p,
 };
 use core::ffi::{c_char, c_int};

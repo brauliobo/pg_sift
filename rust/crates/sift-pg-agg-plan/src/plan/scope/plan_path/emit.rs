@@ -1,5 +1,10 @@
 use super::*;
 use crate::guard;
+use crate::hooks::{
+    sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan, sift_agg_part_prune_start_share,
+};
+use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::{CustomScan, PlanState};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::given_keys::is_key;
 use crate::plan::scope::keys_cube::given_keys::is_runtime_stable;
@@ -372,25 +377,31 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
     }
 }
 /// The partitions of the plan that a scan has to read, after the values of the parameters are known.
-pub(crate) fn parts_kept(
-    plan: *mut sift_abi::PgNode,
-    state: *mut sift_abi::PgNode,
+pub(crate) unsafe fn parts_kept(
+    plan: &CustomScan,
+    state: *mut PlanState,
     flags: c_int,
-) -> Result<u64, SiftError> {
-    let private = nodes::plan_initplan_fields(plan)?.3;
-    let count = if private != 0 { list_len(list_first(private)?)? } else { 0 };
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    let private = unsafe { PgListRef::<Node>::from_raw(plan.custom_private) };
+    let count = private.get(0).map_or(0, |scopes| unsafe {
+        PgListRef::<Node>::from_raw(scopes.as_ptr().cast()).len() as i32
+    });
     if count > 1 {
-        let packed = crate::pg::node_ptr(list_nth(private, list_len(private)? - 1)?);
-        let pruned = tail::plan_cost_op(ptr::null_mut(), 3, packed, count as u64, p2u(state), flags as u64)?;
-        if pruned.0 != 0 {
-            return Ok(pruned.1);
+        let packed = private.get(private.len() - 1).map_or(ptr::null_mut(), |item| item.as_ptr().cast());
+        let mut kept = ptr::null_mut();
+        if unsafe { pg_try_call(|| sift_agg_part_prune_packed(packed, count, state, flags, &mut kept)) }? {
+            return Ok(kept);
         }
     }
-    Ok(p2u(bms_add_range(0, count - 1)?))
+    Ok(bms_add_range(0, count - 1)?.cast())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_parts_kept(cs: *const c_void, ps: *mut c_void, eflags: c_int) -> *mut c_void {
-    unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(parts_kept(cs.cast_mut().cast(), ps.cast(), eflags)?))) }
+pub unsafe extern "C" fn sift_agg_scope_parts_kept(
+    cs: *const CustomScan,
+    ps: *mut PlanState,
+    eflags: c_int,
+) -> *mut sift_abi::PgBitmapset {
+    unsafe { scope_pg_call(ptr::null_mut(), || parts_kept(&*cs, ps, eflags)) }
 }
 pub fn add_path_parts(
     parts: &mut [ScopePlan<'_>],
@@ -495,7 +506,9 @@ pub fn add_path_parts(
             for part in &*parts {
                 leaves = lappend(leaves, p2u(raw::<_, sift_abi::PgNode>(part.leaf)))?;
             }
-            let _ = tail::plan_cost_op((&raw mut prune).cast(), 0, root.cast(), p2u(p.fact.as_ptr()), leaves, 0)?;
+            pg_try_call(|| {
+                sift_agg_part_prune_plan(root, p.fact.as_ptr().cast(), u2p(leaves), &mut prune)
+            })?;
         }
         let (mut scopes, mut scans, mut prices) = (0u64, 0u64, 0u64);
         let (mut st_cost, mut tot_cost) = (0.0f64, 0.0f64);
@@ -541,7 +554,7 @@ pub fn add_path_parts(
             }
         }
         let p = &parts[0];
-        let share = f64::from_bits(tail::plan_cost_op((&raw mut prune).cast(), 1, root.cast(), nparts as u64, 0, 0)?.0);
+        let share = pg_try_call(|| sift_agg_part_prune_start_share(root, &prune, nparts))?;
         let sexprs = scope_exprs(p)?;
         let cp_exprs = nodes::pathtarget_exprs(nodes::path_pathtarget_fields((cp) as usize as u64)?.0 as usize as u64)?;
         let r8 = scope_pg::planner_limits(root.cast())?;
@@ -567,7 +580,7 @@ pub fn add_path_parts(
         if p.spec.scan {
             cpriv = lappend(lappend(cpriv, scans)?, prices)?;
         }
-        cpriv = lappend(cpriv, tail::plan_cost_op((&raw mut prune).cast(), 2, core::ptr::null_mut(), 0, 0, 0)?.0)?;
+        cpriv = lappend(cpriv, p2u(pg_try_call(|| sift_agg_part_prune_pack(&prune))?))?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(cpaths) {
             let ch2 = nodes::path_startup_cost_fields(item)?.3;
             psafe &= (ch2 & 1) != 0 && (ch2 & 2) != 0;

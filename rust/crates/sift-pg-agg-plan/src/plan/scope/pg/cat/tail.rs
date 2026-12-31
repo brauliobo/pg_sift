@@ -233,18 +233,6 @@ pub fn relation_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let oid = unsafe { sift_pg_sys::pg_relation_id(a.cast()) };
     Ok([u64::from(oid), 0, 0, 0])
 }
-pub fn plan_cost_op(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-) -> Result<(u64, u64), SiftError> {
-    let args = [value0, (value1) as usize as u64, value2, value3, value4, 0, 0, 0, 0];
-    let out = cat_ops::plan_cost_op(a, 3, &args)?;
-    Ok((out[0], out[1]))
-}
 pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -256,16 +244,6 @@ pub fn planner_parse(a: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftEr
     let q = read::planner_parse(a).cast::<c_void>();
     fd_set_ptr(q.cast(), FD_QUERY_TARGETLIST, crate::pg::node_ptr(value1));
     Ok(())
-}
-pub fn collect_spec_params(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    let args = [(value0) as usize as u64, 0, 0, 0, 0, 0, 0, 0, 0];
-    cat_ops::plan_cost_op(a, 4, &args)?;
-    Ok(())
-}
-pub fn index_part_count(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::plan_cost_op(a, 5, &args)?;
-    Ok(out[0])
 }
 pub fn open_relation_name(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();

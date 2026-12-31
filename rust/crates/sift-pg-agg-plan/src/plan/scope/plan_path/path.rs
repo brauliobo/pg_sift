@@ -225,8 +225,7 @@ pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
     }
     if p.spec.scan {
         let mut lp: *mut sift_abi::PgNode = u2p(l);
-        let _ =
-            cat::tail::collect_spec_params((&raw const p.scan_spec) as *mut sift_abi::PgNode, (&raw mut lp).cast())?;
+        crate::plan::rewrites::path_build::spec_collect_params_impl(&p.scan_spec, &mut lp)?;
         l = (lp) as usize as u64;
     }
     Ok(l)
@@ -328,7 +327,8 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
     }
 }
 pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
-    let src: *mut sift_abi::PgNode = raw(p.summary_index.or(p.index));
+    let index = p.summary_index.or(p.index);
+    let src: *mut sift_abi::PgNode = raw(index);
     let (src_oid, src_hyp, src_pages) = if !src.is_null() {
         let info = nodes::indexoptinfo_indexoid_fields(src.cast())?;
         (info.0, (info.2 & 4) != 0, info.2 >> 40)
@@ -394,8 +394,8 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
         fact_pages
     };
     let cold = cold_share(cold_pgs as f64)?;
-    let parts = if p.spec.excl_col != 0 && !p.spec.topk && !src.is_null() {
-        f64::from_bits(cat::tail::index_part_count(src.cast())?)
+    let parts = if p.spec.excl_col != 0 && !p.spec.topk && let Some(index) = index {
+        unsafe { crate::plan::pb::exports::card::sift_agg_index_parts(index.as_ptr().cast())? }
     } else {
         0.0
     };

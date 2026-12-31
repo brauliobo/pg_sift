@@ -11,6 +11,7 @@ use core::ffi::CStr;
 use core::ptr::NonNull;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
 use sift_pg_base::pg::executor::{Child, Executor, Explain, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -649,10 +650,10 @@ impl CustomNode for ScopeScan {
         let private = nodes::plan_initplan_fields(plan)?.3;
         let (scopes, scans, prices) = (list_first(private)?, list_nth(private, 1)?, list_nth(private, 2)?);
         let first_price = list_first(prices)?;
-        let kept = parts_kept(plan, state, flags)?;
+        let kept = unsafe { PgSet::from_raw(parts_kept(node.plan(), state.cast(), flags)?.cast()) };
         let mut sources = Vec::new();
         for at in 0..list_len(scopes)? {
-            if !bms_is_member(at, kept)? {
+            if !kept.contains(at as u32) {
                 continue;
             }
             let plan = SourcePlan::read(node, list_nth(scopes, at)?, list_nth(scans, at)?, list_nth(prices, at)?)?;

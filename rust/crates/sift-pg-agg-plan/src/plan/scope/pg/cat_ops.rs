@@ -1,9 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::hooks::sift_col_plan_cache_memo;
-use crate::hooks::{
-    sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan, sift_agg_part_prune_start_share,
-};
 use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, struct_size};
@@ -11,7 +8,6 @@ use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
-use crate::plan::pb::exports::card::sift_agg_index_parts;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -45,74 +41,6 @@ pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError>
     let k0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
     let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
-}
-pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i];
-    if b == 5 {
-        return Ok([
-            if !a.is_null() { unsafe { sift_agg_index_parts((a).cast()) }?.to_bits() } else { 0.0f64.to_bits() },
-            0,
-            0,
-            0,
-        ]);
-    }
-    if b == 4 {
-        if let Some(sp) = unsafe { a.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref() } {
-            let output = unsafe { &mut *crate::pg::node_ptr(g(0)).cast::<*mut sift_abi::PgNode>() };
-            crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut |v| {
-                *output = crate::plan::bridge::pg::lappend(*output, v.as_ptr() as u64)?;
-                Ok(())
-            })?;
-        }
-        return Ok([0; 4]);
-    }
-    match g(0) {
-        0 => {
-            unsafe {
-                pg_try_call(|| {
-                    sift_agg_part_prune_plan(
-                        crate::pg::node_ptr(g(1)).cast(),
-                        crate::pg::node_ptr(g(2)).cast(),
-                        crate::pg::node_ptr(g(3)).cast(),
-                        a.cast(),
-                    )
-                })
-            }?;
-            Ok([0; 4])
-        }
-        1 => Ok([
-            unsafe {
-                pg_try_call(|| {
-                    sift_agg_part_prune_start_share(crate::pg::node_ptr(g(1)).cast(), a.cast(), (g(2)) as i32)
-                })
-            }?
-            .to_bits(),
-            0,
-            0,
-            0,
-        ]),
-        2 => Ok([
-            (unsafe { pg_try_call(|| sift_agg_part_prune_pack(a.cast())) }?.cast::<sift_abi::PgNode>()) as usize as u64,
-            0,
-            0,
-            0,
-        ]),
-        _ => {
-            let mut kept = ptr::null_mut::<sift_abi::PgNode>();
-            let ok = u64::from(unsafe {
-                pg_try_call(|| {
-                    sift_agg_part_prune_packed(
-                        crate::pg::node_ptr(g(1)).cast(),
-                        (g(2)) as i32,
-                        crate::pg::node_ptr(g(3)).cast(),
-                        (g(4)) as i32,
-                        (&raw mut kept).cast(),
-                    )
-                })
-            }?);
-            Ok([ok, if ok != 0 { (kept) as usize as u64 } else { 0 }, 0, 0])
-        }
-    }
 }
 pub fn scope_pack_sjs(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
