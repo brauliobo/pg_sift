@@ -50,15 +50,7 @@ impl Default for CSiftTblSeg {
 }
 pub use crate::abi::sift_types::CSiftTblScanState;
 pub use crate::dml::scan::reader::CSiftTblScanSeg;
-/// C-ABI `SiftTblKeyRuns` (`src/table/f1/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTblKeyRuns {
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub n: c_int,
-    pub cap: c_int,
-    pub run: *mut [u64; 2],
-}
+/// C-ABI `SiftTblLayout` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblLayout {

@@ -1,4 +1,3 @@
-use crate::dml::common::host_alloc_in;
 use core::mem::{offset_of, size_of};
 use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
 use sift_f1_store::dirchain::ChainRef;
@@ -25,7 +24,7 @@ pub struct CSiftFreeExtent {
     pub safexid: u64,
 }
 const _: () = assert!(size_of::<CSiftFreeExtent>() == 16);
-pub fn sift_rs_f1_dirchain_parts(leaves: &[ChainRef]) -> (*mut CSiftDirPart, i32) {
+pub fn sift_rs_f1_dirchain_parts(leaves: &[ChainRef]) -> Vec<CSiftDirPart> {
     let mut parts = Vec::new();
     let mut first = 0u32;
     for r in leaves {
@@ -35,14 +34,5 @@ pub fn sift_rs_f1_dirchain_parts(leaves: &[ChainRef]) -> (*mut CSiftDirPart, i32
         }
         first = first.saturating_add(count);
     }
-    let alloc_count = parts.len().max(1);
-    let bytes = alloc_count * size_of::<CSiftDirPart>();
-    // SAFETY: allocates `alloc_count` `CSiftDirPart` entries in the current memory context.
-    let dst = unsafe { host_alloc_in(core::ptr::null_mut(), bytes, false).cast::<CSiftDirPart>() };
-    if dst.is_null() {
-        return (core::ptr::null_mut(), 0);
-    }
-    // SAFETY: `dst` has room for `alloc_count >= parts.len()` entries.
-    unsafe { sift_pg_base::guard::write_slice(dst, parts.as_ref()) };
-    (dst, parts.len() as i32)
+    parts
 }

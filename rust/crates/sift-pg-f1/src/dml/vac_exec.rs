@@ -4,8 +4,8 @@ use crate::dml::c_prims::emit_pg_msg;
 use crate::dml::core::{close_wbuf, load_wbuf_rs, maint_lock, refresh};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
-    BLCKSZ, CSiftTblAbortScan, CSiftTblKeyRuns, CSiftTblMaintain, DEFRAG_IDLE_TRIES, DEFRAG_RELOCATE_BYTES,
-    DEFRAG_TRIES, Q_F1_GUC_VAL, Q_F1_VAC_FIELDS, SIFT_SB_PAGES, SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG,
+    BLCKSZ, CSiftTblAbortScan, CSiftTblMaintain, DEFRAG_IDLE_TRIES, DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, Q_F1_GUC_VAL,
+    Q_F1_VAC_FIELDS, SIFT_SB_PAGES, SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG,
     SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET, SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT,
     SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES, SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES, wbuf_page_id,
 };
@@ -32,8 +32,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::mcxt_current;
 use sift_pg_sys::pg::DEBUG2;
 use sift_table_f1::relcache::{F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick};
 use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
@@ -180,18 +178,12 @@ fn relation_vacuum_rs(
             }
             group_dead_rs(rel, st, &mut batch, &targets)?;
             let mut scan = CSiftTblAbortScan::default();
-            // SAFETY: reads PostgreSQL's `CurrentMemoryContext`.
-            let mut tmp_runs = CSiftTblKeyRuns { mcxt: unsafe { mcxt_current() }, n: 0, cap: 0, run: ptr::null_mut() };
+            let mut runs = Vec::new();
             loop {
                 let (mut sb_lo, mut sb_hi) = (u32::MAX, 0u32);
-                tmp_runs.n = 0;
+                runs.clear();
                 let room = batch.runs_room();
-                let done = aborted_runs_rs(rel, st, &mut tmp_runs, &mut scan, room, &mut sb_lo, &mut sb_hi)?;
-                // SAFETY: `aborted_runs_rs` filled the first `n` runs.
-                let runs: Vec<_> = unsafe { opt_slice(tmp_runs.run, tmp_runs.n.max(0) as usize) }
-                    .iter()
-                    .map(|&[lo, hi]| (lo, hi))
-                    .collect();
+                let done = aborted_runs_rs(rel, st, &mut runs, &mut scan, room, &mut sb_lo, &mut sb_hi)?;
                 if !runs.is_empty() {
                     batch.push_dead_runs(&runs, sb_lo, sb_hi);
                 }

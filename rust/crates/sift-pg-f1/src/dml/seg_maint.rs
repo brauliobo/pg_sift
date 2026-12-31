@@ -7,8 +7,8 @@ use crate::dml::core_gscan::{CF1XidFinal, sift_rs_f1_xid_final};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
-    CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_FORMAT_VERS, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY,
-    SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
+    CSiftTblAbortScan, SIFT_COL_FORMAT_VERS, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE,
+    SIFT_SEG_SCOPE, SIFT_SEG_VERS, SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
 };
 use crate::dml::maint_load::{
     freeze_pick_adjacent, freeze_pick_smallest, sift_rs_f1_freeze_dead_better, unit_aborted_runs, unit_live_count,
@@ -22,14 +22,12 @@ use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_int_rs;
 use crate::table::col::api::SiftColSchema;
-use crate::table::common::pg_alloc_in;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::xid::xid_precedes;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::{SiftColSBRefC, SiftColSegmentC};
 use sift_pg_sys::pg::IndexBulkDeleteResult;
@@ -219,7 +217,7 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
 pub(crate) fn aborted_runs_rs(
     rel: &HostRel,
     st: &F1TblRel,
-    runs: &mut CSiftTblKeyRuns,
+    runs: &mut Vec<(u64, u64)>,
     scan: &mut CSiftTblAbortScan,
     max_runs: c_int,
     sb_lo: &mut u32,
@@ -251,25 +249,8 @@ pub(crate) fn aborted_runs_rs(
                         let aborted = unit_aborted_runs(&xm[..nrows as usize], &live)?;
                         if !aborted.is_empty() {
                             crate::dml::stor_direct::cseg_unit_keys(seg_ptr, keys.as_mut_ptr().cast(), u64::from(u))?;
-                            for run in aborted {
-                                if runs.n == runs.cap {
-                                    let new_cap = (runs.cap * 2).max(64);
-                                    let new_buf =
-                                        pg_alloc_in(runs.mcxt, (new_cap as usize) * size_of::<[u64; 2]>(), false)?
-                                            .cast::<[u64; 2]>();
-                                    if !runs.run.is_null() && runs.n > 0 {
-                                        // SAFETY: `runs.run` has `runs.n` initialized pairs and `new_buf` has `new_cap`.
-                                        unsafe {
-                                            sift_pg_base::guard::copy_opt(runs.run, new_buf, runs.n.max(0) as usize);
-                                        }
-                                    }
-                                    runs.run = new_buf;
-                                    runs.cap = new_cap;
-                                }
-                                // SAFETY: `runs.n < runs.cap`, so `runs.run` has room at `runs.n`.
-                                let dst = unsafe { opt_slice_mut(runs.run, runs.cap as usize) };
-                                dst[runs.n as usize] = run.map(|i| keys[i]);
-                                runs.n += 1;
+                            for [lo, hi] in aborted {
+                                runs.push((keys[lo], keys[hi]));
                             }
                             let usb = crate::table::f2::pg::unit_sb(seg_ptr.cast(), u)?;
                             *sb_lo = (*sb_lo).min(usb);
@@ -277,7 +258,7 @@ pub(crate) fn aborted_runs_rs(
                         }
                     }
                     crate::table::f2::leaf_fast::check_interrupts()?;
-                    if runs.n >= max_runs {
+                    if runs.len() as c_int >= max_runs {
                         done = false;
                         break;
                     }

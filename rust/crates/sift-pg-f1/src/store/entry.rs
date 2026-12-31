@@ -79,9 +79,14 @@ pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts:
     unsafe {
         let c = &*chain;
         let leaves = sift_pg_base::guard::opt_slice(c.leaf, c.nleaves as usize);
-        let (out, n) = sift_rs_f1_dirchain_parts(leaves);
-        *parts = out;
-        n
+        let entries = sift_rs_f1_dirchain_parts(leaves);
+        let bytes = entries.len().max(1) * core::mem::size_of::<CSiftDirPart>();
+        *parts = crate::dml::common::host_alloc_in(ptr::null_mut(), bytes, false).cast();
+        if (*parts).is_null() {
+            return 0;
+        }
+        sift_pg_base::guard::write_slice(*parts, &entries);
+        entries.len() as c_int
     }
 }
 #[unsafe(no_mangle)]

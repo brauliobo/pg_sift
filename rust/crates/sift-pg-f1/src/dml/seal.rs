@@ -171,8 +171,9 @@ impl Sealer {
         self.rel = rel_ptr;
         self.rows.desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr).cast();
     }
-    pub(crate) const fn layout(&self) -> *const CSiftTblLayout {
-        self.layout
+    pub(crate) fn layout(&self) -> &CSiftTblLayout {
+        // SAFETY: the table state keeps its layout live for the lifetime of this `Sealer`.
+        unsafe { &*self.layout }
     }
     /// Makes the memory of the writer current until the guard goes.
     pub(crate) fn enter(&self) -> PgMcxtGuard {

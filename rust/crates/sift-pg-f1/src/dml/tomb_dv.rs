@@ -49,23 +49,23 @@ pub fn sift_dv_count(rows: &[u32], n: u32) -> u32 {
     dv_count_slots(slice) as u32
 }
 #[derive(Debug)]
-pub struct SiftDvEncodeArgs<'a0, 'a1, 'a2> {
-    pub out: *mut *mut CSiftTomb,
-    pub nout: &'a0 mut u32,
-    pub cap: &'a1 mut u32,
-    pub cxt: *mut HostMemCtx,
+pub struct SiftDvEncodeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub out: &'a0 mut *mut CSiftTomb,
+    pub nout: &'a1 mut u32,
+    pub cap: &'a2 mut u32,
+    pub cxt: Option<&'a3 HostMemCtx>,
     pub generation: u64,
     pub part: u32,
     pub xid: u32,
     pub cid: u32,
-    pub rows: &'a2 [u32],
+    pub rows: &'a3 [u32],
     pub n: u32,
 }
 pub unsafe fn sift_dv_encode(
-    SiftDvEncodeArgs { out, nout, cap, cxt, generation, part, xid, cid, rows, n }: SiftDvEncodeArgs<'_, '_, '_>,
+    SiftDvEncodeArgs { out, nout, cap, cxt, generation, part, xid, cid, rows, n }: SiftDvEncodeArgs<'_, '_, '_, '_>,
 ) -> Result<u32, SiftError> {
     unsafe {
-        if n == 0 || rows.is_empty() || out.is_null() {
+        if n == 0 || rows.is_empty() {
             return Ok(0);
         }
         let row_slice = rows;
@@ -79,7 +79,8 @@ pub unsafe fn sift_dv_encode(
         if need > cur_cap {
             let new_cap = cur_cap.saturating_mul(2).max(64).max(need);
             let new_bytes = new_cap * size_of::<CSiftTomb>();
-            let new_ptr = host_alloc_in(cxt, new_bytes, false).cast::<CSiftTomb>();
+            let new_ptr =
+                host_alloc_in(cxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr), new_bytes, false).cast::<CSiftTomb>();
             if new_ptr.is_null() {
                 return Err(SiftError::oom("sift: no memory for deletion records", ""));
             }

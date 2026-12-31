@@ -92,7 +92,7 @@ impl<'r> BulkWriter<'r> {
     /// The segments of `old` store the columns the way the new table does.
     fn same_columns(&self, old: &HostRel, ost: &F1TblRel, segs: &[CSiftSegEntry]) -> Result<bool, SiftError> {
         // SAFETY: the states of both tables keep their directory and layout live.
-        let (dir, target) = unsafe { (&*ost.dir.get(), &*(*self.out.layout()).schema.cast::<SiftColSchema>()) };
+        let (dir, target) = unsafe { (&*ost.dir.get(), &*self.out.layout().schema.cast::<SiftColSchema>()) };
         for (i, seg) in segs.iter().enumerate().filter(|(_, seg)| seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE) {
             if schema_of_rs(old, ost, dir, i)?.hash != target.hash {
                 return Ok(false);

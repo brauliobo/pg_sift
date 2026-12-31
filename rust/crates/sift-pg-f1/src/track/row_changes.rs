@@ -361,10 +361,10 @@ pub(super) unsafe fn dv_encode_into(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_dv_encode(SiftDvEncodeArgs {
-            out: ptr::from_mut(slots_ptr).cast(),
+            out: &mut *ptr::from_mut(slots_ptr).cast(),
             nout: nslots,
             cap: capslots,
-            cxt: mcxt.as_ptr(),
+            cxt: Some(mcxt),
             generation: seg_gen,
             part: unit,
             xid,

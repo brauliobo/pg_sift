@@ -105,7 +105,7 @@ fn deletion_records_that_cannot_be_written_are_an_error() {
                 out: &mut out,
                 nout: &mut nout,
                 cap: &mut cap,
-                cxt: ptr::null_mut(),
+                cxt: None,
                 generation: 1,
                 part: 0,
                 xid: 1001,
@@ -137,7 +137,7 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
             out: &mut out,
             nout: &mut nout,
             cap: &mut cap,
-            cxt: ptr::null_mut::<HostMemCtx>(),
+            cxt: None,
             generation: 42,
             part: 7,
             xid: 1001,
@@ -196,16 +196,12 @@ fn f1_store_dirchain_parts() {
         ChainRef { blk: 10, n: 4, at: 0, generation: 1, lineage: 0, lo: [0u8; 40] },
         ChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
     ];
-    let (parts_ptr, nparts) = sift_rs_f1_dirchain_parts(&leaves);
-    assert_eq!(nparts, 1);
-    assert!(!parts_ptr.is_null());
-    // SAFETY: `parts_ptr` holds 1 valid `CSiftDirPart`.
-    let part0 = unsafe { *parts_ptr };
+    let parts = sift_rs_f1_dirchain_parts(&leaves);
+    assert_eq!(parts.len(), 1);
+    let part0 = parts[0];
     assert_eq!(part0.lineage, 77);
     assert_eq!(part0.first, 4);
     assert_eq!(part0.n, 3);
-    // SAFETY: free host-allocated array.
-    unsafe { sift_host_free(parts_ptr.cast::<c_void>()) };
 }
 
 #[test]
