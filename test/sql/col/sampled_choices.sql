@@ -27,6 +27,7 @@ SELECT sift.col_verify('added_col', true);
 
 -- deleted rows and rows of an aborted insert are not sampled: they would make "a" a column of many values
 CREATE TABLE holes (id int, a int, b int, pad text) WITH (autovacuum_enabled = off);
+-- 60k inserted so 30k live rows remain after the half-table DELETE above the sampling threshold
 INSERT INTO holes SELECT i, CASE WHEN i % 2 = 0 THEN i % 5 ELSE i END, i % 7, repeat('x', 100) FROM generate_series(1, 60000) i;
 DELETE FROM holes WHERE id % 2 = 1;
 BEGIN;
