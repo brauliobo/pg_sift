@@ -720,9 +720,11 @@ SiftStatus sift_cm_test_wait(int64 i1, SiftErrBuf *eb) { CF_TRY(eb, sift_test_wa
 SiftStatus sift_cm_test_walk_end(void *walk, SiftErrBuf *eb) { CF_TRY(eb, sift_tomb_walk_end(walk)); }
 SiftStatus sift_cm_test_walk_next(void *log, void **walk, void *rec, uint64 *n, SiftErrBuf *eb) {
 	CF_TRY(eb, uint32 nslots = 0;
-		   if (*walk == NULL) *walk = sift_tomb_walk_begin(log);
+		   if (*walk == NULL)
+			   *walk = sift_tomb_walk_begin(log);
 		   const SiftTomb *e = sift_tomb_walk_next_rec(*walk, &nslots);
-		   if (nslots > 1) sift_dv_decode(e, nslots, rec);
+		   if (nslots > 1)
+			   sift_dv_decode(e, nslots, rec);
 		   *n = nslots);
 }
 void *sift_cm_wbuf_callbacks(void) { return (void *) &wt_cbs; }

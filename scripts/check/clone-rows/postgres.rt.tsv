@@ -5,9 +5,7 @@
 1	const	CRT_TRY
 1	const	CRT_TRY
 11	fn	bm25_raise
-9	fn	rs_drop_cb
 4	fn	sift_crt_pg_index_list
-5	fn	sift_rs_own
 4	fn	status_candidate
 5	struct	SiftArgState
 1	text	Block 0 is not a metapage.

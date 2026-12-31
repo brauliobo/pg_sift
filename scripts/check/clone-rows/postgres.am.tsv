@@ -3,7 +3,6 @@
 3	fn	f1_next_tramp
 6	fn	f1_open_tramp
 4	fn	f1_tbl_bm_price
-3	fn	f2_reg_mcxt_cb
 4	fn	move_trigger_dep
 4	fn	oids_from_list
 3	fn	open_zone_cb
