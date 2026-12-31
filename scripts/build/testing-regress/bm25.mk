@@ -48,5 +48,6 @@ TESTING_REGRESS += bm25/store/sweep_runs
 TESTING_REGRESS += bm25/tidbridge
 TESTING_REGRESS += bm25/verify/%
 TESTING_REGRESS += bm25/wbuf/bind_mem
+TESTING_REGRESS += bm25/wbuf/stage
 TESTING_REGRESS += bm25/wbuf_read_promote
 TESTING_REGRESS += bm25/wbuf_wide_bloom
