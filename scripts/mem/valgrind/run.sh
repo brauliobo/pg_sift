@@ -95,7 +95,11 @@ container() {
 	# the server build needs the network the first time (the tarball), the tests do not
 	${run[@]+"${run[@]}"} "$image" /src/scripts/build/pg-assert.sh --valgrind ${PGA[@]+"${PGA[@]}"} >/dev/null || { rc=1; echo "valgrind: the PostgreSQL build in the container failed"; return 1; }
 	[[ -z ${SIFT_VALGRIND_ARTIFACTS:-} ]] || mkdir -p "$SIFT_VALGRIND_ARTIFACTS"
-	${run[@]+"${run[@]}"} --network none -v "$tmp/scratch:/scratch" -e SIFT_TMP=/scratch -e SIFT_VALGRIND_INSIDE=1 -e KEEP="${KEEP:-}" ${PGOPTIONS:+-e PGOPTIONS="$PGOPTIONS"} \
+	# the image has no Rust: the library links the archive the host builds
+	local major=18 rust=${CARGO_TARGET_DIR:-$REPO/rust/target}/sift-opt/libsift_rs.a
+	[[ ${PGA[0]:-} != --major ]] || major=${PGA[1]}
+	"$REPO/scripts/ci/build.sh" --rust "testing-pg$major" >/dev/null || { rc=1; echo "valgrind: the Rust build failed"; return 1; }
+	${run[@]+"${run[@]}"} --network none -v "$rust:/libsift_rs.a:ro" -e SIFT_RS_LIB=/libsift_rs.a -v "$tmp/scratch:/scratch" -e SIFT_TMP=/scratch -e SIFT_VALGRIND_INSIDE=1 -e KEEP="${KEEP:-}" ${PGOPTIONS:+-e PGOPTIONS="$PGOPTIONS"} \
 		${SIFT_VALGRIND_ARTIFACTS:+-v "$SIFT_VALGRIND_ARTIFACTS:/artifacts" -e SIFT_VALGRIND_ARTIFACTS=/artifacts} ${SIFT_VALGRIND_LEAKS:+-e SIFT_VALGRIND_LEAKS=1} \
 		${SIFT_MASSIF_ROWS:+-e SIFT_MASSIF_ROWS="$SIFT_MASSIF_ROWS"} ${SIFT_VALGRIND_ACCUM:+-e SIFT_VALGRIND_ACCUM=1} ${SIFT_VALGRIND_ORIGINS:+-e SIFT_VALGRIND_ORIGINS=1} ${SIFT_VALGRIND_SIMD:+-e SIFT_VALGRIND_SIMD="$SIFT_VALGRIND_SIMD"} \
 		${SIFT_VALGRIND_TIMEOUT:+-e SIFT_VALGRIND_TIMEOUT="$SIFT_VALGRIND_TIMEOUT"} "$image" /src/scripts/mem/valgrind/run.sh ${MASSIF:+--massif} ${PGA[@]+"${PGA[@]}"} ${TESTS[@]+"${TESTS[@]}"} || rc=$?

@@ -14,7 +14,7 @@ sift-codec out_param 25
 sift-col-am many_args 12
 sift-col-am out_param 19
 sift-col-api many_args 11
-sift-cost many_args 24
+sift-cost many_args 22
 sift-cost out_param 5
 sift-f1-col many_args 5
 sift-f1-col out_param 7
@@ -63,10 +63,10 @@ sift-pg-agg-exec extern_c 567
 sift-pg-agg-exec many_args 192
 sift-pg-agg-exec out_param 355
 sift-pg-agg-exec raw_ptr 3760
-sift-pg-agg-plan extern_c 875
-sift-pg-agg-plan many_args 290
-sift-pg-agg-plan out_param 478
-sift-pg-agg-plan raw_ptr 7138
+sift-pg-agg-plan extern_c 832
+sift-pg-agg-plan many_args 288
+sift-pg-agg-plan out_param 475
+sift-pg-agg-plan raw_ptr 7097
 sift-pg-agg-plan-cold extern_c 33
 sift-pg-agg-plan-cold many_args 2
 sift-pg-agg-plan-cold out_param 36
