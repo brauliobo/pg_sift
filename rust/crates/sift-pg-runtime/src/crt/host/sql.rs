@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_sql_host_api_close(r: *mut CApiRel, lock: c_int) {
     unsafe { q_sql::sql_api_close(r.cast(), i64::from(lock)) };
 }
 pub(crate) unsafe fn sift_sql_host_resolve_format(rel: *mut HostRel) -> Result<(u16, u16), SiftError> {
-    crate::crt::meta_peek::resolve_version(rel)
+    crate::crt::meta_peek::resolve_version(unsafe { &*rel })
 }
 pub(crate) unsafe fn sift_sql_host_inspect_long_words(r: *const CApiRel) -> Result<bool, SiftError> {
     unsafe { pg::sift_crt_pg_long_words(crate::ffi_ptr(r)) }.map(|v| v != 0)
