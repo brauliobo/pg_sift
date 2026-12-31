@@ -50,12 +50,6 @@ pub unsafe fn sift_agg_first_free(a0: *mut sift_abi::PgNode) {
 pub unsafe fn sift_agg_rows_end(a0: *mut sift_abi::PgNode) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.cast()) }
 }
-pub unsafe fn sift_agg_rows_key(a0: *const sift_abi::PgNode, a1: i32, a2: *mut bool) -> u64 {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_key(a0.cast(), a1, a2) }
-}
-pub unsafe fn sift_agg_rows_source(a0: *mut sift_abi::PgNode, a1: u32) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_source(a0.cast(), a1) }
-}
 pub unsafe fn sift_agg_topk_run_end(a0: *mut sift_abi::PgNode) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(a0.cast()) }
 }

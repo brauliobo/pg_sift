@@ -115,17 +115,28 @@ pub unsafe extern "C" fn sift_err_fill(err: *mut CShmErr, code: u32, arg0: u32, 
 pub struct CAtomicBound {
     pub key: AtomicU64,
 }
+impl CAtomicBound {
+    #[inline]
+    pub fn load(&self) -> u64 {
+        self.key.load(Ordering::Relaxed)
+    }
+    /// Sets the key to `key`, unless it is larger.
+    #[inline]
+    pub fn raise(&self, key: u64) {
+        let _ = atomic_raise_u64(&self.key, key);
+    }
+}
 pub unsafe extern "C" fn sift_bound_init(b: *mut CAtomicBound, key: u64) {
     if let Some(b) = unsafe { b.as_ref() } {
         b.key.store(key, Ordering::Relaxed);
     }
 }
 pub unsafe extern "C" fn sift_bound_load(b: *const CAtomicBound) -> u64 {
-    unsafe { b.as_ref() }.map_or(0, |b| b.key.load(Ordering::Relaxed))
+    unsafe { b.as_ref() }.map_or(0, CAtomicBound::load)
 }
 pub unsafe extern "C" fn sift_bound_raise(b: *mut CAtomicBound, key: u64) {
     if let Some(b) = unsafe { b.as_ref() } {
-        let _ = atomic_raise_u64(&b.key, key);
+        b.raise(key);
     }
 }
 pub extern "C" fn sift_bound_key_i64(v: i64, desc: bool) -> u64 {

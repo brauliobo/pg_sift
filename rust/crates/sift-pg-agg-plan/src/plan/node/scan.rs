@@ -5,7 +5,7 @@ use super::{
 };
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::c::sift_host_limit_get;
-use crate::hooks::{sift_agg_rows_end, sift_agg_rows_source};
+use crate::hooks::sift_agg_rows_end;
 use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
 use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next};
@@ -22,6 +22,7 @@ use sift_pg_agg_abi::externs::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
 };
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_agg_exec::topn::rows::CSiftAggRows;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 pub fn agg_parallel(st: *mut sift_abi::PgNode, par: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -162,7 +163,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
         let st = a.st;
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         let rm = crate::plan::node::snapshot::run_state(st.cast())?;
-        sift_agg_rows_source(rm.rows, a.i32_a as u32);
+        (*rm.rows.cast::<CSiftAggRows>()).set_source(a.i32_a as u32);
         let keep = ca::keep_ctx(st.cast(), a.ptr_a.cast(), a.i32_a)?;
         if !agg_parallel(st.cast(), snap.parallel)? {
             let star = snap.star;

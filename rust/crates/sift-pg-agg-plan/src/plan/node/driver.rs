@@ -10,6 +10,7 @@ use sift_agg_vexpr::exec::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
+use sift_pg_agg_exec::topn::rows::CSiftAggRows;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExecArgs {
@@ -120,7 +121,7 @@ pub unsafe fn exec_project_row_out(
         for i in 0..nout {
             let o = outs[i];
             if o.from == SAGG_OUT_KEY {
-                vals[i] = crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]);
+                (vals[i], nulls[i]) = (*rows.cast::<CSiftAggRows>()).key(o.at);
             } else {
                 let at = o.at.max(0) as usize;
                 vals[i] = opt_slice(totals, sp.calls.len())[at];

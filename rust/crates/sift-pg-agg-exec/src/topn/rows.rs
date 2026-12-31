@@ -19,7 +19,7 @@ pub use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SAGG_SRC_DIM;
 use sift_pg_base::pg::check_interrupts;
-pub use sift_pg_core::sys::runtime::shm_par::{sift_bound_i64, sift_bound_key_i64, sift_bound_load, sift_bound_raise};
+use sift_pg_core::sys::runtime::shm_par::{CAtomicBound, sift_bound_i64, sift_bound_key_i64};
 use sift_vec::VEC_WORDS;
 const SHORT_TEXT_MAX: usize = 126;
 pub use crate::abi::par::SIFT_AGG_ROWS_ALL;
@@ -28,26 +28,26 @@ pub use crate::abi::win_topn::CSiftF2Bound;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggRows {
-    pub spec: *const CSiftAggSpec,
-    pub run: *mut CSiftAggTopKRun,
-    pub sort: *mut c_void,
-    pub in_slot: *mut c_void,
-    pub out_slot: *mut c_void,
-    pub tmp: *mut HostMemCtx,
-    pub values: [u64; SIFT_AGG_MAX_KEYS + 1],
-    pub isnull: [bool; SIFT_AGG_MAX_KEYS + 1],
-    pub base_typid: [u32; SIFT_AGG_MAX_KEYS],
-    pub sbuf: [[u8; SHORT_TEXT_MAX + 1]; SIFT_AGG_MAX_KEYS],
-    pub bound: CSiftF2Bound,
-    pub shared_bound: *mut u64,
-    pub bounded: bool,
-    pub by_code: bool,
-    pub simd_key0: bool,
-    pub text_items: u32,
-    pub desc: bool,
-    pub source: u64,
-    pub coded_out: u64,
-    pub simd_pruned: u64,
+    pub(super) spec: *const CSiftAggSpec,
+    pub(super) run: *mut CSiftAggTopKRun,
+    pub(super) sort: *mut c_void,
+    pub(super) in_slot: *mut c_void,
+    pub(super) out_slot: *mut c_void,
+    pub(super) tmp: *mut HostMemCtx,
+    pub(super) values: [u64; SIFT_AGG_MAX_KEYS + 1],
+    pub(super) isnull: [bool; SIFT_AGG_MAX_KEYS + 1],
+    pub(super) base_typid: [u32; SIFT_AGG_MAX_KEYS],
+    pub(super) sbuf: [[u8; SHORT_TEXT_MAX + 1]; SIFT_AGG_MAX_KEYS],
+    pub(super) bound: CSiftF2Bound,
+    pub(super) shared_bound: Option<&'static CAtomicBound>,
+    pub(super) bounded: bool,
+    pub(super) by_code: bool,
+    pub(super) simd_key0: bool,
+    pub(super) text_items: u32,
+    pub(super) desc: bool,
+    pub(super) source: u64,
+    pub(super) coded_out: u64,
+    pub(super) simd_pruned: u64,
 }
 #[repr(C)]
 struct RowCand {
@@ -112,54 +112,50 @@ pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool 
         agg_col_same(&spec.keys[k as usize], &spec.keys[tk0.pos as usize])
     }
 }
-pub unsafe fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 {
-    unsafe { (*r).coded_out }
-}
-pub unsafe fn sift_agg_rows_simd_pruned(r: *const CSiftAggRows) -> u64 {
-    unsafe { (*r).simd_pruned }
-}
 pub unsafe fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound {
     unsafe {
         let r = &*r;
         if r.bounded { &r.bound } else { ptr::null() }
     }
 }
-pub unsafe fn sift_agg_rows_set_shared_bound(r: *mut CSiftAggRows, shared: *mut u64) {
-    unsafe { (*r).shared_bound = shared };
-}
-pub unsafe fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
-    unsafe {
-        let r = &mut *r_ptr;
-        if !r.bounded || r.shared_bound.is_null() {
-            return;
-        }
-        if r.bound.active && !r.bound.worst_null {
-            let key = sift_bound_key_i64(r.bound.value, r.bound.desc);
-            if key != 0 {
-                sift_bound_raise(r.shared_bound.cast(), key);
-            }
-        }
-        let sb = sift_bound_load(r.shared_bound.cast());
-        if sb != 0 {
-            let sv = sift_bound_i64(sb, r.bound.desc);
-            if !r.bound.active
-                || (!r.bound.worst_null && if r.bound.desc { sv > r.bound.value } else { sv < r.bound.value })
-            {
-                r.bound.active = true;
-                r.bound.worst_null = false;
-                r.bound.value = sv;
-            }
-        }
+impl CSiftAggRows {
+    /// Rows that their encoded sort key kept out.
+    pub const fn coded_out(&self) -> u64 {
+        self.coded_out
     }
-}
-pub unsafe fn sift_agg_rows_source(r: *mut CSiftAggRows, source: u32) {
-    unsafe { (*r).source = u64::from(source) << SIFT_AGG_ROWS_ADDR_BITS };
-}
-pub unsafe fn sift_agg_rows_key(r: *const CSiftAggRows, key: i32, isnull: *mut bool) -> u64 {
-    unsafe {
-        let rr = &*r;
-        *isnull = rr.isnull[key as usize];
-        rr.values[key as usize]
+    pub const fn simd_pruned(&self) -> u64 {
+        self.simd_pruned
+    }
+    /// The source that the next rows come from.
+    pub fn set_source(&mut self, source: u32) {
+        self.source = u64::from(source) << SIFT_AGG_ROWS_ADDR_BITS;
+    }
+    /// A key of the current row, and whether it is NULL.
+    pub fn key(&self, key: i32) -> (u64, bool) {
+        (self.values[key as usize], self.isnull[key as usize])
+    }
+    /// Shares the bound with the other workers of a scan.
+    pub fn share_bound(&mut self, shared: Option<&'static CAtomicBound>) {
+        self.shared_bound = shared;
+    }
+    /// Gives the bound to the other workers, and takes theirs when it is better.
+    pub fn sync_bound(&mut self) {
+        let Some(shared) = self.shared_bound.filter(|_| self.bounded) else { return };
+        let bound = &mut self.bound;
+        if bound.active && !bound.worst_null {
+            let key = sift_bound_key_i64(bound.value, bound.desc);
+            if key != 0 {
+                shared.raise(key);
+            }
+        }
+        let key = shared.load();
+        if key != 0 {
+            let value = sift_bound_i64(key, bound.desc);
+            let better = if bound.desc { value > bound.value } else { value < bound.value };
+            if !bound.active || (!bound.worst_null && better) {
+                (bound.active, bound.worst_null, bound.value) = (true, false, value);
+            }
+        }
     }
 }
 pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(ctx: *mut c_void, item: i32, isnull: *mut bool) -> u64 {
@@ -332,7 +328,7 @@ pub unsafe fn sift_rs_agg_rows_update(
                     r.bound.value = bound_value(typid, worst);
                 }
             }
-            sift_agg_rows_sync_bound(r_ptr);
+            (*r_ptr).sync_bound();
         }
         Ok(())
     }

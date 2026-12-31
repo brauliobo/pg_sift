@@ -26,7 +26,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::topn::rows::{sift_agg_rows_end, sift_agg_rows_key};
+use crate::topn::rows::sift_agg_rows_end;
 use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
@@ -308,8 +308,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
             while c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut tid))? {
                 let mut row = CSiftTopNWinRow { tid, ..Default::default() };
                 for k in 0..(spec.nkeys as usize) {
-                    let mut isnull = false;
-                    let d = sift_agg_rows_key(rows, k as i32, &raw mut isnull);
+                    let (d, isnull) = (*rows).key(k as i32);
                     if isnull {
                         row.nulls |= 1u8 << k;
                     } else {

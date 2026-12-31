@@ -13,7 +13,7 @@ use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftAggTopNSource, CSiftTopNWinBatch, CSiftTopNWinRow};
 use crate::host::sift_mem_allocset_create;
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop, table_close};
-use crate::topn::rows::sift_agg_rows_key;
+use crate::topn::rows::CSiftAggRows;
 use crate::topn::tourn::sift_tourn_next;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -334,7 +334,7 @@ unsafe fn fill_dim_batch(
 }
 unsafe fn fill_row_batch(
     b: &mut CSiftAggRowBatch,
-    rows: *mut c_void,
+    rows: *mut CSiftAggRows,
     spec: *const CSiftAggSpec,
     sources: *mut CSiftAggScanSrc,
     totals: *const u64,
@@ -354,7 +354,7 @@ unsafe fn fill_row_batch(
             let mut n = 0usize;
             for idx in 0..SIFT_WIN_BATCH_CAP {
                 let (mut source, mut addr) = (0u32, 0u64);
-                if !c_try(|| sift_agg_rows_next(rows.cast(), &raw mut source, &raw mut addr))? {
+                if !c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut addr))? {
                     b.eof = true;
                     break;
                 }
@@ -362,8 +362,7 @@ unsafe fn fill_row_batch(
                 for i in 0..b.nout {
                     let out = &*(*spec).out.add(i);
                     if out.from == SAGG_OUT_KEY {
-                        let mut isnull = false;
-                        let d = sift_agg_rows_key(rows.cast(), out.at, &raw mut isnull);
+                        let (d, isnull) = (*rows).key(out.at);
                         b.nulls[idx][i] = isnull;
                         b.vals[idx][i] = if isnull {
                             0
@@ -382,8 +381,7 @@ unsafe fn fill_row_batch(
                 }
                 for d in 0..b.ndims {
                     if !b.dims[d].heap.is_null() {
-                        let mut isnull = false;
-                        let v = sift_agg_rows_key(rows.cast(), b.dims[d].key_idx, &raw mut isnull);
+                        let (v, isnull) = (*rows).key(b.dims[d].key_idx);
                         dim_nulls[d][idx] = isnull;
                         dim_tids[d][idx] = if isnull { 0 } else { v };
                     }

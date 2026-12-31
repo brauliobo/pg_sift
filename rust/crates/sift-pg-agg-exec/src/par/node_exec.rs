@@ -24,9 +24,7 @@ use crate::pg::externs::MemoryContextMemAllocated;
 use crate::scan::stats::{
     CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats, sift_rs_par_summary_to_explain,
 };
-use crate::topn::rows::{
-    sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source, sift_agg_rows_sync_bound,
-};
+use crate::topn::rows::{CSiftAggRows, sift_agg_rows_bound};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -34,6 +32,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::runtime::shm_par::CAtomicBound;
 use sift_pg_sys::pg::parallel_leader_participation;
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
@@ -253,7 +252,8 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 let mut sc = vec![ptr::null_mut::<sift_abi::handles::SiftAggScan>(); ns];
                 let wk = &mut *h.stats(pid);
                 let st_r = &mut *st;
-                sift_agg_rows_set_shared_bound(rows.cast(), q.topn_theta().as_ptr().cast());
+                let kept = rows.cast::<CSiftAggRows>();
+                (*kept).share_bound(q.topn_theta().as_ptr().cast::<CAtomicBound>().as_ref());
                 while let Some(mut m) = q.claim(pid) {
                     let mut stop = false;
                     while m.n != 0 {
@@ -262,8 +262,8 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         let src = pn.sources.add(k);
                         let ops = sift_agg_src_par(src);
                         check_interrupts()?;
-                        sift_agg_rows_sync_bound(rows.cast());
-                        if par_unit_excluded(h, rd, sift_agg_rows_bound(rows.cast()), &raw mut stop) {
+                        (*kept).sync_bound();
+                        if par_unit_excluded(h, rd, sift_agg_rows_bound(kept), &raw mut stop) {
                             st_r.grans_pruned_zone += u64::from(u.n);
                             if stop {
                                 st_r.grans_pruned_zone += u64::from(m.n) + u64::from(q.drain());
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                             sc[k] = sck;
                             par_begin_unit(h, rd, ops, sck, k)?;
                         }
-                        sift_agg_rows_source(rows.cast(), k as u32);
+                        (*kept).set_source(k as u32);
                         let morsel_fn = sift_pg_base::guard::require_cb((*ops).morsel, "morsel")?;
                         let sck = sc[k];
                         c_try(|| morsel_fn(sck, ptr::null_mut(), rf, u.first, u.n))?;
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         break;
                     }
                 }
-                sift_agg_rows_set_shared_bound(rows.cast(), ptr::null_mut());
+                (*kept).share_bound(None);
                 for (k, &sck) in sc.iter().enumerate() {
                     if !sck.is_null() {
                         let end_fn =

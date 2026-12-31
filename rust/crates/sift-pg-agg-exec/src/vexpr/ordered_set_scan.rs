@@ -19,7 +19,7 @@ use crate::scan::direct::{
 use crate::scan::open::{CSiftAggInCol, sift_rs_open_scan_bind_slots, sift_rs_open_scan_slot_of};
 use crate::scan::stats::{sift_agg_explain_scan_stats, sift_rs_explain_merge_budget};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
+use crate::topn::rows::CSiftAggRows;
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -260,13 +260,15 @@ pub unsafe extern "C" fn exec_agg_explain(
         if s.analyze && st.run_heads > 0 {
             explain_uint(es, c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;
         }
-        if s.analyze && !s.rows.is_null() {
-            let coded = sift_agg_rows_coded_out(s.rows.cast());
+        if s.analyze
+            && let Some(rows) = s.rows.cast::<CSiftAggRows>().as_ref()
+        {
+            let coded = rows.coded_out();
             if coded > 0 {
                 explain_uint(es, c"Rows Skipped Using Encoded Sort Keys", coded)?;
             }
             if s.verbose {
-                let simd_pruned = sift_agg_rows_simd_pruned(s.rows.cast());
+                let simd_pruned = rows.simd_pruned();
                 if simd_pruned > 0 {
                     explain_uint(es, c"Top-N SIMD Pruned Rows", simd_pruned)?;
                 }
