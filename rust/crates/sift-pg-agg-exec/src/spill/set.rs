@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut RsS
 pub unsafe fn sift_rs_spill_drop(p: *mut RsSpillSet) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
-pub unsafe extern "C" fn sift_rs_spill_nparts_of(p: *const RsSpillSet) -> u32 {
+pub unsafe fn sift_rs_spill_nparts_of(p: *const RsSpillSet) -> u32 {
     unsafe { (*p).nparts }
 }
 pub unsafe extern "C" fn sift_rs_spill_put(

@@ -106,7 +106,7 @@ typedef struct SiftTextArena
 	MemoryContext chunks;
 	uint64		cap;
 } SiftTextArena;
-#define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[181])
+#define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[180])
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
 typedef struct AggDictSlot
 {

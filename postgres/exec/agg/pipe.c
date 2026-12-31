@@ -129,8 +129,8 @@ StaticAssertDecl(offsetof(SiftHugeBytes, buf) == 8, "HB_BUF");
 StaticAssertDecl(offsetof(SiftHugeBytes, len) == 16, "HB_LEN");
 
 #define sift_rs_ps_next ((SiftStatus (*)(void *ps, SiftAggBatch *out, bool *got_out, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[167])
-#define sift_rs_two_hash_join_spilled ((SiftStatus (*)(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[172])
-#define sift_rs_spill_put ((SiftStatus (*)(void *p, uint32 part, uint64 tag, const uint8 *bytes, uint32 len, bool *check_int, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[171])
+#define sift_rs_two_hash_join_spilled ((SiftStatus (*)(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[171])
+#define sift_rs_spill_put ((SiftStatus (*)(void *p, uint32 part, uint64 tag, const uint8 *bytes, uint32 len, bool *check_int, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[170])
 #define sift_rs_spill_get ((SiftStatus (*)(void *p, uint32 part, uint64 *tag_out, uint8 **buf_io, uint32 *cap_io, uint32 *len_out, bool *found_out, bool *check_int, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[169])
 extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf), sift_rs_ps_close(void *ps),
 	sift_rs_agg_par_dsm_layout(const SiftAggParShape *sh, SiftAggParDsmHdr *h), sift_r3_mcxt_reset(void *cx),
@@ -138,7 +138,6 @@ extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf
 	sift_r3_ps_vtable(bool (**n)(SiftAggSource *, SiftAggBatch *),
 					  bool (**f)(SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *),
 					  void (**c)(SiftAggSource *));
-#define sift_rs_spill_nparts_of ((uint32 (*)(const void *p)) sift_vtbl_agg_exec_host_pg[170])
 
 /* ---- 1. Spill ErrorContext, Carry Open, Pipe Gate, Vet, Pct, Rows-Plan ---- */
 void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len) {
