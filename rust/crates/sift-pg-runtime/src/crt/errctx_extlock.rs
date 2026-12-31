@@ -38,9 +38,9 @@ fn describe_into(relid: u32, buf: &mut [c_char]) -> *const c_char {
     }
 }
 #[inline(never)]
-unsafe fn run_errctx_cb(arg: *mut CErrCtx, _diag_marker: u8) {
+unsafe extern "C" fn errctx_callback<const DIAGNOSTIC: bool>(arg: *mut c_void) {
     unsafe {
-        let _ = core::hint::black_box(_diag_marker);
+        let _ = core::hint::black_box(DIAGNOSTIC);
         let ctx = &*arg.cast::<CErrCtx>();
         let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
         let (what, name_ptr) = if ctx.name[0] != 0 {
@@ -52,21 +52,13 @@ unsafe fn run_errctx_cb(arg: *mut CErrCtx, _diag_marker: u8) {
         sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment);
     }
 }
-#[inline(never)]
-unsafe extern "C" fn errctx_callback(arg: *mut c_void) {
-    unsafe { run_errctx_cb(arg.cast(), 0) };
-}
-#[inline(never)]
-unsafe extern "C" fn errctx_diagnostic_callback(arg: *mut c_void) {
-    unsafe { run_errctx_cb(arg.cast(), 1) };
-}
 #[inline]
 fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
     let Some(func) = cb.callback else {
         return (false, false);
     };
-    let normal = core::ptr::fn_addr_eq(func, errctx_callback as unsafe extern "C" fn(*mut c_void));
-    let diag = core::ptr::fn_addr_eq(func, errctx_diagnostic_callback as unsafe extern "C" fn(*mut c_void));
+    let normal = core::ptr::fn_addr_eq(func, errctx_callback::<false> as unsafe extern "C" fn(*mut c_void));
+    let diag = core::ptr::fn_addr_eq(func, errctx_callback::<true> as unsafe extern "C" fn(*mut c_void));
     (normal || diag, diag)
 }
 pub(crate) unsafe fn sift_rs_r3_errctx_name(relid: u32) -> Result<*mut c_char, SiftError> {
@@ -87,7 +79,7 @@ pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
         let prev = sift_r3_host_errctx_stack_get();
         let c = &mut *ctx;
-        c.cb = CErrorContextCallback { previous: prev, callback: Some(errctx_callback), arg: ctx.cast() };
+        c.cb = CErrorContextCallback { previous: prev, callback: Some(errctx_callback::<false>), arg: ctx.cast() };
         c.relid = relid;
         c.segmented = false;
         c.owner = core::ptr::null();
@@ -98,7 +90,7 @@ pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
 pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
         sift_errctx_push(ctx, relid);
-        (&mut *ctx).cb.callback = Some(errctx_diagnostic_callback);
+        (&mut *ctx).cb.callback = Some(errctx_callback::<true>);
     }
 }
 pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {

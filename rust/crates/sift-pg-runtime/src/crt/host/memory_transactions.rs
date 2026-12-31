@@ -13,10 +13,11 @@ use crate::crt::memtrack::{
 use crate::crt::pg_rs_call;
 #[cfg(feature = "testing")]
 use crate::crt::test::mem_leak;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! {
     pub fn sift_r3_host_maint_is_autovacuum() -> bool => crate::crt::host::leaf::q_rt::maint_autovac() != 0;
@@ -211,6 +212,33 @@ pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
             }
             sift_r3_host_check_rethrow_edata(e)
         });
+    }
+}
+unsafe extern "C" fn closure_step<F: FnMut() -> Result<(), SiftError>>(step: *mut c_void) {
+    // SAFETY: `sift_check_run_caught` passes its `&mut F`, alive for the whole call.
+    unsafe { pg_global::result(|| (*step.cast::<F>())()) };
+}
+/// Runs `step` in a subtransaction. Damage that it finds comes back as the message and detail of its error; every
+/// other error is raised again.
+pub(crate) fn sift_check_run_caught<F: FnMut() -> Result<(), SiftError>>(
+    cx: McxtRef<'_>,
+    step: &mut F,
+) -> Result<Option<(String, Option<String>)>, SiftError> {
+    // SAFETY: `closure_step::<F>` gets the `&mut F` that it expects, and the error data is read before it is freed.
+    unsafe {
+        let arg = ptr::from_mut(step).cast();
+        let (edata, sqlerrcode) = sift_r3_host_check_run_subxact(closure_step::<F>, arg, cx.as_ptr())?;
+        if edata.is_null() {
+            return Ok(None);
+        }
+        if !sift_r3_host_check_is_problem(sqlerrcode) {
+            sift_r3_host_check_rethrow_edata(edata)?;
+        }
+        let ed = &*edata.cast::<super::pg_syms::CErrorDataHead>();
+        let text = |s: *const c_char| (!s.is_null()).then(|| CStr::from_ptr(s).to_string_lossy().into_owned());
+        let damage = (text(ed.message.cast()).unwrap_or_default(), text(ed.detail.cast()));
+        super::pg_syms::FreeErrorData(edata);
+        Ok(Some(damage))
     }
 }
 pub unsafe extern "C" fn sift_check_step(ck: *mut CCheck, segment: u64, step: CCheckStepFn, arg: *mut c_void) -> bool {

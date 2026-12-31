@@ -2,13 +2,13 @@ use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_PART_APPEND_SLOTS, SIFT_PAR
 use crate::abi::pg_types;
 use crate::crt::errctx_extlock::{self, CCheck};
 use crate::crt::host::leaf::queries;
-use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     CSiftOwnerSql, INT8ARRAYOID, MemoryContextDelete, SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog,
     sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
+use crate::crt::host::{memory_transactions, pg};
 use crate::crt::memtrack::sift_mem_budget_bytes;
 use crate::crt::{manifest_combiner, small};
 use crate::csys::shm_dsmreg::sift_rs_dsm_try;
@@ -22,7 +22,7 @@ use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
 use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::pg::index_entries::{Faults, btrees_of, indexed_rows, stray_entries};
-use sift_pg_base::pg::{LockMode, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct CSiftXlStructReuse {
@@ -197,33 +197,52 @@ fn index_faults(table: &HostRel, index: &HostRel, snapshot: &HostSnap) -> Result
         }
     }
 }
-/// Describes the indexes that lead a query to a row that is gone, to the one that has its address now, or past a row.
-fn unsound_indexes(relid: u32) -> Result<Vec<[String; 2]>, SiftError> {
+/// The message and detail of up to `room` ways in which a btree of a table leads a query to a row that is gone, to the
+/// one that has its address now, or past a row. With `cx`, a btree that cannot be compared is one of them and the next
+/// one is compared; without, its error is raised.
+fn btree_problems(
+    relid: u32,
+    cx: Option<McxtRef<'_>>,
+    room: usize,
+) -> Result<Vec<(String, Option<String>)>, SiftError> {
     let (table, snapshot) =
         (OpenRel::<sift_pg_base::pg::TableRel>::open(relid, LockMode::ACCESS_SHARE)?, RegisteredSnap::latest()?);
     let mut found = Vec::new();
     for index in btrees_of(&table)? {
-        let ([stray, lacking], name) = (index_faults(&table, &index, &snapshot)?, index.name());
+        if found.len() >= room {
+            break;
+        }
+        let (name, mut faults) = (index.name(), [Faults::default(); 2]);
+        let mut compare = || index_faults(&table, &index, &snapshot).map(|found| faults = found);
+        let damage = match cx {
+            Some(cx) => memory_transactions::sift_check_run_caught(cx, &mut compare)?,
+            None => compare().map(|()| None)?,
+        };
+        if let Some((why, detail)) = damage {
+            found.push((format!("index \"{name}\" could not be compared with the table: {why}"), detail));
+            continue;
+        }
+        let [stray, lacking] = faults;
         let place = |faults: Faults| format!("({},{})", faults.example >> 16, faults.example & 0xFFFF);
         let count =
             |faults: Faults, one, more| format!("{} {}", faults.count, if faults.count == 1 { one } else { more });
         if stray.count != 0 {
             let entries = count(stray, "entry", "entries");
-            found.push([
+            found.push((
                 format!("index \"{name}\" has {entries} of deleted rows: REINDEX is required"),
-                format!(
+                Some(format!(
                     "One leads to {}, where the table has no row or one with another key. REINDEX the other indexes of \
                      the table too: an entry whose row id is not used again yet is not found.",
                     place(stray)
-                ),
-            ]);
+                )),
+            ));
         }
         if lacking.count != 0 {
             let rows = count(lacking, "row", "rows");
-            found.push([
+            found.push((
                 format!("index \"{name}\" has no entry for {rows} of the table: REINDEX is required"),
-                format!("One is at {}. A query through the index does not find it.", place(lacking)),
-            ]);
+                Some(format!("One is at {}. A query through the index does not find it.", place(lacking))),
+            ));
         }
     }
     Ok(found)
@@ -235,15 +254,31 @@ pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> 
         let cat = &*sift_catalog();
         if am == cat.tbl_am {
             pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)?;
-            for [message, detail] in if a_u1 != 0 { unsound_indexes(relid)? } else { Vec::new() } {
-                let Some(ck) = a_p0.cast::<CCheck>().as_mut() else {
-                    return Err(PgError::new(SqlState::new(b"XX002"), message).detail(detail).into());
+            if a_u1 == 0 {
+                return Ok(());
+            }
+            let mut ck = a_p0.cast::<CCheck>().as_mut();
+            let cx = ck.as_deref().map(|c| McxtRef::from_raw(c.cx.cast()));
+            let room = ck.as_deref().map_or(1, |c| (c.max_problems - c.nproblems).max(0) as usize);
+            let mut errctx: errctx_extlock::CErrCtx = FromZeros::new_zeroed();
+            errctx_extlock::sift_errctx_push_diagnostic(&raw mut errctx, relid);
+            let found = btree_problems(relid, cx, room);
+            errctx_extlock::sift_errctx_pop(&raw mut errctx);
+            for (message, detail) in found? {
+                let Some(ck) = ck.as_deref_mut() else {
+                    let error = PgError::new(SqlState::new(b"XX002"), message);
+                    return Err(match detail {
+                        Some(detail) => error.detail(detail),
+                        None => error,
+                    }
+                    .into());
                 };
                 if ck.nproblems >= ck.max_problems {
                     break;
                 }
-                let (message, detail) = (cstring_lossy(message), cstring_lossy(detail));
-                check_put_prob(ck, SIFT_CHECK_WHOLE, message.as_ptr(), detail.as_ptr())?;
+                let (message, detail) = (cstring_lossy(message), detail.map(cstring_lossy));
+                let detail = detail.as_ref().map_or(ptr::null(), |detail| detail.as_ptr());
+                check_put_prob(ck, SIFT_CHECK_WHOLE, message.as_ptr(), detail)?;
                 ck.nproblems += 1;
             }
             Ok(())

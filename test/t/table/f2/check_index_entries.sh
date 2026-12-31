@@ -2,7 +2,7 @@
 # sift.check(table, true) finds the index entries that a deleted row left behind: an index-only scan returns the row, and once a new row has its row id, every scan of the index returns that one. It also finds the rows that an index has no entry for, in btree and Sift indexes. REINDEX cures both.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 17
+plan 21
 node_init cie 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off"
@@ -44,4 +44,16 @@ sql cie "CREATE INDEX t_col ON t USING sift_col (id, v) WITH (track_changes = 'o
 not_ready t_col "INSERT INTO t VALUES (15009, 15009)"
 check "the check of the table includes its Sift indexes" test "$(sql cie "SELECT DISTINCT index FROM sift.check('t', true)")" = t_col
 check "only with heapallindexed" test -z "$(problems false)"
+
+# a damaged btree page turns into a row instead of aborting the check, later indexes are still checked, and nothing is quarantined
+not_ready t_part "INSERT INTO t VALUES (20002, 20002)"
+tv_path="$(sql cie "SELECT current_setting('data_directory') || '/' || pg_relation_filepath('t_v')")"
+node_stop cie
+dd if=/dev/zero of="$tv_path" bs=1 seek=$((8192 + 16)) count=8 conv=notrunc 2>/dev/null || bail "corrupt t_v failed"
+node_start cie || bail "restart failed"
+out=$(sql cie "SET sift.on_corruption = quarantine" "SELECT problem FROM sift.check('t'::regclass, true)" 2>&1)
+check "a damaged btree index becomes a row instead of an error" grep -q '^index "t_v" could not be compared with the table:' <<<"$out"
+check "later btree indexes are still checked after a damaged one" grep -q '^index "t_part" has no entry for 1 row of the table: REINDEX is required$' <<<"$out"
+check "sift.check does not quarantine after catching index damage" test "$(sql cie "SELECT count(*) FROM sift.quarantine")" = 0
+check "check_raise still raises on the damaged btree index" grep -q '^ERROR:' <<<"$(sql cie "SELECT sift_internal.check_raise('t'::regclass, true)" 2>&1)"
 finish

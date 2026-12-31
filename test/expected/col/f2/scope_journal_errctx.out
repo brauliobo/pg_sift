@@ -110,10 +110,12 @@ SELECT count(*) FILTER (WHERE index = 'notes_b'::regclass) AS bm25_index_listed 
 (1 row)
 
 SELECT index, problem FROM sift.check('notes', true);
- index |                problem                
--------+---------------------------------------
- notes | sift: a promoted chunk has type 0 (0)
-(1 row)
+  index  |                                         problem                                          
+---------+------------------------------------------------------------------------------------------
+ notes   | sift: a promoted chunk has type 0 (0)
+ notes   | index "notes_pkey" could not be compared with the table: sift index "notes" is corrupted
+ notes_b | sift: a promoted chunk has type 0 (0)
+(3 rows)
 
 SELECT count(*) FILTER (WHERE index IN ('notes'::regclass, 'notes_b'::regclass)) AS listed_after_check FROM sift.quarantine;
  listed_after_check 
