@@ -158,27 +158,45 @@ fault_check(SqStore *st)
 }
 
 static void
+put_chunk(SqStore *st, int64_t row, const char *bytes, size_t len)
+{
+	sqlite3_stmt *q = prep(st, &st->put, "INSERT INTO %s VALUES(?1, ?2)", "chunks");
+	int			rc;
+
+	fault_check(st);
+	sqlite3_bind_int64(q, 1, row);
+	sqlite3_bind_blob(q, 2, bytes, len, SQLITE_STATIC);
+	rc = sqlite3_step(q);
+	sqlite3_reset(q);
+	sqlite3_clear_bindings(q);
+	CHECK(st, rc);
+}
+
+/* put_chunk for the Rust half (NewRows of rust/crates/sift-sqlite/src/sys/merge.rs), which no error may jump over */
+bool
+sq_put_chunk(SqStore *st, int64_t row, const char *bytes, size_t len, char error[1024])
+{
+	volatile bool ok = true;
+
+	SQ_TRY();
+	put_chunk(st, row, bytes, len);
+	SQ_CATCH();
+	snprintf(error, 1024, "%s", sq_errmsg());
+	ok = false;
+	SQ_END();
+	return ok;
+}
+
+static void
 unit_flush(SiftWriteTarget *wt)
 {
 	SqStore    *st = wt->st;
-	sqlite3_stmt *q = prep(st, &st->put, "INSERT INTO %s VALUES(?1, ?2)", "chunks");
 	uint32		total = wt->filled * SQ_PAGE;
 
 	if (wt->cur < 0)
 		return;
 	for (uint32 j = 0; j * st->chunk_bytes < total; j++)
-	{
-		int			rc;
-
-		fault_check(st);
-		sqlite3_bind_int64(q, 1, wt->cur * st->R + j);
-		sqlite3_bind_blob(q, 2, wt->buf + (size_t) j * st->chunk_bytes, Min((uint32) st->chunk_bytes, total - j * st->chunk_bytes),
-						  SQLITE_STATIC);
-		rc = sqlite3_step(q);
-		sqlite3_reset(q);
-		sqlite3_clear_bindings(q);
-		CHECK(st, rc);
-	}
+		put_chunk(st, wt->cur * st->R + j, wt->buf + (size_t) j * st->chunk_bytes, Min((uint32) st->chunk_bytes, total - j * st->chunk_bytes));
 	wt->cur = -1;
 }
 

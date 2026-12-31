@@ -373,7 +373,7 @@ pub unsafe fn sift_runs_write_tracked(
         unwrap_or_raise(res);
     }
 }
-pub unsafe extern "C" fn sift_runs_write(
+pub unsafe fn sift_runs_write(
     runs: *mut *mut CSiftRun,
     mut nruns: c_int,
     wt: *mut HostWriteTarget,

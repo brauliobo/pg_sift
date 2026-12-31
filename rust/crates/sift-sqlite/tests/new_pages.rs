@@ -16,6 +16,13 @@ impl NewRows for &mut Memory {
     }
 }
 
+/// A page of this block, as it is stored.
+fn stored(block: u32) -> [u8; PAGE] {
+    let mut page = [block as u8; PAGE];
+    page[18..20].copy_from_slice(&(PAGE as u16).to_le_bytes());
+    page
+}
+
 fn write<W: NewRows>(pages: &mut NewPages<W>, block: u32) -> Result<(), SiftError> {
     pages.write(BlockNo::new(block), Box::new([block as u8; PAGE]))
 }
@@ -36,7 +43,7 @@ fn rows_of_every_size_hold_the_pages_in_order() {
         assert_eq!(rows.0.keys().next(), Some(&start), "rows of {row_bytes}");
         assert_eq!(rows.0.len(), (11 * PAGE).div_ceil(row_bytes));
         let bytes = rows.0.into_values().flatten().collect::<Vec<_>>();
-        let want = (first..first + 11).flat_map(|block| [block as u8; PAGE]).collect::<Vec<_>>();
+        let want = (first..first + 11).flat_map(stored).collect::<Vec<_>>();
         assert!(bytes == want, "rows of {row_bytes}");
     }
 }

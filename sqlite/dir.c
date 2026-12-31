@@ -267,21 +267,30 @@ return_free_pages(SqStore *st)
 	sqlite3_free(sql);
 }
 
+int
+sq_store_seg_index(const SqStore *st, uint64 gen)
+{
+	const SiftDirSnapshot *d = st->dir;
+	int			i = 0;
+
+	while (i < d->nsegs && d->segs[i].gen != gen)
+		i++;
+	if (i == d->nsegs)
+		elog(ERROR, "sift: segment %llu is not in the directory", (unsigned long long) gen);
+	return i;
+}
+
 void
 sq_store_retire(SqStore *st, uint64 gen)
 {
 	SiftDirSnapshot *d = st->dir;
-	int			i = 0;
+	int			i = sq_store_seg_index(st, gen);
 	int64_t		lo,
 				hi;
 	char	   *t;
 	char	   *sql;
 	int			rc;
 
-	while (i < d->nsegs && d->segs[i].gen != gen)
-		i++;
-	if (i == d->nsegs)
-		elog(ERROR, "sift: segment %llu is not in the directory", (unsigned long long) gen);
 	sq_store_seg_rows(st, &d->segs[i], &lo, &hi);
 	close_blobs(st);
 	t = tbl(st, "chunks");

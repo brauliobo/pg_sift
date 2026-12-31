@@ -1,7 +1,9 @@
+use sift_abi::bytes::put_u16_at;
 use sift_host::{BlockNo, SiftError};
 use sift_page::{Extent, PageBytes, PageSink};
 
 const PAGE: usize = size_of::<PageBytes>();
+const PAGE_SIZE_AT: usize = 18;
 
 /// Takes the rows that hold new pages.
 pub trait NewRows {
@@ -74,7 +76,9 @@ impl<W: NewRows> PageSink for NewPages<W> {
     }
 
     /// Pages come in the order of their blocks.
-    fn write(&mut self, block: BlockNo, page: Self::Page) -> Result<(), SiftError> {
+    fn write(&mut self, block: BlockNo, mut page: Self::Page) -> Result<(), SiftError> {
+        // these tables hold the size of a page without the version of its layout
+        put_u16_at(&mut page[..], PAGE_SIZE_AT, PAGE as u16);
         let pages = pages_per_unit(self.row_bytes);
         let (unit, at) = (block.as_u32() / pages, (block.as_u32() % pages) as usize * PAGE);
         if unit != self.unit {

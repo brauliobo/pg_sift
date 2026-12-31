@@ -183,7 +183,7 @@ fn pool_max() -> u32 {
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
 
-pub unsafe extern "C" fn sift_inv_create(budget: usize, mcxt: *mut HostMemCtx, positions: bool) -> *mut CSiftInvBuf {
+pub unsafe fn sift_inv_create(budget: usize, mcxt: *mut HostMemCtx, positions: bool) -> *mut CSiftInvBuf {
     // SAFETY: allocates `CSiftInvBuf` in `mcxt` and registers drop handle for `RsInvBuf`.
     unsafe {
         let b_ptr = host_alloc_zero_checked::<CSiftInvBuf>(mcxt);
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize,
     unsafe { sift_rs_ib_lifecycle((&*b).rs, 2, bytes, fill) };
 }
 
-pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
+pub unsafe fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
     // SAFETY: `b` and `b.rs` are valid.
     unsafe {
         let rs = (&*b).rs;
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPoin
     unsafe { sift_rs_ib_after(&*(&*b).rs, tid_to_key(tid)) }
 }
 
-pub unsafe extern "C" fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
+pub unsafe fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
     // SAFETY: `b` and `b.rs` are valid.
     unsafe { sift_rs_ib_stat(&*(&*b).rs, 7) != 0 }
 }
@@ -333,7 +333,7 @@ pub(crate) unsafe fn inv_add(
     sift_rs_ib_add(driver, host, key, terms, dl, attributes, !resolved, blocks, docs, dictionary)
 }
 
-pub unsafe extern "C" fn sift_inv_add(
+pub unsafe fn sift_inv_add(
     b: *mut CSiftInvBuf,
     tid: *const CItemPointerData,
     terms: *mut SiftTermFreq<'_>,
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     unwrap_or_raise(unsafe { inv_write_tracked_inner(&mut *b, wt, seg_gen, ref_p, entry, progress, arg) });
 }
 
-pub unsafe extern "C" fn sift_inv_write(
+pub unsafe fn sift_inv_write(
     b: *mut CSiftInvBuf,
     wt: *mut HostWriteTarget,
     seg_gen: u64,
@@ -459,7 +459,7 @@ unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<
     }
 }
 
-pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
+pub unsafe fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     // SAFETY: allocates run in `b.parent` and spills inverted buffer to it.
     unsafe {
         let bm = &mut *b;

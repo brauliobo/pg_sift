@@ -1,7 +1,7 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::host::{alloc_cur_pair, unwrap_or_raise};
 use crate::liveness::{
-    seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
+    seg_live_mask_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
     sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
 };
 use crate::livestream::{
@@ -88,9 +88,6 @@ pub unsafe fn sift_seg_lookup(
     info: &mut SiftTermInfo,
 ) -> bool {
     unwrap_or_raise(unsafe { seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info) })
-}
-pub unsafe extern "C" fn sift_seg_live_rank(seg: *mut CSiftSegment, key: u64) -> i64 {
-    unwrap_or_raise(unsafe { seg_live_rank_rs(&mut *seg, key) })
 }
 pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -> bool {
     let mut ok = false;

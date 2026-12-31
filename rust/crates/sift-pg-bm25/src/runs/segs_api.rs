@@ -336,7 +336,7 @@ unsafe extern "C" fn dump_postings_cb(
         ));
     }
 }
-pub unsafe extern "C" fn sift_run_from_segment(
+pub unsafe fn sift_run_from_segment(
     seg: *mut CSiftSegment,
     _ref_p: *const CSiftScoreRef,
     mcxt: *mut sift_abi::HostMemCtx,

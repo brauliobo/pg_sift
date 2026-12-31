@@ -106,6 +106,7 @@ extern SIFT_INTERNAL void cache_drop_unit(SqStore *st, uint32 unit);
 
 /* dir.c */
 extern SIFT_INTERNAL void persist_meta(SqStore *st, bool live);
+extern SIFT_INTERNAL int sq_store_seg_index(const SqStore *st, uint64 gen);
 
 SQLITE_EXTENSION_INIT3
 

@@ -6,6 +6,7 @@ extern crate old_engine as _;
 #[cfg(feature = "extension")]
 mod facet_table;
 pub mod facets;
+pub mod merge;
 pub mod store;
 #[cfg(feature = "extension")]
 mod sys;

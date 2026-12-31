@@ -4,6 +4,7 @@
 mod api;
 mod chunks;
 pub(crate) mod engine;
+mod merge;
 mod table_function;
 
 use core::ffi::{CStr, c_char};

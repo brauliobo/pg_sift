@@ -651,7 +651,7 @@ extern void sift_live2_clear(const SiftLive *l, const SiftLive2HeaderData *h, ui
 extern uint32 sift_live2_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot);
 extern void sift_live2_dead_all(const SiftLive *l, const SiftLive2HeaderData *h, uint32 *out);
 extern void sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot, uint32 nslots, const uint32 *dead);
-#define sift_live2_bounds_checksum ((uint32 (*)(const SiftLive2BoundEntry *entries, uint32 nentries)) sift_vtbl_bm25_host[14])
+#define sift_live2_bounds_checksum ((uint32 (*)(const SiftLive2BoundEntry *entries, uint32 nentries)) sift_vtbl_bm25_host[8])
 extern bool sift_live2_bounds_header(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundsHdr *bh);
 extern uint32 sift_live2_bounds_read(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundEntry **out, MemoryContext mcxt);
 extern void sift_live2_set_bounds(const SiftLive *l, const SiftLive2HeaderData *h, const SiftLive2BoundEntry *entries, uint32 nentries, uint32 ndead);

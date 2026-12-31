@@ -27,11 +27,10 @@ with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the
 - **Writes.** One writer (SQLite's). INSERT/UPDATE/DELETE go to an in-memory inverted buffer; commit (xSync), the
   posting threshold, or a savepoint boundary flushes it as one immutable segment published in the manifest in the same
   SQLite transaction, so rollback, crash and WAL readers are consistent by construction.
-- **Merge.** Through sorted runs, as in the PostgreSQL host (`src/bm25/runs/runs.c`): the live part of every input (documents, then every term with its
-  postings and positions) is spilled to a run, a temporary file, and the runs are merged by a k-way merge into the output segment, in several
-  passes when they do not fit the memory budget (`maintenance_work_mem`, 64 MiB here); memory is the reader buffers plus one term, never the inverted
-  index. Before this unification the SQLite host merged the inputs in lockstep without a temporary file (same result, byte for byte; on the 12-segment 218k
-  corpus `bench/merge.py` took 3.65 s against 3.55 s now, mean of six alternating runs, 0.98 +- 0.05 of the time, with a peak RSS of 68 MiB against 62). Tiers are `bytes / 1 MiB`;
+- **Merge.** Through sorted runs, in Rust (`rust/crates/sift-sqlite/src/merge.rs` over the reader and the segment writer of `sift-bm25`, which the MariaDB plugin
+  merges with too): the live part of every input (documents, then every term with its postings and positions) is spilled to a run, which is a temporary file past
+  64 KiB, and the runs are merged by a k-way merge into the output segment, in several passes when they do not fit the memory budget (`maintenance_work_mem`,
+  64 MiB here); memory is the reader buffers plus one term, never the inverted index. C keeps the manifest and the insert of a row. Tiers are `bytes / 1 MiB`;
   after a flush, `automerge` segments of a tier (at most 32 inputs) are merged. The new segment is published and the
   inputs retired in one SQLite transaction: a rollback, an error or a killed process leaves the old segments valid
   (tests inject a fault and `_exit` in the middle of the write). Merging purges deleted documents from df/N/avgdl, so
@@ -57,12 +56,11 @@ with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the
   table (one value per rowid, the same rowids) counts the matches: ordered by count then value; `nulls=1` adds a NULL row
   for matches without a value.
 - **Host implementation** (`host/`). The vocabulary of `src/core/host.h` over the C library: memory contexts over malloc, `ereport` as `siglongjmp`
-  (`SQ_TRY`), StringInfo, List, dynahash, UTF-8 helpers, BufFile on `tmpfile()`, `Page/Buffer/Relation` over SQLite rows (`store.h`),
+  (`SQ_TRY`), StringInfo, List, UTF-8 helpers, BufFile on `tmpfile()`, `Page/Buffer/Relation` over SQLite rows (`store.h`),
   atomics/spin locks/dsa for `bm25/parallel.c` as threads of one process. There are no fake PostgreSQL headers: the portable files include only
   `core/host.h`, which `scripts/check/portable.sh` enforces. `store.c` implements the store interface of `src/core/f1/page.h` (extent index, padding and
   extent list come from the shared inline helpers and `core/stream.c`); `stubs.c` and `host/stubs.c` the collaborators SQLite has no use for (write buffers, visibility).
-- **Shared with the PostgreSQL host, not copied.** The merge policy (`sift_merge_pick`, the tiers start at 1 MiB here and at `write_buffer_limit` there), the run merge
-  (`sift_run_from_segment`, `sift_runs_write`), the deletion
+- **Shared with the PostgreSQL host, not copied.** The merge policy (`sift_merge_pick`, the tiers start at 1 MiB here and at `write_buffer_limit` there), the deletion
   of one document (`sift_seg_delete_key`, the code of VACUUM's `sift_seg_bulkdelete`), the live-term stream of facets (`sift_seg_stream`, the code of the
   PostgreSQL merge's input), option validation of the analyzer (`sift_analyze_validate_*`).
 

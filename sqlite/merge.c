@@ -1,62 +1,64 @@
 /*
- * merge.c - the merge of segments for the SQLite table: the engine's own (src/bm25/runs/runs.c, the merge of the PostgreSQL host
- * too) turns the live part of every input into a sorted run and merges the runs into one segment, in bounded memory. The output
- * is published and the inputs retired in the same SQLite transaction by two manifest updates, so a rollback or a crash at any
- * point leaves the old segments in place: there is nothing to resume, a repeated merge starts over from the manifest. Which
- * segments to merge is the shared policy (src/bm25/merge/merge.c).
+ * merge.c - the merge of segments for the SQLite table: rust/crates/sift-sqlite/src/merge.rs writes the live part of every input as one
+ * segment, in bounded memory. The output is published and the inputs retired here, in the same SQLite transaction, by two manifest
+ * updates, so a rollback or a crash at any point leaves the old segments in place: there is nothing to resume, a repeated merge starts
+ * over from the manifest. Which segments to merge is the shared policy (src/bm25/merge/merge.c).
  */
-#include "api.h"
+#include "store_int.h"
 
-#include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 
 #define TIER_BASE	(1024 * 1024)		/* segments below this size are one tier */
 
+SQLITE_EXTENSION_INIT3
+
 /* ---------- merge ---------- */
+
+/* MergeCall of rust/crates/sift-sqlite/src/sys/merge.rs */
+typedef struct SqMergeCall
+{
+	SqStore    *st;
+	const sqlite3_api_routines *routines;
+	sqlite3    *db;
+	const char *schema;
+	const char *table;
+	const SiftSegEntry *segs;
+	size_t		nsegs;
+	uint64		gen;
+	size_t		budget;
+	float4		k1,
+				b;
+	uint32		chunk_bytes;
+	uint32		blocks;				/* in: of the table, out: with the new segment */
+	SiftSegEntry entry;				/* out: the generation stays 0 when no document is left */
+	char		error[1024];
+} SqMergeCall;
+
+extern bool sq_merge_segments(SqMergeCall *call);
 
 void
 sq_merge(SqStore *st, const uint64 *gens, int n)
 {
-	const SqOptions *opt = sq_store_options(st);
-	SiftScoreRef ref = {(float4) opt->base.k1, (float4) opt->base.b, 0};
-	const SiftDirSnapshot *dir = sq_store_dir(st);
-	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift merge", ALLOCSET_DEFAULT_SIZES);
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftRun   **runs = palloc(n * sizeof(SiftRun *));
-	int			nruns = 0;
+	SiftSegEntry segs[SIFT_DIR_POLICY_MAX];
+	SqMergeCall call = {.st = st, .routines = sqlite3_api, .db = st->db, .schema = st->schema, .table = st->name, .segs = segs, .nsegs = n,
+		.budget = (size_t) maintenance_work_mem * 1024, .k1 = (float4) st->opts.base.k1, .b = (float4) st->opts.base.b, .chunk_bytes = st->chunk_bytes};
 
-	/* a retired segment leaves no edited page behind */
+	/* the merge reads the stored rows, not the pages of the cache that wait to be written */
 	sq_store_flush_pages(st);
 	for (int g = 0; g < n; g++)
+		segs[g] = st->dir->segs[sq_store_seg_index(st, gens[g])];
+	call.gen = st->next_gen;
+	call.blocks = st->hw;
+	if (!sq_merge_segments(&call))
+		elog(ERROR, "%s", call.error);
+	if (call.entry.gen != 0)
 	{
-		SiftSegment *seg;
-		SiftRun    *run;
-		int			i = 0;
-
-		while (i < dir->nsegs && dir->segs[i].gen != gens[g])
-			i++;
-		if (i == dir->nsegs)
-			elog(ERROR, "sift: segment %llu is not in the directory", (unsigned long long) gens[g]);
-		seg = sift_seg_open(sq_store_rel(st), &dir->segs[i], cx);
-		run = sift_run_from_segment(seg, &ref, cx);
-		sift_seg_close(seg);
-		if (run)
-			runs[nruns++] = run;
-	}
-	if (nruns > 0)
-	{
-		SiftWriteTarget *wt = sift_wt_begin(sq_store_rel(st), SIFT_WRITE_SHARED);
-		SiftSegEntry entry;
-
-		sift_runs_write(runs, nruns, wt, sq_store_new_gen(st), &ref, &entry);
-		entry.reserved = sq_wt_first(wt);
-		sift_wt_finish(wt);
-		sq_store_publish(st, &entry);
+		st->hw = call.blocks;
+		st->next_gen++;
+		sq_store_publish(st, &call.entry);
 	}
 	for (int g = 0; g < n; g++)
 		sq_store_retire(st, gens[g]);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
 }
 
 /* ---------- policy: bm25/merge/merge.c, with the tiers starting at 1 MiB ---------- */

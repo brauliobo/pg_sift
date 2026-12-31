@@ -15,7 +15,7 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<63> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
@@ -24,12 +24,6 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<63> = sift_pg_base::FnTabl
     crate::eval_api::sift_eval_count as *const (),
     crate::eval_api::sift_eval_count_ranges as *const (),
     crate::eval_api::sift_eval_pages as *const (),
-    crate::inv_api::sift_inv_add as *const (),
-    crate::inv_api::sift_inv_create as *const (),
-    crate::inv_api::sift_inv_empty as *const (),
-    crate::inv_api::sift_inv_full as *const (),
-    crate::inv_api::sift_inv_spill as *const (),
-    crate::inv_api::sift_inv_write as *const (),
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::merge::sift_merge_pick as *const (),
     crate::merge::sift_merge_pick_dead as *const (),
@@ -62,15 +56,12 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<63> = sift_pg_base::FnTabl
     crate::query_api::sift_query_recheck_doc as *const (),
     crate::rank_api::sift_rank_dead_tid as *const (),
     crate::rank_api::sift_rank_parallel as *const (),
-    crate::runs::segs_api::sift_run_from_segment as *const (),
-    crate::runs::entry::sift_runs_write as *const (),
     crate::segment::sift_seg_close as *const (),
     crate::seg_live_api::sift_seg_cursor as *const (),
     crate::livestream::sift_seg_cursor_close as *const (),
     crate::seg_live_api::sift_seg_cursor_doc as *const (),
     crate::seg_live_api::sift_seg_delete_key as *const (),
     crate::seg_live_api::sift_seg_live_docs as *const (),
-    crate::seg_live_api::sift_seg_live_rank as *const (),
     crate::seg_api::sift_seg_open as *const (),
     crate::walk_api::sift_seg_walk as *const (),
     crate::seg_api::sift_segw_add_docs as *const (),
