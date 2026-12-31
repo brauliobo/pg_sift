@@ -241,18 +241,9 @@ pub(crate) fn cc_blob_open_impl(
         sift_r3_cc_open_rows_try(raw[8..].as_ptr(), len as usize, nvals, output, eb)
     })
 }
-pub(crate) fn cc_blob_open_stack<'a>(
-    p: *const c_char,
-    avail: u32,
-    nvals: u32,
-) -> Result<sift_codec::CcChunk<'a>, SiftError> {
-    let slice = unsafe { opt_slice(p.cast::<u8>(), avail as usize) };
+pub(crate) fn cc_blob_open_stack(slice: &[u8], nvals: u32) -> Result<sift_codec::CcChunk<'_>, SiftError> {
     let len = blob_len(slice, "a coded chunk")? as usize;
-    let chunk = sift_codec::CcChunk::open(&slice[8..8 + len], false, &crate::c::CAbiHost)?;
-    if chunk.nrows() != nvals {
-        return Err(corrupt_err(format!("sift: chunk holds {} values, expected {}", chunk.nrows(), nvals)));
-    }
-    Ok(chunk)
+    sift_codec::CcChunk::open_rows(&slice[8..8 + len], false, nvals, &crate::c::CAbiHost)
 }
 fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'a>>, SiftError> {
     if chunk_framed(c) {
@@ -265,7 +256,8 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
         _ => return Ok(None),
     };
     body_holds(c, skip as u64)?;
-    let cc = cc_blob_open_stack(unsafe { c.body.add(skip as usize) }, c.body_len - skip, c.nnonnull as u32)?;
+    let body = unsafe { opt_slice(c.body.cast(), c.body_len as usize) };
+    let cc = cc_blob_open_stack(&body[skip as usize..], c.nnonnull as u32)?;
     Ok(Some(cc))
 }
 pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {

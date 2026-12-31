@@ -6,7 +6,7 @@ pub use self::eval::{
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
+pub(super) unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
     let value = unsafe { &*p.vals.add(index) };
     let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
     unsafe { opt_slice(data, value.len as usize) }
@@ -34,7 +34,10 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-pub(crate) fn fsst_pred_prepare_impl(fsst: *const c_void, p: &CColPred) -> Result<*mut CFsstPredCache, SiftError> {
+pub(crate) unsafe fn fsst_pred_prepare_impl(
+    fsst: *const c_void,
+    p: &CColPred,
+) -> Result<*mut CFsstPredCache, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
@@ -112,7 +115,7 @@ unsafe fn fsst_pred_free(fc: *mut CFsstPredCache) {
         scope_free(fc);
     }
 }
-fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
+unsafe fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
     unsafe {
         let h = fsst_hash(s);
         let mut at = h & fc.ht_mask;
@@ -143,7 +146,7 @@ fn dense_and(probe: &mut [u64], live: Option<&[u64]>) {
     }
 }
 
-fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
+unsafe fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
     let elen = enc_s.len() as u32;
     let tail_len = tail_s.len() as u32;
     unsafe {
@@ -180,7 +183,7 @@ fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [
         any
     }
 }
-fn fsst_each_dense(
+unsafe fn fsst_each_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
@@ -215,7 +218,7 @@ fn fsst_each_dense(
                 return Err(error);
             }
             dense_and(&mut probe[..nw], dense_live);
-            if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
+            if dense_result_live(&mut probe, None, nn, nn) != SIFT_CFILT_ALL_FALSE {
                 let st2 = sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr());
                 if let Err(error) = st2 {
                     if owned {
@@ -234,7 +237,7 @@ fn fsst_each_dense(
     }
     Ok(any)
 }
-fn fsst_set_dense(
+unsafe fn fsst_set_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
@@ -256,7 +259,7 @@ fn fsst_set_dense(
             sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())?;
             dense_and(&mut probe[..nw], dense_live);
             let mut any = false;
-            if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
+            if dense_result_live(&mut probe, None, nn, nn) != SIFT_CFILT_ALL_FALSE {
                 sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr())?;
                 for (w, &pw) in probe.iter().enumerate().take(nw) {
                     let mut bits = pw;
@@ -288,7 +291,12 @@ fn fsst_set_dense(
         res
     }
 }
-fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: Option<&[u64]>, dense: &mut [u64]) -> Result<c_int, SiftError> {
+unsafe fn fsst_dense(
+    cp: &CCfiltPred,
+    c: &CChunk,
+    dense_live: Option<&[u64]>,
+    dense: &mut [u64],
+) -> Result<c_int, SiftError> {
     unsafe {
         let p = &*cp.pred;
         if !matches!(
@@ -317,12 +325,12 @@ fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: Option<&[u64]>, dense: &m
             return Ok(if invert && nn > 0 { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
         }
         if invert {
-            dense_invert(dense.as_mut_ptr(), nn);
+            invert_bits(dense, nn);
         }
-        Ok(dense_result_live(dense.as_mut_ptr(), ptr::null(), nn, nn))
+        Ok(dense_result_live(dense, None, nn, nn))
     }
 }
-fn validity_words(c: &CChunk, valid: &mut [u64]) {
+unsafe fn validity_words(c: &CChunk, valid: &mut [u64]) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     valid[..nw].fill(0);
@@ -333,7 +341,7 @@ fn validity_words(c: &CChunk, valid: &mut [u64]) {
         valid[nw - 1] &= (1u64 << (nrows & 63)) - 1;
     }
 }
-fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
+unsafe fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     dense_live.fill(0);
@@ -343,7 +351,7 @@ fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
         return dense_live[..nw].iter().map(|w| w.count_ones()).sum();
     }
     let mut valid = [0u64; SIFT_CFILT_WORDS];
-    validity_words(c, &mut valid);
+    unsafe { validity_words(c, &mut valid) };
     let (mut n, mut rank) = (0u32, 0u32);
     for (w, &vw) in valid.iter().enumerate().take(nw) {
         let mut bits = live[w] & vw;

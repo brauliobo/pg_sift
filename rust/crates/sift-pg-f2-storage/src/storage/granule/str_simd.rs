@@ -22,15 +22,9 @@ use crate::shred::{SiftLikeNeedle, SiftLikeVerdict};
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::agg::SiftStrView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
 use sift_host::SiftError;
-#[inline]
-pub(crate) fn cfs_invert_impl(bits: *mut u64, n: u32) {
-    let nw = (n as usize).div_ceil(64);
-    invert_bits(unsafe { raw_slice_mut(bits, nw) }, n);
-}
 #[inline]
 fn chunk_is_slab(enc: u16) -> bool {
     matches!(enc, SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW)
@@ -124,40 +118,51 @@ fn memo_strs_in_impl(
     }
     Ok(found)
 }
-struct StrOp {
+struct StrOp<'a> {
     op: c_int,
     collid: u32,
     utf8_ic: bool,
     worker: bool,
     unsure: bool,
-    lit: *const c_char,
-    litlen: u32,
+    lit: &'a [u8],
     nd: SiftLikeNeedle,
 }
-struct StrSrc {
-    offs: *const u32,
-    bytes: *const u8,
-    views: *const c_char,
-    heap: *const c_char,
+enum StrSrc<'a> {
+    Offsets(&'a [u32], &'a [u8]),
+    Views(&'a [[u8; 16]], &'a [u8]),
 }
-fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError> {
-    unsafe {
-        if o.op == (SIFT_COL_CMP_NE as i32) {
-            if len != o.litlen {
-                return Ok(true);
-            }
-            if len == 0 {
-                return Ok(false);
-            }
-            let (a, b) = (
-                sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize),
-                sift_pg_base::guard::opt_slice(o.lit.cast::<u8>(), len as usize),
-            );
-            return Ok(a != b);
+impl<'a> StrSrc<'a> {
+    unsafe fn offsets(offs: *const u32, bytes: *const u8, n: usize) -> Self {
+        unsafe {
+            let offsets = raw_slice(offs, n + 1);
+            Self::Offsets(offsets, raw_slice(bytes, offsets[n] as usize))
         }
-        let hay = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
+    }
+    fn row(&self, k: usize) -> &[u8] {
+        match self {
+            Self::Offsets(offs, bytes) => &bytes[offs[k] as usize..offs[k + 1] as usize],
+            Self::Views(views, heap) => {
+                let row = &views[k];
+                let len = u32::from_ne_bytes(row[..4].try_into().unwrap()) as usize;
+                if len <= 12 {
+                    &row[4..4 + len]
+                } else {
+                    let start = u64::from_ne_bytes(row[8..].try_into().unwrap()) as usize;
+                    &heap[start..start + len]
+                }
+            }
+        }
+    }
+}
+unsafe fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
+    unsafe {
+        if o.op == SIFT_COL_CMP_NE as i32 {
+            return Ok(row != o.lit);
+        }
+        let s = row.as_ptr();
+        let len = row.len() as u32;
         if o.utf8_ic {
-            let lv = o.nd.test(hay);
+            let lv = o.nd.test(row);
             if lv != SiftLikeVerdict::Maybe {
                 return Ok(lv == SiftLikeVerdict::Yes);
             }
@@ -166,52 +171,38 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
                 return Ok(false);
             }
             let mut hit = false;
-            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit))?;
+            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s.cast(), len, &mut hit))?;
             return Ok(hit);
         }
-        let found = o.nd.find(hay).is_some();
+        let found = o.nd.find(row).is_some();
         Ok(found == (o.op != (SIFT_COL_CMP_NOTCONTAINS as i32)))
     }
 }
-fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
+unsafe fn src_bits(
+    o: &mut StrOp<'_>,
+    src: &StrSrc<'_>,
+    nn: u32,
+    live: Option<&[u64]>,
+    dense: &mut [u64],
+) -> Result<(), SiftError> {
     unsafe {
-        if !src.offs.is_null() {
-            let (o0, o1) = (*src.offs.add(k as usize), *src.offs.add(k as usize + 1));
-            let p = src.bytes.add(o0 as usize).cast::<c_char>();
-            return row_hit(o, p, o1 - o0);
-        }
-        let at = src.views.add((k as usize) * core::mem::size_of::<SiftStrView>());
-        let mut raw = [0u8; 16];
-        sift_pg_base::guard::copy_opt(at.cast::<u8>(), raw.as_mut_ptr(), 16);
-        let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let voff = u64::from_ne_bytes([raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]]);
-        let p = if vlen <= 12 { at.add(4) } else { src.heap.add(voff as usize) };
-        row_hit(o, p, vlen)
-    }
-}
-fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let nw = (nn as usize).div_ceil(64);
-        let slots = raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw);
-        slots.fill(MaybeUninit::new(0));
-        let dense = raw_slice_mut(dense, nw);
-        if !dense_live.is_null() {
-            let live = raw_slice(dense_live, nw);
+        dense.fill(0);
+        if let Some(live) = live {
             for (w, (dst, &word)) in dense.iter_mut().zip(live).enumerate() {
                 let mut bits = word;
                 while bits != 0 {
                     let tz = bits.trailing_zeros();
                     let k = ((w as u32) << 6) + tz;
-                    if src_hit(o, src, k)? {
+                    if row_hit(o, src.row(k as usize))? {
                         *dst |= 1u64 << (k & 63);
                     }
                     bits &= bits - 1;
                 }
             }
-        } else if !src.offs.is_null() && o.op != (SIFT_COL_CMP_NE as i32) {
+        } else if let StrSrc::Offsets(offs, bytes) = src
+            && o.op != (SIFT_COL_CMP_NE as i32)
+        {
             let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
-            let offs = sift_pg_base::guard::opt_slice(src.offs, nn as usize + 1);
-            let bytes = sift_pg_base::guard::opt_slice(src.bytes, offs.last().copied().unwrap_or(0) as usize);
             o.nd.dict(offs, bytes, dense, o.utf8_ic.then_some(&mut maybe[..nw]));
             if o.utf8_ic {
                 for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
@@ -223,10 +214,16 @@ fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense:
                             o.unsure = true;
                             return Ok(());
                         }
-                        let (o0, o1) = (*src.offs.add(k as usize), *src.offs.add(k as usize + 1));
-                        let s = src.bytes.add(o0 as usize).cast::<c_char>();
+                        let row = src.row(k as usize);
                         let hit = sift_pg_base::guard::host_out(false, |output, eb| {
-                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, o1 - o0, output, eb)
+                            sift_r3_f2_icontains_utf8_try(
+                                o.collid,
+                                &o.nd,
+                                row.as_ptr().cast(),
+                                row.len() as u32,
+                                output,
+                                eb,
+                            )
                         })?;
                         if hit {
                             *dst |= 1u64 << (k & 63);
@@ -242,7 +239,7 @@ fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense:
             for (w, dst) in dense.iter_mut().enumerate() {
                 let first = (w as u32) << 6;
                 for bit in 0..(nn - first).min(64) {
-                    if src_hit(o, src, first + bit)? {
+                    if row_hit(o, src.row((first + bit) as usize))? {
                         *dst |= 1u64 << bit;
                     }
                 }
@@ -251,13 +248,13 @@ fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense:
         Ok(())
     }
 }
-fn fsst_live(
+unsafe fn fsst_live(
     m: *mut CStrMemo,
-    o: &mut StrOp,
+    o: &mut StrOp<'_>,
     c: &CChunk,
     f: &CFsstChunk,
-    live: *const u64,
-    dense: *mut u64,
+    live: &[u64],
+    dense: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
         let nn = c.nnonnull as u32;
@@ -271,12 +268,11 @@ fn fsst_live(
             }
         };
         let cap = {
-            let live_s = raw_slice(live, words);
             if words > 0 {
-                sift_pg_base::guard::copy_opt(live, kept, words);
+                sift_pg_base::guard::copy_opt(live.as_ptr(), kept, words);
             }
             let clen_s = raw_slice(f.clen, nn as usize);
-            fsst_live_decode_cap(live_s, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)
+            fsst_live_decode_cap(live, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)
         };
         if cap > MAX_ALLOC_SIZE as u64 {
             scope_free(outoff);
@@ -291,12 +287,11 @@ fn fsst_live(
                 return Err(e);
             }
         };
-        let dense = raw_slice_mut(dense, words);
         dense.fill(0);
         let offsets = raw_slice_mut(outoff.cast::<MaybeUninit<u32>>(), nn as usize + 1);
         let (mut at, mut next) = (0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
-            for (w, mut bits) in raw_slice(live, words).iter().copied().enumerate() {
+            for (w, mut bits) in live.iter().copied().enumerate() {
                 while bits != 0 {
                     let k = ((w as u32) << 6) + bits.trailing_zeros();
                     offsets[next as usize..=k as usize].fill(MaybeUninit::new(at as u32));
@@ -314,7 +309,7 @@ fn fsst_live(
                     if !ok {
                         return Err(corrupt_err("sift: a coded string does not decode"));
                     }
-                    if row_hit(o, out.add(at as usize).cast::<c_char>(), decoded[1])? {
+                    if row_hit(o, raw_slice(out.add(at as usize), decoded[1] as usize))? {
                         dense[w] |= 1u64 << (k & 63);
                     }
                     at += decoded[1] as u64;
@@ -334,12 +329,12 @@ fn fsst_live(
         Ok(())
     }
 }
-fn fsst_bits(
+unsafe fn fsst_bits(
     m: *mut CStrMemo,
-    o: &mut StrOp,
+    o: &mut StrOp<'_>,
     c: &CChunk,
-    dense_live: *const u64,
-    dense: *mut u64,
+    dense_live: Option<&[u64]>,
+    dense: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
         let nn = c.nnonnull as u32;
@@ -350,9 +345,9 @@ fn fsst_bits(
             return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         let res: Result<(), SiftError> = (|| {
-            if !dense_live.is_null() {
-                sift_rs_fsst_chunk_offsets_for(&mut f, nn, dense_live)?;
-                fsst_live(m, o, c, &f, dense_live, dense)
+            if let Some(live) = dense_live {
+                sift_rs_fsst_chunk_offsets_for(&mut f, nn, live.as_ptr())?;
+                fsst_live(m, o, c, &f, live, dense)
             } else {
                 sift_rs_fsst_chunk_offsets(&mut f, nn)?;
                 let cap = (f.raw_bytes as u64).min(8 * (f.coded_bytes as u64)) + SIFT_FSST_SLACK;
@@ -375,13 +370,8 @@ fn fsst_bits(
                     scope_free(out);
                     return Err(corrupt_err("sift: a coded string does not decode"));
                 }
-                let src = StrSrc {
-                    offs: outoff.cast_const(),
-                    bytes: out.cast_const(),
-                    views: ptr::null(),
-                    heap: ptr::null(),
-                };
-                let sb_res = src_bits(o, &src, nn, ptr::null(), dense);
+                let src = StrSrc::offsets(outoff, out, nn as usize);
+                let sb_res = src_bits(o, &src, nn, None, dense);
                 if let Err(e) = sb_res {
                     scope_free(outoff);
                     scope_free(out);
@@ -395,26 +385,16 @@ fn fsst_bits(
         res
     }
 }
-fn framed_live(
-    o: &mut StrOp,
-    frames: Frames<'_>,
-    live: &[u64],
-    dense: &mut [MaybeUninit<u64>],
-) -> Result<(), SiftError> {
+unsafe fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
         const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
         for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
-            output.fill(MaybeUninit::new(0));
+            output.fill(0);
             if input.iter().any(|&word| word != 0) {
                 let (offs, bytes, cnt) = sift_rs_frame_strs(frames, frame as u32)?;
-                let src = StrSrc {
-                    offs: offs.cast_const(),
-                    bytes: bytes.cast::<u8>().cast_const(),
-                    views: ptr::null(),
-                    heap: ptr::null(),
-                };
-                let r = src_bits(o, &src, cnt as u32, input.as_ptr(), output.as_mut_ptr().cast());
+                let src = StrSrc::offsets(offs, bytes.cast(), cnt as usize);
+                let r = src_bits(o, &src, cnt as u32, Some(input), output);
                 scope_free(offs);
                 scope_free(bytes);
                 r?;
@@ -423,7 +403,7 @@ fn framed_live(
         Ok(())
     }
 }
-pub(crate) fn cfstr_bits_live_in_impl(
+pub(crate) unsafe fn cfstr_bits_live_in_impl(
     m: *mut CStrMemo,
     cp: &CCfiltPred,
     c: &CChunk,
@@ -452,39 +432,40 @@ pub(crate) fn cfstr_bits_live_in_impl(
             utf8_ic: cp.utf8_ic,
             worker: sift_r3_arena_scoped(),
             unsure: false,
-            lit,
-            litlen,
+            lit: raw_slice(lit.cast(), litlen as usize),
             nd: SiftLikeNeedle::zero(),
         };
         if pr.op != (SIFT_COL_CMP_NE as i32) {
             o.nd = SiftLikeNeedle::from_raw(lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
         }
-        let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 { dense_live } else { ptr::null() };
+        let words = (nn as usize).div_ceil(64);
+        let live = (!dense_live.is_null() && (live_nn as u64) * 8 < nn as u64).then(|| raw_slice(dense_live, words));
+        raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words).fill(MaybeUninit::new(0));
+        let dense = raw_slice_mut(dense, words);
         match c.enc {
             SIFT_CENC_STR_INLINE => {
                 let (offs, bytes) = chunk_open_str_inline_impl(c)?;
-                let src = StrSrc { offs, bytes: bytes.cast::<u8>(), views: ptr::null(), heap: ptr::null() };
+                let src = StrSrc::offsets(offs, bytes.cast(), nn as usize);
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_VIEW => {
                 let (views, heap) = chunk_open_str_view_impl(c)?;
-                let src = StrSrc { offs: ptr::null(), bytes: ptr::null(), views, heap };
+                let src = StrSrc::Views(
+                    raw_slice(views.cast(), nn as usize),
+                    raw_slice(heap.cast(), c.body_len as usize - nn as usize * 16),
+                );
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_BLOCK => {
-                if !live.is_null() && chunk_framed(c) {
-                    let words = (nn as usize).div_ceil(64);
-                    framed_live(&mut o, Frames::open(c), raw_slice(live, words), raw_slice_mut(dense.cast(), words))?;
+                if let Some(mask) = live
+                    && chunk_framed(c)
+                {
+                    framed_live(&mut o, Frames::open(c), mask, dense)?;
                 } else {
                     let mut offs = ptr::null_mut();
                     let mut bytes = ptr::null_mut();
                     chunk_block_strs_own_impl(c, &mut offs, &mut bytes)?;
-                    let src = StrSrc {
-                        offs: offs.cast_const(),
-                        bytes: bytes.cast::<u8>().cast_const(),
-                        views: ptr::null(),
-                        heap: ptr::null(),
-                    };
+                    let src = StrSrc::offsets(offs, bytes.cast(), nn as usize);
                     let r = src_bits(&mut o, &src, nn, live, dense);
                     if let Err(e) = r {
                         scope_free(offs);

@@ -7,12 +7,11 @@ use crate::f2::storage::abi::granule::GRANULE_FRAME_ROWS;
 use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, FILTER_NONE, FILTER_RANGE, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR,
     SIFT_CENC_NUM64, SIFT_CENC_RLE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED, SIFT_COLS_INT, chunk_zeroed,
-    sift_cc_rs_handle, view_hdr_chunks,
+    view_hdr_chunks,
 };
-use crate::f2::storage::codec::core::RsCcHandle;
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_stack;
 use crate::f2::storage::granule::dec::{chunk_close_impl, chunk_framed, chunk_open_impl};
-use crate::f2::storage::granule::frame::sift_rs_frames_int_filter;
+use crate::f2::storage::granule::frame::{Frames, sift_rs_frames_int_filter};
 use crate::f2::storage::granule::part::read_exports::{
     SiftR3LazyGranuleLoadFramedArgs, sift_r3_lazy_granule_load_framed,
 };
@@ -385,42 +384,34 @@ pub(super) unsafe fn eval_two_range_cfilt(
                 }
                 SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => {
                     if chunk_framed(&c) {
-                        let mut ok = false;
-
-                        sift_rs_frames_int_filter(
-                            &c,
-                            rows,
-                            zmask,
-                            |cc, cnt, flive, _flive_nn, fdense| {
-                                let rs = sift_cc_rs_handle(cc.cast());
-                                if rs.is_null() {
-                                    return SIFT_CFILT_UNSUPPORTED;
-                                }
-                                let handle = &*rs.cast::<RsCcHandle>();
-                                let nw = (cnt as usize).div_ceil(64);
-                                let out = sift_pg_base::guard::opt_slice_mut(fdense, nw);
-                                let live_s = (!flive.is_null()).then(|| sift_pg_base::guard::opt_slice(flive, nw));
-                                if handle.chunk.filter_live_two(lo1, hi1, lo2, hi2, live_s, out).is_err() {
+                        let ok = sift_rs_frames_int_filter(
+                            Frames::open(&c),
+                            Some(sift_pg_base::guard::opt_slice(rows, nw)),
+                            sift_pg_base::guard::opt_slice_mut(zmask, nw),
+                            |chunk, mask, _, out| {
+                                if chunk.filter_live_two(lo1, hi1, lo2, hi2, mask, out).is_err() {
                                     return SIFT_CFILT_UNSUPPORTED;
                                 }
                                 SIFT_CFILT_BITS
                             },
-                            &mut ok,
                         )?;
-
                         if !ok {
                             return Ok(None);
                         }
                         return Ok(Some(true));
                     }
-                    let chunk = cc_blob_open_stack(c.body, c.body_len, nrows)?;
+                    let chunk =
+                        cc_blob_open_stack(sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize), nrows)?;
                     let live_s = sift_pg_base::guard::opt_slice(rows, nw);
                     let out_s = sift_pg_base::guard::opt_slice_mut(zmask, nw);
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;
                     Ok(Some(true))
                 }
                 SIFT_CENC_NUM64 if c.body_len >= 8 => {
-                    let chunk = cc_blob_open_stack(c.body.add(8), c.body_len - 8, nrows)?;
+                    let chunk = cc_blob_open_stack(
+                        &sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize)[8..],
+                        nrows,
+                    )?;
                     let live_s = sift_pg_base::guard::opt_slice(rows, nw);
                     let out_s = sift_pg_base::guard::opt_slice_mut(zmask, nw);
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;

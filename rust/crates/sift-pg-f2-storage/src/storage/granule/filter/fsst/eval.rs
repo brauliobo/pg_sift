@@ -1,6 +1,6 @@
 use super::*;
 use sift_abi::handles::SiftCc;
-pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: &mut [u64]) -> c_int {
+pub(super) unsafe fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: &mut [u64]) -> c_int {
     unsafe {
         let want_null = (&*cp.pred).op == (SIFT_COL_CMP_ISNULL as i32);
         let nrows = c.nrows as u32;
@@ -20,7 +20,7 @@ pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: &mut [u64]) -
         SIFT_CFILT_BITS
     }
 }
-pub(super) fn dense_rows(
+pub(super) unsafe fn dense_rows(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
     c: &CChunk,
@@ -32,33 +32,36 @@ pub(super) fn dense_rows(
     let mut dense_live = [0u64; SIFT_CFILT_DENSE_WORDS];
     let mut live_nn = c.nnonnull as u32;
     let mut dl_sub: Option<&[u64]> = None;
-    let mut dl: *const u64 = ptr::null();
     if let Some(live) = live {
-        live_nn = dense_live_make(c, live, &mut dense_live);
+        live_nn = unsafe { dense_live_make(c, live, &mut dense_live) };
         if live_nn == 0 {
             return Ok(SIFT_CFILT_ALL_FALSE);
         }
         if live_nn < c.nnonnull as u32 {
             dl_sub = Some(&dense_live[..(c.nnonnull as usize).div_ceil(64)]);
-            dl = dense_live.as_ptr();
         }
     }
     if cp.numeric {
-        return numeric_dense(cp, c, dl, live_nn, dense.as_mut_ptr());
+        return unsafe { numeric_dense(cp, c, dl_sub, live_nn, dense) };
     }
     if c.enc == SIFT_CENC_DICT_CODE {
-        return dict_dense(cp, c, dl_sub, live_nn, dense, recheck_dense, has_recheck);
+        return unsafe { dict_dense(cp, c, dl_sub, live_nn, dense, recheck_dense, has_recheck) };
     }
     let dl_slice = live.map(|_| &dense_live[..(c.nnonnull as usize).div_ceil(64)]);
     let dl_or_live = if live.is_some() { dense_live.as_ptr() } else { ptr::null() };
-    let mut res =
-        if c.enc == SIFT_CENC_STR_FSST { fsst_dense(cp, c, dl_slice, dense)? } else { SIFT_CFILT_UNSUPPORTED };
-    if res == SIFT_CFILT_UNSUPPORTED && cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense.as_mut_ptr())? {
-        res = dense_result_live(dense.as_mut_ptr(), ptr::null(), c.nnonnull as u32, c.nnonnull as u32);
+    let mut res = if c.enc == SIFT_CENC_STR_FSST {
+        unsafe { fsst_dense(cp, c, dl_slice, dense)? }
+    } else {
+        SIFT_CFILT_UNSUPPORTED
+    };
+    if res == SIFT_CFILT_UNSUPPORTED
+        && unsafe { cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense.as_mut_ptr())? }
+    {
+        res = dense_result_live(dense, None, c.nnonnull as u32, c.nnonnull as u32);
     }
     Ok(res)
 }
-pub(super) fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int {
+pub(super) unsafe fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int {
     unsafe {
         let nrows = c.nrows as u32;
         let nw = (nrows as usize).div_ceil(64);
@@ -140,7 +143,7 @@ pub(super) fn live_is_empty(live: &[u64], nrows: u32) -> bool {
     }
     acc == 0
 }
-pub(super) fn filter_opened(
+pub(super) unsafe fn filter_opened(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
     c: &CChunk,
@@ -210,7 +213,7 @@ pub(super) fn filter_opened(
         Ok(SIFT_CFILT_BITS)
     }
 }
-pub(crate) fn granule_filter_ex_impl(
+pub(crate) unsafe fn granule_filter_ex_impl(
     memo: *mut CStrMemo,
     v: &CGranuleView,
     cp: &CCfiltPred,

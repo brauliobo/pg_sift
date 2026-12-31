@@ -1,34 +1,17 @@
 use super::*;
-use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
-use crate::f2::storage::codec::core::RsCcHandle;
 use sift_granule::cfilt::{CfResult, CfStats, filter_cc_live};
 pub(super) fn eval_cf_cc_live_stats(
-    cc_rs: *const RsCcHandle,
-    cft: &CCfTest,
-    live: *const u64,
-    dense: *mut u64,
-    tag_out: &mut u8,
-    handled_out: &mut bool,
-) -> Result<(), SiftError> {
+    chunk: &sift_codec::CcChunk<'_>,
+    test: &CfTest<'_>,
+    live_s: Option<&[u64]>,
+    out: &mut [u64],
+) -> Result<bool, SiftError> {
     unsafe {
-        *handled_out = false;
-        if cc_rs.is_null() {
-            return Err(corrupt_err("null cfilt chunk"));
-        }
-        let handle = &*cc_rs;
-        let test = test_to_rust(&*core::ptr::from_ref(cft).cast::<SiftCfTest>());
-        let n = handle.chunk.nrows();
-        *tag_out = handle.chunk.tag() as u8;
-        if n == 0 {
-            *handled_out = true;
-            return Ok(());
-        }
-        let total_w = ((n as usize).div_ceil(512)) * 8;
+        let n = chunk.nrows();
         let used_w = (n as usize).div_ceil(64);
-        let out = sift_pg_base::guard::opt_slice_mut(dense, total_w);
-        let live_s = if live.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(live, used_w)) };
+        let out = &mut out[..used_w];
         let mut st = CfStats::default();
-        let res = filter_cc_live(&handle.chunk, &test, live_s, &mut out[..used_w], Some(&mut st))?;
+        let res = filter_cc_live(chunk, test, live_s, out, Some(&mut st))?;
         {
             if st.packed_passes > 0 {
                 sift_r3_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES as i32, st.packed_passes);
@@ -70,45 +53,29 @@ pub(super) fn eval_cf_cc_live_stats(
                 }
             }
         }
+        let handled = !matches!(res, CfResult::Unsupported);
+        crate::storage::abi::granule_gp::sift_r3_cf_cc_note(chunk.tag() as u8, handled);
         match res {
-            CfResult::Unsupported => return Ok(()),
+            CfResult::Unsupported | CfResult::Bits => (),
             CfResult::False => out.fill(0),
             CfResult::True => {
-                if let Some(l) = live_s {
-                    out[..used_w].copy_from_slice(l);
-                    let rem = n % 64;
-                    if rem != 0 {
-                        out[used_w - 1] &= (1u64 << rem) - 1;
-                    }
-                    out[used_w..].fill(0);
+                if let Some(mask) = live_s {
+                    out.copy_from_slice(&mask[..used_w]);
                 } else {
-                    let full = (n / 64) as usize;
-                    let rem = n % 64;
-                    out[..full].fill(u64::MAX);
-                    let mut i = full;
-                    if rem != 0 {
-                        out[i] = (1u64 << rem) - 1;
-                        i += 1;
-                    }
-                    out[i..].fill(0);
+                    out.fill(u64::MAX);
                 }
-            }
-            CfResult::Bits => {
-                if used_w < total_w {
-                    out[used_w..].fill(0);
-                }
+                dense_clear_tail(out, n);
             }
         }
-        *handled_out = true;
-        Ok(())
+        Ok(handled)
     }
 }
-pub(super) fn numeric_dense(
+pub(super) unsafe fn numeric_dense(
     cp: &CCfiltPred,
     c: &CChunk,
-    live: *const u64,
+    live: Option<&[u64]>,
     live_nn: u32,
-    dense: *mut u64,
+    dense: &mut [u64],
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (nn, store) = (c.nnonnull as u32, i32::from((&*cp.def).store));
@@ -129,7 +96,7 @@ pub(super) fn numeric_dense(
                 }
                 let p0 = sift_ctest_key((&raw const cp.ct).cast(), 0);
                 let p1 = sift_ctest_key((&raw const cp.ct).cast(), 1);
-                let r = sift_cf_bool(c.body.cast::<u8>(), nn, p0, p1, dense);
+                let r = sift_cf_bool(c.body.cast::<u8>(), nn, p0, p1, dense.as_mut_ptr());
                 return Ok(match r {
                     SiftCfResult::False => SIFT_CFILT_ALL_FALSE,
                     SiftCfResult::True => SIFT_CFILT_ALL_TRUE,
@@ -141,47 +108,18 @@ pub(super) fn numeric_dense(
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
                 if chunk_framed(c) {
-                    let mut ok = false;
-                    sift_rs_frames_int_filter(
-                        c,
-                        live,
-                        dense,
-                        |cc, cnt, flive, flive_nn, fdense| {
-                            let rs = sift_cc_rs_handle(cc.cast());
-                            cascade_test(rs.cast(), &cp.ct, cnt, flive, flive_nn, fdense)
-                                .unwrap_or(SIFT_CFILT_UNSUPPORTED)
-                        },
-                        &mut ok,
-                    )?;
+                    let ok = sift_rs_frames_int_filter(Frames::open(c), live, dense, |chunk, mask, count, out| {
+                        cascade_test(chunk, &cp.ct, mask, count, out).unwrap_or(SIFT_CFILT_UNSUPPORTED)
+                    })?;
                     return Ok(if ok { dense_result_live(dense, live, nn, live_nn) } else { SIFT_CFILT_UNSUPPORTED });
                 }
-                if matches!(cp.ct.kind, FILTER_NONE | FILTER_NONNULL | FILTER_RANGE | FILTER_NOT_RANGE)
-                    || (matches!(cp.ct.kind, FILTER_SET | FILTER_NOT_SET) && cp.ct.nset <= 1)
-                {
-                    let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(c.body, c.body_len, nn)?;
-                    return cascade_test_stack(&chunk, &cp.ct, nn, live, live_nn, dense);
-                }
-                cc_blob_open_impl(sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize), nn, None)?
+                cc_blob_open_stack(opt_slice(c.body.cast(), c.body_len as usize), nn)?
             }
             SIFT_CENC_NUM64 => {
-                if store != (SIFT_COLS_INT as i32) || c.body_len < 8 {
+                if store != SIFT_COLS_INT as i32 || c.body_len < 8 {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                if matches!(cp.ct.kind, FILTER_NONE | FILTER_NONNULL | FILTER_RANGE | FILTER_NOT_RANGE)
-                    || (matches!(cp.ct.kind, FILTER_SET | FILTER_NOT_SET) && cp.ct.nset <= 1)
-                {
-                    let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(
-                        c.body.add(8),
-                        c.body_len - 8,
-                        nn,
-                    )?;
-                    return cascade_test_stack(&chunk, &cp.ct, nn, live, live_nn, dense);
-                }
-                cc_blob_open_impl(
-                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>().add(8), (c.body_len - 8) as usize),
-                    nn,
-                    None,
-                )?
+                cc_blob_open_stack(&opt_slice(c.body.cast(), c.body_len as usize)[8..], nn)?
             }
             SIFT_CENC_ALP_RD | SIFT_CENC_FLOAT_RAW | FLOAT_BYTE_STREAM_SPLIT => {
                 return float_dense(c, &cp.ct, live, live_nn, dense);
@@ -190,63 +128,33 @@ pub(super) fn numeric_dense(
                 if store == (SIFT_COLS_INT as i32) {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                let cc = cc_blob_open_impl(
-                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize),
-                    nn,
-                    None,
-                )?;
-                if cascade_has_nan(sift_cc_rs_handle(cc.cast()).cast()) {
-                    sift_cc_close(cc);
+                let chunk = cc_blob_open_stack(opt_slice(c.body.cast(), c.body_len as usize), nn)?;
+                if chunk.min() < col_f8_key(f64::NEG_INFINITY) || chunk.max() > col_f8_key(f64::INFINITY) {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                cc
+                chunk
             }
             _ => return Ok(SIFT_CFILT_UNSUPPORTED),
         };
-        let res = cascade_test(sift_cc_rs_handle(cc.cast()).cast(), &cp.ct, nn, live, live_nn, dense);
-        sift_cc_close(cc);
-        res
+        cascade_test(&cc, &cp.ct, live, live_nn, dense)
     }
 }
 fn dict_probe_bits(
-    handle: &RsCcHandle,
+    handle: &sift_codec::CcChunk<'_>,
     bits: &[u64],
     dict_n: u32,
     live: Option<&[u64]>,
     out: &mut [u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let cft = CCfTest {
-            kind: SIFT_CFT_MEMBER,
-            _pad0: 0,
-            lo: 0,
-            hi: 0,
-            set: ptr::null(),
-            nset: 0,
-            _pad1: 0,
-            member: bits.as_ptr(),
-            nmember: dict_n,
-            _pad2: 0,
-        };
-        let mut tag = 0u8;
-        let mut handled = false;
-        let live_ptr = live.map_or(ptr::null(), <[u64]>::as_ptr);
-        eval_cf_cc_live_stats(core::ptr::from_ref(handle), &cft, live_ptr, out.as_mut_ptr(), &mut tag, &mut handled)?;
-        crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
-        if !handled {
-            sift_rs_cc_filter_member_live(
-                core::ptr::from_ref(handle).cast(),
-                bits.as_ptr(),
-                dict_n,
-                live_ptr,
-                out.as_mut_ptr(),
-            )?;
-        }
-        Ok(())
+    let test = CfTest { kind: CfKind::Member, lo: 0, hi: 0, set: &[], member: bits, nmember: dict_n };
+    if !eval_cf_cc_live_stats(handle, &test, live, out)? {
+        let nw = (handle.nrows() as usize).div_ceil(64);
+        handle.filter_member_live(bits, dict_n, live, &mut out[..nw])?;
     }
+    Ok(())
 }
-fn dict_eval_matches(
-    handle: &RsCcHandle,
+unsafe fn dict_eval_matches(
+    handle: &sift_codec::CcChunk<'_>,
     dc: &CR3DictPredCache,
     live: Option<&[u64]>,
     nn: u32,
@@ -259,24 +167,16 @@ fn dict_eval_matches(
     if dc.is_all {
         return Ok(SIFT_CFILT_ALL_TRUE);
     }
-    let live_ptr = live.map_or(ptr::null(), <[u64]>::as_ptr);
     if dc.is_contiguous {
-        unsafe {
-            sift_rs_cc_filter_live(
-                core::ptr::from_ref(handle).cast(),
-                dc.min_match as i64,
-                dc.max_match as i64,
-                live_ptr,
-                dense.as_mut_ptr(),
-            )
-        }?;
+        let nw = (nn as usize).div_ceil(64);
+        handle.filter_live(dc.min_match as i64, dc.max_match as i64, live, &mut dense[..nw])?;
     } else {
         let bits = unsafe { sift_pg_base::guard::opt_slice(dc.bits.cast_const(), (dc.dict_n as usize).div_ceil(64)) };
         dict_probe_bits(handle, bits, dc.dict_n, live, &mut dense[..SIFT_CFILT_DENSE_WORDS])?;
     }
-    Ok(dense_result_live(dense.as_mut_ptr(), live_ptr, nn, live_nn))
+    Ok(dense_result_live(dense, live, nn, live_nn))
 }
-pub(super) fn dict_dense(
+pub(super) unsafe fn dict_dense(
     cp: &CCfiltPred,
     c: &CChunk,
     live: Option<&[u64]>,
@@ -304,36 +204,29 @@ pub(super) fn dict_dense(
             if dc.n_maybe == 0 && (dc.n_matches == 0 || dc.is_all) {
                 return Ok(if dc.n_matches == 0 { SIFT_CFILT_ALL_FALSE } else { SIFT_CFILT_ALL_TRUE });
             }
-            let cc =
-                cc_blob_open_impl(sift_pg_base::guard::opt_slice(codes.cast::<u8>(), codes_len as usize), nn, None)?;
-            let handle = &*sift_cc_rs_handle(cc.cast()).cast::<RsCcHandle>();
-            let r = (|| -> Result<c_int, SiftError> {
-                if dc.n_maybe > 0 {
-                    let mut local_mb = [0u64; SIFT_CFILT_DENSE_WORDS];
-                    let has_recheck_dst = recheck_dense.is_some();
-                    let mb = recheck_dense.unwrap_or(&mut local_mb[..]);
-                    let mb_bits =
-                        sift_pg_base::guard::opt_slice(dc.maybe_bits.cast_const(), (dc.dict_n as usize).div_ceil(64));
-                    dict_probe_bits(handle, mb_bits, dc.dict_n, live, &mut mb[..SIFT_CFILT_DENSE_WORDS])?;
-                    let live_ptr = live.map_or(ptr::null(), <[u64]>::as_ptr);
-                    if dense_result_live(mb.as_mut_ptr(), live_ptr, nn, live_nn) == SIFT_CFILT_ALL_FALSE {
-                        dict_eval_matches(handle, dc, live, nn, live_nn, dense)
-                    } else if !has_recheck_dst {
-                        Ok(SIFT_CFILT_UNSUPPORTED)
-                    } else {
-                        *has_recheck = true;
-                        sift_r3_cfilt_stat_add(SIFT_CFSTAT_DICT_RECHECK_EMITTED, 1);
-                        if dict_eval_matches(handle, dc, live, nn, live_nn, dense)? == SIFT_CFILT_ALL_FALSE {
-                            dense[..SIFT_CFILT_DENSE_WORDS].fill(0);
-                        }
-                        Ok(SIFT_CFILT_BITS)
-                    }
-                } else {
+            let handle = &cc_blob_open_stack(opt_slice(codes.cast(), codes_len as usize), nn)?;
+            if dc.n_maybe > 0 {
+                let mut local_mb = [0u64; SIFT_CFILT_DENSE_WORDS];
+                let has_recheck_dst = recheck_dense.is_some();
+                let mb = recheck_dense.unwrap_or(&mut local_mb[..]);
+                let mb_bits =
+                    sift_pg_base::guard::opt_slice(dc.maybe_bits.cast_const(), (dc.dict_n as usize).div_ceil(64));
+                dict_probe_bits(handle, mb_bits, dc.dict_n, live, &mut mb[..SIFT_CFILT_DENSE_WORDS])?;
+                if dense_result_live(mb, live, nn, live_nn) == SIFT_CFILT_ALL_FALSE {
                     dict_eval_matches(handle, dc, live, nn, live_nn, dense)
+                } else if !has_recheck_dst {
+                    Ok(SIFT_CFILT_UNSUPPORTED)
+                } else {
+                    *has_recheck = true;
+                    sift_r3_cfilt_stat_add(SIFT_CFSTAT_DICT_RECHECK_EMITTED, 1);
+                    if dict_eval_matches(handle, dc, live, nn, live_nn, dense)? == SIFT_CFILT_ALL_FALSE {
+                        dense[..SIFT_CFILT_DENSE_WORDS].fill(0);
+                    }
+                    Ok(SIFT_CFILT_BITS)
                 }
-            })();
-            sift_cc_close(cc);
-            r
+            } else {
+                dict_eval_matches(handle, dc, live, nn, live_nn, dense)
+            }
         })();
         if let Some(cache) = own.as_ref() {
             if !cache.maybe_bits.is_null() {

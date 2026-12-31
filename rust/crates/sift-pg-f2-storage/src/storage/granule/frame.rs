@@ -1,10 +1,10 @@
-use super::dec::{cc_blob_ints_impl, chunks::cc_blob_open_impl};
+use super::dec::{cc_blob_ints_impl, chunks::cc_blob_open_stack};
 use crate::f2::storage::abi::base::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
 };
 use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
-    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close, sift_f2d_gran_cc_decode_strs_dict_try,
+    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_f2d_gran_cc_decode_strs_dict_try,
     sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped,
     sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
     sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_free,
@@ -405,19 +405,17 @@ pub(crate) fn sift_rs_frames_ints_sel(c: Frames<'_>, idx: &[u32], out: &mut [i64
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_frames_int_filter(
-    c: *const CChunk,
-    live: *const u64,
-    dense: *mut u64,
-    mut fn_cb: impl FnMut(*mut sift_abi::handles::SiftCc, u32, *const u64, u32, *mut u64) -> c_int,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_frames_int_filter(
+    cr: Frames<'_>,
+    live: Option<&[u64]>,
+    dense: &mut [u64],
+    mut fn_cb: impl FnMut(&sift_codec::CcChunk<'_>, Option<&[u64]>, u32, &mut [u64]) -> c_int,
+) -> Result<bool, SiftError> {
     unsafe {
-        let cr = Frames::open(&*c);
         let nn = cr.nnonnull as u32;
         let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
         let total_words = nn.div_ceil(64) as usize;
-        let dense = opt_slice_mut(dense, total_words);
+        let dense = &mut dense[..total_words];
         dense.fill(0);
         let mut fdense = [0u64; SIFT_CFILT_DENSE_WORDS];
         let mut ok = true;
@@ -429,8 +427,9 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 let (bytes, cnt) = cr.at(f)?;
                 let cntu = cnt as u32;
                 let fw = cntu.div_ceil(64) as usize;
-                let flive_nn = if !live.is_null() {
-                    let acc: u32 = opt_slice(live.add(w0), fw).iter().map(|word| word.count_ones()).sum();
+                let mask = live.map(|bits| &bits[w0..w0 + fw]);
+                let flive_nn = if let Some(mask) = mask {
+                    let acc: u32 = mask.iter().map(|word| word.count_ones()).sum();
                     if acc == 0 {
                         sift_f2d_gran_cfilt_blocks_skipped();
                         continue;
@@ -439,20 +438,18 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 } else {
                     cntu
                 };
-                let cc = cc_blob_open_impl(bytes, cntu, None)?;
-                let live_ptr = if live.is_null() { ptr::null() } else { live.add(w0) };
-                let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr());
-                sift_cc_close(cc);
+                let chunk = cc_blob_open_stack(bytes, cntu)?;
+                let fres = fn_cb(&chunk, mask, flive_nn, &mut fdense[..fw]);
                 if fres == SIFT_CFILT_UNSUPPORTED {
                     ok = false;
                     break;
                 }
                 if fres == SIFT_CFILT_ALL_TRUE {
                     let words = &mut dense[w0..w0 + fw];
-                    if live.is_null() {
-                        words.fill(u64::MAX);
+                    if let Some(mask) = mask {
+                        words.copy_from_slice(mask);
                     } else {
-                        words.copy_from_slice(opt_slice(live.add(w0), fw));
+                        words.fill(u64::MAX);
                     }
                     if (cntu & 63) != 0 {
                         words[fw - 1] &= (1u64 << (cntu & 63)) - 1;
@@ -465,7 +462,6 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
         })();
         sift_f2d_gran_cfilt_framed_end();
         res?;
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
