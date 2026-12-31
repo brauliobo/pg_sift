@@ -8,6 +8,7 @@
 #   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the tools host), sqlite (the crate of the SQLite extension), scalar (sqlite without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
 #                                            The host-pg flavors are built for the PostgreSQL 18 declarations, FLAVOR-pgN for those of major N
 #   scripts/ci/build.sh --rust-tests         the unit tests of the crates with unsafe code that need no PostgreSQL, linked with the crates that --rust sqlite compiled
+#   scripts/ci/build.sh --simd-tests         the unit tests of sift-simd alone, linked with the crates that --rust testing compiled (for ARM NEON)
 #   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...], rust_other=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
@@ -70,7 +71,7 @@ rust_flavor() { # FLAVOR[-pgN] [GOAL]
 	# shellcheck disable=SC2086  # the words of vars are assignments
 	env $vars SIFT_PG_MAJOR="$major" ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - "$goal" <<-'EOF'
 		CC ?= cc
-		.PHONY: rust-lib rust-tests FORCE
+		.PHONY: rust-lib rust-tests simd-tests FORCE
 		rust-lib:
 		include scripts/build/flags.mk
 		SIFT_RUST_HOST_FEATURE ?= host-pg
@@ -78,6 +79,7 @@ rust_flavor() { # FLAVOR[-pgN] [GOAL]
 		rust-lib: $(SIFT_RS_LIB)
 		$(SIFT_RS_LIB): FORCE
 		rust-tests: ; CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=$(SIFT_CARGO_TARGET) RUSTFLAGS="$(SIFT_RUSTFLAGS) $(RUSTFLAGS)" $(CARGO) test --manifest-path $(SIFT_RUST_DIR)/Cargo.toml --locked --no-fail-fast --profile $(SIFT_CARGO_PROFILE) -p sift-sqlite -p sift-simd --features sift-host/host-embed
+		simd-tests: ; CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=$(SIFT_CARGO_TARGET) RUSTFLAGS="$(SIFT_RUSTFLAGS) $(RUSTFLAGS)" $(CARGO) test --manifest-path $(SIFT_RUST_DIR)/Cargo.toml --locked --no-fail-fast --profile $(SIFT_CARGO_PROFILE) -p sift-simd
 		FORCE:
 	EOF
 }
@@ -175,7 +177,12 @@ if [[ ${1:-} == --rust ]]; then
 	exit 0
 fi
 if [[ ${1:-} == --rust-tests ]]; then
+	if grep -qw avx512f /proc/cpuinfo 2>/dev/null; then echo 'cpu: avx512f=yes'; else echo 'cpu: avx512f=no'; fi
 	rust_flavor sqlite rust-tests
+	exit 0
+fi
+if [[ ${1:-} == --simd-tests ]]; then
+	rust_flavor testing simd-tests
 	exit 0
 fi
 if [[ ${1:-} == --rust-matrix ]]; then

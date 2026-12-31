@@ -95,6 +95,10 @@ jobs:
         if: ${{ matrix.flavor == 'sqlite' && steps.rust.outputs.cache-hit != 'true' }}
         run: scripts/ci/build.sh --rust-tests
 
+      - name: Unit tests of the SIMD crate (ARM)
+        if: ${{ inputs.arm && matrix.flavor == 'testing' && steps.rust.outputs.cache-hit != 'true' }}
+        run: scripts/ci/build.sh --simd-tests
+
       - uses: ./.github/actions/cache-save
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
         with:
