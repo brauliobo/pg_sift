@@ -238,7 +238,6 @@ pub(crate) unsafe fn combine_submit_try(
                 Some(mc_queue_init_cb),
                 (&raw mut tranche).cast(),
                 qpin.as_mut_ptr().cast(),
-                ptr::null_mut(),
             ) {
                 pinned = true;
             }

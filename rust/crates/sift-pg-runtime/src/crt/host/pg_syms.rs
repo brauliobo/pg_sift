@@ -1,4 +1,3 @@
-use super::pg;
 pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 pub(crate) use crate::abi::consts::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, BTREE_AM_OID, BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL,
@@ -104,7 +103,7 @@ pub(crate) struct CSiftOwnerSql {
 }
 #[cfg(feature = "testing")]
 use sift_maint::crt_host_pg_syms_records::CSiftPlanWork;
-pub(crate) use sift_maint::crt_host_pg_syms_records::{CArgMeta, CParCommonHead, ShmLayouts};
+pub(crate) use sift_maint::crt_host_pg_syms_records::{CArgMeta, CParCommonHead};
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CArgState {
@@ -113,12 +112,6 @@ pub(crate) struct CArgState {
     pub val_null: bool,
     pub cmp: usize,
     pub val: usize,
-}
-pub(crate) fn shm_layouts() -> ShmLayouts {
-    let mut raw = [0usize; 4];
-    unsafe { pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast()) };
-    let [lwlock_sz, dhash_ctrl_sz, dhash_shard_off, dhash_shard_sz] = raw;
-    ShmLayouts { lwlock_sz, dhash_ctrl_sz, dhash_shard_off, dhash_shard_sz }
 }
 pub(crate) type SiftDsmInitFn = crate::csys::shm_dsmreg::SiftDsmInitFn;
 unsafe extern "C" {

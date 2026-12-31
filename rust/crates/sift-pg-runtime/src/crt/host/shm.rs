@@ -3,12 +3,11 @@ use crate::crt::host::leaf::queries;
 use crate::crt::host::{pg, sift_r3_host_now_us, sift_r3_host_recovery_in_progress};
 use crate::crt::host::{pg_syms, shm_budget};
 use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CombQueue, sift_rs_comb_submit};
-use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance, sift_rs_struct_epoch_clear,
     sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor, sift_rs_struct_epoch_leave,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
 use core::sync::atomic::AtomicU64;
@@ -210,37 +209,6 @@ pub fn sift_tier_quota() -> *mut TierQuota {
         TIER_QUOTA_HOST.with(|c| c.set(quota));
     }
     quota
-}
-#[inline]
-pub(crate) unsafe fn sift_shm_host_dhash_ctrl_view(ctrl: *mut u8, out: *mut CDHashCtrlView) {
-    unsafe { queries::shm_dhash_ctrl_v(ctrl, out.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_shm_host_dhash_shard_view(ctrl: *mut u8, s: u32, out: *mut CDHashShardView) {
-    unsafe { queries::shm_dhash_sh_v(ctrl, out.cast(), i64::from(s)) };
-}
-pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
-    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
-    tranche: c_int,
-    key_size: u32,
-    val_size: u32,
-) {
-    let ctrl: *mut u8 = ctrl.cast();
-    let sizes = (u64::from(key_size) << 32) | u64::from(val_size);
-    unsafe {
-        queries::shm_dhash_ctrl_init(ctrl, (&raw const sizes).cast(), i64::from(tranche));
-    }
-}
-pub unsafe extern "C" fn sift_shm_dhash_attach(
-    loc: *mut sift_abi::handles::SiftShmDHashLocal,
-    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
-    create: bool,
-    ctx_name: *const c_char,
-) -> bool {
-    let loc: *mut u8 = loc.cast();
-    let ctrl: *mut u8 = ctrl.cast();
-    let pair = [ctrl, crate::ffi_ptr(ctx_name)];
-    unsafe { queries::shm_dhash_attach(loc, pair.as_ptr().cast(), i64::from(create)) != 0 }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_comb_apply_try(

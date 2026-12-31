@@ -19,7 +19,6 @@ rs_unsafe fn sift_shm_dhash_pin_or_insert(
     init_fn: core::option::Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
     init_arg: *mut c_void,
     pin: *mut CDHashPin,
-    created: *mut bool,
 ) -> bool;
 rs_unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin);
 rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, SiftError>;

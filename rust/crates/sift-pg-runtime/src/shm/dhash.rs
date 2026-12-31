@@ -1,278 +1,533 @@
+//! A hash table in shared memory. Every shard has its own lock, and the nodes are in a dynamic area
+//! that stays until the server stops.
+
 use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::abi::consts::SIFT_DHASH_SHARDS;
-pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_dhash_ctrl_view, sift_shm_host_dhash_shard_view, sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete,
-};
-use crate::pg::externs::{
-    sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_acq,
-    sift_shm_host_lwlock_rel,
-};
-use core::ffi::c_void;
-use core::mem::size_of;
+use crate::common::DsaAttachReq;
+use crate::crt::host::pg;
+use crate::crt::host::shm::{sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete};
+use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
+use crate::shm::segments::AreaState;
+use core::cell::Cell;
+use core::ffi::{c_char, c_int, c_void};
+use core::marker::PhantomData;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::PgDsaArea;
+use sift_host::SiftError;
+use sift_host::pg_consts_shared::MAXIMUM_ALIGNOF;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::shmem::{CacheLine, ShmLock};
+use sift_pg_base::zero::zero_slice;
 use sift_shm::slot_math::{DHashLayout, dhash_bucket_idx, dhash_next_nbuckets, dhash_shard_idx};
-const DSA_HANDLE_INVALID: u32 = 0;
-#[repr(C)]
-struct DHashNode {
-    self_dp: u64,
-    next_dp: u64,
-    hash: u64,
-    refcount: AtomicU32,
-    pad: u32,
-}
-const _: () = assert!(size_of::<DHashNode>() == 32);
+
 pub use sift_pg_f2_storage::host::CDHashPin;
 pub use sift_pg_table::types::CDHashLocal;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDHashShardView {
-    pub lock: *mut c_void,
-    pub buckets_dp: *mut u64,
-    pub nbuckets: *mut u32,
-    pub entries: *mut u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDHashCtrlView {
-    pub key_size: u32,
-    pub val_size: u32,
-    pub dsa_lock: *mut c_void,
-    pub dsa_users: *mut u32,
-    pub dsa_pinned: *mut bool,
-    pub dsa_handle: *mut u32,
-    pub maxalign: usize,
-}
-type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 pub(crate) use sift_pg_table::types::{MatchFn, MutateFn, VisitFn};
-#[inline]
-fn layout_of(cv: &CDHashCtrlView) -> DHashLayout {
-    DHashLayout::new(size_of::<DHashNode>(), cv.key_size as usize, cv.val_size as usize, cv.maxalign)
+
+type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
+
+/// A pointer to a node of the same shard, or none. Only this module writes one, under the lock of the shard.
+#[repr(transparent)]
+#[derive(Debug)]
+struct Link(Cell<u64>);
+
+/// The key and the value follow it.
+#[repr(C)]
+#[derive(Debug)]
+struct Node {
+    at: u64,
+    next: Link,
+    hash: u64,
+    refs: AtomicU32,
 }
-#[inline]
-fn node_bytes(cv: &CDHashCtrlView) -> usize {
-    layout_of(cv).node_bytes()
+const _: () = assert!(size_of::<Node>() == 32);
+
+/// `buckets` points to `nbuckets` links, a power of two, or is none.
+#[repr(C)]
+#[derive(Debug)]
+struct Shard {
+    buckets: u64,
+    nbuckets: u32,
+    entries: u32,
 }
-#[inline]
-unsafe fn node_key(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    unsafe { n.cast::<u8>().add(layout_of(cv).key_off()) }
+
+/// `SiftShmDHashCtrl` of C.
+#[repr(C)]
+#[derive(Debug)]
+pub(crate) struct DHashCtrl {
+    tranche: c_int,
+    key_size: u32,
+    val_size: u32,
+    area: AreaState,
+    shards: [CacheLine<ShmLock<Shard>>; SIFT_DHASH_SHARDS],
 }
-#[inline]
-unsafe fn node_val(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    unsafe { n.cast::<u8>().add(layout_of(cv).val_off()) }
-}
-#[inline]
-fn shard_idx(hash: u64) -> usize {
-    dhash_shard_idx(hash, SIFT_DHASH_SHARDS)
-}
-#[inline]
-fn bucket_idx(hash: u64, nbuckets: u32) -> usize {
-    dhash_bucket_idx(hash, nbuckets)
-}
-unsafe fn ctrl_view(ctrl: *mut c_void) -> CDHashCtrlView {
-    let mut cv = CDHashCtrlView::default();
-    unsafe {
-        sift_shm_host_dhash_ctrl_view(ctrl.cast(), &raw mut cv);
-        cv
-    }
-}
-unsafe fn shard_view(ctrl: *mut c_void, s: usize) -> CDHashShardView {
-    let mut sv = CDHashShardView::default();
-    unsafe {
-        sift_shm_host_dhash_shard_view(ctrl.cast(), s as u32, &raw mut sv);
-        sv
-    }
-}
-unsafe fn node_decref(area: *mut sift_abi::PgDsaArea, dp: u64, n: &mut DHashNode) {
-    unsafe {
-        if n.refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
-            sift_shm_host_dsa_free(area, dp);
+const _: () = assert!(size_of::<DHashCtrl>() == 8448 && core::mem::offset_of!(DHashCtrl, shards) == 256);
+
+impl DHashCtrl {
+    /// # Safety
+    /// `at` must point to memory for the table that no other process uses yet.
+    pub(crate) unsafe fn init(at: *mut Self, tranche: c_int, key_size: u32, val_size: u32) {
+        // SAFETY: the caller owns the memory, and zero bytes are valid for every field.
+        unsafe {
+            zero_slice(at.cast::<u8>(), size_of::<Self>());
+            ((*at).tranche, (*at).key_size, (*at).val_size) = (tranche, key_size, val_size);
+            AreaState::init(&raw mut (*at).area, tranche);
+            for i in 0..SIFT_DHASH_SHARDS {
+                ShmLock::init(&raw mut (*at).shards[i].0, tranche, |_| ());
+            }
         }
     }
 }
-struct DsaAddrCache {
-    #[cfg(target_pointer_width = "64")]
-    seg: u64,
-    #[cfg(target_pointer_width = "64")]
+
+fn key_equal(a: &[u8], b: &[u8]) -> bool {
+    match a.len() {
+        8 => a[..8] == b[..8],
+        12 => a[..12] == b[..12],
+        32 => a[..32] == b[..32],
+        _ => a == b,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Entry<'a> {
+    node: &'a Node,
+    start: *mut u8,
+}
+
+/// The nodes of a locked shard. It remembers the last segment of the area, where most nodes are.
+struct Nodes<'a> {
+    area: *mut PgDsaArea,
+    layout: DHashLayout,
+    segment: u64,
     base: *mut u8,
+    shard: PhantomData<&'a Shard>,
 }
-impl DsaAddrCache {
+
+impl<'a> Nodes<'a> {
+    /// # Safety
+    /// `pointer` must be allocated in the area.
     #[inline(always)]
-    fn new() -> Self {
-        Self {
-            #[cfg(target_pointer_width = "64")]
-            seg: u64::MAX,
-            #[cfg(target_pointer_width = "64")]
-            base: ptr::null_mut(),
+    unsafe fn address(&mut self, pointer: u64) -> *mut u8 {
+        const OFFSET_BITS: u32 = if cfg!(target_pointer_width = "64") { 40 } else { 27 };
+        let (segment, offset) = (pointer >> OFFSET_BITS, (pointer & ((1 << OFFSET_BITS) - 1)) as usize);
+        if segment != self.segment {
+            // SAFETY: as the caller promises. The segment stays mapped while the allocation lives.
+            self.base = unsafe { sift_shm_host_dsa_addr(self.area, pointer) }.wrapping_sub(offset);
+            self.segment = segment;
         }
+        self.base.wrapping_add(offset)
     }
+
+    fn alloc(&self, bytes: usize) -> Option<u64> {
+        // SAFETY: the area is attached.
+        let pointer = unsafe { sift_shm_host_dsa_alloc_zero_nooom(self.area, bytes) };
+        (pointer != INVALID_DSA_POINTER).then_some(pointer)
+    }
+
+    /// # Safety
+    /// Nothing may point to the allocation any more.
+    unsafe fn free(&mut self, pointer: u64) {
+        self.segment = u64::MAX;
+        // SAFETY: as the caller promises.
+        unsafe { sift_shm_host_dsa_free(self.area, pointer) };
+    }
+
     #[inline(always)]
-    unsafe fn resolve(&mut self, area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut u8 {
-        // SAFETY: caller holds the shard LWLock and does not free any node while
-        // reusing this cache, so every live allocation's DSA segment stays mapped at
-        // the same base address in this backend. On 64-bit PG (`SIZEOF_DSA_POINTER == 8`),
-        // `dp = (seg << 40) | off` and `dsa_get_address(area, dp) == seg_base + off`.
-        #[cfg(target_pointer_width = "64")]
-        unsafe {
-            const DSA_OFFSET_WIDTH: u32 = 40;
-            const DSA_OFFSET_MASK: u64 = (1u64 << DSA_OFFSET_WIDTH) - 1;
-            let seg = dp >> DSA_OFFSET_WIDTH;
-            let off = (dp & DSA_OFFSET_MASK) as usize;
-            if seg == self.seg {
-                return self.base.add(off);
-            }
-            let addr = sift_shm_host_dsa_addr(area, dp).cast::<u8>();
-            if !addr.is_null() {
-                self.seg = seg;
-                self.base = addr.sub(off);
-            }
-            addr
+    fn entry(&mut self, link: &Link) -> Option<Entry<'a>> {
+        let pointer = link.0.get();
+        if pointer == INVALID_DSA_POINTER {
+            return None;
         }
-        #[cfg(not(target_pointer_width = "64"))]
-        unsafe {
-            sift_shm_host_dsa_addr(area, dp).cast::<u8>()
-        }
+        // SAFETY: a link points to a node of this shard, which lives while it is linked or in use.
+        let start = unsafe { self.address(pointer) };
+        // SAFETY: as above.
+        Some(Entry { node: unsafe { &*start.cast() }, start })
     }
-}
-unsafe fn ensure_buckets(area: *mut sift_abi::PgDsaArea, sh: &CDHashShardView) -> bool {
-    unsafe {
-        let (cur_dp, cur_nb) = (*sh.buckets_dp, *sh.nbuckets);
-        let Some(new_nb) = dhash_next_nbuckets(cur_dp != INVALID_DSA_POINTER, *sh.entries, cur_nb) else {
+
+    fn key(&self, entry: &Entry<'a>) -> &'a [u8] {
+        // SAFETY: the key follows the node and does not change.
+        unsafe { opt_slice(entry.start.wrapping_add(self.layout.key_off()), self.layout.key_size) }
+    }
+
+    fn value(&self, entry: &Entry<'a>) -> *mut u8 {
+        entry.start.wrapping_add(self.layout.val_off())
+    }
+
+    #[inline(always)]
+    fn buckets(&mut self, shard: &Shard) -> &'a [Link] {
+        if shard.buckets == INVALID_DSA_POINTER {
+            return &[];
+        }
+        // SAFETY: a shard has as many buckets as it says.
+        unsafe { opt_slice(self.address(shard.buckets).cast(), shard.nbuckets as usize) }
+    }
+
+    #[inline(always)]
+    fn find(&mut self, shard: &Shard, key: &[u8], hash: u64) -> Option<(&'a Link, Entry<'a>)> {
+        let buckets = self.buckets(shard);
+        if buckets.is_empty() {
+            return None;
+        }
+        let mut link = &buckets[dhash_bucket_idx(hash, shard.nbuckets)];
+        while let Some(entry) = self.entry(link) {
+            if entry.node.hash == hash && key_equal(self.key(&entry), key) {
+                return Some((link, entry));
+            }
+            link = &entry.node.next;
+        }
+        None
+    }
+
+    /// Makes room for one more entry. False when there are no buckets and no memory for them.
+    fn grow(&mut self, shard: &mut Shard) -> bool {
+        let old_at = shard.buckets;
+        let Some(nbuckets) = dhash_next_nbuckets(old_at != INVALID_DSA_POINTER, shard.entries, shard.nbuckets) else {
             return true;
         };
-        let new_dp = sift_shm_host_dsa_alloc_zero_nooom(area, (new_nb as usize) * size_of::<u64>());
-        if new_dp == INVALID_DSA_POINTER {
-            return cur_dp != INVALID_DSA_POINTER;
-        }
-        let mut cache = DsaAddrCache::new();
-        let new_ptr: *mut u64 = cache.resolve(area, new_dp).cast();
-        let new_b = opt_slice_mut(new_ptr, new_nb as usize);
-        if cur_dp != INVALID_DSA_POINTER {
-            let old_ptr: *const u64 = cache.resolve(area, cur_dp).cast();
-            let old_b = opt_slice(old_ptr, cur_nb as usize);
-            for &bucket_head in old_b {
-                let mut dp = bucket_head;
-                while dp != INVALID_DSA_POINTER {
-                    let node = &mut *cache.resolve(area, dp).cast::<DHashNode>();
-                    let next = node.next_dp;
-                    let nb = bucket_idx(node.hash, new_nb);
-                    node.next_dp = new_b[nb];
-                    new_b[nb] = dp;
-                    dp = next;
-                }
+        let Some(new_at) = self.alloc(nbuckets as usize * size_of::<Link>()) else {
+            return old_at != INVALID_DSA_POINTER;
+        };
+        let old = self.buckets(shard);
+        (shard.buckets, shard.nbuckets) = (new_at, nbuckets);
+        let new = self.buckets(shard);
+        for head in old {
+            while let Some(Entry { node, .. }) = self.entry(head) {
+                head.0.set(node.next.0.get());
+                node.next.0.set(new[dhash_bucket_idx(node.hash, nbuckets)].0.replace(node.at));
             }
-            sift_shm_host_dsa_free(area, cur_dp);
         }
-        *sh.buckets_dp = new_dp;
-        *sh.nbuckets = new_nb;
+        if old_at != INVALID_DSA_POINTER {
+            // SAFETY: the shard uses the new buckets.
+            unsafe { self.free(old_at) };
+        }
         true
     }
+
+    /// Adds an entry with `refs` users, after `fill` made its value. `None` without memory for it.
+    fn insert(
+        &mut self,
+        shard: &mut Shard,
+        (key, hash, refs): (&[u8], u64, u32),
+        fill: impl FnOnce(*mut u8),
+    ) -> Option<Entry<'a>> {
+        let at = self.alloc(self.layout.node_bytes())?;
+        // SAFETY: the new allocation has room for the node and the key, and nobody else knows it.
+        let start = unsafe { self.address(at) };
+        let node = Node { at, next: Link(Cell::new(INVALID_DSA_POINTER)), hash, refs: AtomicU32::new(refs) };
+        // SAFETY: as above.
+        unsafe {
+            start.cast::<Node>().write(node);
+            opt_slice_mut(start.wrapping_add(self.layout.key_off()), self.layout.key_size).copy_from_slice(key);
+        }
+        // SAFETY: the node was just written.
+        let entry = Entry { node: unsafe { &*start.cast() }, start };
+        fill(self.value(&entry));
+        let bucket = &self.buckets(shard)[dhash_bucket_idx(hash, shard.nbuckets)];
+        entry.node.next.0.set(bucket.0.replace(at));
+        shard.entries += 1;
+        Some(entry)
+    }
+
+    /// Takes an entry out of the table. Its memory stays while a process has it pinned.
+    fn unlink(&mut self, shard: &mut Shard, link: &Link, entry: &Entry<'a>) {
+        link.0.set(entry.node.next.0.replace(INVALID_DSA_POINTER));
+        shard.entries -= 1;
+        // SAFETY: the table gives up its own use of the node.
+        unsafe { self.release(entry.node.at) };
+    }
+
+    /// # Safety
+    /// The caller has a use of the node at `pointer` and gives it up.
+    unsafe fn release(&mut self, pointer: u64) {
+        // SAFETY: the node lives while it has a user, and nobody can reach it after the last one.
+        unsafe {
+            let refs = &raw const (*self.address(pointer).cast::<Node>()).refs;
+            if (*refs).fetch_sub(1, Ordering::AcqRel) == 1 {
+                self.free(pointer);
+            }
+        }
+    }
+
+    /// Removes the first entry at or after the bucket of `hash`.
+    fn evict(&mut self, shard: &mut Shard, hash: u64) {
+        let buckets = self.buckets(shard);
+        let (before, after) = buckets.split_at(dhash_bucket_idx(hash, shard.nbuckets));
+        for link in after.iter().chain(before) {
+            if let Some(entry) = self.entry(link) {
+                return self.unlink(shard, link, &entry);
+            }
+        }
+    }
 }
-unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
-    unsafe {
-        match ks {
-            8 => nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned(),
-            12 => {
-                nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned()
-                    && nkey.add(8).cast::<u32>().read_unaligned() == key.add(8).cast::<u32>().read_unaligned()
+
+/// A table that this process has attached. It stays mapped until the process ends.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Table {
+    ctrl: &'static DHashCtrl,
+    area: *mut PgDsaArea,
+}
+
+impl Table {
+    /// # Safety
+    /// `local` must be null, or all zero, or filled by [`attach`](Self::attach).
+    unsafe fn of(local: *const CDHashLocal) -> Option<Self> {
+        // SAFETY: as the caller promises. The table of an attached area stays mapped.
+        let (local, ctrl) = unsafe { (local.as_ref()?, (*local).ctrl.cast::<DHashCtrl>().as_ref()?) };
+        (!local.area.is_null()).then_some(Self { ctrl, area: local.area.cast() })
+    }
+
+    /// Attaches the area of the table, and makes it when `create` is set. `None` when it cannot be used.
+    ///
+    /// # Safety
+    /// `ctrl` must be null or a table that `init` made and that stays mapped. `local` must be all zero before
+    /// the first call and must live until the process ends. `name` must be a C string of the program.
+    pub(crate) unsafe fn attach(
+        local: *mut CDHashLocal,
+        ctrl: *mut DHashCtrl,
+        create: bool,
+        name: *const c_char,
+    ) -> Result<Option<Self>, SiftError> {
+        // SAFETY: as the caller promises.
+        unsafe {
+            if let (true, Some(table)) = ((*local).area.is_null(), ctrl.as_ref()) {
+                let request = DsaAttachReq {
+                    shared: (&raw const table.area).cast_mut().cast(),
+                    tranche: table.tranche,
+                    local: &raw mut (*local).area,
+                    cx: (&raw mut (*local).area_cx).cast(),
+                    registered: &raw mut (*local).exit_registered,
+                    create,
+                    keep: true,
+                    ctx_name: name,
+                    test_name: ptr::null(),
+                    leave: detach_cb,
+                    arg: local.expose_provenance(),
+                };
+                if !guard(|| pg::sift_crt_pg_attach_dsa((&raw const request).cast()))?.is_null() {
+                    (*local).ctrl = ctrl.cast();
+                }
             }
-            16 => nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned(),
-            24 => {
-                nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned()
-                    && nkey.add(16).cast::<u64>().read_unaligned() == key.add(16).cast::<u64>().read_unaligned()
+            Ok(Self::of(local))
+        }
+    }
+
+    fn nodes<'a>(self) -> Nodes<'a> {
+        let (key, value) = (self.ctrl.key_size as usize, self.ctrl.val_size as usize);
+        let layout = DHashLayout::new(size_of::<Node>(), key, value, MAXIMUM_ALIGNOF as usize);
+        Nodes { area: self.area, layout, segment: u64::MAX, base: ptr::null_mut(), shard: PhantomData }
+    }
+
+    /// # Safety
+    /// `key` must point to a key of this table.
+    unsafe fn key<'k>(self, key: *const u8) -> &'k [u8] {
+        // SAFETY: as the caller promises.
+        unsafe { opt_slice(key, self.ctrl.key_size as usize) }
+    }
+
+    fn shard(self, hash: u64) -> &'static ShmLock<Shard> {
+        &self.ctrl.shards[dhash_shard_idx(hash, SIFT_DHASH_SHARDS)]
+    }
+
+    /// Runs `work` with the shard of `hash` locked for changes.
+    #[inline]
+    fn change<T>(
+        self,
+        shard: &ShmLock<Shard>,
+        work: impl for<'a> FnOnce(&mut Nodes<'a>, &mut Shard) -> T,
+    ) -> Result<T, SiftError> {
+        let mut held = shard.lock();
+        let shard = &mut *held;
+        Ok(guard(|| work(&mut self.nodes(), shard))?)
+    }
+
+    /// Lets `read` use the value of `key` while nobody changes the shard. False when there is none.
+    #[inline]
+    pub(crate) fn visit<T>(
+        self,
+        key: &[u8],
+        hash: u64,
+        read: impl FnOnce(*mut u8) -> T,
+    ) -> Result<Option<T>, SiftError> {
+        let held = self.shard(hash).read();
+        let shard = &*held;
+        Ok(guard(|| {
+            let mut nodes = self.nodes();
+            let (_, entry) = nodes.find(shard, key, hash)?;
+            Some(read(nodes.value(&entry)))
+        })?)
+    }
+
+    /// Lets `write` change the value of `key`; its second argument tells that the entry is new. `room` is the
+    /// number of entries a shard may have, 0 for no limit, or `None` to add nothing. False when there is no entry.
+    pub(crate) fn update(
+        self,
+        key: &[u8],
+        hash: u64,
+        room: Option<u32>,
+        write: impl FnOnce(*mut u8, bool),
+    ) -> Result<bool, SiftError> {
+        self.change(self.shard(hash), |nodes, shard| {
+            if let Some((_, entry)) = nodes.find(shard, key, hash) {
+                write(nodes.value(&entry), false);
+                return true;
             }
-            32 => nkey.cast::<[u128; 2]>().read_unaligned() == key.cast::<[u128; 2]>().read_unaligned(),
-            40 => {
-                nkey.cast::<[u128; 2]>().read_unaligned() == key.cast::<[u128; 2]>().read_unaligned()
-                    && nkey.add(32).cast::<u64>().read_unaligned() == key.add(32).cast::<u64>().read_unaligned()
+            let Some(room) = room else { return false };
+            if !nodes.grow(shard) {
+                return false;
             }
-            _ => {
-                let mut i = 0usize;
-                while i + 8 <= ks {
-                    if nkey.add(i).cast::<u64>().read_unaligned() != key.add(i).cast::<u64>().read_unaligned() {
-                        return false;
+            if room > 0 && shard.entries >= room {
+                nodes.evict(shard, hash);
+            }
+            nodes.insert(shard, (key, hash, 1), |value| write(value, true)).is_some()
+        })
+    }
+
+    /// Removes `key`, after `last` has read its value. False when there is no entry.
+    pub(crate) fn take(self, key: &[u8], hash: u64, last: impl FnOnce(*mut u8)) -> Result<bool, SiftError> {
+        self.change(self.shard(hash), |nodes, shard| {
+            let Some((link, entry)) = nodes.find(shard, key, hash) else { return false };
+            last(nodes.value(&entry));
+            nodes.unlink(shard, link, &entry);
+            true
+        })
+    }
+
+    /// Removes the entries whose key and value match, and returns how many.
+    pub(crate) fn remove_if(self, mut matches: impl FnMut(*const u8, *mut u8) -> bool) -> Result<u32, SiftError> {
+        let (mut removed, matches) = (0, &mut matches);
+        for shard in &self.ctrl.shards {
+            removed += self.change(shard, |nodes, shard| {
+                let before = shard.entries;
+                let buckets = if before > 0 { nodes.buckets(shard) } else { &[] };
+                for mut link in buckets {
+                    while let Some(entry) = nodes.entry(link) {
+                        if matches(nodes.key(&entry).as_ptr(), nodes.value(&entry)) {
+                            nodes.unlink(shard, link, &entry);
+                        } else {
+                            link = &entry.node.next;
+                        }
                     }
-                    i += 8;
                 }
-                if i < ks {
-                    sift_pg_base::guard::opt_slice(nkey.add(i), ks - i)
-                        == sift_pg_base::guard::opt_slice(key.add(i), ks - i)
-                } else {
-                    true
-                }
+                before - shard.entries
+            })?;
+        }
+        Ok(removed)
+    }
+
+    /// Keeps the memory of the entry of `key` until [`unpin`](Self::unpin). `fill` makes the value of a new one.
+    fn pin(self, key: &[u8], hash: u64, fill: impl FnOnce(*mut u8)) -> Result<Option<CDHashPin>, SiftError> {
+        let pin = |nodes: &Nodes<'_>, entry: &Entry<'_>| CDHashPin {
+            node_dp: entry.node.at,
+            val: entry.start.wrapping_add(nodes.layout.val_off()).cast(),
+        };
+        let use_again = |nodes: &mut Nodes<'_>, shard: &Shard| {
+            let (_, entry) = nodes.find(shard, key, hash)?;
+            entry.node.refs.fetch_add(1, Ordering::Relaxed);
+            Some(pin(nodes, &entry))
+        };
+        {
+            let held = self.shard(hash).read();
+            let shard = &*held;
+            if let Some(found) = guard(|| use_again(&mut self.nodes(), shard))? {
+                return Ok(Some(found));
             }
         }
+        self.change(self.shard(hash), |nodes, shard| {
+            if let Some(found) = use_again(nodes, shard) {
+                return Some(found);
+            }
+            let entry = if nodes.grow(shard) { nodes.insert(shard, (key, hash, 2), fill) } else { None }?;
+            Some(pin(nodes, &entry))
+        })
+    }
+
+    /// # Safety
+    /// `pointer` must come from a [`pin`](Self::pin) that was not given back yet.
+    unsafe fn unpin(self, pointer: u64) -> Result<(), SiftError> {
+        // SAFETY: as the caller promises.
+        Ok(guard(|| unsafe { self.nodes().release(pointer) })?)
     }
 }
-#[inline(always)]
-unsafe fn find_locked(
-    area: *mut sift_abi::PgDsaArea,
-    cv: &CDHashCtrlView,
-    sh: &CDHashShardView,
-    key: *const u8,
-    hash: u64,
-) -> *mut DHashNode {
+
+/// Leaves the area at the end of the process. The entries stay for the others.
+unsafe extern "C" fn detach_cb(_code: c_int, local: usize) {
+    let local = ptr::with_exposed_provenance_mut::<CDHashLocal>(local);
+    // SAFETY: `attach` registered this state, which lives as long as the process, and nothing uses it any more.
     unsafe {
-        let (bdp, nb) = (*sh.buckets_dp, *sh.nbuckets);
-        if bdp == INVALID_DSA_POINTER || nb == 0 {
-            return ptr::null_mut();
+        let Some(table) = Table::of(local) else { return };
+        let mut state = table.ctrl.area.lock();
+        state.users = state.users.saturating_sub(1);
+        sift_shm_host_dsa_detach(table.area);
+        (*local).area = ptr::null_mut();
+        let context = core::mem::replace(&mut (*local).area_cx, ptr::null_mut());
+        if !context.is_null() {
+            sift_shm_host_mcxt_delete(context);
         }
-        let mut cache = DsaAddrCache::new();
-        let bptr: *const u64 = cache.resolve(area, bdp).cast();
-        let buckets = opt_slice(bptr, nb as usize);
-        let mut dp = buckets[bucket_idx(hash, nb)];
-        let ks = cv.key_size as usize;
-        let key = key.cast::<u8>();
-        while dp != INVALID_DSA_POINTER {
-            let n = cache.resolve(area, dp).cast::<DHashNode>();
-            let node = &*n;
-            if node.hash == hash && key_equal(node_key(cv, n), key, ks) {
-                return n;
-            }
-            dp = node.next_dp;
-        }
-        ptr::null_mut()
     }
 }
-unsafe fn evict_one(area: *mut sift_abi::PgDsaArea, sh: &CDHashShardView, b: usize) {
+
+/// Runs `work` for a caller that gets PostgreSQL errors as jumps.
+///
+/// # Safety
+/// No frame between the caller and the guard of PostgreSQL may need a destructor.
+unsafe fn raised<T>(none: T, work: impl FnOnce() -> Result<Option<T>, SiftError>) -> T {
+    // SAFETY: as the caller promises. `work` has let go of its lock when it returns the error.
     unsafe {
-        let nb = *sh.nbuckets as usize;
-        let bptr: *mut u64 = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast();
-        let buckets = opt_slice_mut(bptr, nb);
-        for i in 0..nb {
-            let link = &mut buckets[(b + i) % nb];
-            if *link != INVALID_DSA_POINTER {
-                let victim = *link;
-                let node = &mut *sift_shm_host_dsa_addr(area, victim).cast::<DHashNode>();
-                *link = node.next_dp;
-                node.next_dp = INVALID_DSA_POINTER;
-                *sh.entries -= 1;
-                node_decref(area, victim, node);
-                return;
+        pg_global::result_out(none, |out| {
+            if let Some(value) = work()? {
+                *out = value;
             }
-        }
+            Ok(())
+        })
     }
 }
+
+/// # Safety
+/// `ctrl` must point to memory for the table that no other process uses yet.
+pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
+    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
+    tranche: c_int,
+    key_size: u32,
+    val_size: u32,
+) {
+    // SAFETY: as the caller promises.
+    unsafe { DHashCtrl::init(ctrl.cast(), tranche, key_size, val_size) };
+}
+
+/// # Safety
+/// As [`Table::attach`].
+pub unsafe extern "C" fn sift_shm_dhash_attach(
+    loc: *mut sift_abi::handles::SiftShmDHashLocal,
+    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
+    create: bool,
+    ctx_name: *const c_char,
+) -> bool {
+    // SAFETY: as the caller promises.
+    unsafe { raised(false, || Ok(Table::attach(loc.cast(), ctrl.cast(), create, ctx_name)?.map(|_| true))) }
+}
+
+/// # Safety
+/// `loc` must be the state of a table that was attached or not yet, `key` a key of it, and `out_val` must have
+/// room for a value.
 pub unsafe fn sift_shm_dhash_lookup_copy(
     loc: *mut CDHashLocal,
     key: *const u8,
     hash: u64,
     out_val: *mut c_void,
 ) -> bool {
+    // SAFETY: as the caller promises.
     unsafe {
-        let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
-            return false;
-        };
-        let n = find_locked(area, &cv, &sh, key, hash);
-        let found = !n.is_null();
-        if found && !out_val.is_null() && cv.val_size > 0 {
-            sift_pg_base::guard::copy_opt(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
-        }
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        found
+        let Some(table) = Table::of(loc) else { return false };
+        let copy = |value: *mut u8| value.copy_to_nonoverlapping(out_val.cast(), table.ctrl.val_size as usize);
+        raised(false, || Ok(table.visit(table.key(key), hash, copy)?.map(|()| true)))
     }
 }
+
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`]; `visit_fn` must accept a value and `arg`.
 pub unsafe fn sift_shm_dhash_visit(
     loc: *mut CDHashLocal,
     key: *const u8,
@@ -280,90 +535,31 @@ pub unsafe fn sift_shm_dhash_visit(
     visit_fn: VisitFn,
     arg: *mut c_void,
 ) -> bool {
+    // SAFETY: as the caller promises.
     unsafe {
-        let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
-            return false;
-        };
-        let n = find_locked(area, &cv, &sh, key, hash);
-        if !n.is_null()
-            && let Some(vf) = visit_fn
-        {
-            vf(node_val(&cv, n).cast(), arg);
-        }
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        !n.is_null()
-    }
-}
-unsafe fn open_shard_locked(
-    loc: *mut CDHashLocal,
-    hash: u64,
-    exclusive: bool,
-) -> Option<(*mut sift_abi::PgDsaArea, CDHashCtrlView, CDHashShardView)> {
-    unsafe {
-        let l = &*loc;
-        if l.area.is_null() || l.ctrl.is_null() {
-            return None;
-        }
-        let cv = ctrl_view(l.ctrl);
-        let sh = shard_view(l.ctrl, shard_idx(hash));
-        sift_shm_host_lwlock_acq(sh.lock.cast(), exclusive);
-        Some((l.area.cast(), cv, sh))
+        let (Some(table), Some(visit)) = (Table::of(loc), visit_fn) else { return false };
+        raised(false, || Ok(table.visit(table.key(key), hash, |value| visit(value.cast(), arg))?.map(|()| true)))
     }
 }
 
-unsafe fn mutate_impl(
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`]; `mutate_fn` must accept a value and `arg`, and a new value is all zero.
+unsafe fn update(
     loc: *mut CDHashLocal,
-    key: *const u8,
-    hash: u64,
-    insert_if_missing: bool,
-    shard_cap: u32,
+    (key, hash, room): (*const u8, u64, Option<u32>),
     mutate_fn: MutateFn,
     arg: *mut c_void,
-    created: *mut bool,
 ) -> bool {
+    // SAFETY: as the caller promises.
     unsafe {
-        sift_pg_base::guard::write_opt(created, false);
-        let Some((area, cv, sh)) = open_shard_locked(loc, hash, true) else {
-            return false;
-        };
-        let mut node = find_locked(area, &cv, &sh, key, hash);
-        let mut is_new = false;
-        if node.is_null() {
-            if !insert_if_missing || !ensure_buckets(area, &sh) {
-                sift_shm_host_lwlock_rel(sh.lock.cast());
-                return false;
-            }
-            if shard_cap > 0 && *sh.entries >= shard_cap {
-                evict_one(area, &sh, bucket_idx(hash, *sh.nbuckets));
-            }
-            let dp = sift_shm_host_dsa_alloc_zero_nooom(area, node_bytes(&cv));
-            if dp == INVALID_DSA_POINTER {
-                sift_shm_host_lwlock_rel(sh.lock.cast());
-                return false;
-            }
-            node = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
-            let node_ref = &mut *node;
-            node_ref.self_dp = dp;
-            node_ref.hash = hash;
-            node_ref.refcount.store(1, Ordering::Relaxed);
-            sift_pg_base::guard::copy_opt(key.cast::<u8>(), node_key(&cv, node), cv.key_size as usize);
-            let nb = *sh.nbuckets;
-            let bptr: *mut u64 = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast();
-            let buckets = opt_slice_mut(bptr, nb as usize);
-            let b = bucket_idx(hash, nb);
-            node_ref.next_dp = buckets[b];
-            buckets[b] = dp;
-            *sh.entries += 1;
-            is_new = true;
-        }
-        if let Some(mf) = mutate_fn {
-            mf(node_val(&cv, node).cast(), is_new, arg);
-        }
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        sift_pg_base::guard::write_opt(created, is_new);
-        true
+        let (Some(table), Some(mutate)) = (Table::of(loc), mutate_fn) else { return false };
+        let write = |value: *mut u8, created| mutate(value.cast(), created, arg);
+        raised(false, || table.update(table.key(key), hash, room, write).map(Some))
     }
 }
+
+/// # Safety
+/// As [`update`].
 pub unsafe fn sift_shm_dhash_mutate(
     loc: *mut CDHashLocal,
     key: *const u8,
@@ -371,10 +567,13 @@ pub unsafe fn sift_shm_dhash_mutate(
     insert_if_missing: bool,
     mutate_fn: MutateFn,
     arg: *mut c_void,
-    created: *mut bool,
 ) -> bool {
-    unsafe { mutate_impl(loc, key, hash, insert_if_missing, 0, mutate_fn, arg, created) }
+    // SAFETY: as the caller promises.
+    unsafe { update(loc, (key, hash, insert_if_missing.then_some(0)), mutate_fn, arg) }
 }
+
+/// # Safety
+/// As [`update`].
 pub unsafe fn sift_shm_dhash_insert_capped(
     loc: *mut CDHashLocal,
     key: *const u8,
@@ -383,52 +582,33 @@ pub unsafe fn sift_shm_dhash_insert_capped(
     mutate_fn: MutateFn,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { mutate_impl(loc, key, hash, true, shard_cap, mutate_fn, arg, ptr::null_mut()) }
+    // SAFETY: as the caller promises.
+    unsafe { update(loc, (key, hash, Some(shard_cap)), mutate_fn, arg) }
 }
-pub(crate) unsafe fn sift_shm_dhash_take(
-    loc: *mut CDHashLocal,
-    key: *const u8,
-    hash: u64,
-    out_val: *mut c_void,
-) -> bool {
+
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`].
+pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool {
+    // SAFETY: as the caller promises.
     unsafe {
-        let l = &*loc;
-        if l.area.is_null() || l.ctrl.is_null() {
-            return false;
-        }
-        let area = l.area.cast();
-        let cv = ctrl_view(l.ctrl);
-        let sh = shard_view(l.ctrl, shard_idx(hash));
-        let mut removed = false;
-        sift_shm_host_lwlock_acq(sh.lock.cast(), true);
-        if *sh.buckets_dp != INVALID_DSA_POINTER && *sh.nbuckets > 0 {
-            let mut cache = DsaAddrCache::new();
-            let buckets = cache.resolve(area, *sh.buckets_dp).cast::<u64>();
-            let mut link = buckets.add(bucket_idx(hash, *sh.nbuckets));
-            let ks = cv.key_size as usize;
-            let key = key.cast::<u8>();
-            while *link != INVALID_DSA_POINTER {
-                let victim = *link;
-                let n = cache.resolve(area, victim).cast::<DHashNode>();
-                let node = &mut *n;
-                if node.hash == hash && key_equal(node_key(&cv, n), key, ks) {
-                    if !out_val.is_null() && cv.val_size > 0 {
-                        sift_pg_base::guard::copy_opt(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
-                    }
-                    *link = node.next_dp;
-                    node.next_dp = INVALID_DSA_POINTER;
-                    *sh.entries -= 1;
-                    node_decref(area, victim, node);
-                    removed = true;
-                    break;
-                }
-                link = &raw mut node.next_dp;
-            }
-        }
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        removed
+        let Some(table) = Table::of(loc) else { return false };
+        raised(false, || table.take(table.key(key), hash, |_| ()).map(Some))
     }
 }
+
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`]; `match_fn` must accept a key, a value and `arg`.
+pub unsafe fn sift_shm_dhash_delete_if(loc: *mut CDHashLocal, match_fn: MatchFn, arg: *mut c_void) -> u64 {
+    // SAFETY: as the caller promises.
+    unsafe {
+        let Some(table) = Table::of(loc) else { return 0 };
+        let matches = |key: *const u8, value: *mut u8| match_fn(key.cast(), value.cast_const().cast(), arg);
+        u64::from(raised(0, || table.remove_if(matches).map(Some)))
+    }
+}
+
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`]; `init_fn` must accept an all-zero value and `init_arg`.
 pub unsafe fn sift_shm_dhash_pin_or_insert(
     loc: *mut CDHashLocal,
     key: *const u8,
@@ -436,190 +616,26 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
     init_fn: InitValFn,
     init_arg: *mut c_void,
     pin: *mut CDHashPin,
-    created: *mut bool,
 ) -> bool {
+    // SAFETY: as the caller promises.
     unsafe {
-        let pin_ref = &mut *pin;
-        *pin_ref = CDHashPin { node_dp: INVALID_DSA_POINTER, val: ptr::null_mut() };
-        sift_pg_base::guard::write_opt(created, false);
-        let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
-            return false;
-        };
-        let node = find_locked(area, &cv, &sh, key, hash);
-        if !node.is_null() {
-            let nref = &*node;
-            nref.refcount.fetch_add(1, Ordering::Relaxed);
-            pin_ref.node_dp = nref.self_dp;
-            pin_ref.val = node_val(&cv, node).cast();
-            sift_shm_host_lwlock_rel(sh.lock.cast());
-            return true;
-        }
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        sift_shm_host_lwlock_acq(sh.lock.cast(), true);
-        if !ensure_buckets(area, &sh) {
-            sift_shm_host_lwlock_rel(sh.lock.cast());
-            return false;
-        }
-        let node2 = find_locked(area, &cv, &sh, key, hash);
-        if !node2.is_null() {
-            let nref = &*node2;
-            nref.refcount.fetch_add(1, Ordering::Relaxed);
-            pin_ref.node_dp = nref.self_dp;
-            pin_ref.val = node_val(&cv, node2).cast();
-            sift_shm_host_lwlock_rel(sh.lock.cast());
-            return true;
-        }
-        let dp = sift_shm_host_dsa_alloc_zero_nooom(area, node_bytes(&cv));
-        if dp == INVALID_DSA_POINTER {
-            sift_shm_host_lwlock_rel(sh.lock.cast());
-            return false;
-        }
-        let n = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
-        let nref = &mut *n;
-        nref.self_dp = dp;
-        nref.hash = hash;
-        nref.refcount.store(2, Ordering::Relaxed);
-        sift_pg_base::guard::copy_opt(key.cast::<u8>(), node_key(&cv, n), cv.key_size as usize);
-        let val = node_val(&cv, n).cast();
-        if let Some(inf) = init_fn {
-            inf(val, init_arg);
-        }
-        let nb = *sh.nbuckets;
-        let bptr: *mut u64 = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast();
-        let buckets = opt_slice_mut(bptr, nb as usize);
-        let b = bucket_idx(hash, nb);
-        nref.next_dp = buckets[b];
-        buckets[b] = dp;
-        *sh.entries += 1;
-        pin_ref.node_dp = dp;
-        pin_ref.val = val;
-        sift_shm_host_lwlock_rel(sh.lock.cast());
-        sift_pg_base::guard::write_opt(created, true);
-        true
+        let (Some(table), Some(init)) = (Table::of(loc), init_fn) else { return false };
+        let fill = |value: *mut u8| init(value.cast(), init_arg);
+        let found = raised(None, || table.pin(table.key(key), hash, fill).map(Some));
+        found.is_some_and(|found| {
+            pin.write(found);
+            true
+        })
     }
 }
+
+/// # Safety
+/// `loc` must be the state of the table, and `pin` filled by [`sift_shm_dhash_pin_or_insert`].
 pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
-    if pin.is_null() {
-        return;
-    }
+    // SAFETY: as the caller promises.
     unsafe {
-        let p = &mut *pin;
-        if p.node_dp == INVALID_DSA_POINTER {
-            return;
-        }
-        let dp = p.node_dp;
-        p.node_dp = INVALID_DSA_POINTER;
-        p.val = ptr::null_mut();
-        if !loc.is_null() {
-            let area = (&*loc).area;
-            if !area.is_null() {
-                let n = &mut *sift_shm_host_dsa_addr(area.cast(), dp).cast::<DHashNode>();
-                node_decref(area.cast(), dp, n);
-            }
-        }
-    }
-}
-pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool {
-    unsafe { sift_shm_dhash_take(loc, key.cast(), hash, ptr::null_mut()) }
-}
-pub unsafe fn sift_shm_dhash_delete_if(loc: *mut CDHashLocal, match_fn: MatchFn, arg: *mut c_void) -> u64 {
-    unsafe {
-        let l = &*loc;
-        if l.area.is_null() || l.ctrl.is_null() {
-            return 0;
-        }
-        let area = l.area.cast();
-        let cv = ctrl_view(l.ctrl);
-        let mut removed = 0u64;
-        for s in 0..SIFT_DHASH_SHARDS {
-            let sh = shard_view(l.ctrl, s);
-            sift_shm_host_lwlock_acq(sh.lock.cast(), true);
-            if *sh.buckets_dp != INVALID_DSA_POINTER && *sh.entries > 0 {
-                let nb = *sh.nbuckets as usize;
-                let bptr: *mut u64 = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast();
-                let buckets = opt_slice_mut(bptr, nb);
-                for slot in buckets {
-                    let mut link: *mut u64 = slot;
-                    while *link != INVALID_DSA_POINTER {
-                        let victim = *link;
-                        let n = sift_shm_host_dsa_addr(area, victim).cast::<DHashNode>();
-                        let node = &mut *n;
-                        if match_fn(node_key(&cv, n).cast(), node_val(&cv, n).cast(), arg) {
-                            *link = node.next_dp;
-                            node.next_dp = INVALID_DSA_POINTER;
-                            *sh.entries -= 1;
-                            node_decref(area, victim, node);
-                            removed += 1;
-                        } else {
-                            link = &raw mut node.next_dp;
-                        }
-                    }
-                }
-            }
-            sift_shm_host_lwlock_rel(sh.lock.cast());
-        }
-        removed
-    }
-}
-pub unsafe fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
-    unsafe {
-        let l = &mut *loc;
-        if l.area.is_null() || l.ctrl.is_null() {
-            return;
-        }
-        let cv = ctrl_view(l.ctrl);
-        sift_shm_host_lwlock_acq(cv.dsa_lock.cast(), true);
-        if *cv.dsa_users > 1 || *cv.dsa_pinned {
-            *cv.dsa_users -= 1;
-            sift_shm_host_dsa_detach(l.area.cast());
-            l.area = ptr::null_mut();
-            if !l.area_cx.is_null() {
-                sift_shm_host_mcxt_delete(l.area_cx);
-                l.area_cx = ptr::null_mut();
-            }
-            sift_shm_host_lwlock_rel(cv.dsa_lock.cast());
-            return;
-        }
-        sift_shm_host_lwlock_rel(cv.dsa_lock.cast());
-        for s in 0..SIFT_DHASH_SHARDS {
-            let sh = shard_view(l.ctrl, s);
-            sift_shm_host_lwlock_acq(sh.lock.cast(), true);
-        }
-        sift_shm_host_lwlock_acq(cv.dsa_lock.cast(), true);
-        *cv.dsa_users -= 1;
-        if *cv.dsa_users == 0 && !*cv.dsa_pinned {
-            for s in 0..SIFT_DHASH_SHARDS {
-                let sh = shard_view(l.ctrl, s);
-                if *sh.buckets_dp != INVALID_DSA_POINTER {
-                    let nb = *sh.nbuckets as usize;
-                    let bptr: *const u64 = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast();
-                    let buckets = opt_slice(bptr, nb);
-                    for &bucket_head in buckets {
-                        let mut dp = bucket_head;
-                        while dp != INVALID_DSA_POINTER {
-                            let next = (&*sift_shm_host_dsa_addr(l.area.cast(), dp).cast::<DHashNode>()).next_dp;
-                            sift_shm_host_dsa_free(l.area.cast(), dp);
-                            dp = next;
-                        }
-                    }
-                    sift_shm_host_dsa_free(l.area.cast(), *sh.buckets_dp);
-                    *sh.buckets_dp = INVALID_DSA_POINTER;
-                    *sh.nbuckets = 0;
-                    *sh.entries = 0;
-                }
-            }
-            *cv.dsa_handle = DSA_HANDLE_INVALID;
-        }
-        sift_shm_host_dsa_detach(l.area.cast());
-        l.area = ptr::null_mut();
-        if !l.area_cx.is_null() {
-            sift_shm_host_mcxt_delete(l.area_cx);
-            l.area_cx = ptr::null_mut();
-        }
-        sift_shm_host_lwlock_rel(cv.dsa_lock.cast());
-        for s in (0..SIFT_DHASH_SHARDS).rev() {
-            let sh = shard_view(l.ctrl, s);
-            sift_shm_host_lwlock_rel(sh.lock.cast());
+        if let Some(table) = Table::of(loc) {
+            raised((), || table.unpin((*pin).node_dp).map(Some));
         }
     }
 }

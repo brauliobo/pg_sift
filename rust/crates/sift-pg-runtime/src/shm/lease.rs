@@ -6,6 +6,7 @@ use crate::crt::host::cb_sql::lease_fill_exit_cb;
 use crate::crt::host::shm::{loc_hash, sift_shm_host_now, track_file};
 use crate::crt::host::shm_budget::before_exit;
 use crate::pg::externs::sift_shm_host_backoff_no_cfi;
+use crate::shm::dhash::DHashCtrl;
 use crate::shm::retired::{Retired, RetiredPools, SIFT_LEASE_PAGES};
 use crate::shm::segments::lease_table;
 use crate::shm::tid::TidLeaseIndex;
@@ -195,7 +196,7 @@ pub(crate) struct LeaseHead {
 pub(crate) struct LeaseTable {
     pub(crate) head: &'static LeaseHead,
     pub(crate) slots: &'static [LeaseSlot],
-    pub(crate) overflow: *mut u8,
+    pub(crate) overflow: *mut DHashCtrl,
 }
 
 /// A slot and the sequence number that shows whether it still belongs to the relation.
@@ -260,6 +261,9 @@ sift_pg_base::pg_backend_local! {
     static TICK_USES: Cell<u32> = const { Cell::new(0) };
 }
 
+/// The relation that lost pages for lack of room, or why its pages could not be kept.
+type Lost = Result<Option<RelFileLocator>, SiftError>;
+
 impl LeaseTable {
     /// # Safety
     /// `head` and the `nslots` slots at `slots` must be zeroed memory that no other process uses yet.
@@ -279,7 +283,7 @@ impl LeaseTable {
     }
 
     fn retired(&self) -> Retired {
-        Retired { pools: &self.head.retired, overflow: self.overflow }
+        Retired { pools: &self.head.retired }
     }
 
     fn lock_claims(&self, hash: u32) -> ShmGuard<'static, ()> {
@@ -297,12 +301,12 @@ impl LeaseTable {
     }
 
     /// Moves the pages of a slot to the retired pools. Returns how many, and the relation that lost pages.
-    fn retire(&self, slot: &LeaseSlot) -> (usize, Option<RelFileLocator>) {
-        slot.empty_pool().map_or((0, None), |pages| (pages.len(), self.retired().put(slot.locator.load(), &pages)))
+    fn retire(&self, slot: &LeaseSlot) -> (usize, Lost) {
+        slot.empty_pool().map_or((0, Ok(None)), |pages| (pages.len(), self.retired().put(slot.locator.load(), &pages)))
     }
 
     /// Takes a free slot of the window, or the one that was used least recently.
-    fn take_slot(&self, loc: &RelFileLocator, now: i64) -> (Option<Lease>, Option<RelFileLocator>) {
+    fn take_slot(&self, loc: &RelFileLocator, now: i64) -> (Option<Lease>, Lost) {
         let (mut best, mut oldest) = (None::<(&LeaseSlot, ShmGuard<'_, ()>)>, u64::MAX);
         for slot in self.window(loc_hash(loc)) {
             let live = slot.is_live();
@@ -325,26 +329,26 @@ impl LeaseTable {
             }
         }
         let Some((slot, held)) = best else {
-            return (None, None);
+            return (None, Ok(None));
         };
         let (_, lost) = self.retire(slot);
         (Some(Lease { slot, seq: slot.hand_over(&held, Some(*loc), now) }), lost)
     }
 
-    fn find_or_claim(&self, loc: &RelFileLocator) -> Option<Lease> {
+    fn find_or_claim(&self, loc: &RelFileLocator) -> Result<Option<Lease>, SiftError> {
         if let Some(lease) = self.find(loc) {
-            return Some(lease);
+            return Ok(Some(lease));
         }
         let now = sift_shm_host_now();
         let (lease, lost) = {
             let _claims = self.lock_claims(loc_hash(loc));
-            self.find(loc).map_or_else(|| self.take_slot(loc, now), |lease| (Some(lease), None))
+            self.find(loc).map_or_else(|| self.take_slot(loc, now), |lease| (Some(lease), Ok(None)))
         };
-        note_lost(lost);
         if lease.is_some() {
             track_file(loc);
         }
-        lease
+        note_lost(lost?);
+        Ok(lease)
     }
 
     fn forget(&self, lease: Lease) {
@@ -374,8 +378,7 @@ pub(crate) fn sift_lease_invalidate(loc: &RelFileLocator) -> Result<(), SiftErro
     if let Some(lease) = lease {
         table.forget(lease);
     }
-    table.retired().forget(loc);
-    Ok(())
+    table.retired().forget(loc)
 }
 
 pub(crate) fn sift_lease_invalidate_db(db: u32) -> Result<(), SiftError> {
@@ -387,8 +390,7 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) -> Result<(), SiftError> {
             table.forget(Lease { slot, seq });
         }
     }
-    table.retired().forget_db(db);
-    Ok(())
+    table.retired().forget_db(db)
 }
 
 /// Takes `n` numbers, at least `min`. `grow` fetches a new chunk from block 0: the first number and how many.
@@ -401,7 +403,7 @@ fn take(
     let size = if kind == LeaseKind::Generation { GEN_CHUNK } else { VBLOCK_CHUNK };
     let mut spins = 0;
     loop {
-        let Some(lease) = lease_table()?.and_then(|table| table.find_or_claim(loc)) else {
+        let Some(lease) = lease_table()?.map_or(Ok(None), |table| table.find_or_claim(loc))? else {
             return grow(n);
         };
         let chunk = lease.slot.chunk(kind);
@@ -522,7 +524,7 @@ pub fn sift_lease_test_evict(loc: &RelFileLocator) -> Result<i32, SiftError> {
     let Some(table) = lease_table()? else {
         return Ok(-1);
     };
-    let (mut evicted, mut lost) = (-1, None);
+    let (mut evicted, mut lost) = (-1, Ok(None));
     {
         let _claims = table.lock_claims(loc_hash(loc));
         if let Some(lease) = table.find(loc) {
@@ -534,7 +536,7 @@ pub fn sift_lease_test_evict(loc: &RelFileLocator) -> Result<i32, SiftError> {
             }
         }
     }
-    note_lost(lost);
+    note_lost(lost?);
     Ok(evicted)
 }
 
@@ -564,7 +566,7 @@ pub(crate) fn sift_rs_lease_fill_exit() {
 
 /// Reserves the empty pool of `loc` for this backend to fill. Returns whether pages were lost before.
 pub fn sift_lease_page_room(loc: &RelFileLocator) -> Result<Option<bool>, SiftError> {
-    let Some(lease) = lease_table()?.and_then(|table| table.find_or_claim(loc)) else {
+    let Some(lease) = lease_table()?.map_or(Ok(None), |table| table.find_or_claim(loc))? else {
         return Ok(None);
     };
     // SAFETY: the callback ignores its arguments.
@@ -635,7 +637,7 @@ pub fn sift_lease_retired_drain(
     loc: &RelFileLocator,
     pages: &mut [u32; SIFT_LEASE_PAGES],
 ) -> Result<Option<usize>, SiftError> {
-    Ok(lease_table()?.and_then(|table| table.retired().take(loc, pages)))
+    lease_table()?.map_or(Ok(None), |table| table.retired().take(loc, pages))
 }
 
 /// The free space map finds the pages again that a pool lost.

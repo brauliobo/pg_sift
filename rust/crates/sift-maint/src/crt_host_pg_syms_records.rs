@@ -36,11 +36,3 @@ pub struct CParCommonHead {
     pub indexlock: c_int,
     pub pace: [u8; 24],
 }
-
-#[derive(Debug, Copy, Clone, Default)]
-pub struct ShmLayouts {
-    pub lwlock_sz: usize,
-    pub dhash_ctrl_sz: usize,
-    pub dhash_shard_off: usize,
-    pub dhash_shard_sz: usize,
-}

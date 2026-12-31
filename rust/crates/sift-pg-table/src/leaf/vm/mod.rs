@@ -360,7 +360,7 @@ pub unsafe fn vmr_mutate(
 ) -> bool {
     RECYCLE_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
-        unsafe { sift_shm_dhash_mutate(&mut s.loc, loc.cast(), h, create, Some(cb), arg, ptr::null_mut()) }
+        unsafe { sift_shm_dhash_mutate(&mut s.loc, loc.cast(), h, create, Some(cb), arg) }
     })
 }
 pub unsafe fn vmr_lookup_copy(loc: *const RelFileLocator, h: u64, snap: *mut CSiftVblkRelPool) -> bool {

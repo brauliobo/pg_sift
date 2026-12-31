@@ -1,12 +1,8 @@
-use crate::abi::consts::SIFT_DHASH_SHARDS;
 use crate::abi::sift_types::CAdmitLedger;
-use crate::common;
 use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{LWLockInitialize, shm_layouts};
 use crate::crt::host::shm_budget;
 use crate::csys::dsmreg_entry::{dsm_try, sift_dsm_try_warm};
-use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
 use crate::shm::manifest_epoch::CBackendReaderView;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -84,26 +80,6 @@ unsafe extern "C" fn epoch_xact_cb(ev: c_int, _arg: *mut c_void) {
         crate::crt::host::shm::sift_crt_struct_epoch_clear();
     }
 }
-#[repr(C)]
-struct DhashCtrlHead {
-    tranche: c_int,
-    key_size: u32,
-    val_size: u32,
-}
-pub(crate) unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u32) {
-    unsafe {
-        let l = shm_layouts();
-        sift_pg_base::zero::zero_slice(ctrl.cast::<u8>(), l.dhash_ctrl_sz);
-        let mut o = [ptr::null_mut::<c_void>(); 6];
-        pg::sift_crt_pg_dhash_fields(ctrl.cast_const().cast(), o.as_mut_ptr().cast());
-        ctrl.cast::<DhashCtrlHead>().write_unaligned(DhashCtrlHead { tranche, key_size: key_sz, val_size: val_sz });
-        LWLockInitialize(o[1].cast(), tranche);
-        for s in 0..SIFT_DHASH_SHARDS {
-            let sh = ctrl.cast::<u8>().add(l.dhash_shard_off + s * l.dhash_shard_sz);
-            LWLockInitialize(sh.cast(), tranche);
-        }
-    }
-}
 pub(crate) fn relid_relam(relid: u32) -> u32 {
     let mut o = [0u64; 5];
     unsafe {
@@ -115,9 +91,6 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
         crate::crt::host::pg_syms::RelationClose(rel.cast());
         am
     }
-}
-unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
-    unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
 }
 /// The ledger of admitted memory. Without `attach` null when this backend has not attached it yet.
 pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
@@ -200,77 +173,5 @@ pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const u8, p1: *mut u8) -> u64 {
         out.db_oid = o[2];
         out.rel_number = o[3];
         0
-    }
-}
-pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut o = [ptr::null_mut::<c_void>(); 6];
-        pg::sift_crt_pg_dhash_fields(p0.cast(), o.as_mut_ptr().cast());
-        let kv = o[0].addr() as u64;
-        let out = &mut *p1.cast::<CDHashCtrlView>();
-        out.key_size = (kv & 0xFFFF_FFFF) as u32;
-        out.val_size = (kv >> 32) as u32;
-        out.dsa_lock = o[1];
-        out.dsa_users = o[2].cast();
-        out.dsa_pinned = o[3].cast();
-        out.dsa_handle = o[4].cast();
-        out.maxalign = o[5] as usize;
-        0
-    }
-}
-pub(crate) unsafe fn shm_dhash_sh_v(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let l = shm_layouts();
-        let sh = p0.add(l.dhash_shard_off + (i0 as usize) * l.dhash_shard_sz);
-        let out = &mut *p1.cast::<CDHashShardView>();
-        out.lock = sh.cast();
-        out.buckets_dp = sh.add(l.lwlock_sz).cast();
-        out.nbuckets = sh.add(l.lwlock_sz + 8).cast();
-        out.entries = sh.add(l.lwlock_sz + 12).cast();
-        0
-    }
-}
-pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        let packed = p1.cast::<u64>().read_unaligned();
-        init_dhash_ctrl(p0.cast_mut(), i0 as c_int, (packed >> 32) as u32, (packed & 0xFFFF_FFFF) as u32);
-        0
-    }
-}
-pub(crate) unsafe fn shm_dhash_attach(p0: *mut u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        let pair = sift_pg_base::guard::opt_slice(p1.cast::<*mut u8>(), 2);
-        if pair.len() < 2 {
-            return 0;
-        }
-        let ctrl = pair[0];
-        let ctx_name = if pair[1].is_null() { c"sift_dhash".as_ptr() } else { pair[1].cast() };
-        let loc = &mut *p0.cast::<crate::shm::dhash::CDHashLocal>();
-        if !loc.area.is_null() {
-            return 1;
-        }
-        if ctrl.is_null() {
-            return 0;
-        }
-        let loc_ptr = loc as *mut _ as usize;
-        let req = common::DsaAttachReq {
-            shared: ptr::null_mut(),
-            tranche: 0,
-            local: &raw mut loc.area,
-            cx: (&raw mut loc.area_cx).cast(),
-            registered: &raw mut loc.exit_registered,
-            create: i0 != 0,
-            keep: true,
-            ctx_name,
-            test_name: ptr::null(),
-            leave: dhash_exit_cb,
-            arg: loc_ptr,
-        };
-        let a = pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ctrl.cast_const().cast());
-        if a.is_null() {
-            return 0;
-        }
-        loc.ctrl = ctrl.cast();
-        1
     }
 }

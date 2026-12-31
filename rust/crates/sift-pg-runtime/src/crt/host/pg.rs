@@ -4,8 +4,8 @@ use core::ffi::c_char;
 use sift_abi::handles::{
     MaintainResult, PartRow, SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck,
     SiftCombHdr, SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftMaintClaim,
-    SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource, SiftShmDHashCtrl,
-    SiftStoreSchema, StatusRow, TBMPrivateIterator,
+    SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource, SiftStoreSchema,
+    StatusRow, TBMPrivateIterator,
 };
 use sift_pg_sys::pg::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
@@ -335,9 +335,7 @@ pg_queries! {
     sift_crt_pg_worker_context(p0: *const core::ffi::c_char);
     sift_crt_pg_spin_init(p0: *const u8);
     sift_crt_pg_max_backends();
-    sift_crt_pg_dhash_fields(p0: *const SiftShmDHashCtrl, p1: *const u8);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
-    sift_crt_pg_shm_layout(p1: *const u8);
     sift_crt_pg_rel_info(oid: u32, fields: *mut u64);
     sift_crt_pg_shm_wait();
     sift_crt_pg_shm_wait_done();
@@ -370,7 +368,7 @@ pg_ptr_queries! { mut;
     #[cfg(feature = "testing")]
     sift_crt_pg_census_util() -> *mut u8;
     sift_crt_pg_epoch_stats() -> *mut u8;
-    sift_crt_pg_attach_dsa(p0: *const SiftCrtDsaAttachReq, p1: *const SiftShmDHashCtrl) -> *mut u8;
+    sift_crt_pg_attach_dsa(p0: *const SiftCrtDsaAttachReq) -> *mut u8;
     sift_crt_pg_set_desc(p0: *const ReturnSetInfo) -> *mut u8;
     #[cfg(feature = "testing")]
     sift_crt_pg_effective() -> *mut i64;

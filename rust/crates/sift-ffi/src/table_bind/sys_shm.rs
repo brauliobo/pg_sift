@@ -1,8 +1,8 @@
 use sift_pg_table::host::SysBHost;
 pub(super) static TABLE: SysBHost = SysBHost {
     sift_rs_shm_tid_lease_floor: crate::sys::shm::tid::sift_rs_shm_tid_lease_floor,
-    sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
-    sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
+    sift_shm_dhash_attach: crate::sys::shm::dhash::sift_shm_dhash_attach,
+    sift_shm_dhash_ctrl_init: crate::sys::shm::dhash::sift_shm_dhash_ctrl_init,
     sift_shm_dhash_delete: crate::sys::shm::dhash::sift_shm_dhash_delete,
     sift_shm_dhash_delete_if: crate::sys::shm::dhash::sift_shm_dhash_delete_if,
     sift_shm_dhash_insert_capped: crate::sys::shm::dhash::sift_shm_dhash_insert_capped,

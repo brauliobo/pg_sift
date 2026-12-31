@@ -37,7 +37,6 @@ rs_unsafe fn sift_shm_dhash_mutate(
     insert_if_missing: bool,
     mutate_fn: MutateFn,
     arg: *mut c_void,
-    created: *mut bool,
 ) -> bool;
 rs_unsafe fn sift_shm_dhash_visit(
     loc: *mut CDHashLocal,

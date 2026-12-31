@@ -693,22 +693,10 @@ CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
 
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
 CRT_QUERY(uint64 sift_crt_pg_max_backends(void), return (uint64) (int64) MaxBackends;)
-CRT_READ(uint64 sift_crt_pg_dhash_fields(SiftShmDHashCtrl *p0, const void *p1))
-	SiftShmDHashCtrl *c = p0;
-	void *o[6] = {(void *) (uintptr_t) (((uint64) c->val_size << 32) | c->key_size), &c->dsa.lock, &c->dsa.users, &c->dsa.pinned, &c->dsa.handle, (void *) (uintptr_t) MAXIMUM_ALIGNOF};
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
-}
-CRT_READ(uint64 sift_crt_pg_shm_layout(const void *p1))
-	size_t o[4] = {sizeof(LWLock), sizeof(SiftShmDHashCtrl), offsetof(SiftShmDHashCtrl, shard), sizeof(SiftShmDHashShard)};
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
-}
 CRT_QUERY(void sift_crt_pg_set_latch(int procno), SetLatch(&ProcGlobal->allProcs[procno].procLatch);)
-CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0, SiftShmDHashCtrl *p1))
+CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0))
 	const SiftCrtDsaAttachReq *r = p0;
-	SiftShmDHashCtrl *hc = p1;
-	SiftShmDsa *sh = hc ? &hc->dsa : r->shared;
-	int tr = hc ? hc->tranche : r->tranche;
-	dsa_area *a = sift_shm_dsa_attach(sh, tr, r->local, r->cx, r->registered, r->create && !IsInParallelMode(), r->keep, r->ctx_name, r->test_name, r->leave, r->arg);
+	dsa_area *a = sift_shm_dsa_attach(r->shared, r->tranche, r->local, r->cx, r->registered, r->create && !IsInParallelMode(), r->keep, r->ctx_name, r->test_name, r->leave, r->arg);
 	return (uint64) (uintptr_t) a;
 }
 CRT_QUERY(int sift_crt_pg_lock_count(const LockData *locks), return locks->nelements;)

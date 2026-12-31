@@ -891,6 +891,9 @@ typedef struct SiftShmDHashCtrl
 	SiftShmDsa	dsa pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SiftShmDHashShard shard[SIFT_DHASH_SHARDS];
 } SiftShmDHashCtrl;
+#ifndef SIFT_SHM_STANDALONE
+StaticAssertDecl(sizeof(SiftShmDHashCtrl) == 8448 && offsetof(SiftShmDHashCtrl, shard) == 256 && offsetof(SiftShmDHashShard, buckets_dp) == 16, "DHashCtrl of Rust has this layout");
+#endif
 typedef struct SiftShmDHashLocal
 {
 	SiftShmDHashCtrl *ctrl;

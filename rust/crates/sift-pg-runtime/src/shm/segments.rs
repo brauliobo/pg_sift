@@ -3,15 +3,14 @@
 use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::abi::consts::SIFT_TID_DYN_SHARDS;
 use crate::common::DsaAttachReq;
-use crate::crt::host::leaf::queries::{init_dhash_ctrl, shm_dhash_attach};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    MemoryContextDelete, dsa_detach, dsa_get_total_size, shm_layouts, sift_pg_tranche_new, sift_pg_tranche_register,
+    MemoryContextDelete, dsa_detach, dsa_get_total_size, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::csys::dsmreg_entry::dsm_try;
 use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
-use crate::shm::dhash::CDHashLocal;
+use crate::shm::dhash::{CDHashLocal, DHashCtrl, Table};
 use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
 use crate::shm::retired::Overflow;
 use crate::shm::tid::{CHUNK_SLOTS, CShmTidLease, TidChunks, TidTable};
@@ -23,7 +22,7 @@ use sift_f2_tier::fc_shm::FC_SHARDS;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::guard;
-use sift_pg_base::pg::shmem::ShmLock;
+use sift_pg_base::pg::shmem::{ShmGuard, ShmLock};
 use sift_pg_base::zero::zero_slice;
 use sift_pg_f2_storage::storage::tier::index::TierIndex;
 use sift_shm::RelFileLocator;
@@ -125,7 +124,7 @@ fn lease_slots() -> usize {
 }
 
 /// What follows the head of the lease segment: the slots and the hash table of the retired pools.
-fn lease_parts(head: *mut LeaseHead) -> (*mut LeaseSlot, *mut u8) {
+fn lease_parts(head: *mut LeaseHead) -> (*mut LeaseSlot, *mut DHashCtrl) {
     const { assert!(size_of::<LeaseHead>().is_multiple_of(LINE) && size_of::<LeaseSlot>().is_multiple_of(LINE)) };
     let slots = head.wrapping_add(1).cast::<LeaseSlot>();
     (slots, slots.wrapping_add(lease_slots()).cast())
@@ -134,7 +133,7 @@ fn lease_parts(head: *mut LeaseHead) -> (*mut LeaseSlot, *mut u8) {
 // SAFETY: the size covers the head, the slots and the hash table that `init` makes.
 unsafe impl Segment for LeaseHead {
     fn bytes() -> usize {
-        size_of::<Self>() + lease_slots() * size_of::<LeaseSlot>() + shm_layouts().dhash_ctrl_sz
+        size_of::<Self>() + lease_slots() * size_of::<LeaseSlot>() + size_of::<DHashCtrl>()
     }
 
     unsafe fn init(head: *mut Self) {
@@ -143,7 +142,7 @@ unsafe impl Segment for LeaseHead {
         unsafe {
             let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
             LeaseTable::init(head, slots, lease_slots(), tranche);
-            init_dhash_ctrl(overflow.cast(), tranche, size_of::<RelFileLocator>() as u32, size_of::<Overflow>() as u32);
+            DHashCtrl::init(overflow, tranche, size_of::<RelFileLocator>() as u32, size_of::<Overflow>() as u32);
         }
     }
 }
@@ -168,29 +167,40 @@ pub(crate) fn lease_table() -> Result<Option<LeaseTable>, SiftError> {
     })
 }
 
-/// The hash table for pools that found no room, or null when it cannot be used.
-pub(crate) fn retired_overflow(ctrl: *mut u8, create: bool) -> *mut CDHashLocal {
-    let local = RETIRED_OVERFLOW.with(UnsafeCell::get);
-    let request = [ctrl, ptr::null_mut::<u8>()];
-    // SAFETY: `ctrl` is part of the lease segment, and the state of this process stays where it is.
-    let attached = unsafe { shm_dhash_attach(local.cast(), request.as_ptr().cast(), i64::from(create)) };
-    if attached != 0 { local } else { ptr::null_mut() }
+/// The hash table for pools that found no room, or `None` when it cannot be used.
+pub(crate) fn retired_overflow(create: bool) -> Result<Option<Table>, SiftError> {
+    let Some(table) = mapped_lease_table() else { return Ok(None) };
+    // SAFETY: the table is part of the lease segment, and the state of this process stays where it is.
+    unsafe { Table::attach(RETIRED_OVERFLOW.with(UnsafeCell::get), table.overflow, create, c"sift_dhash".as_ptr()) }
 }
 
 #[repr(C)]
 #[derive(Debug)]
-struct AreaUsers {
+pub(crate) struct AreaUsers {
     pinned: bool,
-    users: u32,
+    pub(crate) users: u32,
 }
 const _: () = assert!(core::mem::offset_of!(AreaUsers, users) == 4);
 
 /// `SiftShmDsa` of C, which attaches the area.
 #[repr(C, align(128))]
 #[derive(Debug)]
-struct AreaState {
+pub(crate) struct AreaState {
     handle: AtomicU32,
     state: ShmLock<AreaUsers>,
+}
+
+impl AreaState {
+    /// # Safety
+    /// `at` must point to zeroed memory that no other process uses yet.
+    pub(crate) unsafe fn init(at: *mut Self, tranche: c_int) {
+        // SAFETY: as the caller promises.
+        unsafe { ShmLock::init(&raw mut (*at).state, tranche, |_| ()) };
+    }
+
+    pub(crate) fn lock(&self) -> ShmGuard<'_, AreaUsers> {
+        self.state.lock()
+    }
 }
 
 #[repr(C)]
@@ -207,7 +217,7 @@ unsafe impl Segment for TidDynamic {
         // SAFETY: the caller passes the new segment.
         unsafe {
             (*at).tranche = sift_pg_tranche_new(c"sift_shm_tid_dyn".as_ptr());
-            ShmLock::init(&raw mut (*at).area.state, (*at).tranche, |_| ());
+            AreaState::init(&raw mut (*at).area, (*at).tranche);
             for i in 0..SIFT_TID_DYN_SHARDS {
                 TidChunks::init(&raw mut (*at).shards[i], (*at).tranche);
             }
@@ -294,7 +304,7 @@ impl TidArea {
                 arg: 0,
             };
             // SAFETY: the request points to live values, and the shared state has the layout of C.
-            area = guard(|| unsafe { pg::sift_crt_pg_attach_dsa((&raw const request).cast(), ptr::null()) })?;
+            area = guard(|| unsafe { pg::sift_crt_pg_attach_dsa((&raw const request).cast()) })?;
             TID_AREA.with(|cell| cell.set(local));
             TID_AREA_CONTEXT.with(|cell| cell.set(context));
             TID_EXIT_REGISTERED.with(|cell| cell.set(registered));
@@ -354,7 +364,7 @@ fn leave_area() {
     };
     let dynamic = area.dynamic;
     {
-        let mut state = dynamic.area.state.lock();
+        let mut state = dynamic.area.lock();
         if state.users > 1 || state.pinned {
             state.users -= 1;
             area.detach();
@@ -362,7 +372,7 @@ fn leave_area() {
         }
     }
     let growing: Vec<_> = dynamic.shards.iter().map(TidChunks::stop_growing).collect();
-    let mut state = dynamic.area.state.lock();
+    let mut state = dynamic.area.lock();
     state.users = state.users.saturating_sub(1);
     let last = state.users == 0 && !state.pinned;
     if last {
